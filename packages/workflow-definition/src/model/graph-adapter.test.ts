@@ -449,3 +449,30 @@ describe('renamed elements keep their saved places', () => {
     expect(owdRenamedPresentation(undefined, intents)).toBeUndefined();
   });
 });
+
+describe('Host appearance', () => {
+  it('lays paint, icons and line styles over the Profile and keeps it valid', async () => {
+    const { assertGraphProfile } = await import('@editor-platform/structured-graph/model');
+    const { owdGraphProfileWith } = await import('./index');
+    const profile = owdGraphProfileWith({
+      nodes: {
+        phase: { icon: 'step', style: { fill: '#dbeafe' } },
+        deliverable: { iconBy: 'form', icons: { 文書: 'document' } },
+        acceptance: { iconBy: 'checkedBy', icons: { 人: 'person', AI: 'check' } },
+      },
+      edges: {
+        after: { edgeStyle: { color: '#2563eb' } },
+        uses: { edgeStyle: { color: '#64748b', dash: [4, 3] } },
+      },
+    });
+    expect(() => assertGraphProfile(profile)).not.toThrow();
+    expect(profile.nodes.acceptance!.ui!.iconBy).toBe('checkedBy');
+    expect(profile.nodes.acceptance!.ui!.label).toBe('達成条件');
+    expect(profile.edges.uses!.ui!.edgeStyle).toEqual({ color: '#64748b', dash: [4, 3] });
+    // The shared Profile is not changed.
+    expect(owdGraphProfile.nodes.acceptance!.ui!.iconBy).toBeUndefined();
+    const adapter = createOwdGraphAdapter({ appearance: { nodes: { phase: { icon: 'step' } } } });
+    expect(adapter.profile(sampleDefinition()).nodes.phase!.ui!.icon).toBe('step');
+    expect(owdGraphAdapter.profile(sampleDefinition()).nodes.phase!.ui!.icon).toBeUndefined();
+  });
+});

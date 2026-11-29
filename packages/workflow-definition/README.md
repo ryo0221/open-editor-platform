@@ -20,6 +20,10 @@ JSON definition that a Host owns. It adds no artifact kind. The design is
   including Section frames, is kept in the Host's sidecar (schema 3). With
   `commitWithPresentation`, dropping a phase into a section moves it and changes its section in one
   edit; without it, pass `binding.sectionDrop` to the Surface.
+- `createOwdGraphAdapter({ check, appearance })`, `owdGraphProfileWith(appearance)`: the Host's
+  look of the flow view (`OwdGraphAppearance`): node paint, shape and icons (`iconBy` may name a
+  deliverable's `form` or acceptance's `checkedBy`) and edge line styles. Schema, labels and
+  connection rules stay this Editor's.
 
 ID namespaces follow OWD's check: phases, sections, deliverables and acceptance share one; item
 kinds, rules and roles each have their own.
