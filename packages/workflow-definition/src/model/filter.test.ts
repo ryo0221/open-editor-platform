@@ -3,7 +3,11 @@ import { sampleDefinition } from './fixtures';
 import {
   OWD_NO_FILTER,
   OWD_PHASES_ONLY,
-  owdFilterAfterRenames,
+  owdFlowView,
+  owdFlowViewAfterEdit,
+  owdFlowViewWithFilter,
+  owdReconcileFlowView,
+  applyWorkflowDefinitionIntents,
   owdVisibleNodes,
   projectOwdGraph,
   type OwdFlowFilter,
@@ -77,16 +81,63 @@ describe('flow filter (the view state of the flow tab)', () => {
     expect(shown({ ...OWD_NO_FILTER, phase: 'gone' })).toEqual(all);
     expect(shown({ ...OWD_NO_FILTER, around: true }, { selected: 'section:early' })).toEqual(all);
   });
-  it('follows renamed IDs in the phase filter and the added nodes', () => {
-    const out = owdFilterAfterRenames(
-      { ...OWD_PHASES_ONLY, phase: 'research' },
-      ['deliverable:new', 'phase:plan'],
-      [
-        { type: 'rename-id', kind: 'phase', id: 'research', to: 'survey' },
-        { type: 'rename-id', kind: 'deliverable', id: 'new', to: 'brief' },
-      ],
+  it('follows renamed IDs in the phase filter and the added nodes, also when the Host undoes and redoes the rename', () => {
+    const add = {
+      type: 'add',
+      kind: 'deliverable',
+      id: 'new',
+      fields: { name: '新しい' },
+    } as const;
+    const rename = [
+      { type: 'rename-id', kind: 'phase', id: 'research', to: 'survey' },
+      { type: 'rename-id', kind: 'deliverable', id: 'new', to: 'brief' },
+    ] as const;
+    const added = applyWorkflowDefinitionIntents(def, [add]);
+    const renamed = applyWorkflowDefinitionIntents(added, [...rename]);
+    let view = owdFlowViewAfterEdit(owdFlowView({ ...OWD_PHASES_ONLY, phase: 'research' }), [add]);
+    view = owdFlowViewAfterEdit(view, rename);
+    expect([view.filter.phase, view.added]).toEqual(['survey', ['deliverable:brief']]);
+    expect(owdReconcileFlowView(renamed, view)).toBe(view);
+    // Host Undo: the old IDs come back
+    const undone = owdReconcileFlowView(added, view);
+    expect([undone.filter.phase, undone.added]).toEqual(['research', ['deliverable:new']]);
+    expect(owdVisibleNodes(added, projectOwdGraph(added), undone.filter, undone)).toContain(
+      'deliverable:new',
     );
-    expect(out.filter.phase).toBe('survey');
-    expect(out.added).toEqual(['deliverable:brief', 'phase:plan']);
+    // Host Redo: the new IDs again
+    const redone = owdReconcileFlowView(renamed, undone);
+    expect([redone.filter.phase, redone.added]).toEqual(['survey', ['deliverable:brief']]);
+  });
+  it('clears a phase filter whose phase is gone and drops exemptions of gone elements, so they never come back on their own', () => {
+    const gone = applyWorkflowDefinitionIntents(def, [
+      { type: 'delete', kind: 'phase', id: 'review', cascade: true },
+    ]);
+    const view = {
+      ...owdFlowView({ ...OWD_PHASES_ONLY, phase: 'review' }),
+      added: ['phase:review'],
+    };
+    const cleared = owdReconcileFlowView(gone, view);
+    expect([cleared.filter.phase, cleared.added]).toEqual(['', []]);
+    // Undo brings the phase back; the filter stays cleared
+    expect(owdReconcileFlowView(def, cleared)).toBe(cleared);
+  });
+  it('ends the exemptions when the person changes the filter', () => {
+    const add = {
+      type: 'add',
+      kind: 'deliverable',
+      id: 'new',
+      fields: { name: '新しい' },
+    } as const;
+    const next = applyWorkflowDefinitionIntents(def, [add]);
+    const view = owdFlowViewAfterEdit(owdFlowView(OWD_NO_FILTER), [add]);
+    expect(view.added).toEqual(['deliverable:new']);
+    const off = owdFlowViewWithFilter(view, {
+      ...OWD_NO_FILTER,
+      kinds: { ...OWD_NO_FILTER.kinds, deliverable: false },
+    });
+    expect(off.added).toEqual([]);
+    expect(owdVisibleNodes(next, projectOwdGraph(next), off.filter, off)).not.toContain(
+      'deliverable:new',
+    );
   });
 });

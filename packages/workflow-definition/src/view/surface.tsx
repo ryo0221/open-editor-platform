@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   GraphSurface,
   type GraphBinding,
@@ -17,7 +17,11 @@ import {
   workflowDefinitionDiff,
   owdElements as elementsOf,
   owdVisibleNodes,
-  owdFilterAfterRenames,
+  owdFlowView,
+  owdFlowViewAfterEdit,
+  owdFlowViewWithFilter,
+  owdReconcileFlowView,
+  type OwdFlowView,
   OWD_NO_FILTER,
   OWD_PHASES_ONLY,
   type OwdFlowFilter,
@@ -451,8 +455,8 @@ export function WorkflowDefinitionSurface({
   initialFlowFilter = OWD_PHASES_ONLY,
 }: WorkflowDefinitionSurfaceProps) {
   const [notice, setNotice] = useState<string>();
-  const [filter, setFilter] = useState<OwdFlowFilter>(initialFlowFilter),
-    [added, setAdded] = useState<string[]>([]);
+  // The flow view's state (filter and exemptions), matched to every Host revision (owdReconcileFlowView).
+  const [flowState, setFlowState] = useState<OwdFlowView>(() => owdFlowView(initialFlowFilter));
   const [tab, setTab] = useState<Tab>(
       (initialTab === 'changes' && !baseline) || (initialTab === 'mindmap' && !mindmap)
         ? 'flow'
@@ -468,6 +472,15 @@ export function WorkflowDefinitionSurface({
     }
     // The Host's revision covers the source and the sidecar.
   }, [binding, revision]);
+  // Match the view to the definition as it is now (this Editor's edits and the Host's Undo/Redo).
+  const flow = useMemo(
+    () => owdReconcileFlowView(source.content, flowState),
+    // The Host's revision covers the source.
+    [flowState, revision],
+  );
+  useEffect(() => {
+    if (flow !== flowState) setFlowState(flow);
+  }, [flow, flowState]);
   const diagnostics = useMemo(
     () => workflowDefinitionDiagnostics(source.content, check),
     [revision, check],
@@ -491,24 +504,15 @@ export function WorkflowDefinitionSurface({
         // A changed ID takes its saved place and frame along, in the same Undo record when the
         // Host can write both together.
         const moved = owdRenamedPresentation(getPresentation?.(), intents, !commitWithPresentation);
-        // An element added while the flow is filtered is shown at once (the filter would hide it).
-        const made = intents.flatMap((i) =>
-          i.type === 'add' && graphKinds.has(i.kind)
-            ? [owdElementKey({ kind: i.kind, id: i.id })]
-            : [],
-        );
         if (moved && commitWithPresentation)
           commitWithPresentation({ command, presentation: moved, base: binding.project().stamp });
         else {
           binding.options.execute(command);
           if (moved) setPresentation?.(moved);
         }
-        if (made.length) setAdded((a) => [...a, ...made]);
-        if (intents.some((i) => i.type === 'rename-id')) {
-          const next = owdFilterAfterRenames(filter, [...added, ...made], intents);
-          setFilter(next.filter);
-          setAdded(next.added);
-        }
+        // An element added while the flow is filtered is shown at once (the filter would hide
+        // it); a renamed phase filter or added element follows its new ID.
+        setFlowState((v) => owdFlowViewAfterEdit(v, intents));
         return undefined;
       } catch (e) {
         return e instanceof Error ? e.message : String(e);
@@ -563,9 +567,9 @@ export function WorkflowDefinitionSurface({
               binding={binding}
               projection={projection}
               error={error}
-              filter={filter}
-              onFilter={setFilter}
-              added={added}
+              filter={flow.filter}
+              onFilter={(f) => setFlowState((v) => owdFlowViewWithFilter(v, f))}
+              added={flow.added}
             />
           )}
           {tab === 'lists' && <WorkflowLists />}

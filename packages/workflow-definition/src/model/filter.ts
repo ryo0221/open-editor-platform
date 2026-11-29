@@ -107,21 +107,86 @@ export function owdVisibleNodes(
 }
 
 /**
- * The filter and the added-node list after successful edits: a renamed phase stays the phase
- * filter, and a renamed added element stays shown.
+ * The flow view's state: the filter, the nodes added since the filter last changed (shown whatever
+ * it says, so a new element never disappears as it is made) and the ID changes seen while open.
+ *
+ * Contract with the Host's revisions (its Undo and Redo arrive only as a new definition):
+ * - An explicit filter change (the band, clearing) drops the added-node exemptions.
+ * - A phase filter or an exemption whose element is renamed follows the new ID, by this Editor's
+ *   edit and by the Host undoing or redoing that rename (`renames` maps the IDs both ways).
+ * - A phase filter whose phase is gone (deleted, or undone away) is cleared, so it never comes
+ *   back on its own when that ID returns; an exemption whose element is gone is dropped.
  */
-export function owdFilterAfterRenames(
-  filter: OwdFlowFilter,
-  added: readonly string[],
+export interface OwdFlowView {
+  filter: OwdFlowFilter;
+  added: readonly string[];
+  renames: readonly { from: string; to: string }[];
+}
+export const owdFlowView = (filter: OwdFlowFilter): OwdFlowView => ({
+  filter,
+  added: [],
+  renames: [],
+});
+/** The view after the person changed the filter: the exemptions end. */
+export const owdFlowViewWithFilter = (view: OwdFlowView, filter: OwdFlowFilter): OwdFlowView => ({
+  ...view,
+  filter,
+  added: [],
+});
+/** The view after this Editor applied `intents`: added nodes are exempt; renames are followed. */
+export function owdFlowViewAfterEdit(
+  view: OwdFlowView,
   intents: readonly WorkflowDefinitionIntent[],
-): { filter: OwdFlowFilter; added: string[] } {
-  let next = filter;
-  let keys = [...added];
+): OwdFlowView {
+  let { filter } = view;
+  let added = [...view.added];
+  const renames = [...view.renames];
   for (const i of intents) {
+    if (i.type === 'add' && (owdFlowKinds as readonly string[]).includes(i.kind))
+      added.push(owdElementKey({ kind: i.kind, id: i.id }));
     if (i.type !== 'rename-id') continue;
-    if (i.kind === 'phase' && next.phase === i.id) next = { ...next, phase: i.to };
     const from = owdElementKey({ kind: i.kind, id: i.id });
-    keys = keys.map((k) => (k === from ? owdElementKey({ kind: i.kind, id: i.to }) : k));
+    const to = owdElementKey({ kind: i.kind, id: i.to });
+    renames.push({ from, to });
+    if (i.kind === 'phase' && filter.phase === i.id) filter = { ...filter, phase: i.to };
+    added = added.map((k) => (k === from ? to : k));
   }
-  return { filter: next, added: keys };
+  return { filter, added, renames };
+}
+/**
+ * The view matched to the definition as it is now (after any Host revision). Returns `view` itself
+ * when nothing changes.
+ */
+export function owdReconcileFlowView(definition: OwdDefinition, view: OwdFlowView): OwdFlowView {
+  const present = new Set(
+    owdFlowKinds.flatMap((kind) =>
+      owdElements(definition, kind).map((e) => owdElementKey({ kind, id: e.id as string })),
+    ),
+  );
+  // A key that is gone: the other side of a rename it took part in, if that is here (Undo/Redo).
+  const follow = (key: string): string | undefined => {
+    for (let n = view.renames.length - 1; n >= 0; n--) {
+      const r = view.renames[n]!;
+      if (r.to === key && present.has(r.from)) return r.from;
+      if (r.from === key && present.has(r.to)) return r.to;
+    }
+    return undefined;
+  };
+  let changed = false;
+  let { filter } = view;
+  if (filter.phase) {
+    const key = owdElementKey({ kind: 'phase', id: filter.phase });
+    if (!present.has(key)) {
+      const to = follow(key);
+      filter = { ...filter, phase: to ? to.slice('phase:'.length) : '' };
+      changed = true;
+    }
+  }
+  const added = view.added.flatMap((k) => {
+    if (present.has(k)) return [k];
+    changed = true;
+    const to = follow(k);
+    return to ? [to] : [];
+  });
+  return changed ? { ...view, filter, added: [...new Set(added)] } : view;
 }
