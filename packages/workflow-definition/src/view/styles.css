@@ -55,6 +55,17 @@
   gap: 4px;
   height: min(70vh, 720px);
 }
+.ep-wd-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.ep-wd-filter label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 .ep-wd-flow > :last-child {
   flex: 1;
   min-height: 0;

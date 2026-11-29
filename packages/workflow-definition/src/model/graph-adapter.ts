@@ -8,6 +8,8 @@ import {
   type GraphIntent,
   type GraphNode,
   type GraphNodePresentations,
+  type GraphEdgeType,
+  type GraphNodeType,
   type GraphProfile,
   type GraphSectionPresentation,
   type PresentationSidecar,
@@ -173,6 +175,8 @@ export const owdGraphProfile: GraphProfile = {
 };
 const nodeKinds = ['phase', 'deliverable', 'acceptance', 'role'] as const;
 type NodeKind = (typeof nodeKinds)[number];
+/** The flow view's node types (design §4). */
+export type OwdGraphNodeType = NodeKind;
 /** Attributes of an element that the Profile shows, only where they have the declared type. */
 function attributesOf(kind: NodeKind | 'section', record: OwdRecord): Attributes {
   const schema =
@@ -535,6 +539,36 @@ const applyAll = (def: OwdDefinition, intents: WorkflowDefinitionIntent[]) =>
 export interface OwdGraphAdapterOptions {
   /** The Host's OWD check; without it the diagnostics say that this Host does not check. */
   check?: WorkflowDefinitionCheck;
+  /** The Host's look of the flow view (paint, shapes, icons and line styles only). */
+  appearance?: OwdGraphAppearance;
+}
+/** The flow view's edge types (design §4). */
+export type OwdGraphEdgeType = 'after' | 'makes' | 'ends-with' | 'checks' | 'uses' | 'approved-by';
+type NodeUi = NonNullable<GraphNodeType['ui']>;
+/**
+ * A Host's look of the flow view. Only presentation: node paint, shape and icons (`iconBy` may
+ * name `form` of a deliverable or `checkedBy` of acceptance) and edge line styles. The schema,
+ * labels and connection rules stay this Editor's, so the definition reads and edits the same.
+ */
+export interface OwdGraphAppearance {
+  nodes?: Partial<
+    Record<OwdGraphNodeType, Pick<NodeUi, 'shape' | 'style' | 'icon' | 'iconBy' | 'icons'>>
+  >;
+  edges?: Partial<Record<OwdGraphEdgeType, { edgeStyle?: { color?: string; dash?: number[] } }>>;
+}
+/** The flow view's Profile with the Host's look laid over it. */
+export function owdGraphProfileWith(appearance?: OwdGraphAppearance): GraphProfile {
+  if (!appearance) return owdGraphProfile;
+  const profile = clone(owdGraphProfile) as GraphProfile;
+  for (const [kind, ui] of Object.entries(appearance.nodes ?? {})) {
+    const type = profile.nodes[kind];
+    if (type && ui) type.ui = { ...type.ui, ...clone(ui) };
+  }
+  for (const [kind, ui] of Object.entries(appearance.edges ?? {})) {
+    const type = profile.edges[kind] as GraphEdgeType | undefined;
+    if (type && ui?.edgeStyle) type.ui = { ...type.ui, edgeStyle: clone(ui.edgeStyle) };
+  }
+  return profile;
 }
 const graphDiagnostic =
   (graphId: string) =>
@@ -582,12 +616,13 @@ export function workflowDefinitionDiagnostics(
 export function createOwdGraphAdapter(
   options: OwdGraphAdapterOptions = {},
 ): GraphAdapter<OwdDefinition> {
+  const profile = owdGraphProfileWith(options.appearance);
   return {
     id: 'owd-workflow-definition',
     version: 1,
     presentationMode: 'sidecar',
     sections: true,
-    profile: () => owdGraphProfile,
+    profile: () => profile,
     project: (source, presentation) => projectOwdGraph(source, presentation),
     prepare: (source, intents) =>
       workflowDefinitionCommand(owdIntentsFromGraph(source, intents), {
