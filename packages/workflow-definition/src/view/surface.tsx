@@ -431,9 +431,15 @@ function Flow({
         onError={setNotice}
         onEdit={(intents, base) => {
           try {
-            const owd = owdIntentsFromGraph(binding.options.read().content, intents);
+            // Presentation-only edits (moves, frames) have no definition intents.
+            let owd: WorkflowDefinitionIntent[] = [];
+            try {
+              owd = owdIntentsFromGraph(binding.options.read().content, intents);
+            } catch {
+              owd = [];
+            }
             binding.apply(intents, base);
-            onEdited(owd);
+            if (owd.length) onEdited(owd);
             setNotice(undefined);
             return true;
           } catch (e) {
