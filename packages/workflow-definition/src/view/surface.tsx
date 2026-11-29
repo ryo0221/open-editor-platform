@@ -575,7 +575,9 @@ export function WorkflowDefinitionSurface({
               projection={projection}
               error={error}
               filter={flow.filter}
-              onFilter={(f) => setFlowState((v) => owdFlowViewWithFilter(v, f))}
+              onFilter={(f) =>
+                setFlowState((v) => owdFlowViewWithFilter(v, f, binding.options.read().content))
+              }
               added={flow.added}
             />
           )}

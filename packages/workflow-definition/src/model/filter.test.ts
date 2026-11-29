@@ -109,7 +109,7 @@ function flowHost(filter: OwdFlowFilter) {
       view = owdReconcileFlowView(d, view);
     },
     setFilter(f: OwdFlowFilter) {
-      view = owdFlowViewWithFilter(view, f);
+      view = owdFlowViewWithFilter(view, f, d);
     },
     get view() {
       return view;
@@ -186,5 +186,21 @@ describe('flow view state over Host revisions', () => {
     expect(g.view.added).toEqual([]);
     g.edit([addNew]);
     expect(g.shown).toContain('deliverable:new');
+  });
+  it('comes back to a phase chosen in the band when a rename right after it is undone', () => {
+    const h = flowHost(OWD_PHASES_ONLY);
+    h.setFilter({ ...OWD_PHASES_ONLY, phase: 'research' });
+    h.edit([renamePhase('research', 'survey')]);
+    h.undo();
+    expect(h.view.filter.phase).toBe('research');
+  });
+  it('keeps the exemption of an element made again by an edit, even when the definition looks as before', () => {
+    const h = flowHost(OWD_PHASES_ONLY);
+    h.edit([addNew]);
+    h.setFilter(OWD_PHASES_ONLY);
+    h.edit([{ type: 'delete', kind: 'deliverable', id: 'new' }]);
+    h.edit([addNew]);
+    expect(h.view.added).toEqual(['deliverable:new']);
+    expect(h.shown).toContain('deliverable:new');
   });
 });

@@ -126,6 +126,8 @@ export interface OwdFlowView {
   added: readonly string[];
   /** Definition (canonical JSON) → its phase filter and exemptions. */
   seen: ReadonlyMap<string, { phase: string; added: readonly string[] }>;
+  /** Set by this Editor's edit until its revision is matched: that state is new, not a return. */
+  edited?: boolean;
 }
 const SEEN_MAX = 200;
 export const owdFlowView = (filter: OwdFlowFilter): OwdFlowView => ({
@@ -133,9 +135,20 @@ export const owdFlowView = (filter: OwdFlowFilter): OwdFlowView => ({
   added: [],
   seen: new Map(),
 });
-/** The view after the person changed the filter: the exemptions end. */
-export const owdFlowViewWithFilter = (_view: OwdFlowView, filter: OwdFlowFilter): OwdFlowView =>
-  owdFlowView(filter);
+/**
+ * The view after the person changed the filter: the exemptions and what was seen end, and the
+ * definition shown now (`definition`) is recorded with the new filter, so Undo can come back to it.
+ */
+export function owdFlowViewWithFilter(
+  _view: OwdFlowView,
+  filter: OwdFlowFilter,
+  definition?: OwdDefinition,
+): OwdFlowView {
+  const view = owdFlowView(filter);
+  return definition
+    ? { ...view, seen: new Map([[canonicalJson(definition), { phase: filter.phase, added: [] }]]) }
+    : view;
+}
 /** The view after this Editor applied `intents`: added nodes are exempt; renames are followed. */
 export function owdFlowViewAfterEdit(
   view: OwdFlowView,
@@ -160,7 +173,7 @@ export function owdFlowViewAfterEdit(
       added = added.map((k) => (k === key ? to : k));
     }
   }
-  return { filter, added: [...new Set(added)], seen };
+  return { filter, added: [...new Set(added)], seen, edited: true };
 }
 /**
  * The view matched to the definition as it is now (after this Editor's edit or a Host revision),
@@ -173,7 +186,8 @@ export function owdReconcileFlowView(definition: OwdDefinition, view: OwdFlowVie
       owdElements(definition, kind).map((e) => owdElementKey({ kind, id: e.id as string })),
     ),
   );
-  const before = view.seen.get(id);
+  // Only a revision this Editor did not make (the Host's Undo and Redo) returns to a seen state.
+  const before = view.edited ? undefined : view.seen.get(id);
   let phase = before ? before.phase : view.filter.phase;
   let added = before ? [...before.added] : [...view.added];
   if (phase && !present.has(owdElementKey({ kind: 'phase', id: phase }))) phase = '';
@@ -184,6 +198,7 @@ export function owdReconcileFlowView(definition: OwdDefinition, view: OwdFlowVie
     added.every((k, n) => k === view.added[n]);
   const recorded = view.seen.get(id);
   if (
+    !view.edited &&
     same &&
     recorded?.phase === phase &&
     recorded.added.length === added.length &&
@@ -194,6 +209,7 @@ export function owdReconcileFlowView(definition: OwdDefinition, view: OwdFlowVie
   seen.delete(id);
   seen.set(id, { phase, added });
   while (seen.size > SEEN_MAX) seen.delete(seen.keys().next().value!);
+  // `edited` is left out: the edit's revision is matched.
   return {
     filter: same ? view.filter : { ...view.filter, phase },
     added: same ? view.added : added,
