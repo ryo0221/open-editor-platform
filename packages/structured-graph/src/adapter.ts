@@ -130,6 +130,9 @@ const presentationIntents = new Set<GraphIntent['type']>([
   'resize-section',
   'set-section-style',
 ]);
+/** Whether an intent changes only how the drawing looks (a sidecar write, not a source edit). */
+export const isGraphPresentationIntent = (intent: GraphIntent): boolean =>
+  presentationIntents.has(intent.type);
 /** Semantic intents that also place something: their position or frame is presentation. */
 const placingIntents = new Set<GraphIntent['type']>(['add-node', 'add-section']);
 type Prepared<S> =

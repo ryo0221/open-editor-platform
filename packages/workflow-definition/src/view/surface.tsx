@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   GraphSurface,
+  isGraphPresentationIntent,
   type GraphBinding,
   type GraphProjection,
 } from '@editor-platform/structured-graph';
@@ -431,13 +432,11 @@ function Flow({
         onError={setNotice}
         onEdit={(intents, base) => {
           try {
-            // Presentation-only edits (moves, frames) have no definition intents.
-            let owd: WorkflowDefinitionIntent[] = [];
-            try {
-              owd = owdIntentsFromGraph(binding.options.read().content, intents);
-            } catch {
-              owd = [];
-            }
+            // Presentation intents (moves, frames, looks) have no definition intents.
+            const owd = owdIntentsFromGraph(
+              binding.options.read().content,
+              intents.filter((i) => !isGraphPresentationIntent(i)),
+            );
             binding.apply(intents, base);
             if (owd.length) onEdited(owd);
             setNotice(undefined);
