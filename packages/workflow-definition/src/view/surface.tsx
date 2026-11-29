@@ -17,6 +17,7 @@ import {
   workflowDefinitionDiff,
   owdElements as elementsOf,
   owdVisibleNodes,
+  owdFilterAfterRenames,
   OWD_NO_FILTER,
   OWD_PHASES_ONLY,
   type OwdFlowFilter,
@@ -105,7 +106,9 @@ function FlowFilterBand({
       <label>
         工程で絞る{' '}
         <select
-          value={filter.phase}
+          value={
+            elementsOf(definition, 'phase').some((p) => p.id === filter.phase) ? filter.phase : ''
+          }
           onChange={(e) => onChange({ ...filter, phase: e.target.value })}
         >
           <option value="">すべての工程</option>
@@ -501,6 +504,11 @@ export function WorkflowDefinitionSurface({
           if (moved) setPresentation?.(moved);
         }
         if (made.length) setAdded((a) => [...a, ...made]);
+        if (intents.some((i) => i.type === 'rename-id')) {
+          const next = owdFilterAfterRenames(filter, [...added, ...made], intents);
+          setFilter(next.filter);
+          setAdded(next.added);
+        }
         return undefined;
       } catch (e) {
         return e instanceof Error ? e.message : String(e);

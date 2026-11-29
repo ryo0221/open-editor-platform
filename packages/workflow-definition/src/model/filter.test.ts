@@ -3,6 +3,7 @@ import { sampleDefinition } from './fixtures';
 import {
   OWD_NO_FILTER,
   OWD_PHASES_ONLY,
+  owdFilterAfterRenames,
   owdVisibleNodes,
   projectOwdGraph,
   type OwdFlowFilter,
@@ -34,7 +35,7 @@ describe('flow filter (the view state of the flow tab)', () => {
       'phase:research',
       'phase:review',
     ]);
-    expect(shown({ ...OWD_NO_FILTER, phase: 'missing' })).toEqual([]);
+    expect(shown({ ...OWD_NO_FILTER, phase: 'missing' })).toHaveLength(graph.nodes.length);
   });
   it('narrows to the selected node and the nodes one edge away, only with a selection', () => {
     const around = { ...OWD_NO_FILTER, around: true };
@@ -70,5 +71,22 @@ describe('flow filter (the view state of the flow tab)', () => {
       'phase:review',
     ]);
     expect(JSON.stringify(def)).toBe(before);
+  });
+  it('narrows nothing for a phase that is gone or a selected section', () => {
+    const all = graph.nodes.map((n) => n.id).sort();
+    expect(shown({ ...OWD_NO_FILTER, phase: 'gone' })).toEqual(all);
+    expect(shown({ ...OWD_NO_FILTER, around: true }, { selected: 'section:early' })).toEqual(all);
+  });
+  it('follows renamed IDs in the phase filter and the added nodes', () => {
+    const out = owdFilterAfterRenames(
+      { ...OWD_PHASES_ONLY, phase: 'research' },
+      ['deliverable:new', 'phase:plan'],
+      [
+        { type: 'rename-id', kind: 'phase', id: 'research', to: 'survey' },
+        { type: 'rename-id', kind: 'deliverable', id: 'new', to: 'brief' },
+      ],
+    );
+    expect(out.filter.phase).toBe('survey');
+    expect(out.added).toEqual(['deliverable:brief', 'phase:plan']);
   });
 });

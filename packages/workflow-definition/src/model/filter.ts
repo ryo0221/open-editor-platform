@@ -1,6 +1,7 @@
 import type { GraphDocument } from '@editor-platform/structured-graph/model';
 import { owdElementKey, owdElements } from './ids';
 import { type OwdDefinition } from './types';
+import type { WorkflowDefinitionIntent } from './commands';
 
 /** The element kinds the flow view draws as nodes. */
 export type OwdFlowKind = 'phase' | 'deliverable' | 'acceptance' | 'role';
@@ -14,11 +15,11 @@ export interface OwdFlowFilter {
   /** Kinds shown (true) or hidden (false). */
   kinds: Record<OwdFlowKind, boolean>;
   /**
-   * A phase ID, or '' for all phases. Shows the phase, the phases right before and after it, its
+   * A phase ID, or '' for all phases (a phase ID that is not in the definition counts as ''). Shows the phase, the phases right before and after it, its
    * deliverables and the deliverables they use, and its acceptance.
    */
   phase: string;
-  /** Only the selected node and the nodes one edge away (no narrowing without a selection). */
+  /** Only the selected node and the nodes one edge away (no narrowing without a selected node). */
   around: boolean;
   /** Text in a name (phase, deliverable, role) or acceptance text; matches and their neighbours. */
   text: string;
@@ -69,27 +70,27 @@ export function owdVisibleNodes(
   const sets: Set<string>[] = [
     new Set(all.filter((k) => filter.kinds[kindOf.get(k) as OwdFlowKind] === true)),
   ];
-  if (filter.phase) {
-    const phases = owdElements(definition, 'phase');
-    const p = phases.find((x) => x.id === filter.phase);
+  const phases = owdElements(definition, 'phase');
+  const p = filter.phase ? phases.find((x) => x.id === filter.phase) : undefined;
+  // A phase that is gone (deleted, renamed, undone) narrows nothing, as the band shows "all".
+  if (p) {
     const keys = new Set<string>();
     const str = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
-    if (p) {
-      const phase = (id: string) => keys.add(owdElementKey({ kind: 'phase', id }));
-      phase(filter.phase);
-      for (const a of str(p.after)) phase(a);
-      for (const q of phases) if (str(q.after).includes(filter.phase)) phase(q.id as string);
-      for (const d of str(p.deliverables)) {
-        keys.add(owdElementKey({ kind: 'deliverable', id: d }));
-        const made = owdElements(definition, 'deliverable').find((x) => x.id === d);
-        for (const u of str(made?.uses)) keys.add(owdElementKey({ kind: 'deliverable', id: u }));
-      }
-      for (const a of str(p.acceptance)) keys.add(owdElementKey({ kind: 'acceptance', id: a }));
+    const phase = (id: string) => keys.add(owdElementKey({ kind: 'phase', id }));
+    phase(filter.phase);
+    for (const a of str(p.after)) phase(a);
+    for (const q of phases) if (str(q.after).includes(filter.phase)) phase(q.id as string);
+    for (const d of str(p.deliverables)) {
+      keys.add(owdElementKey({ kind: 'deliverable', id: d }));
+      const made = owdElements(definition, 'deliverable').find((x) => x.id === d);
+      for (const u of str(made?.uses)) keys.add(owdElementKey({ kind: 'deliverable', id: u }));
     }
+    for (const a of str(p.acceptance)) keys.add(owdElementKey({ kind: 'acceptance', id: a }));
     sets.push(keys);
   }
-  if (filter.around && context.selected)
-    sets.push(around(all.includes(context.selected) ? [context.selected] : []));
+  // Only a selected node narrows; a selected section (a frame, not a node) does not.
+  if (filter.around && context.selected && all.includes(context.selected))
+    sets.push(around([context.selected]));
   const text = filter.text.trim().toLowerCase();
   if (text) {
     const hits: string[] = [];
@@ -103,4 +104,24 @@ export function owdVisibleNodes(
   }
   const added = new Set(context.added ?? []);
   return all.filter((k) => added.has(k) || sets.every((s) => s.has(k)));
+}
+
+/**
+ * The filter and the added-node list after successful edits: a renamed phase stays the phase
+ * filter, and a renamed added element stays shown.
+ */
+export function owdFilterAfterRenames(
+  filter: OwdFlowFilter,
+  added: readonly string[],
+  intents: readonly WorkflowDefinitionIntent[],
+): { filter: OwdFlowFilter; added: string[] } {
+  let next = filter;
+  let keys = [...added];
+  for (const i of intents) {
+    if (i.type !== 'rename-id') continue;
+    if (i.kind === 'phase' && next.phase === i.id) next = { ...next, phase: i.to };
+    const from = owdElementKey({ kind: i.kind, id: i.id });
+    keys = keys.map((k) => (k === from ? owdElementKey({ kind: i.kind, id: i.to }) : k));
+  }
+  return { filter: next, added: keys };
 }
