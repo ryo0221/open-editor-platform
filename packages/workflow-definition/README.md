@@ -32,9 +32,10 @@ kinds, rules and roles each have their own.
   its neighbours, the selected node and its neighbours, text). It is view state only: it never
   changes the definition. `OwdFlowView` (`owdFlowViewAfterEdit`, `owdFlowViewWithFilter`,
   `owdReconcileFlowView`) is its state over the Host's revisions: elements added since the filter
-  last changed stay shown until the person changes the filter; renamed IDs are followed, also
-  through the Host's Undo and Redo of the rename; a filtered phase that is gone clears the phase
-  filter (it does not come back on its own), and exemptions of gone elements are dropped.
+  last changed stay shown until the person changes the filter; this Editor's renames are followed,
+  and a definition seen before (the Host's Undo and Redo) brings back its phase filter and
+  exemptions, so they keep their element's identity even when an ID is used again. Deleting the
+  filtered phase clears the phase filter for good; exemptions of gone elements are dropped.
 - `workflowDefinitionDiff`: what changed from a version to the draft, by element ID.
 - `owdMindmapLink`, `owdBranchStatus`, `owdLinkedBranches`, `owdRenameLinkRequests`: the Mind Map
   branch link (`owd:<definition id>` / `<kind>:<id>`), its state against the definition (linked,

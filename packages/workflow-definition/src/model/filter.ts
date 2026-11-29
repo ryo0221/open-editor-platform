@@ -1,3 +1,4 @@
+import { canonicalJson } from '@editor-platform/artifact-core';
 import type { GraphDocument } from '@editor-platform/structured-graph/model';
 import { owdElementKey, owdElements } from './ids';
 import { type OwdDefinition } from './types';
@@ -108,108 +109,94 @@ export function owdVisibleNodes(
 
 /**
  * The flow view's state: the filter, the nodes added since the filter last changed (shown whatever
- * it says, so a new element never disappears as it is made) and the ID changes seen while open.
+ * it says, so a new element never disappears as it is made), and what the ID-bound parts (the
+ * phase filter and the exemptions) were for each definition seen while open.
  *
  * Contract with the Host's revisions (its Undo and Redo arrive only as a new definition):
- * - An explicit filter change (the band, clearing) drops the added-node exemptions.
- * - A phase filter or an exemption whose element is renamed follows the new ID, by this Editor's
- *   edit and by the Host undoing or redoing that rename (`renames` maps the IDs both ways).
- * - A phase filter whose phase is gone (deleted, or undone away) is cleared, so it never comes
- *   back on its own when that ID returns; an exemption whose element is gone is dropped.
+ * - An explicit filter change (the band, clearing) drops the exemptions and what was seen.
+ * - This Editor's rename of the filtered phase or an exempt element follows the new ID.
+ * - A definition seen before (Undo and Redo return earlier definitions) brings back its phase
+ *   filter and exemptions, so a rename that is undone or redone keeps them by identity, also
+ *   when an ID was used again in between.
+ * - Deleting the filtered phase clears the phase filter for good (Undo does not filter again);
+ *   a phase filter or exemption whose element is otherwise gone is cleared or dropped.
  */
 export interface OwdFlowView {
   filter: OwdFlowFilter;
   added: readonly string[];
-  renames: readonly { from: string; to: string }[];
+  /** Definition (canonical JSON) → its phase filter and exemptions. */
+  seen: ReadonlyMap<string, { phase: string; added: readonly string[] }>;
 }
+const SEEN_MAX = 200;
 export const owdFlowView = (filter: OwdFlowFilter): OwdFlowView => ({
   filter,
   added: [],
-  renames: [],
+  seen: new Map(),
 });
 /** The view after the person changed the filter: the exemptions end. */
-export const owdFlowViewWithFilter = (view: OwdFlowView, filter: OwdFlowFilter): OwdFlowView => ({
-  ...view,
-  filter,
-  added: [],
-});
+export const owdFlowViewWithFilter = (_view: OwdFlowView, filter: OwdFlowFilter): OwdFlowView =>
+  owdFlowView(filter);
 /** The view after this Editor applied `intents`: added nodes are exempt; renames are followed. */
 export function owdFlowViewAfterEdit(
   view: OwdFlowView,
   intents: readonly WorkflowDefinitionIntent[],
 ): OwdFlowView {
-  let { filter } = view;
+  let { filter, seen } = view;
   let added = [...view.added];
-  let renames = [...view.renames];
-  const forget = (key: string) => {
-    renames = renames.filter((r) => r.from !== key && r.to !== key);
-  };
   for (const i of intents) {
-    const key = 'id' in i && 'kind' in i ? owdElementKey({ kind: i.kind, id: i.id }) : undefined;
-    // An added or deleted element is not the one a rename history names: a reused ID is new.
-    if (i.type === 'add' && key) {
-      forget(key);
-      if ((owdFlowKinds as readonly string[]).includes(i.kind)) added.push(key);
-    }
-    if (i.type === 'delete' && key) {
-      forget(key);
+    if (!('kind' in i) || !('id' in i)) continue;
+    const key = owdElementKey({ kind: i.kind, id: i.id });
+    if (i.type === 'add' && (owdFlowKinds as readonly string[]).includes(i.kind)) added.push(key);
+    if (i.type === 'delete') {
       added = added.filter((k) => k !== key);
-      if (i.kind === 'phase' && filter.phase === i.id) filter = { ...filter, phase: '' };
+      if (i.kind === 'phase' && filter.phase === i.id) {
+        filter = { ...filter, phase: '' };
+        seen = new Map();
+      }
     }
-    if (i.type !== 'rename-id') continue;
-    const from = owdElementKey({ kind: i.kind, id: i.id });
-    const to = owdElementKey({ kind: i.kind, id: i.to });
-    renames.push({ from, to });
-    if (i.kind === 'phase' && filter.phase === i.id) filter = { ...filter, phase: i.to };
-    added = added.map((k) => (k === from ? to : k));
+    if (i.type === 'rename-id') {
+      const to = owdElementKey({ kind: i.kind, id: i.to });
+      if (i.kind === 'phase' && filter.phase === i.id) filter = { ...filter, phase: i.to };
+      added = added.map((k) => (k === key ? to : k));
+    }
   }
-  return { filter, added, renames };
+  return { filter, added: [...new Set(added)], seen };
 }
 /**
- * The view matched to the definition as it is now (after any Host revision). Returns `view` itself
- * when nothing changes.
+ * The view matched to the definition as it is now (after this Editor's edit or a Host revision),
+ * recording it as seen. Returns `view` itself when nothing changes.
  */
 export function owdReconcileFlowView(definition: OwdDefinition, view: OwdFlowView): OwdFlowView {
+  const id = canonicalJson(definition);
   const present = new Set(
     owdFlowKinds.flatMap((kind) =>
       owdElements(definition, kind).map((e) => owdElementKey({ kind, id: e.id as string })),
     ),
   );
-  // A key that is gone: the nearest ID it was renamed from or to that is here (Undo/Redo), through
-  // IDs that are gone too, so one Undo of several renames in a row (a → b → c) still finds it.
-  const follow = (key: string): string | undefined => {
-    const seen = new Set([key]);
-    let frontier = [key];
-    while (frontier.length) {
-      const next: string[] = [];
-      for (const k of frontier)
-        for (let n = view.renames.length - 1; n >= 0; n--) {
-          const r = view.renames[n]!;
-          const other = r.to === k ? r.from : r.from === k ? r.to : undefined;
-          if (other === undefined || seen.has(other)) continue;
-          if (present.has(other)) return other;
-          seen.add(other);
-          next.push(other);
-        }
-      frontier = next;
-    }
-    return undefined;
+  const before = view.seen.get(id);
+  let phase = before ? before.phase : view.filter.phase;
+  let added = before ? [...before.added] : [...view.added];
+  if (phase && !present.has(owdElementKey({ kind: 'phase', id: phase }))) phase = '';
+  added = added.filter((k) => present.has(k));
+  const same =
+    phase === view.filter.phase &&
+    added.length === view.added.length &&
+    added.every((k, n) => k === view.added[n]);
+  const recorded = view.seen.get(id);
+  if (
+    same &&
+    recorded?.phase === phase &&
+    recorded.added.length === added.length &&
+    recorded.added.every((k, n) => k === added[n])
+  )
+    return view;
+  const seen = new Map(view.seen);
+  seen.delete(id);
+  seen.set(id, { phase, added });
+  while (seen.size > SEEN_MAX) seen.delete(seen.keys().next().value!);
+  return {
+    filter: same ? view.filter : { ...view.filter, phase },
+    added: same ? view.added : added,
+    seen,
   };
-  let changed = false;
-  let { filter } = view;
-  if (filter.phase) {
-    const key = owdElementKey({ kind: 'phase', id: filter.phase });
-    if (!present.has(key)) {
-      const to = follow(key);
-      filter = { ...filter, phase: to ? to.slice('phase:'.length) : '' };
-      changed = true;
-    }
-  }
-  const added = view.added.flatMap((k) => {
-    if (present.has(k)) return [k];
-    changed = true;
-    const to = follow(k);
-    return to ? [to] : [];
-  });
-  return changed ? { ...view, filter, added: [...new Set(added)] } : view;
 }

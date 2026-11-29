@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   GraphSurface,
   type GraphBinding,
@@ -473,14 +473,21 @@ export function WorkflowDefinitionSurface({
     // The Host's revision covers the source and the sidecar.
   }, [binding, revision]);
   // Match the view to the definition as it is now (this Editor's edits and the Host's Undo/Redo).
+  // Matched once per Host revision (this Editor's edits come back as one), never against a stale
+  // definition between an edit and its revision.
+  const reconciledAt = useRef<string | undefined>(undefined);
   const flow = useMemo(
-    () => owdReconcileFlowView(source.content, flowState),
+    () =>
+      reconciledAt.current === revision
+        ? flowState
+        : owdReconcileFlowView(source.content, flowState),
     // The Host's revision covers the source.
     [flowState, revision],
   );
   useEffect(() => {
+    reconciledAt.current = revision;
     if (flow !== flowState) setFlowState(flow);
-  }, [flow, flowState]);
+  }, [flow, flowState, revision]);
   const diagnostics = useMemo(
     () => workflowDefinitionDiagnostics(source.content, check),
     [revision, check],

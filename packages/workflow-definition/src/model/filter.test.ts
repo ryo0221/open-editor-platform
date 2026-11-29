@@ -8,6 +8,8 @@ import {
   owdFlowViewWithFilter,
   owdReconcileFlowView,
   applyWorkflowDefinitionIntents,
+  type OwdDefinition,
+  type WorkflowDefinitionIntent,
   owdVisibleNodes,
   projectOwdGraph,
   type OwdFlowFilter,
@@ -81,93 +83,108 @@ describe('flow filter (the view state of the flow tab)', () => {
     expect(shown({ ...OWD_NO_FILTER, phase: 'gone' })).toEqual(all);
     expect(shown({ ...OWD_NO_FILTER, around: true }, { selected: 'section:early' })).toEqual(all);
   });
-  it('follows renamed IDs in the phase filter and the added nodes, also when the Host undoes and redoes the rename', () => {
-    const add = {
-      type: 'add',
-      kind: 'deliverable',
-      id: 'new',
-      fields: { name: '新しい' },
-    } as const;
-    const rename = [
-      { type: 'rename-id', kind: 'phase', id: 'research', to: 'survey' },
+});
+
+/** A Host with snapshot Undo/Redo, and the Surface's view state matched once per revision. */
+function flowHost(filter: OwdFlowFilter) {
+  const past: OwdDefinition[] = [],
+    future: OwdDefinition[] = [];
+  let d = def;
+  let view = owdReconcileFlowView(d, owdFlowView(filter));
+  return {
+    edit(intents: WorkflowDefinitionIntent[]) {
+      past.push(d);
+      future.length = 0;
+      d = applyWorkflowDefinitionIntents(d, intents);
+      view = owdReconcileFlowView(d, owdFlowViewAfterEdit(view, intents));
+    },
+    undo() {
+      future.push(d);
+      d = past.pop()!;
+      view = owdReconcileFlowView(d, view);
+    },
+    redo() {
+      past.push(d);
+      d = future.pop()!;
+      view = owdReconcileFlowView(d, view);
+    },
+    setFilter(f: OwdFlowFilter) {
+      view = owdFlowViewWithFilter(view, f);
+    },
+    get view() {
+      return view;
+    },
+    get shown() {
+      return owdVisibleNodes(d, projectOwdGraph(d), view.filter, view);
+    },
+  };
+}
+const renamePhase = (id: string, to: string): WorkflowDefinitionIntent => ({
+  type: 'rename-id',
+  kind: 'phase',
+  id,
+  to,
+});
+const addNew: WorkflowDefinitionIntent = {
+  type: 'add',
+  kind: 'deliverable',
+  id: 'new',
+  fields: { name: '新しい' },
+};
+
+describe('flow view state over Host revisions', () => {
+  it('follows renames of the filtered phase and an added element through Undo and Redo', () => {
+    const h = flowHost({ ...OWD_PHASES_ONLY, phase: 'research' });
+    h.edit([addNew]);
+    h.edit([
+      renamePhase('research', 'survey'),
       { type: 'rename-id', kind: 'deliverable', id: 'new', to: 'brief' },
-    ] as const;
-    const added = applyWorkflowDefinitionIntents(def, [add]);
-    const renamed = applyWorkflowDefinitionIntents(added, [...rename]);
-    let view = owdFlowViewAfterEdit(owdFlowView({ ...OWD_PHASES_ONLY, phase: 'research' }), [add]);
-    view = owdFlowViewAfterEdit(view, rename);
-    expect([view.filter.phase, view.added]).toEqual(['survey', ['deliverable:brief']]);
-    expect(owdReconcileFlowView(renamed, view)).toBe(view);
-    // Host Undo: the old IDs come back
-    const undone = owdReconcileFlowView(added, view);
-    expect([undone.filter.phase, undone.added]).toEqual(['research', ['deliverable:new']]);
-    expect(owdVisibleNodes(added, projectOwdGraph(added), undone.filter, undone)).toContain(
-      'deliverable:new',
-    );
-    // Host Redo: the new IDs again
-    const redone = owdReconcileFlowView(renamed, undone);
-    expect([redone.filter.phase, redone.added]).toEqual(['survey', ['deliverable:brief']]);
-  });
-  it('clears a phase filter whose phase is gone and drops exemptions of gone elements, so they never come back on their own', () => {
-    const gone = applyWorkflowDefinitionIntents(def, [
-      { type: 'delete', kind: 'phase', id: 'review', cascade: true },
     ]);
-    const view = {
-      ...owdFlowView({ ...OWD_PHASES_ONLY, phase: 'review' }),
-      added: ['phase:review'],
-    };
-    const cleared = owdReconcileFlowView(gone, view);
-    expect([cleared.filter.phase, cleared.added]).toEqual(['', []]);
-    // Undo brings the phase back; the filter stays cleared
-    expect(owdReconcileFlowView(def, cleared)).toBe(cleared);
-  });
-  it('ends the exemptions when the person changes the filter', () => {
-    const add = {
-      type: 'add',
-      kind: 'deliverable',
-      id: 'new',
-      fields: { name: '新しい' },
-    } as const;
-    const next = applyWorkflowDefinitionIntents(def, [add]);
-    const view = owdFlowViewAfterEdit(owdFlowView(OWD_NO_FILTER), [add]);
-    expect(view.added).toEqual(['deliverable:new']);
-    const off = owdFlowViewWithFilter(view, {
-      ...OWD_NO_FILTER,
-      kinds: { ...OWD_NO_FILTER.kinds, deliverable: false },
-    });
-    expect(off.added).toEqual([]);
-    expect(owdVisibleNodes(next, projectOwdGraph(next), off.filter, off)).not.toContain(
-      'deliverable:new',
-    );
+    expect([h.view.filter.phase, h.view.added]).toEqual(['survey', ['deliverable:brief']]);
+    h.undo();
+    expect([h.view.filter.phase, h.view.added]).toEqual(['research', ['deliverable:new']]);
+    expect(h.shown).toContain('deliverable:new');
+    h.redo();
+    expect([h.view.filter.phase, h.view.added]).toEqual(['survey', ['deliverable:brief']]);
   });
   it('follows a chain of renames that one Undo or Redo reverses at once', () => {
-    const chain = [
-      { type: 'rename-id', kind: 'phase', id: 'research', to: 'survey' },
-      { type: 'rename-id', kind: 'phase', id: 'survey', to: 'discovery' },
-    ] as const;
-    const after = applyWorkflowDefinitionIntents(def, [...chain]);
-    const view = owdFlowViewAfterEdit(
-      owdFlowView({ ...OWD_PHASES_ONLY, phase: 'research' }),
-      chain,
-    );
-    expect(view.filter.phase).toBe('discovery');
-    const undone = owdReconcileFlowView(def, view);
-    expect(undone.filter.phase).toBe('research');
-    expect(owdReconcileFlowView(after, undone).filter.phase).toBe('discovery');
+    const h = flowHost({ ...OWD_PHASES_ONLY, phase: 'research' });
+    h.edit([renamePhase('research', 'survey'), renamePhase('survey', 'discovery')]);
+    expect(h.view.filter.phase).toBe('discovery');
+    h.undo();
+    expect(h.view.filter.phase).toBe('research');
+    h.redo();
+    expect(h.view.filter.phase).toBe('discovery');
   });
-  it('does not take a new element with a reused ID for a renamed one, and a deleted filtered phase clears the filter', () => {
-    const steps = [
-      [{ type: 'rename-id', kind: 'phase', id: 'research', to: 'survey' }],
-      [{ type: 'add', kind: 'phase', id: 'research', fields: { name: '別の工程' } }],
-      [{ type: 'delete', kind: 'phase', id: 'survey', cascade: true }],
-    ] as const;
-    let d = def;
-    let view = owdFlowView({ ...OWD_PHASES_ONLY, phase: 'research' });
-    for (const step of steps) {
-      d = applyWorkflowDefinitionIntents(d, [...step]);
-      view = owdReconcileFlowView(d, owdFlowViewAfterEdit(view, step));
-    }
-    expect(view.filter.phase).toBe('');
-    expect(view.renames).toEqual([]);
+  it('keeps the identity of a renamed phase when its old ID is used again, also after undoing both', () => {
+    const h = flowHost({ ...OWD_PHASES_ONLY, phase: 'research' });
+    h.edit([renamePhase('research', 'survey')]);
+    h.edit([{ type: 'add', kind: 'phase', id: 'research', fields: { name: '別の工程' } }]);
+    expect(h.view.filter.phase).toBe('survey');
+    h.edit([{ type: 'delete', kind: 'phase', id: 'survey', cascade: true }]);
+    expect(h.view.filter.phase).toBe('');
+    // Undo of the delete does not filter again
+    h.undo();
+    expect(h.view.filter.phase).toBe('');
+    const g = flowHost({ ...OWD_PHASES_ONLY, phase: 'research' });
+    g.edit([renamePhase('research', 'survey')]);
+    g.edit([{ type: 'add', kind: 'phase', id: 'research', fields: { name: '別の工程' } }]);
+    g.undo();
+    g.undo();
+    expect(g.view.filter.phase).toBe('research');
+  });
+  it('ends the exemptions when the person changes the filter, and drops exemptions of gone elements', () => {
+    const h = flowHost(OWD_NO_FILTER);
+    h.edit([addNew]);
+    expect(h.view.added).toEqual(['deliverable:new']);
+    h.setFilter({ ...OWD_NO_FILTER, kinds: { ...OWD_NO_FILTER.kinds, deliverable: false } });
+    expect(h.view.added).toEqual([]);
+    expect(h.shown).not.toContain('deliverable:new');
+    const g = flowHost(OWD_PHASES_ONLY);
+    g.edit([addNew]);
+    g.edit([{ type: 'delete', kind: 'deliverable', id: 'new' }]);
+    expect(g.view.added).toEqual([]);
+    g.edit([addNew]);
+    expect(g.shown).toContain('deliverable:new');
   });
 });
