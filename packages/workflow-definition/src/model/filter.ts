@@ -140,10 +140,22 @@ export function owdFlowViewAfterEdit(
 ): OwdFlowView {
   let { filter } = view;
   let added = [...view.added];
-  const renames = [...view.renames];
+  let renames = [...view.renames];
+  const forget = (key: string) => {
+    renames = renames.filter((r) => r.from !== key && r.to !== key);
+  };
   for (const i of intents) {
-    if (i.type === 'add' && (owdFlowKinds as readonly string[]).includes(i.kind))
-      added.push(owdElementKey({ kind: i.kind, id: i.id }));
+    const key = 'id' in i && 'kind' in i ? owdElementKey({ kind: i.kind, id: i.id }) : undefined;
+    // An added or deleted element is not the one a rename history names: a reused ID is new.
+    if (i.type === 'add' && key) {
+      forget(key);
+      if ((owdFlowKinds as readonly string[]).includes(i.kind)) added.push(key);
+    }
+    if (i.type === 'delete' && key) {
+      forget(key);
+      added = added.filter((k) => k !== key);
+      if (i.kind === 'phase' && filter.phase === i.id) filter = { ...filter, phase: '' };
+    }
     if (i.type !== 'rename-id') continue;
     const from = owdElementKey({ kind: i.kind, id: i.id });
     const to = owdElementKey({ kind: i.kind, id: i.to });

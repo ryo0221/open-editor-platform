@@ -155,4 +155,19 @@ describe('flow filter (the view state of the flow tab)', () => {
     expect(undone.filter.phase).toBe('research');
     expect(owdReconcileFlowView(after, undone).filter.phase).toBe('discovery');
   });
+  it('does not take a new element with a reused ID for a renamed one, and a deleted filtered phase clears the filter', () => {
+    const steps = [
+      [{ type: 'rename-id', kind: 'phase', id: 'research', to: 'survey' }],
+      [{ type: 'add', kind: 'phase', id: 'research', fields: { name: '別の工程' } }],
+      [{ type: 'delete', kind: 'phase', id: 'survey', cascade: true }],
+    ] as const;
+    let d = def;
+    let view = owdFlowView({ ...OWD_PHASES_ONLY, phase: 'research' });
+    for (const step of steps) {
+      d = applyWorkflowDefinitionIntents(d, [...step]);
+      view = owdReconcileFlowView(d, owdFlowViewAfterEdit(view, step));
+    }
+    expect(view.filter.phase).toBe('');
+    expect(view.renames).toEqual([]);
+  });
 });
