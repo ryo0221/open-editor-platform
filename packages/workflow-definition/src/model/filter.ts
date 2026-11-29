@@ -163,12 +163,23 @@ export function owdReconcileFlowView(definition: OwdDefinition, view: OwdFlowVie
       owdElements(definition, kind).map((e) => owdElementKey({ kind, id: e.id as string })),
     ),
   );
-  // A key that is gone: the other side of a rename it took part in, if that is here (Undo/Redo).
+  // A key that is gone: the nearest ID it was renamed from or to that is here (Undo/Redo), through
+  // IDs that are gone too, so one Undo of several renames in a row (a → b → c) still finds it.
   const follow = (key: string): string | undefined => {
-    for (let n = view.renames.length - 1; n >= 0; n--) {
-      const r = view.renames[n]!;
-      if (r.to === key && present.has(r.from)) return r.from;
-      if (r.from === key && present.has(r.to)) return r.to;
+    const seen = new Set([key]);
+    let frontier = [key];
+    while (frontier.length) {
+      const next: string[] = [];
+      for (const k of frontier)
+        for (let n = view.renames.length - 1; n >= 0; n--) {
+          const r = view.renames[n]!;
+          const other = r.to === k ? r.from : r.from === k ? r.to : undefined;
+          if (other === undefined || seen.has(other)) continue;
+          if (present.has(other)) return other;
+          seen.add(other);
+          next.push(other);
+        }
+      frontier = next;
     }
     return undefined;
   };

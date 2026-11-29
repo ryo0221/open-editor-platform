@@ -140,4 +140,19 @@ describe('flow filter (the view state of the flow tab)', () => {
       'deliverable:new',
     );
   });
+  it('follows a chain of renames that one Undo or Redo reverses at once', () => {
+    const chain = [
+      { type: 'rename-id', kind: 'phase', id: 'research', to: 'survey' },
+      { type: 'rename-id', kind: 'phase', id: 'survey', to: 'discovery' },
+    ] as const;
+    const after = applyWorkflowDefinitionIntents(def, [...chain]);
+    const view = owdFlowViewAfterEdit(
+      owdFlowView({ ...OWD_PHASES_ONLY, phase: 'research' }),
+      chain,
+    );
+    expect(view.filter.phase).toBe('discovery');
+    const undone = owdReconcileFlowView(def, view);
+    expect(undone.filter.phase).toBe('research');
+    expect(owdReconcileFlowView(after, undone).filter.phase).toBe('discovery');
+  });
 });
