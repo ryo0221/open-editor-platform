@@ -24,6 +24,9 @@ JSON definition that a Host owns. It adds no artifact kind. The design is
 ID namespaces follow OWD's check: phases, sections, deliverables and acceptance share one; item
 kinds, rules and roles each have their own.
 
+- `owdVisibleNodes`, `OWD_NO_FILTER`, `OWD_PHASES_ONLY`: the flow view's filter (kinds, a phase and
+  its neighbours, the selected node and its neighbours, text). It is view state only: it never
+  changes the definition, and elements added while filtered stay shown.
 - `workflowDefinitionDiff`: what changed from a version to the draft, by element ID.
 - `owdMindmapLink`, `owdBranchStatus`, `owdLinkedBranches`, `owdRenameLinkRequests`: the Mind Map
   branch link (`owd:<definition id>` / `<kind>:<id>`), its state against the definition (linked,
@@ -31,9 +34,10 @@ kinds, rules and roles each have their own.
 
 ## `.` (React views)
 
-`WorkflowDefinitionSurface({ binding, revision, check?, baseline?, initialTab? })` shows the
-definition as tabs over the same JSON: flow (`GraphSurface`, phases and sections, with deliverables
-and acceptance on request), lists (phases, sections, deliverables with their outline, acceptance,
+`WorkflowDefinitionSurface({ binding, revision, check?, baseline?, initialTab?, initialFlowFilter? })`
+shows the definition as tabs over the same JSON: flow (`GraphSurface`, phases and sections, with a
+filter band over kinds, a phase, the selected node's neighbours and text; the phase order alone by
+default, or the Host's `initialFlowFilter`), lists (phases, sections, deliverables with their outline, acceptance,
 roles), matrices (item kinds, rules, phases × deliverables, citations, coverage, acceptance ×
 rules), the definition's own fields (gates and placements read only), and the changes from
 `baseline`. Every edit goes through `binding.options.execute` as one `workflowDefinitionCommand`,

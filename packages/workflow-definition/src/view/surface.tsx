@@ -15,6 +15,12 @@ import {
   workflowDefinitionCommand,
   workflowDefinitionDiagnostics,
   workflowDefinitionDiff,
+  owdElements as elementsOf,
+  owdVisibleNodes,
+  OWD_NO_FILTER,
+  OWD_PHASES_ONLY,
+  type OwdFlowFilter,
+  type OwdFlowKind,
   type OwdDefinition,
   type OwdElementKind,
   type OwdElementRef,
@@ -57,6 +63,83 @@ export interface WorkflowDefinitionSurfaceProps {
   proposal?: WorkflowDefinitionProposal;
   /** The person applied (through the Host's `execute`) or rejected the proposal. */
   onProposal?(decision: 'applied' | 'rejected'): void;
+  /**
+   * The flow view's filter when it opens (the phase order alone by default). The filter is view
+   * state: it is not saved and never changes the definition.
+   */
+  initialFlowFilter?: OwdFlowFilter;
+}
+const flowKindLabels: Record<OwdFlowKind, string> = {
+  phase: '工程',
+  deliverable: '成果物',
+  acceptance: '達成条件',
+  role: '役割',
+};
+/** The flow view's filter band: kinds, a phase, the selected node's neighbours and text. */
+function FlowFilterBand({
+  filter,
+  onChange,
+  total,
+  shown,
+}: {
+  filter: OwdFlowFilter;
+  onChange: (f: OwdFlowFilter) => void;
+  total: number;
+  shown: number;
+}) {
+  const { definition } = useWorkflow();
+  return (
+    <div className="ep-wd-filter" role="group" aria-label="Flow filter">
+      {(['phase', 'deliverable', 'acceptance', 'role'] as const).map((k) => (
+        <label key={k}>
+          <input
+            type="checkbox"
+            checked={filter.kinds[k]}
+            onChange={(e) =>
+              onChange({ ...filter, kinds: { ...filter.kinds, [k]: e.target.checked } })
+            }
+          />{' '}
+          {flowKindLabels[k]}
+        </label>
+      ))}
+      <label>
+        工程で絞る{' '}
+        <select
+          value={filter.phase}
+          onChange={(e) => onChange({ ...filter, phase: e.target.value })}
+        >
+          <option value="">すべての工程</option>
+          {elementsOf(definition, 'phase').map((p) => (
+            <option key={String(p.id)} value={String(p.id)}>
+              {typeof p.name === 'string' && p.name ? p.name : String(p.id)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={filter.around}
+          onChange={(e) => onChange({ ...filter, around: e.target.checked })}
+        />{' '}
+        選んだノードとつながるノードだけ
+      </label>
+      <label>
+        文字で探す{' '}
+        <input
+          type="search"
+          value={filter.text}
+          onChange={(e) => onChange({ ...filter, text: e.target.value })}
+        />
+      </label>
+      <output aria-label="Shown nodes">
+        {total} 個のうち {shown} 個を表示
+      </output>
+      <button type="button" onClick={() => onChange(OWD_NO_FILTER)}>
+        絞り込みを外す
+      </button>
+    </div>
+  );
 }
 export type WorkflowDefinitionTab = 'flow' | 'lists' | 'matrix' | 'info' | 'mindmap' | 'changes';
 type Tab = WorkflowDefinitionTab;
@@ -283,27 +366,34 @@ function Flow({
   binding,
   projection,
   error,
+  filter,
+  onFilter,
+  added,
 }: {
   binding: GraphBinding<OwdDefinition>;
   projection?: GraphProjection;
   error?: string;
+  filter: OwdFlowFilter;
+  onFilter: (f: OwdFlowFilter) => void;
+  added: readonly string[];
 }) {
-  const { readOnly, selected, select } = useWorkflow();
-  const [all, setAll] = useState(false),
-    [notice, setNotice] = useState<string>();
+  const { definition, readOnly, selected, select } = useWorkflow();
+  const [notice, setNotice] = useState<string>();
   if (!projection) return <p role="alert">{error}</p>;
-  const phasesOnly = projection.graph.nodes.filter((n) => n.type === 'phase').map((n) => n.id);
+  const selectedKey =
+    selected && graphKinds.has(selected.kind) ? owdElementKey(selected) : undefined;
+  const visible = owdVisibleNodes(definition, projection.graph, filter, {
+    selected: selectedKey,
+    added,
+  });
   return (
     <div className="ep-wd-flow">
-      <label className="ep-wd-toggle">
-        <input
-          type="checkbox"
-          checked={all}
-          onChange={(e) => setAll(e.target.checked)}
-          aria-label="Show deliverables and acceptance"
-        />
-        成果物と条件も見る
-      </label>
+      <FlowFilterBand
+        filter={filter}
+        onChange={onFilter}
+        total={projection.graph.nodes.length}
+        shown={visible.length}
+      />
       {notice && (
         <p role="status" className="ep-wd-error">
           {notice}
@@ -317,13 +407,12 @@ function Flow({
         readOnly={readOnly}
         locale="ja"
         initialView="fit"
-        visibleNodeIds={all ? undefined : phasesOnly}
-        visibleEdgeTypes={all ? undefined : ['after']}
+        visibleNodeIds={visible}
         fitOnFilterChange
         toolbar={{ source: false, palette: false, addNode: false, addSection: false }}
         shapeOnCreate={false}
         sectionDrop={binding.sectionDrop}
-        selectedId={selected && graphKinds.has(selected.kind) ? owdElementKey(selected) : undefined}
+        selectedId={selectedKey}
         select={(id) => {
           const ref = parseOwdElementKey(id);
           select(ref && graphKinds.has(ref.kind) ? ref : undefined);
@@ -356,8 +445,11 @@ export function WorkflowDefinitionSurface({
   mindmap,
   proposal,
   onProposal,
+  initialFlowFilter = OWD_PHASES_ONLY,
 }: WorkflowDefinitionSurfaceProps) {
   const [notice, setNotice] = useState<string>();
+  const [filter, setFilter] = useState<OwdFlowFilter>(initialFlowFilter),
+    [added, setAdded] = useState<string[]>([]);
   const [tab, setTab] = useState<Tab>(
       (initialTab === 'changes' && !baseline) || (initialTab === 'mindmap' && !mindmap)
         ? 'flow'
@@ -396,12 +488,19 @@ export function WorkflowDefinitionSurface({
         // A changed ID takes its saved place and frame along, in the same Undo record when the
         // Host can write both together.
         const moved = owdRenamedPresentation(getPresentation?.(), intents, !commitWithPresentation);
+        // An element added while the flow is filtered is shown at once (the filter would hide it).
+        const made = intents.flatMap((i) =>
+          i.type === 'add' && graphKinds.has(i.kind)
+            ? [owdElementKey({ kind: i.kind, id: i.id })]
+            : [],
+        );
         if (moved && commitWithPresentation)
           commitWithPresentation({ command, presentation: moved, base: binding.project().stamp });
         else {
           binding.options.execute(command);
           if (moved) setPresentation?.(moved);
         }
+        if (made.length) setAdded((a) => [...a, ...made]);
         return undefined;
       } catch (e) {
         return e instanceof Error ? e.message : String(e);
@@ -451,7 +550,16 @@ export function WorkflowDefinitionSurface({
           ))}
         </div>
         <div role="tabpanel" aria-label={tabLabels[tab]} className="ep-wd-panel">
-          {tab === 'flow' && <Flow binding={binding} projection={projection} error={error} />}
+          {tab === 'flow' && (
+            <Flow
+              binding={binding}
+              projection={projection}
+              error={error}
+              filter={filter}
+              onFilter={setFilter}
+              added={added}
+            />
+          )}
           {tab === 'lists' && <WorkflowLists />}
           {tab === 'matrix' && <WorkflowMatrices />}
           {tab === 'info' && <Info />}

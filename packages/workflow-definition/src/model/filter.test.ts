@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import { sampleDefinition } from './fixtures';
+import {
+  OWD_NO_FILTER,
+  OWD_PHASES_ONLY,
+  owdVisibleNodes,
+  projectOwdGraph,
+  type OwdFlowFilter,
+} from './index';
+
+const def = sampleDefinition();
+const graph = projectOwdGraph(def);
+const shown = (filter: OwdFlowFilter, context?: Parameters<typeof owdVisibleNodes>[3]) =>
+  owdVisibleNodes(def, graph, filter, context).sort();
+
+describe('flow filter (the view state of the flow tab)', () => {
+  it('shows the phase order alone by default, and everything without a filter', () => {
+    expect(shown(OWD_PHASES_ONLY)).toEqual(['phase:plan', 'phase:research', 'phase:review']);
+    expect(shown(OWD_NO_FILTER)).toEqual(graph.nodes.map((n) => n.id).sort());
+    expect(shown(OWD_NO_FILTER)).toHaveLength(8);
+  });
+  it('narrows to a phase: the phases next to it, its deliverables and what they use, its acceptance', () => {
+    expect(shown({ ...OWD_NO_FILTER, phase: 'plan' })).toEqual([
+      'acceptance:plan.ok',
+      'deliverable:notes',
+      'deliverable:plan-doc',
+      'phase:plan',
+      'phase:research',
+      'phase:review',
+    ]);
+    // Every part narrows at once: with the phase order alone, only the phases stay
+    expect(shown({ ...OWD_PHASES_ONLY, phase: 'plan' })).toEqual([
+      'phase:plan',
+      'phase:research',
+      'phase:review',
+    ]);
+    expect(shown({ ...OWD_NO_FILTER, phase: 'missing' })).toEqual([]);
+  });
+  it('narrows to the selected node and the nodes one edge away, only with a selection', () => {
+    const around = { ...OWD_NO_FILTER, around: true };
+    expect(shown(around, { selected: 'deliverable:notes' })).toEqual([
+      'acceptance:notes.ok',
+      'deliverable:notes',
+      'deliverable:plan-doc',
+      'phase:research',
+    ]);
+    expect(shown(around)).toHaveLength(8);
+  });
+  it('finds text in names and acceptance text, with the neighbours of each match', () => {
+    expect(shown({ ...OWD_NO_FILTER, text: ' 計画 ' })).toEqual([
+      'acceptance:plan.ok',
+      'deliverable:notes',
+      'deliverable:plan-doc',
+      'phase:plan',
+      'phase:research',
+      'phase:review',
+    ]);
+    expect(shown({ ...OWD_NO_FILTER, text: '事実がある' })).toEqual([
+      'acceptance:notes.ok',
+      'deliverable:notes',
+      'phase:research',
+    ]);
+  });
+  it('always shows a node added while filtered, and never changes the definition', () => {
+    const before = JSON.stringify(def);
+    expect(shown(OWD_PHASES_ONLY, { added: ['deliverable:notes', 'phase:gone'] })).toEqual([
+      'deliverable:notes',
+      'phase:plan',
+      'phase:research',
+      'phase:review',
+    ]);
+    expect(JSON.stringify(def)).toBe(before);
+  });
+});
