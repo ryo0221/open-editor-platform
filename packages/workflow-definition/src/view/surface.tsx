@@ -18,6 +18,7 @@ import {
   owdElements as elementsOf,
   owdVisibleNodes,
   owdFlowView,
+  owdIntentsFromGraph,
   owdFlowViewAfterEdit,
   owdFlowViewWithFilter,
   owdReconcileFlowView,
@@ -376,6 +377,7 @@ function Flow({
   filter,
   onFilter,
   added,
+  onEdited,
 }: {
   binding: GraphBinding<OwdDefinition>;
   projection?: GraphProjection;
@@ -383,6 +385,8 @@ function Flow({
   filter: OwdFlowFilter;
   onFilter: (f: OwdFlowFilter) => void;
   added: readonly string[];
+  /** The graph's edit as definition intents, after it applied (the view state follows it). */
+  onEdited: (intents: WorkflowDefinitionIntent[]) => void;
 }) {
   const { definition, readOnly, selected, select } = useWorkflow();
   const [notice, setNotice] = useState<string>();
@@ -427,7 +431,9 @@ function Flow({
         onError={setNotice}
         onEdit={(intents, base) => {
           try {
+            const owd = owdIntentsFromGraph(binding.options.read().content, intents);
             binding.apply(intents, base);
+            onEdited(owd);
             setNotice(undefined);
             return true;
           } catch (e) {
@@ -579,6 +585,7 @@ export function WorkflowDefinitionSurface({
                 setFlowState((v) => owdFlowViewWithFilter(v, f, binding.options.read().content))
               }
               added={flow.added}
+              onEdited={(intents) => setFlowState((v) => owdFlowViewAfterEdit(v, intents))}
             />
           )}
           {tab === 'lists' && <WorkflowLists />}

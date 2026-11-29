@@ -203,4 +203,14 @@ describe('flow view state over Host revisions', () => {
     expect(h.view.added).toEqual(['deliverable:new']);
     expect(h.shown).toContain('deliverable:new');
   });
+  it('keeps the exemptions seen when deleting the filtered phase clears it', () => {
+    const h = flowHost({ ...OWD_PHASES_ONLY, phase: 'research' });
+    h.edit([addNew]);
+    h.edit([{ type: 'rename-id', kind: 'deliverable', id: 'new', to: 'brief' }]);
+    h.edit([{ type: 'delete', kind: 'phase', id: 'research', cascade: true }]);
+    h.undo();
+    h.undo();
+    expect([h.view.filter.phase, h.view.added]).toEqual(['', ['deliverable:new']]);
+    expect(h.shown).toContain('deliverable:new');
+  });
 });

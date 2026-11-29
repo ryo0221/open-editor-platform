@@ -164,7 +164,8 @@ export function owdFlowViewAfterEdit(
       added = added.filter((k) => k !== key);
       if (i.kind === 'phase' && filter.phase === i.id) {
         filter = { ...filter, phase: '' };
-        seen = new Map();
+        // Undo must not filter to it again; the exemptions seen stay.
+        seen = new Map([...seen].map(([k, v]) => [k, { ...v, phase: '' }]));
       }
     }
     if (i.type === 'rename-id') {
