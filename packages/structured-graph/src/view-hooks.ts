@@ -145,8 +145,15 @@ export function useGraphCamera(input: GraphCameraInput) {
   const [zoom, setZoom] = useState(1),
     [pan, setPan] = useState({ x: 0, y: 0 });
   const cameraSetup = useRef<CameraSetup>({ graphId: '', initialized: false, filter: '' });
-  const extent = graphCanvasExtent({ camera: { ...pan, zoom }, drawingBounds, world, viewport });
-  const scroll = useGraphScrollOrigin(canvas, extent.origin);
+  const scroll = useGraphScrollState(canvas);
+  const extent = graphCanvasExtent({
+    camera: { ...pan, zoom },
+    drawingBounds,
+    world,
+    viewport,
+    shown: scroll.pending.current ? undefined : scroll.shown.current,
+  });
+  useGraphScrollOrigin(canvas, scroll, extent.origin);
   /** Shows the camera from the canvas's top left (camera pixel 0), as Fit and wheel zoom do. */
   const show = (view: GraphCamera) => {
     scroll.pending.current = view;
@@ -193,6 +200,28 @@ export function useGraphCamera(input: GraphCameraInput) {
   return { zoom, setZoom, pan, setPan, fit, extent };
 }
 
+/** Where the canvas is scrolled to, in camera pixels, and the camera `show` is applying (#111). */
+function useGraphScrollState(canvas: RefObject<HTMLDivElement | null>) {
+  /** The camera `show` is applying: the next layout scrolls to its camera pixel 0. */
+  const pending = useRef<GraphCamera | null>(null);
+  /** The origin the DOM is drawn with, and the camera pixel at the canvas's top left. */
+  const applied = useRef({ x: 0, y: 0 });
+  const shown = useRef({ x: 0, y: 0 });
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    const scrolled = () => {
+      shown.current = {
+        x: element.scrollLeft - applied.current.x,
+        y: element.scrollTop - applied.current.y,
+      };
+    };
+    element.addEventListener('scroll', scrolled, { passive: true });
+    return () => element.removeEventListener('scroll', scrolled);
+  }, [canvas]);
+  return { pending, applied, shown };
+}
+
 /**
  * Keeps the native scroll position in step with the drawn origin (#111). After `show` the
  * canvas is scrolled to camera pixel 0; otherwise a change of origin (zoom or pan buttons, a
@@ -201,10 +230,10 @@ export function useGraphCamera(input: GraphCameraInput) {
  */
 function useGraphScrollOrigin(
   canvas: RefObject<HTMLDivElement | null>,
+  state: ReturnType<typeof useGraphScrollState>,
   origin: { x: number; y: number },
 ) {
-  const pending = useRef<GraphCamera | null>(null);
-  const applied = useRef({ x: 0, y: 0 });
+  const { pending, applied, shown } = state;
   useLayoutEffect(() => {
     const element = canvas.current;
     if (!element) return;
@@ -218,8 +247,8 @@ function useGraphScrollOrigin(
     }
     pending.current = null;
     applied.current = { x: origin.x, y: origin.y };
+    shown.current = { x: element.scrollLeft - origin.x, y: element.scrollTop - origin.y };
   });
-  return { pending };
 }
 
 /** ctrl/⌘ + wheel (and a trackpad pinch) zooms at the cursor; a plain wheel scrolls (#589). */

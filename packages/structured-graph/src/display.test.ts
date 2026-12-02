@@ -117,6 +117,26 @@ it('#111 the scrollable extent reaches every edge of a zoomed drawing without mo
     viewport,
   });
   expect(issue.origin).toEqual({ x: 606, y: 188 });
+  // Scrolled to the left and top edges (camera pixel -606, -188 shown), Pan right/down by 50
+  // shrinks the overhang; the room already shown is kept, so the drawing moves by 50.
+  const panned = graphCanvasExtent({
+    camera: { x: -536, y: -117.383, zoom: 2 },
+    drawingBounds: [{ x: 40, y: 30, width: 200, height: 70 }],
+    world,
+    viewport,
+    shown: { x: -606, y: -188 },
+  });
+  expect(panned.origin).toEqual({ x: 606, y: 188 });
+  expect(panned.width - panned.origin.x).toBeGreaterThanOrEqual(viewport.width);
+  // Without that room (shown from camera pixel 0), only the overhang is kept.
+  expect(
+    graphCanvasExtent({
+      camera: { x: -536, y: -117.383, zoom: 2 },
+      drawingBounds: [{ x: 40, y: 30, width: 200, height: 70 }],
+      world,
+      viewport,
+    }).origin,
+  ).toEqual({ x: 556, y: 138 });
   expect(drawingBounds).toEqual([
     { x: 40, y: -200, width: 220, height: 120 },
     { x: 40, y: 40, width: 1500, height: 790 },

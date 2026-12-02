@@ -55,6 +55,24 @@ plane の `transform` を確かめる試験（initial camera）は変更なし�
 - 画面写真（拡大後の左上、空の Section、mobile）を見て、端のノード・Section 枠・線・ラベルが表示領域に入ることを確かめた。ブラウザのエラーは fixtures の監視で 0 件。
 - 全 e2e は流していない（自動の Actions と manual dispatch は止めてある。プロジェクトの方針で全体は別の場で流す）。
 
+## レビューでの直し（Codex P2）
+
+左端・上端まで scroll した状態で方向ボタン（→・↓）を押すと、はみ出しが減って `origin` が小さくなり、scroll の補正が 0 で止まって図が動かなかった。
+ノードを右へドラッグして左端のはみ出しが減る場合も同じ。`graphCanvasExtent` に今の表示位置（`shown`：canvas の左上の camera pixel）を渡し、
+すでに見えている左・上の余白は `origin` に残すようにした。scroll すれば次の描画で余白は縮む。
+
+- e2e「workflow: Fit → ctrl+wheel…」に、左上の端で →・↓ を押すと「進め方」が 50px 動き、←・↑ で戻ることを足した。直す前の実装（`298b399`）では動かず失敗（差 50px）、直した後は通過。
+- vitest `display.test.ts` に、Issue の camera で →・↓ を押した後も `origin` が 606／188 に残ること、`shown` が無ければはみ出し分（556／138）だけになることを足した。
+
+## #112 と合わせた状態
+
+#112 の修正（main `c82fc699`）を取り込んだ後の head で確かめた。
+
+- e2e：`structured-graph*`・`workflow-definition*`・`canvas-narrow-pan-mobile` の spec 14 本（desktop／mobile、110 件）で 109 件通過。失敗は既存の `structured-graph.spec.ts:100` の 1 件だけ。
+- vitest：`structured-graph`・`structured-data-graph`・`workflow-definition` の 337 件、`tsc --noEmit`、`eslint`（変えたファイル）が通過。
+- PaoBub（dev `b7f394c`）の固定参照をこの修正に替えた手元の組み立てで、定義の画面「ソフトウェア製品の開発」の「工程と成果物」を全体表示（約 15%）から ctrl + ホイールで 200% にし、
+  四辺へ scroll で届くこと・達成条件の絞り込みを変えても届くこと・定義が変わらないことを PaoBub の e2e で確かめた。基準版 `49b52b52` では左に 4,263px 届かず失敗。
+
 ## 範囲の外
 
 - 狭い幅で Pan ボタンが隠れる件は #112 で別に直す。

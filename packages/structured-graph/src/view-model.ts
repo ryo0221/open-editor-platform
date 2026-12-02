@@ -579,15 +579,22 @@ export function graphCanvasExtent(input: {
   drawingBounds: Bounds[];
   world: GraphNodeSize;
   viewport: GraphNodeSize;
+  /**
+   * The camera pixel at the canvas's top left now (scroll minus the drawn origin). Content the
+   * viewport already shows left of or above camera 0 keeps its room, so a pan or a drag that
+   * shrinks the drawing's overhang still moves the drawing instead of being clamped at scroll 0.
+   * Omit it (camera pixel 0) when the canvas is about to be shown from camera 0.
+   */
+  shown?: { x: number; y: number };
 }) {
-  const { camera, drawingBounds, world, viewport } = input;
+  const { camera, drawingBounds, world, viewport, shown = { x: 0, y: 0 } } = input;
   const minX = Math.min(0, ...drawingBounds.map((box) => box.x)),
     minY = Math.min(0, ...drawingBounds.map((box) => box.y));
   // Shift only what is actually drawn before camera 0, and then keep the margin beyond it.
   const shift = (hidden: number) => (hidden > 0 ? Math.ceil(hidden + graphScrollMargin) : 0);
   const origin = {
-    x: shift(-(camera.x + minX * camera.zoom)),
-    y: shift(-(camera.y + minY * camera.zoom)),
+    x: Math.max(shift(-(camera.x + minX * camera.zoom)), Math.ceil(-shown.x)),
+    y: Math.max(shift(-(camera.y + minY * camera.zoom)), Math.ceil(-shown.y)),
   };
   return {
     origin,

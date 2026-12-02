@@ -80,6 +80,23 @@ test('#111 workflow: Fit → ctrl+wheel to 200% reaches every edge; view changes
   expect(await screenAt(page, world)).toEqual(closeTo(cursor));
   await expectReachable(page, 'after zoom in from a scrolled position');
 
+  // At the left and top edges, a pan that shrinks the overhang still moves the drawing
+  // (the room already shown is kept instead of clamping the scroll at 0).
+  await graphCanvas(page).evaluate((el) => {
+    el.scrollLeft = 0;
+    el.scrollTop = 0;
+  });
+  const first = page.getByRole('button', { name: 'Select node 進め方', exact: true });
+  const atEdge = (await first.boundingBox())!;
+  await page.getByRole('button', { name: 'Pan right', exact: true }).click();
+  await page.getByRole('button', { name: 'Pan down', exact: true }).click();
+  await expect.poll(async () => (await first.boundingBox())!.x).toBeCloseTo(atEdge.x + 50, 0);
+  expect((await first.boundingBox())!.y).toBeCloseTo(atEdge.y + 50, 0);
+  await page.getByRole('button', { name: 'Pan left', exact: true }).click();
+  await page.getByRole('button', { name: 'Pan up', exact: true }).click();
+  await expect.poll(async () => (await first.boundingBox())!.x).toBeCloseTo(atEdge.x, 0);
+  expect((await first.boundingBox())!.y).toBeCloseTo(atEdge.y, 0);
+
   // Pan buttons, Reset, a filter change and a resize keep every edge reachable.
   for (const name of ['Pan right', 'Pan right', 'Pan down', 'Pan left', 'Pan up', 'Pan up'])
     await page.getByRole('button', { name, exact: true }).click();
