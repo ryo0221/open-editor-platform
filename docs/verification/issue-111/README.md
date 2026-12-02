@@ -64,9 +64,16 @@ plane の `transform` を確かめる試験（initial camera）は変更なし�
 - e2e「workflow: Fit → ctrl+wheel…」に、左上の端で →・↓ を押すと「進め方」が 50px 動き、←・↑ で戻ることを足した。直す前の実装（`298b399`）では動かず失敗（差 50px）、直した後は通過。
 - vitest `display.test.ts` に、Issue の camera で →・↓ を押した後も `origin` が 606／188 に残ること、`shown` が無ければはみ出し分（556／138）だけになることを足した。
 
+2 回目の指摘（Codex P2）：右端・下端まで scroll した状態で ←・↑ を押すと `origin` が増えるのに scroll 領域が伸びず、scroll の補正が最大値で止まって図が動かなかった。
+`shown` が正（右・下へ scroll している）ときは、その位置から 1 画面分を scroll 領域に残すようにした。
+あわせて、scroll の補正を DOM の今の値への加算から「前に見えていた camera pixel ＋ 新しい `origin`」の代入に替えた。scroll 領域が縮むと、補正の前にブラウザーが scroll 位置を切り詰め、加算では二重に動くため（右端で ← の後に → を押すと 100px 動いた）。
+
+- e2e「workflow: Fit → ctrl+wheel…」に、右下の端で ←・↑ を押すと「振り返り」が 50px 動き、→・↓ で元の位置へ戻ることを足した。直す前（`47b90b8`）は失敗（差 50px）、直した後は通過。
+- vitest `display.test.ts` に、右下の端で ←・↑ を押した後も、同じ表示位置が scroll 領域に収まることを足した。
+
 ## #112 と合わせた状態
 
-#112 の修正（main `c82fc699`）を取り込んだ後の head で確かめた。
+#112 の修正（main `c82fc699`）を取り込み、上の 2 回目の直しを入れた head で確かめた。
 
 - e2e：`structured-graph*`・`workflow-definition*`・`canvas-narrow-pan-mobile` の spec 14 本（desktop／mobile、110 件）で 109 件通過。失敗は既存の `structured-graph.spec.ts:100` の 1 件だけ。
 - vitest：`structured-graph`・`structured-data-graph`・`workflow-definition` の 337 件、`tsc --noEmit`、`eslint`（変えたファイル）が通過。

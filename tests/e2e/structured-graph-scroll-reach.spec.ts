@@ -97,6 +97,22 @@ test('#111 workflow: Fit → ctrl+wheel to 200% reaches every edge; view changes
   await expect.poll(async () => (await first.boundingBox())!.x).toBeCloseTo(atEdge.x, 0);
   expect((await first.boundingBox())!.y).toBeCloseTo(atEdge.y, 0);
 
+  // The same at the right and bottom ends: Pan left/up still moves the drawing.
+  await graphCanvas(page).evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+    el.scrollTop = el.scrollHeight;
+  });
+  const last = page.getByRole('button', { name: 'Select node 振り返り', exact: true });
+  const atEnd = (await last.boundingBox())!;
+  await page.getByRole('button', { name: 'Pan left', exact: true }).click();
+  await page.getByRole('button', { name: 'Pan up', exact: true }).click();
+  await expect.poll(async () => (await last.boundingBox())!.x).toBeCloseTo(atEnd.x - 50, 0);
+  expect((await last.boundingBox())!.y).toBeCloseTo(atEnd.y - 50, 0);
+  await page.getByRole('button', { name: 'Pan right', exact: true }).click();
+  await page.getByRole('button', { name: 'Pan down', exact: true }).click();
+  await expect.poll(async () => (await last.boundingBox())!.x).toBeCloseTo(atEnd.x, 0);
+  expect((await last.boundingBox())!.y).toBeCloseTo(atEnd.y, 0);
+
   // Pan buttons, Reset, a filter change and a resize keep every edge reachable.
   for (const name of ['Pan right', 'Pan right', 'Pan down', 'Pan left', 'Pan up', 'Pan up'])
     await page.getByRole('button', { name, exact: true }).click();

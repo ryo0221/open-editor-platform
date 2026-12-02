@@ -238,12 +238,14 @@ function useGraphScrollOrigin(
     const element = canvas.current;
     if (!element) return;
     const previous = applied.current;
+    // Set from the camera pixel shown before, not from the DOM: a shrinking extent may already
+    // have clamped the DOM scroll position before this effect runs.
     if (pending.current) {
       element.scrollLeft = origin.x;
       element.scrollTop = origin.y;
     } else if (previous.x !== origin.x || previous.y !== origin.y) {
-      element.scrollLeft += origin.x - previous.x;
-      element.scrollTop += origin.y - previous.y;
+      element.scrollLeft = origin.x + shown.current.x;
+      element.scrollTop = origin.y + shown.current.y;
     }
     pending.current = null;
     applied.current = { x: origin.x, y: origin.y };

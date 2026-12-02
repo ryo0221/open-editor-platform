@@ -128,6 +128,29 @@ it('#111 the scrollable extent reaches every edge of a zoomed drawing without mo
   });
   expect(panned.origin).toEqual({ x: 606, y: 188 });
   expect(panned.width - panned.origin.x).toBeGreaterThanOrEqual(viewport.width);
+  // Scrolled fully right and down at the issue's camera, Pan left/up grows the origin by 50;
+  // the area already shown keeps its room, so the larger scroll is not clamped at the end.
+  const end = graphCanvasExtent({
+    camera: { x: -586, y: -167.383, zoom: 2 },
+    drawingBounds: [{ x: 40, y: 30, width: 200, height: 70 }],
+    world,
+    viewport,
+  });
+  const atEnd = {
+    x: end.width - viewport.width - end.origin.x,
+    y: end.height - viewport.height - end.origin.y,
+  };
+  const leftUp = graphCanvasExtent({
+    camera: { x: -636, y: -217.383, zoom: 2 },
+    drawingBounds: [{ x: 40, y: 30, width: 200, height: 70 }],
+    world,
+    viewport,
+    shown: atEnd,
+  });
+  expect(leftUp.origin).toEqual({ x: 656, y: 238 });
+  // The same camera pixel at the top left needs scroll origin + shown, within the extent.
+  expect(leftUp.origin.x + atEnd.x + viewport.width).toBeLessThanOrEqual(leftUp.width);
+  expect(leftUp.origin.y + atEnd.y + viewport.height).toBeLessThanOrEqual(leftUp.height);
   // Without that room (shown from camera pixel 0), only the overhang is kept.
   expect(
     graphCanvasExtent({
