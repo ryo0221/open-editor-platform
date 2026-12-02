@@ -1,0 +1,218 @@
+import { describe, expect, it } from 'vitest';
+import { contentHash } from '@editor-platform/artifact-core';
+import { EditorSession } from '@editor-platform/editor-core';
+import { createFinanceRunLibrary, retainFinanceRun, verifyFinanceRunLibrary } from './run-library';
+import {
+  breakEvenUnits,
+  evaluateFinance,
+  evaluateFinanceSensitivity,
+  evaluateInvestment,
+  prepareFinanceEdit,
+  prepareFinanceRun,
+  subscriptionFinanceExample,
+  summarizeFinance,
+  verifyFinanceRun,
+  type InputValue,
+  type Value,
+} from './index';
+
+const val = (value: Value) => ('decimal' in value ? value.decimal : value.code);
+const known = (decimal: string): InputValue => ({ state: 'confirmed', decimal });
+
+describe('business finance simulation', () => {
+  it('keeps income recognition separate from cash settlements and tracks amounts outside the horizon', () => {
+    const model = subscriptionFinanceExample();
+    const base = evaluateFinance(model);
+    expect(base.months.map((m) => val(m.operatingProfit))).toEqual(['100000', '100000', '100000']);
+    expect(base.months.map((m) => val(m.closingCash))).toEqual(['-100000', '0', '100000']);
+    expect(base.unpaid).toEqual([
+      {
+        key: '["account","sales-account","2026-08"]',
+        periodKey: '2026-09',
+        direction: 'in',
+        amount: { state: 'known', decimal: '500000' },
+      },
+    ]);
+    expect(
+      summarizeFinance(base, 4, 'quarter').map((r) => [
+        r.periodKey,
+        r.partial,
+        val(r.closingCash),
+        val(r.operatingProfit),
+      ]),
+    ).toEqual([
+      ['2026-04', true, '-100000', '100000'],
+      ['2026-07', true, '100000', '200000'],
+    ]);
+    expect(breakEvenUnits('5000', '1000', '300000', true)).toEqual({
+      state: 'known',
+      decimal: '75',
+    });
+    expect(breakEvenUnits('1000', '1000', '300000', true).state).toBe('unavailable');
+  });
+
+  it('counts an opening receivable, capital payments and depreciation independently', () => {
+    const model = subscriptionFinanceExample();
+    const yen = 'currency:JPY:0';
+    model.openingSettlements.push({
+      id: 'opening-invoice',
+      month: '2026-06',
+      direction: 'in',
+      amount: known('50000'),
+    });
+    model.drivers.push({
+      id: 'depreciation-value',
+      unit: yen,
+      kind: 'constant',
+      inputs: [{ periodKey: '*', value: known('20000') }],
+    });
+    model.accounts.push({
+      id: 'depreciation',
+      kind: 'depreciation',
+      seriesId: 'depreciation-value',
+    });
+    model.capitalEvents[0].depreciationAccountId = 'depreciation';
+    const june = evaluateFinance(model).months[0];
+    expect([june.cashIn, june.cashOut, june.operatingProfit].map(val)).toEqual([
+      '50000',
+      '600000',
+      '80000',
+    ]);
+    model.timing.push({ accountId: 'depreciation', offset: 0 });
+    expect(() => evaluateFinance(model)).toThrow('invalid-or-duplicate-settlement');
+    model.timing.pop();
+    model.timing.push({ ...model.timing[0] });
+    expect(() => evaluateFinance(model)).toThrow('invalid-or-duplicate-settlement');
+  });
+
+  it('validates cycles and lags and reports missing and zero division precisely', () => {
+    const model = subscriptionFinanceExample();
+    model.formulas.push({
+      id: 'counter',
+      unit: 'count',
+      expression: {
+        op: 'add',
+        left: { op: 'field', id: 'previous' },
+        right: { op: 'literal', type: { kind: 'decimal', unit: 'count' }, value: '1' },
+      },
+      reads: [{ id: 'previous', seriesId: 'counter', lag: 1, opening: known('0') }],
+    });
+    expect(
+      evaluateFinance(model)
+        .series.find((item) => item.id === 'counter')
+        ?.values.map(val),
+    ).toEqual(['1', '2', '3']);
+    model.formulas[2].reads[0].lag = 0;
+    delete model.formulas[2].reads[0].opening;
+    expect(() => evaluateFinance(model)).toThrow('formula-cycle');
+    model.formulas[2] = {
+      id: 'counter',
+      unit: 'count',
+      expression: {
+        op: 'divide',
+        left: { op: 'field', id: 'q' },
+        right: { op: 'literal', type: { kind: 'decimal', unit: 'dimensionless' }, value: '0' },
+        scale: 8,
+        rounding: 'half-even',
+      },
+      reads: [{ id: 'q', seriesId: 'quantity', lag: 0 }],
+    };
+    expect(
+      evaluateFinance(model).series.find((item) => item.id === 'counter')?.values[0],
+    ).toMatchObject({ state: 'error', code: 'division-by-zero' });
+    model.drivers.find((d) => d.id === 'quantity')!.inputs = [];
+    expect(evaluateFinance(model).months[0].revenue).toMatchObject({
+      state: 'unknown',
+      code: 'missing-input',
+    });
+  });
+
+  it('compares scenarios, varies one input and uses native history for edits', () => {
+    const doc = subscriptionFinanceExample();
+    expect(val(evaluateFinance(doc, 'optimistic').months[0].operatingProfit)).toBe('180000');
+    expect(val(evaluateFinance(doc, 'pessimistic').months[0].operatingProfit)).toBe('0');
+    const samples = ['75', '80', '90', '100', '120'].map(known);
+    expect(
+      evaluateFinanceSensitivity(doc, undefined, 'quantity', '*', samples).map((r) =>
+        val(r.months[0].operatingProfit),
+      ),
+    ).toEqual(['0', '20000', '60000', '100000', '180000']);
+    const session = new EditorSession(doc);
+    const operation = prepareFinanceEdit(doc, [
+      { type: 'setInput', driverId: 'quantity', periodKey: '*', value: known('120') },
+    ]);
+    session.execute(operation);
+    expect(val(evaluateFinance(session.content).months[0].operatingProfit)).toBe('180000');
+    expect(() => operation.apply(session.content)).toThrow('stale-edit');
+    session.undo();
+    expect(val(evaluateFinance(session.content).months[0].operatingProfit)).toBe('100000');
+    session.redo();
+    expect(val(evaluateFinance(session.content).months[0].operatingProfit)).toBe('180000');
+  });
+
+  it('reproduces the retained run after model and scenario changes, and distinguishes invalid and unavailable data', async () => {
+    const doc = subscriptionFinanceExample();
+    const run = await prepareFinanceRun(doc, 'optimistic');
+    const edited = prepareFinanceEdit(doc, [
+      { type: 'setInput', driverId: 'price', periodKey: '*', value: known('6000') },
+      { type: 'removeScenario', id: 'optimistic' },
+    ]).apply(doc);
+    await expect(prepareFinanceRun(edited, 'optimistic')).rejects.toThrow('missing-scenario');
+    expect(await verifyFinanceRun(JSON.parse(JSON.stringify(run)))).toEqual(run);
+    const { inputs, ...incomplete } = run;
+    await expect(verifyFinanceRun(incomplete)).rejects.toThrow('missing-run-inputs');
+    await expect(
+      verifyFinanceRun({
+        ...run,
+        inputs: { ...inputs, calendar: { ...inputs.calendar, startMonth: '2026-07' } },
+      }),
+    ).rejects.toThrow('input-hash-mismatch');
+    await expect(verifyFinanceRun({ ...run, resultHash: '0'.repeat(64) })).rejects.toThrow(
+      'result-hash-mismatch',
+    );
+    const engineVersion = 'business-finance/99';
+    const basisHash = await contentHash({
+      inputSnapshotHash: run.inputSnapshotHash,
+      engineVersion,
+    });
+    const resultHash = await contentHash({ basisHash, values: run.values });
+    await expect(
+      verifyFinanceRun({ ...run, engineVersion, basisHash, resultHash }),
+    ).rejects.toThrow('engine-unavailable');
+  });
+
+  it('deduplicates retained inputs and rejects missing snapshot links on reload', async () => {
+    const run = await prepareFinanceRun(subscriptionFinanceExample());
+    const first = await retainFinanceRun(createFinanceRunLibrary(), 'first', run);
+    expect(await retainFinanceRun(first, 'first', run)).toEqual(first);
+    const second = await retainFinanceRun(first, 'second', run);
+    expect(Object.keys(second.runInputsByHash)).toEqual([run.inputSnapshotHash]);
+    expect(
+      (await verifyFinanceRunLibrary(JSON.parse(JSON.stringify(second)))).publishedRuns,
+    ).toHaveLength(2);
+    await expect(verifyFinanceRunLibrary({ ...second, runInputsByHash: {} })).rejects.toThrow(
+      'missing-run-inputs',
+    );
+  });
+
+  it.each([
+    ['150000', '200', 4],
+    ['120000', '140', 5],
+    ['75000', '50', 8],
+    ['0', '-100', null],
+  ])(
+    'reproduces the process-review cash case at %s JPY/month',
+    (savings, roiPercent, paybackMonths) => {
+      expect(
+        evaluateInvestment(
+          '600000',
+          Array.from({ length: 12 }, () => ({ savings, operatingCost: '0' })),
+        ),
+      ).toEqual({
+        roiPercent,
+        paybackMonths,
+        fallsBelowAfterRecovery: false,
+      });
+    },
+  );
+});
