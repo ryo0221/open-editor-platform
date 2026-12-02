@@ -178,6 +178,9 @@
   height: 100%;
   min-height: 0;
 }
+.kpi-graph .ep-graph-edge-label {
+  visibility: hidden;
+}
 .kpi-outline {
   max-height: 188px;
   overflow: auto;

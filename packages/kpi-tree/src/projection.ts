@@ -24,7 +24,7 @@ export const kpiGraphProfile: GraphProfile = {
       },
     ]),
   ),
-  edges: { hierarchy: { schema: {} } },
+  edges: { hierarchy: { schema: {}, ui: { label: '上下関係' } } },
   sections: {},
 };
 
