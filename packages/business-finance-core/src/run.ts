@@ -1,9 +1,15 @@
 import { canonicalJson, clone, contentHash, deepFreeze } from '@editor-platform/artifact-core';
-import { assertJson, CalculationError, record } from '@editor-platform/calculation-core';
+import {
+  assertJson,
+  CalculationError,
+  identifier,
+  record,
+} from '@editor-platform/calculation-core';
 import { evaluateFinance } from './evaluate';
 import { financeEngineVersion, type FinanceContent } from './model';
 import { assertFinanceContent } from './validation';
 
+/** Calculation record for draft diagnosis. It can contain unknown or error values. */
 export async function prepareFinanceRun(raw: unknown, scenarioId?: string) {
   assertFinanceContent(raw);
   const scenario = raw.scenarios.find((item) => item.id === scenarioId);
@@ -64,6 +70,7 @@ export async function verifyFinanceRun(raw: unknown): Promise<FinanceRun> {
     ['inputs'],
   );
   if (!Object.hasOwn(header, 'inputs')) throw new CalculationError('missing-run-inputs');
+  identifier(header.engineVersion);
   const inputSnapshotHash = await contentHash(header.inputs);
   if (inputSnapshotHash !== header.inputSnapshotHash)
     throw new CalculationError('input-hash-mismatch');

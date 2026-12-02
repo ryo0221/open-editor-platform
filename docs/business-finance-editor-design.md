@@ -32,7 +32,7 @@ Structured Data テンプレート案は表の立ち上げが速い一方、セ�
 ```text
 FinanceContent v1
   modelId, title, calendar { startMonth, months, fiscalStartMonth },
-  money { currency, minorScale, divideScale, rounding },
+  money { currency, minorScale, rounding },
   accounts[], drivers[], formulas[], timing[], openingSettlements[], capitalEvents[],
   scenarios[], sourceBindings[],
   publishedRuns[], runInputsByHash{}, retiredIds[]
@@ -51,7 +51,7 @@ FinanceContent v1
 
 ID は文書内で一意かつ再利用禁止、式に ID を埋めて行移動・表示名変更から独立させる。基準シナリオは空の override。派生シナリオは基準から入力ごとに上書きし、シナリオの多段継承を持たない。override 無しは基準値、明示 unknown は unknown。値と根拠は同じ編集で更新し、手入力への切替は pin を外すことを示す。入力削除は式／タイミング／override の依存を事前表示し、一括差替えか拒否。保存 view は期間・比較対象等の明示設定のみ。スライダーの途中値・選択・表示ページは private。
 
-calendar の内部粒度は暦月（`YYYY-MM`）。四半期・年は期首に沿った projection。売上・費用・CF は月を合計、資金残高は各集計窓の最終月、率は集計分子÷分母。部分期間はラベルに示す。単一通貨（明示 ISO 4217 コード・minor scale 0–4）。数量、件、人月、時間、比率、通貨、通貨/数量等を型検査。通貨変更には値の明示移行を求め、名目変更や暗黙 FX は許さない。内部は正規化十進文字列、演算は既存 BigInt decimal。除算は初期既定 scale 8・half-even（モデルに固定）。月次の認識額・入出金は account の計上境界で minor scale に量子化し、同じ丸め後の値を合計する。表示桁を変えても保存値は変えない。数量の損益分岐は整数商品の場合だけ ceil を選ぶ。
+calendar の内部粒度は暦月（`YYYY-MM`）。四半期・年は期首に沿った projection。売上・費用・CF は月を合計、資金残高は各集計窓の最終月、率は集計分子÷分母。部分期間はラベルに示す。単一通貨（明示 ISO 4217 コード・minor scale 0–4）。数量、件、人月、時間、比率、通貨、通貨/数量等を型検査。通貨変更には値の明示移行を求め、名目変更や暗黙 FX は許さない。内部は正規化十進文字列、演算は既存 BigInt decimal。式の除算は各 AST ノードで scale と丸めを指定する。損益分岐の連続値と ROI は各指標の契約として scale 8・half-even を使う。月次の認識額・入出金は account の計上境界で minor scale に量子化し、同じ丸め後の値を合計する。表示桁を変えても保存値は変えない。数量の損益分岐は整数商品の場合だけ ceil を選ぶ。
 
 JSON 2 MiB、36 月、200 series、8 シナリオ、20 点/感度分析、式深さ 16・256 node、文字列 16 KiB、展開ノード 57,600 までを安全上限案とする。評価前に bounded plain JSON と型、キー、単位、式の参照、時系列範囲、ID、保存結果を検査。上限超過、構造エラーや未対応 schema の import は適用せず元ファイルを保つ。空モデル・抜けた前提・式のエラーは draft ではパス付き診断、関連値の出版は拒否。既知旧 schema は読み替えまたは明示移行した新規 draft で扱い、保存済み bytes/hash は維持する。CSV は列・単位・期間をマッピングしてプレビュー。任意セル式は文字列として扱い、入力に解釈しない。
 
@@ -74,6 +74,8 @@ native JSON はローカル・配布を許可された入力について snapsho
 | decimal.js／math.js                                      | 前者は高精度十進の代替、後者は一般式・単位を備える。精度／scope・許可関数・実行予算を別途固定する必要 | 新規依存は MVP に入れない          |
 
 Excel の Scenario／Data Table は前提切替と比較・感度表の操作の先例。画面では変更可能な前提と結果を見えるようにする。期間・単位・出典をキーに保つ。将来は seed/乱数アルゴリズム・分布と相関・サンプル数・分位・同時摂動を実験条件として追加する。Monte Carlo や多変数感度は独立した run で保持し、同じ deterministic evaluator を反復使用する。[Excel What-If](https://support.microsoft.com/en-us/excel/introduction-to-what-if-analysis)・[HyperFormula ライセンス](https://handsontable.com/docs/hyperformula/guide/licensing)・[decimal.js](https://github.com/MikeMcl/decimal.js)・[math.js 式の安全性](https://mathjs.org/docs/expressions/security.html)・[計算共通設計](calculation/design.md)
+
+診断付き run は作成・再検証できる。正式な収録では収録する全指標・期間を検査し、unknown/error があれば拒否する。指標だけを選ぶ出版準備では、選んだ月・指標の値に計算が伝搬した状態を検査する。推定値は明示許可があるときに限り、許可と推定状態を保持する。Host は別途アクセスと開示を検査する。hash が整合する旧 engine の run は履歴で未検証と表示し、現在 engine の新規追加を許す。旧 run の再出版は対応 engine が必要。
 
 ## 5. UI／操作と責務
 

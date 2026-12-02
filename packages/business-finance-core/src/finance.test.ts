@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { contentHash } from '@editor-platform/artifact-core';
 import { EditorSession } from '@editor-platform/editor-core';
-import { createFinanceRunLibrary, retainFinanceRun, verifyFinanceRunLibrary } from './run-library';
+import {
+  createFinanceRunLibrary,
+  inspectFinanceRunLibrary,
+  retainFinanceRun,
+  verifyFinanceRunLibrary,
+} from './run-library';
 import {
   breakEvenUnits,
   evaluateFinance,
@@ -9,6 +14,7 @@ import {
   evaluateInvestment,
   prepareFinanceEdit,
   prepareFinanceRun,
+  selectFinancePublicationValues,
   subscriptionFinanceExample,
   summarizeFinance,
   verifyFinanceRun,
@@ -179,6 +185,159 @@ describe('business finance simulation', () => {
     await expect(
       verifyFinanceRun({ ...run, engineVersion, basisHash, resultHash }),
     ).rejects.toThrow('engine-unavailable');
+  });
+
+  it('retains draft diagnostics and refuses formal publication for affected periods and indicators', async () => {
+    const model = subscriptionFinanceExample();
+    const qty = model.drivers.find((d) => d.id === 'quantity')!;
+    qty.inputs = [];
+    const targets = [{ periodKey: '2026-06', metricId: 'revenue' as const }];
+    const missing = await prepareFinanceRun(model);
+    expect(await verifyFinanceRun(missing)).toEqual(missing);
+    await expect(retainFinanceRun(createFinanceRunLibrary(), 'missing', missing)).rejects.toThrow(
+      'missing-input',
+    );
+    await expect(selectFinancePublicationValues(missing, targets)).rejects.toThrow('missing-input');
+    qty.inputs = [{ periodKey: '*', value: known('100') }];
+    const sales = model.formulas.find((f) => f.id === 'sales')!;
+    const revenue = sales.expression;
+    sales.expression = {
+      op: 'divide',
+      left: revenue,
+      right: {
+        op: 'literal',
+        type: { kind: 'decimal', unit: 'dimensionless' },
+        value: '0',
+      },
+      scale: 8,
+      rounding: 'half-even',
+    };
+    const invalid = await prepareFinanceRun(model);
+    await expect(retainFinanceRun(createFinanceRunLibrary(), 'invalid', invalid)).rejects.toThrow(
+      'division-by-zero',
+    );
+    await expect(selectFinancePublicationValues(invalid, targets)).rejects.toThrow(
+      'division-by-zero',
+    );
+    // July inherits June's error through the receipt lag, while June's cash out has a different dependency set.
+    await expect(
+      selectFinancePublicationValues(invalid, [{ periodKey: '2026-07', metricId: 'cashIn' }]),
+    ).rejects.toThrow('division-by-zero');
+    const subset = await selectFinancePublicationValues(invalid, [
+      { periodKey: '2026-06', metricId: 'cashOut' },
+    ]);
+    expect(subset.values[0].value).toEqual({ state: 'known', decimal: '600000' });
+    sales.expression = revenue;
+    model.drivers.find((d) => d.id === 'fixed')!.inputs[0].value = known('-1');
+    const negative = await prepareFinanceRun(model);
+    await expect(retainFinanceRun(createFinanceRunLibrary(), 'negative', negative)).rejects.toThrow(
+      'negative-account-amount',
+    );
+    await expect(
+      selectFinancePublicationValues(negative, [
+        { periodKey: '2026-06', metricId: 'operatingProfit' },
+      ]),
+    ).rejects.toThrow('negative-account-amount');
+  });
+
+  it('requires and retains explicit permission to publish estimated values', async () => {
+    const model = subscriptionFinanceExample();
+    model.drivers.find((d) => d.id === 'quantity')!.inputs[0].value = {
+      state: 'estimated',
+      decimal: '100',
+    };
+    const run = await prepareFinanceRun(model);
+    const target = [{ periodKey: '2026-06', metricId: 'operatingProfit' as const }];
+    await expect(selectFinancePublicationValues(run, target)).rejects.toThrow(
+      'estimate-approval-required',
+    );
+    expect(
+      (await selectFinancePublicationValues(run, target, { allowEstimated: true })).values[0].value,
+    ).toEqual({ state: 'estimated', decimal: '100000' });
+    await expect(retainFinanceRun(createFinanceRunLibrary(), 'estimate', run)).rejects.toThrow(
+      'estimate-approval-required',
+    );
+    const approved = await retainFinanceRun(createFinanceRunLibrary(), 'estimate', run, {
+      allowEstimated: true,
+    });
+    expect(approved.publishedRuns[0].allowEstimated).toBe(true);
+    await expect(verifyFinanceRunLibrary(JSON.parse(JSON.stringify(approved)))).resolves.toEqual(
+      approved,
+    );
+  });
+
+  it('uses the scale and rounding declared on each division expression', () => {
+    const model = subscriptionFinanceExample();
+    const type = { kind: 'decimal', unit: 'dimensionless' } as const;
+    for (const [id, scale, rounding] of [
+      ['ratio-a', 2, 'half-even'],
+      ['ratio-b', 3, 'ceil'],
+    ] as const) {
+      model.formulas.push({
+        id,
+        unit: 'dimensionless',
+        reads: [],
+        expression: {
+          op: 'divide',
+          left: { op: 'literal', type, value: '1' },
+          right: { op: 'literal', type, value: '3' },
+          scale,
+          rounding,
+        },
+      });
+    }
+    const result = evaluateFinance(model).series;
+    expect(result.find((s) => s.id === 'ratio-a')?.values.map(val)).toEqual([
+      '0.33',
+      '0.33',
+      '0.33',
+    ]);
+    expect(result.find((s) => s.id === 'ratio-b')?.values.map(val)).toEqual([
+      '0.334',
+      '0.334',
+      '0.334',
+    ]);
+  });
+
+  it('keeps an intact older-engine result as history, withholds publication, and appends new results', async () => {
+    const current = await prepareFinanceRun(subscriptionFinanceExample());
+    const engineVersion = 'business-finance/1';
+    const inputs = { ...current.inputs, money: { ...current.inputs.money, divideScale: 8 } };
+    const inputSnapshotHash = await contentHash(inputs);
+    const basisHash = await contentHash({ inputSnapshotHash, engineVersion });
+    const resultHash = await contentHash({ basisHash, values: current.values });
+    const row = {
+      id: 'older',
+      engineVersion,
+      inputSnapshotHash,
+      basisHash,
+      resultHash,
+      values: current.values,
+    };
+    const old = {
+      schemaVersion: 1,
+      publishedRuns: [row],
+      runInputsByHash: { [inputSnapshotHash]: inputs },
+    };
+    const inspection = await inspectFinanceRunLibrary(old);
+    expect(inspection.unverifiedRunIds).toEqual(['older']);
+    expect(inspection.library).toEqual(old);
+    const oldRun = {
+      engineVersion,
+      inputSnapshotHash,
+      basisHash,
+      resultHash,
+      inputs,
+      values: current.values,
+    };
+    await expect(
+      selectFinancePublicationValues(oldRun, [{ periodKey: '2026-06', metricId: 'revenue' }]),
+    ).rejects.toThrow('engine-unavailable');
+    const extended = await retainFinanceRun(old, 'new', current);
+    expect((await inspectFinanceRunLibrary(extended)).unverifiedRunIds).toEqual(['older']);
+    expect(extended.publishedRuns).toHaveLength(2);
+    const tampered = { ...old, publishedRuns: [{ ...row, resultHash: '0'.repeat(64) }] };
+    await expect(inspectFinanceRunLibrary(tampered)).rejects.toThrow('result-hash-mismatch');
   });
 
   it('deduplicates retained inputs and rejects missing snapshot links on reload', async () => {

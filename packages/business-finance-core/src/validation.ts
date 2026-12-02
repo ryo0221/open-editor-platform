@@ -125,11 +125,10 @@ export function assertFinanceContent(raw: unknown): asserts raw is FinanceConten
     Array.from({ length: calendar.months }, (_, i) => shiftMonth(calendar.startMonth as string, i)),
   );
 
-  const money = record(doc.money, ['currency', 'minorScale', 'divideScale', 'rounding']);
+  const money = record(doc.money, ['currency', 'minorScale', 'rounding']);
   if (typeof money.currency !== 'string' || !/^[A-Z]{3}$/.test(money.currency))
     fail('invalid-currency');
   int(money.minorScale, 0, 4);
-  int(money.divideScale, 0, 12);
   oneOf(money.rounding, ['half-even', 'half-up', 'floor', 'ceil']);
   const moneyUnit = financeCurrency(money as unknown as FinanceContent['money']);
   const units = new Map<string, string>();

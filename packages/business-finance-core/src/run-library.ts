@@ -7,10 +7,15 @@ import {
 } from '@editor-platform/calculation-core';
 import { type FinanceContent } from './model';
 import { verifyFinanceRun, type FinanceRun } from './run';
+import {
+  assertPublishableResult,
+  assertPublicationPolicy,
+  type FinancePublicationPolicy,
+} from './publication';
 
 export interface FinanceRunLibrary {
   schemaVersion: 1;
-  publishedRuns: ({ id: string } & Omit<FinanceRun, 'inputs'>)[];
+  publishedRuns: ({ id: string; allowEstimated?: true } & Omit<FinanceRun, 'inputs'>)[];
   runInputsByHash: Record<string, FinanceContent>;
 }
 export function createFinanceRunLibrary(): FinanceRunLibrary {
@@ -18,7 +23,7 @@ export function createFinanceRunLibrary(): FinanceRunLibrary {
 }
 
 /** Check each retained run and the entire JSON budget before admitting a publication. */
-export async function verifyFinanceRunLibrary(raw: unknown): Promise<FinanceRunLibrary> {
+export async function inspectFinanceRunLibrary(raw: unknown) {
   assertJson(raw);
   const snapshot = clone(raw);
   const content = record(snapshot, ['schemaVersion', 'publishedRuns', 'runInputsByHash']);
@@ -34,15 +39,13 @@ export async function verifyFinanceRunLibrary(raw: unknown): Promise<FinanceRunL
   const table = keys as Record<string, unknown>;
   const used = new Set<string>();
   const ids = new Set<string>();
+  const unverifiedRunIds: string[] = [];
   for (const item of content.publishedRuns) {
-    const run = record(item, [
-      'id',
-      'engineVersion',
-      'inputSnapshotHash',
-      'basisHash',
-      'resultHash',
-      'values',
-    ]);
+    const run = record(
+      item,
+      ['id', 'engineVersion', 'inputSnapshotHash', 'basisHash', 'resultHash', 'values'],
+      ['allowEstimated'],
+    );
     identifier(run.id);
     if (ids.has(run.id)) throw new CalculationError('duplicate-run-id', run.id);
     ids.add(run.id);
@@ -50,22 +53,43 @@ export async function verifyFinanceRunLibrary(raw: unknown): Promise<FinanceRunL
     if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash) || !Object.hasOwn(table, hash))
       throw new CalculationError('missing-run-inputs', run.id);
     used.add(hash);
-    const { id: _id, ...summary } = run;
-    void _id;
-    await verifyFinanceRun({ ...summary, inputs: table[hash] });
+    const { id, allowEstimated, ...summary } = run;
+    if (allowEstimated !== undefined && allowEstimated !== true)
+      throw new CalculationError('invalid-publication-policy');
+    try {
+      const verified = await verifyFinanceRun({ ...summary, inputs: table[hash] });
+      assertPublishableResult(verified.values, allowEstimated ? { allowEstimated } : {});
+    } catch (error) {
+      if (!(error instanceof CalculationError) || error.code !== 'engine-unavailable') throw error;
+      unverifiedRunIds.push(id as string);
+    }
   }
   if (Object.keys(table).some((key) => !used.has(key)))
     throw new CalculationError('unreferenced-run-inputs');
-  return deepFreeze(snapshot as FinanceRunLibrary);
+  return deepFreeze({ library: snapshot as FinanceRunLibrary, unverifiedRunIds });
+}
+
+export async function verifyFinanceRunLibrary(raw: unknown): Promise<FinanceRunLibrary> {
+  return (await inspectFinanceRunLibrary(raw)).library;
 }
 
 /** Idempotent when the same run and ID are submitted again. */
-export async function retainFinanceRun(library: unknown, id: string, rawRun: unknown) {
+export async function retainFinanceRun(
+  library: unknown,
+  id: string,
+  rawRun: unknown,
+  policy: FinancePublicationPolicy = {},
+) {
   identifier(id);
-  const base = await verifyFinanceRunLibrary(library);
-  const run = await verifyFinanceRun(rawRun);
+  assertPublicationPolicy(policy);
+  const admission = policy.allowEstimated ? { allowEstimated: true as const } : {};
+  const [base, run] = await Promise.all([
+    verifyFinanceRunLibrary(library),
+    verifyFinanceRun(rawRun),
+  ]);
+  assertPublishableResult(run.values, admission);
   const { inputs, ...summary } = run;
-  const row = { id, ...summary };
+  const row = { id, ...summary, ...admission };
   const previous = base.publishedRuns.find((item) => item.id === id);
   if (previous) {
     if (canonicalJson(previous) !== canonicalJson(row))

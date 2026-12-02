@@ -1,7 +1,7 @@
 import { type Expression, type Rounding } from '@editor-platform/calculation-core';
 
 export const financeSchemaVersion = 1;
-export const financeEngineVersion = 'business-finance/1';
+export const financeEngineVersion = 'business-finance/2';
 export const financeLimits = { months: 36, series: 200, scenarios: 8, lag: 12, sensitivity: 20 };
 
 export type InputValue =
@@ -48,7 +48,7 @@ export interface FinanceContent {
   schemaVersion: typeof financeSchemaVersion;
   id: string;
   calendar: { startMonth: string; months: number; fiscalStartMonth: number };
-  money: { currency: string; minorScale: number; divideScale: number; rounding: Rounding };
+  money: { currency: string; minorScale: number; rounding: Rounding };
   openingCashDriverId: string;
   drivers: Driver[];
   formulas: Formula[];

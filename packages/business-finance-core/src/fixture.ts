@@ -8,7 +8,7 @@ export function subscriptionFinanceExample(): FinanceContent {
     schemaVersion: 1,
     id: 'subscriptions',
     calendar: { startMonth: '2026-06', months: 3, fiscalStartMonth: 4 },
-    money: { currency: 'JPY', minorScale: 0, divideScale: 8, rounding: 'half-even' },
+    money: { currency: 'JPY', minorScale: 0, rounding: 'half-even' },
     openingCashDriverId: 'opening',
     drivers: [
       {
