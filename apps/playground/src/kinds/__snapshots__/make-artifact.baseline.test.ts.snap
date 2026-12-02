@@ -210,6 +210,498 @@ exports[`a new Artifact of every kind (KR4 baseline) > bim: name, content and ex
 }
 `;
 
+exports[`a new Artifact of every kind (KR4 baseline) > business-finance: name, content and extras, then save and reload 1`] = `
+{
+  "annotations": [],
+  "content": {
+    "accounts": [
+      {
+        "id": "sales-account",
+        "kind": "revenue",
+        "seriesId": "sales",
+      },
+      {
+        "id": "variable-account",
+        "kind": "variableCost",
+        "seriesId": "variable",
+      },
+      {
+        "id": "fixed-account",
+        "kind": "fixedCost",
+        "seriesId": "fixed",
+      },
+    ],
+    "calendar": {
+      "fiscalStartMonth": 4,
+      "months": 3,
+      "startMonth": "2026-06",
+    },
+    "capitalEvents": [
+      {
+        "amount": {
+          "decimal": "200000",
+          "state": "confirmed",
+        },
+        "id": "equipment",
+        "month": "2026-06",
+      },
+    ],
+    "drivers": [
+      {
+        "id": "opening",
+        "inputs": [
+          {
+            "periodKey": "*",
+            "value": {
+              "decimal": "500000",
+              "state": "confirmed",
+            },
+          },
+        ],
+        "kind": "constant",
+        "unit": "currency:JPY:0",
+      },
+      {
+        "id": "price",
+        "inputs": [
+          {
+            "periodKey": "*",
+            "value": {
+              "decimal": "5000",
+              "state": "confirmed",
+            },
+          },
+        ],
+        "kind": "constant",
+        "unit": "currency:JPY:0/count",
+      },
+      {
+        "id": "quantity",
+        "inputs": [
+          {
+            "periodKey": "*",
+            "value": {
+              "decimal": "100",
+              "state": "confirmed",
+            },
+          },
+        ],
+        "kind": "constant",
+        "unit": "count",
+      },
+      {
+        "id": "unit-cost",
+        "inputs": [
+          {
+            "periodKey": "*",
+            "value": {
+              "decimal": "1000",
+              "state": "confirmed",
+            },
+          },
+        ],
+        "kind": "constant",
+        "unit": "currency:JPY:0/count",
+      },
+      {
+        "id": "fixed",
+        "inputs": [
+          {
+            "periodKey": "*",
+            "value": {
+              "decimal": "300000",
+              "state": "confirmed",
+            },
+          },
+        ],
+        "kind": "constant",
+        "unit": "currency:JPY:0",
+      },
+    ],
+    "formulas": [
+      {
+        "expression": {
+          "left": {
+            "id": "p",
+            "op": "field",
+          },
+          "op": "multiply",
+          "right": {
+            "id": "q",
+            "op": "field",
+          },
+        },
+        "id": "sales",
+        "reads": [
+          {
+            "id": "p",
+            "lag": 0,
+            "seriesId": "price",
+          },
+          {
+            "id": "q",
+            "lag": 0,
+            "seriesId": "quantity",
+          },
+        ],
+        "unit": "currency:JPY:0",
+      },
+      {
+        "expression": {
+          "left": {
+            "id": "c",
+            "op": "field",
+          },
+          "op": "multiply",
+          "right": {
+            "id": "q",
+            "op": "field",
+          },
+        },
+        "id": "variable",
+        "reads": [
+          {
+            "id": "c",
+            "lag": 0,
+            "seriesId": "unit-cost",
+          },
+          {
+            "id": "q",
+            "lag": 0,
+            "seriesId": "quantity",
+          },
+        ],
+        "unit": "currency:JPY:0",
+      },
+    ],
+    "id": "subscriptions",
+    "money": {
+      "currency": "JPY",
+      "minorScale": 0,
+      "rounding": "half-even",
+    },
+    "openingCashDriverId": "opening",
+    "openingSettlements": [],
+    "retiredIds": [],
+    "scenarios": [
+      {
+        "id": "optimistic",
+        "overrides": [
+          {
+            "driverId": "quantity",
+            "periodKey": "*",
+            "value": {
+              "decimal": "120",
+              "state": "confirmed",
+            },
+          },
+        ],
+      },
+      {
+        "id": "pessimistic",
+        "overrides": [
+          {
+            "driverId": "quantity",
+            "periodKey": "*",
+            "value": {
+              "decimal": "75",
+              "state": "confirmed",
+            },
+          },
+        ],
+      },
+    ],
+    "schemaVersion": 1,
+    "timing": [
+      {
+        "accountId": "sales-account",
+        "offset": 1,
+      },
+      {
+        "accountId": "variable-account",
+        "offset": 0,
+      },
+      {
+        "accountId": "fixed-account",
+        "offset": 0,
+      },
+    ],
+  },
+  "extras": [
+    "provenance",
+    "schemaVersion",
+  ],
+  "extrasHash": "f897d77411e11a3cd850c7c5f6ba34b1d114de6d5818e9abdd02d29a0a38f6b3",
+  "id": "artifact_00000000-0000-4000-8000-000000000005",
+  "kind": "business-finance",
+  "name": "サブスク事業の収支計画 1",
+  "versions": 0,
+}
+`;
+
+exports[`a new Artifact of every kind (KR4 baseline) > business-process: name, content and extras, then save and reload 1`] = `
+{
+  "annotations": [],
+  "content": {
+    "comparisons": [
+      {
+        "baselineVariantId": "as-is",
+        "candidateVariantId": "to-be",
+        "cohortId": "expense-claims",
+        "id": "expense-comparison",
+        "inputs": {
+          "additionalOperatingCost": {
+            "decimal": "0",
+            "evidence": "Synthetic expense approval manual",
+            "state": "observed",
+          },
+          "avoidance": {
+            "condition": "The specified share of casual staffing hours is avoidable.",
+            "effectiveMonth": "2026-06",
+            "evidence": "Synthetic staffing assumptions",
+            "hourlyRate": "3000",
+            "share": "1",
+            "state": "confirmed",
+          },
+          "baseline": {
+            "cohortId": "expense-claims",
+            "counts": [
+              {
+                "cases": 600,
+                "routeId": "as-is-route",
+              },
+            ],
+            "periodKey": "2026-06",
+            "totalCases": 600,
+          },
+          "candidate": {
+            "cohortId": "expense-claims",
+            "counts": [
+              {
+                "cases": 600,
+                "routeId": "to-be-route",
+              },
+            ],
+            "periodKey": "2026-06",
+            "totalCases": 600,
+          },
+          "initialInvestment": {
+            "decimal": "600000",
+            "evidence": "Synthetic expense approval manual",
+            "state": "observed",
+          },
+        },
+        "mode": "normalized",
+      },
+    ],
+    "id": "expense-process",
+    "money": {
+      "currency": "JPY",
+      "minorScale": 0,
+      "rounding": "half-even",
+    },
+    "retiredIds": [],
+    "schemaVersion": 1,
+    "variants": [
+      {
+        "edges": [
+          {
+            "from": "as-is-start",
+            "id": "as-is-enter",
+            "kind": "normal",
+            "to": "as-is-check",
+          },
+          {
+            "from": "as-is-check",
+            "id": "as-is-exit",
+            "kind": "normal",
+            "to": "as-is-end",
+          },
+        ],
+        "id": "as-is",
+        "lanes": [
+          {
+            "id": "as-is-accounting",
+            "title": "Accounting",
+          },
+        ],
+        "nodes": [
+          {
+            "id": "as-is-start",
+            "kind": "start",
+            "lineageId": "start",
+            "title": "Start",
+          },
+          {
+            "activity": {
+              "elapsedMinutes": {
+                "decimal": "12",
+                "evidence": "Synthetic expense approval manual",
+                "state": "observed",
+              },
+              "resources": [
+                {
+                  "activeMinutes": {
+                    "decimal": "12",
+                    "evidence": "Synthetic expense approval manual",
+                    "state": "observed",
+                  },
+                  "count": 1,
+                  "hourlyRate": {
+                    "decimal": "3000",
+                    "evidence": "Synthetic expense approval manual",
+                    "state": "observed",
+                  },
+                  "kind": "human",
+                  "resourceId": "accounting",
+                },
+              ],
+              "variableCost": {
+                "decimal": "0",
+                "evidence": "Synthetic expense approval manual",
+                "state": "observed",
+              },
+              "waitMinutes": {
+                "decimal": "0",
+                "evidence": "Synthetic expense approval manual",
+                "state": "observed",
+              },
+            },
+            "id": "as-is-check",
+            "kind": "task",
+            "laneId": "as-is-accounting",
+            "lineageId": "receipt-check",
+            "title": "Check receipts",
+          },
+          {
+            "id": "as-is-end",
+            "kind": "end",
+            "lineageId": "end",
+            "title": "End",
+          },
+        ],
+        "routes": [
+          {
+            "id": "as-is-route",
+            "steps": [
+              {
+                "edgeId": "as-is-enter",
+              },
+              {
+                "edgeId": "as-is-exit",
+              },
+            ],
+          },
+        ],
+        "title": "As-Is",
+      },
+      {
+        "derivedFrom": "as-is",
+        "edges": [
+          {
+            "from": "to-be-start",
+            "id": "to-be-enter",
+            "kind": "normal",
+            "to": "to-be-check",
+          },
+          {
+            "from": "to-be-check",
+            "id": "to-be-exit",
+            "kind": "normal",
+            "to": "to-be-end",
+          },
+        ],
+        "id": "to-be",
+        "lanes": [
+          {
+            "id": "to-be-accounting",
+            "title": "Accounting",
+          },
+        ],
+        "nodes": [
+          {
+            "id": "to-be-start",
+            "kind": "start",
+            "lineageId": "start",
+            "title": "Start",
+          },
+          {
+            "activity": {
+              "elapsedMinutes": {
+                "decimal": "7",
+                "evidence": "Synthetic expense approval manual",
+                "state": "observed",
+              },
+              "resources": [
+                {
+                  "activeMinutes": {
+                    "decimal": "7",
+                    "evidence": "Synthetic expense approval manual",
+                    "state": "observed",
+                  },
+                  "count": 1,
+                  "hourlyRate": {
+                    "decimal": "3000",
+                    "evidence": "Synthetic expense approval manual",
+                    "state": "observed",
+                  },
+                  "kind": "human",
+                  "resourceId": "accounting",
+                },
+              ],
+              "variableCost": {
+                "decimal": "0",
+                "evidence": "Synthetic expense approval manual",
+                "state": "observed",
+              },
+              "waitMinutes": {
+                "decimal": "0",
+                "evidence": "Synthetic expense approval manual",
+                "state": "observed",
+              },
+            },
+            "id": "to-be-check",
+            "kind": "task",
+            "laneId": "to-be-accounting",
+            "lineageId": "receipt-check",
+            "title": "Check receipts",
+          },
+          {
+            "id": "to-be-end",
+            "kind": "end",
+            "lineageId": "end",
+            "title": "End",
+          },
+        ],
+        "routes": [
+          {
+            "id": "to-be-route",
+            "steps": [
+              {
+                "edgeId": "to-be-enter",
+              },
+              {
+                "edgeId": "to-be-exit",
+              },
+            ],
+          },
+        ],
+        "title": "To-Be",
+      },
+    ],
+  },
+  "extras": [
+    "provenance",
+    "schemaVersion",
+  ],
+  "extrasHash": "f897d77411e11a3cd850c7c5f6ba34b1d114de6d5818e9abdd02d29a0a38f6b3",
+  "id": "artifact_00000000-0000-4000-8000-000000000005",
+  "kind": "business-process",
+  "name": "経費精算の業務改善 1",
+  "versions": 0,
+}
+`;
+
 exports[`a new Artifact of every kind (KR4 baseline) > cad: name, content and extras, then save and reload 1`] = `
 {
   "annotations": [],

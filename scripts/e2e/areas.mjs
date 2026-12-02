@@ -100,6 +100,11 @@ export const specRules = [
   { match: /^pcb-/, area: 'engineering', owners: ['pcb'] },
   { match: /^schematic-/, area: 'engineering', owners: ['schematic'] },
   { match: /^analysis-/, area: 'office', owners: ['analysis'], suite: 'analysis.production' },
+  {
+    match: /^enterprise-editors-playground(-mobile)?$/,
+    area: 'office',
+    owners: ['business-process', 'business-finance'],
+  },
   { match: /^animation-2d$/, area: 'office', owners: ['animation'], suite: 'animation-2d' },
   {
     match: /^animation-connection$/,
@@ -287,6 +292,8 @@ export const kindPackages = {
   analysis: ['analysis'],
   animation: ['animation', 'animation-adapters'],
   bim: ['bim'],
+  'business-finance': ['business-finance', 'business-finance-core'],
+  'business-process': ['business-process', 'business-process-core'],
   cad: ['cad'],
   character: ['character'],
   construction: ['construction'],

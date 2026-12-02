@@ -1,6 +1,6 @@
 # 企業向け Editor 共通契約の検証
 
-2026-12-02。対象は [合意候補](../../enterprise-editors-integration.md) と [合成 fixture](enterprise-fixture.json)。各実行と静的確認の範囲を記録する。
+2026-12-02。対象は [合意候補](../../enterprise-editors-integration.md) と [合成 fixture](../../../tests/fixtures/enterprise-editors.json)。各実行と静的確認の範囲を記録する。
 
 ## 固定したソース
 

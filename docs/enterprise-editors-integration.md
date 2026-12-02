@@ -73,6 +73,6 @@ Process の比較・指標、Finance の指標・run、KPI の指標・定義・
 
 P1/F1 で共通変更は `package-lock.json` のみ。両 PR のレビューは並行し、どちらかを取り込んだ後に後続ブランチの lock を両 package が揃う状態へ調整・再試験する。片側の lock を採用してもう片側の登録を消さない。P2/F2 は package と UI を並行、登録 union・factory・Playground 共通カタログ・lock は各機能本体に続き一担当が順番に反映。共通型を先に合意し、数値 binding・fixture と P3/F3 を並行、C1/C3 の準備と C2 の認可試験構築を同時に進める。仮の共通型の複製は統合せず、公開 entrypoint を参照。publish→Host 統合→C4 の順に依存を受け入れる。業務フローの分岐・差戻しは OWD の `after` へ自動変換しない。
 
-[単一の合成入力と手計算の期待値](verification/enterprise-editors/enterprise-fixture.json) を A/B/C/D の受入候補とする。A/B の既存4例を保持し、D と費用内訳、期間・分母不一致、索引の要求辺欠落等の受入ケースを足す。数値正本と期待値は各 Editor の evaluator と独立して検算。API・運用認可の実行結果と今回の検算は [検証記録](verification/enterprise-editors/README.md) のとおり。
+[単一の合成入力と手計算の期待値](../tests/fixtures/enterprise-editors.json) を A/B/C/D の受入候補とする。A/B の既存4例を保持し、D と費用内訳、期間・分母不一致、索引の要求辺欠落等の受入ケースを足す。数値正本と期待値は各 Editor の evaluator と独立して検算。API・運用認可の実行結果と今回の検算は [検証記録](verification/enterprise-editors/README.md) のとおり。
 
 正式な workspace 統合では、両パッケージを含む lock で、共有 JSON を読む tracked test を継続実行する。単月→月次予測、型付き selector の意味・単位・期間・quality・basis、費目の重複、確定版の ID、認可の契約を含める。純粋 core で確認する算術と Host 結合の合否は個別に記録する。

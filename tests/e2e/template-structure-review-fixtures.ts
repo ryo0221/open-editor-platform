@@ -13,6 +13,7 @@ function nativeContent(content: Content): NativeContent {
     'kernelProfile' in content ||
     'studies' in content ||
     'calendar' in content ||
+    'variants' in content ||
     'axes' in content ||
     'board' in content ||
     'wires' in content ||
