@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   evaluateFinance,
+  financeCurrency,
   type FinanceContent,
   type FinanceEdit,
   type InputValue,
@@ -42,6 +43,20 @@ function amount(value: Value) {
   return value.state === 'estimated' ? `${value.decimal}（推定）` : value.decimal;
 }
 
+function displayUnit(unit: string, money: FinanceContent['money']) {
+  const currency = financeCurrency(money);
+  if (unit === 'count') return '件';
+  if (unit === currency) return money.currency;
+  if (unit === `${currency}/count`) return `${money.currency}/件`;
+  return unit;
+}
+
+function cashShortage(value: Value) {
+  return 'decimal' in value && value.decimal.startsWith('-');
+}
+
+const nonnegativeSubscriptionDrivers = new Set(['price', 'unit-cost', 'fixed']);
+
 export function BusinessFinanceSurface({
   content,
   readOnly,
@@ -62,9 +77,8 @@ export function BusinessFinanceSurface({
     }
   }, [content, scenario?.id]);
   const months = result.data?.months ?? [];
-  const month = months.some((m) => m.periodKey === selectedMonth)
-    ? selectedMonth
-    : months[0]?.periodKey;
+  const summary = months.find((row) => row.periodKey === selectedMonth) ?? months[0];
+  const month = summary?.periodKey;
   const periodKey = driver?.kind === 'constant' ? '*' : month;
   const override = scenario?.overrides.find(
     (cell) => cell.driverId === driver?.id && cell.periodKey === periodKey,
@@ -83,6 +97,16 @@ export function BusinessFinanceSurface({
   }
   function updateDriver(text: string) {
     if (!driver || !periodKey) throw new Error('前提と期間を選択してください。');
+    if (content.id === 'subscriptions' && text) {
+      if (driver.id === 'quantity' && driver.unit === 'count' && !/^(0|[1-9]\d*)$/.test(text))
+        throw new Error('サンプルの契約数は0以上の整数で入力してください。');
+      if (
+        nonnegativeSubscriptionDrivers.has(driver.id) &&
+        driver.unit.startsWith('currency:') &&
+        text.startsWith('-')
+      )
+        throw new Error('サンプルの単価と費用は0以上で入力してください。');
+    }
     const value: InputValue =
       text === '' ? { state: 'unknown' } : { state: 'estimated', decimal: text };
     const edit: FinanceEdit = scenario
@@ -139,7 +163,7 @@ export function BusinessFinanceSurface({
             ))}
           </select>
         </label>
-        {driver?.kind === 'monthly' && (
+        {summary && (
           <label>
             対象月
             <select
@@ -170,6 +194,10 @@ export function BusinessFinanceSurface({
         {driver && periodKey && (
           <>
             <p className="business-finance-input-quality">
+              単位 {displayUnit(driver.unit, content.money)}。適用範囲{' '}
+              {periodKey === '*' ? '計画の全期間' : periodKey}
+            </p>
+            <p className="business-finance-input-quality">
               前提の状態 {inputStates[source?.state ?? 'unknown']}
             </p>
             {source && source.state !== 'unknown' && source.evidence && (
@@ -182,22 +210,25 @@ export function BusinessFinanceSurface({
       <div className="business-finance-results">
         <h2>月次結果</h2>
         {(error || result.error) && <p role="alert">{error || result.error}</p>}
-        {months.length > 0 && (
+        {summary && (
           <>
             <dl className="business-finance-summary">
               <div>
-                <dt>{months[0].periodKey} 営業利益</dt>
+                <dt>{summary.periodKey} 営業利益</dt>
                 <dd data-testid="finance-profit">
-                  {amount(months[0].operatingProfit)} {content.money.currency}
+                  {amount(summary.operatingProfit)} {content.money.currency}
                 </dd>
               </div>
               <div>
-                <dt>{months[0].periodKey} 資金残高</dt>
+                <dt>{summary.periodKey} 資金残高</dt>
                 <dd data-testid="finance-cash">
-                  {amount(months[0].closingCash)} {content.money.currency}
+                  {amount(summary.closingCash)} {content.money.currency}
                 </dd>
               </div>
             </dl>
+            {cashShortage(summary.closingCash) && (
+              <p role="status">{summary.periodKey}は資金不足です。</p>
+            )}
             <div className="business-finance-overflow" tabIndex={0} aria-label="月次収支の表">
               <table>
                 <caption>月次損益と資金繰り（{content.money.currency}）</caption>
@@ -214,15 +245,15 @@ export function BusinessFinanceSurface({
                   {months.map((row) => (
                     <tr key={row.periodKey}>
                       <th scope="row">{row.periodKey}</th>
-                      {[
-                        row.revenue,
-                        row.operatingProfit,
-                        row.cashIn,
-                        row.cashOut,
-                        row.closingCash,
-                      ].map((value, index) => (
-                        <td key={index}>{amount(value)}</td>
-                      ))}
+                      {[row.revenue, row.operatingProfit, row.cashIn, row.cashOut].map(
+                        (value, index) => (
+                          <td key={index}>{amount(value)}</td>
+                        ),
+                      )}
+                      <td>
+                        {amount(row.closingCash)}
+                        {cashShortage(row.closingCash) && <small> 資金不足</small>}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

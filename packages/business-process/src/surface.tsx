@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { canonicalJson } from '@editor-platform/artifact-core';
+import { decimal, divide, formatDecimal, multiply } from '@editor-platform/calculation-core';
 import {
   evaluateComparison,
+  type Amount,
   type ProcessContent,
   type ProcessEdit,
   type Metric,
@@ -20,9 +22,18 @@ export interface BusinessProcessSurfaceProps {
   select?(id: string): void;
 }
 
-function display(metric?: Metric, suffix = '') {
+function display(metric?: Amount | Metric, suffix = '', showObserved = false) {
   if (!metric || metric.state === 'unknown') return '未入力';
-  return `${metric.decimal}${suffix}${metric.state === 'estimated' ? '（推定）' : ''}`;
+  const status = metric.state === 'estimated' ? '（推定）' : showObserved ? '（実績）' : '';
+  return `${metric.decimal}${suffix}${status}`;
+}
+
+const sixty = decimal('60');
+const hundred = decimal('100');
+function personHours(minutes: Metric) {
+  if (minutes.state === 'unknown') return '未入力';
+  const hours = divide(decimal(minutes.decimal, false), sixty, 12, 'half-even');
+  return display({ ...minutes, decimal: formatDecimal(hours) }, ' 人時', true);
 }
 
 export function BusinessProcessSurface({
@@ -35,6 +46,7 @@ export function BusinessProcessSurface({
   const [comparisonId, setComparison] = useState('');
   const [variantId, setVariant] = useState('');
   const [selectedId, setSelected] = useState('');
+  const [resourceId, setResource] = useState('');
   const [error, setError] = useState('');
   const comparison =
     content.comparisons.find((c) => c.id === comparisonId) ?? content.comparisons[0];
@@ -47,6 +59,10 @@ export function BusinessProcessSurface({
     content.variants[0];
   const selected = variant?.nodes.find((node) => node.id === selectedId);
   const task = selected?.kind === 'task' ? selected : undefined;
+  const activity = task?.activity;
+  const people = activity?.resources.filter((resource) => resource.kind === 'human') ?? [];
+  const person = people.find((resource) => resource.resourceId === resourceId);
+  const minutes = person?.activeMinutes ?? activity?.elapsedMinutes;
   const graph = useMemo(() => variant && projectProcessVariant(variant), [variant]);
   const report = useMemo(() => {
     if (!comparison) return undefined;
@@ -69,6 +85,7 @@ export function BusinessProcessSurface({
   function pick(id: string) {
     leaveField(() => {
       setSelected(id);
+      setResource('');
       select?.(id);
     });
   }
@@ -91,6 +108,31 @@ export function BusinessProcessSurface({
             baseline: change(comparison.inputs.baseline),
             candidate: change(comparison.inputs.candidate),
           },
+        },
+      },
+    ]);
+  }
+  function updateTime(value: string) {
+    if (!variant || !task || !activity) throw new Error('作業を選択してください。');
+    const amount: Amount = value ? { state: 'estimated', decimal: value } : { state: 'unknown' };
+    const updated = person
+      ? {
+          ...activity,
+          resources: activity.resources.map((resource) =>
+            resource.resourceId === person.resourceId
+              ? { ...resource, activeMinutes: amount }
+              : resource,
+          ),
+        }
+      : { ...activity, elapsedMinutes: amount };
+    return prepareEdit([
+      {
+        type: 'putVariant',
+        variant: {
+          ...variant,
+          nodes: variant.nodes.map((node) =>
+            node.id === task.id ? { ...node, activity: updated } : node,
+          ),
         },
       },
     ]);
@@ -179,42 +221,42 @@ export function BusinessProcessSurface({
               ))}
           </select>
         </label>
-        {task?.activity && variant ? (
-          <BufferedNumber
-            key={task.id}
-            label="作業の経過分"
-            value={
-              task.activity.elapsedMinutes.state === 'unknown'
-                ? ''
-                : task.activity.elapsedMinutes.decimal
-            }
-            inputs={inputs}
-            readOnly={readOnly}
-            onError={setError}
-            prepare={(value) =>
-              prepareEdit([
-                {
-                  type: 'putVariant',
-                  variant: {
-                    ...variant,
-                    nodes: variant.nodes.map((node) =>
-                      node.id === task.id && node.activity
-                        ? {
-                            ...node,
-                            activity: {
-                              ...node.activity,
-                              elapsedMinutes: value
-                                ? { state: 'estimated', decimal: value }
-                                : { state: 'unknown' },
-                            },
-                          }
-                        : node,
-                    ),
-                  },
-                },
-              ])
-            }
-          />
+        {task && activity && minutes ? (
+          <>
+            {people.length > 0 && (
+              <label>
+                編集する時間
+                <select
+                  value={person?.resourceId ?? ''}
+                  onChange={(event) => {
+                    const id = event.currentTarget.value;
+                    leaveField(() => setResource(id));
+                  }}
+                >
+                  <option value="">作業の経過時間</option>
+                  {people.map((resource) => (
+                    <option key={resource.resourceId} value={resource.resourceId}>
+                      人の実作業時間（{resource.resourceId}・{resource.count}人）
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <BufferedNumber
+              key={JSON.stringify([task.id, person?.resourceId])}
+              label={person ? '人の実作業分' : '作業の経過分'}
+              value={minutes.state === 'unknown' ? '' : minutes.decimal}
+              inputs={inputs}
+              readOnly={readOnly}
+              onError={setError}
+              prepare={updateTime}
+            />
+            <p className="business-process-time-note">
+              {person
+                ? '1件・1人あたりの分数です。削減工数の計算に使います。変更値は推定として保存します。'
+                : '1件あたりの作業の経過分です。変更値は推定として保存します。'}
+            </p>
+          </>
         ) : (
           singleRoute &&
           comparison && (
@@ -265,16 +307,38 @@ export function BusinessProcessSurface({
               実作業を人・AI・設備で分け、ケース経過は件数との積を合計します。回避可能支出は削減した人時、回避単価と回避率で評価します。
             </p>
             <p>
-              基準の人の作業 {display(result.baseline.humanMinutes, ' 人分')}、改善案{' '}
-              {display(result.candidate.humanMinutes, ' 人分')}
+              人の実作業時間の合計。基準 {result.baseline.cases}件{' '}
+              {personHours(result.baseline.humanMinutes)}、改善案 {result.candidate.cases}件{' '}
+              {personHours(result.candidate.humanMinutes)}
             </p>
             <p>
               ケース経過時間の合計 {display(result.baseline.elapsedMinutes, ' 分')} →{' '}
               {display(result.candidate.elapsedMinutes, ' 分')}
             </p>
             {comparison?.inputs.avoidance.state === 'confirmed' && (
+              <>
+                <p>
+                  確認済みの回避単価 {comparison.inputs.avoidance.hourlyRate}{' '}
+                  {content.money.currency}/人時、回避率{' '}
+                  {formatDecimal(multiply(decimal(comparison.inputs.avoidance.share), hundred))}%
+                </p>
+                <p>
+                  {comparison.inputs.avoidance.effectiveMonth}から適用。
+                  {comparison.inputs.avoidance.condition} · {comparison.inputs.avoidance.evidence}
+                </p>
+              </>
+            )}
+            {comparison?.inputs.avoidance.state === 'unconfirmed' && <p>回避条件は未確認です。</p>}
+            {comparison && (
               <p>
-                {comparison.inputs.avoidance.condition} · {comparison.inputs.avoidance.evidence}
+                追加運用費{' '}
+                {display(
+                  comparison.inputs.additionalOperatingCost,
+                  ` ${content.money.currency}`,
+                  true,
+                )}
+                、 初期投資{' '}
+                {display(comparison.inputs.initialInvestment, ` ${content.money.currency}`, true)}
               </p>
             )}
           </details>

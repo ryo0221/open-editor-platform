@@ -11,6 +11,7 @@
     "@editor-platform/artifact-core": "*",
     "@editor-platform/artifact-kinds": "*",
     "@editor-platform/business-process-core": "*",
+    "@editor-platform/calculation-core": "*",
     "@editor-platform/editor-core": "*",
     "@editor-platform/structured-graph": "*",
     "@editor-platform/editor-ui": "*"
