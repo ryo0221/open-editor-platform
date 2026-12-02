@@ -1,0 +1,62 @@
+.business-finance-surface {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr);
+  gap: 1rem;
+  height: 100%;
+  min-width: 0;
+  padding: 1rem;
+  overflow: auto;
+}
+
+.business-finance-inputs,
+.business-finance-inputs form,
+.business-finance-inputs label {
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+  min-width: 0;
+}
+
+.business-finance-surface :is(select, input, button) {
+  min-height: 2.3rem;
+  max-width: 100%;
+}
+
+.business-finance-summary {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.business-finance-summary div {
+  border: 1px solid #9ca3af;
+  border-radius: 0.4rem;
+  padding: 0.65rem 1rem;
+}
+.business-finance-summary dd {
+  margin: 0.15rem 0 0;
+  font-weight: 650;
+}
+
+.business-finance-overflow {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.business-finance-overflow table {
+  border-collapse: collapse;
+  min-width: 100%;
+}
+.business-finance-overflow caption {
+  text-align: start;
+}
+.business-finance-overflow :is(th, td) {
+  border-bottom: 1px solid #9ca3af;
+  padding: 0.5rem;
+  white-space: nowrap;
+  text-align: end;
+}
+
+@media (max-width: 760px) {
+  .business-finance-surface {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

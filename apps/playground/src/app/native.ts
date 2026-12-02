@@ -1,6 +1,8 @@
 import type { FictionMapContent } from '@editor-platform/fiction-map/model';
 import type { EstimateDocument } from '@editor-platform/estimate-core';
 import type { AnalysisDocument } from '@editor-platform/analysis-core';
+import type { FinanceContent } from '@editor-platform/business-finance-core';
+import type { ProcessContent } from '@editor-platform/business-process-core';
 import type { Artifact } from '@editor-platform/artifact-core';
 import type { BimDocument } from '@editor-platform/bim-core';
 import type { CadDocument } from '@editor-platform/cad-core';
@@ -29,6 +31,8 @@ export type NativeContent = Exclude<
   | FictionMapContent
   | EstimateDocument
   | AnalysisDocument
+  | FinanceContent
+  | ProcessContent
   | ReactUiDocument
   | GraphDocument
   | GeoDocument
@@ -52,6 +56,8 @@ export function nativeContent(content: Content): NativeContent {
     throw Error('Fiction Map has no template/reuse/shared adapter');
   if (validContent('estimate', content)) throw Error('Estimate has no template/reuse adapter');
   if (validContent('analysis', content)) throw Error('Analysis has no template/reuse adapter');
+  if ('money' in content && ('variants' in content || 'drivers' in content))
+    throw Error('Business Editors have no template/reuse adapter');
   if (validContent('animation', content))
     throw new Error('Animation has no template/reuse adapter');
   if (validContent('geo', content)) throw new Error('Geo has no template/reuse adapter');

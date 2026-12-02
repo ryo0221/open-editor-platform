@@ -3,6 +3,8 @@
 import { registerKind, type KindDefinition } from '@editor-platform/artifact-kinds';
 import { analysisKind } from '@editor-platform/analysis/kind';
 import { animationKind } from '@editor-platform/animation/kind';
+import { businessFinanceKind } from '@editor-platform/business-finance/kind';
+import { businessProcessKind } from '@editor-platform/business-process/kind';
 import { designKind } from '@editor-platform/design/kind';
 import { documentKind } from '@editor-platform/document/kind';
 import { estimateKind } from '@editor-platform/estimate/kind';
@@ -44,6 +46,8 @@ export const scheduleDefinition = scheduleKind(
 export const officeDefinitions: readonly KindDefinition<unknown>[] = [
   estimateKind,
   analysisKind,
+  businessProcessKind,
+  businessFinanceKind,
   animationKind,
   fictionMapKind,
   geoKind,

@@ -4,6 +4,8 @@
 import type { GeometryQuantitySources } from '@editor-platform/calculation-core';
 import { analysisSurface } from './analysis';
 import { animationSurface } from './animation';
+import { businessFinanceSurface } from './business-finance';
+import { businessProcessSurface } from './business-process';
 import { dataSurface } from './data';
 import { designSurface } from './design';
 import { documentSurface } from './document';
@@ -28,6 +30,8 @@ export function officeSurfaces({ estimateGeometry }: OfficeConnections) {
   return [
     estimateSurface(estimateGeometry),
     analysisSurface,
+    businessProcessSurface,
+    businessFinanceSurface,
     animationSurface,
     fictionMapSurface,
     geoSurface,

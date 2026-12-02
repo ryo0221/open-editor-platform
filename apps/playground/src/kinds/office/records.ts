@@ -2,6 +2,9 @@
 // order of kinds/office.ts. No React, and no engineering code (scripts/check-area-boundaries.mjs).
 import { analysisKind } from '@editor-platform/analysis/kind';
 import { animationKind } from '@editor-platform/animation/kind';
+import { businessFinanceKind } from '@editor-platform/business-finance/kind';
+import { assertProcessComparisonHistory } from '@editor-platform/business-process-core';
+import { businessProcessKind } from '@editor-platform/business-process/kind';
 import { designKind } from '@editor-platform/design/kind';
 import { documentKind } from '@editor-platform/document/kind';
 import { estimateKind } from '@editor-platform/estimate/kind';
@@ -18,15 +21,27 @@ import { slideKind } from '@editor-platform/slide/kind';
 import { graphSchemaMessage, readGraphDocument } from '@editor-platform/structured-graph/model';
 import { whiteboardKind } from '@editor-platform/whiteboard/kind';
 import { validateGeoRecord } from '../../geo/resources';
+import type { StoredArtifact } from '../../model';
 import { dataDefinition, graphDefinition, reactUiDefinition, scheduleDefinition } from '../office';
 import { recordKind } from '../record-kind';
 
 // Kinds without a reusable-definition adapter are not checked for one on import.
 const noReusable = () => false;
 
+function checkProcessRecord(record: StoredArtifact) {
+  assertProcessComparisonHistory(record.draft.content, record.versions);
+}
+
 export const officeRecords = [
   recordKind(estimateKind, { storedVersionHashes: true, reusableAdapter: noReusable }),
   recordKind(analysisKind, { storedVersionHashes: true, reusableAdapter: noReusable }),
+  recordKind(businessProcessKind, {
+    storedVersionHashes: true,
+    verifyStored: checkProcessRecord,
+    importExtras: checkProcessRecord,
+    reusableAdapter: noReusable,
+  }),
+  recordKind(businessFinanceKind, { storedVersionHashes: true, reusableAdapter: noReusable }),
   recordKind(animationKind, { storedVersionHashes: true, reusableAdapter: noReusable }),
   recordKind(fictionMapKind, {
     verifyStored: verifyFictionMapArtifact,

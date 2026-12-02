@@ -1,0 +1,19 @@
+{
+  "name": "@editor-platform/business-finance",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/surface.tsx",
+    "./kind": "./src/kind.ts"
+  },
+  "dependencies": {
+    "@editor-platform/artifact-kinds": "*",
+    "@editor-platform/business-finance-core": "*",
+    "@editor-platform/editor-core": "*",
+    "@editor-platform/editor-ui": "*"
+  },
+  "peerDependencies": {
+    "react": "^19.1.1"
+  }
+}

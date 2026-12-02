@@ -1,0 +1,43 @@
+.business-process-surface {
+  height: 100%;
+  overflow: auto;
+  min-width: 0;
+  padding: 1rem;
+}
+
+.business-process-controls,
+.business-process-work,
+.business-process-work form,
+.business-process-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.8rem;
+}
+
+.business-process-surface label {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.business-process-surface :is(select, input, button) {
+  min-height: 2.3rem;
+  max-width: 100%;
+}
+
+.business-process-graph {
+  height: clamp(250px, 38vh, 460px);
+  min-width: 0;
+  margin: 0.9rem 0;
+}
+
+.business-process-metrics div {
+  border: 1px solid #9ca3af;
+  border-radius: 0.4rem;
+  padding: 0.65rem 1rem;
+}
+.business-process-metrics dd {
+  margin: 0.15rem 0 0;
+  font-weight: 650;
+}
