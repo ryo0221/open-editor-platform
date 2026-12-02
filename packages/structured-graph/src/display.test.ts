@@ -5,7 +5,13 @@ import { fitGraphView, graphNodeSize, graphBoxesOverlap, placeGraphEdgeLabels } 
 import { routeGraphEdge, routeIntersects, separateGraphRoutes } from './routing';
 import { isGraphProfile, validateGraph } from './profile';
 import { createRelationGraph, relationProfile } from './reference';
-import { graphEdgeText, graphFitMaxZoom, wheelGraphCamera } from './view-model';
+import {
+  graphCanvasExtent,
+  graphEdgeText,
+  graphFitMaxZoom,
+  graphScrollMargin,
+  wheelGraphCamera,
+} from './view-model';
 import { graphConnectionLabelField, prepareGraphConnection } from './view-connection';
 
 it('fits negative coordinates and actual custom dimensions at desktop and mobile widths', () => {
@@ -53,6 +59,111 @@ it('zooms a wheel step at the cursor: the point under it stays (#589)', () => {
     expect(world(next).y).toBeCloseTo(world(camera, scroll).y, 9);
   }
   expect(wheelGraphCamera(camera, cursor, scroll, -100_000).zoom).toBe(2);
+});
+
+it('#111 the scrollable extent reaches every edge of a zoomed drawing without moving it', () => {
+  const viewport = { width: 948, height: 518 };
+  const world = { width: 1600, height: 900 };
+  // An empty Section above the drawing (as the workflow adapter places it) and a wide flow.
+  const drawingBounds = [
+    { x: 40, y: -200, width: 220, height: 120 },
+    { x: 40, y: 40, width: 1500, height: 790 },
+  ];
+  const fitted = fitGraphView(drawingBounds, viewport, graphFitMaxZoom);
+  // Fit draws the drawing from the margin, so nothing is shifted.
+  expect(graphCanvasExtent({ camera: fitted, drawingBounds, world, viewport }).origin).toEqual({
+    x: 0,
+    y: 0,
+  });
+  const cameras = [
+    fitted,
+    wheelGraphCamera(fitted, { x: 474, y: 259 }, { x: 0, y: 0 }, -700),
+    { ...fitted, zoom: 2 },
+    { x: -586, y: -167.383, zoom: 2 },
+    { x: 300, y: 260, zoom: 0.25 },
+  ];
+  for (const camera of cameras) {
+    const extent = graphCanvasExtent({ camera, drawingBounds, world, viewport });
+    // In scroll pixels a world point is drawn at pan + origin + p * zoom.
+    const at = (x: number, y: number) => ({
+      x: camera.x + extent.origin.x + x * camera.zoom,
+      y: camera.y + extent.origin.y + y * camera.zoom,
+    });
+    const minX = Math.min(...drawingBounds.map((b) => b.x)),
+      minY = Math.min(...drawingBounds.map((b) => b.y)),
+      maxX = Math.max(...drawingBounds.map((b) => b.x + b.width)),
+      maxY = Math.max(...drawingBounds.map((b) => b.y + b.height));
+    // Left and top edges are at scroll position ≥ 0, keeping the margin when shifted.
+    expect(at(minX, minY).x).toBeGreaterThanOrEqual(extent.origin.x ? graphScrollMargin : 0);
+    expect(at(minX, minY).y).toBeGreaterThanOrEqual(extent.origin.y ? graphScrollMargin : 0);
+    // Right and bottom edges are inside the scrollable area.
+    expect(at(maxX, maxY).x).toBeLessThanOrEqual(extent.width);
+    expect(at(maxX, maxY).y).toBeLessThanOrEqual(extent.height);
+    // Camera pixel 0 (where Fit and wheel zoom show from) can be scrolled to: one viewport fits.
+    expect(extent.width - extent.origin.x).toBeGreaterThanOrEqual(
+      extent.origin.x ? viewport.width : 0,
+    );
+    expect(extent.height - extent.origin.y).toBeGreaterThanOrEqual(
+      extent.origin.y ? viewport.height : 0,
+    );
+    expect(Number.isInteger(extent.origin.x) && Number.isInteger(extent.origin.y)).toBe(true);
+  }
+  // The issue's measured camera: world 0 (and so the first phase at world x 40, drawn at
+  // camera x -506px) is now 20px from the scroll start.
+  const issue = graphCanvasExtent({
+    camera: { x: -586, y: -167.383, zoom: 2 },
+    drawingBounds: [{ x: 40, y: 30, width: 200, height: 70 }],
+    world,
+    viewport,
+  });
+  expect(issue.origin).toEqual({ x: 606, y: 188 });
+  // Scrolled to the left and top edges (camera pixel -606, -188 shown), Pan right/down by 50
+  // shrinks the overhang; the room already shown is kept, so the drawing moves by 50.
+  const panned = graphCanvasExtent({
+    camera: { x: -536, y: -117.383, zoom: 2 },
+    drawingBounds: [{ x: 40, y: 30, width: 200, height: 70 }],
+    world,
+    viewport,
+    shown: { x: -606, y: -188 },
+  });
+  expect(panned.origin).toEqual({ x: 606, y: 188 });
+  expect(panned.width - panned.origin.x).toBeGreaterThanOrEqual(viewport.width);
+  // Scrolled fully right and down at the issue's camera, Pan left/up grows the origin by 50;
+  // the area already shown keeps its room, so the larger scroll is not clamped at the end.
+  const end = graphCanvasExtent({
+    camera: { x: -586, y: -167.383, zoom: 2 },
+    drawingBounds: [{ x: 40, y: 30, width: 200, height: 70 }],
+    world,
+    viewport,
+  });
+  const atEnd = {
+    x: end.width - viewport.width - end.origin.x,
+    y: end.height - viewport.height - end.origin.y,
+  };
+  const leftUp = graphCanvasExtent({
+    camera: { x: -636, y: -217.383, zoom: 2 },
+    drawingBounds: [{ x: 40, y: 30, width: 200, height: 70 }],
+    world,
+    viewport,
+    shown: atEnd,
+  });
+  expect(leftUp.origin).toEqual({ x: 656, y: 238 });
+  // The same camera pixel at the top left needs scroll origin + shown, within the extent.
+  expect(leftUp.origin.x + atEnd.x + viewport.width).toBeLessThanOrEqual(leftUp.width);
+  expect(leftUp.origin.y + atEnd.y + viewport.height).toBeLessThanOrEqual(leftUp.height);
+  // Without that room (shown from camera pixel 0), only the overhang is kept.
+  expect(
+    graphCanvasExtent({
+      camera: { x: -536, y: -117.383, zoom: 2 },
+      drawingBounds: [{ x: 40, y: 30, width: 200, height: 70 }],
+      world,
+      viewport,
+    }).origin,
+  ).toEqual({ x: 556, y: 138 });
+  expect(drawingBounds).toEqual([
+    { x: 40, y: -200, width: 220, height: 120 },
+    { x: 40, y: 40, width: 1500, height: 790 },
+  ]);
 });
 
 it('uses actual dimensions for ports, obstacle avoidance and overlap refusal', () => {

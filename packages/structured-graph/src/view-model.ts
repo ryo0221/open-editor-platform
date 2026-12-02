@@ -562,6 +562,52 @@ export function wheelGraphCamera(
   return { x: cursor.x - world.x * zoom, y: cursor.y - world.y * zoom, zoom };
 }
 
+/** Screen pixels kept free beyond the drawing's left and top edges when they are scrolled to. */
+export const graphScrollMargin = 20;
+
+/**
+ * The scrollable area of the canvas for a camera (#111). The camera draws a world point `p` at
+ * `pan + p * zoom` in camera pixels. Native scrolling cannot go below 0, so when the drawing (or
+ * a negative coordinate such as an empty Section above it) is drawn left of or above camera 0,
+ * the whole area is shifted by `origin`: the plane is offset by `origin` and camera pixel
+ * `c` sits at scroll position `c + origin`. `width` and `height` reach the drawing's right and
+ * bottom edges, and at least one viewport past `origin` so camera 0 can always be scrolled to.
+ * Only the view changes; stored node and Section positions are never adjusted.
+ */
+export function graphCanvasExtent(input: {
+  camera: GraphCamera;
+  drawingBounds: Bounds[];
+  world: GraphNodeSize;
+  viewport: GraphNodeSize;
+  /**
+   * The camera pixel at the canvas's top left now (scroll minus the drawn origin). The area the
+   * viewport already shows keeps its room on every side, so a pan or a drag that shrinks the
+   * drawing's overhang still moves the drawing instead of being clamped at either scroll end.
+   * Omit it (camera pixel 0) when the canvas is about to be shown from camera 0.
+   */
+  shown?: { x: number; y: number };
+}) {
+  const { camera, drawingBounds, world, viewport, shown = { x: 0, y: 0 } } = input;
+  const minX = Math.min(0, ...drawingBounds.map((box) => box.x)),
+    minY = Math.min(0, ...drawingBounds.map((box) => box.y));
+  // Shift only what is actually drawn before camera 0, and then keep the margin beyond it.
+  const shift = (hidden: number) => (hidden > 0 ? Math.ceil(hidden + graphScrollMargin) : 0);
+  const origin = {
+    x: Math.max(shift(-(camera.x + minX * camera.zoom)), Math.ceil(-shown.x)),
+    y: Math.max(shift(-(camera.y + minY * camera.zoom)), Math.ceil(-shown.y)),
+  };
+  // The far edges reach the drawing, one viewport past a shifted origin, and the viewport
+  // already shown when scrolled right or down (so a pan there is not clamped at the end).
+  const reach = (shift: number, at: number, size: number, drawn: number) =>
+    shift + Math.max(shift ? size : 0, at > 0 ? at + size : 0, drawn);
+  return {
+    origin,
+    width: reach(origin.x, shown.x, viewport.width, camera.x + world.width * camera.zoom),
+    height: reach(origin.y, shown.y, viewport.height, camera.y + world.height * camera.zoom),
+  };
+}
+export type GraphCanvasExtent = ReturnType<typeof graphCanvasExtent>;
+
 export const zoomOutStep = (z: number) =>
   Math.max(0.001, z > 0.25 ? Math.max(0.25, z - 0.25) : z / 2);
 export const zoomInStep = (z: number) => Math.min(2, z + 0.25);
