@@ -684,8 +684,9 @@ function gridTextPrimitives(d: Drawing): SvgPrimitive[] {
           ...(g.kind === 'rotated' ? { transform: `rotate(90 ${g.x} ${g.y})` } : {}),
           ...(own !== size ? { 'font-size': own } : {}),
           ...glyphStyle(g),
+          // 縦中横: the group keeps the full glyph height and is fitted into one cell's width.
           ...(g.kind === 'upright' && g.text.length > 1
-            ? { 'font-size': own * 0.8, textLength: own * 0.9, lengthAdjust: 'spacingAndGlyphs' }
+            ? { textLength: own * 0.92, lengthAdjust: 'spacingAndGlyphs' }
             : {}),
         },
         [g.text],

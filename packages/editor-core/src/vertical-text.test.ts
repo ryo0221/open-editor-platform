@@ -64,6 +64,69 @@ describe('#20 vertical writing', () => {
     ]);
   });
 
+  it('stands up to three digits and !? marks upright in one cell (縦中横)', () => {
+    const l = layoutGridText(
+      'あと120分!?2026年!!!',
+      { x: 0, y: 0, width: 40, height: 600 },
+      {
+        vertical: true,
+        fontSize: 20,
+        padding: 0,
+      },
+    );
+    expect(l.lines[0].glyphs.map((g) => [g.text, g.kind, g.advance])).toEqual([
+      ['あ', 'plain', 20],
+      ['と', 'plain', 20],
+      ['120', 'upright', 20],
+      ['分', 'plain', 20],
+      ['!?', 'upright', 20],
+      // Four digits or more lie on their side, digit by digit
+      ['2', 'rotated', 11.6],
+      ['0', 'rotated', 11.6],
+      ['2', 'rotated', 11.6],
+      ['6', 'rotated', 11.6],
+      ['年', 'plain', 20],
+      ['!!', 'upright', 20],
+      ['!', 'upright', 20],
+    ]);
+  });
+
+  it('draws an upright group at the full font size fitted into one cell', () => {
+    const d = {
+      id: 'tcy',
+      kind: 'text',
+      bounds: { x: 0, y: 0, width: 60, height: 200 },
+      fill: '#000',
+      stroke: 'none',
+      strokeWidth: 0,
+      rotation: 0,
+      text: '30分!?',
+      typography: { fontSize: 34, padding: 0, writingMode: 'vertical-rl' },
+    } as Drawing;
+    const svg = serializeSvg(drawingPrimitives(d, 'tcy'));
+    for (const group of ['30', '!?']) {
+      const tag = svg.match(new RegExp(`<text [^>]*>${group.replace('?', '\\?')}</text>`))![0];
+      expect(tag).not.toContain('font-size');
+      expect(tag).not.toContain('rotate');
+      expect(tag).toContain('textLength="31.28"');
+    }
+  });
+
+  it('does not start a column with an upright !? group', () => {
+    const l = layoutGridText('あいう!?', box, { vertical: true, fontSize: 20, padding: 0 });
+    const narrow = layoutGridText(
+      'あいう!?',
+      { x: 0, y: 0, width: 200, height: 60 },
+      {
+        vertical: true,
+        fontSize: 20,
+        padding: 0,
+      },
+    );
+    expect(text(l)).toEqual(['あいう!?']);
+    expect(text(narrow).every((line) => !line.startsWith('!'))).toBe(true);
+  });
+
   it('places ruby beside its base and keeps the base on one column', () => {
     const l = layoutGridText('あいうえおかきくけこさし｜巨人《きょじん》', box, {
       vertical: true,

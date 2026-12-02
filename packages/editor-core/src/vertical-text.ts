@@ -5,7 +5,8 @@ import type { Bounds } from './geometry';
 /**
  * Japanese text set on a grid of square cells, for vertical writing (縦書き) and for ruby (ルビ).
  * Columns run right to left; 、。 sit in the upper right of their cell, brackets, long vowel
- * marks and Latin lie on their side, two-digit numbers stand upright side by side (縦中横), and
+ * marks and Latin lie on their side, numbers of up to three digits and !? marks stand upright side
+ * by side in one cell (縦中横), and
  * line breaks follow the kinsoku rules of `breakJapaneseLines`. Everything is placed glyph by
  * glyph, so the screen, SVG and PNG/PDF exports show the same layout without relying on a
  * browser's vertical text support.
@@ -162,8 +163,8 @@ function layoutOnce(text: string, box: Bounds, o: GridTextOptions, size: number)
     width: Math.max(1, box.width - pad * 2),
     height: Math.max(1, box.height - pad * 2),
   };
-  // A two-digit group that a ruby base starts or ends inside is set one digit a cell, so each
-  // annotated base keeps a glyph of its own (Codex on #29).
+  // An upright group that a ruby base starts or ends inside is split there, so each annotated
+  // base keeps a glyph of its own (Codex on #29).
   const cuts = new Set([...ruby.flatMap((r) => [r.start, r.end]), ...(o.cuts ?? [])]);
   // Only digits that are whole graphemes of their own: a keycap such as 1️⃣ keeps its sequence
   // (Codex on #29).
@@ -172,23 +173,31 @@ function layoutOnce(text: string, box: Bounds, o: GridTextOptions, size: number)
     plain.length,
   ]);
   const upright = o.vertical
-    ? Array.from(plain.matchAll(/(?<![0-9])[0-9]{1,2}(?![0-9])/gu), (m) => ({
-        start: m.index,
-        end: m.index + m[0].length,
-      }))
+    ? [
+        // Up to three digits (第12話, 30分, 100%) and up to two !/? marks (!?, !!) share one cell.
+        ...Array.from(plain.matchAll(/(?<![0-9])[0-9]{1,3}(?![0-9])/gu), (m) => ({
+          start: m.index,
+          end: m.index + m[0].length,
+        })),
+        // A run of marks is set two to a cell from its start: !!! is !! then !.
+        ...Array.from(plain.matchAll(/[!?]+/gu)).flatMap((m) =>
+          Array.from({ length: Math.ceil(m[0].length / 2) }, (_, k) => ({
+            start: m.index + k * 2,
+            end: m.index + Math.min(m[0].length, k * 2 + 2),
+          })),
+        ),
+      ]
         .filter((r) =>
           Array.from({ length: r.end - r.start + 1 }, (_, k) => r.start + k).every((k) =>
             bounds.has(k),
           ),
         )
-        .flatMap((r) =>
-          r.end - r.start > 1 && cuts.has(r.start + 1)
-            ? [
-                { start: r.start, end: r.start + 1 },
-                { start: r.start + 1, end: r.end },
-              ]
-            : [r],
-        )
+        // A ruby base or run boundary inside a group splits it there (Codex on #29).
+        .flatMap((r) => {
+          const at = [r.start];
+          for (let k = r.start + 1; k < r.end; k++) if (cuts.has(k)) at.push(k);
+          return at.map((start, i) => ({ start, end: at[i + 1] ?? r.end }));
+        })
     : [];
   const uprightAt = new Map(upright.map((r) => [r.start, r]));
   const uprightOf = new Set(
