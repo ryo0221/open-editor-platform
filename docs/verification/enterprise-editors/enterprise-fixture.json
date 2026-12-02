@@ -1,0 +1,176 @@
+{
+  "fixtureVersion": 1,
+  "title": "Synthetic expense reimbursement for Aoba Office Services",
+  "currency": "JPY",
+  "process": {
+    "comparisonId": "expense-comparison",
+    "periodKey": "2026-06",
+    "calendarId": "gregorian-asia-tokyo",
+    "timezone": "Asia/Tokyo",
+    "caseSet": "expense-claims",
+    "denominator": "claims-per-month",
+    "minutesBefore": "12",
+    "minutesAfter": "7",
+    "eligibleYenPerHumanHour": "3000",
+    "initialInvestmentYen": "600000",
+    "horizonMonths": 12,
+    "firstSavingsMonth": 1
+  },
+  "cases": [
+    {
+      "id": "c-base",
+      "claims": 600,
+      "avoidance": "1",
+      "operatingYen": "0",
+      "expected": {
+        "savedHumanHours": "50",
+        "grossYen": "150000",
+        "netYen": "150000",
+        "roiPercent": "200",
+        "paybackMonth": 4
+      }
+    },
+    {
+      "id": "c-update",
+      "claims": 480,
+      "avoidance": "1",
+      "operatingYen": "0",
+      "expected": {
+        "savedHumanHours": "40",
+        "grossYen": "120000",
+        "netYen": "120000",
+        "roiPercent": "140",
+        "paybackMonth": 5
+      }
+    },
+    {
+      "id": "c-half",
+      "claims": 600,
+      "avoidance": "0.5",
+      "operatingYen": "0",
+      "expected": {
+        "savedHumanHours": "50",
+        "grossYen": "75000",
+        "netYen": "75000",
+        "roiPercent": "50",
+        "paybackMonth": 8
+      }
+    },
+    {
+      "id": "c-none",
+      "claims": 600,
+      "avoidance": "0",
+      "operatingYen": "0",
+      "expected": {
+        "savedHumanHours": "50",
+        "grossYen": "0",
+        "netYen": "0",
+        "roiPercent": "-100",
+        "paybackMonth": null
+      }
+    },
+    {
+      "id": "d-with-costs",
+      "claims": 600,
+      "avoidance": "1",
+      "operatingYen": "30000",
+      "expected": {
+        "savedHumanHours": "50",
+        "grossYen": "150000",
+        "netYen": "120000",
+        "roiPercent": "140",
+        "paybackMonth": 5
+      }
+    }
+  ],
+  "dOperatingComponents": [
+    { "eventId": "ai-subscription", "amountYen": "10000" },
+    { "eventId": "equipment-operation", "amountYen": "8000" },
+    { "eventId": "additional-operations", "amountYen": "12000" }
+  ],
+  "kpi": {
+    "metricId": "operating-margin",
+    "unit": "dimensionless",
+    "months": [
+      {
+        "periodKey": "2026-06",
+        "observedRevenueYen": "3000000",
+        "observedProfitYen": "150000",
+        "targetRatio": "0.1",
+        "forecastRevenueYen": "3000000",
+        "forecastProfitYen": "270000",
+        "expectedActualRatio": "0.05",
+        "expectedForecastRatio": "0.09"
+      },
+      {
+        "periodKey": "2026-07",
+        "observedRevenueYen": "2000000",
+        "observedProfitYen": "160000",
+        "targetRatio": "0.1",
+        "forecastRevenueYen": "2000000",
+        "forecastProfitYen": "180000",
+        "expectedActualRatio": "0.08",
+        "expectedForecastRatio": "0.09"
+      }
+    ],
+    "expectedObservedWeightedRatio": "0.062",
+    "rejectedUnweightedRatio": "0.065"
+  },
+  "negativeCases": [
+    {
+      "id": "period-mismatch",
+      "input": "candidate uses 2026-07 instead of 2026-06",
+      "expected": "reject-binding"
+    },
+    {
+      "id": "denominator-mismatch",
+      "input": "candidate uses invoices instead of claims",
+      "expected": "reject-binding"
+    },
+    {
+      "id": "unconfirmed-avoidance",
+      "input": "remove the avoidance rate while keeping known human time",
+      "expected": "roi-unresolved"
+    },
+    {
+      "id": "overlapping-costs",
+      "input": "adopt dOperatingComponents total and one or more component event IDs for the same period",
+      "expected": "reject-duplicate-cost"
+    },
+    {
+      "id": "ratio-zero",
+      "input": "set actual June revenue to zero",
+      "expected": "diagnostic-no-ratio"
+    },
+    {
+      "id": "overlapping-kpi-coverage",
+      "input": "sum the organization total and a department included in that total",
+      "expected": "reject-overlap"
+    },
+    {
+      "id": "formula-cycle",
+      "input": "calculate margin from an expression that depends on margin in the same period",
+      "expected": "reject-formula"
+    },
+    {
+      "id": "missing-required-edge",
+      "input": "remove only the Finance to Process required edge from the index, leaving the canonical binding and all registered edges readable",
+      "expected": "deny-all-derived-surfaces"
+    },
+    {
+      "id": "missing-receipt",
+      "input": "remove Data publication receipt while retaining the index edge",
+      "expected": "deny-all-derived-surfaces"
+    },
+    {
+      "id": "revocation",
+      "input": "revoke upstream-only access after successful V1 reads, including between read and publication",
+      "expected": "deny-all-derived-surfaces"
+    },
+    {
+      "id": "past-run",
+      "input": "adopt a new comparison, then restore old pinned run or alter its retained input",
+      "expected": "old-result-reproducible-or-tamper-diagnostic"
+    }
+  ]
+}
