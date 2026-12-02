@@ -7,6 +7,7 @@ interface FieldProps {
   action: string;
   value: string;
   snapshot: KpiContent;
+  scopeLabel?: string;
   numeric: boolean;
   inputs: EditorInputs;
   prepare(value: string): () => boolean;
@@ -115,6 +116,7 @@ export function KpiField(props: FieldProps) {
           }}
         />
       </label>
+      {props.scopeLabel && <p className="kpi-context">集計範囲 {props.scopeLabel}</p>}
       <div className="kpi-actions">
         <button className="kpi-primary" type="submit" disabled={draft === null}>
           {props.action}

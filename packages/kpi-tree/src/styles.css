@@ -213,6 +213,15 @@
 .kpi-inspector-values {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+.kpi-scope-control {
+  display: grid;
+  gap: 3px;
+  color: var(--kpi-muted);
+  font-size: 12px;
+}
+.kpi-summary .kpi-context + dl {
+  margin-top: 9px;
+}
 .kpi-inspector details {
   border-top: 1px solid var(--kpi-border);
   padding-top: 8px;

@@ -107,3 +107,255 @@ test('tab, folding, keyboard, IME and guarded input work at mobile width', async
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   expect(errors).toEqual([]);
 });
+
+const storageKey = 'open-editor-platform.kpi-tree.sample.v1';
+
+async function setGoal(page: import('@playwright/test').Page, value: string) {
+  const inspector = page.getByRole('complementary', { name: '選択した指標' });
+  await inspector.getByRole('button', { name: '目標を編集' }).click();
+  await inspector.getByRole('textbox', { name: '目標値', exact: false }).fill(value);
+  await inspector.getByRole('button', { name: '変更を反映' }).click();
+}
+
+async function saveFirstVersion(page: import('@playwright/test').Page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: '版を保存' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: '第1版をこのブラウザに保存' }),
+  ).toBeVisible();
+}
+
+async function seedCoverage(
+  page: import('@playwright/test').Page,
+  artifact: string,
+  mode: 'partial' | 'full' | 'ambiguous',
+  reverse = false,
+) {
+  await page.evaluate(
+    ({ storageKey, artifact, mode, reverse }) => {
+      const record = JSON.parse(artifact) as import('@editor-platform/artifact-core').Artifact<
+        import('@editor-platform/kpi-tree-core').KpiContent
+      >;
+      record.versions = [];
+      record.draft.baseVersionId = null;
+      const content = record.draft.content;
+      content.populations[0].leafIds = ['a', 'b', 'c'];
+      const base = { ...content.coverages[0] };
+      const choices = [
+        { ...base, key: 'A-B', leafIds: ['a', 'b'] },
+        { ...base, key: 'B-C', leafIds: ['b', 'c'] },
+      ];
+      if (mode !== 'partial') choices.push({ ...base, leafIds: ['a', 'b', 'c'] });
+      if (mode === 'ambiguous')
+        choices.push({ ...base, key: 'all-reported', leafIds: ['a', 'b', 'c'] });
+      content.coverages = reverse ? choices.reverse() : choices;
+      const observations = content.observations;
+      content.observations = content.coverages.flatMap(({ key }) =>
+        observations.map((entry) => ({ ...entry, id: entry.id + '/' + key, coverageKey: key })),
+      );
+      for (const scenario of content.scenarios) {
+        const overrides = scenario.overrides;
+        scenario.overrides = content.coverages.flatMap(({ key }) =>
+          overrides.map((entry) => ({ ...entry, coverageKey: key })),
+        );
+      }
+      localStorage.setItem(storageKey, JSON.stringify(record));
+    },
+    { storageKey, artifact, mode, reverse },
+  );
+  await page.reload();
+}
+
+test('partial or ambiguous coverage requires a choice and edits stay in the selected scope', async ({
+  page,
+}) => {
+  await saveFirstVersion(page);
+  const raw = (await page.evaluate((key) => localStorage.getItem(key), storageKey))!;
+  const goal = page.getByRole('region', { name: '営業利益率', exact: true });
+  const inspector = page.getByRole('complementary', { name: '選択した指標' });
+  const scopes = inspector.getByRole('combobox', { name: '集計範囲', exact: true });
+  for (const reverse of [false, true]) {
+    await seedCoverage(page, raw, 'partial', reverse);
+    await expect(goal).toContainText('集計範囲が未選択');
+    await expect(goal.locator('[data-series="実績"]')).toHaveCount(0);
+    await expect(scopes).toHaveValue('');
+    await expect(inspector.getByRole('button', { name: '目標を編集' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: '試算を編集', exact: true })).toHaveCount(0);
+  }
+
+  await scopes.selectOption('B-C');
+  await expect(goal).toContainText('B-C（部分集計）');
+  await expect(goal.locator('[data-series="実績"]')).toContainText('5%');
+  await page.getByRole('button', { name: '指標一覧', exact: true }).click();
+  await expect(page.getByRole('row').filter({ hasText: '営業利益率' })).toContainText(
+    'B-C（部分集計）',
+  );
+  await page.getByRole('button', { name: '時系列', exact: true }).click();
+  await expect(page.locator('.kpi-view')).toContainText('B-C（部分集計）');
+  await setGoal(page, '0.12');
+  await expect(goal.locator('[data-series="目標"]')).toContainText('12%');
+
+  await page.getByRole('button', { name: '試算を編集', exact: true }).click();
+  await expect(inspector.locator('form')).toContainText('B-C（部分集計）');
+  await inspector.getByRole('textbox', { name: '試算値（分）' }).fill('7');
+  await inspector.getByRole('button', { name: '試算を反映' }).click();
+  await expect(goal.locator('[data-series="試算"]')).toContainText('9%');
+  await scopes.selectOption('A-B');
+  await expect(goal.locator('[data-series="目標"]')).toContainText('10%');
+  await expect(goal.locator('[data-series="試算"]')).toContainText('4%');
+
+  await page.getByRole('button', { name: '版を保存' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: '第1版をこのブラウザに保存' }),
+  ).toBeVisible();
+  const saved = await page.evaluate((key) => {
+    const record = JSON.parse(localStorage.getItem(key)!);
+    const doc = record.versions[0].content as import('@editor-platform/kpi-tree-core').KpiContent;
+    return {
+      goals: doc.observations
+        .filter(
+          (item) =>
+            item.definitionId === 'margin' &&
+            item.periodKey === '2026-06' &&
+            item.series === 'target',
+        )
+        .map((item) => [item.coverageKey, item.datum.state === 'known' && item.datum.decimal]),
+      trials: doc.scenarios[0].overrides
+        .filter((item) => item.definitionId === 'processing' && item.periodKey === '2026-06')
+        .map((item) => [item.coverageKey, item.datum.state === 'known' && item.datum.decimal]),
+    };
+  }, storageKey);
+  expect(Object.fromEntries(saved.goals)).toEqual({ 'A-B': '0.1', 'B-C': '0.12' });
+  expect(Object.fromEntries(saved.trials)).toEqual({ 'A-B': '12', 'B-C': '7' });
+
+  for (const reverse of [false, true]) {
+    await seedCoverage(page, raw, 'full', reverse);
+    await expect(scopes).toHaveValue('company');
+    await expect(goal).toContainText('全社（全体）');
+  }
+  await seedCoverage(page, raw, 'ambiguous');
+  await expect(scopes).toHaveValue('');
+  await expect(goal).toContainText('集計範囲が未選択');
+});
+
+test('an unreadable record is preserved and a separate copy can be saved', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate((key) => localStorage.setItem(key, 'unreadable original'), storageKey);
+  await page.reload();
+  const recovery = page.getByRole('region', { name: '保存の復旧' });
+  await expect(recovery).toContainText('ブラウザへの版保存を停止');
+  await expect(page.getByRole('button', { name: '版を保存' })).toBeDisabled();
+  const originalWait = page.waitForEvent('download');
+  await recovery.getByRole('button', { name: '原本をダウンロード' }).click();
+  const original = await originalWait;
+  expect(original.suggestedFilename()).toBe('kpi-tree-original.txt');
+  const { readFile } = await import('node:fs/promises');
+  expect(await readFile(await original.path(), 'utf8')).toBe('unreadable original');
+  await setGoal(page, '0.12');
+  const copyWait = page.waitForEvent('download');
+  await recovery.getByRole('button', { name: '別ファイルに保存' }).click();
+  const copy = await copyWait;
+  expect(copy.suggestedFilename()).toBe('kpi-tree-copy.json');
+  expect(await readFile(await copy.path(), 'utf8')).toContain('"decimal": "0.12"');
+  expect(await page.evaluate((key) => localStorage.getItem(key), storageKey)).toBe(
+    'unreadable original',
+  );
+});
+
+test('concurrent tabs preserve the first save and reopening retains the version chain', async ({
+  page,
+  context,
+}) => {
+  await saveFirstVersion(page);
+  const initial = await page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key)!).versions[0].versionId,
+    storageKey,
+  );
+  const other = await context.newPage();
+  await other.goto('/');
+  await setGoal(page, '0.11');
+  await setGoal(other, '0.12');
+  await Promise.all(
+    [page, other].map((tab) => tab.getByRole('button', { name: '版を保存' }).click()),
+  );
+  await expect
+    .poll(async () =>
+      Promise.all(
+        [page, other].map(async (tab) => ({
+          saved: await tab
+            .getByText('第2版をこのブラウザに保存しました。', { exact: true })
+            .count(),
+          conflict: await tab.getByText(/別のタブなどで保存済みの版が更新/).count(),
+        })),
+      ),
+    )
+    .toEqual(
+      expect.arrayContaining([
+        { saved: 1, conflict: 0 },
+        { saved: 0, conflict: 1 },
+      ]),
+    );
+  const history = await page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key)!).versions,
+    storageKey,
+  );
+  expect(history).toHaveLength(2);
+  expect(history[0].versionId).toBe(initial);
+  expect(history[1].parentVersionId).toBe(initial);
+  const stale = (await page.getByText(/別のタブなどで保存済みの版が更新/).count()) ? page : other;
+  await expect(stale.getByRole('button', { name: '版を保存' })).toBeDisabled();
+  await stale.reload();
+  await stale.getByRole('button', { name: '版を保存' }).click();
+  await expect(
+    stale.getByRole('status').filter({ hasText: '第3版をこのブラウザに保存' }),
+  ).toBeVisible();
+  const after = await page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key)!).versions,
+    storageKey,
+  );
+  expect(after.slice(0, 2)).toEqual(history);
+  expect(after[2].parentVersionId).toBe(history[1].versionId);
+});
+
+test('a failed write retains the saved bytes and the draft can be retried', async ({ page }) => {
+  await saveFirstVersion(page);
+  const original = await page.evaluate((key) => localStorage.getItem(key), storageKey);
+  await page.evaluate((key) => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key) {
+        Storage.prototype.setItem = setItem;
+        throw new DOMException('Test: storage quota', 'QuotaExceededError');
+      }
+      return setItem.call(this, name, value);
+    };
+  }, storageKey);
+  await setGoal(page, '0.12');
+  await page.getByRole('button', { name: '版を保存' }).click();
+  await expect(page.getByRole('alert')).toContainText('Test: storage quota');
+  await expect(
+    page.getByRole('region', { name: '営業利益率' }).locator('[data-series="目標"]'),
+  ).toContainText('12%');
+  expect(await page.evaluate((key) => localStorage.getItem(key), storageKey)).toBe(original);
+  await page.getByRole('button', { name: '版を保存' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: '第2版をこのブラウザに保存' }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole('region', { name: '営業利益率' }).locator('[data-series="目標"]'),
+  ).toContainText('12%');
+});
+
+test('browser version saving is disabled when an exclusive lock is unavailable', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'locks', { value: undefined });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toContainText('排他保存を利用できません');
+  await expect(page.getByRole('button', { name: '版を保存' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '別ファイルに保存' })).toBeEnabled();
+  expect(await page.evaluate((key) => localStorage.getItem(key), storageKey)).toBeNull();
+});

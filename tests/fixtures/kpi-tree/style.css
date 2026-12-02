@@ -71,3 +71,19 @@ body {
     padding: 11px 12px 24px;
   }
 }
+
+.preview-recovery {
+  margin-bottom: 16px;
+}
+.preview-recovery p {
+  margin-bottom: 8px;
+}
+.preview-recovery button {
+  font: inherit;
+  color: inherit;
+  min-height: 34px;
+  border: 1px solid #d5e2e3;
+  background: white;
+  border-radius: 7px;
+  padding: 5px 9px;
+}

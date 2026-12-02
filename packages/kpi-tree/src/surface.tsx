@@ -11,6 +11,7 @@ import {
   type KpiSeries,
 } from '@editor-platform/kpi-tree-core';
 import { GraphSurface } from '@editor-platform/structured-graph';
+import { kpiCoverageByPopulation } from './coverage';
 import { KpiField } from './field';
 import { kpiGraphProfile, projectKpiGraph } from './projection';
 import { columns, describeFormula, KpiChart, Reading, SeriesTable, unitLabel } from './report';
@@ -29,6 +30,7 @@ type EditMode = 'name' | 'target' | 'trial' | 'add';
 type Tab = 'ツリー' | '指標一覧' | '時系列';
 const tabs: Tab[] = ['ツリー', '指標一覧', '時系列'];
 const roles = { kgi: '経営目標', kpi: 'KPI', activity: '活動指標' };
+const unselectedScope = '集計範囲が未選択です。';
 
 function calendarMonths(calendar: KpiContent['calendar']) {
   const [year, month] = calendar.firstMonth.split('-').map(Number);
@@ -66,6 +68,7 @@ export function KpiTreeSurface({
   const [month, setMonth] = useState('');
   const [metricId, setMetric] = useState('');
   const [scenarioId, setScenario] = useState('');
+  const [scopes, setScopes] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const [mode, setMode] = useState<EditMode>();
   const [notice, setNotice] = useState('');
@@ -77,13 +80,11 @@ export function KpiTreeSurface({
     () => new Map(content.definitions.map((definition) => [definition.id, definition])),
     [content.definitions],
   );
-  const coverage = useMemo(() => {
-    const scopes = [...content.coverages].sort((a, b) => b.leafIds.length - a.leafIds.length);
-    return new Map(scopes.reverse().map((scope) => [scope.populationId, scope.key]));
-  }, [content.coverages]);
+  const coverage = useMemo(() => kpiCoverageByPopulation(content, scopes), [content, scopes]);
   const selected = content.metrics.find(({ id }) => id === metricId) ?? content.metrics[0];
   const definition = selected && byId.get(selected.activeDefinitionId);
-  const scope = definition && coverage.get(definition.populationId);
+  const selectedCoverage = definition && coverage.get(definition.populationId);
+  const scope = selectedCoverage?.selected;
   const scenario = content.scenarios.find(({ id }) => id === scenarioId) ?? content.scenarios[0];
   const graph = useMemo(() => projectKpiGraph(content, collapsed), [content, collapsed]);
   const graphStamp = useMemo(() => canonicalJson(graph), [graph]);
@@ -94,21 +95,22 @@ export function KpiTreeSurface({
   const trialMetric = content.metrics.find(({ id, activeDefinitionId }) => {
     if (id !== trialMetricId) return false;
     const definition = byId.get(activeDefinitionId);
-    const scope = definition && coverage.get(definition.populationId);
+    const selectedCoverage = definition && coverage.get(definition.populationId);
+    const scope = selectedCoverage?.selected;
     return scenario?.overrides.some(
       (entry) =>
         entry.definitionId === activeDefinitionId &&
         entry.periodKey === period &&
-        entry.coverageKey === scope,
+        entry.coverageKey === scope?.key,
     );
   });
 
   function slotValue(definition: KpiDefinition, series: KpiSeries, month: string, trial = false) {
-    const targetScope = coverage.get(definition.populationId);
+    const targetScope = coverage.get(definition.populationId)?.selected;
     if (!targetScope || (trial && !scenario)) return undefined;
     return evaluate.month({
       definitionId: definition.id,
-      coverageKey: targetScope,
+      coverageKey: targetScope.key,
       periodKey: month,
       series,
       ...(trial && scenario ? { scenarioId: scenario.id } : {}),
@@ -149,14 +151,14 @@ export function KpiTreeSurface({
     (entry) =>
       entry.definitionId === definition?.id &&
       entry.periodKey === period &&
-      entry.coverageKey === scope,
+      entry.coverageKey === scope?.key,
   );
   const observation = content.observations.find(
     (entry) =>
       entry.series === 'target' &&
       entry.definitionId === definition?.id &&
       entry.periodKey === period &&
-      entry.coverageKey === scope,
+      entry.coverageKey === scope?.key,
   );
 
   function applyEdits(edits: KpiEdit[]) {
@@ -263,7 +265,7 @@ export function KpiTreeSurface({
           id: observation?.id ?? newId('target'),
           definitionId: definition.id,
           periodKey: period,
-          coverageKey: scope,
+          coverageKey: scope.key,
           series: 'target',
           datum: { state: 'known', decimal: value, quality: 'planned', evidenceId },
         },
@@ -303,7 +305,8 @@ export function KpiTreeSurface({
   }
 
   const selectedReadings = definition ? readings(definition, period) : [];
-  const topReadings = goalDefinition ? readings(goalDefinition, period) : [];
+  const topScope = goalDefinition && coverage.get(goalDefinition.populationId)?.selected;
+  const topReadings = topScope && goalDefinition ? readings(goalDefinition, period) : [];
   const cited = new Set(
     selectedReadings.flatMap((reading) => (reading?.state === 'known' ? reading.evidenceIds : [])),
   );
@@ -400,16 +403,21 @@ export function KpiTreeSurface({
               <span className="kpi-warning">目標未達</span>
             )}
           </div>
-          <dl>
-            {columns.map((label, index) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd data-series={label}>
-                  <Reading reading={topReadings[index]} definition={goalDefinition} />
-                </dd>
-              </div>
-            ))}
-          </dl>
+          <p className="kpi-context">集計範囲 {topScope?.label ?? '未選択'}</p>
+          {topScope ? (
+            <dl>
+              {columns.map((label, index) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd data-series={label}>
+                    <Reading reading={topReadings[index]} definition={goalDefinition} />
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p>{unselectedScope}</p>
+          )}
         </section>
       )}
 
@@ -502,6 +510,7 @@ export function KpiTreeSurface({
                 <thead>
                   <tr>
                     <th scope="col">指標</th>
+                    <th scope="col">集計範囲</th>
                     {columns.map((label) => (
                       <th key={label} scope="col">
                         {label}
@@ -512,6 +521,7 @@ export function KpiTreeSurface({
                 <tbody>
                   {content.metrics.map((metric) => {
                     const item = byId.get(metric.activeDefinitionId)!;
+                    const itemScope = coverage.get(item.populationId)?.selected;
                     return (
                       <tr key={metric.id}>
                         <th scope="row">
@@ -523,11 +533,16 @@ export function KpiTreeSurface({
                             {metric.name}
                           </button>
                         </th>
-                        {readings(item, period).map((reading, index) => (
-                          <td key={columns[index]}>
-                            <Reading reading={reading} definition={item} />
-                          </td>
-                        ))}
+                        <td>{itemScope?.label ?? '未選択'}</td>
+                        {itemScope ? (
+                          readings(item, period).map((reading, index) => (
+                            <td key={columns[index]}>
+                              <Reading reading={reading} definition={item} />
+                            </td>
+                          ))
+                        ) : (
+                          <td colSpan={columns.length}>{unselectedScope}</td>
+                        )}
                       </tr>
                     );
                   })}
@@ -538,19 +553,26 @@ export function KpiTreeSurface({
           {tab === '時系列' && definition && (
             <div className="kpi-scroll">
               <h2>{selected?.name}</h2>
-              <KpiChart
-                rows={months.map((month) => ({
-                  period: month,
-                  readings: readings(definition, month),
-                }))}
-              />
-              <SeriesTable
-                rows={months.map((month) => ({
-                  period: month,
-                  readings: readings(definition, month),
-                }))}
-                definition={definition}
-              />
+              <p className="kpi-context">集計範囲 {scope?.label ?? '未選択'}</p>
+              {scope ? (
+                <>
+                  <KpiChart
+                    rows={months.map((month) => ({
+                      period: month,
+                      readings: readings(definition, month),
+                    }))}
+                  />
+                  <SeriesTable
+                    rows={months.map((month) => ({
+                      period: month,
+                      readings: readings(definition, month),
+                    }))}
+                    definition={definition}
+                  />
+                </>
+              ) : (
+                <p>{unselectedScope}</p>
+              )}
             </div>
           )}
         </div>
@@ -560,20 +582,41 @@ export function KpiTreeSurface({
             <h2 ref={heading} tabIndex={-1}>
               {selected.name}
             </h2>
-            {scope && (
-              <p className="kpi-context">集計範囲 {scope === 'company' ? '全社' : scope}</p>
-            )}
+            <label className="kpi-scope-control">
+              集計範囲
+              <select
+                value={scope?.key ?? ''}
+                disabled={!selectedCoverage?.options.length}
+                onChange={(event) => {
+                  const key = event.currentTarget.value;
+                  leave(() =>
+                    setScopes((previous) => new Map(previous).set(definition.populationId, key)),
+                  );
+                }}
+              >
+                <option value="">範囲を選択</option>
+                {selectedCoverage?.options.map(({ key, label }) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
             {selected.description && <p>{selected.description}</p>}
-            <dl className="kpi-inspector-values">
-              {columns.map((label, index) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>
-                    <Reading reading={selectedReadings[index]} definition={definition} />
-                  </dd>
-                </div>
-              ))}
-            </dl>
+            {scope ? (
+              <dl className="kpi-inspector-values">
+                {columns.map((label, index) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>
+                      <Reading reading={selectedReadings[index]} definition={definition} />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <p>{unselectedScope}</p>
+            )}
             <details>
               <summary>計算式と根拠</summary>
               <p>{describeFormula(definition, content)}</p>
@@ -616,9 +659,10 @@ export function KpiTreeSurface({
             {!readOnly &&
               (mode ? (
                 <KpiField
-                  key={[selected.id, period, scenario?.id, mode].join('/')}
+                  key={[selected.id, period, scenario?.id, scope?.key, mode].join('/')}
                   value={fieldValue}
                   label={fieldLabel}
+                  scopeLabel={mode === 'trial' || mode === 'target' ? scope?.label : undefined}
                   action={
                     mode === 'trial' ? '試算を反映' : mode === 'add' ? '追加する' : '変更を反映'
                   }
@@ -639,7 +683,7 @@ export function KpiTreeSurface({
                       試算値を変更
                     </button>
                   )}
-                  <button type="button" onClick={() => setMode('target')}>
+                  <button type="button" disabled={!scope} onClick={() => setMode('target')}>
                     目標を編集
                   </button>
                   <button type="button" onClick={() => setMode('name')}>
