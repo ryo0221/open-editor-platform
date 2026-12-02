@@ -21,6 +21,11 @@
   min-width: 0;
 }
 
+.business-process-time-note {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 .business-process-surface :is(select, input, button) {
   min-height: 2.3rem;
   max-width: 100%;
