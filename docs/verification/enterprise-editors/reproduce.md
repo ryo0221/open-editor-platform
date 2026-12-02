@@ -1,125 +1,18 @@
 # 固定した両 core で fixture を再検証する
 
-対象は [fixture](enterprise-fixture.json) と [確認版](README.md)。同じ一時ディレクトリに #123 と #122 の固定 head からそれぞれ `packages/business-process-core` と `packages/business-finance-core` を配置する。`artifact-core`／`editor-core`／`calculation-core` は確認版の main を使う。既存のパッケージと同じパスに配置し、可能なら各取得ファイルを Git blob hash で照合する。fixture を `docs/verification/enterprise-editors/enterprise-fixture.json` に置く。Node 24、Vitest 4.1.12 を利用できる環境で以下の2ファイルを一時ディレクトリ直下に置く。
+[検証記録](README.md) の基準 main の一時 checkout を使う。両実装が main に入るまでは、固定 head のパッケージだけを取り込み、合成の workspace lock を作る。既存の作業ブランチや lock は変更しない。
 
-`vitest.config.mjs`
-
-```js
-import { fileURLToPath } from "node:url";
-
-const packages = ["artifact-core", "editor-core", "calculation-core"];
-export default {
-  resolve: {
-    alias: Object.fromEntries(
-      packages.map((name) => [
-        "@editor-platform/" + name,
-        fileURLToPath(
-          new URL("./packages/" + name + "/src/index.ts", import.meta.url),
-        ),
-      ]),
-    ),
-  },
-  test: { environment: "node" },
-};
-```
-
-`enterprise-fixture.test.ts`
-
-```ts
-import { describe, expect, it } from "vitest";
-import fixture from "./docs/verification/enterprise-editors/enterprise-fixture.json";
-import {
-  expenseProcessExample,
-  prepareProcessComparison,
-  readProcessMetric,
-} from "./packages/business-process-core/src/index";
-import { evaluateInvestment } from "./packages/business-finance-core/src/index";
-
-describe("expense comparison feeding Finance investment arithmetic", () => {
-  it.each(fixture.cases)(
-    "$id",
-    async ({ claims, avoidance, operatingYen, expected }) => {
-      const model = expenseProcessExample(claims, avoidance);
-      model.comparisons[0].inputs.additionalOperatingCost = {
-        state: "observed",
-        decimal: operatingYen,
-      };
-      const { comparisonId, caseSet, periodKey, horizonMonths } =
-        fixture.process;
-      expect(model.comparisons[0].cohortId).toBe(caseSet);
-      const saved = JSON.parse(
-        JSON.stringify(await prepareProcessComparison(model, comparisonId)),
-      );
-      const target = { comparisonId, periodKey };
-      const hours = await readProcessMetric(saved, {
-        ...target,
-        metricId: "saved-labor-hours",
-      });
-      const gross = await readProcessMetric(saved, {
-        ...target,
-        metricId: "avoidable-labor-cost",
-      });
-      const cost = await readProcessMetric(saved, {
-        ...target,
-        metricId: "incremental-operating-cost",
-      });
-      const investment = await readProcessMetric(saved, {
-        ...target,
-        metricId: "one-off-investment",
-      });
-
-      expect(hours).toMatchObject({
-        decimal: expected.savedHumanHours,
-        unit: "person-hour",
-        state: "observed",
-      });
-      expect(gross).toMatchObject({
-        decimal: expected.grossYen,
-        unit: "currency:JPY:0",
-        state: "estimated",
-      });
-      expect(cost).toMatchObject({
-        decimal: operatingYen,
-        unit: "currency:JPY:0",
-      });
-      expect(investment).toMatchObject({
-        decimal: fixture.process.initialInvestmentYen,
-        unit: "currency:JPY:0",
-      });
-      for (const metric of [hours, gross, cost, investment]) {
-        expect(metric.basisHash).toBe(saved.basisHash);
-      }
-      await expect(
-        readProcessMetric(saved, {
-          ...target,
-          periodKey: "2026-07",
-          metricId: gross.metricId,
-        }),
-      ).rejects.toThrow("missing-metric-target");
-
-      // Supply declared constant forecast inputs for arithmetic only.
-      // The production typed forecast conversion is a separate implementation.
-      expect(
-        evaluateInvestment(
-          investment.decimal,
-          Array.from({ length: horizonMonths }, () => ({
-            savings: gross.decimal,
-            operatingCost: cost.decimal,
-          })),
-        ),
-      ).toMatchObject({
-        roiPercent: expected.roiPercent,
-        paybackMonths: expected.paybackMonth,
-      });
-    },
-  );
-});
-```
-
-一時ディレクトリで利用可能な `vitest` を実行する。
+一時 checkout のルートで次を実行する。各 SHA はローカルに取得済みとする。`integration_checkout` はこのPRのcheckoutへの絶対パスに置き換える。
 
 ```sh
-vitest run packages/business-process-core packages/business-finance-core packages/calculation-core enterprise-fixture.test.ts
+git archive d1ce3616e378d89f02bff5cf2770623383952aff packages/business-process-core | tar -xf -
+git archive be01d2c415ea92a6eecc8bf03c0a71a74577e718 packages/business-finance-core | tar -xf -
+mkdir -p docs/verification/enterprise-editors
+integration_checkout=/path/to/enterprise-editors-pr
+cp "${integration_checkout}"/docs/verification/enterprise-editors/{enterprise-fixture.json,workspace-fixture.test.ts,vitest.integration.mjs} docs/verification/enterprise-editors/
+npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+npm ci --no-audit --no-fund
+npx --no-install vitest run --config docs/verification/enterprise-editors/vitest.integration.mjs
 ```
 
-この試験の境界は固定比較の JSON 往復から選択した純粋 core の算術まで。結合後は両パッケージを含む正式 workspace lock を使い、共有 fixture を読む tracked test を追加する。型付き binding、明示的な予測変換、費目重複、依存辺、権限、実績と予測の境界を統合経路で検査する。
+[試験](workspace-fixture.test.ts) は workspace の公開 entrypoint を利用する。通常の Vitest 対象には含めず、両 core の入った checkout で明示的に実行する。固定版の比較 record、期間違いの selector の拒否、各指標の単位・状態・basis、明示した月別の配列からの ROI／回収を確認する。予測の元となる pin、型付き変換の採用と認可、費目重複の拒否、依存辺はモデル／Host の機能として実装後に試験する。算術試験では指定の例の期首支払だけを扱う。
