@@ -27,9 +27,19 @@
 }
 
 .business-process-graph {
-  height: clamp(250px, 38vh, 460px);
+  height: clamp(350px, 42vh, 460px);
   min-width: 0;
   margin: 0.9rem 0;
+}
+
+.business-process-graph > .ep-graph {
+  min-height: 0;
+}
+
+.business-process-graph .ep-graph-canvas {
+  flex: 1;
+  min-height: 0;
+  height: auto;
 }
 
 .business-process-metrics div {

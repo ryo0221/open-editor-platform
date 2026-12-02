@@ -3,7 +3,11 @@ import { create, expect, test } from './fixtures';
 test('edits the sample models in the narrow Playground', async ({ page }, info) => {
   await page.goto('/');
   await create(page, 'business-process');
-  await page.getByRole('textbox', { name: '両案の対象件数' }).fill('480');
+  const cases = page.getByRole('textbox', { name: '両案の対象件数' });
+  const graph = await page.getByLabel('Structured Graph Editor').boundingBox();
+  const field = await cases.boundingBox();
+  expect(field!.y).toBeGreaterThanOrEqual(graph!.y + graph!.height);
+  await cases.fill('480');
   await page.getByRole('button', { name: '反映', exact: true }).click();
   await expect(page.getByTestId('process-saved-hours')).toHaveText('40 人時');
   await page.screenshot({ path: info.outputPath('process-mobile.png') });

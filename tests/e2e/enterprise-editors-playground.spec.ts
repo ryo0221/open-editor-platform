@@ -8,11 +8,11 @@ test('compares As-Is and To-Be, edits a shared workload and saves a fixed versio
   const hours = page.getByTestId('process-saved-hours');
   const cases = page.getByRole('textbox', { name: '両案の対象件数' });
   await expect(hours).toHaveText('50 人時');
-  await page.getByLabel('表示する案').selectOption('to-be');
+  await page.getByRole('combobox', { name: '表示する案', exact: true }).selectOption('to-be');
   await expect(
     page.getByRole('button', { name: 'Select node Check receipts', exact: true }),
   ).toBeVisible();
-  const task = page.getByLabel('作業を選択');
+  const task = page.getByRole('combobox', { name: '作業を選択', exact: true });
   await task.selectOption('to-be-check');
   const elapsed = page.getByRole('textbox', { name: '作業の経過分' });
   await elapsed.fill('8');
@@ -53,7 +53,7 @@ test('edits scenario assumptions independently and preserves the saved finance m
   await page.goto('/');
   await create(page, 'business-finance');
   const profit = page.getByTestId('finance-profit');
-  const scenario = page.getByLabel('シナリオ', { exact: true });
+  const scenario = page.getByRole('combobox', { name: 'シナリオ', exact: true });
   const contracts = page.getByRole('textbox', { name: '契約数' });
   await expect(profit).toHaveText('100000 JPY');
   await scenario.selectOption('optimistic');
