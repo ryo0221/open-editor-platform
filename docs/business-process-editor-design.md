@@ -48,7 +48,7 @@ ProcessContent v1
   edges[] = { id, lineageId, from, to, kind: normal | exception | rework,
               label?, probability?, pairedGatewayId?, evidence[] }
   activity = { elapsedWorkMinutes, waitMinutes, resourceUse[], variableCostPerVisit? }
-  resourceUse = { kind: human | ai | equipment, resourceId, activeMinutes, resourceCount }
+  resourceUse = { kind: human | ai | equipment, resourceId, activeMinutes, resourceCount, costRatePerActiveHour? }
   routes[] = { id, label, walk: ordered edges and paired AND segments, casesPerWindow? }
   improvements[] = { id, title, taskLineageIds[], rationale, oneOffInvestment?, evidence[] }
   comparison = { id, baselineVariantId, candidateVariantId, mode, cohortDefinitionId,
@@ -102,7 +102,7 @@ As-Is | To-Be A | + 改善案   [図] [作業表] [比較]      [版を保存]
 
 ## 5. 評価の段階と BPMN
 
-1. **MVP・明示経路**。開始から終了までの辺列から訪問回数（差戻しを含む）を導出する。AND は分岐／合流を ID で対にし、各枝が一度その合流へ到達する構造だけを評価する。人の実工数（人・分）は人の従事時間×担当人数の和、AI処理時間と設備稼働時間は各資源種別の稼働分×資源数の和、ケース経過時間は待ち込みの直列和と AND 領域の最長枝で求める。同じ作業が人・AI・設備を同時に使う場合は資源別に入力し、訪問の経過時間は一度だけ数える。複雑な並列・合流はケース経過を未評価にする。月合計は各経路のケースが重複せず全件に一致するときだけ計算する。未入力は対象指標へ伝搬。資源別の需要工数÷稼働可能工数で負荷を示し、待ち時間予測と区別する。
+1. **MVP・明示経路**。開始から終了までの辺列から訪問回数（差戻しを含む）を導出する。AND は分岐／合流を ID で対にし、各枝が一度その合流へ到達する構造だけを評価する。人の実工数（人・分）は人の従事時間×担当人数の和、AI処理時間と設備稼働時間は各資源種別の稼働分×資源数の和、ケース経過時間は待ち込みの直列和と AND 領域の最長枝で求める。同じ作業が人・AI・設備を同時に使う場合は資源別に入力し、訪問の経過時間は一度だけ数える。複雑な並列・合流はケース経過を未評価にする。通常の処理費は、資源種別ごとに稼働分×資源数×時間単価÷60、別途記録した訪問ごとの費用を足す。人件費には人の稼働だけを使う。この通常費用と改善後に回避可能な支出は別の指標。月合計は各経路のケースが重複せず全件に一致するときだけ計算する。未入力は対象指標へ伝搬。資源別の需要工数÷稼働可能工数で負荷を示し、待ち時間予測と区別する。
 2. **次段・期待値**。構造化 XOR は確率合計 1 を十進で検査。ループは初回は上限付き訪問、閾値超過を再試行打切り／例外の確率として表示。将来、終了確率 1 を証明できる吸収モデルに限り期待訪問回数を解く。依存する分岐や AND の確率・待ちを平均の最大値で代用しない。結果に前提、分母、未達率を付ける。
 3. **後続・資源と離散イベント**。人員・設備、シフト、優先順位、到着、バッファ・待ち行列をモデル化し、ケース単位の資源取得／解放、AND 同期、打切/未完を計上する。同じ入力窓・初期状態・ウォームアップ・seed 方針で改善案を比較。engine 版、seed、反復数、p50/p95、件数、統計誤差、停止理由を保存する。Factory のイベントキュー・時刻 tie-break・乱数・Worker 実験を抽出候補として、倉庫と業務の小規模 fixture で意味の一致を確認してから共有する。Factory への全件変換は勤務、書類の差戻し、役割と並列合流の意味にロスがあり、SimPy は資源検証の比較実装に使えるがローカル MVP に Python 依存を入れる費用がある。[SimPy](https://simpy.readthedocs.io/en/latest/)
 
