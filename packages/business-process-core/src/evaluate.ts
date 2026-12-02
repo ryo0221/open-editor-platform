@@ -110,7 +110,13 @@ function evaluateVariant(variant: ProcessVariant, workload: Workload): Measures 
   const joinsBySplit = new Map<string, string>();
   const splitsByJoin = new Map<string, string>();
 
-  function walk(steps: RouteStep[], start: string, targetJoin?: string, branch = false) {
+  function walk(
+    steps: RouteStep[],
+    start: string,
+    targetJoin: string | undefined,
+    branch: boolean,
+    measure: boolean,
+  ) {
     const result = emptyMeasures();
     const visited = new Set<string>();
     let current = start;
@@ -129,7 +135,7 @@ function evaluateVariant(variant: ProcessVariant, workload: Workload): Measures 
         const node = nodes.get(current)!;
         if (node.kind === 'andJoin' && (current !== targetJoin || index !== steps.length - 1))
           throw new CalculationError('unexpected-join', current);
-        if (node.kind === 'task') updateMeasures(result, taskMeasures(node.activity));
+        if (measure && node.kind === 'task') updateMeasures(result, taskMeasures(node.activity));
       } else {
         if (
           nodes.get(current)?.kind !== 'andSplit' ||
@@ -152,7 +158,7 @@ function evaluateVariant(variant: ProcessVariant, workload: Workload): Measures 
           if (!('edgeId' in first) || firstEdges.has(first.edgeId))
             throw new CalculationError('duplicate-parallel-edge', current);
           firstEdges.add(first.edgeId);
-          const run = walk(path, current, step.joinId, true);
+          const run = walk(path, current, step.joinId, true, measure);
           if (run.current !== step.joinId)
             throw new CalculationError('missing-parallel-join', step.joinId);
           for (const id of run.visited) {
@@ -174,7 +180,6 @@ function evaluateVariant(variant: ProcessVariant, workload: Workload): Measures 
 
   for (const entry of workload.counts) {
     counted += entry.cases;
-    if (!entry.cases) continue;
     const path = routes.get(entry.routeId)!.steps;
     const first = path[0];
     const start = 'edgeId' in first ? edges.get(first.edgeId)?.from : undefined;
@@ -183,9 +188,10 @@ function evaluateVariant(variant: ProcessVariant, workload: Workload): Measures 
     const shape = canonicalJson(describeRoute(path));
     if (routeKeys.has(shape)) throw new CalculationError('duplicate-route', entry.routeId);
     routeKeys.add(shape);
-    const run = walk(path, start);
+    const run = walk(path, start, undefined, false, entry.cases > 0);
     if (nodes.get(run.current)?.kind !== 'end')
       throw new CalculationError('route-end', entry.routeId);
+    if (!entry.cases) continue;
     for (const name of measureNames)
       total[name] = combine(total[name], scaled(run.result[name], entry.cases), add);
   }
@@ -235,8 +241,12 @@ function evaluateValidated(doc: ProcessContent, comparison: Comparison) {
     const rounded = quantize(value.value, doc.money.minorScale, doc.money.rounding);
     return output({ ...value, value: rounded }, moneyUnit, doc.money.minorScale);
   }
-  function caseTotals(result: Measures) {
+  function caseTotals(result: Measures, workload: Workload) {
     return {
+      periodKey: workload.periodKey,
+      cohortId: workload.cohortId,
+      cases: workload.totalCases,
+      aggregation: 'case-weighted-total' as const,
       humanMinutes: output(result.human, 'person-minute'),
       aiMinutes: output(result.ai, 'ai-minute'),
       equipmentMinutes: output(result.equipment, 'equipment-minute'),
@@ -271,9 +281,9 @@ function evaluateValidated(doc: ProcessContent, comparison: Comparison) {
   };
   return {
     mode,
-    baseline: caseTotals(before),
-    candidate: caseTotals(after),
-    periodKey: baseline.periodKey,
+    baseline: caseTotals(before, baseline),
+    candidate: caseTotals(after, candidate),
+    ...(mode === 'normalized' ? { periodKey: baseline.periodKey } : {}),
     metrics:
       mode === 'normalized'
         ? processMetricIds.map((metricId) => ({ metricId, ...metrics[metricId] }))

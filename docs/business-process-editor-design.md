@@ -79,6 +79,8 @@ ProcessContent v1
 
 `evaluationBases` は使用した2案の対象経路・レーン・作業量・時間・出典、下記の適用条件、件数と分母、期間、単位・丸め、engine 版を正規化して hash で保持する。指標は確認済み basis から決定論的に算出し、ID 順の結果と診断を resultHash で検査。caption・配置・取得時刻表示は計算から除く。見直し中は以前の結果を旧条件として示す。native の入出力・保存 preflight では過去版と同じ basis に対して hash・engine・権限を検査する。engine はこの計算の評価規則を明示する版で、basisHash に含める。basis の保存も 2 MiB に含め、超過時は出版を拒否する。欠損・改ざん／engine 非対応／権限失効は区別する。selector は `(comparisonId, metricId, periodKey)`。結果の参照はそれに確定した Artifact 版 identity を組み合わせる。収支側と同じ fixture を使う。[収支側の設計 PR](https://github.com/ryo0221/open-editor-platform/pull/121)
 
+比較 ID の再利用検査は、編集履歴から独立して保持される同一 Artifact の確定版すべてを基準にする。Host は確定・復元の適用直前に `assertProcessComparisonHistory` を使い、過去の ID と基準案・対象案・方式・ケース集合の組を照合する。確定版の引用準備は `prepareSavedProcessComparison` で版と内容 hash を照合する。版を間引く Host は旧 ID の意味を別途保持するまでこの保証を宣言できない。履歴を渡さない draft 計算は試算用とする。
+
 ## 4. 初回体験とワイヤーフレーム
 
 ```text
@@ -107,6 +109,8 @@ As-Is | To-Be A | + 改善案   [図] [作業表] [比較]      [版を保存]
 3. **後続・資源と離散イベント**。人員・設備、シフト、優先順位、到着、バッファ・待ち行列をモデル化し、ケース単位の資源取得／解放、AND 同期、打切/未完を計上する。同じ入力窓・初期状態・ウォームアップ・seed 方針で改善案を比較。engine 版、seed、反復数、p50/p95、件数、統計誤差、停止理由を保存する。Factory のイベントキュー・時刻 tie-break・乱数・Worker 実験を抽出候補として、倉庫と業務の小規模 fixture で意味の一致を確認してから共有する。Factory への全件変換は勤務、書類の差戻し、役割と並列合流の意味にロスがあり、SimPy は資源検証の比較実装に使えるがローカル MVP に Python 依存を入れる費用がある。[SimPy](https://simpy.readthedocs.io/en/latest/)
 
 BPMN 2.0.2 の task、start/end、lane、sequence flow、exclusive/parallel gateway を概念対応させる。人・AI・システムは native の分類。BPMN の pool/message flow、境界イベント、inclusive/event-based gateway、実行式、暗号化・拡張定義は部分対応または拒否の候補。初版は native JSON、マップと表の表示、明示マッピングでの前提 CSV 取込・比較 CSV 出力。BPMN 完全準拠を最初から選ぶと相互運用性は高いが表示・実行の意味まで広がる。サブセットの adapter を後続にし、original XML ID と DI 配置を対応付け、変換可能／情報欠落／非対応をプレビューする。例外を順次辺に丸めない。bpmn-moddle は XML 入出力候補、bpmn-js/Camunda のブラウザモデル化はレーンとゲート表示の先例。XML の DTD・外部実体・実行式、意味を解釈できない拡張を拒否し、完全 round-trip を保証するのはサポート行列の範囲に限定する。[OMG](https://www.omg.org/spec/BPMN/2.0.2/)・[bpmn-js](https://bpmn.io/toolkit/bpmn-js/)・[bpmn-moddle](https://github.com/bpmn-io/bpmn-moddle)
+
+評価対象として件数表に割り当てた経路は、件数が 0 でも接続と開始・終了を検査する。割り当てていない経路は作成中として扱う。結果には両案それぞれの期間、対象ケース集合、件数を添える。経過分の集計値はケース経過時間の件数加重合計であり、平均所要時間を見せる場合はケース件数で割る。実績差は比較全体に一つの期間キーを付けない。
 
 ### 改善効果の算定前提
 

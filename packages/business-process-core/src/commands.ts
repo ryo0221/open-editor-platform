@@ -1,8 +1,9 @@
-import { canonicalJson, clone } from '@editor-platform/artifact-core';
+import { canonicalJson, clone, type ArtifactVersion } from '@editor-platform/artifact-core';
 import { assertJson, CalculationError, record } from '@editor-platform/calculation-core';
 import { immutableCommand, withCommandReads } from '@editor-platform/editor-core';
 import { type Comparison, type ProcessContent, type ProcessVariant } from './model';
 import { assertProcessContent } from './validation';
+import { assertProcessComparisonHistory, comparisonIdentity } from './comparison-history';
 
 export type ProcessEdit =
   | { type: 'putVariant'; variant: ProcessVariant }
@@ -60,12 +61,7 @@ function editProcess(content: ProcessContent, input: ProcessEdit): ProcessConten
       if (index === -1) next.comparisons.push(comparison);
       else {
         const existing = next.comparisons[index];
-        if (
-          existing.baselineVariantId !== comparison.baselineVariantId ||
-          existing.candidateVariantId !== comparison.candidateVariantId ||
-          existing.cohortId !== comparison.cohortId ||
-          existing.mode !== comparison.mode
-        )
+        if (comparisonIdentity(existing) !== comparisonIdentity(comparison))
           throw new CalculationError('comparison-identity-change', existing.id);
         next.comparisons[index] = comparison;
       }
@@ -87,7 +83,11 @@ function editProcess(content: ProcessContent, input: ProcessEdit): ProcessConten
 }
 
 /** Prepare a data-only edit as a native EditorSession command with a conservative content read-set. */
-export function prepareProcessEdit(snapshot: unknown, edits: unknown) {
+export function prepareProcessEdit(
+  snapshot: unknown,
+  edits: unknown,
+  retainedVersions?: readonly Pick<ArtifactVersion<unknown>, 'content'>[],
+) {
   assertProcessContent(snapshot);
   assertJson(edits);
   if (!Array.isArray(edits) || !edits.length || edits.length > 64)
@@ -97,6 +97,7 @@ export function prepareProcessEdit(snapshot: unknown, edits: unknown) {
     record(input, ['type'], ['variant', 'comparison', 'id']);
     result = editProcess(result, input as ProcessEdit);
   }
+  if (retainedVersions) assertProcessComparisonHistory(result, retainedVersions);
   const base = canonicalJson(snapshot);
   return withCommandReads(
     immutableCommand<ProcessContent>('business-process.edit', 'Edit business process', (live) => {

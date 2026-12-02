@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest';
+import {
+  commitVersion,
+  contentHash,
+  createArtifact,
+  updateDraft,
+} from '@editor-platform/artifact-core';
 import { EditorSession } from '@editor-platform/editor-core';
 import {
+  assertProcessComparisonHistory,
   evaluateComparison,
   expenseProcessExample,
   prepareProcessComparison,
   prepareProcessEdit,
+  prepareSavedProcessComparison,
   readProcessMetric,
   verifyProcessComparison,
   type Activity,
@@ -113,6 +121,102 @@ describe('business process comparison', () => {
     ).toThrow('duplicate-or-retired-id');
   });
 
+  it('uses immutable saved history to reject an Undo branch that changes a previously issued comparison ID', async () => {
+    const original = expenseProcessExample();
+    const comparison = original.comparisons[0];
+    const empty: ProcessContent = { ...original, comparisons: [] };
+    const session = new EditorSession(empty);
+    session.execute(prepareProcessEdit(empty, [{ type: 'putComparison', comparison }]));
+    const source = createArtifact('business-process', 'Expenses', empty);
+    const saved = await commitVersion(updateDraft(source, session.content), null, null);
+    const versionId = saved.versions[0].versionId;
+    const fixed = await prepareSavedProcessComparison(saved, versionId, comparisonId);
+    session.undo();
+    expect(session.content.comparisons).toHaveLength(0);
+    const conflicting = {
+      ...comparison,
+      candidateVariantId: comparison.baselineVariantId,
+      baselineVariantId: comparison.candidateVariantId,
+      inputs: {
+        ...comparison.inputs,
+        baseline: comparison.inputs.candidate,
+        candidate: comparison.inputs.baseline,
+      },
+    };
+    const edit = { type: 'putComparison', comparison: conflicting };
+    expect(() => prepareProcessEdit(session.content, [edit], saved.versions)).toThrow(
+      'comparison-identity-change',
+    );
+    // Even a draft made with a history-free caller fails the authoritative save preflight.
+    const badDraft = prepareProcessEdit(session.content, [edit]).apply(session.content);
+    expect(() => assertProcessComparisonHistory(badDraft, saved.versions)).toThrow(
+      'comparison-identity-change',
+    );
+    const badVersion = await commitVersion(updateDraft(saved, badDraft), null, null);
+    await expect(
+      prepareSavedProcessComparison(badVersion, badVersion.versions[1].versionId, comparisonId),
+    ).rejects.toThrow('comparison-identity-change');
+    expect(
+      await prepareSavedProcessComparison(updateDraft(saved, badDraft), versionId, comparisonId),
+    ).toEqual(fixed);
+    const restored = prepareProcessEdit(
+      session.content,
+      [{ type: 'putComparison', comparison }],
+      saved.versions,
+    );
+    expect(() =>
+      assertProcessComparisonHistory(restored.apply(session.content), saved.versions),
+    ).not.toThrow();
+  });
+
+  it('checks zero-case assigned routes and labels each side of an observed comparison', async () => {
+    const model = expenseProcessExample();
+    const candidate = model.variants[1];
+    candidate.routes.push({ id: 'zero-case-route', steps: [{ edgeId: 'to-be-exit' }] });
+    // Unassigned routes can remain in a draft without entering the evaluation.
+    expect(() => evaluateComparison(model, comparisonId)).not.toThrow();
+    model.comparisons[0].inputs.candidate.counts.push({ routeId: 'zero-case-route', cases: 0 });
+    await expect(prepareProcessComparison(model, comparisonId)).rejects.toThrow('route-start');
+    model.comparisons[0].inputs.candidate.counts.pop();
+
+    const comparison = model.comparisons[0];
+    comparison.mode = 'observed-delta';
+    comparison.inputs.candidate = {
+      ...comparison.inputs.candidate,
+      periodKey: '2026-07',
+      totalCases: 480,
+      counts: [{ routeId: 'to-be-route', cases: 480 }],
+    };
+    const result = evaluateComparison(model, comparisonId);
+    expect(result).not.toHaveProperty('periodKey');
+    expect(result.baseline).toMatchObject({
+      periodKey: '2026-06',
+      cases: 600,
+      aggregation: 'case-weighted-total',
+    });
+    expect(result.candidate).toMatchObject({
+      periodKey: '2026-07',
+      cases: 480,
+      aggregation: 'case-weighted-total',
+    });
+  });
+
+  it('rejects tampered engine declarations before classifying an intact older engine', async () => {
+    const current = await prepareProcessComparison(expenseProcessExample(), comparisonId);
+    const engineVersion = 'business-process/1';
+    await expect(verifyProcessComparison({ ...current, engineVersion })).rejects.toThrow(
+      'basis-hash-mismatch',
+    );
+    const basisHash = await contentHash({ engineVersion, basis: current.basis });
+    const resultHash = await contentHash({ basisHash, result: current.result });
+    await expect(
+      verifyProcessComparison({ ...current, engineVersion, basisHash, resultHash }),
+    ).rejects.toThrow('engine-unavailable');
+    await expect(verifyProcessComparison({ ...current, engineVersion, basisHash })).rejects.toThrow(
+      'result-hash-mismatch',
+    );
+  });
+
   it('sums resource work but uses the longest parallel elapsed branch', async () => {
     const model = expenseProcessExample(1);
     const observed = (value: string): Amount => ({ state: 'observed', decimal: value });
@@ -188,13 +292,21 @@ describe('business process comparison', () => {
     };
     const parallel: ProcessContent = { ...model, variants: [model.variants[0], candidate] };
     const result = evaluateComparison(parallel, comparisonId).candidate;
-    expect(Object.values(result).map((m) => ('decimal' in m ? m.decimal : null))).toEqual([
-      '16',
-      '4',
-      '3',
-      '9',
-      '16',
-    ]);
+    expect(result).toMatchObject({
+      periodKey: '2026-06',
+      cohortId: 'expense-claims',
+      cases: 1,
+      aggregation: 'case-weighted-total',
+    });
+    expect(
+      [
+        result.humanMinutes,
+        result.aiMinutes,
+        result.equipmentMinutes,
+        result.elapsedMinutes,
+        result.cost,
+      ].map((m) => ('decimal' in m ? m.decimal : null)),
+    ).toEqual(['16', '4', '3', '9', '16']);
     const split = candidate.routes[0].steps[1];
     if ('branches' in split) {
       const first = await prepareProcessComparison(parallel, comparisonId);

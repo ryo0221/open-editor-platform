@@ -1,7 +1,7 @@
 import { type Rounding } from '@editor-platform/calculation-core';
 
 export const processSchemaVersion = 1;
-export const processEngineVersion = 'business-process/1';
+export const processEngineVersion = 'business-process/2';
 export const processLimits = {
   variants: 8,
   lanes: 20,

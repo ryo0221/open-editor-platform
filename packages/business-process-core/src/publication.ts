@@ -1,5 +1,16 @@
-import { canonicalJson, clone, contentHash, deepFreeze } from '@editor-platform/artifact-core';
-import { assertJson, CalculationError } from '@editor-platform/calculation-core';
+import {
+  canonicalJson,
+  clone,
+  contentHash,
+  deepFreeze,
+  type Artifact,
+} from '@editor-platform/artifact-core';
+import {
+  assertJson,
+  CalculationError,
+  identifier,
+  record,
+} from '@editor-platform/calculation-core';
 import { evaluateComparison } from './evaluate';
 import {
   processEngineVersion,
@@ -8,7 +19,9 @@ import {
   type RouteStep,
 } from './model';
 import { assertProcessContent } from './validation';
+import { assertProcessComparisonHistory } from './comparison-history';
 
+/** Build a reproducible calculation record from a model. This primitive also accepts drafts. */
 export async function prepareProcessComparison(raw: unknown, comparisonId: string) {
   assertProcessContent(raw);
   const comparison = raw.comparisons.find((c) => c.id === comparisonId);
@@ -97,16 +110,46 @@ export type ProcessComparisonPublication = Awaited<ReturnType<typeof prepareProc
 
 export async function verifyProcessComparison(raw: unknown): Promise<ProcessComparisonPublication> {
   assertJson(raw);
-  const input = clone(raw) as ProcessComparisonPublication | null;
-  if (!input || typeof input !== 'object' || typeof input.comparisonId !== 'string')
-    throw new CalculationError('invalid-publication');
+  const input = record(clone(raw), [
+    'comparisonId',
+    'engineVersion',
+    'basisHash',
+    'basis',
+    'result',
+    'resultHash',
+  ]);
+  identifier(input.comparisonId);
+  identifier(input.engineVersion);
+  const basisHash = await contentHash({ engineVersion: input.engineVersion, basis: input.basis });
+  if (basisHash !== input.basisHash) throw new CalculationError('basis-hash-mismatch');
+  if ((await contentHash({ basisHash, result: input.result })) !== input.resultHash)
+    throw new CalculationError('result-hash-mismatch');
+  assertProcessContent(input.basis);
+  if (input.basis.comparisons.length !== 1 || input.basis.comparisons[0].id !== input.comparisonId)
+    throw new CalculationError('basis-comparison-mismatch');
   if (input.engineVersion !== processEngineVersion)
     throw new CalculationError('engine-unavailable');
   const expected = await prepareProcessComparison(input.basis, input.comparisonId);
-  if (expected.basisHash !== input.basisHash) throw new CalculationError('basis-hash-mismatch');
   if (canonicalJson(expected) !== canonicalJson(input))
-    throw new CalculationError('result-hash-mismatch');
+    throw new CalculationError('result-verification-failed');
   return expected;
+}
+
+/** Prepare a record from the authoritative saved history. The Host supplies authorization. */
+export async function prepareSavedProcessComparison(
+  artifact: Artifact<unknown>,
+  versionId: string,
+  comparisonId: string,
+) {
+  if (artifact.kind !== 'business-process') throw new CalculationError('wrong-artifact-kind');
+  const version = artifact.versions.find((entry) => entry.versionId === versionId);
+  if (!version) throw new CalculationError('missing-version', versionId);
+  if (version.artifactId !== artifact.id) throw new CalculationError('wrong-artifact');
+  assertProcessComparisonHistory(version.content, artifact.versions);
+  const captured = clone(version);
+  if ((await contentHash(captured.content)) !== captured.contentHash)
+    throw new CalculationError('source-hash-mismatch');
+  return prepareProcessComparison(captured.content, comparisonId);
 }
 
 export async function readProcessMetric(raw: unknown, selector: ProcessMetricSelector) {
