@@ -1,0 +1,73 @@
+body {
+  margin: 0;
+  color: #142f31;
+  background: #f5f8f6;
+  font:
+    15px/1.5 system-ui,
+    sans-serif;
+}
+.preview-shell {
+  max-width: 1200px;
+  padding: 18px 24px 44px;
+  margin: 0 auto;
+}
+.preview-host,
+.preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.preview-host {
+  justify-content: space-between;
+  padding-bottom: 13px;
+  margin: 0 0 20px;
+  border-bottom: 1px solid #d5e2e3;
+}
+.preview-host small {
+  display: block;
+  color: #4a6268;
+}
+.preview-host button {
+  font: inherit;
+  color: inherit;
+  min-height: 34px;
+  border: 1px solid #d5e2e3;
+  background: white;
+  border-radius: 7px;
+  padding: 5px 9px;
+}
+.preview-host button:not(:disabled) {
+  cursor: pointer;
+}
+.preview-host button[aria-pressed='true'],
+.preview-host .preview-save {
+  background: #176755;
+  color: white;
+}
+.preview-host button:disabled {
+  opacity: 0.5;
+}
+.preview-host button:focus-visible {
+  outline: 2px solid #137e6b;
+  outline-offset: 2px;
+}
+.preview-error,
+.preview-notice {
+  margin: 0 0 14px;
+  padding: 7px 10px;
+  border-radius: 6px;
+}
+.preview-error {
+  background: #fff1ed;
+  color: #922b20;
+}
+.preview-notice {
+  background: #eaf5f1;
+  color: #17584a;
+}
+@media (max-width: 650px) {
+  .preview-shell {
+    padding: 11px 12px 24px;
+  }
+}
