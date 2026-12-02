@@ -82,6 +82,11 @@ const flowKindLabels: Record<OwdFlowKind, string> = {
   acceptance: '達成条件',
   role: '役割',
 };
+/**
+ * The flow opens no smaller than this, so node names stay readable: a long definition opens on
+ * its first phases and the rest is reached by scrolling; 全体を表示 still shows everything.
+ */
+const owdFlowReadableZoom = 0.8;
 /** The flow view's filter band: kinds, a phase, the selected node's neighbours and text. */
 function FlowFilterBand({
   filter,
@@ -421,6 +426,7 @@ function Flow({
         initialView="fit"
         visibleNodeIds={visible}
         fitOnFilterChange
+        fitMinZoom={owdFlowReadableZoom}
         toolbar={{ source: false, palette: false, addNode: false, addSection: false }}
         shapeOnCreate={false}
         sectionDrop={binding.sectionDrop}

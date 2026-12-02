@@ -111,6 +111,8 @@ export interface GraphCameraInput {
   selectionBounds: Bounds[];
   initialView: GraphInitialView;
   fitOnFilterChange: boolean;
+  /** The smallest zoom an automatic Fit opens with. Fit All ignores it. */
+  fitMinZoom?: number;
   filterKey: string;
   visibleCount: number;
   labelsMeasured: boolean;
@@ -140,7 +142,7 @@ function deferAutomaticFit(setup: CameraSetup, input: GraphCameraInput) {
  */
 export function useGraphCamera(input: GraphCameraInput) {
   const { graphId, canvas, viewport, drawingBounds, selectionBounds, initialView } = input;
-  const { fitOnFilterChange, world } = input;
+  const { fitOnFilterChange, fitMinZoom, world } = input;
   const { filterKey, visibleCount, labelsMeasured, nodesMeasured } = input;
   const [zoom, setZoom] = useState(1),
     [pan, setPan] = useState({ x: 0, y: 0 });
@@ -161,8 +163,8 @@ export function useGraphCamera(input: GraphCameraInput) {
     setPan({ x: view.x, y: view.y });
   };
   /** The whole drawing, or only the given boxes (such as one Section's frame). */
-  function fit(boxes: Bounds[] = drawingBounds, maxZoom?: number) {
-    show(fitGraphView(boxes, viewport, maxZoom));
+  function fit(boxes: Bounds[] = drawingBounds, maxZoom?: number, minZoom?: number) {
+    show(fitGraphView(boxes, viewport, maxZoom, minZoom));
   }
   useEffect(() => {
     if (!viewport.width || !viewport.height) return;
@@ -181,14 +183,16 @@ export function useGraphCamera(input: GraphCameraInput) {
       // #589: Fit opens on the whole drawing without magnifying it; a selection is only
       // emphasized. Only `selection` opens on the selected node and its neighbours.
       if (initialView === 'selection' && selectionBounds.length) fit(selectionBounds);
-      else if (fits) fit(drawingBounds, graphFitMaxZoom);
+      else if (fits) fit(drawingBounds, graphFitMaxZoom, fitMinZoom);
       else show(initialGraphCamera(initialView));
-    } else if (setup.filter !== filterKey && fitOnFilterChange) fit(drawingBounds, graphFitMaxZoom);
+    } else if (setup.filter !== filterKey && fitOnFilterChange)
+      fit(drawingBounds, graphFitMaxZoom, fitMinZoom);
     setup.filter = filterKey;
   }, [
     graphId,
     filterKey,
     fitOnFilterChange,
+    fitMinZoom,
     initialView,
     viewport.width,
     viewport.height,

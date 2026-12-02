@@ -17,7 +17,17 @@ export function graphNodeSize(size?: GraphNodeSize): GraphNodeSize {
 }
 /** Shows the whole drawing as large as it fits, up to 2×, centred in the viewport. */
 /** The boxes centred in the viewport, scaled to fit it but never above `maxZoom`. */
-export function fitGraphView(boxes: Bounds[], viewport: GraphNodeSize, maxZoom = 2): GraphCamera {
+/**
+ * The camera that shows `boxes` in the viewport, never above `maxZoom`. With `minZoom`, a drawing
+ * that would need a smaller zoom opens at `minZoom` from its top left instead, so its text stays
+ * readable; the rest is reached by scrolling.
+ */
+export function fitGraphView(
+  boxes: Bounds[],
+  viewport: GraphNodeSize,
+  maxZoom = 2,
+  minZoom = 0,
+): GraphCamera {
   if (!boxes.length) return { x: 0, y: 0, zoom: 1 };
   const minX = Math.min(...boxes.map((box) => box.x)),
     minY = Math.min(...boxes.map((box) => box.y)),
@@ -25,6 +35,7 @@ export function fitGraphView(boxes: Bounds[], viewport: GraphNodeSize, maxZoom =
     maxY = Math.max(...boxes.map((box) => box.y + box.height));
   const zoom = Math.max(
     0.001,
+    Math.min(minZoom, maxZoom),
     Math.min(
       maxZoom,
       Math.max(1, viewport.width - 40) / (maxX - minX),
