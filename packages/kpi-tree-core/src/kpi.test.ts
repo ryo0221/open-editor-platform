@@ -402,6 +402,54 @@ describe('KPI calculation', () => {
     doc.observations = doc.observations.filter((row) => row.series !== 'actual');
     expect(createKpiEvaluator(doc).month(profit)).toMatchObject({ state: 'missing' });
   });
+
+  it.each(['ratio', 'weighted mean', 'formula'] as const)(
+    'propagates an unobserved constant dependency through a %s',
+    (kind) => {
+      const doc = company();
+      const profit = doc.definitions.find(({ id }) => id === 'profit-1')!;
+      profit.expression = { op: 'literal', decimal: '150000', unit: yen, meaning: 'profit' };
+      let definitionId = june.definitionId;
+      if (kind !== 'ratio') {
+        definitionId = 'derived-1';
+        doc.metrics.push({
+          id: 'derived',
+          role: 'kpi',
+          name: kind,
+          description: '',
+          activeDefinitionId: definitionId,
+        });
+        const definition: KpiDefinition = {
+          id: definitionId,
+          metricId: 'derived',
+          unit: yen,
+          meaning: 'derived',
+          populationId: 'claims',
+          direction: 'higher',
+          valueKind: 'ratio',
+          rollup: { kind: 'weighted-mean', valueId: 'revenue-1', weightId: 'profit-1' },
+        };
+        if (kind === 'formula') {
+          definition.valueKind = 'flow';
+          definition.rollup = { kind: 'sum' };
+          definition.expression = {
+            op: 'subtract',
+            left: { op: 'ref', definitionId: 'revenue-1' },
+            right: { op: 'ref', definitionId: 'profit-1' },
+            operandMeanings: ['revenue', 'profit'],
+            meaning: 'derived',
+          };
+        }
+        doc.definitions.push(definition);
+      }
+      const calculator = createKpiEvaluator(doc);
+      const missing = { state: 'missing', reason: 'observation-required' };
+      // Check the direct read first to exercise the cached dependency as well.
+      expect(calculator.month({ ...june, definitionId: profit.id })).toEqual(missing);
+      expect(calculator.month({ ...june, definitionId })).toEqual(missing);
+      expect(calculator.range({ ...division, definitionId })).toEqual(missing);
+    },
+  );
 });
 
 describe('KPI content and edits', () => {

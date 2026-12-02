@@ -177,8 +177,10 @@ export function createKpiEvaluator(input: unknown) {
       });
     }
     if (resultCache.size >= kpiLimits.slots) throw new CalculationError('slot-limit');
-    resultCache.set(key, result);
-    return result;
+    // A referenced actual slot must carry its own evidence before another metric can use it.
+    const verified = requireActualEvidence(slot.series, result);
+    resultCache.set(key, verified);
+    return verified;
   }
 
   function month(slot: KpiSlot): KpiReading {
@@ -186,7 +188,7 @@ export function createKpiEvaluator(input: unknown) {
     record(slot, ['definitionId', 'periodKey', 'series', 'coverageKey'], ['scenarioId']);
     requireQuery(slot);
     requireMonth(slot.periodKey);
-    return clone(requireActualEvidence(slot.series, evaluate(slot)));
+    return clone(evaluate(slot));
   }
 
   function range(request: KpiRange): KpiReading {
@@ -249,17 +251,14 @@ export function createKpiEvaluator(input: unknown) {
     }
     const policy = fallbackQuality(request.series);
     const rollup = definition.rollup;
-    const finish = (reading: KpiReading) => requireActualEvidence(request.series, reading);
     if (rollup.kind === 'none') throw new CalculationError('rollup-not-supported');
     if (rollup.kind === 'last')
-      return finish(propagate(valuesAt(months.at(-1)!, selected.at(-1)!), policy, sum));
+      return propagate(valuesAt(months.at(-1)!, selected.at(-1)!), policy, sum);
     if (rollup.kind === 'sum')
-      return finish(
-        propagate(
-          months.flatMap((periodKey, i) => valuesAt(periodKey, selected[i])),
-          policy,
-          sum,
-        ),
+      return propagate(
+        months.flatMap((periodKey, i) => valuesAt(periodKey, selected[i])),
+        policy,
+        sum,
       );
     if (
       request.series === 'target' &&
@@ -280,12 +279,12 @@ export function createKpiEvaluator(input: unknown) {
     if (rollup.kind === 'ratio') {
       const numerators = months.flatMap((periodKey) => valuesAt(periodKey, rollup.numeratorId));
       const denominators = months.flatMap((periodKey) => valuesAt(periodKey, rollup.denominatorId));
-      return finish(ratio(numerators, denominators, rollup, definition.unit, policy));
+      return ratio(numerators, denominators, rollup, definition.unit, policy);
     }
     if (rollup.kind !== 'weighted-mean') throw new CalculationError('invalid-rollup');
     const values = months.flatMap((periodKey) => valuesAt(periodKey, rollup.valueId));
     const weights = months.flatMap((periodKey) => valuesAt(periodKey, rollup.weightId));
-    return finish(weightedMean(values, weights, rollup.valueId, definition.unit, policy));
+    return weightedMean(values, weights, rollup.valueId, definition.unit, policy);
   }
 
   function ratio(
