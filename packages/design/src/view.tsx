@@ -766,7 +766,8 @@ function DesignSurfaceEditor({
         }
         status={
           <>
-            <span>
+            {/* #112: like Whiteboard, the counts give way so canvas controls fit a narrow bar. */}
+            <span className="ep-status-summary">
               <T args={[content.elements.length]}>{'{0} elements'}</T> ·{' '}
               <T args={[ids.length]}>{'{0} selected'}</T>
             </span>

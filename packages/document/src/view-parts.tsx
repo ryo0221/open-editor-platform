@@ -191,7 +191,9 @@ export function documentStatus(
         {t('{0} characters', textMetrics.characters)} · {t('{0} blocks', content.blocks.length)}
       </span>
       <span className="ep-spacer" />
-      <span>{t(readOnly ? 'Read only' : 'Rich text · / to insert')}</span>
+      <span className="ep-status-summary">
+        {t(readOnly ? 'Read only' : 'Rich text · / to insert')}
+      </span>
     </>
   );
 }
