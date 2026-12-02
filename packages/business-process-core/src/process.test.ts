@@ -1,0 +1,202 @@
+import { describe, expect, it } from 'vitest';
+import { EditorSession } from '@editor-platform/editor-core';
+import {
+  evaluateComparison,
+  expenseProcessExample,
+  prepareProcessComparison,
+  prepareProcessEdit,
+  readProcessMetric,
+  verifyProcessComparison,
+  type Activity,
+  type Amount,
+  type ProcessContent,
+  type ProcessVariant,
+} from './index';
+
+const comparisonId = 'expense-comparison';
+const selector = { comparisonId, periodKey: '2026-06', metricId: 'avoidable-labor-cost' } as const;
+
+describe('business process comparison', () => {
+  it.each([
+    [600, '1', '50', '150000'],
+    [480, '1', '40', '120000'],
+    [600, '0.5', '50', '75000'],
+    [600, '0', '50', '0'],
+  ])(
+    'separates labor savings and avoidable cash at %s cases and share %s',
+    async (cases, share, hours, cost) => {
+      const record = await prepareProcessComparison(
+        expenseProcessExample(cases, share),
+        comparisonId,
+      );
+      expect(record.result.metrics).toContainEqual({
+        metricId: 'saved-labor-hours',
+        decimal: hours,
+        state: 'observed',
+        unit: 'person-hour',
+      });
+      expect(await readProcessMetric(JSON.parse(JSON.stringify(record)), selector)).toEqual({
+        metricId: selector.metricId,
+        decimal: cost,
+        state: 'estimated',
+        unit: 'currency:JPY:0',
+        basisHash: record.basisHash,
+      });
+    },
+  );
+
+  it('fails closed on invalid periods, denominators and route counts while retaining unknown rates', async () => {
+    const model = expenseProcessExample();
+    model.comparisons[0].inputs.candidate.periodKey = '2026-07';
+    expect(() => evaluateComparison(model, comparisonId)).toThrow('comparison-period-mismatch');
+    model.comparisons[0].inputs.candidate.periodKey = '2026-06';
+    model.comparisons[0].inputs.candidate.totalCases = 500;
+    expect(() => evaluateComparison(model, comparisonId)).toThrow(
+      'comparison-denominator-mismatch',
+    );
+    model.comparisons[0].inputs.candidate.totalCases = 600;
+    model.comparisons[0].inputs.candidate.counts[0].cases = 500;
+    expect(() => evaluateComparison(model, comparisonId)).toThrow('case-count-mismatch');
+    model.comparisons[0].inputs.candidate.counts[0].cases = 600;
+    model.comparisons[0].inputs.avoidance = { state: 'unconfirmed' };
+    expect(evaluateComparison(model, comparisonId).metrics).toContainEqual({
+      metricId: selector.metricId,
+      state: 'unknown',
+      unit: 'currency:JPY:0',
+    });
+    const pending = await prepareProcessComparison(model, comparisonId);
+    await expect(readProcessMetric(pending, selector)).rejects.toThrow('metric-not-calculable');
+    model.comparisons[0].mode = 'observed-delta';
+    expect(evaluateComparison(model, comparisonId).metrics).toEqual([]);
+  });
+
+  it('pins calculation inputs, tolerates presentation edits, and rejects tampering', async () => {
+    const model = expenseProcessExample();
+    const prior = await prepareProcessComparison(model, comparisonId);
+    model.variants[0].title = 'Updated label';
+    model.variants[0].nodes.reverse();
+    expect((await prepareProcessComparison(model, comparisonId)).basisHash).toBe(prior.basisHash);
+    const changed = await prepareProcessComparison(expenseProcessExample(480), comparisonId);
+    expect(changed.basisHash).not.toBe(prior.basisHash);
+    expect(await verifyProcessComparison(JSON.parse(JSON.stringify(prior)))).toEqual(prior);
+    await expect(verifyProcessComparison({ ...prior, resultHash: '0'.repeat(64) })).rejects.toThrow(
+      'result-hash-mismatch',
+    );
+    await expect(readProcessMetric(prior, { ...selector, periodKey: '2026-07' })).rejects.toThrow(
+      'missing-metric-target',
+    );
+  });
+
+  it('applies an edit through native Undo/Redo and rejects stale or reused comparison IDs', () => {
+    const model = expenseProcessExample();
+    const cmd = prepareProcessEdit(model, [
+      { type: 'putComparison', comparison: expenseProcessExample(480).comparisons[0] },
+    ]);
+    const session = new EditorSession(model);
+    session.execute(cmd);
+    expect(session.content.comparisons[0].inputs.baseline.totalCases).toBe(480);
+    session.undo();
+    expect(session.content.comparisons[0].inputs.baseline.totalCases).toBe(600);
+    session.redo();
+    expect(session.content.comparisons[0].inputs.baseline.totalCases).toBe(480);
+    expect(() => cmd.apply(session.content)).toThrow('stale-edit');
+    expect(() =>
+      prepareProcessEdit(model, [
+        { type: 'putComparison', comparison: { ...model.comparisons[0], mode: 'observed-delta' } },
+      ]),
+    ).toThrow('comparison-identity-change');
+    expect(() =>
+      prepareProcessEdit(model, [
+        { type: 'removeComparison', id: comparisonId },
+        { type: 'putComparison', comparison: model.comparisons[0] },
+      ]),
+    ).toThrow('duplicate-or-retired-id');
+  });
+
+  it('sums resource work but uses the longest parallel elapsed branch', () => {
+    const model = expenseProcessExample(1);
+    const observed = (value: string): Amount => ({ state: 'observed', decimal: value });
+    const activity = (elapsed: string, extraKind: 'ai' | 'equipment', extra: string): Activity => ({
+      elapsedMinutes: observed(elapsed),
+      waitMinutes: observed('0'),
+      variableCost: observed('0'),
+      resources: [
+        {
+          kind: 'human',
+          resourceId: 'staff',
+          count: 1,
+          activeMinutes: observed(elapsed),
+          hourlyRate: observed('60'),
+        },
+        {
+          kind: extraKind,
+          resourceId: extraKind,
+          count: 1,
+          activeMinutes: observed(extra),
+          hourlyRate: observed('0'),
+        },
+      ],
+    });
+    const candidate: ProcessVariant = {
+      id: 'to-be',
+      title: 'Candidate',
+      lanes: [],
+      nodes: [
+        { id: 'p-start', lineageId: 'start', title: 'Start', kind: 'start' },
+        { id: 'split', lineageId: 'split', title: 'Split', kind: 'andSplit' },
+        {
+          id: 'task-a',
+          lineageId: 'a',
+          title: 'A',
+          kind: 'task',
+          activity: activity('7', 'ai', '4'),
+        },
+        {
+          id: 'task-b',
+          lineageId: 'b',
+          title: 'B',
+          kind: 'task',
+          activity: activity('9', 'equipment', '3'),
+        },
+        { id: 'join', lineageId: 'join', title: 'Join', kind: 'andJoin' },
+        { id: 'p-end', lineageId: 'end', title: 'End', kind: 'end' },
+      ],
+      edges: [
+        ['s', 'p-start', 'split'],
+        ['a', 'split', 'task-a'],
+        ['b', 'split', 'task-b'],
+        ['aj', 'task-a', 'join'],
+        ['bj', 'task-b', 'join'],
+        ['e', 'join', 'p-end'],
+      ].map(([id, from, to]) => ({ id, from, to, kind: 'normal' })),
+      routes: [
+        {
+          id: 'to-be-route',
+          steps: [
+            { edgeId: 's' },
+            {
+              joinId: 'join',
+              branches: [
+                [{ edgeId: 'a' }, { edgeId: 'aj' }],
+                [{ edgeId: 'b' }, { edgeId: 'bj' }],
+              ],
+            },
+            { edgeId: 'e' },
+          ],
+        },
+      ],
+    };
+    const parallel: ProcessContent = { ...model, variants: [model.variants[0], candidate] };
+    const result = evaluateComparison(parallel, comparisonId).candidate;
+    expect(Object.values(result).map((m) => ('decimal' in m ? m.decimal : null))).toEqual([
+      '16',
+      '4',
+      '3',
+      '9',
+      '16',
+    ]);
+    const split = candidate.routes[0].steps[1];
+    if ('branches' in split) split.branches[1] = split.branches[0];
+    expect(() => evaluateComparison(parallel, comparisonId)).toThrow('duplicate-parallel-edge');
+  });
+});
