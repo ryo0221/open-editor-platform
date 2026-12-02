@@ -31,6 +31,7 @@ const immutableCollections = new Set<Collection>([
   'populations',
   'coverages',
   'equivalentDefinitions',
+  'evidence',
 ]);
 
 export type KpiEdit =
@@ -46,9 +47,29 @@ export type KpiEdit =
 function signatures(doc: KpiContent): Array<[string, string]> {
   const definitions = new Map(doc.definitions.map((definition) => [definition.id, definition]));
   return [
-    ...doc.metrics.map(({ id, activeDefinitionId }): [string, string] => [
+    [
+      JSON.stringify(['calendar', doc.calendar.id]),
+      canonicalJson({ grain: 'month', timezone: doc.calendar.timezone }),
+    ],
+    ...doc.metrics.map(({ id, activeDefinitionId, replacesMetricId }): [string, string] => [
       JSON.stringify(['metric', id]),
-      kpiMeaning(definitions.get(activeDefinitionId)!),
+      canonicalJson({
+        meaning: kpiMeaning(definitions.get(activeDefinitionId)!, definitions),
+        replacesMetricId: replacesMetricId ?? null,
+      }),
+    ]),
+    ...doc.scenarios.map(({ id, purpose, overrides }): [string, string] => [
+      JSON.stringify(['scenario', id]),
+      canonicalJson({
+        purpose,
+        scope: [
+          ...new Set(
+            overrides.map(({ definitionId, coverageKey }) =>
+              JSON.stringify([definitions.get(definitionId)!.metricId, coverageKey]),
+            ),
+          ),
+        ].sort(),
+      }),
     ]),
     ...doc.observations.map((observation): [string, string] => [
       JSON.stringify(['observation', observation.id]),

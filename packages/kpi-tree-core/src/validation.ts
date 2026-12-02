@@ -19,6 +19,7 @@ import {
   type KpiContent,
   type KpiDatum,
   type KpiDefinition,
+  type KpiExpression,
   type KpiSlot,
 } from './model';
 
@@ -139,22 +140,62 @@ function validateDatum(
   if (!evidenceIds.has(datum.evidenceId)) throw new CalculationError('missing-evidence');
 }
 
-export function kpiMeaning(definition: KpiDefinition) {
-  return canonicalJson({
+function metricReference(definition: KpiDefinition) {
+  return {
+    metricId: definition.metricId,
     meaning: definition.meaning,
     populationId: definition.populationId,
     unit: definition.unit,
-    rollup: definition.rollup?.kind ?? null,
+    valueKind: definition.valueKind,
+    aggregation: definition.rollup.kind,
+  };
+}
+
+/** Stable business operands. Names, definition revisions and literal coefficients can change. */
+export function kpiMeaning(
+  definition: KpiDefinition,
+  definitions: ReadonlyMap<string, KpiDefinition>,
+) {
+  const reference = (id: string) => metricReference(lookup(definitions, id, 'missing-definition'));
+  function signature(expression: KpiExpression): unknown {
+    if (expression.op === 'literal') {
+      const { op, unit, meaning } = expression;
+      return { op, unit, meaning };
+    }
+    if (expression.op === 'ref')
+      return { op: expression.op, target: reference(expression.definitionId) };
+    return {
+      op: expression.op,
+      meaning: expression.meaning,
+      operands: [signature(expression.left), signature(expression.right)],
+    };
+  }
+  const rollup = definition.rollup;
+  const components =
+    rollup.kind === 'ratio'
+      ? { numerator: reference(rollup.numeratorId), denominator: reference(rollup.denominatorId) }
+      : rollup.kind === 'weighted-mean'
+        ? { value: reference(rollup.valueId), weight: reference(rollup.weightId) }
+        : null;
+  return canonicalJson({
+    ...metricReference(definition),
+    components,
+    expression: definition.expression ? signature(definition.expression) : null,
   });
 }
 
-/** Same business meaning and the same evaluator. Each admitted mapping applies to one pair. */
+/** Cross-revision rollup needs the same evaluator and a direct correspondence. */
 function equivalentBasis(definition: KpiDefinition) {
   return canonicalJson({
-    meaning: kpiMeaning(definition),
+    ...metricReference(definition),
     rollup: definition.rollup,
     expression: definition.expression ?? null,
   });
+}
+
+function hasDivision(expression: KpiExpression): boolean {
+  if (expression.op === 'divide') return true;
+  return 'left' in expression && (hasDivision(expression.left) || hasDivision(expression.right));
 }
 
 export function kpiDefinitionPair(a: string, b: string) {
@@ -220,13 +261,25 @@ export function indexKpiContent(input: unknown) {
   const coverages = indexById(doc.coverages, (item) => item.key);
 
   for (const metric of doc.metrics) {
-    record(metric, ['id', 'role', 'name', 'description', 'activeDefinitionId'], ['ownerRef']);
+    record(
+      metric,
+      ['id', 'role', 'name', 'description', 'activeDefinitionId'],
+      ['ownerRef', 'replacesMetricId'],
+    );
     choices(metric.role, ['kgi', 'kpi', 'activity']);
     requireIds(metric, ['activeDefinitionId']);
     for (const text of [metric.name, metric.description, metric.ownerRef ?? ''])
       if (text !== undefined) textValue(text);
   }
   const metrics = indexById(doc.metrics, (item) => item.id);
+  const replacementEdges = new Map<string, string[]>();
+  for (const metric of doc.metrics) {
+    if (metric.replacesMetricId === undefined) continue;
+    identifier(metric.replacesMetricId);
+    lookup(metrics, metric.replacesMetricId, 'missing-replaced-metric');
+    replacementEdges.set(metric.id, [metric.replacesMetricId]);
+  }
+  assertDag(replacementEdges, 'metric-replacement-cycle');
   const currencyUnits = new Set<string>();
   function inspectUnit(unit: string) {
     unitInfo(unit);
@@ -237,13 +290,14 @@ export function indexKpiContent(input: unknown) {
   for (const definition of doc.definitions) {
     record(
       definition,
-      ['id', 'metricId', 'unit', 'meaning', 'populationId', 'rollup', 'direction'],
+      ['id', 'metricId', 'unit', 'meaning', 'populationId', 'valueKind', 'rollup', 'direction'],
       ['expression', 'supersedesDefinitionId', 'thresholds'],
     );
     requireIds(definition, ['metricId', 'unit', 'meaning', 'populationId']);
     lookup(metrics, definition.metricId, 'missing-metric');
     lookup(populationLeaves, definition.populationId, 'missing-population');
     inspectUnit(definition.unit);
+    choices(definition.valueKind, ['flow', 'stock', 'ratio']);
     choices(definition.direction, ['higher', 'lower', 'range']);
     if (definition.thresholds !== undefined) {
       const { lower, upper, includeLower, includeUpper } = record(
@@ -277,9 +331,6 @@ export function indexKpiContent(input: unknown) {
   const evaluationEdges = new Map<string, string[]>();
   const revisionEdges = new Map<string, string[]>();
   for (const definition of doc.definitions) {
-    const active = definitions.get(metrics.get(definition.metricId)!.activeDefinitionId)!;
-    if (kpiMeaning(active) !== kpiMeaning(definition))
-      throw new CalculationError('definition-meaning-change', definition.id);
     if (definition.supersedesDefinitionId !== undefined) {
       identifier(definition.supersedesDefinitionId);
       const prior = lookup(definitions, definition.supersedesDefinitionId, 'missing-definition');
@@ -315,8 +366,18 @@ export function indexKpiContent(input: unknown) {
       aggregateDeps = [left, right];
     } else {
       record(rollup, ['kind']);
-      choices(kind, ['sum', 'last']);
+      choices(kind, ['sum', 'last', 'none']);
     }
+    const allowedKinds =
+      definition.valueKind === 'flow'
+        ? ['sum', 'none']
+        : definition.valueKind === 'stock'
+          ? ['last', 'none']
+          : ['ratio', 'weighted-mean', 'none'];
+    if (!allowedKinds.includes(kind)) throw new CalculationError('non-additive-rollup');
+    const dimensions = Object.values(unitInfo(definition.unit).dimensions);
+    if (kind === 'sum' && dimensions.some((exponent) => exponent < 0))
+      throw new CalculationError('non-additive-rollup');
     if (aggregateDeps.length && definition.expression !== undefined)
       throw new CalculationError('rollup-defines-formula');
     const deps: string[] = [];
@@ -327,6 +388,8 @@ export function indexKpiContent(input: unknown) {
         throw new CalculationError('formula-meaning-mismatch');
       if (!sameDimension(formula.unit, definition.unit))
         throw new CalculationError('unit-mismatch');
+      if (kind === 'sum' && dimensions.length === 0 && hasDivision(definition.expression))
+        throw new CalculationError('non-additive-rollup');
       formulas.set(definition.id, formula);
       deps.push(...formula.dependencies);
     }
@@ -339,6 +402,15 @@ export function indexKpiContent(input: unknown) {
   assertDag(revisionEdges, 'definition-revision-cycle');
   assertDag(formulaEdges, 'formula-cycle');
   assertDag(evaluationEdges, 'aggregate-cycle');
+
+  const signatures = new Map(
+    doc.definitions.map((definition) => [definition.id, kpiMeaning(definition, definitions)]),
+  );
+  for (const definition of doc.definitions) {
+    const active = metrics.get(definition.metricId)!.activeDefinitionId;
+    if (signatures.get(active) !== signatures.get(definition.id))
+      throw new CalculationError('definition-meaning-change', definition.id);
+  }
 
   const equivalences = new Set<string>();
   const mappings = new Set<string>();
@@ -392,9 +464,10 @@ export function indexKpiContent(input: unknown) {
     addInput(entry, entry.datum);
   }
   for (const scenario of doc.scenarios) {
-    record(scenario, ['id', 'label', 'overrides']);
+    record(scenario, ['id', 'label', 'purpose', 'overrides']);
     identifier(scenario.id);
     textValue(scenario.label);
+    identifier(scenario.purpose);
     if (!Array.isArray(scenario.overrides) || scenario.overrides.length > kpiLimits.slots)
       throw new CalculationError('collection-limit');
     for (const override of scenario.overrides) {

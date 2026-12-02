@@ -22,4 +22,24 @@
 | ファイルポリシー                                   | PASS。変更対象をリポジトリのポリシー helper と1 MB上限で確認。通常コマンドの子プロセス起動は環境で EPERM                                                                           |
 | 全 workspace の build／tooling／CI、実機・UI・Host | NOT RUN。純粋モデルの変更を対象に検証。Playground 登録、共同編集、権限、性能、統合受入は後段                                                                                       |
 
-テストは `vitest run packages/kpi-tree-core`。K1 の実績・予測・目標の数値は [横断 fixture](../enterprise-editors/enterprise-fixture.json) の独立期待値と比較する。
+テストは `vitest run packages/kpi-tree-core`。K1 の実績・予測・目標の数値は [固定した横断 fixture](https://github.com/ryo0221/open-editor-platform/blob/2c96b349bab788ce75f72ef13c6b3b2d68f083f8/docs/verification/enterprise-editors/enterprise-fixture.json) の独立期待値と比較する。
+
+## 実装レビューへの対応
+
+[レビューコメント](https://github.com/ryo0221/open-editor-platform/pull/127#issuecomment-7353100657) の対象は `0fc8eff6342700a0e48837c231f624454724f1a1`。以下を修正した。公開前の v1 モデルで `valueKind` とシナリオの `purpose` を必須にした。
+
+- 指標の意味指紋に母集団、単位、計算対象、式の演算と参照する指標、集計方式、分子・分母・重みの意味を含めた。名称変更や同じ意味の参照定義改訂は指標 ID を維持できる。分母や式の評価対象が変わる場合は新規指標 ID と `replacesMetricId` で対応し、旧指標・旧定義を保持する。定数値の変更は別の定義として保存し、集計の互換判定には同じ評価規則と直接の対応を要求する。
+- 区画・定義の対応が参照する根拠は ID ごとに不変とする。訂正時は新しい根拠 ID を発行する。差し替え・削除後の再発行・Undo 後の再利用を確定版履歴で照合する。ローカルの定義対応は申告された対応情報として扱う。人の承認、`acceptedVersion` の真正性、履歴の完全性・権限・保存の原子性は K3 の Host 受入で確認する。
+- 定数だけから得た実績は `observation-required` を返す。観測済みの値に係数を掛ける計算では、観測元の根拠を保持する。予測・計画・欠損・観測ゼロの境界を検証した。
+- stock の期間値は期末値を使い、比率・加重平均は構成値から導出する。月別値のみの指標には期間集計なしを選べる。月範囲と完全な年次のラベル・出版要件は K3 で区別する。暦 ID はタイムゾーンに、シナリオ ID は目的と上書き対象の指標・区画に固定する。同じ対象の個別値の変更と表示名の変更は許容する。
+
+### 再検証
+
+| 項目                                    | 結果                                                                                                                                                                                                                                                                        |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 純粋モデルと横断試験                    | PASS。K1 の16件を含め、両 Editor の core と calculation-core、横断 fixture の計61件。Node 24.19.0、Vitest 4.1.12、固定ソースとローカル alias で再実行                                                                                                                       |
+| #128 の fixture 移動と lock             | PASS。#128 head `1c8e4511f5ebe6ea2e388223192a45cc22ecee1c`。移動前後の fixture blob `0dc2b0e5749f153a23fb59964f274d25369d694a` が一致。移動先だけを置いた構成でも61件が通過。統合候補 lock に K1 を加え、再構成 manifests 上の npm 11.9.0 offline lock 更新で同一内容を確認 |
+| 型検査・lint・書式                      | PASS。K1 と参照先の型、対象の ESLint と Prettier                                                                                                                                                                                                                            |
+| 全 workspace の npm ci、実機・Host 統合 | NOT RUN。offline キャッシュに `xatlas-web@0.1.0` が無く、全依存の導入は未完了。#128 取り込み後の lock と通常 workspace で再試験する                                                                                                                                         |
+
+KPI の改善予測の試験は共通 fixture の前提と独立期待値を純粋計算へ渡す。Process／Finance の固定値を KPI の入力へ接続し、予測変換と根拠を検証する統合試験は K3/K4 の範囲。

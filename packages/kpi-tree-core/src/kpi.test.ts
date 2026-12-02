@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import {
   commitVersion,
   createArtifact,
@@ -6,7 +7,6 @@ import {
 } from '@editor-platform/artifact-core';
 import { EditorSession } from '@editor-platform/editor-core';
 import { describe, expect, it } from 'vitest';
-import fixture from '../../../docs/verification/enterprise-editors/enterprise-fixture.json';
 import {
   assertKpiContent,
   assertKpiHistory,
@@ -17,6 +17,39 @@ import {
   type KpiDefinition,
   type KpiSlot,
 } from './index';
+
+type KpiFixture = {
+  kpi: {
+    months: Array<{
+      periodKey: string;
+      observedRevenueYen: string;
+      observedProfitYen: string;
+      forecastRevenueYen: string;
+      baselineForecastProfitYen: string;
+      improvedForecastProfitYen: string;
+      expectedActualRatio: string;
+      expectedBaselineForecastRatio: string;
+      expectedImprovedForecastRatio: string;
+      targetRatio: string;
+    }>;
+    arithmeticCase: { expectedProfitYen: string };
+    expectedObservedWeightedRatio: string;
+  };
+};
+
+// #128 moves the same fixture. Keep the two PRs independently testable until then.
+const sharedFixture = new URL('../../../tests/fixtures/enterprise-editors.json', import.meta.url);
+const fixture = JSON.parse(
+  readFileSync(
+    existsSync(sharedFixture)
+      ? sharedFixture
+      : new URL(
+          '../../../docs/verification/enterprise-editors/enterprise-fixture.json',
+          import.meta.url,
+        ),
+    'utf8',
+  ),
+) as KpiFixture;
 
 const yen = 'currency:JPY:0';
 const calendar = {
@@ -79,6 +112,7 @@ function company() {
     unit: id === 'margin' ? 'dimensionless' : yen,
     meaning: id,
     populationId: 'claims',
+    valueKind: id === 'margin' ? 'ratio' : 'flow',
     direction: 'higher',
     rollup: { kind: 'sum' },
   }));
@@ -173,6 +207,7 @@ describe('KPI calculation', () => {
     doc.scenarios.push({
       id: 'improved',
       label: 'Improved',
+      purpose: 'apply-expense-process-improvement',
       overrides: fixture.kpi.months.map((row) => ({
         definitionId: 'expense-1',
         periodKey: row.periodKey,
@@ -308,6 +343,7 @@ describe('KPI calculation', () => {
         unit: 'count',
         meaning: id,
         populationId: 'claims',
+        valueKind: id === 'stock' ? 'stock' : 'ratio',
         rollup,
         direction: 'higher',
       });
@@ -331,6 +367,40 @@ describe('KPI calculation', () => {
     expect(calculator.range({ ...division, definitionId: 'weighted-1' })).toMatchObject({
       decimal: '14',
     });
+  });
+  it('keeps constants out of observed results while allowing a coefficient on an observation', () => {
+    const doc = company();
+    const profit = { ...june, definitionId: 'profit-1' };
+    const definition = doc.definitions.find((item) => item.id === profit.definitionId)!;
+    definition.expression = { op: 'literal', decimal: '150000', unit: yen, meaning: 'profit' };
+    expect(createKpiEvaluator(doc).month(profit)).toEqual({
+      state: 'missing',
+      reason: 'observation-required',
+    });
+    expect(createKpiEvaluator(doc).range({ ...division, definitionId: 'profit-1' })).toEqual({
+      state: 'missing',
+      reason: 'observation-required',
+    });
+    expect(createKpiEvaluator(doc).month({ ...profit, series: 'forecast' })).toMatchObject({
+      decimal: '150000',
+      quality: 'estimated',
+    });
+
+    definition.expression = {
+      op: 'multiply',
+      left: { op: 'ref', definitionId: 'revenue-1' },
+      right: { op: 'literal', decimal: '0.05', unit: 'dimensionless', meaning: 'coefficient' },
+      operandMeanings: ['revenue', 'coefficient'],
+      meaning: 'profit',
+    };
+    expect(createKpiEvaluator(doc).month(profit)).toEqual({
+      state: 'known',
+      decimal: '150000',
+      quality: 'observed',
+      evidenceIds: [evidenceId],
+    });
+    doc.observations = doc.observations.filter((row) => row.series !== 'actual');
+    expect(createKpiEvaluator(doc).month(profit)).toMatchObject({ state: 'missing' });
   });
 });
 
@@ -505,6 +575,7 @@ describe('KPI content and edits', () => {
       unit: 'count',
       meaning: 'claims-reviewed',
       populationId: 'claims',
+      valueKind: 'flow',
       rollup: { kind: 'sum' },
       direction: 'higher',
     };
@@ -535,5 +606,177 @@ describe('KPI content and edits', () => {
       ),
     ).toThrow('issued-id-meaning-change');
     expect(() => prepareKpiEdit(session.content, edits, artifact.versions)).not.toThrow();
+  });
+  it('requires a new metric identity when the denominator changes, even if the meaning label stays', () => {
+    const doc = company();
+    const incompatible = addRevision(doc, 'margin-2', 'margin-1');
+    incompatible.rollup = { kind: 'ratio', numeratorId: 'profit-1', denominatorId: 'expense-1' };
+    expect(() => assertKpiContent(doc)).toThrow('definition-meaning-change');
+    expect(() =>
+      assertKpiHistory(
+        {
+          ...doc,
+          definitions: doc.definitions
+            .filter((item) => item.id !== 'margin-1')
+            .map((item) => {
+              if (item.id !== 'margin-2') return item;
+              const { supersedesDefinitionId: _prior, ...current } = item;
+              return current;
+            }),
+        },
+        [{ content: company() }],
+      ),
+    ).toThrow('issued-id-meaning-change');
+    doc.metrics[0].activeDefinitionId = 'margin-1';
+    doc.metrics.push({
+      id: 'return-on-expense',
+      role: 'kpi',
+      name: 'Return on expense',
+      description: '',
+      activeDefinitionId: incompatible.id,
+      replacesMetricId: 'margin',
+    });
+    incompatible.metricId = 'return-on-expense';
+    delete incompatible.supersedesDefinitionId;
+    expect(() => assertKpiHistory(doc, [{ content: company() }])).not.toThrow();
+    expect(createKpiEvaluator(doc).month(june)).toMatchObject({ decimal: '0.05' });
+    expect(createKpiEvaluator(doc).month({ ...june, definitionId: incompatible.id })).toMatchObject(
+      { decimal: '0.05263158' },
+    );
+  });
+
+  it('allows a component revision on the same metric and rejects a different formula operand', () => {
+    const doc = company();
+    doc.metrics.find((metric) => metric.id === 'revenue')!.name = 'Renamed revenue';
+    addRevision(doc, 'revenue-2', 'revenue-1');
+    const margin = addRevision(doc, 'margin-2', 'margin-1');
+    margin.rollup = { kind: 'ratio', numeratorId: 'profit-1', denominatorId: 'revenue-2' };
+    expect(() => assertKpiHistory(doc, [{ content: company() }])).not.toThrow();
+    const profit = addRevision(doc, 'profit-2', 'profit-1');
+    profit.expression = {
+      op: 'subtract',
+      left: { op: 'ref', definitionId: 'expense-1' },
+      right: { op: 'ref', definitionId: 'revenue-1' },
+      operandMeanings: ['expense', 'revenue'],
+      meaning: 'profit',
+    };
+    expect(() => assertKpiContent(doc)).toThrow('definition-meaning-change');
+  });
+
+  it('cannot add stock counts or rates and requires a defined policy for period aggregation', () => {
+    const doc = company();
+    doc.metrics.push({
+      id: 'headcount',
+      activeDefinitionId: 'headcount-1',
+      role: 'activity',
+      name: 'Headcount',
+      description: '',
+    });
+    doc.definitions.push({
+      id: 'headcount-1',
+      metricId: 'headcount',
+      meaning: 'headcount',
+      populationId: 'claims',
+      unit: 'count',
+      valueKind: 'stock',
+      direction: 'higher',
+      rollup: { kind: 'sum' },
+    });
+    expect(() => assertKpiContent(doc)).toThrow('non-additive-rollup');
+    doc.definitions.pop();
+    doc.metrics.pop();
+    const margin = doc.definitions[0];
+    margin.rollup = { kind: 'sum' };
+    expect(() => assertKpiContent(doc)).toThrow('non-additive-rollup');
+    margin.valueKind = 'flow';
+    margin.expression = {
+      op: 'divide',
+      left: { op: 'ref', definitionId: 'profit-1' },
+      right: { op: 'ref', definitionId: 'revenue-1' },
+      operandMeanings: ['profit', 'revenue'],
+      meaning: 'margin',
+    };
+    expect(() => assertKpiContent(doc)).toThrow('non-additive-rollup');
+    margin.valueKind = 'ratio';
+    margin.rollup = { kind: 'none' };
+    const calculator = createKpiEvaluator(doc);
+    expect(calculator.month(june)).toMatchObject({ decimal: '0.05' });
+    expect(() => calculator.range(division)).toThrow('rollup-not-supported');
+  });
+
+  it('protects evidence of scope and correspondence across edit, deletion, and Undo', async () => {
+    const doc = company();
+    addRevision(doc, 'revenue-2', 'revenue-1');
+    doc.equivalentDefinitions = [
+      {
+        id: 'map',
+        fromId: 'revenue-1',
+        toId: 'revenue-2',
+        acceptedVersion: 'v2',
+        evidenceId,
+      },
+    ];
+    const changed = { ...doc.evidence[0], locator: 'different source' };
+    expect(() =>
+      prepareKpiEdit(doc, [{ type: 'put', collection: 'evidence', item: changed }]),
+    ).toThrow('issued-id-meaning-change');
+    expect(() =>
+      prepareKpiEdit(doc, [
+        { type: 'remove', collection: 'evidence', id: evidenceId },
+        { type: 'put', collection: 'evidence', item: changed },
+      ]),
+    ).toThrow('issued-id-meaning-change');
+    expect(() =>
+      prepareKpiEdit(doc, [{ type: 'remove', collection: 'evidence', id: evidenceId }]),
+    ).toThrow('missing-evidence');
+
+    const session = new EditorSession(doc);
+    const proof = { id: 'proof', kind: 'manual', note: 'Original proof' };
+    session.execute(prepareKpiEdit(doc, [{ type: 'put', collection: 'evidence', item: proof }]));
+    const published = await commitVersion(
+      createArtifact('kpi-tree', 'Fixture', session.content),
+      null,
+      null,
+    );
+    session.undo();
+    const reissue = {
+      type: 'put',
+      collection: 'evidence',
+      item: { ...proof, note: 'Different proof' },
+    };
+    expect(() => prepareKpiEdit(session.content, [reissue], published.versions)).toThrow(
+      'issued-id-meaning-change',
+    );
+    expect(() => assertKpiHistory(published.versions[0].content, published.versions)).not.toThrow();
+  });
+
+  it('keeps calendar timezone, scenario purpose and assumption scope stable across saved versions', () => {
+    const doc = company();
+    doc.scenarios.push({
+      id: 'improved',
+      label: 'Before rename',
+      purpose: 'improved-process',
+      overrides: [
+        {
+          definitionId: 'expense-1',
+          periodKey: june.periodKey,
+          coverageKey: june.coverageKey,
+          datum: { state: 'known', decimal: '2700000', quality: 'estimated', evidenceId },
+        },
+      ],
+    });
+    const history = [{ content: structuredClone(doc) }];
+    doc.scenarios[0].label = 'After rename';
+    const override = doc.scenarios[0].overrides[0];
+    override.datum = { state: 'known', decimal: '2800000', quality: 'estimated', evidenceId };
+    expect(() => assertKpiHistory(doc, history)).not.toThrow();
+    doc.scenarios[0].purpose = 'different-initiative';
+    expect(() => assertKpiHistory(doc, history)).toThrow('issued-id-meaning-change');
+    doc.scenarios[0].purpose = 'improved-process';
+    override.definitionId = 'revenue-1';
+    expect(() => assertKpiHistory(doc, history)).toThrow('issued-id-meaning-change');
+    override.definitionId = 'expense-1';
+    doc.calendar.timezone = 'UTC';
+    expect(() => assertKpiHistory(doc, history)).toThrow('issued-id-meaning-change');
   });
 });

@@ -43,7 +43,7 @@ export type KpiExpression =
     };
 
 export type KpiRollup =
-  | { kind: 'sum' | 'last' }
+  | { kind: 'sum' | 'last' | 'none' }
   | { kind: 'ratio'; numeratorId: string; denominatorId: string }
   | { kind: 'weighted-mean'; valueId: string; weightId: string };
 
@@ -53,6 +53,7 @@ export interface KpiDefinition {
   unit: string;
   meaning: string;
   populationId: string;
+  valueKind: 'flow' | 'stock' | 'ratio';
   rollup: KpiRollup;
   expression?: KpiExpression;
   supersedesDefinitionId?: string;
@@ -72,6 +73,7 @@ export interface KpiMetric {
   description: string;
   ownerRef?: string;
   activeDefinitionId: string;
+  replacesMetricId?: string;
 }
 
 export interface KpiPopulation {
@@ -99,6 +101,7 @@ export interface KpiDefinitionMapping {
 export interface KpiScenario {
   id: string;
   label: string;
+  purpose: string;
   overrides: Array<Pick<KpiObservation, 'definitionId' | 'periodKey' | 'coverageKey' | 'datum'>>;
 }
 
