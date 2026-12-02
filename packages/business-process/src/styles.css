@@ -26,6 +26,17 @@
   margin: 0;
 }
 
+.business-process-structure {
+  margin-block: 0.75rem;
+}
+
+.business-process-structure form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.8rem;
+}
+
 .business-process-surface :is(select, input, button) {
   min-height: 2.3rem;
   max-width: 100%;
