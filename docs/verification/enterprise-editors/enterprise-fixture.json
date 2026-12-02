@@ -1,5 +1,5 @@
 {
-  "fixtureVersion": 1,
+  "fixtureVersion": 2,
   "title": "Synthetic expense reimbursement for Aoba Office Services",
   "currency": "JPY",
   "process": {
@@ -13,8 +13,7 @@
     "minutesAfter": "7",
     "eligibleYenPerHumanHour": "3000",
     "initialInvestmentYen": "600000",
-    "horizonMonths": 12,
-    "firstSavingsMonth": 1
+    "horizonMonths": 12
   },
   "cases": [
     {
@@ -84,9 +83,18 @@
     }
   ],
   "dOperatingComponents": [
-    { "eventId": "ai-subscription", "amountYen": "10000" },
-    { "eventId": "equipment-operation", "amountYen": "8000" },
-    { "eventId": "additional-operations", "amountYen": "12000" }
+    {
+      "eventId": "ai-subscription",
+      "amountYen": "10000"
+    },
+    {
+      "eventId": "equipment-operation",
+      "amountYen": "8000"
+    },
+    {
+      "eventId": "additional-operations",
+      "amountYen": "12000"
+    }
   ],
   "kpi": {
     "metricId": "operating-margin",
@@ -98,9 +106,12 @@
         "observedProfitYen": "150000",
         "targetRatio": "0.1",
         "forecastRevenueYen": "3000000",
-        "forecastProfitYen": "270000",
         "expectedActualRatio": "0.05",
-        "expectedForecastRatio": "0.09"
+        "baselineForecastProfitYen": "150000",
+        "expectedBaselineForecastRatio": "0.05",
+        "expectedImprovementYen": "120000",
+        "improvedForecastProfitYen": "270000",
+        "expectedImprovedForecastRatio": "0.09"
       },
       {
         "periodKey": "2026-07",
@@ -108,13 +119,40 @@
         "observedProfitYen": "160000",
         "targetRatio": "0.1",
         "forecastRevenueYen": "2000000",
-        "forecastProfitYen": "180000",
         "expectedActualRatio": "0.08",
-        "expectedForecastRatio": "0.09"
+        "baselineForecastProfitYen": "60000",
+        "expectedBaselineForecastRatio": "0.03",
+        "expectedImprovementYen": "120000",
+        "improvedForecastProfitYen": "180000",
+        "expectedImprovedForecastRatio": "0.09"
       }
     ],
     "expectedObservedWeightedRatio": "0.062",
-    "rejectedUnweightedRatio": "0.065"
+    "rejectedUnweightedRatio": "0.065",
+    "baselineScenarioId": "without-improvement",
+    "improvedScenarioId": "with-improvement",
+    "sensitivity": [
+      {
+        "id": "unconfirmed-rate",
+        "rate": null,
+        "expectedSavedHumanHours": "50",
+        "expectedImprovementYen": null
+      },
+      {
+        "id": "zero-avoidance-with-costs",
+        "rate": "0",
+        "expectedSavedHumanHours": "50",
+        "expectedImprovementYen": "-30000"
+      }
+    ],
+    "arithmeticCase": {
+      "id": "same-coverage-revenue-minus-operating-expense",
+      "coverageKey": "company",
+      "periodKey": "2026-06",
+      "revenueYen": "3000000",
+      "operatingExpenseYen": "2850000",
+      "expectedProfitYen": "150000"
+    }
   },
   "negativeCases": [
     {
@@ -171,6 +209,97 @@
       "id": "past-run",
       "input": "adopt a new comparison, then restore old pinned run or alter its retained input",
       "expected": "old-result-reproducible-or-tamper-diagnostic"
+    },
+    {
+      "id": "adopt-source-month-directly-in-july",
+      "input": "adopt June fixed binding in the July slot without a forecast rule",
+      "expected": "reject-period-mismatch"
+    },
+    {
+      "id": "forecast-into-actual",
+      "input": "try to adopt the June-derived July forecast series into July actuals",
+      "expected": "reject-series-mismatch"
+    },
+    {
+      "id": "duplicate-investment",
+      "input": "repeat an initial-investment event in July or across all forecast months",
+      "expected": "reject-duplicate-one-off"
+    },
+    {
+      "id": "undo-reuses-saved-id",
+      "input": "publish, undo creation, then reuse the same ID for a different comparison, metric, definition or run",
+      "expected": "reject-incompatible-saved-id"
+    },
+    {
+      "id": "restore-saved-id",
+      "input": "restore a prior version with the same saved identity and semantics",
+      "expected": "retain-identity"
+    },
+    {
+      "id": "unknown-error-run",
+      "input": "save diagnostic draft run containing unknown or error in the selected publication dependency closure",
+      "expected": "keep-draft-deny-publication"
+    },
+    {
+      "id": "estimated-not-allowed",
+      "input": "publish an estimated value without explicit publication permission despite matching hashes",
+      "expected": "deny-publication"
+    },
+    {
+      "id": "expands-observed-income-definition",
+      "input": "aggregate June existing-business actuals with July actuals expanded to include new business",
+      "expected": "separate-series-or-recalculate-explicitly"
+    },
+    {
+      "id": "coverage-partition-incomplete",
+      "input": "publish company total using only one of two declared exhaustive disjoint departments",
+      "expected": "deny-total"
     }
-  ]
+  ],
+  "forecast": {
+    "sourcePeriodKey": "2026-06",
+    "revision": 1,
+    "series": "forecast",
+    "quality": "estimated",
+    "firstMonth": "2026-06",
+    "endExclusive": "2027-06",
+    "effectStartMonth": "2026-06",
+    "operatingStartMonth": "2026-06",
+    "investmentPaymentMonth": "2026-06",
+    "recurringRule": "repeat-fixed-monthly-with-explicit-assumption",
+    "investmentRule": "once-at-month-start",
+    "timingCases": [
+      {
+        "id": "delay-to-july",
+        "withCase": "c-base",
+        "savingsStartMonth": "2026-07",
+        "expected": {
+          "totalSavingsYen": "1650000",
+          "roiPercent": "175",
+          "paybackMonth": 5
+        }
+      },
+      {
+        "id": "lower-volume-from-september",
+        "withCase": "c-base",
+        "changeMonth": "2026-09",
+        "plannedClaims": 480,
+        "expected": {
+          "totalSavingsYen": "1530000",
+          "roiPercent": "155",
+          "paybackMonth": 5
+        }
+      },
+      {
+        "id": "investment-once",
+        "withCase": "c-base",
+        "expected": {
+          "cashEvents": 1,
+          "totalInvestmentYen": "600000",
+          "roiPercent": "200",
+          "paybackMonth": 4
+        }
+      }
+    ]
+  }
 }
