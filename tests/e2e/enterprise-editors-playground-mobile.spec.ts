@@ -15,7 +15,7 @@ test('edits the sample models in the narrow Playground', async ({ page }, info) 
   await create(page, 'business-finance');
   await page.getByRole('textbox', { name: '契約数' }).fill('110');
   await page.getByRole('button', { name: '反映', exact: true }).click();
-  await expect(page.getByTestId('finance-profit')).toHaveText('140000 JPY');
+  await expect(page.getByTestId('finance-profit')).toHaveText('140000（推定） JPY');
   const table = page.getByLabel('月次収支の表');
   await expect(table.getByRole('row')).toHaveCount(4);
   expect(await table.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);

@@ -28,6 +28,12 @@ const scenarioNames = new Map([
   ['optimistic', '楽観'],
   ['pessimistic', '悲観'],
 ]);
+const inputStates: Record<InputValue['state'], string> = {
+  unknown: '未入力',
+  estimated: '推定',
+  observed: '実績',
+  confirmed: '確認済み',
+};
 
 function amount(value: Value) {
   if (value.state === 'unknown') return '未入力';
@@ -78,7 +84,7 @@ export function BusinessFinanceSurface({
   function updateDriver(text: string) {
     if (!driver || !periodKey) throw new Error('前提と期間を選択してください。');
     const value: InputValue =
-      text === '' ? { state: 'unknown' } : { state: 'confirmed', decimal: text };
+      text === '' ? { state: 'unknown' } : { state: 'estimated', decimal: text };
     const edit: FinanceEdit = scenario
       ? {
           type: 'putScenario',
@@ -161,6 +167,17 @@ export function BusinessFinanceSurface({
           />
         )}
         {scenario && driver && <small>{override ? 'このシナリオの前提' : '基準から継承'}</small>}
+        {driver && periodKey && (
+          <>
+            <p className="business-finance-input-quality">
+              前提の状態 {inputStates[source?.state ?? 'unknown']}
+            </p>
+            {source && source.state !== 'unknown' && source.evidence && (
+              <p className="business-finance-input-quality">根拠 {source.evidence}</p>
+            )}
+            {!readOnly && <small>数値を変更すると、推定として保存し、根拠欄をクリアします。</small>}
+          </>
+        )}
       </div>
       <div className="business-finance-results">
         <h2>月次結果</h2>

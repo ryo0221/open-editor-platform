@@ -43,11 +43,12 @@ export function BufferedNumber({
       if (latest.current.readOnly) throw new Error('読み取り専用です。');
       if (latest.current.value !== base)
         throw new Error('編集中に値が変わりました。Escで取消して再入力してください。');
-      const apply = latest.current.prepare(next.trim());
+      const value = next.trim();
+      const apply = value === base ? () => true : latest.current.prepare(value);
       return () => {
         if (!apply()) return false;
-        pending.current = { base: next.trim(), text: next.trim(), composing: false };
-        setText(next.trim());
+        pending.current = { base: value, text: value, composing: false };
+        setText(value);
         latest.current.onError('');
         latest.current.inputs?.changed();
         return true;
