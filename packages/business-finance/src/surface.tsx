@@ -29,6 +29,10 @@ const scenarioNames = new Map([
   ['optimistic', '楽観'],
   ['pessimistic', '悲観'],
 ]);
+function scenarioLabel(id?: string) {
+  return id === undefined ? '基準' : (scenarioNames.get(id) ?? id);
+}
+
 const inputStates: Record<InputValue['state'], string> = {
   unknown: '未入力',
   estimated: '推定',
@@ -57,6 +61,14 @@ function cashShortage(value: Value) {
 
 const nonnegativeSubscriptionDrivers = new Set(['price', 'unit-cost', 'fixed']);
 
+function financeReport(content: FinanceContent, scenarioId?: string) {
+  try {
+    return { data: evaluateFinance(content, scenarioId) };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 export function BusinessFinanceSurface({
   content,
   readOnly,
@@ -66,16 +78,21 @@ export function BusinessFinanceSurface({
   const [scenarioId, setScenario] = useState('');
   const [driverId, setDriver] = useState('quantity');
   const [selectedMonth, setMonth] = useState('');
+  const [comparing, setComparing] = useState(false);
   const [error, setError] = useState('');
   const scenario = content.scenarios.find((item) => item.id === scenarioId);
   const driver = content.drivers.find((item) => item.id === driverId) ?? content.drivers[0];
-  const result = useMemo(() => {
-    try {
-      return { data: evaluateFinance(content, scenario?.id) };
-    } catch (e) {
-      return { error: e instanceof Error ? e.message : String(e) };
-    }
-  }, [content, scenario?.id]);
+  const result = useMemo(() => financeReport(content, scenario?.id), [content, scenario?.id]);
+  const comparisons = useMemo(
+    () =>
+      comparing
+        ? [undefined, ...content.scenarios.map((item) => item.id)].map((id) => ({
+            id,
+            report: financeReport(content, id),
+          }))
+        : [],
+    [comparing, content],
+  );
   const months = result.data?.months ?? [];
   const summary = months.find((row) => row.periodKey === selectedMonth) ?? months[0];
   const month = summary?.periodKey;
@@ -142,7 +159,7 @@ export function BusinessFinanceSurface({
             <option value="">基準</option>
             {content.scenarios.map((item) => (
               <option key={item.id} value={item.id}>
-                {scenarioNames.get(item.id) ?? item.id}
+                {scenarioLabel(item.id)}
               </option>
             ))}
           </select>
@@ -228,6 +245,59 @@ export function BusinessFinanceSurface({
             </dl>
             {cashShortage(summary.closingCash) && (
               <p role="status">{summary.periodKey}は資金不足です。</p>
+            )}
+            {content.scenarios.length > 0 && (
+              <details
+                className="business-finance-comparison"
+                onToggle={(event) => setComparing(event.currentTarget.open)}
+              >
+                <summary>シナリオを比較</summary>
+                {comparing && (
+                  <div
+                    className="business-finance-overflow"
+                    tabIndex={0}
+                    aria-label="シナリオ比較表"
+                  >
+                    <table>
+                      <caption>
+                        {summary.periodKey} のシナリオ比較（{content.money.currency}）
+                      </caption>
+                      <thead>
+                        <tr>
+                          <th scope="col">シナリオ</th>
+                          <th scope="col">売上</th>
+                          <th scope="col">営業利益</th>
+                          <th scope="col">月末資金残高</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {comparisons.map(({ id, report }) => {
+                          const row = report.data?.months.find(
+                            (value) => value.periodKey === month,
+                          );
+                          return (
+                            <tr key={id ?? ''}>
+                              <th scope="row">{scenarioLabel(id)}</th>
+                              {row ? (
+                                <>
+                                  <td>{amount(row.revenue)}</td>
+                                  <td>{amount(row.operatingProfit)}</td>
+                                  <td>
+                                    {amount(row.closingCash)}
+                                    {cashShortage(row.closingCash) && <small> 資金不足</small>}
+                                  </td>
+                                </>
+                              ) : (
+                                <td colSpan={3}>{report.error ?? '対象月の結果がありません。'}</td>
+                              )}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </details>
             )}
             <div className="business-finance-overflow" tabIndex={0} aria-label="月次収支の表">
               <table>
