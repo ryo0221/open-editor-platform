@@ -45,8 +45,11 @@ Inspector非表示のHostは既存の `select` と `selectedId` で独自パネ�
 経路拒否により描画しないラベルは待たず、空白・ゼロ幅文字のゼロ寸法も計測完了として扱う。
 経路拒否の診断と全Graphの検証は維持する。
 自動のFit（初期`fit`とfilter Fit）は全体を収め、100%を超えて拡大しない。`selectedId`があっても選択は強調だけで、寄らない。選んだノードとその隣に寄って開くのは`initialView: 'selection'`（#589）。ctrl/⌘ + wheelとピンチはカーソルの位置を中心に拡大・縮小し、通常のwheelはスクロールのまま。
-別Graphへの切替時はorigin/customもDOM scrollを0へ戻し、
+別Graphへの切替時はorigin/customもcameraの原点（camera pixel 0）が見える位置へDOM scrollを戻し、
 同じGraphの再描画・編集では手動scrollを維持する。
+拡大・pan・負の座標で図の一部がcamera pixel 0より左・上に描かれる場合は、planeをその分（＋余白20px）ずらしてscroll領域に入れ、
+cameraとDOM scrollを一体で扱う（#111）。原点が変わってもscrollを同じだけ動かすので画面は跳ばず、四辺へscrollで届く。
+保存されたnode・Sectionの座標は変えず、表示操作は成果物・版・Undoを変えない。
 `nodeSize` は40–4000 logical px/軸、異常値は200×70へ戻す。
 未指定の場合は幅200px、最小高さ70pxで内容を折り返し、自然なDOM高さからnodeの高さを算出する。
 改行を保持し、長い連続文字も折り返す。フォント読込、label編集、type／overlay、編集ボタンの

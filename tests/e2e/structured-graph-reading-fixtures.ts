@@ -147,7 +147,16 @@ export async function checkGraphSwitchCamera(page: Page, view: 'origin' | 'custo
     .poll(async () => JSON.parse((await readingSnapshot(page)).source).id)
     .toBe('reading-graph-b');
   await expect(canvas).toHaveAttribute('data-same-canvas', 'yes');
-  await expect.poll(() => canvas.evaluate((el) => [el.scrollLeft, el.scrollTop])).toEqual([0, 0]);
+  // The switch shows the new graph from camera pixel 0. #111: where part of the drawing lies
+  // before it, the plane is offset so that part stays reachable, and the scroll is that offset.
+  await expect
+    .poll(() =>
+      canvas.evaluate((el) => {
+        const plane = el.querySelector('.ep-graph-plane') as HTMLElement;
+        return [el.scrollLeft - plane.offsetLeft, el.scrollTop - plane.offsetTop];
+      }),
+    )
+    .toEqual([0, 0]);
   await expect(page.locator('.ep-graph-plane')).toHaveAttribute('style', initialTransform!);
   const original = await readingSnapshot(page);
   await canvas.evaluate((el) => {

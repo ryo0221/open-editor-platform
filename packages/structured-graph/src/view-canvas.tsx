@@ -20,6 +20,7 @@ import {
   graphSummaryTarget,
   isGraphEdgeDimmed,
   type GraphBox,
+  type GraphCanvasExtent,
   type GraphEndpointGesture,
   type GraphScene,
 } from './view-model';
@@ -343,6 +344,8 @@ export interface GraphCanvasProps {
   scene: GraphScene;
   zoom: number;
   pan: Position;
+  /** The scrollable area and the origin the plane is drawn from (#111). */
+  extent: GraphCanvasExtent;
   marker: string;
   profile: GraphProfile;
   selected: string;
@@ -424,8 +427,9 @@ function GraphNodes(props: GraphCanvasProps) {
 }
 
 export function GraphCanvas(props: GraphCanvasProps) {
-  const { canvasRef, scene, zoom, pan, marker, endpoint } = props;
+  const { canvasRef, scene, zoom, pan, extent, marker, endpoint } = props;
   const { worldWidth, worldHeight, routes, label } = scene;
+  const { origin } = extent;
   const t = useGraphLabels();
   return (
     <div
@@ -435,15 +439,14 @@ export function GraphCanvas(props: GraphCanvasProps) {
       role="group"
       tabIndex={0}
     >
-      <div
-        className="ep-graph-world"
-        style={{ width: worldWidth * zoom, height: worldHeight * zoom }}
-      >
+      <div className="ep-graph-world" style={{ width: extent.width, height: extent.height }}>
         <div
           className="ep-graph-plane"
           style={{
             width: worldWidth,
             height: worldHeight,
+            left: origin.x,
+            top: origin.y,
             transform: `translate(${pan.x}px,${pan.y}px) scale(${zoom})`,
           }}
         >

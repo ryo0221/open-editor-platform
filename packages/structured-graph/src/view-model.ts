@@ -562,6 +562,42 @@ export function wheelGraphCamera(
   return { x: cursor.x - world.x * zoom, y: cursor.y - world.y * zoom, zoom };
 }
 
+/** Screen pixels kept free beyond the drawing's left and top edges when they are scrolled to. */
+export const graphScrollMargin = 20;
+
+/**
+ * The scrollable area of the canvas for a camera (#111). The camera draws a world point `p` at
+ * `pan + p * zoom` in camera pixels. Native scrolling cannot go below 0, so when the drawing (or
+ * a negative coordinate such as an empty Section above it) is drawn left of or above camera 0,
+ * the whole area is shifted by `origin`: the plane is offset by `origin` and camera pixel
+ * `c` sits at scroll position `c + origin`. `width` and `height` reach the drawing's right and
+ * bottom edges, and at least one viewport past `origin` so camera 0 can always be scrolled to.
+ * Only the view changes; stored node and Section positions are never adjusted.
+ */
+export function graphCanvasExtent(input: {
+  camera: GraphCamera;
+  drawingBounds: Bounds[];
+  world: GraphNodeSize;
+  viewport: GraphNodeSize;
+}) {
+  const { camera, drawingBounds, world, viewport } = input;
+  const minX = Math.min(0, ...drawingBounds.map((box) => box.x)),
+    minY = Math.min(0, ...drawingBounds.map((box) => box.y));
+  // Shift only what is actually drawn before camera 0, and then keep the margin beyond it.
+  const shift = (hidden: number) => (hidden > 0 ? Math.ceil(hidden + graphScrollMargin) : 0);
+  const origin = {
+    x: shift(-(camera.x + minX * camera.zoom)),
+    y: shift(-(camera.y + minY * camera.zoom)),
+  };
+  return {
+    origin,
+    width: origin.x + Math.max(origin.x ? viewport.width : 0, camera.x + world.width * camera.zoom),
+    height:
+      origin.y + Math.max(origin.y ? viewport.height : 0, camera.y + world.height * camera.zoom),
+  };
+}
+export type GraphCanvasExtent = ReturnType<typeof graphCanvasExtent>;
+
 export const zoomOutStep = (z: number) =>
   Math.max(0.001, z > 0.25 ? Math.max(0.25, z - 0.25) : z / 2);
 export const zoomInStep = (z: number) => Math.min(2, z + 0.25);

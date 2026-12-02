@@ -274,11 +274,12 @@ export function GraphSurface({
     overlay,
     readOnly,
   });
-  const { zoom, setZoom, pan, setPan, fit } = useGraphCamera({
+  const { zoom, setZoom, pan, setPan, fit, extent } = useGraphCamera({
     graphId: graph.id,
     canvas,
     viewport,
     drawingBounds: scene.drawingBounds,
+    world: { width: scene.worldWidth, height: scene.worldHeight },
     selectionBounds: [
       ...[...graphNeighbors(graph, node, true)].flatMap((id) =>
         scene.boxes[id] ? [scene.boxes[id]] : [],
@@ -505,6 +506,7 @@ export function GraphSurface({
             scene={scene}
             zoom={zoom}
             pan={pan}
+            extent={extent}
             marker={marker}
             profile={profile}
             selected={selected}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { type Bounds } from '@editor-platform/editor-core';
 import { fitGraphView, type GraphCamera, type GraphNodeSize } from './display';
 import { formatGraphDiagnostic, type GraphLocale } from './diagnostics';
@@ -6,6 +6,7 @@ import { type GraphDocument } from './model';
 import { GraphValidationError, type GraphProfile } from './profile';
 import { graphCommand, type GraphIntent } from './commands';
 import {
+  graphCanvasExtent,
   graphFitMaxZoom,
   initialGraphCamera,
   wheelGraphCamera,
@@ -104,6 +105,8 @@ export interface GraphCameraInput {
   canvas: RefObject<HTMLDivElement | null>;
   viewport: GraphNodeSize;
   drawingBounds: Bounds[];
+  /** The world the plane draws, before zoom (the scene's `worldWidth` and `worldHeight`). */
+  world: GraphNodeSize;
   /** The selected node and its neighbours, for `initialView: 'selection'`. */
   selectionBounds: Bounds[];
   initialView: GraphInitialView;
@@ -129,21 +132,26 @@ function deferAutomaticFit(setup: CameraSetup, input: GraphCameraInput) {
   );
 }
 
-/** Zoom and pan state with the one-time initial view and optional refit on filter changes. */
+/**
+ * Zoom and pan state with the one-time initial view and optional refit on filter changes.
+ * `extent` is the canvas's scrollable area for the camera (#111): the camera, the native scroll
+ * position and the drawn origin are kept as one view, so every edge of the drawing stays
+ * reachable by scrolling at any zoom.
+ */
 export function useGraphCamera(input: GraphCameraInput) {
   const { graphId, canvas, viewport, drawingBounds, selectionBounds, initialView } = input;
-  const { fitOnFilterChange } = input;
+  const { fitOnFilterChange, world } = input;
   const { filterKey, visibleCount, labelsMeasured, nodesMeasured } = input;
   const [zoom, setZoom] = useState(1),
     [pan, setPan] = useState({ x: 0, y: 0 });
   const cameraSetup = useRef<CameraSetup>({ graphId: '', initialized: false, filter: '' });
+  const extent = graphCanvasExtent({ camera: { ...pan, zoom }, drawingBounds, world, viewport });
+  const scroll = useGraphScrollOrigin(canvas, extent.origin);
+  /** Shows the camera from the canvas's top left (camera pixel 0), as Fit and wheel zoom do. */
   const show = (view: GraphCamera) => {
+    scroll.pending.current = view;
     setZoom(view.zoom);
     setPan({ x: view.x, y: view.y });
-    if (canvas.current) {
-      canvas.current.scrollLeft = 0;
-      canvas.current.scrollTop = 0;
-    }
   };
   /** The whole drawing, or only the given boxes (such as one Section's frame). */
   function fit(boxes: Bounds[] = drawingBounds, maxZoom?: number) {
@@ -181,18 +189,49 @@ export function useGraphCamera(input: GraphCameraInput) {
     labelsMeasured,
     nodesMeasured,
   ]);
-  useGraphWheelZoom(canvas, { x: pan.x, y: pan.y, zoom }, show);
-  return { zoom, setZoom, pan, setPan, fit };
+  useGraphWheelZoom(canvas, { x: pan.x, y: pan.y, zoom }, extent.origin, scroll.pending, show);
+  return { zoom, setZoom, pan, setPan, fit, extent };
+}
+
+/**
+ * Keeps the native scroll position in step with the drawn origin (#111). After `show` the
+ * canvas is scrolled to camera pixel 0; otherwise a change of origin (zoom or pan buttons, a
+ * drag past the drawing's edge, a filter change) moves the scroll position by the same amount,
+ * so what is on screen does not jump.
+ */
+function useGraphScrollOrigin(
+  canvas: RefObject<HTMLDivElement | null>,
+  origin: { x: number; y: number },
+) {
+  const pending = useRef<GraphCamera | null>(null);
+  const applied = useRef({ x: 0, y: 0 });
+  useLayoutEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    const previous = applied.current;
+    if (pending.current) {
+      element.scrollLeft = origin.x;
+      element.scrollTop = origin.y;
+    } else if (previous.x !== origin.x || previous.y !== origin.y) {
+      element.scrollLeft += origin.x - previous.x;
+      element.scrollTop += origin.y - previous.y;
+    }
+    pending.current = null;
+    applied.current = { x: origin.x, y: origin.y };
+  });
+  return { pending };
 }
 
 /** ctrl/⌘ + wheel (and a trackpad pinch) zooms at the cursor; a plain wheel scrolls (#589). */
 function useGraphWheelZoom(
   canvas: RefObject<HTMLDivElement | null>,
   camera: GraphCamera,
+  origin: { x: number; y: number },
+  pending: RefObject<GraphCamera | null>,
   show: (view: GraphCamera) => void,
 ) {
-  const latest = useRef({ camera, show });
-  latest.current = { camera, show };
+  const latest = useRef({ camera, origin, show });
+  latest.current = { camera, origin, show };
   useEffect(() => {
     const element = canvas.current;
     if (!element) return;
@@ -201,11 +240,16 @@ function useGraphWheelZoom(
       e.preventDefault();
       const rect = element.getBoundingClientRect();
       const lines = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? rect.height : 1;
-      latest.current.show(
+      // Camera pixels scrolled past: a step not yet drawn starts from its own camera at 0.
+      const { camera, origin, show } = latest.current;
+      const shown = pending.current;
+      show(
         wheelGraphCamera(
-          latest.current.camera,
+          shown ?? camera,
           { x: e.clientX - rect.left, y: e.clientY - rect.top },
-          { x: element.scrollLeft, y: element.scrollTop },
+          shown
+            ? { x: 0, y: 0 }
+            : { x: element.scrollLeft - origin.x, y: element.scrollTop - origin.y },
           e.deltaY * lines,
         ),
       );
