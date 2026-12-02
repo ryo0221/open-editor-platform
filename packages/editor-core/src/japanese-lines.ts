@@ -3,7 +3,7 @@ import { graphemeSegmenter } from './graphemes';
 // Japanese line breaking (kinsoku) shared by Document manuscripts and Design text: these
 // characters never start a line…
 export const kinsokuNoLineStart =
-  /[、。，．・：；？！ー～…‥）〕］｝〉》」』】〙〗〟’”｠゛゜ゝゞヽヾ々〻ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰ-ㇿ]/u;
+  /[、。，．・：；？！!?ー～…‥）〕］｝〉》」』】〙〗〟’”｠゛゜ゝゞヽヾ々〻ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰ-ㇿ]/u;
 // …and these never end one.
 export const kinsokuNoLineEnd = /[（〔［｛〈《「『【〘〖〝‘“｟]/u;
 /** Punctuation that may hang one cell past the line end (ぶら下げ). */
