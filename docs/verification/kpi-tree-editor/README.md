@@ -1,6 +1,6 @@
 # KPIツリー Editor 設計の確認記録
 
-2026-12-02。対象は [v0.1 設計](../../kpi-tree-editor-design.md)、[OEP #124](https://github.com/ryo0221/open-editor-platform/issues/124)。提案段階。
+2026-12-02。対象は [v0.2 設計](../../kpi-tree-editor-design.md)、[OEP #124](https://github.com/ryo0221/open-editor-platform/issues/124)。提案段階。
 
 ## 静的確認
 
@@ -8,6 +8,11 @@
 - [A/B の共通契約 #125](https://github.com/ryo0221/open-editor-platform/pull/125) の固定版・意味・期間・依存と比較。同 Draft PR の独立期待値で、期間の売上・利益から比率6.2%、単純平均なら6.5%を検算。A/B の core 試験結果は同 PR の検証記録に記載。
 - 既存製品・OSS・研究は、設計書に記載した各一次資料の公式文書または本文を参照。表示探索、集計意味、来歴と因果の要件に適用。
 - Markdown の Prettier、相対リンクの実在（新規文書または固定 main の既存ファイル）、公開PRの変更範囲を確認。
+
+## レビュー対応
+
+- [#126のレビュー](https://github.com/ryo0221/open-editor-platform/pull/126#issuecomment-7350375191) を反映。immutableな定義表、異なる定義の集計・比較、再計算と発行済みID、母集団と区画の排他・完全性、正式出版の判定を記載。
+- [#125の同じ fixture](https://github.com/ryo0221/open-editor-platform/pull/125) で6月の基準予測5%→9%、7月の基準予測3%→9%を独立検算。7月実績8%と目標10%は別系列。未確認と回避率0%の期待値を追加した。
 
 ## 動作確認
 

@@ -3,7 +3,7 @@
 | 項目          | 提案                                                                                                                                         |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | 対象          | [OEP #124](https://github.com/ryo0221/open-editor-platform/issues/124)                                                                       |
-| 版・段階      | v0.1、2026-12-02、設計レビュー                                                                                                               |
+| 版・段階      | v0.2、2026-12-02、設計レビュー                                                                                                               |
 | kind・package | `kpi-tree`、`kpi-tree-core`（純粋モデル）、`kpi-tree`（Surface）。名称はレビュー対象                                                         |
 | 責任          | OEP maintainer が設計を判断。横断受入は [#14](https://github.com/ryo0221/tokiwa-ecosystem/issues/14) の @ryo0221。KPI 実装担当は承認時に指定 |
 | 記録          | [調査・検証](verification/kpi-tree-editor/README.md)、[3 Editor の契約・並行開発](https://github.com/ryo0221/open-editor-platform/pull/125)  |
@@ -42,8 +42,14 @@ KpiContent {
   schemaVersion: 1
   calendar: { id, timezone, firstMonth, monthCount }
   metrics: [{ id, role: kgi | kpi | activity, name, description, ownerRef?,
-              definitionId, unit, meaning, valueKind: flow | stock | ratio,
-              rollup, direction, tolerance?, warningThreshold?, expression? }]
+              activeDefinitionId }]
+  definitions: [{ id, metricId, unit, meaning, populationId, valueKind: flow | stock | ratio,
+                  rollup, expression?, direction, tolerance?, warningThreshold?,
+                  supersedesDefinitionId?, compatibilityDecisionId? }]
+  populationDefinitions: [{ id, definitionVersion, filterEvidenceId, leafIds[] }]
+  coverages: [{ key, populationId, leafIds[], partitionEvidenceId }]
+  definitionMappings: [{ id, fromId, toId, mode: equivalent | recompute,
+                        inputMapping?, evidenceId, acceptedVersion }]
   values: [{ id, metricId, definitionId, periodKey, series: target | actual | forecast,
              scenarioId?, coverageKey, datum: known(decimal, quality, evidenceId)
                | missing(reason) }]
@@ -63,7 +69,9 @@ KpiContent {
 - `(metricId, definitionId, periodKey, series, scenarioId, coverageKey)` は一意。目標・実績に scenario を持たせず、複数予測を scenario で区別。出版する既定集計範囲を一意にする。閾値は単位・期間・判定方向・有効版を検証し、境界等号を明示。比較不能・未入力はグレーで理由を表示する。
 - `direction` は高いほど良い／低いほど良い／範囲内を選べる。許容域と警告閾値は、それぞれ同じ定義と単位で上下限・境界含有を保存する。警告の理由と比較対象の版を表示する。
 - 各 scenario は基準と同じ definition ID を使い、明示した予測 slot の入力だけを上書きする。比較時は同一のカレンダー・範囲・意味を要求し、差分には入力変更と導出結果を両方表示する。
-- 改名・並替え・図の位置変更で metric ID を維持。定義変更は新しい definition ID を付けて新規 draft とする。意味・単位・分母定義の互換性が失われる変更は新しい metric ID と置換関係を発行。定義改訂と履歴は固定 Artifact 版で追跡。参照されている定義を削除するときは影響一覧を出し、参照の解除／置換まで一括承認が必要。旧版や選択先の pin は維持。複製と import の ID remap は内部参照に原子的に適用し、外部 pin を維持する。
+- `definitions` は確定した指標定義の正本。同一 artifact の values／式の参照を、その definition ID と metric ID の組で解決。初回確定後の定義は immutable。改名・図の配置では ID を維持し、算式・集計・警告などの定義改訂は新規 definition ID を使う。旧定義は参照する値・式・履歴がある間は保持する。確定した run は使用した定義と対応規則を snapshot に含み、過去の定義で再現する。
+- 同一 definition ID の値は期間・単位・カバレッジを確認して集計・比較する。異なる定義は、同じ対象・単位・分母・評価方法を証拠で確認し、人が確定版で `equivalent` と承認した組に限って比較・集計できる。定義確定時に対応規則を固定。売上範囲や分母の変更など意味が変わる場合は新規 metric ID を発行し、置換関係を示す。画面で系列を分け、通算する場合は共有できる粒度の元データを同一定義で再計算し、明示 mapping と根拠を持つ新規系列を作る。元の6月実績・目標と旧 run は保持する。
+- metric／definition／run ID は確定版履歴の発行指紋を通常保存と復元で照合する。[共通契約 #125](https://github.com/ryo0221/open-editor-platform/pull/125) と同じく、Undo で発行記録を戻さない。確定後に Undo して別の意味の定義を登録しようとしたときは拒否し、同じ意味を持つ確定版の復元を認める。参照の解除や置換は一手で行い、旧版と pin を保持。複製と import の ID remap は内部参照に原子的に適用する。
 - **表示階層**は親→子の DAG。有向閉路を拒否し、共有する子は同じ ID のショートカットで展開する。**式の依存**は AST の参照から期間・系列を含めて導出する DAG。表示の辺を変えても式は変わらない。**因果仮説**は方向・状態（仮説／検証中／反証／支持する証拠あり）・根拠・条件を持ち、フィードバックも記述可。**施策との関連**は外部成果物や施策の対応を記録し、数値入力に使う場合は別途、型付き binding を要する。
 - v1 は月次（`YYYY-MM` は明示 calendar の月へ解決）、年次は完全な月群を用いた明示 rollup、単一通貨。初期上限案は 2 MiB UTF-8、200 指標、36月、8 シナリオ、辺 800、式深さ16・256ノード/式、展開評価10万キー、文字列16 KiB。入出力前に plain JSON、上限、型・構造キー・ID・参照・hash を検査。不正・新しすぎる schema は編集不可の診断。移行は既存版 bytes/hash を保持した新規 draft。空のモデルを作成でき、公開は計算対象を検証してから行う。
 - ズーム、選択、開閉、フィルタは private view state。共有する名前付き view と任意の位置だけを保存し、計算 hash から除外する。「未達」は色、アイコン、テキストを併用する。
@@ -72,14 +80,28 @@ KpiContent {
 
 AST は decimal リテラル、同一期間・同一系列の指標参照、加減・乗除、限定された期間 rollup。明示単位の換算は calculation-core を使い、通貨・意味の不一致、ゼロ除算、循環、未定義期間、上限超過を型付き診断にする。入力のない期間と `0` を区別し、missing の系譜と推定の伝播を表示。CSV セルと AST はデータとして検査し、任意コードは実行しない。系列をまたぐ比較は表示計算、試算 override は forecast のみ。V1 の期間参照は同月と明示 rollup に限定し、循環は取り込み時と確定結果の再評価時に確認する。
 
-| 演算           | 受入前に固定する規則                                                                                                                                                    |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 加算・減算     | 単位・意味・期間・集計対象を揃える。月計の合計は相互排他的なカバレッジの証拠が必要。同じ要素・重なる区画・粒度が証明できない入力は拒否                                  |
-| 乗算・除算     | 次元を合成し、意味と出力単位を定義で検証。例は単価×件数、利益÷売上。式による重複参照は入力カバレッジと演算の意味を検査し、`x*x` 等の明示式は型が合う場合に許容          |
-| 加重平均・比率 | 対応した重みを要求し、`sum(value × weight) / sum(weight)`。利益率の期集計は期間の利益合計÷売上合計。分母ゼロ・消失時に診断                                              |
-| 期間集計       | flow は完全な区画の sum、stock は定義された期末観測（欠落時 missing）、ratio は同範囲の分子／分母から再計算。月と年を混ぜず、不完全な年の暫定値は確定値として出版しない |
+| 演算             | 受入前に固定する規則                                                                                                                                                               |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 同一範囲での演算 | 期間・母集団・粒度と単位を一致させ、式で指定したオペランドの意味と結果の意味を検証。例は同じ会社・月の売上−営業費用＝営業利益。利益＝値全般のような曖昧な置換を拒否                |
+| 複数範囲の集約   | 同じ意味・単位・期間、粒度を要求し、範囲の leaf 集合が相互排他的であることを検査。全体を名乗る集計では、その和集合が対象定義の全 leaf を覆うことも要求。全社と配下部門の合算は拒否 |
+| 乗算・除算       | 次元を合成し、意味と出力単位を定義で検証。例は単価×件数、利益÷売上。式による重複参照は入力カバレッジと演算の意味を検査し、`x*x` 等の明示式は型が合う場合に許容                     |
+| 加重平均・比率   | 対応した重みを要求し、`sum(value × weight) / sum(weight)`。利益率の期集計は期間の利益合計÷売上合計。分母ゼロ・消失時に診断                                                         |
+| 期間集計         | flow は完全な区画の sum、stock は定義された期末観測（欠落時 missing）、ratio は同範囲の分子／分母から再計算。月と年を混ぜず、不完全な年の暫定値は確定値として出版しない            |
 
-decimal は正準文字列で保存。比率は dimensionless の小数（`0.15` を15%表示）。比率演算は scale 8、half-even の提案。入力版・AST・期間／粒度・計算に関わる値状態・丸め・selector・採用された decimal・出典 pin を正規化して保存し、基準・結果 hash と engine 版を保存する。過去版は現行の式やシナリオに依存せず再評価する。旧 engine がなければ unsupported を報告し、同等結果を推定しない。hash 一致は現在の閲覧権限とは別に確認する。
+カバレッジは版付きの母集団と、明示した排他的な最小区画の集合を保持する。親への包含は leaf の包含関係で確認し、同一世代の pin、対象期間、区画と母集団の適用証拠を照合する。初版の例は全社＝区画A∪区画B。取込時に区画表と引用元の対象フィルタを照合し、省略・重複・不明な所属は確定集計を保留。曖昧な CSV ラベルから区画を推定しない。
+
+decimal は正準文字列で保存。比率は dimensionless の小数（`0.15` を15%表示）。比率演算は scale 8、half-even の提案。入力版・AST・期間／粒度・計算に関わる値状態・丸め・selector・採用された decimal・出典 pin を正規化して保存し、基準・結果 hash と engine 版を保存する。過去版は現行の式やシナリオに依存せず再評価する。旧 engine は宣言を含む hash と入力を先に検査し、整合する履歴を「再評価不可」として読む。欠落・改ざんは別診断。計算診断を含む run の保存と正式出版を分け、K3 で指定指標・期間・系列・カバレッジの依存閉包に unknown/error があれば拒否する。推定の出版には明示許可と quality を要求。hash、計算の適格性、現在の閲覧権限をそれぞれ検査する。
+
+### 利益率の試算
+
+KPI の数字は、固定した Process の6月の根拠と [#125の予測変換](https://github.com/ryo0221/open-editor-platform/pull/125) を使って導出する。試算では件数600、削減5分、回避単価3,000円／人時、回避率100%、追加運用費30,000円／月、6月開始を明示。人の余力は50時間、gross回避可能額は150,000円、営業利益への月次増分は120,000円。投資の決済は Finance の cash 側で別に扱う。本例の利益増分は gross−追加運用費で、初期投資の損益認識や償却を設定する場合は Finance 側の認識規則を別途反映する。
+
+| 月      | 売上予測    | 改善前の利益予測 | 改善後の利益予測 | 利益率予測（前→後） | 実績利益率 | 目標 |
+| ------- | ----------- | ---------------- | ---------------- | ------------------- | ---------- | ---- |
+| 2026-06 | 3,000,000円 | 150,000円        | 270,000円        | 5%→9%               | 5%         | 10%  |
+| 2026-07 | 2,000,000円 | 60,000円         | 180,000円        | 3%→9%               | 8%         | 10%  |
+
+基準・改善後は別の scenario。月ごとに基準予測利益へ同月の増分を足し、同月の予測売上で割る。観測 profit と目標を維持する。試算条件が未確認の場合、余力だけを計算して支出と利益率を未確定にする。回避率0%の例は余力50時間・運用費込みの増分−30,000円。因果仮説の辺はメモと証拠の導線であり、この演算は型付きの式によって実行する。
 
 ## 画面案
 
@@ -137,7 +159,7 @@ KPI で課題と基準を固定→Process で改善策→Finance で費用と効
 
 K2 のレイアウト検討、取込メッセージ、合成資料の準備は K1 と並行可能。K3 の横断契約への接続は A/B/C の公開された型を消費し、KPI 専用変更は既存 stream の取り込みを待たせない。通常 Host の共通登録・lock 更新は担当者一人が直列反映し、影響範囲の回帰を実行する。
 
-計算の独立期待値は [共通 fixture](https://github.com/ryo0221/open-editor-platform/blob/c7dc38537111dff180d4c552da97d461318111c0/docs/verification/enterprise-editors/enterprise-fixture.json)。分子と分母の不均等な月で比率の誤平均を検出し、分母ゼロ、未知と実績ゼロ、範囲重複、無断変更・stale/read-only、旧版の入力欠損／改ざん／engine 不在を負例とする。200 指標×36月×3系列と予測8シナリオの高負荷ケースは上限拒否とキャンセルを確認。性能測定再開時に端末・p95 予算・反復・外れ値と失敗の扱いを事前に承認する。ブラウザ・統合検証は検証記録に実行版と PASS／FAIL／NOT RUN を残す。
+計算の独立期待値は [共通 fixture](https://github.com/ryo0221/open-editor-platform/blob/5db211780d5ed8a3b03386953a4533ba62a4b950/docs/verification/enterprise-editors/enterprise-fixture.json)。分子と分母の不均等な月で比率の誤平均を検出し、分母ゼロ、未知と実績ゼロ、範囲重複、無断変更・stale/read-only、旧版の入力欠損／改ざん／engine 不在を負例とする。200 指標×36月×3系列と予測8シナリオの高負荷ケースは上限拒否とキャンセルを確認。性能測定再開時に端末・p95 予算・反復・外れ値と失敗の扱いを事前に承認する。ブラウザ・統合検証は検証記録に実行版と PASS／FAIL／NOT RUN を残す。
 
 ## シナリオDと動画
 
