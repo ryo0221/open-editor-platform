@@ -439,9 +439,6 @@
 .ep-narrow .ep-status {
   gap: 2px;
 }
-.ep-narrow .ep-status > span.ep-spacer + span {
-  display: none;
-}
 .layer-search {
   width: 100%;
   margin-bottom: 10px;
@@ -533,6 +530,7 @@
   right: 0;
   transform: none;
 }
+/* #112: a narrow status bar drops only text a Surface marks as summary; controls stay. */
 .ep-narrow .ep-status-summary {
   display: none;
 }

@@ -335,7 +335,7 @@ export function SlideStatus({
         onClick={() => navigate(index + 1)}
       />
       <span className="ep-spacer" />
-      <span>{t('{0} selected', selected)}</span>
+      <span className="ep-status-summary">{t('{0} selected', selected)}</span>
       <CanvasControls
         view={view}
         onChange={setView}

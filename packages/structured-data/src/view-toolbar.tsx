@@ -33,7 +33,7 @@ export function DataStatus({
           <T>Filtered · Clear</T>
         </button>
       ) : (
-        <span>
+        <span className="ep-status-summary">
           <T>All records</T>
         </span>
       )}
