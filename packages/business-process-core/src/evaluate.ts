@@ -107,6 +107,8 @@ function evaluateVariant(variant: ProcessVariant, workload: Workload): Measures 
   const outgoing = new Map<string, number>();
   for (const edge of variant.edges) outgoing.set(edge.from, (outgoing.get(edge.from) ?? 0) + 1);
   const routes = new Map(variant.routes.map((route) => [route.id, route]));
+  const joinsBySplit = new Map<string, string>();
+  const splitsByJoin = new Map<string, string>();
 
   function walk(steps: RouteStep[], start: string, targetJoin?: string, branch = false) {
     const result = emptyMeasures();
@@ -134,6 +136,14 @@ function evaluateVariant(variant: ProcessVariant, workload: Workload): Measures 
           step.branches.length !== outgoing.get(current)
         )
           throw new CalculationError('unpaired-parallel', current);
+        if (
+          step.joinId === targetJoin ||
+          (joinsBySplit.has(current) && joinsBySplit.get(current) !== step.joinId) ||
+          (splitsByJoin.has(step.joinId) && splitsByJoin.get(step.joinId) !== current)
+        )
+          throw new CalculationError('conflicting-parallel-pair', current);
+        joinsBySplit.set(current, step.joinId);
+        splitsByJoin.set(step.joinId, current);
         const firstEdges = new Set<string>();
         const branchNodes = new Set<string>();
         const group = emptyMeasures();

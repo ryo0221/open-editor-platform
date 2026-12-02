@@ -113,7 +113,7 @@ describe('business process comparison', () => {
     ).toThrow('duplicate-or-retired-id');
   });
 
-  it('sums resource work but uses the longest parallel elapsed branch', () => {
+  it('sums resource work but uses the longest parallel elapsed branch', async () => {
     const model = expenseProcessExample(1);
     const observed = (value: string): Amount => ({ state: 'observed', decimal: value });
     const activity = (elapsed: string, extraKind: 'ai' | 'equipment', extra: string): Activity => ({
@@ -196,7 +196,14 @@ describe('business process comparison', () => {
       '16',
     ]);
     const split = candidate.routes[0].steps[1];
-    if ('branches' in split) split.branches[1] = split.branches[0];
+    if ('branches' in split) {
+      const first = await prepareProcessComparison(parallel, comparisonId);
+      split.branches.reverse();
+      expect((await prepareProcessComparison(parallel, comparisonId)).basisHash).toBe(
+        first.basisHash,
+      );
+      split.branches[1] = split.branches[0];
+    }
     expect(() => evaluateComparison(parallel, comparisonId)).toThrow('duplicate-parallel-edge');
   });
 });
