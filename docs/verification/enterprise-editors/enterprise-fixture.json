@@ -1,0 +1,305 @@
+{
+  "fixtureVersion": 2,
+  "title": "Synthetic expense reimbursement for Aoba Office Services",
+  "currency": "JPY",
+  "process": {
+    "comparisonId": "expense-comparison",
+    "periodKey": "2026-06",
+    "calendarId": "gregorian-asia-tokyo",
+    "timezone": "Asia/Tokyo",
+    "caseSet": "expense-claims",
+    "denominator": "claims-per-month",
+    "minutesBefore": "12",
+    "minutesAfter": "7",
+    "eligibleYenPerHumanHour": "3000",
+    "initialInvestmentYen": "600000",
+    "horizonMonths": 12
+  },
+  "cases": [
+    {
+      "id": "c-base",
+      "claims": 600,
+      "avoidance": "1",
+      "operatingYen": "0",
+      "expected": {
+        "savedHumanHours": "50",
+        "grossYen": "150000",
+        "netYen": "150000",
+        "roiPercent": "200",
+        "paybackMonth": 4
+      }
+    },
+    {
+      "id": "c-update",
+      "claims": 480,
+      "avoidance": "1",
+      "operatingYen": "0",
+      "expected": {
+        "savedHumanHours": "40",
+        "grossYen": "120000",
+        "netYen": "120000",
+        "roiPercent": "140",
+        "paybackMonth": 5
+      }
+    },
+    {
+      "id": "c-half",
+      "claims": 600,
+      "avoidance": "0.5",
+      "operatingYen": "0",
+      "expected": {
+        "savedHumanHours": "50",
+        "grossYen": "75000",
+        "netYen": "75000",
+        "roiPercent": "50",
+        "paybackMonth": 8
+      }
+    },
+    {
+      "id": "c-none",
+      "claims": 600,
+      "avoidance": "0",
+      "operatingYen": "0",
+      "expected": {
+        "savedHumanHours": "50",
+        "grossYen": "0",
+        "netYen": "0",
+        "roiPercent": "-100",
+        "paybackMonth": null
+      }
+    },
+    {
+      "id": "d-with-costs",
+      "claims": 600,
+      "avoidance": "1",
+      "operatingYen": "30000",
+      "expected": {
+        "savedHumanHours": "50",
+        "grossYen": "150000",
+        "netYen": "120000",
+        "roiPercent": "140",
+        "paybackMonth": 5
+      }
+    }
+  ],
+  "dOperatingComponents": [
+    {
+      "eventId": "ai-subscription",
+      "amountYen": "10000"
+    },
+    {
+      "eventId": "equipment-operation",
+      "amountYen": "8000"
+    },
+    {
+      "eventId": "additional-operations",
+      "amountYen": "12000"
+    }
+  ],
+  "kpi": {
+    "metricId": "operating-margin",
+    "unit": "dimensionless",
+    "months": [
+      {
+        "periodKey": "2026-06",
+        "observedRevenueYen": "3000000",
+        "observedProfitYen": "150000",
+        "targetRatio": "0.1",
+        "forecastRevenueYen": "3000000",
+        "expectedActualRatio": "0.05",
+        "baselineForecastProfitYen": "150000",
+        "expectedBaselineForecastRatio": "0.05",
+        "expectedImprovementYen": "120000",
+        "improvedForecastProfitYen": "270000",
+        "expectedImprovedForecastRatio": "0.09"
+      },
+      {
+        "periodKey": "2026-07",
+        "observedRevenueYen": "2000000",
+        "observedProfitYen": "160000",
+        "targetRatio": "0.1",
+        "forecastRevenueYen": "2000000",
+        "expectedActualRatio": "0.08",
+        "baselineForecastProfitYen": "60000",
+        "expectedBaselineForecastRatio": "0.03",
+        "expectedImprovementYen": "120000",
+        "improvedForecastProfitYen": "180000",
+        "expectedImprovedForecastRatio": "0.09"
+      }
+    ],
+    "expectedObservedWeightedRatio": "0.062",
+    "rejectedUnweightedRatio": "0.065",
+    "baselineScenarioId": "without-improvement",
+    "improvedScenarioId": "with-improvement",
+    "sensitivity": [
+      {
+        "id": "unconfirmed-rate",
+        "rate": null,
+        "expectedSavedHumanHours": "50",
+        "expectedImprovementYen": null
+      },
+      {
+        "id": "zero-avoidance-with-costs",
+        "rate": "0",
+        "expectedSavedHumanHours": "50",
+        "expectedImprovementYen": "-30000"
+      }
+    ],
+    "arithmeticCase": {
+      "id": "same-coverage-revenue-minus-operating-expense",
+      "coverageKey": "company",
+      "periodKey": "2026-06",
+      "revenueYen": "3000000",
+      "operatingExpenseYen": "2850000",
+      "expectedProfitYen": "150000"
+    }
+  },
+  "negativeCases": [
+    {
+      "id": "period-mismatch",
+      "input": "candidate uses 2026-07 instead of 2026-06",
+      "expected": "reject-binding"
+    },
+    {
+      "id": "denominator-mismatch",
+      "input": "candidate uses invoices instead of claims",
+      "expected": "reject-binding"
+    },
+    {
+      "id": "unconfirmed-avoidance",
+      "input": "remove the avoidance rate while keeping known human time",
+      "expected": "roi-unresolved"
+    },
+    {
+      "id": "overlapping-costs",
+      "input": "adopt dOperatingComponents total and one or more component event IDs for the same period",
+      "expected": "reject-duplicate-cost"
+    },
+    {
+      "id": "ratio-zero",
+      "input": "set actual June revenue to zero",
+      "expected": "diagnostic-no-ratio"
+    },
+    {
+      "id": "overlapping-kpi-coverage",
+      "input": "sum the organization total and a department included in that total",
+      "expected": "reject-overlap"
+    },
+    {
+      "id": "formula-cycle",
+      "input": "calculate margin from an expression that depends on margin in the same period",
+      "expected": "reject-formula"
+    },
+    {
+      "id": "missing-required-edge",
+      "input": "remove only the Finance to Process required edge from the index, leaving the canonical binding and all registered edges readable",
+      "expected": "deny-all-derived-surfaces"
+    },
+    {
+      "id": "missing-receipt",
+      "input": "remove Data publication receipt while retaining the index edge",
+      "expected": "deny-all-derived-surfaces"
+    },
+    {
+      "id": "revocation",
+      "input": "revoke upstream-only access after successful V1 reads, including between read and publication",
+      "expected": "deny-all-derived-surfaces"
+    },
+    {
+      "id": "past-run",
+      "input": "adopt a new comparison, then restore old pinned run or alter its retained input",
+      "expected": "old-result-reproducible-or-tamper-diagnostic"
+    },
+    {
+      "id": "adopt-source-month-directly-in-july",
+      "input": "adopt June fixed binding in the July slot without a forecast rule",
+      "expected": "reject-period-mismatch"
+    },
+    {
+      "id": "forecast-into-actual",
+      "input": "try to adopt the June-derived July forecast series into July actuals",
+      "expected": "reject-series-mismatch"
+    },
+    {
+      "id": "duplicate-investment",
+      "input": "repeat an initial-investment event in July or across all forecast months",
+      "expected": "reject-duplicate-one-off"
+    },
+    {
+      "id": "undo-reuses-saved-id",
+      "input": "publish, undo creation, then reuse the same ID for a different comparison, metric, definition or run",
+      "expected": "reject-incompatible-saved-id"
+    },
+    {
+      "id": "restore-saved-id",
+      "input": "restore a prior version with the same saved identity and semantics",
+      "expected": "retain-identity"
+    },
+    {
+      "id": "unknown-error-run",
+      "input": "save diagnostic draft run containing unknown or error in the selected publication dependency closure",
+      "expected": "keep-draft-deny-publication"
+    },
+    {
+      "id": "estimated-not-allowed",
+      "input": "publish an estimated value without explicit publication permission despite matching hashes",
+      "expected": "deny-publication"
+    },
+    {
+      "id": "expands-observed-income-definition",
+      "input": "aggregate June existing-business actuals with July actuals expanded to include new business",
+      "expected": "separate-series-or-recalculate-explicitly"
+    },
+    {
+      "id": "coverage-partition-incomplete",
+      "input": "publish company total using only one of two declared exhaustive disjoint departments",
+      "expected": "deny-total"
+    }
+  ],
+  "forecast": {
+    "sourcePeriodKey": "2026-06",
+    "revision": 1,
+    "series": "forecast",
+    "quality": "estimated",
+    "firstMonth": "2026-06",
+    "endExclusive": "2027-06",
+    "effectStartMonth": "2026-06",
+    "operatingStartMonth": "2026-06",
+    "investmentPaymentMonth": "2026-06",
+    "recurringRule": "repeat-fixed-monthly-with-explicit-assumption",
+    "investmentRule": "once-at-month-start",
+    "timingCases": [
+      {
+        "id": "delay-to-july",
+        "withCase": "c-base",
+        "savingsStartMonth": "2026-07",
+        "expected": {
+          "totalSavingsYen": "1650000",
+          "roiPercent": "175",
+          "paybackMonth": 5
+        }
+      },
+      {
+        "id": "lower-volume-from-september",
+        "withCase": "c-base",
+        "changeMonth": "2026-09",
+        "plannedClaims": 480,
+        "expected": {
+          "totalSavingsYen": "1530000",
+          "roiPercent": "155",
+          "paybackMonth": 5
+        }
+      },
+      {
+        "id": "investment-once",
+        "withCase": "c-base",
+        "expected": {
+          "cashEvents": 1,
+          "totalInvestmentYen": "600000",
+          "roiPercent": "200",
+          "paybackMonth": 4
+        }
+      }
+    ]
+  }
+}
