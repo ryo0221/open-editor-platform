@@ -10,3 +10,9 @@
 | 実装・受入試験・動画                | NOT RUN。設計段階。必要な fixture と試験は設計提案に記載                                                                       |
 | 自動 CI／性能測定                   | NOT RUN。既存の運用保留を適用                                                                                                  |
 | 旧公開 snapshot への転記            | N/A。canonical public repo への文書提案                                                                                        |
+
+## v0.2 設計レビュー対応
+
+- レビュー対象 head は `c0e99d800f0378a7e717f2ec3fa3e8cc16dbcfdb`。比較ID・指標・basis／resultHash、標準化比較と実績差、回避率と時間指標の意味を見直した。[レビューコメント](https://github.com/ryo0221/open-editor-platform/pull/120#issuecomment-7348735801)
+- PASS。Markdown 書式、相対リンク、共有する selector の整合と C の回避率別の期待値を点検。
+- NOT RUN。アプリ実装・統合試験・実機計測。追加した負例は実装後の受入用。
