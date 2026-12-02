@@ -83,7 +83,7 @@ function taskMeasures(activity?: Activity): Measures {
     result[resource.kind] = combine(result[resource.kind], minutes, add);
     const cost =
       minutes.value?.coefficient === 0n
-        ? empty
+        ? minutes
         : combine(minutes, measured(resource.hourlyRate), multiply);
     result.costTimesSixty = combine(result.costTimesSixty, cost, add);
   }

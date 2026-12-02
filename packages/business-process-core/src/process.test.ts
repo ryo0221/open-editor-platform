@@ -78,6 +78,19 @@ describe('business process comparison', () => {
     expect(evaluateComparison(model, comparisonId).metrics).toEqual([]);
   });
 
+  it.each(['observed', 'estimated'] as const)(
+    'retains %s provenance for zero resource cost without an hourly rate',
+    async (state) => {
+      const model = expenseProcessExample();
+      const resource = model.variants[1].nodes[1].activity!.resources[0];
+      resource.activeMinutes = { state, decimal: '0' };
+      resource.hourlyRate = { state: 'unknown' };
+      const { result } = await prepareProcessComparison(model, comparisonId);
+      expect(result.candidate.humanMinutes).toEqual({ state, decimal: '0', unit: 'person-minute' });
+      expect(result.candidate.cost).toEqual({ state, decimal: '0', unit: 'currency:JPY:0' });
+    },
+  );
+
   it('pins calculation inputs, tolerates presentation edits, and rejects tampering', async () => {
     const model = expenseProcessExample();
     const prior = await prepareProcessComparison(model, comparisonId);
