@@ -21,6 +21,25 @@ describe('local Point frame policy / AC02,04,07 subsets', () => {
     expect(scene.omitted.map((p) => p.featureId)).toEqual(['point-4', 'point-5']);
     expect(Object.isFrozen(scene.points)).toBe(true);
   });
+  it('points of one site (a few hundred metres apart) spread over the frame, not into one spot (PaoBub #877)', () => {
+    const l = layer();
+    l.features = l.features.slice(0, 2);
+    l.features[0].geometry = { type: 'Point', coordinates: [139.7663, 35.6805] };
+    l.features[1].geometry = { type: 'Point', coordinates: [139.7683, 35.6817] };
+    const [a, b] = preparePointScene(l).points;
+    // 0.002° east and 0.0012° north: far enough apart to tell and to tap, still inside the 640×320 frame
+    expect(b.x - a.x).toBeGreaterThan(200);
+    expect(a.y - b.y).toBeGreaterThan(100);
+    for (const p of [a, b]) {
+      expect(p.x).toBeGreaterThanOrEqual(0);
+      expect(p.x).toBeLessThanOrEqual(640);
+      expect(p.y).toBeGreaterThanOrEqual(0);
+      expect(p.y).toBeLessThanOrEqual(320);
+    }
+    // a single point still has a finite frame (centred)
+    l.features = l.features.slice(0, 1);
+    expect(preparePointScene(l).points[0]).toMatchObject({ x: 320, y: 160 });
+  });
   it('exact span 5 passes; any representable excess blocks the whole layer', () => {
     const l = layer();
     l.features = l.features.slice(0, 2);
