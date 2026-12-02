@@ -43,6 +43,24 @@ it('an automatic Fit never magnifies a small drawing; a Fit of chosen boxes may 
   expect(fitGraphView(small, viewport).zoom).toBe(2);
 });
 
+it('a minimum zoom opens a long drawing from its top left at a readable size; a small one still fits', () => {
+  const long = [
+    { x: 0, y: 0, width: 200, height: 70 },
+    { x: 6000, y: 200, width: 200, height: 70 },
+  ];
+  const viewport = { width: 1000, height: 600 };
+  expect(fitGraphView(long, viewport, graphFitMaxZoom).zoom).toBeLessThan(0.2);
+  const view = fitGraphView(long, viewport, graphFitMaxZoom, 0.8);
+  expect(view.zoom).toBe(0.8);
+  // left edge 20px in; the drawing is short enough to be centred vertically
+  expect(view.x).toBe(20);
+  expect(view.y).toBeCloseTo((600 - 270 * 0.8) / 2);
+  const small = [{ x: 0, y: 0, width: 200, height: 70 }];
+  expect(fitGraphView(small, viewport, graphFitMaxZoom, 0.8).zoom).toBe(1);
+  // never above maxZoom, even when minZoom asks for more
+  expect(fitGraphView(long, viewport, 0.5, 0.8).zoom).toBe(0.5);
+});
+
 it('zooms a wheel step at the cursor: the point under it stays (#589)', () => {
   const camera = { x: 40, y: -20, zoom: 0.5 };
   const cursor = { x: 300, y: 200 },

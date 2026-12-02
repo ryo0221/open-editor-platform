@@ -91,6 +91,12 @@ export interface GraphSurfaceProps {
   initialView?: GraphInitialView;
   /** Refit on visibleNodeIds changes, preserving the camera on ordinary content edits. */
   fitOnFilterChange?: boolean;
+  /**
+   * The smallest zoom the automatic Fits (`initialView: 'fit'`, `fitOnFilterChange`) open with.
+   * A drawing too large for it opens at this zoom from its top left, so labels stay readable;
+   * Fit All still shows the whole drawing. Default: no minimum.
+   */
+  fitMinZoom?: number;
   /** Emphasize the selected node and its immediate neighbors in the complete graph. */
   highlightAdjacent?: boolean;
   /**
@@ -160,6 +166,7 @@ export function GraphSurface({
   showInspector = true,
   initialView = 'origin',
   fitOnFilterChange = false,
+  fitMinZoom,
   highlightAdjacent = false,
   nodeSize,
   edgeId,
@@ -288,6 +295,7 @@ export function GraphSurface({
     ],
     initialView,
     fitOnFilterChange,
+    fitMinZoom,
     filterKey: scene.filterKey,
     visibleCount: scene.visible.length + scene.sections.order.length,
     labelsMeasured: scene.labelsMeasured,
