@@ -3,7 +3,9 @@ import type { DeepReadonly, VectorLayer } from '@editor-platform/geo-core';
 export const LOCAL_POINT_POLICY = Object.freeze({
   maxSpanDegrees: 5,
   excludedLatitude: 70,
-  minimumFrameDegrees: 0.1,
+  // About 100 m: points of one site (a few hundred metres) spread over the frame instead of
+  // collapsing into one spot; a single point still gets a finite frame.
+  minimumFrameDegrees: 0.001,
 });
 export interface PointScene {
   readonly layerId: string;

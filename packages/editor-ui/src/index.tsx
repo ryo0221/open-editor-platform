@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -317,13 +318,19 @@ export function EditorLayout({
   leftLabel = 'Navigator',
   inspectorLabel = 'Inspector',
 }: EditorLayoutProps) {
+  // Whether the opening panels were chosen (saved by the user, or set by the Host), so a
+  // narrow embedding must not override them.
+  const chosenPanels = useRef(false);
   const [local, setLocal] = useState<PanelState>(() => {
-    let saved = {};
+    let saved: Partial<PanelState> = {};
     try {
       saved = JSON.parse(localStorage.getItem(`ep-view:${viewKey}`) ?? '{}');
     } catch {
       /* unavailable view storage is nonfatal */
     }
+    chosenPanels.current = [saved, defaultPanels ?? {}].some(
+      (p) => p.left !== undefined || p.right !== undefined,
+    );
     return {
       left: true,
       right: true,
@@ -355,6 +362,16 @@ export function EditorLayout({
     if (root.current) observer.observe(root.current);
     return () => observer.disconnect();
   }, [breakpoint]);
+  // The window can be wide while the Host gives the layout a narrow column (a side navigation,
+  // a split view). Open with the panels closed when the layout itself is narrow, as a narrow
+  // window does, unless the user or the Host chose the panels. Not saved as a preference.
+  useLayoutEffect(() => {
+    if (panels || chosenPanels.current) return;
+    const width = root.current?.getBoundingClientRect().width ?? 0;
+    if (width > 0 && width <= 800)
+      setLocal((s) => (s.left || s.right ? { ...s, left: false, right: false } : s));
+    // Opening state only: later resizes keep what the user sees.
+  }, []);
   const beforeFocus = useRef({ left: state.left, right: state.right });
   const drawerTrigger = useRef<HTMLElement | null>(null);
   const set = useCallback(
