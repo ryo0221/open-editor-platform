@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { commitVersion, createArtifact } from '@editor-platform/artifact-core';
-import fixture from './enterprise-fixture.json';
+import fixture from '../../../tests/fixtures/enterprise-editors.json';
 import {
   expenseProcessExample,
   prepareSavedProcessComparison,
