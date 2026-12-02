@@ -10,3 +10,9 @@
 | 実装・受入試験・動画                | NOT RUN。設計段階。必要な fixture と試験は設計提案に記載                                                                       |
 | 自動 CI／性能測定                   | NOT RUN。既存の運用保留を適用                                                                                                  |
 | 旧公開 snapshot への転記            | N/A。canonical public repo への文書提案                                                                                        |
+
+## v0.2 設計レビュー対応
+
+- レビュー対象 head は `f97c2f2b79fb47ec127ad521269c90322e0fc373`。過去runの計算時点の入力保持、認識と決済の分離、依存保持型出版の認可と上限を見直した。[レビューコメント](https://github.com/ryo0221/open-editor-platform/pull/121#issuecomment-7348736640)
+- PASS。Markdown 書式、相対リンク、共有する selector の整合と C の回避率別の期待値を点検。
+- NOT RUN。アプリ実装・統合試験・実機計測。追加した負例は実装後の受入用。

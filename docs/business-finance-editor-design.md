@@ -3,7 +3,7 @@
 | 項目       | 提案                                                                                                                                                                                                      |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 対象       | [OEP #118](https://github.com/ryo0221/open-editor-platform/issues/118)                                                                                                                                    |
-| 版・状態   | v0.1・2026-12-02・設計レビュー                                                                                                                                                                            |
+| 版・状態   | v0.2・2026-12-02・設計レビュー                                                                                                                                                                            |
 | kind・所有 | `business-finance`、`business-finance-core` / `business-finance`（仮名）。実装担当・受入担当は未定                                                                                                        |
 | 関連       | [業務プロセス Editor #117](https://github.com/ryo0221/open-editor-platform/issues/117)、[設計テンプレート](editor-proposal-template.md)、[今回の検証記録](verification/business-finance-editor/README.md) |
 
@@ -33,15 +33,20 @@ Structured Data テンプレート案は表の立ち上げが速い一方、セ�
 FinanceContent v1
   modelId, title, calendar { startMonth, months, fiscalStartMonth },
   money { currency, minorScale, divideScale, rounding },
-  accounts[], drivers[], formulas[], timing[], scenarios[], sourceBindings[],
-  publishedRuns[], retiredIds[]
+  accounts[], drivers[], formulas[], timing[], openingSettlements[], capitalEvents[],
+  scenarios[], sourceBindings[],
+  publishedRuns[], runInputsByHash{}, retiredIds[]
   driver = { id, label, kind: constant | monthly, dimension, inputByPeriod, range?, evidence? }
   input = { state: unknown | estimated | observed | confirmed, decimal?, sourceBindingId?, note? }
   formula = { id, outputSeriesId, expr: FinanceExpr, evidence? }
   account = { id, category, formulaOrDriverId, aggregation: flow | closing | derived }
-  timing = { accountId, direction: in | out, offsetMonths, openingSchedule? }
+  timing = { id, recognitionSeriesId, cashSeriesId, direction: in | out, offsetMonths }
+  openingSettlement = { id, cashSeriesId, direction: in | out, amount, paymentMonth }
+  capitalEvent = { id, cashSeriesId, purchaseMonth, amount, depreciationSeriesId? }
   scenario = { id, label, overrides[driverId, monthOrConstant], rationale? }
-  publishedRun = { runId, basisHash, engineVersion, scenarioIds, values, resultHash }
+  sourceBinding = { id, savedArtifactIdentity, selector, decimal, unit, periodKey, basisHash, state }
+  publishedRun = { runId, inputSnapshotHash, basisHash, engineVersion, values, resultHash }
+  runInputsByHash[inputSnapshotHash] = immutable normalized calculation inputs
 ```
 
 ID は文書内で一意かつ再利用禁止、式に ID を埋めて行移動・表示名変更から独立させる。基準シナリオは空の override。派生シナリオは基準から入力ごとに上書きし、シナリオの多段継承を持たない。override 無しは基準値、明示 unknown は unknown。値と根拠は同じ編集で更新し、手入力への切替は pin を外すことを示す。入力削除は式／タイミング／override の依存を事前表示し、一括差替えか拒否。保存 view は期間・比較対象等の明示設定のみ。スライダーの途中値・選択・表示ページは private。
@@ -55,9 +60,11 @@ JSON 2 MiB、36 月、200 series、8 シナリオ、20 点/感度分析、式深
 - **式**。UI の式ビルダーと名前補完が ID 付き AST を生成する。Finance の葉は同月参照・固定の過去月参照（初版は 1–12 月前）と型付きリテラル。前期参照は初期値または明示的な期首系列が必要。演算は既存 scalar の四則・比較・条件・明示丸めを、型付きの委譲で使用。現在の `ScalarEnvironment`/単位規則に月の意味と財務上の次元が揃うかは実装 spike で検証し、足りない単位・型は互換な狭い辞書拡張、期間参照と順序は Finance で所有する。書式・任意関数・外部 URL・JS/SQL・時刻・乱数・ユーザー定義コードを AST に入れない。
 - **依存**。各シナリオの (seriesId, month) を DAG に展開し、同月 SCC と自己参照にパス付き診断、過去月は先行月へ。各式は同一計算で一度評価し、同順位は安定 ID 順、汚れた下流だけ再計算できる。互換性のため分岐する式の依存も静的に収集し、循環は条件値に関わらず拒否。計算用の安定列と表で表示する順序を分離する。
 - **状態**。unknown・未入力は明示ゼロに変えない。式の結果は ok／推定含む／未確定（欠損元 ID）／error（invalid formula、cycle、zero-div、overflow、型違反）。選ばれた条件分岐の値に状態を伝搬し、集計の欠落月は明示。異常値は費目別の負値・範囲を判定し、説明つき警告とドメイン違反を分ける。cash が負なら資金不足のシグナル。min/max はスライダーの UX 制約であり、実際の検証はコマンドの範囲定義で行う。
-- **利益・キャッシュ**。初版は単価×販売数量の売上、変動費、月次固定費（人件費・広告含む）、営業損益、開始時資金、月次入出金と月末残高を扱う。入出金は計上月＋指定 offset、期首売掛／買掛は開始時の別スケジュール。期末外の支払／回収は未決済の内訳へ表示。設備投資は固定額または明示月の支出、営業損益に入れる場合は明示した管理会計上の費用系列（例：手入力の月別償却）を用意し二重計上を検査。残高は開始残高＋累積 CF。税率・元利金・会計科目連携の組込みは初版の外。営業黒字でも資金不足になる fixture を独立した期待値で確認する。
+- **利益・キャッシュ**。売上・費用は ID 付き認識系列、入出金は別の ID 付き cash 系列。認識系列の各 (seriesId, month) から定義済み方向・offset の決済キーを一度だけ生成する。期首売掛／買掛は独立した期首キーを持ち、計画期間の売上／費用 ID を再利用しない。設備投資の支出は設備イベント ID の cash 系列、月別償却は同じ設備 ID を出典とする費用系列。償却に決済を設定した場合、設備支出を費用に入れた場合、同じ決済キーの自動計上と手入力が重なった場合は検査で拒否。売上を cash の直接入力としても計上する場合は既存決済を明示置換する。期末外の支払・回収は未決済一覧に出し、期間内の cash から外す。営業損益は認識額、残高は開始残高＋累積 CF。税率・元利金・会計科目連携の組込みは後続。
 - **判断指標**。損益分岐点は単一商品で固定費÷（単価−単位変動費）、限界利益 ≤0 や複数商品混合は説明付き「算出不可」。ROI は期間・投資定義を明示し、（期間内の回避可能支出−追加運用費−投資）÷投資、投資ゼロなら算出不可。回収は初回投資を含む累積増分 CF が非負となる最初の月。途中で再び負になる場合は警告し、期間内未回収はゼロと表示しない。感度は他の前提を固定して 1 入力の離散 5–20 点を同一 engine で再評価し、保存シナリオと一時比較を区別。
-- **再現性**。basis に正規化 model の計算領域、calendar、単位・丸め、scenario と override、採用済み source pins/selector/値、engineVersion を含める。計算時刻・caption・レイアウトを除外。同一 basis の値・順序・診断 hash を試験し、publishedRun は immutable。保存値を開いた際に `preflight` で期限内に再計算して hash 照合。旧 engine が無いときは「未検証の過去結果」とし、正式な再出版は対応 engine またはユーザーが選んだ再計算後。AI はモデル・出典・説明の提案を行い、保存する結果は engine が生成する。
+- **再現性**。保存 run は `runInputsByHash` の immutable snapshot を参照する。snapshot は version 付きの正規化された評価用モデル（変数と式 AST、費目・認識と入出金規則、期首系列、calendar、通貨・単位・丸め、評価対象 scenario の ID と override、source の pin/selector/採用値・適用条件）を保持する。caption・計算時刻・レイアウトは除外する。同じ snapshot は hash で一件にまとめ、参照中の snapshot は削除しない。2 MiB 制限に達したら保存を明示拒否し、不要な run の削除／別成果物への保存を案内する。basisHash は snapshot hash と engineVersion、resultHash は basisHash と正規化した値・状態・診断から計算する。再計算は過去 run 自身の snapshot から行い、現行モデルの変更やシナリオ削除の影響を受けない。
+
+native JSON はローカル・配布を許可された入力について snapshot ごと持ち運べる。手入力／同梱サンプルは追加サーバーなしに読み込み・照合・再計算できる。Host 認可付きの入力の保存版は保護スコープ下に保持し、持ち出し洩れのないことを確認できない場合はファイル出力を拒否する。preflight は保持する各版の run について snapshot の存在と hash、入力型・source pin／selector・権限、engine 版、再計算値を検査する。missing-input／input-hash-mismatch／result-hash-mismatch は欠損・改ざんとして正式利用を拒否。engine-unavailable は整合する記録を「未検証の過去結果」として扱い、再出版は対応 engine を得てから。forbidden／権限不明時は値や診断に含まれる派生内容を遮断する。ユーザーが現行モデルを新 engine で計算すると別 run を作る。
 
 | 実装案                                                   | 利点とコスト                                                                                          | 推奨                               |
 | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------- |
@@ -85,6 +92,8 @@ Excel の Scenario／Data Table は前提切替と比較・感度表の操作の
 
 サンプルの契約数を変え、結果の利益を押すと、単価×契約数・費用と参照月が表示される。シナリオ複製時は上書きした値だけを一覧表示。スライダーに正確なテキスト入力を併設し、ドラッグ中は一時試算、pointerup／確定で一編集。明示した月次／全期間入力を切り替える。狭幅は「前提→結果→内訳」のタブ、表・グラフに同値とラベル、色以外でも赤字・未確定・差分を示す。キーボード、読み上げ、IME、エラーから元の入力欄へ戻る操作を備える。
 
+初回利用の受入仮説は、初見の利用者がサンプル選択から 5 分・8 操作以内に前提を1件変更し、比較を保存して利益または残高の式と出典を1件開けること。比較の保存と根拠の表示を成功の証拠にする。操作は slider の確定など意味上の一手を1回と数える。資料から始める回では AI 待ち時間、採否・編集、放棄を個別に記録する。
+
 | 構造化コマンド（案）           | 原子性／読取依存                                                       |
 | ------------------------------ | ---------------------------------------------------------------------- |
 | `setInput` / `setTiming`       | 値・状態・根拠・期間と依存を検査し一括変更。unknown と 0 を分ける      |
@@ -98,10 +107,21 @@ Excel の Scenario／Data Table は前提切替と比較・感度表の操作の
 
 ## 6. データ連携と引用
 
-1. **固定入力**。業務プロセスからは (比較ID、指標ID、期間) を selector とし、改善効果の十進値、意味（回避可能費用／稼働余力など）、単位、期間、状態、計算 basis を解決する。Data からは保存済み行／列、CSV は選択列を型に変換。exact identity は artifact/domain/version/revision/hash。値選択は権限・pin・型と期間の再検証を一つの採用コマンドにまとめる。数量・金額の理由となるマニュアル／出典は `ItemReferenceHost` の項目参照で関係を示す。項目の選択証跡を数値 pin に見立てない。
+1. **固定入力**。業務プロセスからは `(comparisonId, metricId, periodKey)` を selector とし、改善効果の十進値、意味（回避可能費用／稼働余力など）、単位、期間、状態、計算 basis を解決する。Data からは保存済み行／列、CSV は選択列を型に変換。exact identity は artifact/domain/version/revision/hash。値選択は権限・pin・型と期間の再検証を一つの採用コマンドにまとめる。数量・金額の理由となるマニュアル／出典は `ItemReferenceHost` の項目参照で関係を示す。項目の選択証跡を数値 pin に見立てない。
 2. **上流変更**。Host の通知と影響表示は利用中の selector、指紋、計算依存を使う。比較画面で pin 済みの値、最新候補、影響する月・指標を出す。影響に合意済みの保持（理由）、新版を試算・採用、削除、権限失効と offline を区別する。承認版は固定し、採用は新しい draft と再承認へ。期間／単位の変換はユーザーが指定する。権限確認は閲覧、比較、保存、再計算、渡す資料への出力前後。禁止時はその値由来の結果も隠す。
-3. **出力**。保存・検証済み比較を Document/Slide で既存固定引用として選べるようにする。MVP 検証では、依存付き Finance 全体を Slide に入れる代わりに、公開を認めた比較だけを**別の版付き結果成果物**として明示出版する。Data 表・チャートを最初の出版先とし、表の厳密な十進値は text、チャート軸は有限 number への表示用近似。出版は Estimate の出版／receipt を先例に、新しい比較表向けの adapter を実装し、Host が出版元の Finance 版・basis・selector と出版先同一性を既存依存記録に対応付ける。下流の再確認は出版先の保存版を分岐点にする。上流だけを変更した場合は「上流に要確認」を通知し、新版の比較表が出版された時点で Slide の固定引用の更新候補となる。参照の再帰、raw 資料の混入、暗黙の同時更新を避ける。MVP の Slide/Document は既存 Data の固定表／図を使用。値の直接引用 adapter は閉包なしで検証できる場合と精度許容範囲に限定し、換算不能・丸め誤差を許容できない値は表引用。別成果物の手コピーは版伝搬の代替にしない。
+3. **出力**。保存・検証済み比較を Data の版付き結果として出版し、Document/Slide は既存の固定表／図を引用する。表の十進値は text、チャート軸の有限 number は表示用近似。Estimate の出版を先例に、Host の既存依存記録へ出版元 Finance 版・basis・selector と出版先 identity を対応付ける。表は1引用につき100行×30列、source 2 MiB、保持閉包 4 MiB、capture 64 件・深さ1の既存上限を守る。プレビューで期間・指標を選択するか、期間／指標別に明示分割しラベルと単位を各表に含める。件数・bytes の上限超過は保存前に拒否し、切り捨てず元の版を保持する。直接の値・図 adapter は精度と閉包の契約を決めた後に追加する。更新は派生元が変わった時点で「上流に要確認」、比較表の新版出版後に引用の更新候補となる。
 4. **外部接続**。MVP は手入力・CSV・許可済みの保存入力。将来は会計/ERP/購買/予算（科目・費用）、販売/CRM/市場（単価・件数・推定）、人事/勤怠（人件費・稼働）、DWH/スプレッドシート（実績・較正）を Host で正規化。source 識別、schema/型/単位/意味、取得日時、対象期間、対応 field を保持し、同一期間の実績対計画やローリング予測につなぐ。Playground の外部参照 reader が持つ list/read/watch、取消・失効の動作を先例にする。[外部参照 reader](../apps/playground/src/external-sources/reader.ts)。ライブは更新候補に使い、計算値は固定スナップショットで採用する。初版では外部接続の資格情報と接続実装を Editor に追加しない。[計算共通設計](calculation/design.md)・[参照契約](artifact-references.md)
+
+### 出版の認可と派生物への伝搬
+
+| 出版方式                                         | 閲覧範囲と扱い                                                                                                                                                                                          |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 依存保持型（MVP の既定かつ接続 Host の対応範囲） | 閲覧者は宛先に加えて最上流までの対象データを現在読めること。権限の共通部分でのみ派生表・図・値を公開。既存の Host 依存索引が確定版の辺を持ち、出版 receipt が元の版/basis/selector と出版版を照合する。 |
+| 独立開示型（後続）                               | 上流の閲覧範囲を越えた共有には、開示権限を持つ責任者が対象スナップショット・宛先の読者・範囲・ポリシー版を明示承認。別の開示記録として監査し、派生元へのアクセスを付与しない。                          |
+
+参照の保持は深さ1のまま。Host の認可境界で既存依存索引をたどり、Process → Finance → Data → Slide/Document の確定版の辺と receipt を照合して最上流の権限まで確認する。索引不整合、receipt 欠落、循環、解決不能、失効、権限照会不能は fail-closed。権限失効では題名など由来する情報も遮断する。索引が確定するまでは結果の保存版を読み取り・引用候補へ公開しない。再送は既存の要求 ID と保存版の照合を使用する。
+
+同一の判定を UI（保存済み引用、thumb・プレゼン含む）、API の直接取得、AI の入力・提案に添える値や根拠、検索とキャッシュ、CSV・native export に適用する。キャッシュは閲覧スコープ・依存する版と権限の世代に紐付ける。世代変更通知で隠して破棄し、読み込み開始時と応答公開直前、採用・保存・出力の確定境界で版・権限世代を再照合。途中の失効・異なる世代の遅延応答・offline の承認不明は拒否し、以前の許可を流用しない。依存付きの管理外ファイル出力は MVP では拒否する。管理内の保存や出力は受け手とポリシーを照合し、再読込も同じ認可境界を通す。すでに持ち出したファイルは Host 管理外となるため、遠隔失効の保証対象外。再評価・閲覧の契約は Host が所有し、OEP は判定と preflight を受ける。
 
 ## 7. 能力・安全性・実装順と受入
 
@@ -124,11 +144,17 @@ Worker は CPU／メモリ／件数を制限し cancellation、revision・basis�
 
 例として、販売 100 件×¥5,000、変動費 100 件×¥1,000、固定費 ¥300,000 なら営業利益 ¥100,000、損益分岐 75 件。開始残高 ¥500,000、入金翌月、当月費用 ¥400,000 と設備投資 ¥200,000 で当月末は −¥100,000。翌月入金を二重計上せず、欠損・ゼロ除算・全数丸め境界、市場実績の期間ずれ、シナリオ切替と再読込同値を試験する。pure/Worker/Headless/desktop/mobile、Graph/Data/引用の回帰、保存往復を [受入条件](editor-acceptance.md) の適用条件とともに記録。設計 PR の実行試験・撮影・性能受入は NOT RUN。
 
+BF07 は正常な native JSON 往復と、入力・式の変更、scenario 削除後の旧 run 再現、旧版復元、欠落 snapshot、snapshot/結果の改ざん、engine 不在、source 失効を試験する。BF08 は売上の翌月入金・期首売掛・期末外 cash、設備支出と償却の独立計上、二重の入金・償却の決済・設備投資の二重費用の拒否を独立期待値で確認する。BF09 は C で最上流の権限を取り消し、Finance・Data・Slide／Document は引き続き閲覧権限を持つ利用者で UI・直 API・AI・キャッシュ済み表示・CSV・native export の全経路を拒否する例。固定版閲覧、出力・AI 読取中の失効、遅延応答、索引・receipt 欠落、offline、権限復帰後の再検証、表の境界値／超過拒否も含む。
+
+企業向け正式公開には共同編集の受入を含める。ローカル MVP から安定 ID、原子的 command、read-set と競合の粒度を共有に使える形で維持。引用選択と authority 受領操作・保存 revision の証跡を対応付け、競合と権限失効を確認してから宣言する。着手前に横断受入責任者と固定値・fixture を合意し、両 Editor の純粋モデル／UI、Host と OWD の準備を並行する。共通化は十進・単位、型付き数値参照と basis、出版・依存に絞る。
+
 ## 8. Dogfooding と未決事項
 
 **B 事業計画**。架空の法人向けサブスク事業の構想から AI 提案を生成し、価格・契約数・設備投資・入金ラグを修正。3 シナリオを比較し、黒字でも資金不足の月を確認。比較図と判断根拠から事業計画書・経営会議スライドを作る。選んだシナリオの変更を明示採用して更新する。デモは 90 秒、基準の更新前後と承認の工程を統合試験で別に記録する。
 
 **C 横断**。#117 の経費精算から 50 時間/月、回避可能 ¥150,000/月、初期投資 ¥600,000 を採用。追加運用費なし、即月に削減される 12 か月モデルで ROI 200%、回収 4 か月。件数 600→480 に変更した新版で 40 時間/月、¥120,000/月、ROI 140%、回収 5 か月を試算。収支の旧版とスライドの旧引用は維持し、影響一覧で該当項目を表示。収支を比較・明示採用→新しい比較を出版→Slide を比較・採用→改善プロジェクトの候補検査と承認。欠落・権限失効・理由付き保持もテストする。動画は 2 分を目安に、数字の根拠、更新パネル、人が採用する操作を映す。資料は合成、個人情報を含めない。
+
+C の各比較内では As-Is／To-Be に同一の月・ケース集合・件数を使う。上記は回避単価 ¥3,000/人・時、回避率100%、即月適用、追加運用費0、投資の期首払い。負例として 600件で回避率0%なら工数50時間/月のまま ROI −100%・回収なし、50%なら ¥75,000/月・ROI 50%・8か月。期間・分母が不一致または回避率未確認なら収支入力への採用を拒否し、ROI は未確定。業務側の比較ID・指標ID・期間を受け渡し、receipt の同一性を C で確かめる。[業務プロセス側の設計 PR](https://github.com/ryo0221/open-editor-platform/pull/120)
 
 | 未決事項       | 推奨と理由                                                                                                          |
 | -------------- | ------------------------------------------------------------------------------------------------------------------- |
