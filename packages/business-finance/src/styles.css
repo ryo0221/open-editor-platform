@@ -46,6 +46,10 @@
   overflow-x: auto;
   max-width: 100%;
 }
+
+.business-finance-comparison {
+  margin-block: 0.75rem;
+}
 .business-finance-overflow table {
   border-collapse: collapse;
   min-width: 100%;

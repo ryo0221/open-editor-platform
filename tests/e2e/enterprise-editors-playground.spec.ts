@@ -1,11 +1,16 @@
 import { create, expect, nativeArtifact, save, test } from './fixtures';
-import { createArtifact } from '@editor-platform/artifact-core';
+import { contentHash, createArtifact } from '@editor-platform/artifact-core';
 import {
+  assertFinanceContent,
   prepareFinanceRun,
   selectFinancePublicationValues,
   subscriptionFinanceExample,
   type FinanceContent,
 } from '@editor-platform/business-finance-core';
+import {
+  assertProcessContent,
+  prepareSavedProcessComparison,
+} from '@editor-platform/business-process-core';
 
 test('compares As-Is and To-Be, edits a shared workload and saves a fixed version', async ({
   page,
@@ -80,6 +85,61 @@ test('compares As-Is and To-Be, edits a shared workload and saves a fixed versio
   expect(record.versions).toHaveLength(1);
   expect(record.versions[0].content).toEqual(record.draft.content);
   await page.screenshot({ path: info.outputPath('process.png') });
+});
+
+test('captures pending labor time in a saved process version and recomputes from native JSON', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await create(page, 'business-process');
+  const variant = page.getByRole('combobox', { name: '表示する案', exact: true });
+  const task = page.getByRole('combobox', { name: '作業を選択', exact: true });
+  const timeKind = page.getByRole('combobox', { name: '編集する時間', exact: true });
+  const actual = page.getByRole('textbox', { name: '人の実作業分', exact: true });
+  const hours = page.getByTestId('process-saved-hours');
+  const avoidable = page.getByTestId('process-avoidable-cost');
+  await variant.selectOption('to-be');
+  await task.selectOption('to-be-check');
+  await timeKind.selectOption('accounting');
+  await actual.fill('8');
+  await expect(hours).toHaveText('50 人時');
+
+  await save(page, 1);
+  await page.reload();
+  await expect(hours).toHaveText('40 人時（推定）');
+  await expect(avoidable).toHaveText('120000 JPY（推定）');
+  await variant.selectOption('to-be');
+  await task.selectOption('to-be-check');
+  await timeKind.selectOption('accounting');
+  await expect(actual).toHaveValue('8');
+
+  const record = await nativeArtifact(page);
+  expect(record.versions).toHaveLength(1);
+  const version = record.versions[0];
+  const content = version.content;
+  assertProcessContent(content);
+  const activity = content.variants
+    .find((item) => item.id === 'to-be')
+    ?.nodes.find((item) => item.id === 'to-be-check')?.activity;
+  expect(
+    activity?.resources.find((item) => item.resourceId === 'accounting')?.activeMinutes,
+  ).toEqual({ state: 'estimated', decimal: '8' });
+  expect(activity?.elapsedMinutes).toMatchObject({ state: 'observed', decimal: '7' });
+  const { result } = await prepareSavedProcessComparison(
+    record,
+    version.versionId,
+    content.comparisons[0].id,
+  );
+  expect(result.metrics).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ metricId: 'saved-labor-hours', state: 'estimated', decimal: '40' }),
+      expect.objectContaining({
+        metricId: 'avoidable-labor-cost',
+        state: 'estimated',
+        decimal: '120000',
+      }),
+    ]),
+  );
 });
 
 test('edits scenario assumptions independently and preserves the saved finance model', async ({
@@ -259,4 +319,61 @@ test('aligns finance summary and monthly input with the selected period', async 
   await opening.press('Enter');
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.getByTestId('finance-cash')).toHaveText('-601000（推定） JPY');
+
+  await save(page, 1);
+  await page.reload();
+  await expect(profit).toHaveText('100000 JPY');
+  await month.selectOption('2026-07');
+  await expect(quantityField).toHaveValue('25');
+  await expect(profit).toHaveText('-200000（推定） JPY');
+  const record = await nativeArtifact(page);
+  expect(record.versions).toHaveLength(1);
+  const version = record.versions[0];
+  const content = version.content;
+  assertFinanceContent(content);
+  expect(await contentHash(content)).toBe(version.contentHash);
+  expect(content.drivers.find((driver) => driver.id === 'quantity')?.inputs).toEqual([
+    quantity.inputs[0],
+    { periodKey: '2026-07', value: { state: 'estimated', decimal: '25' } },
+    quantity.inputs[2],
+  ]);
+  const run = await prepareFinanceRun(content);
+  const profits = new Map(run.values.months.map((row) => [row.periodKey, row.operatingProfit]));
+  expect(profits.get('2026-06')).toEqual({ state: 'known', decimal: '100000' });
+  expect(profits.get('2026-07')).toEqual({ state: 'estimated', decimal: '-200000' });
+});
+
+test('compares the same month across scenarios and updates after an override', async ({
+  page,
+}, info) => {
+  await page.goto('/');
+  await create(page, 'business-finance');
+  await page.getByText('シナリオを比較', { exact: true }).click();
+  const table = page.getByRole('table', { name: '2026-06 のシナリオ比較（JPY）' });
+  const baseline = table
+    .getByRole('row')
+    .filter({ has: page.getByRole('rowheader', { name: '基準', exact: true }) });
+  const optimistic = table
+    .getByRole('row')
+    .filter({ has: page.getByRole('rowheader', { name: '楽観', exact: true }) });
+  await expect(baseline.getByRole('cell', { name: '100000', exact: true })).toBeVisible();
+  await expect(optimistic.getByRole('cell', { name: '180000', exact: true })).toBeVisible();
+  await expect(table.getByRole('rowheader', { name: '悲観', exact: true })).toBeVisible();
+  await expect(baseline.getByRole('cell', { name: /資金不足/ })).toBeVisible();
+
+  await page.getByRole('combobox', { name: 'シナリオ', exact: true }).selectOption('optimistic');
+  const quantity = page.getByRole('textbox', { name: '契約数', exact: true });
+  await quantity.fill('80');
+  await quantity.press('Enter');
+  await expect(optimistic.getByRole('cell', { name: '20000（推定）', exact: true })).toBeVisible();
+  await expect(baseline.getByRole('cell', { name: '100000', exact: true })).toBeVisible();
+  await expect(optimistic.getByRole('cell', { name: /-80000.*資金不足/ })).toBeVisible();
+  await page.getByRole('combobox', { name: '対象月', exact: true }).selectOption('2026-07');
+  const julyTable = page.getByRole('table', { name: '2026-07 のシナリオ比較（JPY）' });
+  await expect(table).toHaveCount(0);
+  const optimisticJuly = julyTable
+    .getByRole('row')
+    .filter({ has: page.getByRole('rowheader', { name: '楽観', exact: true }) });
+  await expect(optimisticJuly.getByRole('cell', { name: /-60000.*資金不足/ })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('finance-scenario-comparison.png') });
 });

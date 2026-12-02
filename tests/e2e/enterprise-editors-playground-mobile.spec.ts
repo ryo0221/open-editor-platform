@@ -19,5 +19,8 @@ test('edits the sample models in the narrow Playground', async ({ page }, info) 
   const table = page.getByLabel('月次収支の表');
   await expect(table.getByRole('row')).toHaveCount(4);
   expect(await table.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  await page.getByText('シナリオを比較', { exact: true }).click();
+  const comparison = page.getByRole('table', { name: '2026-06 のシナリオ比較（JPY）' });
+  await expect(comparison.getByRole('rowheader')).toHaveText(['基準', '楽観', '悲観']);
   await page.screenshot({ path: info.outputPath('finance-mobile.png') });
 });
