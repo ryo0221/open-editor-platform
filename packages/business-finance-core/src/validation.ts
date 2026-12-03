@@ -202,21 +202,37 @@ export function assertFinanceContent(raw: unknown): asserts raw is FinanceConten
   }
   const meanings = new Map<unknown, string>();
   const boundCells = new Set<string>();
-  /** Economic events counted per month: month → event ID → counting series or event. */
-  const counted = new Map<string, Map<string, string>>();
-  const countEvents = (periodKey: string, ids: string[], owner: string) => {
-    const months = periodKey === '*' ? [...validPeriods] : [periodKey];
-    for (const key of months) {
-      const events = counted.get(key) ?? new Map<string, string>();
-      counted.set(key, events);
-      for (const eventId of ids) {
-        const previous = events.get(eventId);
-        if (previous !== undefined && previous !== owner)
-          fail('duplicate-cost-event', `${key}/${eventId}`);
-        events.set(eventId, owner);
-      }
-    }
+  /**
+   * Base counting claims: driver → period key → economic events. A calculation (the base plan or
+   * one scenario) counts each event at most once per month; scenarios are checked separately.
+   */
+  const claims = new Map<string, Map<string, string[]>>();
+  const claim = (driverId: string, periodKey: string, ids: string[]) => {
+    const cells = claims.get(driverId) ?? new Map<string, string[]>();
+    claims.set(driverId, cells);
+    cells.set(periodKey, ids);
   };
+  function assertCountedOnce(
+    calculation: Map<string, Map<string, string[]>>,
+    path: string,
+    capitalIds: readonly string[],
+  ) {
+    const counted = new Map<string, Map<string, string>>();
+    for (const [driverId, cells] of calculation)
+      for (const [periodKey, ids] of cells)
+        for (const key of periodKey === '*' ? [...validPeriods] : [periodKey]) {
+          const events = counted.get(key) ?? new Map<string, string>();
+          counted.set(key, events);
+          for (const eventId of ids) {
+            // One-off investments are capital events. A recurring driver must not count one again.
+            if (capitalIds.includes(eventId)) fail('duplicate-cost-event', `${path}${eventId}`);
+            const previous = events.get(eventId);
+            if (previous !== undefined && previous !== driverId)
+              fail('duplicate-cost-event', `${path}${key}/${eventId}`);
+            events.set(eventId, driverId);
+          }
+        }
+  }
   const manualEvents = new Map<string, string[]>();
   for (const data of drivers) {
     const d = record(data, ['id', 'unit', 'kind', 'inputs'], ['meaning', 'economicEventIds']);
@@ -259,11 +275,11 @@ export function assertFinanceContent(raw: unknown): asserts raw is FinanceConten
         )
           fail('process-binding-destination-mismatch', id);
         boundCells.add(JSON.stringify([id, cell.periodKey]));
-        if (source.economicEventIds) countEvents(cell.periodKey, source.economicEventIds, id);
+        if (source.economicEventIds) claim(id, cell.periodKey, source.economicEventIds);
       } else if (d.meaning === 'incremental-operating-cash' && value.state !== 'unknown')
         // A manual total has no declared components, so overlaps could not be detected.
         fail('unbound-operating-cost', id);
-      if (events && value.state !== 'unknown') countEvents(cell.periodKey, events, id);
+      if (events && value.state !== 'unknown') claim(id, cell.periodKey, events);
     }
   }
   identifier(doc.openingCashDriverId);
@@ -378,10 +394,13 @@ export function assertFinanceContent(raw: unknown): asserts raw is FinanceConten
   for (const [id, kind] of recognized)
     if (kind === 'depreciation' && !depreciation.has(id)) fail('unlinked-depreciation', id);
 
+  assertCountedOnce(claims, '', capitalIds);
   for (const rawScenario of list(doc.scenarios, financeLimits.scenarios)) {
     const s = record(rawScenario, ['id', 'overrides']);
     const id = useId(s.id);
     const cells = new Set<string>();
+    // Overrides replace the base value of their cell in this scenario only.
+    const scenarioClaims = new Map([...claims].map(([driverId, row]) => [driverId, new Map(row)]));
     for (const item of list(s.overrides, financeLimits.series * financeLimits.months)) {
       const cell = record(item, ['driverId', 'periodKey', 'value']);
       identifier(cell.driverId);
@@ -396,12 +415,13 @@ export function assertFinanceContent(raw: unknown): asserts raw is FinanceConten
         fail('process-binding-override', id);
       const value = assertFinanceInput(cell.value);
       const events = manualEvents.get(cell.driverId);
-      if (events && value.state !== 'unknown')
-        countEvents(cell.periodKey as string, events, cell.driverId as string);
+      if (events) {
+        const row = scenarioClaims.get(cell.driverId) ?? new Map<string, string[]>();
+        scenarioClaims.set(cell.driverId, row);
+        if (value.state === 'unknown') row.delete(cell.periodKey);
+        else row.set(cell.periodKey, events);
+      }
     }
+    assertCountedOnce(scenarioClaims, `${id}/`, capitalIds);
   }
-  // One-off investments are capital events. A recurring driver must not count one again.
-  for (const events of counted.values())
-    for (const [eventId] of events)
-      if (capitalIds.includes(eventId)) fail('duplicate-cost-event', eventId);
 }

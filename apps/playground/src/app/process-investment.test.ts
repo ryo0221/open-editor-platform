@@ -306,6 +306,28 @@ test('ordinary edits and proposals cannot forge or alter an adopted source', asy
       },
     ]),
   ).toThrow('process-binding-requires-adoption');
+  // Replacing the adopted value with another number drops its provenance and is rejected.
+  expect(() =>
+    prepareFinanceEdit(adopted, [
+      {
+        type: 'setInput',
+        driverId,
+        periodKey: '2026-06',
+        value: { state: 'confirmed', decimal: '999' },
+      },
+    ]),
+  ).toThrow('process-binding-requires-adoption');
+  expect(() =>
+    prepareFinanceEdit(adopted, [
+      {
+        type: 'putDriver',
+        driver: {
+          ...driver,
+          inputs: [{ periodKey: '2026-06', value: { state: 'estimated', decimal: '1' } }],
+        },
+      },
+    ]),
+  ).toThrow('process-binding-requires-adoption');
   // Keeping the adoption while editing other parts, or removing it explicitly, is allowed.
   expect(
     prepareFinanceEdit(adopted, [
@@ -427,6 +449,84 @@ test('rejects an operating cost total and its components in the same month (case
       },
     ]),
   ).toThrow('duplicate-cost-event');
+  // Alternative scenarios are separate calculations: each may count the event through a
+  // different driver, as long as no single calculation counts it twice.
+  const tagged = (id: string) => ({
+    id,
+    unit: 'currency:JPY:0',
+    kind: 'monthly' as const,
+    economicEventIds: ['subscription'],
+    inputs: [],
+  });
+  const alternatives = prepareFinanceEdit(finance, [
+    { type: 'putDriver', driver: tagged('vendor-a') },
+    { type: 'putDriver', driver: tagged('vendor-b') },
+    {
+      type: 'putScenario',
+      scenario: {
+        id: 'with-a',
+        overrides: [
+          {
+            driverId: 'vendor-a',
+            periodKey: '2026-06',
+            value: { state: 'estimated', decimal: '1' },
+          },
+        ],
+      },
+    },
+    {
+      type: 'putScenario',
+      scenario: {
+        id: 'with-b',
+        overrides: [
+          {
+            driverId: 'vendor-b',
+            periodKey: '2026-06',
+            value: { state: 'estimated', decimal: '1' },
+          },
+        ],
+      },
+    },
+  ]).apply(finance);
+  expect(alternatives.scenarios.map(({ id }) => id)).toEqual(
+    expect.arrayContaining(['with-a', 'with-b']),
+  );
+  expect(() =>
+    prepareFinanceEdit(alternatives, [
+      {
+        type: 'putScenario',
+        scenario: {
+          id: 'with-both',
+          overrides: [
+            {
+              driverId: 'vendor-a',
+              periodKey: '2026-06',
+              value: { state: 'estimated', decimal: '1' },
+            },
+            {
+              driverId: 'vendor-b',
+              periodKey: '2026-06',
+              value: { state: 'estimated', decimal: '1' },
+            },
+          ],
+        },
+      },
+    ]),
+  ).toThrow('duplicate-cost-event');
+  // Clearing a base component only in a scenario does not stop the base plan from counting it.
+  const baseComponent = prepareFinanceEdit(finance, [
+    { type: 'putDriver', driver: component('2026-06') },
+  ]).apply(finance);
+  const cleared = prepareFinanceEdit(baseComponent, [
+    {
+      type: 'putScenario',
+      scenario: {
+        id: 'without-ai',
+        overrides: [{ driverId: 'ai-cost', periodKey: '2026-06', value: { state: 'unknown' } }],
+      },
+    },
+  ]).apply(baseComponent);
+  expect(() => prepareProcessValueAdoption(cleared, total)).toThrow('duplicate-cost-event');
   // An operating total cannot be typed by hand, because its components would be unknown.
   expect(() =>
     prepareFinanceEdit(adopted, [
