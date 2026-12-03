@@ -1,4 +1,5 @@
 import {
+  assertProcessRoutes,
   evaluateComparison,
   prepareProcessEdit,
   type ProcessContent,
@@ -8,6 +9,7 @@ import {
   type ProcessVariant,
   type RouteStep,
   type Workload,
+  type Comparison,
 } from '@editor-platform/business-process-core';
 
 /** Rewrite connected edges inside each sequence, including sequences in parallel branches. */
@@ -20,6 +22,99 @@ function rewriteRoute(
       ? step
       : { ...step, branches: step.branches.map((branch) => rewriteRoute(branch, rewrite)) },
   );
+}
+
+export function workloadAllocation(
+  comparison: Comparison,
+  side: 'baseline' | 'candidate',
+  counts: Workload['counts'],
+): ProcessEdit {
+  const workload = comparison.inputs[side];
+  if (counts.some(({ cases }) => !Number.isSafeInteger(cases) || cases < 0))
+    throw new Error('各経路の件数を0以上の整数で入力してください。');
+  if (counts.reduce((sum, { cases }) => sum + cases, 0) !== workload.totalCases)
+    throw new Error(`経路の件数を合計 ${workload.totalCases} 件にしてください。`);
+  return {
+    type: 'putComparison',
+    comparison: {
+      ...comparison,
+      inputs: { ...comparison.inputs, [side]: { ...workload, counts } },
+    },
+  };
+}
+
+export function forkProcessVariant(
+  variant: ProcessVariant,
+  comparison: Comparison,
+  id: string,
+  title: string,
+): ProcessEdit[] {
+  const elements = [...variant.lanes, ...variant.nodes, ...variant.edges, ...variant.routes];
+  const ids = new Map(elements.map((element, i) => [element.id, `${id}-${i + 1}`]));
+  const remap = (key: string) => ids.get(key)!;
+  function steps(sequence: RouteStep[]): RouteStep[] {
+    return sequence.map((step) =>
+      'edgeId' in step
+        ? { edgeId: remap(step.edgeId) }
+        : {
+            joinId: remap(step.joinId),
+            branches: step.branches.map(steps),
+          },
+    );
+  }
+  const source =
+    variant.id === comparison.baselineVariantId
+      ? comparison.inputs.baseline
+      : comparison.inputs.candidate;
+  return [
+    {
+      type: 'putVariant',
+      variant: {
+        id,
+        title,
+        derivedFrom: variant.id,
+        lanes: variant.lanes.map((lane) => ({ ...lane, id: remap(lane.id) })),
+        nodes: variant.nodes.map((node) => ({
+          ...node,
+          id: remap(node.id),
+          ...(node.laneId ? { laneId: remap(node.laneId) } : {}),
+        })),
+        edges: variant.edges.map((edge) => ({
+          ...edge,
+          id: remap(edge.id),
+          from: remap(edge.from),
+          to: remap(edge.to),
+        })),
+        routes: variant.routes.map((route) => ({ id: remap(route.id), steps: steps(route.steps) })),
+      },
+    },
+    {
+      type: 'putComparison',
+      comparison: {
+        ...comparison,
+        id: `${id}-comparison`,
+        candidateVariantId: id,
+        inputs: {
+          ...comparison.inputs,
+          candidate: {
+            ...source,
+            counts: source.counts.map((count) => ({ ...count, routeId: remap(count.routeId) })),
+          },
+        },
+      },
+    },
+  ];
+}
+
+export function checkedStructure(content: ProcessContent, variant: ProcessVariant): ProcessEdit[] {
+  const edits: ProcessEdit[] = [{ type: 'putVariant', variant }];
+  const next = prepareProcessEdit(content, edits).apply(content);
+  assertProcessRoutes(variant);
+  for (const comparison of next.comparisons) {
+    if ([comparison.baselineVariantId, comparison.candidateVariantId].includes(variant.id))
+      evaluateComparison(next, comparison.id);
+  }
+  return edits;
 }
 
 function newTask(id: string, title: string, laneId?: string): ProcessNode {
@@ -78,6 +173,25 @@ function edgeOccurrences(steps: RouteStep[], edgeId: string): number {
         ? Number(step.edgeId === edgeId)
         : step.branches.reduce((sum, branch) => sum + edgeOccurrences(branch, edgeId), 0)),
     0,
+  );
+}
+
+export function routeLabels(variant: ProcessVariant) {
+  const names = new Map(variant.nodes.map((node) => [node.id, node]));
+  const edges = new Map(variant.edges.map(({ id, to }) => [id, to]));
+  function labels(steps: RouteStep[]): string[] {
+    return steps.flatMap((step) => {
+      if ('edgeId' in step) {
+        const node = names.get(edges.get(step.edgeId) ?? '');
+        return node?.kind === 'task' ? [node.title] : [];
+      }
+      return [
+        `並列（${step.branches.map((branch) => labels(branch).join(' → ') || '通過').join(' ／ ')}）`,
+      ];
+    });
+  }
+  return new Map(
+    variant.routes.map(({ id, steps }) => [id, labels(steps).join(' → ') || '作業なし']),
   );
 }
 
@@ -224,6 +338,149 @@ export function taskLinks(variant: ProcessVariant, task: ProcessNode) {
   )
     return undefined;
   return { from, to };
+}
+
+export function addParallelTask(
+  variant: ProcessVariant,
+  task: ProcessNode,
+  id: string,
+  title: string,
+): ProcessVariant {
+  const adjacent = taskLinks(variant, task);
+  if (!adjacent) throw new Error('前後に通常の接続が1本ずつある作業を選んでください。');
+  const { from, to } = adjacent;
+  const split = `${id}-split`;
+  const join = `${id}-join`;
+  const gateway = (id: string, kind: 'andSplit' | 'andJoin', title: string): ProcessNode => ({
+    id,
+    lineageId: id,
+    title,
+    kind,
+    ...(task.laneId ? { laneId: task.laneId } : {}),
+  });
+  const link = (suffix: string, from: string, to: string): ProcessEdge => ({
+    id: `${id}-${suffix}`,
+    from,
+    to,
+    kind: 'normal',
+  });
+  const enter = link('enter', from.from, split);
+  const previous = link('original', split, task.id);
+  const previousEnd = link('original-end', task.id, join);
+  const added = link('new', split, id);
+  const addedEnd = link('new-end', id, join);
+  const leave = link('leave', join, to.to);
+  const step = (edge: ProcessEdge) => ({ edgeId: edge.id });
+  return {
+    ...variant,
+    nodes: variant.nodes.flatMap((node) =>
+      node.id === task.id
+        ? [
+            gateway(split, 'andSplit', '並列開始'),
+            node,
+            newTask(id, title, task.laneId),
+            gateway(join, 'andJoin', '並列終了'),
+          ]
+        : [node],
+    ),
+    edges: [
+      ...variant.edges.filter((edge) => edge !== from && edge !== to),
+      enter,
+      previous,
+      previousEnd,
+      added,
+      addedEnd,
+      leave,
+    ],
+    routes: variant.routes.map((route) => ({
+      ...route,
+      steps: rewriteRoute(route.steps, (sequence) => {
+        const updated: RouteStep[] = [];
+        for (let i = 0; i < sequence.length; i++) {
+          const current = sequence[i];
+          if (!('edgeId' in current) || current.edgeId !== from.id) {
+            if ('edgeId' in current && current.edgeId === to.id)
+              throw new Error('作業の前後が連続する経路を選んでください。');
+            updated.push(current);
+            continue;
+          }
+          const following = sequence[i + 1];
+          if (!following || !('edgeId' in following) || following.edgeId !== to.id)
+            throw new Error('作業の前後が連続する経路を選んでください。');
+          updated.push(
+            step(enter),
+            {
+              joinId: join,
+              branches: [
+                [step(previous), step(previousEnd)],
+                [step(added), step(addedEnd)],
+              ],
+            },
+            step(leave),
+          );
+          i++;
+        }
+        return updated;
+      }),
+    })),
+  };
+}
+
+/** Move the destination, preserving each route's continuation or rejecting the edit. */
+export function reconnectEdge(
+  variant: ProcessVariant,
+  edgeId: string,
+  destination: string,
+  replacementId: string,
+): ProcessVariant {
+  const edge = variant.edges.find((item) => item.id === edgeId);
+  if (
+    !edge ||
+    edge.from === destination ||
+    edge.to === destination ||
+    !variant.nodes.some((node) => node.id === destination && node.kind !== 'start')
+  )
+    throw new Error('現在と異なる接続先を選んでください。');
+  const byId = new Map(variant.edges.map((item) => [item.id, item]));
+  const bridges = variant.edges.filter(
+    (item) => item.from === destination && item.to === edge.to && item.kind === 'normal',
+  );
+  return {
+    ...variant,
+    edges: variant.edges.map((item) =>
+      item === edge ? { ...edge, id: replacementId, to: destination } : item,
+    ),
+    routes: variant.routes.map((route) => ({
+      ...route,
+      steps: rewriteRoute(route.steps, (sequence) => {
+        const updated: RouteStep[] = [];
+        for (let i = 0; i < sequence.length; i++) {
+          const current = sequence[i];
+          if (!('edgeId' in current) || current.edgeId !== edgeId) {
+            updated.push(current);
+            continue;
+          }
+          updated.push({ edgeId: replacementId });
+          let continuation = -1;
+          for (let j = i + 1; j < sequence.length; j++) {
+            const following = sequence[j];
+            if (!('edgeId' in following) || following.edgeId === edgeId) break;
+            if (byId.get(following.edgeId)?.to === destination) {
+              continuation = j;
+              break;
+            }
+          }
+          if (continuation >= 0) i = continuation;
+          else if (bridges.length === 1) updated.push({ edgeId: bridges[0].id });
+          else
+            throw new Error(
+              '経路を再接続できません。後続の作業か、元の接続先に一意につながる作業を選んでください。',
+            );
+        }
+        return updated;
+      }),
+    })),
+  };
 }
 
 export function removeTask(variant: ProcessVariant, task: ProcessNode, linkId: string) {

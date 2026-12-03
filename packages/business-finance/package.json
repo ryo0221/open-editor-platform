@@ -10,6 +10,7 @@
   "dependencies": {
     "@editor-platform/artifact-kinds": "*",
     "@editor-platform/business-finance-core": "*",
+    "@editor-platform/calculation-core": "*",
     "@editor-platform/editor-core": "*",
     "@editor-platform/editor-ui": "*"
   },

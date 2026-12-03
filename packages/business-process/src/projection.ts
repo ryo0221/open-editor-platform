@@ -58,6 +58,11 @@ export function projectProcessVariant(variant: ProcessVariant): GraphDocument {
       )
       .map((edge) => edge.from),
   );
+  for (const node of variant.nodes) {
+    if (node.kind !== 'andSplit') continue;
+    const branches = variant.edges.filter((edge) => edge.from === node.id);
+    branches.slice(1).forEach((edge) => branchTasks.add(edge.to));
+  }
   const laneHeight = branchTasks.size ? 245 : 155;
   const nodes = variant.nodes.map((node) => ({
     id: node.id,

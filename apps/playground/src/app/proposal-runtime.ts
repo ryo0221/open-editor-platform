@@ -18,6 +18,7 @@ import {
 } from '@editor-platform/structured-data';
 import { isWhiteboard, transformNodes, whiteboardProposalDiff } from '@editor-platform/whiteboard';
 import { mockExternalRuntime, type Content } from '../model';
+import { enterpriseProposalAdapter, mockEnterpriseEdit } from './enterprise-proposal';
 
 /** Domains whose proposals the Playground reviews as semantic changes. */
 export function proposalAdapter(content: Content): ProposalDiffAdapter<Content> | undefined {
@@ -27,7 +28,7 @@ export function proposalAdapter(content: Content): ProposalDiffAdapter<Content> 
       ? dataProposalDiff
       : isWhiteboard(content)
         ? whiteboardProposalDiff
-        : undefined;
+        : enterpriseProposalAdapter(content);
   return adapter as ProposalDiffAdapter<Content> | undefined;
 }
 export const proposalSupported = (content: Content | undefined) =>
@@ -103,5 +104,7 @@ export function mockProposal(
       reading(transformNodes(nodes, { dx: 80, dy: 40, dw: 0, dh: 0 }), nodes),
     ]);
   }
+  const enterprise = mockEnterpriseEdit(content, ids);
+  if (enterprise) return proposal(enterprise.summary, [enterprise.command]);
   return proposal('Unsupported editor', [command('external.none', 'No change', (c) => c)]);
 }

@@ -249,6 +249,101 @@ test('allocates an optional process path and saves its deterministic comparison'
     unit: 'person-hour',
     decimal: '45',
   });
+
+  await page.getByRole('combobox', { name: '表示する案', exact: true }).selectOption('to-be');
+  await page.getByText('経路の件数配分', { exact: true }).click();
+  await page.getByTestId('process-route-allocation-to-be-route').fill('300');
+  await page.getByRole('button', { name: '件数配分を確定' }).click();
+  await expect(page.getByRole('alert')).toContainText('合計 600 件');
+  await expect(hours).toHaveText('45 人時（推定）');
+  await page.getByTestId(`process-route-allocation-${alternative.routeId}`).fill('300');
+  await page.getByRole('button', { name: '件数配分を確定' }).click();
+  await expect(hours).toHaveText('40 人時（推定）');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(hours).toHaveText('45 人時（推定）');
+});
+
+test('copies a scenario, previews sensitivity, and applies a proposal with native history', async ({
+  page,
+}, info) => {
+  await page.goto('/');
+  await create(page, 'business-finance');
+  const scenario = page.getByRole('combobox', { name: 'シナリオ', exact: true });
+  const profit = page.getByTestId('finance-profit');
+  await scenario.selectOption('optimistic');
+  await page.getByText('シナリオを管理', { exact: true }).click();
+  await page.getByRole('textbox', { name: '新しいシナリオID' }).fill('growth');
+  await page.getByRole('button', { name: '現在のシナリオから作成' }).click();
+  await expect(scenario).toHaveValue('growth');
+  await expect(profit).toHaveText('180000 JPY');
+  await page.getByText('感度分析', { exact: true }).click();
+  await page.getByRole('textbox', { name: '試算の下限' }).fill('80');
+  await page.getByRole('textbox', { name: '試算の上限' }).fill('120');
+  await page.getByRole('button', { name: '5通りを試算' }).click();
+  const slider = page.getByRole('slider', { name: '試算値を選択' });
+  await expect(slider).toHaveAttribute('aria-valuetext', '100 件');
+  await slider.press('Home');
+  await expect(slider).toHaveAttribute('aria-valuetext', '80 件');
+  await expect(
+    page.getByText('試算値 80 件 · 営業利益 20000（推定）', { exact: false }),
+  ).toBeVisible();
+  await expect(profit).toHaveText('180000 JPY');
+  await page.screenshot({ path: info.outputPath('finance-sensitivity.png') });
+  await page.getByRole('button', { name: '選択した試算値を前提に反映' }).click();
+  await expect(profit).toHaveText('20000（推定） JPY');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(profit).toHaveText('180000 JPY');
+  await page.getByRole('combobox', { name: '表の集計単位' }).selectOption('year');
+  await expect(page.getByRole('table', { name: '年次損益と資金繰り（JPY）' })).toContainText(
+    '一部期間',
+  );
+  await page.getByText('計算式と参照する前提', { exact: true }).click();
+  await expect(page.getByRole('textbox', { name: '式の構造（JSON）' })).toHaveValue(/multiply/);
+  await save(page, 1);
+  await scenario.selectOption('');
+  await page.getByRole('button', { name: 'More artifact actions', exact: true }).click();
+  await page.getByRole('button', { name: 'External proposal demo', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'External proposal preview' });
+  await expect(dialog.getByRole('region', { name: 'Proposed changes' })).toContainText('quantity');
+  await dialog.getByRole('button', { name: 'Apply proposal', exact: true }).click();
+  await expect(profit).toHaveText('140000（推定） JPY');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(profit).toHaveText('100000 JPY');
+});
+
+test('forecasts investment from an explicitly selected saved process comparison', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await create(page, 'business-process');
+  await save(page, 1);
+  const cases = page.getByRole('textbox', { name: '両案の対象件数' });
+  await cases.fill('480');
+  await cases.press('Enter');
+  await save(page, 2);
+  await create(page, 'business-finance');
+  await page.getByText('業務改善の投資対効果を試算', { exact: true }).click();
+  await page
+    .getByRole('combobox', { name: '業務プロセス', exact: true })
+    .selectOption({ index: 1 });
+  const version = page.getByRole('combobox', { name: '引用元の保存版' });
+  const comparison = page.getByRole('combobox', { name: '引用する比較' });
+  const forecast = page.getByRole('button', { name: '保存版から試算' });
+  const result = page.getByRole('region', { name: '業務改善の投資試算結果' });
+  await version.selectOption({ index: 1 });
+  await comparison.selectOption({ index: 1 });
+  await forecast.click();
+  await expect(page.getByRole('alert')).toContainText('推定値を使う場合は許可');
+  await page.getByRole('checkbox', { name: '推定値の使用を許可' }).check();
+  await forecast.click();
+  await expect(result).toContainText('12か月のROI 200% · 回収期間 4か月');
+  await expect(result).toContainText('引用元に新しい保存版があります');
+  await version.selectOption({ index: 2 });
+  await comparison.selectOption({ index: 1 });
+  await expect(result).toContainText('12か月のROI 200%');
+  await forecast.click();
+  await expect(result).toContainText('12か月のROI 140% · 回収期間 5か月');
+  await expect(result.getByText('600000', { exact: true })).toHaveCount(1);
 });
 
 test('edits scenario assumptions independently and preserves the saved finance model', async ({
