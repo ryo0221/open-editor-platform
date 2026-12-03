@@ -9,6 +9,7 @@ import {
   type KpiRunSelection,
   type KpiRunSource,
 } from '@editor-platform/kpi-tree-core';
+import { browserKpiStorage } from './kpi-browser-storage';
 import {
   createLocalKpiPublicationHost,
   type LocalKpiPublicationAuthority,
