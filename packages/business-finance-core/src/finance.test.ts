@@ -8,6 +8,7 @@ import {
   verifyFinanceRunLibrary,
 } from './run-library';
 import {
+  breakEvenQuantity,
   breakEvenUnits,
   evaluateFinance,
   evaluateFinanceSensitivity,
@@ -55,6 +56,30 @@ describe('business finance simulation', () => {
       decimal: '75',
     });
     expect(breakEvenUnits('1000', '1000', '300000', true).state).toBe('unavailable');
+  });
+
+  it('finds a break-even quantity with different rate units and rounds only the final result', () => {
+    const money = subscriptionFinanceExample().money;
+    const price = { decimal: '5000', unit: 'currency:JPY:0/hour' };
+    const cost = { decimal: '10', unit: 'currency:JPY:0/minute' };
+    expect(breakEvenQuantity(price, cost, '300000', 'hour', money)).toEqual({
+      state: 'known',
+      decimal: '68.18181818',
+    });
+    expect(breakEvenQuantity(price, cost, '300000', 'minute', money)).toEqual({
+      state: 'known',
+      decimal: '4090.90909091',
+    });
+    expect(() => breakEvenQuantity(price, cost, '300000', 'count', money)).toThrow('unit-mismatch');
+    expect(
+      breakEvenQuantity(
+        { decimal: '5000', unit: 'currency:JPY:0/count' },
+        { decimal: '1000', unit: 'currency:JPY:0/count' },
+        '300001',
+        'count',
+        money,
+      ),
+    ).toEqual({ state: 'known', decimal: '76' });
   });
 
   it('counts an opening receivable, capital payments and depreciation independently', () => {

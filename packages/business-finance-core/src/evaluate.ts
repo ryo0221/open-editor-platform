@@ -11,13 +11,16 @@ import {
   formatDecimal,
   multiply,
   quantize,
+  sameDimension,
   subtract,
+  unitInfo,
   type Decimal,
   type ScalarEnvironment,
   type ScalarValue,
 } from '@editor-platform/calculation-core';
 import {
   financeLimits,
+  financeCurrency,
   shiftMonth,
   type FinanceContent,
   type FinanceScenario,
@@ -302,15 +305,45 @@ export function breakEvenUnits(
   fixedCost: string,
   discrete: boolean,
 ) {
-  const marginal = subtract(decimal(price), decimal(variableCost));
-  if (decimal(fixedCost).coefficient < 0n || decimal(variableCost).coefficient < 0n)
+  return breakEven(decimal(price), decimal(variableCost), decimal(fixedCost), discrete);
+}
+
+export function breakEvenQuantity(
+  price: { decimal: string; unit: string },
+  variableCost: { decimal: string; unit: string },
+  fixedCost: string,
+  quantityUnit: string,
+  money: FinanceContent['money'],
+) {
+  // Multiplying each unit price by one quantity gives its currency conversion ratio.
+  const priceUnit = `${price.unit}*${quantityUnit}`;
+  const costUnit = `${variableCost.unit}*${quantityUnit}`;
+  const moneyUnit = financeCurrency(money);
+  if (!sameDimension(priceUnit, moneyUnit) || !sameDimension(costUnit, moneyUnit))
+    throw new CalculationError('unit-mismatch');
+  const priceFactor = unitInfo(priceUnit);
+  const costFactor = unitInfo(costUnit);
+  // Keep both rates on the same rational denominator, without rounding before finding the margin.
+  const scaled = (value: string, factor: bigint) =>
+    multiply(decimal(value), decimal(String(factor), false));
+  return breakEven(
+    scaled(price.decimal, priceFactor.numerator * costFactor.denominator),
+    scaled(variableCost.decimal, costFactor.numerator * priceFactor.denominator),
+    scaled(fixedCost, priceFactor.denominator * costFactor.denominator),
+    quantityUnit === 'count',
+  );
+}
+
+function breakEven(price: Decimal, variableCost: Decimal, fixedCost: Decimal, discrete: boolean) {
+  const marginal = subtract(price, variableCost);
+  if (fixedCost.coefficient < 0n || variableCost.coefficient < 0n)
     throw new CalculationError('negative-cost');
   if (marginal.coefficient <= 0n)
     return { state: 'unavailable', code: 'non-positive-margin' } as const;
   return {
     state: 'known',
     decimal: formatDecimal(
-      divide(decimal(fixedCost), marginal, discrete ? 0 : 8, discrete ? 'ceil' : 'half-even'),
+      divide(fixedCost, marginal, discrete ? 0 : 8, discrete ? 'ceil' : 'half-even'),
     ),
   } as const;
 }

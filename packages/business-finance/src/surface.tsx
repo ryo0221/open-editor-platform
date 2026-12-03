@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import {
   evaluateFinance,
-  breakEvenUnits,
+  breakEvenQuantity,
   financeLimits,
   financeCurrency,
   summarizeFinance,
@@ -58,6 +58,8 @@ function amount(value: Value) {
 function displayUnit(unit: string, money: FinanceContent['money']) {
   const currency = financeCurrency(money);
   if (unit === 'count') return '件';
+  if (unit === 'hour') return '時間';
+  if (unit === 'minute') return '分';
   if (unit === currency) return money.currency;
   if (unit === `${currency}/count`) return `${money.currency}/件`;
   return unit;
@@ -82,15 +84,13 @@ function matchesUnitCost(formula: Formula | undefined, driver: string) {
   );
 }
 
-function subscriptionBreakEvenModel(content: FinanceContent) {
+function linearBreakEvenDrivers(content: FinanceContent) {
   const account = (kind: 'revenue' | 'variableCost') =>
     content.accounts.find((item) => item.kind === kind)?.seriesId;
-  return (
+  if (
     content.accounts.length === 3 &&
     content.accounts.some((item) => item.kind === 'fixedCost' && item.seriesId === 'fixed') &&
-    ['price', 'unit-cost', 'fixed', 'quantity'].every((id) =>
-      content.drivers.some((driver) => driver.id === id),
-    ) &&
+    content.drivers.some((driver) => driver.id === 'fixed') &&
     matchesUnitCost(
       content.formulas.find((formula) => formula.id === account('revenue')),
       'price',
@@ -99,7 +99,12 @@ function subscriptionBreakEvenModel(content: FinanceContent) {
       content.formulas.find((formula) => formula.id === account('variableCost')),
       'unit-cost',
     )
-  );
+  ) {
+    const price = content.drivers.find((driver) => driver.id === 'price');
+    const cost = content.drivers.find((driver) => driver.id === 'unit-cost');
+    const quantity = content.drivers.find((driver) => driver.id === 'quantity');
+    if (price && cost && quantity) return { price, cost, quantity };
+  }
 }
 
 function financeReport(content: FinanceContent, scenarioId?: string) {
@@ -152,7 +157,10 @@ export function BusinessFinanceSurface({
   const source =
     override?.value ?? driver?.inputs.find((cell) => cell.periodKey === periodKey)?.value;
   const breakEven = useMemo(() => {
-    if (!result.data || !summary || !subscriptionBreakEvenModel(content)) return undefined;
+    const drivers = linearBreakEvenDrivers(content);
+    if (!result.data || !summary || !drivers) return undefined;
+    const quantityUnit = drivers.quantity.unit;
+    const label = quantityUnit === 'count' ? '損益分岐の契約数' : '損益分岐点';
     const monthIndex = result.data.months.indexOf(summary);
     const values = ['price', 'unit-cost', 'fixed'].map(
       (id) => result.data?.series.find((series) => series.id === id)?.values[monthIndex],
@@ -166,14 +174,24 @@ export function BusinessFinanceSurface({
       !('decimal' in variable) ||
       !('decimal' in fixed)
     )
-      return '前提を確認してください';
+      return { label, value: '前提を確認してください' };
     try {
-      const computed = breakEvenUnits(price.decimal, variable.decimal, fixed.decimal, true);
-      return computed.state === 'known'
-        ? `${computed.decimal} 件${values.some((value) => value?.state === 'estimated') ? '（推定）' : ''}`
-        : '限界利益が0以下';
+      const computed = breakEvenQuantity(
+        { decimal: price.decimal, unit: drivers.price.unit },
+        { decimal: variable.decimal, unit: drivers.cost.unit },
+        fixed.decimal,
+        quantityUnit,
+        content.money,
+      );
+      return {
+        label,
+        value:
+          computed.state === 'known'
+            ? `${computed.decimal} ${displayUnit(quantityUnit, content.money)}${values.some((value) => value?.state === 'estimated') ? '（推定）' : ''}`
+            : '限界利益が0以下',
+      };
     } catch {
-      return '前提を確認してください';
+      return { label, value: '前提を確認してください' };
     }
   }, [content, result.data, summary]);
 
@@ -398,8 +416,10 @@ export function BusinessFinanceSurface({
               </div>
               {breakEven && (
                 <div>
-                  <dt>{summary.periodKey} 損益分岐の契約数</dt>
-                  <dd>{breakEven}</dd>
+                  <dt>
+                    {summary.periodKey} {breakEven.label}
+                  </dt>
+                  <dd>{breakEven.value}</dd>
                 </div>
               )}
               <div>
@@ -543,7 +563,10 @@ export function BusinessFinanceSurface({
             <FinanceFormula
               key={content.id}
               formulas={content.formulas}
+              inputs={fieldInputs}
               readOnly={readOnly}
+              switchFormula={leaveField}
+              onCancel={() => setError('')}
               apply={(formula) => commitEdit(() => prepareEdit([{ type: 'putFormula', formula }]))}
             />
             {relatedAnalysis}

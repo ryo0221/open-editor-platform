@@ -568,7 +568,9 @@ export function BusinessProcessSurface({
           variant={variant}
           comparison={comparison}
           side={variant.id === comparison.baselineVariantId ? 'baseline' : 'candidate'}
+          inputs={fieldInputs}
           readOnly={readOnly}
+          onCancel={() => setError('')}
           apply={(edit) =>
             changeStructure(() => {
               const edits = [edit()];
