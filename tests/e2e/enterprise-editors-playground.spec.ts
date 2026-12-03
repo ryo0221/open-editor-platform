@@ -997,3 +997,76 @@ test('adopts a saved process value into the finance plan, keeps it across a newe
   ).toContainText('採用値は版 1 のままです。');
   await page.screenshot({ path: info.outputPath('process-adoption.png'), fullPage: true });
 });
+
+test('publishes a saved finance result as fixed Data, cites it from a slide, and denies it without its receipt', async ({
+  page,
+}, info) => {
+  await page.goto('/');
+  await create(page, 'business-process');
+  await save(page, 1);
+  await create(page, 'business-finance');
+  const adoption = page.getByTestId('process-adoption');
+  await adoption.getByText('業務プロセスの値を前提に採用', { exact: true }).click();
+  await adoption.getByRole('combobox', { name: '採用元の業務プロセス' }).selectOption({ index: 1 });
+  await adoption.getByRole('combobox', { name: '採用元の保存版' }).selectOption({ index: 1 });
+  await adoption.getByRole('combobox', { name: '採用する比較' }).selectOption({ index: 1 });
+  await adoption.getByRole('checkbox', { name: '推定値の採用を許可' }).check();
+  await adoption.getByRole('button', { name: '値を確認' }).click();
+  await adoption.getByRole('button', { name: 'この値を前提に採用' }).click();
+  await expect(adoption.getByRole('table', { name: /採用済みの値/ })).toContainText('引用元と一致');
+  await save(page, 1);
+  const panel = page.getByTestId('finance-publication');
+  await panel.getByText('固定結果を Data として出版', { exact: true }).click();
+  await panel.getByRole('combobox', { name: '出版する収支の保存版' }).selectOption({ index: 1 });
+  await panel.getByRole('button', { name: '固定結果を出版' }).click();
+  const result = panel.getByTestId('finance-publication-result');
+  await expect(result).toContainText('収支 版 1・2件');
+  await expect(result).toContainText('2026-06 版 1（expense-comparison）');
+  // Publishing the same request again returns the same Data.
+  await panel.getByRole('button', { name: '固定結果を出版' }).click();
+  await expect(result).toContainText('収支 版 1・2件');
+  const ledger = await page.evaluate(() =>
+    Object.keys(localStorage).filter((key) => key.startsWith('ep-finance-publication:v1:')),
+  );
+  expect(ledger).toHaveLength(1);
+
+  await create(page, 'slide');
+  if (!(await page.getByRole('button', { name: '参照を埋め込む', exact: true }).isVisible()))
+    await page.getByRole('button', { name: 'More editor tools', exact: true }).click();
+  await page.getByRole('button', { name: '参照を埋め込む', exact: true }).click();
+  const menu = page.getByRole('dialog', { name: '参照を埋め込む', exact: true });
+  await menu.getByRole('button', { name: '参照元を再取得', exact: true }).click();
+  const options = await menu.getByLabel('埋め込みの参照元').locator('option').allTextContents();
+  const index = options.findIndex(
+    (text) => text.startsWith('収支の固定結果') && text.endsWith('table'),
+  );
+  expect(index).toBeGreaterThan(0);
+  await menu.getByLabel('埋め込みの参照元').selectOption(String(index - 1));
+  await menu.getByLabel('埋め込みの更新方式').selectOption('fixed');
+  await menu.getByRole('button', { name: '参照を配置', exact: true }).click();
+  await expect(menu.getByRole('button', { name: '参照を配置', exact: true })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  const rendered = async () => {
+    const uris = await page
+      .locator('svg image[href^="data:image/svg+xml"]')
+      .evaluateAll((images) => images.map((image) => image.getAttribute('href')!));
+    return uris.map((uri) => Buffer.from(uri.split(',')[1], 'base64').toString('utf8')).join('');
+  };
+  await expect.poll(rendered).toContain('100000');
+  await expect.poll(rendered).toContain('営業利益');
+  await save(page, 1);
+  await page.screenshot({ path: info.outputPath('finance-slide-citation.png'), fullPage: true });
+
+  // Without the receipt, the derived Data is not shown through the reference.
+  await page.evaluate((keys) => keys.forEach((key) => localStorage.removeItem(key)), ledger);
+  await page.reload();
+  await page
+    .getByRole('button', { name: /^Toggle Slide inspector$/ })
+    .click()
+    .catch(() => {});
+  await expect(
+    page.getByText('収支の固定結果を確認できません', { exact: false }).first(),
+  ).toBeVisible();
+  await page.screenshot({ path: info.outputPath('finance-slide-denied.png'), fullPage: true });
+});
