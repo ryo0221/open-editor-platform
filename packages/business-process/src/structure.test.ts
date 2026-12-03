@@ -5,7 +5,16 @@ import {
   prepareProcessEdit,
   type ProcessVariant,
 } from '@editor-platform/business-process-core';
-import { decisionBranchEdits, insertTask, removeTask } from './structure';
+import {
+  addParallelTask,
+  checkedStructure,
+  decisionBranchEdits,
+  forkProcessVariant,
+  insertTask,
+  reconnectEdge,
+  removeTask,
+  workloadAllocation,
+} from './structure';
 
 test('rewrites a parallel branch while retaining the comparison and retiring replaced IDs', () => {
   const original = expenseProcessExample();
@@ -93,4 +102,66 @@ test('rewrites a parallel branch while retaining the comparison and retiring rep
   expect(evaluateComparison(branched, 'expense-comparison').candidate.humanMinutes.state).toBe(
     'unknown',
   );
+});
+
+test('parallel processing, copy, and reconnect preserve valid routes and stable workload IDs', () => {
+  const model = expenseProcessExample();
+  const variant = model.variants[1];
+  const task = variant.nodes.find((node) => node.kind === 'task')!;
+  const comparison = model.comparisons[0];
+  const parallel = addParallelTask(variant, task, 'parallel', '同時に照合');
+  const parallelModel = prepareProcessEdit(model, checkedStructure(model, parallel)).apply(model);
+  expect(parallelModel.retiredIds).toEqual(variant.edges.map(({ id }) => id));
+  expect(parallelModel.comparisons[0]).toEqual(comparison);
+  expect(evaluateComparison(parallelModel, comparison.id).candidate.humanMinutes.state).toBe(
+    'unknown',
+  );
+  const forked = prepareProcessEdit(
+    parallelModel,
+    forkProcessVariant(parallel, comparison, 'fork', '別案'),
+  ).apply(parallelModel);
+  const fork = forked.variants.find((item) => item.id === 'fork')!;
+  expect(fork.derivedFrom).toBe(variant.id);
+  expect(fork.nodes.map((node) => node.lineageId)).toEqual(
+    parallel.nodes.map((node) => node.lineageId),
+  );
+  expect(evaluateComparison(forked, 'fork-comparison').candidate).toEqual(
+    evaluateComparison(parallelModel, comparison.id).candidate,
+  );
+
+  const redirected = reconnectEdge(
+    variant,
+    variant.edges[0].id,
+    variant.nodes.at(-1)!.id,
+    'shortcut',
+  );
+  const reconnected = prepareProcessEdit(model, checkedStructure(model, redirected)).apply(model);
+  expect(reconnected.comparisons[0]).toEqual(comparison);
+  expect(evaluateComparison(reconnected, comparison.id).candidate.humanMinutes).toMatchObject({
+    decimal: '0',
+  });
+  expect(() =>
+    checkedStructure(parallelModel, reconnectEdge(parallel, 'parallel-enter', task.id, 'broken')),
+  ).toThrow('経路を再接続できません');
+});
+
+test('case allocations must add up and only replace the selected comparison side', () => {
+  const comparison = expenseProcessExample().comparisons[0];
+  expect(() =>
+    workloadAllocation(comparison, 'candidate', [{ routeId: 'to-be-route', cases: 599 }]),
+  ).toThrow('600 件');
+  expect(() =>
+    workloadAllocation(comparison, 'candidate', [{ routeId: 'to-be-route', cases: 600.1 }]),
+  ).toThrow('整数');
+  const counts = [
+    { routeId: 'to-be-route', cases: 400 },
+    { routeId: 'another-route', cases: 200 },
+  ];
+  expect(workloadAllocation(comparison, 'candidate', counts)).toEqual({
+    type: 'putComparison',
+    comparison: {
+      ...comparison,
+      inputs: { ...comparison.inputs, candidate: { ...comparison.inputs.candidate, counts } },
+    },
+  });
 });

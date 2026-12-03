@@ -74,3 +74,79 @@ test('QA-18 independent Host embeds all public surfaces, controls panels and enf
   }
   expect(styles.some((url) => new URL(url).pathname === '/src/styles.css')).toBe(false);
 });
+
+test('independent Host embeds enterprise editors using native commands and read-only controls', async ({
+  page,
+}, info) => {
+  await page.goto('/embed.html');
+  const surface = page.getByRole('combobox', { name: 'Surface', exact: true });
+  const readonly = page.getByLabel('Read only', { exact: true });
+  await surface.selectOption('business-process');
+  await page.getByRole('combobox', { name: '表示する案' }).selectOption('to-be');
+  await page.getByRole('combobox', { name: '作業を選択' }).selectOption('to-be-check');
+  await page.getByText('業務フローの構造を編集', { exact: true }).click();
+  await page.locator('summary').getByText('並列作業を追加', { exact: true }).click();
+  await page.getByRole('textbox', { name: '並列で行う作業名' }).fill('社内規程を照合');
+  await page.getByRole('button', { name: '並列作業を追加' }).click();
+  await expect(page.getByRole('button', { name: 'Select node 並列開始' })).toBeVisible();
+  await page.getByRole('button', { name: 'Host Undo' }).click();
+  await expect(page.getByRole('button', { name: 'Select node 並列開始' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Host Redo' }).click();
+  await expect(page.getByRole('button', { name: 'Select node 並列開始' })).toBeVisible();
+  await readonly.check();
+  await expect(page.getByRole('button', { name: '並列作業を追加' })).toBeDisabled();
+  await readonly.uncheck();
+  await surface.selectOption('business-finance');
+  const quantity = page.getByRole('textbox', { name: '契約数' });
+  await expect(quantity).toHaveValue('100');
+  await quantity.fill('110');
+  await quantity.press('Enter');
+  await expect(page.getByTestId('finance-profit')).toHaveText('140000（推定） JPY');
+  await readonly.check();
+  await expect(quantity).toBeDisabled();
+  await page.getByLabel('Narrow container').check();
+  await page.screenshot({ path: info.outputPath('enterprise-embedded-finance.png') });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('independent Host preserves unfinished formulas across its Undo and Redo controls', async ({
+  page,
+}) => {
+  await page.goto('/embed.html');
+  await page
+    .getByRole('combobox', { name: 'Surface', exact: true })
+    .selectOption('business-finance');
+  await page.getByText('計算式と参照する前提', { exact: true }).click();
+  const input = page.getByRole('textbox', { name: '式の構造（JSON）' });
+  const original = await input.inputValue();
+  const add = (value: string) =>
+    JSON.stringify({
+      op: 'add',
+      left: JSON.parse(original),
+      right: { op: 'literal', type: { kind: 'decimal', unit: 'currency:JPY:0' }, value },
+    });
+  const profit = page.getByTestId('finance-profit');
+  const undo = page.getByRole('button', { name: 'Host Undo', exact: true });
+  const redo = page.getByRole('button', { name: 'Host Redo', exact: true });
+  const status = page.getByLabel('Host event');
+  await input.fill(add('1000'));
+  await page.getByRole('button', { name: '計算式を確定', exact: true }).click();
+  await expect(profit).toHaveText('101000 JPY');
+  await input.fill(add('2000'));
+  await undo.click();
+  await expect(status).toContainText('編集中の入力を反映するか');
+  await expect(input).toHaveValue(add('2000'));
+  await expect(input).toBeFocused();
+  await expect(profit).toHaveText('101000 JPY');
+  await input.press('Escape');
+  await undo.click();
+  await expect(input).toHaveValue(original);
+  await expect(profit).toHaveText('100000 JPY');
+  await input.dispatchEvent('compositionstart');
+  await redo.click();
+  await expect(status).toContainText('入力変換を確定');
+  await expect(profit).toHaveText('100000 JPY');
+  await input.dispatchEvent('compositionend');
+  await redo.click();
+  await expect(profit).toHaveText('101000 JPY');
+});

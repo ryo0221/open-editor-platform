@@ -2,6 +2,7 @@ import { BusinessFinanceSurface } from '@editor-platform/business-finance';
 import { businessFinanceKind } from '@editor-platform/business-finance/kind';
 import { prepareFinanceEdit } from '@editor-platform/business-finance-core';
 import { hostKind } from '../host-kind';
+import { ProcessInvestment } from './process-investment';
 
 export const businessFinanceSurface = hostKind(businessFinanceKind, {
   session: 'local',
@@ -10,6 +11,13 @@ export const businessFinanceSurface = hostKind(businessFinanceKind, {
       content={content}
       inputs={host.inputs}
       readOnly={host.readOnly}
+      relatedAnalysis={
+        <ProcessInvestment
+          key={`${host.active.id}/${content.money.currency}`}
+          host={host}
+          currency={content.money.currency}
+        />
+      }
       prepareEdit={(edits) => {
         const command = prepareFinanceEdit(host.session?.content, edits);
         return () => host.execute(command);

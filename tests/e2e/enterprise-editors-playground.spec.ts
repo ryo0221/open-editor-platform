@@ -1,5 +1,6 @@
 import { create, expect, nativeArtifact, save, test } from './fixtures';
 import { contentHash, createArtifact } from '@editor-platform/artifact-core';
+import type { Page } from '@playwright/test';
 import {
   assertFinanceContent,
   prepareFinanceRun,
@@ -9,8 +10,17 @@ import {
 } from '@editor-platform/business-finance-core';
 import {
   assertProcessContent,
+  expenseProcessExample,
   prepareSavedProcessComparison,
 } from '@editor-platform/business-process-core';
+
+async function submitVersion(page: Page) {
+  await page.getByRole('button', { name: 'Save version', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Save immutable version' })
+    .getByRole('button', { name: 'この版を保存', exact: true })
+    .click();
+}
 
 test('compares As-Is and To-Be, edits a shared workload and saves a fixed version', async ({
   page,
@@ -249,6 +259,370 @@ test('allocates an optional process path and saves its deterministic comparison'
     unit: 'person-hour',
     decimal: '45',
   });
+
+  await page.getByRole('combobox', { name: '表示する案', exact: true }).selectOption('to-be');
+  await page.getByText('経路の件数配分', { exact: true }).click();
+  await page.getByTestId('process-route-allocation-to-be-route').fill('300');
+  await page.getByRole('button', { name: '件数配分を確定' }).click();
+  await expect(page.getByRole('alert')).toContainText('合計 600 件');
+  await expect(hours).toHaveText('45 人時（推定）');
+  await page.getByTestId(`process-route-allocation-${alternative.routeId}`).fill('300');
+  await submitVersion(page);
+  await expect(
+    page.getByRole('alert').filter({ hasText: '経路の件数配分: 変更を確定するか' }),
+  ).toBeVisible();
+  await expect(page.getByTestId('process-route-allocation-to-be-route')).toHaveValue('300');
+  await expect(page.getByTestId(`process-route-allocation-${alternative.routeId}`)).toHaveValue(
+    '300',
+  );
+  await expect(hours).toHaveText('45 人時（推定）');
+  await page.getByRole('button', { name: '件数配分を確定' }).click();
+  await expect(hours).toHaveText('40 人時（推定）');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(hours).toHaveText('45 人時（推定）');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await save(page, 2);
+  const saved = (await nativeArtifact(page)).versions[1].content;
+  assertProcessContent(saved);
+  expect(saved.comparisons[0].inputs.candidate.counts.map(({ cases }) => cases)).toEqual([
+    300, 300,
+  ]);
+});
+
+test('expresses break-even in the model quantity unit when its unit prices use different rates', async ({
+  page,
+}) => {
+  const model = subscriptionFinanceExample();
+  model.drivers.find(({ id }) => id === 'quantity')!.unit = 'hour';
+  model.drivers.find(({ id }) => id === 'price')!.unit = 'currency:JPY:0/hour';
+  const variable = model.drivers.find(({ id }) => id === 'unit-cost')!;
+  variable.unit = 'currency:JPY:0/minute';
+  variable.inputs[0].value = { state: 'confirmed', decimal: '10' };
+  await page.goto('/');
+  const artifact = createArtifact('business-finance', '時間で計画する事業', model);
+  await page
+    .locator('input[type=file]')
+    .first()
+    .setInputFiles({
+      name: 'finance-hours.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ ...artifact, annotations: [] })),
+    });
+  await expect(page.getByTestId('finance-profit')).toHaveText('140000 JPY');
+  await expect(page.getByText('68.18181818 時間', { exact: true })).toBeVisible();
+  await expect(page.getByText(/損益分岐の契約数/)).toHaveCount(0);
+});
+
+test('the displayed whole-contract break-even agrees with rounded monthly profit', async ({
+  page,
+}) => {
+  const model = subscriptionFinanceExample();
+  for (const [id, decimal] of Object.entries({
+    price: '1.4',
+    'unit-cost': '0.6',
+    fixed: '0.8',
+    quantity: '1',
+  })) {
+    model.drivers.find((driver) => driver.id === id)!.inputs[0].value = {
+      state: 'confirmed',
+      decimal,
+    };
+  }
+  await page.goto('/');
+  const artifact = createArtifact('business-finance', '端数を含む契約モデル', model);
+  await page
+    .locator('input[type=file]')
+    .first()
+    .setInputFiles({
+      name: 'finance-rounded-break-even.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(artifact)),
+    });
+  const profit = page.getByTestId('finance-profit');
+  await expect(profit).toHaveText('-1 JPY');
+  const count = page.getByText('損益分岐の契約数').locator('..').locator('dd');
+  await expect(count).toHaveText('2 件');
+  const contracts = page.getByRole('textbox', { name: '契約数', exact: true });
+  await contracts.fill((await count.innerText()).split(' ')[0]);
+  await contracts.press('Enter');
+  await expect(profit).toHaveText('1（推定） JPY');
+});
+
+test('finds break-even for a compound rate whose amount converts only at some counts', async ({
+  page,
+}) => {
+  const model = subscriptionFinanceExample();
+  model.drivers.find(({ id }) => id === 'price')!.unit = 'currency:JPY:0/count*minute/hour';
+  for (const [id, decimal] of Object.entries({
+    price: '100',
+    'unit-cost': '0',
+    fixed: '5',
+    quantity: '1',
+  })) {
+    model.drivers.find((driver) => driver.id === id)!.inputs[0].value = {
+      state: 'confirmed',
+      decimal,
+    };
+  }
+  await page.goto('/');
+  const artifact = createArtifact('business-finance', '複合単位の契約モデル', model);
+  await page
+    .locator('input[type=file]')
+    .first()
+    .setInputFiles({
+      name: 'finance-compound-rate.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(artifact)),
+    });
+  const profit = page.getByTestId('finance-profit');
+  await expect(profit).toHaveText('計算不可（explicit-rounding-required） JPY');
+  const count = page.getByText('損益分岐の契約数').locator('..').locator('dd');
+  await expect(count).toHaveText('3 件');
+  const contracts = page.getByRole('textbox', { name: '契約数', exact: true });
+  await contracts.fill((await count.innerText()).split(' ')[0]);
+  await contracts.press('Enter');
+  await expect(profit).toHaveText('0（推定） JPY');
+});
+
+test('can enter the first bookable break-even count after an overflowing count', async ({
+  page,
+}) => {
+  const model = subscriptionFinanceExample();
+  for (const [id, decimal] of Object.entries({
+    price: `${3n * 10n ** 32n}.1`,
+    'unit-cost': '0',
+    fixed: String(10n ** 33n),
+    quantity: '4',
+  })) {
+    model.drivers.find((driver) => driver.id === id)!.inputs[0].value = {
+      state: 'confirmed',
+      decimal,
+    };
+  }
+  await page.goto('/');
+  const artifact = createArtifact('business-finance', '金額上限付近の契約モデル', model);
+  await page
+    .locator('input[type=file]')
+    .first()
+    .setInputFiles({
+      name: 'finance-break-even-at-amount-limit.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(artifact)),
+    });
+  const profit = page.getByTestId('finance-profit');
+  await expect(profit).toHaveText('計算不可（numeric-overflow） JPY');
+  const count = page.getByText('損益分岐の契約数').locator('..').locator('dd');
+  await expect(count).toHaveText('10 件');
+  const contracts = page.getByRole('textbox', { name: '契約数', exact: true });
+  await contracts.fill((await count.innerText()).split(' ')[0]);
+  await contracts.press('Enter');
+  await expect(profit).toHaveText(`${2n * 10n ** 33n + 1n}（推定） JPY`);
+});
+
+test('does not show a break-even quantity whose operating profit overflows', async ({ page }) => {
+  const model = subscriptionFinanceExample();
+  model.money = { currency: 'USD', minorScale: 2, rounding: 'half-even' };
+  for (const series of [...model.drivers, ...model.formulas])
+    series.unit = series.unit.replace('currency:JPY:0', 'currency:USD:2');
+  for (const [id, decimal] of Object.entries({
+    price: String(2n * 10n ** 33n),
+    'unit-cost': '0.25',
+    fixed: '0.5',
+    quantity: '1',
+  })) {
+    model.drivers.find((driver) => driver.id === id)!.inputs[0].value = {
+      state: 'confirmed',
+      decimal,
+    };
+  }
+  await page.goto('/');
+  const artifact = createArtifact('business-finance', '営業利益の桁数境界', model);
+  await page
+    .locator('input[type=file]')
+    .first()
+    .setInputFiles({
+      name: 'finance-break-even-profit-limit.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(artifact)),
+    });
+  const profit = page.getByTestId('finance-profit');
+  await expect(profit).toHaveText('計算不可（numeric-overflow） USD');
+  const count = page.getByText('損益分岐の契約数').locator('..').locator('dd');
+  await expect(count).toHaveText('2 件');
+  const contracts = page.getByRole('textbox', { name: '契約数', exact: true });
+  await contracts.fill((await count.innerText()).split(' ')[0]);
+  await contracts.press('Enter');
+  await expect(profit).toHaveText(`${4n * 10n ** 33n - 1n}（推定） USD`);
+});
+
+test('keeps an unfinished formula when saving or switching, then saves the explicit change', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await create(page, 'business-finance');
+  await save(page, 1);
+  await page.getByText('計算式と参照する前提', { exact: true }).click();
+  const formula = page.getByRole('textbox', { name: '式の構造（JSON）' });
+  const picker = page.getByRole('combobox', { name: '計算項目' });
+  const original = await formula.inputValue();
+  const addition = {
+    op: 'add',
+    left: JSON.parse(original),
+    right: { op: 'literal', type: { kind: 'decimal', unit: 'currency:JPY:0' }, value: '1000' },
+  };
+  const edited = JSON.stringify(addition);
+  await formula.fill(edited);
+  await submitVersion(page);
+  await expect(page.getByRole('alert')).toContainText('計算式: 変更を確定するか');
+  await expect(formula).toHaveValue(edited);
+  await expect(page.getByTestId('finance-profit')).toHaveText('100000 JPY');
+  await picker.selectOption('variable');
+  await expect(picker).toHaveValue('sales');
+  await expect(formula).toBeFocused();
+  await expect(formula).toHaveValue(edited);
+  await formula.press('Escape');
+  await expect(formula).toHaveValue(original);
+  await picker.selectOption('variable');
+  await picker.selectOption('sales');
+  await formula.fill(edited);
+  await page.getByRole('button', { name: '計算式を確定' }).click();
+  await expect(page.getByTestId('finance-profit')).toHaveText('101000 JPY');
+  await save(page, 2);
+  await page.reload();
+  await expect(page.getByTestId('finance-profit')).toHaveText('101000 JPY');
+  const saved = (await nativeArtifact(page)).versions[1].content;
+  assertFinanceContent(saved);
+  expect(saved.formulas.find(({ id }) => id === 'sales')?.expression).toEqual(addition);
+});
+
+test('copies a scenario, previews sensitivity, and applies a proposal with native history', async ({
+  page,
+}, info) => {
+  await page.goto('/');
+  await create(page, 'business-finance');
+  const scenario = page.getByRole('combobox', { name: 'シナリオ', exact: true });
+  const profit = page.getByTestId('finance-profit');
+  await scenario.selectOption('optimistic');
+  await page.getByText('シナリオを管理', { exact: true }).click();
+  await page.getByRole('textbox', { name: '新しいシナリオID' }).fill('growth');
+  await page.getByRole('button', { name: '現在のシナリオから作成' }).click();
+  await expect(scenario).toHaveValue('growth');
+  await expect(profit).toHaveText('180000 JPY');
+  await page.getByText('感度分析', { exact: true }).click();
+  await page.getByRole('textbox', { name: '試算の下限' }).fill('80');
+  await page.getByRole('textbox', { name: '試算の上限' }).fill('120');
+  await page.getByRole('button', { name: '5通りを試算' }).click();
+  const slider = page.getByRole('slider', { name: '試算値を選択' });
+  await expect(slider).toHaveAttribute('aria-valuetext', '100 件');
+  await slider.press('Home');
+  await expect(slider).toHaveAttribute('aria-valuetext', '80 件');
+  await expect(
+    page.getByText('試算値 80 件 · 営業利益 20000（推定）', { exact: false }),
+  ).toBeVisible();
+  await expect(profit).toHaveText('180000 JPY');
+  await page.screenshot({ path: info.outputPath('finance-sensitivity.png') });
+  await page.getByRole('button', { name: '選択した試算値を前提に反映' }).click();
+  await expect(profit).toHaveText('20000（推定） JPY');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(profit).toHaveText('180000 JPY');
+  await page.getByRole('combobox', { name: '表の集計単位' }).selectOption('year');
+  await expect(page.getByRole('table', { name: '年次損益と資金繰り（JPY）' })).toContainText(
+    '一部期間',
+  );
+  await page.getByText('計算式と参照する前提', { exact: true }).click();
+  await expect(page.getByRole('textbox', { name: '式の構造（JSON）' })).toHaveValue(/multiply/);
+  await save(page, 1);
+  await scenario.selectOption('');
+  await page.getByRole('button', { name: 'More artifact actions', exact: true }).click();
+  await page.getByRole('button', { name: 'External proposal demo', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'External proposal preview' });
+  await expect(dialog.getByRole('region', { name: 'Proposed changes' })).toContainText('quantity');
+  await dialog.getByRole('button', { name: 'Apply proposal', exact: true }).click();
+  await expect(profit).toHaveText('140000（推定） JPY');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(profit).toHaveText('100000 JPY');
+});
+
+test('preserves imported route counts whose IDs are JavaScript property names', async ({
+  page,
+}) => {
+  const model = expenseProcessExample();
+  const variant = model.variants[1];
+  variant.routes[0].id = 'constructor';
+  variant.edges.push(
+    { id: 'automatic', from: 'to-be-start', to: 'to-be-end', kind: 'normal' },
+    { id: 'exceptional', from: 'to-be-start', to: 'to-be-end', kind: 'exception' },
+  );
+  variant.routes.push(
+    { id: 'toString', steps: [{ edgeId: 'automatic' }] },
+    { id: 'other-route', steps: [{ edgeId: 'exceptional' }] },
+  );
+  model.comparisons[0].inputs.candidate.counts = [
+    { routeId: 'constructor', cases: 450 },
+    { routeId: 'toString', cases: 100 },
+    { routeId: 'other-route', cases: 50 },
+  ];
+  await page.goto('/');
+  await page.getByLabel('Import artifact', { exact: true }).setInputFiles({
+    name: 'process.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        ...createArtifact('business-process', '経路IDの検証', model),
+        annotations: [],
+      }),
+    ),
+  });
+  await page.getByRole('combobox', { name: '表示する案', exact: true }).selectOption('to-be');
+  await page.getByText('経路の件数配分', { exact: true }).click();
+  await expect(page.getByTestId('process-route-allocation-constructor')).toHaveValue('450');
+  await expect(page.getByTestId('process-route-allocation-toString')).toHaveValue('100');
+  await page.getByTestId('process-route-allocation-toString').fill('75');
+  await page.getByTestId('process-route-allocation-other-route').fill('75');
+  await page.getByRole('button', { name: '件数配分を確定' }).click();
+  await save(page, 1);
+  const content = (await nativeArtifact(page)).versions[0].content;
+  assertProcessContent(content);
+  expect(content.comparisons[0].inputs.candidate.counts).toEqual([
+    { routeId: 'constructor', cases: 450 },
+    { routeId: 'toString', cases: 75 },
+    { routeId: 'other-route', cases: 75 },
+  ]);
+});
+
+test('forecasts investment from an explicitly selected saved process comparison', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await create(page, 'business-process');
+  await save(page, 1);
+  const cases = page.getByRole('textbox', { name: '両案の対象件数' });
+  await cases.fill('480');
+  await cases.press('Enter');
+  await save(page, 2);
+  await create(page, 'business-finance');
+  await page.getByText('業務改善の投資対効果を試算', { exact: true }).click();
+  await page
+    .getByRole('combobox', { name: '業務プロセス', exact: true })
+    .selectOption({ index: 1 });
+  const version = page.getByRole('combobox', { name: '引用元の保存版' });
+  const comparison = page.getByRole('combobox', { name: '引用する比較' });
+  const forecast = page.getByRole('button', { name: '保存版から試算' });
+  const result = page.getByRole('region', { name: '業務改善の投資試算結果' });
+  await version.selectOption({ index: 1 });
+  await comparison.selectOption({ index: 1 });
+  await forecast.click();
+  await expect(page.getByRole('alert')).toContainText('推定値を使う場合は許可');
+  await page.getByRole('checkbox', { name: '推定値の使用を許可' }).check();
+  await forecast.click();
+  await expect(result).toContainText('12か月のROI 200% · 回収期間 4か月');
+  await expect(result).toContainText('引用元に新しい保存版があります');
+  await version.selectOption({ index: 2 });
+  await comparison.selectOption({ index: 1 });
+  await expect(result).toContainText('12か月のROI 200%');
+  await forecast.click();
+  await expect(result).toContainText('12か月のROI 140% · 回収期間 5か月');
+  await expect(result.getByText('600000', { exact: true })).toHaveCount(1);
 });
 
 test('edits scenario assumptions independently and preserves the saved finance model', async ({

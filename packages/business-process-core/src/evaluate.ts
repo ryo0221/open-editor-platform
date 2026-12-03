@@ -204,6 +204,16 @@ function perHour(minutes: Decimal): Decimal {
   return divide(minutes, sixty, precision.scale, precision.rounding);
 }
 
+/** Check stored paths even when no comparison allocates cases to them yet. */
+export function assertProcessRoutes(variant: ProcessVariant): void {
+  evaluateVariant(variant, {
+    periodKey: '2000-01',
+    cohortId: 'route-validation',
+    totalCases: 0,
+    counts: variant.routes.map(({ id }) => ({ routeId: id, cases: 0 })),
+  });
+}
+
 export function evaluateComparison(raw: unknown, comparisonId: string) {
   assertProcessContent(raw);
   const comparison = raw.comparisons.find((item) => item.id === comparisonId);

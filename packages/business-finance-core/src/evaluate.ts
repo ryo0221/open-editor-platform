@@ -7,17 +7,22 @@ import {
   decimalType,
   divide,
   evaluateScalar,
+  exactConversionStep,
   expressionType,
   formatDecimal,
   multiply,
+  persistedDecimalDigits,
   quantize,
+  sameDimension,
   subtract,
+  unitInfo,
   type Decimal,
   type ScalarEnvironment,
   type ScalarValue,
 } from '@editor-platform/calculation-core';
 import {
   financeLimits,
+  financeCurrency,
   shiftMonth,
   type FinanceContent,
   type FinanceScenario,
@@ -26,6 +31,10 @@ import {
   type Value,
 } from './model';
 import { assertFinanceContent, assertFinanceInput, orderFinanceFormulas } from './validation';
+import {
+  firstPersistableRoundedBreakEven,
+  nextBookableRoundedBreakEven,
+} from './rounded-break-even';
 
 const ZERO: Value = { state: 'known', decimal: '0' };
 const hasValue = (value: Value): value is Extract<Value, { decimal: string }> => 'decimal' in value;
@@ -302,15 +311,102 @@ export function breakEvenUnits(
   fixedCost: string,
   discrete: boolean,
 ) {
-  const marginal = subtract(decimal(price), decimal(variableCost));
-  if (decimal(fixedCost).coefficient < 0n || decimal(variableCost).coefficient < 0n)
+  return breakEven(decimal(price), decimal(variableCost), decimal(fixedCost), discrete);
+}
+
+export function breakEvenQuantity(
+  price: { decimal: string; unit: string },
+  variableCost: { decimal: string; unit: string },
+  fixedCost: string,
+  quantityUnit: string,
+  money: FinanceContent['money'],
+) {
+  // Multiplying each unit price by one quantity gives its currency conversion ratio.
+  const priceUnit = `${price.unit}*${quantityUnit}`;
+  const costUnit = `${variableCost.unit}*${quantityUnit}`;
+  const moneyUnit = financeCurrency(money);
+  if (!sameDimension(priceUnit, moneyUnit) || !sameDimension(costUnit, moneyUnit))
+    throw new CalculationError('unit-mismatch');
+  if (quantityUnit === 'count') {
+    const priceRate = { amount: decimal(price.decimal), unit: priceUnit };
+    const costRate = { amount: decimal(variableCost.decimal), unit: costUnit };
+    const step = exactConversionStep([priceRate, costRate], moneyUnit);
+    const convertedAmount = (rate: typeof priceRate, count: bigint) =>
+      convert(multiply(rate.amount, { coefficient: count, scale: 0 }), rate.unit, moneyUnit);
+    // Evaluate a whole block of contracts whose two account amounts convert exactly.
+    const revenue = convertedAmount(priceRate, step);
+    const cost = convertedAmount(costRate, step);
+    const fixed = decimal(fixedCost);
+    if (!positiveMargin(revenue, cost, fixed)) return noPositiveMargin;
+    const roundedFixed = quantize(fixed, money.minorScale, money.rounding);
+    const maximum = (10n ** BigInt(persistedDecimalDigits) - 1n) / step;
+    let count = firstPersistableRoundedBreakEven(
+      revenue,
+      cost,
+      roundedFixed,
+      money.minorScale,
+      money.rounding,
+    );
+    if (count > maximum) throw new CalculationError('numeric-overflow');
+    function assertMonthlyTotals(revenueAmount: Decimal, costAmount: Decimal) {
+      const bookedRevenue = quantize(revenueAmount, money.minorScale, money.rounding);
+      const totalCost = add(quantize(costAmount, money.minorScale, money.rounding), roundedFixed);
+      assertPersistable(totalCost);
+      assertPersistable(subtract(bookedRevenue, totalCost));
+    }
+    const blocks = { coefficient: count, scale: 0 };
+    try {
+      assertMonthlyTotals(multiply(revenue, blocks), multiply(cost, blocks));
+    } catch (error) {
+      if (!(error instanceof CalculationError) || error.code !== 'numeric-overflow') throw error;
+      count = nextBookableRoundedBreakEven(
+        revenue,
+        cost,
+        roundedFixed,
+        money.minorScale,
+        money.rounding,
+        count + 1n,
+        maximum,
+      );
+    }
+    const quantity = { coefficient: count * step, scale: 0 };
+    assertPersistable(quantity);
+    const revenueAmount = convertedAmount(priceRate, quantity.coefficient);
+    const costAmount = convertedAmount(costRate, quantity.coefficient);
+    assertPersistable(revenueAmount);
+    assertPersistable(costAmount);
+    assertMonthlyTotals(revenueAmount, costAmount);
+    return { state: 'known', decimal: formatDecimal(quantity) } as const;
+  }
+  const priceFactor = unitInfo(priceUnit);
+  const costFactor = unitInfo(costUnit);
+  // Keep both rates on the same rational denominator, without rounding before finding the margin.
+  const scaled = (value: string, factor: bigint) =>
+    multiply(decimal(value), decimal(String(factor), false));
+  return breakEven(
+    scaled(price.decimal, priceFactor.numerator * costFactor.denominator),
+    scaled(variableCost.decimal, costFactor.numerator * priceFactor.denominator),
+    scaled(fixedCost, priceFactor.denominator * costFactor.denominator),
+    false,
+  );
+}
+
+const noPositiveMargin = { state: 'unavailable', code: 'non-positive-margin' } as const;
+
+function positiveMargin(price: Decimal, variableCost: Decimal, fixedCost: Decimal) {
+  if (fixedCost.coefficient < 0n || variableCost.coefficient < 0n)
     throw new CalculationError('negative-cost');
-  if (marginal.coefficient <= 0n)
-    return { state: 'unavailable', code: 'non-positive-margin' } as const;
+  const margin = subtract(price, variableCost);
+  return margin.coefficient > 0n ? margin : undefined;
+}
+
+function breakEven(price: Decimal, variableCost: Decimal, fixedCost: Decimal, discrete: boolean) {
+  const marginal = positiveMargin(price, variableCost, fixedCost);
+  if (!marginal) return noPositiveMargin;
   return {
     state: 'known',
     decimal: formatDecimal(
-      divide(decimal(fixedCost), marginal, discrete ? 0 : 8, discrete ? 'ceil' : 'half-even'),
+      divide(fixedCost, marginal, discrete ? 0 : 8, discrete ? 'ceil' : 'half-even'),
     ),
   } as const;
 }

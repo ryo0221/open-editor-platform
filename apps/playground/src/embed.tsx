@@ -22,6 +22,13 @@ import { createData, DataSurface, addRow } from '@editor-platform/structured-dat
 import { createDeck, SlideSurface } from '@editor-platform/slide';
 import { createDesign, DesignSurface } from '@editor-platform/design';
 import { createWhiteboard, WhiteboardSurface } from '@editor-platform/whiteboard';
+import { BusinessProcessSurface } from '@editor-platform/business-process';
+import { expenseProcessExample, prepareProcessEdit } from '@editor-platform/business-process-core';
+import { BusinessFinanceSurface } from '@editor-platform/business-finance';
+import {
+  prepareFinanceEdit,
+  subscriptionFinanceExample,
+} from '@editor-platform/business-finance-core';
 import {
   createReview,
   createFile,
@@ -61,6 +68,8 @@ const factories = {
   whiteboard: createWhiteboard,
   review: createReview,
   file: createFile,
+  'business-process': expenseProcessExample,
+  'business-finance': subscriptionFinanceExample,
 };
 type Surface = keyof typeof factories;
 
@@ -118,6 +127,7 @@ function SurfaceHost({
   const content = shared ? shared.viewContent : localContent;
   const session = shared ?? localSession!;
   const writable = !readOnly && !shared?.readOnly;
+  const enterpriseHistory = kind === 'business-process' || kind === 'business-finance';
   const history = (direction: 'undo' | 'redo') => {
     if (!writable) return;
     let handled = false;
@@ -125,8 +135,19 @@ function SurfaceHost({
       handled = inputs.history(direction);
     });
     if (handled) return;
+    if (enterpriseHistory) {
+      try {
+        inputs.assertNoPendingInput();
+      } catch (error) {
+        onEvent(error instanceof Error ? error.message : String(error));
+        return;
+      }
+    }
     if (shared) void shared.history(direction).catch((e) => onEvent(String(e)));
-    else setContent(localSession![direction]());
+    else {
+      setContent(localSession![direction]());
+      if (enterpriseHistory) onEvent(direction === 'undo' ? 'Host Undo' : 'Host Redo');
+    }
   };
   function execute<T>(command: EditorCommand<T>) {
     if (!writable) return false;
@@ -382,6 +403,29 @@ function SurfaceHost({
                     content={content as ReturnType<typeof createFile>}
                   />
                 )}
+                {kind === 'business-process' && !shared && (
+                  <BusinessProcessSurface
+                    content={content as ReturnType<typeof expenseProcessExample>}
+                    inputs={inputs}
+                    readOnly={!writable}
+                    select={select}
+                    prepareEdit={(edits) => {
+                      const command = prepareProcessEdit(localSession!.content, edits);
+                      return () => execute(command);
+                    }}
+                  />
+                )}
+                {kind === 'business-finance' && !shared && (
+                  <BusinessFinanceSurface
+                    content={content as ReturnType<typeof subscriptionFinanceExample>}
+                    inputs={inputs}
+                    readOnly={!writable}
+                    prepareEdit={(edits) => {
+                      const command = prepareFinanceEdit(localSession!.content, edits);
+                      return () => execute(command);
+                    }}
+                  />
+                )}
               </div>
             </EditorHistoryContext.Provider>
             <details className="embed-content">
@@ -423,6 +467,15 @@ export function IndependentHost({
     localSession = new EditorSession<unknown>(factories[kind]());
     localSessions.set(kind, localSession);
   }
+  function transition(next: () => void) {
+    try {
+      flushSync(() => inputs.flush());
+      setTransitionError('');
+      next();
+    } catch (error) {
+      setTransitionError(String(error instanceof Error ? error.message : error));
+    }
+  }
   return (
     <main className="embed-host">
       <header className="embed-controls">
@@ -434,13 +487,7 @@ export function IndependentHost({
             value={kind}
             onChange={(e) => {
               const next = e.target.value as Surface;
-              try {
-                flushSync(() => inputs.flush());
-                setTransitionError('');
-                setKind(next);
-              } catch (error) {
-                setTransitionError(String(error instanceof Error ? error.message : error));
-              }
+              transition(() => setKind(next));
             }}
           >
             {Object.keys(factories).map((k) => (
@@ -452,7 +499,10 @@ export function IndependentHost({
           <input
             type="checkbox"
             checked={readOnly}
-            onChange={(e) => setReadOnly(e.target.checked)}
+            onChange={(e) => {
+              const checked = e.currentTarget.checked;
+              transition(() => setReadOnly(checked));
+            }}
           />
           Read only
         </label>
@@ -597,12 +647,6 @@ function SharedHost({ create, kind }: { create: () => Promise<HostConnection>; k
 function bootstrap() {
   const configuration = sessionStorage.getItem('ep-independent-host');
   if (!configuration) return <IndependentHost />;
-  const injected = JSON.parse(configuration) as {
-    domain: Surface;
-    identity: Identity;
-    token: string;
-    base?: string;
-  };
   const codecs = {
     slide: slideEditorCodec,
     design: designEditorCodec,
@@ -612,6 +656,13 @@ function bootstrap() {
     review: reviewCodec,
     file: fileCodec,
   };
+  const injected = JSON.parse(configuration) as {
+    domain: keyof typeof codecs;
+    identity: Identity;
+    token: string;
+    base?: string;
+  };
+  if (!Object.hasOwn(codecs, injected.domain)) return <IndependentHost />;
   const checkpointKey = `ep-independent-pending:${injected.domain}:${injected.identity.sessionId}:${injected.identity.clientId}`;
   const create = async (): Promise<HostConnection> => {
     const adapter = new HttpEditorAdapter<unknown>(

@@ -1,20 +1,28 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   evaluateFinance,
+  breakEvenQuantity,
+  financeLimits,
   financeCurrency,
+  summarizeFinance,
   type FinanceContent,
   type FinanceEdit,
+  type Formula,
   type InputValue,
   type Value,
 } from '@editor-platform/business-finance-core';
 import { EditorInputs } from '@editor-platform/editor-core';
 import { BufferedNumber } from '@editor-platform/editor-ui/buffered-number';
+import { Sensitivity } from './sensitivity';
+import { FinanceFormula } from './formula';
+import { FinanceTrend } from './trend';
 import './styles.css';
 
 export interface BusinessFinanceSurfaceProps {
   content: FinanceContent;
   readOnly?: boolean;
   inputs?: EditorInputs;
+  relatedAnalysis?: ReactNode;
   prepareEdit(edits: FinanceEdit[]): () => boolean;
 }
 
@@ -50,6 +58,8 @@ function amount(value: Value) {
 function displayUnit(unit: string, money: FinanceContent['money']) {
   const currency = financeCurrency(money);
   if (unit === 'count') return '件';
+  if (unit === 'hour') return '時間';
+  if (unit === 'minute') return '分';
   if (unit === currency) return money.currency;
   if (unit === `${currency}/count`) return `${money.currency}/件`;
   return unit;
@@ -60,6 +70,42 @@ function cashShortage(value: Value) {
 }
 
 const nonnegativeSubscriptionDrivers = new Set(['price', 'unit-cost', 'fixed']);
+
+function matchesUnitCost(formula: Formula | undefined, driver: string) {
+  if (!formula || formula.expression.op !== 'multiply' || formula.reads.length !== 2) return false;
+  const { left, right } = formula.expression;
+  if (left.op !== 'field' || right.op !== 'field') return false;
+  const referenced = formula.reads.filter(
+    (read) => read.lag === 0 && [left.id, right.id].includes(read.id),
+  );
+  return (
+    referenced.some((read) => read.seriesId === 'quantity') &&
+    referenced.some((read) => read.seriesId === driver)
+  );
+}
+
+function linearBreakEvenDrivers(content: FinanceContent) {
+  const account = (kind: 'revenue' | 'variableCost') =>
+    content.accounts.find((item) => item.kind === kind)?.seriesId;
+  if (
+    content.accounts.length === 3 &&
+    content.accounts.some((item) => item.kind === 'fixedCost' && item.seriesId === 'fixed') &&
+    content.drivers.some((driver) => driver.id === 'fixed') &&
+    matchesUnitCost(
+      content.formulas.find((formula) => formula.id === account('revenue')),
+      'price',
+    ) &&
+    matchesUnitCost(
+      content.formulas.find((formula) => formula.id === account('variableCost')),
+      'unit-cost',
+    )
+  ) {
+    const price = content.drivers.find((driver) => driver.id === 'price');
+    const cost = content.drivers.find((driver) => driver.id === 'unit-cost');
+    const quantity = content.drivers.find((driver) => driver.id === 'quantity');
+    if (price && cost && quantity) return { price, cost, quantity };
+  }
+}
 
 function financeReport(content: FinanceContent, scenarioId?: string) {
   try {
@@ -73,6 +119,7 @@ export function BusinessFinanceSurface({
   content,
   readOnly,
   inputs,
+  relatedAnalysis,
   prepareEdit,
 }: BusinessFinanceSurfaceProps) {
   const [scenarioId, setScenario] = useState('');
@@ -80,6 +127,8 @@ export function BusinessFinanceSurface({
   const [selectedMonth, setMonth] = useState('');
   const [comparing, setComparing] = useState(false);
   const [error, setError] = useState('');
+  const [newScenario, setNewScenario] = useState('');
+  const [grain, setGrain] = useState<'month' | 'quarter' | 'year'>('month');
   const fieldInputs = useMemo(() => inputs ?? new EditorInputs(), [inputs]);
   const scenario = content.scenarios.find((item) => item.id === scenarioId);
   const driver = content.drivers.find((item) => item.id === driverId) ?? content.drivers[0];
@@ -97,12 +146,54 @@ export function BusinessFinanceSurface({
   const months = result.data?.months ?? [];
   const summary = months.find((row) => row.periodKey === selectedMonth) ?? months[0];
   const month = summary?.periodKey;
+  const rows =
+    result.data && grain !== 'month'
+      ? summarizeFinance(result.data, content.calendar.fiscalStartMonth, grain)
+      : months;
   const periodKey = driver?.kind === 'constant' ? '*' : month;
   const override = scenario?.overrides.find(
     (cell) => cell.driverId === driver?.id && cell.periodKey === periodKey,
   );
   const source =
     override?.value ?? driver?.inputs.find((cell) => cell.periodKey === periodKey)?.value;
+  const breakEven = useMemo(() => {
+    const drivers = linearBreakEvenDrivers(content);
+    if (!result.data || !summary || !drivers) return undefined;
+    const quantityUnit = drivers.quantity.unit;
+    const label = quantityUnit === 'count' ? '損益分岐の契約数' : '損益分岐点';
+    const monthIndex = result.data.months.indexOf(summary);
+    const values = ['price', 'unit-cost', 'fixed'].map(
+      (id) => result.data?.series.find((series) => series.id === id)?.values[monthIndex],
+    );
+    const [price, variable, fixed] = values;
+    if (
+      !price ||
+      !variable ||
+      !fixed ||
+      !('decimal' in price) ||
+      !('decimal' in variable) ||
+      !('decimal' in fixed)
+    )
+      return { label, value: '前提を確認してください' };
+    try {
+      const computed = breakEvenQuantity(
+        { decimal: price.decimal, unit: drivers.price.unit },
+        { decimal: variable.decimal, unit: drivers.cost.unit },
+        fixed.decimal,
+        quantityUnit,
+        content.money,
+      );
+      return {
+        label,
+        value:
+          computed.state === 'known'
+            ? `${computed.decimal} ${displayUnit(quantityUnit, content.money)}${values.some((value) => value?.state === 'estimated') ? '（推定）' : ''}`
+            : '限界利益が0以下',
+      };
+    } catch {
+      return { label, value: '前提を確認してください' };
+    }
+  }, [content, result.data, summary]);
 
   function leaveField(next: () => void) {
     try {
@@ -113,11 +204,23 @@ export function BusinessFinanceSurface({
       setError(e instanceof Error ? e.message : String(e));
     }
   }
-  function clearOverride() {
-    if (readOnly || !scenario || !override) return;
+  function commitEdit(edit: () => () => boolean) {
+    if (readOnly) return false;
     try {
       fieldInputs.assertNoPendingInput();
-      const apply = prepareEdit([
+      if (!edit()()) throw new Error('変更を反映できませんでした。');
+      setError('');
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return false;
+    }
+  }
+
+  function clearOverride() {
+    if (!scenario || !override) return;
+    commitEdit(() =>
+      prepareEdit([
         {
           type: 'putScenario',
           scenario: {
@@ -128,16 +231,11 @@ export function BusinessFinanceSurface({
             ),
           },
         },
-      ]);
-      if (!apply()) throw new Error('シナリオの前提を基準に戻せませんでした。');
-      setError('');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
+      ]),
+    );
   }
-  function updateDriver(text: string) {
-    if (!driver || !periodKey) throw new Error('前提と期間を選択してください。');
-    if (content.id === 'subscriptions' && text) {
+  function validateSampleInput(text: string) {
+    if (content.id === 'subscriptions' && driver && text) {
       if (driver.id === 'quantity' && driver.unit === 'count' && !/^(0|[1-9]\d*)$/.test(text))
         throw new Error('サンプルの契約数は0以上の整数で入力してください。');
       if (
@@ -147,6 +245,11 @@ export function BusinessFinanceSurface({
       )
         throw new Error('サンプルの単価と費用は0以上で入力してください。');
     }
+  }
+
+  function updateDriver(text: string) {
+    if (!driver || !periodKey) throw new Error('前提と期間を選択してください。');
+    validateSampleInput(text);
     const value: InputValue =
       text === '' ? { state: 'unknown' } : { state: 'estimated', decimal: text };
     const edit: FinanceEdit = scenario
@@ -187,6 +290,52 @@ export function BusinessFinanceSurface({
             ))}
           </select>
         </label>
+        <details>
+          <summary>シナリオを管理</summary>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              const id = newScenario.trim();
+              if (!id || content.scenarios.length >= financeLimits.scenarios) return;
+              if (
+                commitEdit(() => {
+                  if (content.scenarios.some((item) => item.id === id))
+                    throw new Error('異なるシナリオIDを入力してください。');
+                  return prepareEdit([
+                    { type: 'putScenario', scenario: { id, overrides: scenario?.overrides ?? [] } },
+                  ]);
+                })
+              ) {
+                setScenario(id);
+                setNewScenario('');
+              }
+            }}
+          >
+            <label>
+              新しいシナリオID
+              <input
+                value={newScenario}
+                disabled={readOnly}
+                maxLength={60}
+                placeholder="growth-2027"
+                onChange={(event) => setNewScenario(event.currentTarget.value)}
+              />
+            </label>
+            <small>
+              半角英数字とハイフンなどのIDを指定できます。現在のシナリオの上書きだけを複製します。
+            </small>
+            <button
+              type="submit"
+              disabled={
+                readOnly ||
+                !newScenario.trim() ||
+                content.scenarios.length >= financeLimits.scenarios
+              }
+            >
+              現在のシナリオから作成
+            </button>
+          </form>
+        </details>
         <label>
           前提項目
           <select
@@ -265,6 +414,14 @@ export function BusinessFinanceSurface({
                   {amount(summary.operatingProfit)} {content.money.currency}
                 </dd>
               </div>
+              {breakEven && (
+                <div>
+                  <dt>
+                    {summary.periodKey} {breakEven.label}
+                  </dt>
+                  <dd>{breakEven.value}</dd>
+                </div>
+              )}
               <div>
                 <dt>{summary.periodKey} 資金残高</dt>
                 <dd data-testid="finance-cash">
@@ -328,9 +485,50 @@ export function BusinessFinanceSurface({
                 )}
               </details>
             )}
-            <div className="business-finance-overflow" tabIndex={0} aria-label="月次収支の表">
+            {driver && periodKey && month && (
+              <Sensitivity
+                key={JSON.stringify([scenario?.id, driver.id, periodKey, source])}
+                content={content}
+                scenarioId={scenario?.id}
+                driverId={driver.id}
+                periodKey={periodKey}
+                month={month}
+                current={source && 'decimal' in source ? source.decimal : undefined}
+                integer={
+                  content.id === 'subscriptions' &&
+                  driver.id === 'quantity' &&
+                  driver.unit === 'count'
+                }
+                unit={displayUnit(driver.unit, content.money)}
+                readOnly={readOnly}
+                validate={validateSampleInput}
+                format={amount}
+                apply={(value) => {
+                  commitEdit(() => updateDriver(value));
+                }}
+              />
+            )}
+            <label>
+              表の集計単位
+              <select
+                value={grain}
+                onChange={(event) => setGrain(event.currentTarget.value as typeof grain)}
+              >
+                <option value="month">月次</option>
+                <option value="quarter">四半期</option>
+                <option value="year">年次</option>
+              </select>
+            </label>
+            <div
+              className="business-finance-overflow"
+              tabIndex={0}
+              aria-label={grain === 'month' ? '月次収支の表' : '集計した収支の表'}
+            >
               <table>
-                <caption>月次損益と資金繰り（{content.money.currency}）</caption>
+                <caption>
+                  {grain === 'month' ? '月次' : grain === 'quarter' ? '四半期' : '年次'}
+                  損益と資金繰り（{content.money.currency}）
+                </caption>
                 <thead>
                   <tr>
                     {['期間', '売上', '営業利益', '入金', '出金', '月末資金残高'].map((label) => (
@@ -341,9 +539,12 @@ export function BusinessFinanceSurface({
                   </tr>
                 </thead>
                 <tbody>
-                  {months.map((row) => (
+                  {rows.map((row) => (
                     <tr key={row.periodKey}>
-                      <th scope="row">{row.periodKey}</th>
+                      <th scope="row">
+                        {row.periodKey}
+                        {'partial' in row && row.partial ? '（一部期間）' : ''}
+                      </th>
                       {[row.revenue, row.operatingProfit, row.cashIn, row.cashOut].map(
                         (value, index) => (
                           <td key={index}>{amount(value)}</td>
@@ -358,6 +559,17 @@ export function BusinessFinanceSurface({
                 </tbody>
               </table>
             </div>
+            <FinanceTrend rows={months} currency={content.money.currency} format={amount} />
+            <FinanceFormula
+              key={content.id}
+              formulas={content.formulas}
+              inputs={fieldInputs}
+              readOnly={readOnly}
+              switchFormula={leaveField}
+              onCancel={() => setError('')}
+              apply={(formula) => commitEdit(() => prepareEdit([{ type: 'putFormula', formula }]))}
+            />
+            {relatedAnalysis}
             {result.data?.unpaid.length ? (
               <details>
                 <summary>期間終了後の入出金（{result.data.unpaid.length}件）</summary>

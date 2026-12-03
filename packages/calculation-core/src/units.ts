@@ -4,6 +4,8 @@ import {
   multiply,
   divide,
   formatDecimal,
+  greatestCommonDivisor,
+  persistedDecimalScale,
   type Decimal,
   type Rounding,
 } from './decimal';
@@ -60,36 +62,46 @@ export function sameDimension(a?: string, b?: string): boolean {
     y = unitInfo(b).dimensions;
   return Object.keys({ ...x, ...y }).every((k) => x[k] === y[k]);
 }
+function conversionRatio(from: string, to: string) {
+  if (!sameDimension(from, to)) throw new CalculationError('unit-mismatch');
+  const f = unitInfo(from),
+    t = unitInfo(to);
+  return {
+    numerator: f.numerator * t.denominator,
+    denominator: f.denominator * t.numerator,
+  };
+}
+
+/** Smallest whole multiplier that fits all exact conversions within the persisted fractional scale. */
+export function exactConversionStep(
+  rates: readonly { amount: Decimal; unit: string }[],
+  to: string,
+): bigint {
+  let step = 1n;
+  for (const { amount, unit } of rates) {
+    const ratio = conversionRatio(unit, to);
+    const numerator = amount.coefficient * ratio.numerator * 10n ** BigInt(persistedDecimalScale);
+    const denominator = ratio.denominator * 10n ** BigInt(amount.scale);
+    const multiple = denominator / greatestCommonDivisor(numerator, denominator);
+    step = (step / greatestCommonDivisor(step, multiple)) * multiple;
+  }
+  return step;
+}
+
 export function convert(
   a: Decimal,
   from: string,
   to: string,
   rounding?: { scale: number; rounding: Rounding },
 ): Decimal {
-  if (!sameDimension(from, to)) throw new CalculationError('unit-mismatch');
-  const f = unitInfo(from),
-    t = unitInfo(to),
-    numerator = f.numerator * t.denominator,
-    denominator = f.denominator * t.numerator;
+  const { numerator, denominator } = conversionRatio(from, to);
   const n = multiply(a, decimal(numerator.toString(), false));
   if (rounding)
     return divide(n, decimal(denominator.toString(), false), rounding.scale, rounding.rounding);
-  // All initial conversion ratios terminate; reject a non-terminating implicit conversion.
-  let divisor = denominator,
-    coefficient = n.coefficient;
-  let left = coefficient < 0n ? -coefficient : coefficient,
-    right = divisor;
-  while (right) {
-    const remainder = left % right;
-    left = right;
-    right = remainder;
-  }
-  if (left) {
-    divisor /= left;
-    coefficient /= left;
-  }
-  const reduced = { coefficient, scale: n.scale };
-  let d = divisor,
+  // Reject non-terminating implicit conversions.
+  const common = greatestCommonDivisor(n.coefficient, denominator);
+  const reduced = { coefficient: n.coefficient / common, scale: n.scale };
+  let d = denominator / common,
     twos = 0,
     fives = 0;
   while (d % 2n === 0n) {
