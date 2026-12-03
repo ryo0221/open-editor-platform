@@ -65,6 +65,14 @@ export function ProcessAdoption({ host, content }: { host: SurfaceHost; content:
     sources.map((record) => [record.id, read(record.id)?.versions.length]),
   );
 
+  useEffect(
+    () => () => {
+      // Leaving this finance artifact cancels a pending check so it cannot apply elsewhere.
+      request.current++;
+    },
+    [],
+  );
+
   useEffect(() => {
     let live = true;
     void inspectProcessAdoptions(content, read).then((rows) => {

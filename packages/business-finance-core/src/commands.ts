@@ -90,11 +90,22 @@ function prepareEdit(snapshot: unknown, edits: unknown, allowBinding: boolean) {
   }
   assertFinanceContent(result);
   if (!allowBinding) {
-    // Ordinary edits, including proposals, can keep or remove an adoption but never forge one.
+    // Ordinary edits, including proposals, can keep an adoption or clear it to unknown, but never
+    // forge one or replace it with another number.
     const before = boundCells(snapshot);
-    for (const [key, value] of boundCells(result))
+    const after = boundCells(result);
+    for (const [key, value] of after)
       if (before.get(key) !== value)
         throw new CalculationError('process-binding-requires-adoption', key);
+    for (const key of before.keys()) {
+      if (after.has(key)) continue;
+      const [driverId, periodKey] = JSON.parse(key) as [string, string];
+      const replaced = result.drivers
+        .find(({ id }) => id === driverId)
+        ?.inputs.find((cell) => cell.periodKey === periodKey);
+      if (replaced && replaced.value.state !== 'unknown')
+        throw new CalculationError('process-binding-requires-adoption', key);
+    }
   }
   const base = canonicalJson(snapshot);
   return withCommandReads(
