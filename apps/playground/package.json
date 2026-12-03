@@ -52,6 +52,7 @@
     "@editor-platform/fiction-map": "*",
     "@editor-platform/geo-core": "*",
     "@editor-platform/geo-inspector": "*",
+    "@editor-platform/kpi-tree": "*",
     "@editor-platform/kpi-tree-core": "*",
     "@editor-platform/ladder": "*",
     "@editor-platform/ladder-core": "*",

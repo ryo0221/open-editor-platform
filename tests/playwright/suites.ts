@@ -304,6 +304,19 @@ const developmentServers = [
 
 /** Suites by name. Functions run only for the selected suite. */
 export const suites: Record<string, () => Suite> = {
+  'kpi-tree.embed': () => ({
+    testDir: './tests/fixtures/kpi-tree',
+    testMatch: 'editor.spec.ts',
+    outputDir: 'test-results-kpi-tree-embed',
+    use: { baseURL: 'http://127.0.0.1:5193', browserName: 'chromium' },
+    webServer: [
+      {
+        command: 'npm exec -- vite --config vite.kpi-tree.config.ts',
+        url: 'http://127.0.0.1:5193',
+        reuseExistingServer: false,
+      },
+    ],
+  }),
   'playground-raster': () =>
     preview(
       '/tmp/editor-platform-playground-raster-results',

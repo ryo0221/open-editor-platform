@@ -36,6 +36,7 @@ export const packageSuites = [
   'fiction-map-d2',
   'fiction-map-d3',
   'fiction-map-d4',
+  'kpi-tree.embed',
   'bim',
   'pcb',
   'schematic',

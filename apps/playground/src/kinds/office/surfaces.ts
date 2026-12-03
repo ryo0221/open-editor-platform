@@ -13,6 +13,7 @@ import { estimateSurface } from './estimate';
 import { fictionMapSurface } from './fiction-map';
 import { fileSurface } from './file';
 import { geoSurface } from './geo';
+import { kpiTreeSurface } from './kpi-tree';
 import { mindmapSurface } from './mindmap';
 import { graphSurface } from './structured-graph';
 import { reactUiSurface } from './react-ui';
@@ -32,6 +33,7 @@ export function officeSurfaces({ estimateGeometry }: OfficeConnections) {
     analysisSurface,
     businessProcessSurface,
     businessFinanceSurface,
+    kpiTreeSurface,
     animationSurface,
     fictionMapSurface,
     geoSurface,

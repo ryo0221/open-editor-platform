@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { canonicalJson, newId } from '@editor-platform/artifact-core';
 import { compare, decimal } from '@editor-platform/calculation-core';
 import type { EditorInputs } from '@editor-platform/editor-core';
@@ -8,6 +8,7 @@ import {
   type KpiDefinition,
   type KpiEdit,
   type KpiReading,
+  type KpiRunSelection,
   type KpiSeries,
 } from '@editor-platform/kpi-tree-core';
 import { GraphSurface } from '@editor-platform/structured-graph';
@@ -24,7 +25,10 @@ export interface KpiTreeSurfaceProps {
   readOnly?: boolean;
   trialMetricId?: string;
   onSelection?(metricId: string): void;
+  renderPublication?(selection: KpiPublicationSelection): ReactNode;
 }
+
+export type KpiPublicationSelection = Omit<KpiRunSelection, 'series'>;
 
 type EditMode = 'name' | 'target' | 'trial' | 'add';
 type Tab = 'ツリー' | '指標一覧' | '時系列';
@@ -63,6 +67,7 @@ export function KpiTreeSurface({
   readOnly,
   trialMetricId,
   onSelection,
+  renderPublication,
 }: KpiTreeSurfaceProps) {
   const [tab, setTab] = useState<Tab>('ツリー');
   const [month, setMonth] = useState('');
@@ -633,6 +638,16 @@ export function KpiTreeSurface({
                 <p>この月に表示できる入力根拠はありません。</p>
               )}
             </details>
+            {scope &&
+              renderPublication?.({
+                metricId: selected.id,
+                definitionId: definition.id,
+                periodKey: period,
+                coverageKey: scope.key,
+                calendarId: content.calendar.id,
+                timezone: content.calendar.timezone,
+                ...(scenario && { scenarioId: scenario.id }),
+              })}
             {(parents.length > 0 || children.length > 0) && (
               <details>
                 <summary>上下の指標</summary>

@@ -14,6 +14,10 @@
 - [#126のレビュー](https://github.com/ryo0221/open-editor-platform/pull/126#issuecomment-7350375191) を反映。immutableな定義表、異なる定義の集計・比較、再計算と発行済みID、母集団と区画の排他・完全性、正式出版の判定を記載。
 - [#125の同じ fixture](https://github.com/ryo0221/open-editor-platform/pull/125) で6月の基準予測5%→9%、7月の基準予測3%→9%を独立検算。7月実績8%と目標10%は別系列。未確認と回避率0%の期待値を追加した。
 
+## ローカル実装
+
+通常Playgroundでの操作、固定Data出版、受け入れの再現条件は[ローカル受け入れ記録](playground-acceptance.md)に記載する。
+
 ## 動作確認
 
 | 対象                                                        | 結果                                                 |

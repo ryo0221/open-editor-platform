@@ -23,7 +23,7 @@ import {
 import { isStructuredData, type StructuredData } from '@editor-platform/structured-data/model';
 
 const policyVersion = 'kpi-dependent-data/1';
-const prefix = 'ep-kpi-publication:v1:';
+export const kpiPublicationStorageKey = (requestId: string) => 'ep-kpi-publication:v1:' + requestId;
 const valueFieldId = 'decimal';
 type Candidate = Awaited<ReturnType<typeof prepareKpiPublication>>;
 type Operation = 'read' | 'publish' | 'publish-estimated';
@@ -305,6 +305,24 @@ export function createLocalKpiPublicationHost({
   storage,
   withLock,
 }: LocalKpiPublicationOptions) {
+  async function read(requestId: string, rawSource: KpiRunSource, target?: DataPin) {
+    const targetArtifactId = targetIdFor(requestId);
+    assertPin(rawSource, 'kpi-tree');
+    const scope = deepFreeze({ source: clone(rawSource), targetArtifactId });
+    if (target && target.artifactId !== targetArtifactId)
+      throw new CalculationError('publication-target-mismatch');
+    const guard = guardFor(authority, scope, ['read']);
+    const raw = storage.getItem(kpiPublicationStorageKey(requestId));
+    if (raw === null) return undefined;
+    const stored = readStored(raw);
+    const { request } = readRequest(stored, requestId, scope.source);
+    const prepared = await prepare(authority, scope, request, guard);
+    const result = await inspect(stored, requestId, scope.targetArtifactId, prepared);
+    guard();
+    if (target && !canonicalEqual(result.receipt.target, target))
+      throw new CalculationError('publication-target-mismatch');
+    return result;
+  }
   return {
     async publish(input: KpiPublicationRequest) {
       assertJson(input);
@@ -315,7 +333,7 @@ export function createLocalKpiPublicationHost({
       assertPin(request.source, 'kpi-tree');
       if (typeof request.allowEstimated !== 'boolean')
         throw new CalculationError('invalid-publication-policy');
-      const key = prefix + request.requestId;
+      const key = kpiPublicationStorageKey(request.requestId);
       const scope = deepFreeze({ source: request.source, targetArtifactId });
       const operations: Operation[] = ['read', 'publish'];
       if (request.allowEstimated) operations.push('publish-estimated');
@@ -359,24 +377,14 @@ export function createLocalKpiPublicationHost({
         return deepFreeze({ artifact, receipt });
       });
     },
-    async readFixed(requestId: string, rawSource: KpiRunSource, rawTarget: DataPin) {
-      const targetArtifactId = targetIdFor(requestId);
-      assertPin(rawSource, 'kpi-tree');
+    /** Recover a publication's pin in its guarded source UI after reload. */
+    findPublished(requestId: string, source: KpiRunSource) {
+      return read(requestId, source);
+    },
+    async readFixed(requestId: string, source: KpiRunSource, rawTarget: DataPin) {
       assertPin(rawTarget, 'data');
-      const target = clone(rawTarget);
-      const scope = deepFreeze({ source: clone(rawSource), targetArtifactId });
-      if (target.artifactId !== scope.targetArtifactId)
-        throw new CalculationError('publication-target-mismatch');
-      const guard = guardFor(authority, scope, ['read']);
-      const raw = storage.getItem(prefix + requestId);
-      if (raw === null) throw new CalculationError('publication-unavailable');
-      const stored = readStored(raw);
-      const { request } = readRequest(stored, requestId, scope.source);
-      const prepared = await prepare(authority, scope, request, guard);
-      const result = await inspect(stored, requestId, scope.targetArtifactId, prepared);
-      guard();
-      if (!canonicalEqual(result.receipt.target, target))
-        throw new CalculationError('publication-target-mismatch');
+      const result = await read(requestId, source, clone(rawTarget));
+      if (!result) throw new CalculationError('publication-unavailable');
       return result;
     },
   };
