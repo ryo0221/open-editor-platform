@@ -6,6 +6,7 @@ import {
   inspectKpiRunHistory,
   prepareSavedKpiRun,
   retainKpiRun,
+  type KpiRun,
   type KpiRunSelection,
   type KpiRunSource,
 } from '@editor-platform/kpi-tree-core';
@@ -63,29 +64,53 @@ export function browserKpiPublication(
     return artifact;
   }
 
-  const publication = createLocalKpiPublicationHost({
-    authority: {
-      generation,
-      async loadRun(source, runId) {
-        const artifact = await loadSource(source);
-        const { retained } = await history(source);
-        const entry = retained.runs.find((row) => row.runId === runId);
-        if (!entry || !canonicalEqual(entry.source, source)) return undefined;
-        return {
-          artifact,
-          run: { ...entry, inputs: retained.inputsByHash[entry.inputSnapshotHash] },
-        };
+  function publication(staged?: {
+    run: KpiRun;
+    before: Awaited<ReturnType<typeof history>>;
+    guard(): void;
+  }) {
+    return createLocalKpiPublicationHost({
+      authority: {
+        generation,
+        async loadRun(source, runId) {
+          const artifact = await loadSource(source);
+          if (staged?.run.runId === runId && canonicalEqual(staged.run.source, source))
+            return { artifact, run: staged.run };
+          const { retained } = await history(source);
+          const entry = retained.runs.find((row) => row.runId === runId);
+          if (!entry || !canonicalEqual(entry.source, source)) return undefined;
+          return {
+            artifact,
+            run: { ...entry, inputs: retained.inputsByHash[entry.inputSnapshotHash] },
+          };
+        },
       },
-    },
-    storage: {
-      getItem: browserKpiStorage.getItem,
-      async setItem(key, value, guard) {
-        if (!(await browserKpiStorage.compareAndSet(key, null, value, guard)))
+      storage: {
+        getItem: browserKpiStorage.getItem,
+        async setItem(key, value, guard) {
+          const output = { key, expected: null, value };
+          if (staged) {
+            // This port is called after the Host has accepted the selected values.
+            const next = await retainKpiRun(staged.before.retained, staged.run);
+            const ledger = {
+              key: runKey(staged.run.source),
+              expected: staged.before.raw,
+              value: JSON.stringify(next),
+            };
+            if (
+              await browserKpiStorage.compareAndSetAll([ledger, output], () => {
+                staged.guard();
+                guard();
+              })
+            )
+              return;
+          } else if (await browserKpiStorage.compareAndSet(key, null, value, guard)) return;
           throw new CalculationError('publication-storage-conflict');
+        },
       },
-    },
-    withLock,
-  });
+      withLock,
+    });
+  }
 
   return {
     async publish(input: Awaited<ReturnType<typeof kpiBrowserRequest>>) {
@@ -107,25 +132,26 @@ export function browserKpiPublication(
           throw new CalculationError('publication-access-changed');
       };
       guard();
-      await withLock(runKey(source), async () => {
+      return withLock(runKey(source), async () => {
         guard();
         const artifact = await loadSource(source);
-        const { raw, retained } = await history(source);
+        const before = await history(source);
         guard();
-        const existing = retained.runs.find((row) => row.runId === runId);
-        if (existing && canonicalEqual(existing.source, source)) return;
-        const run = await prepareSavedKpiRun(artifact, source.versionId, runId, targets);
-        const next = await retainKpiRun(retained, run);
-        const encoded = JSON.stringify(next);
+        const existing = before.retained.runs.find((row) => row.runId === runId);
+        const staged =
+          existing && canonicalEqual(existing.source, source)
+            ? undefined
+            : {
+                run: await prepareSavedKpiRun(artifact, source.versionId, runId, targets),
+                before,
+                guard,
+              };
         guard();
-        if (!(await browserKpiStorage.compareAndSet(runKey(source), raw, encoded, guard)))
-          throw new CalculationError('run-storage-conflict');
+        return publication(staged).publish(request);
       });
-      guard();
-      return publication.publish(request);
     },
     read(request: Pick<Awaited<ReturnType<typeof kpiBrowserRequest>>, 'requestId' | 'source'>) {
-      return publication.findPublished(request.requestId, request.source);
+      return publication().findPublished(request.requestId, request.source);
     },
   };
 }

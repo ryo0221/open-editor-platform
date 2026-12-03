@@ -31,7 +31,11 @@ import {
   portableSimulationRecord,
   sharedSimulationExport,
 } from './simulation/source';
-import { mergeConstructionSources, portableConstructionRecord, sharedConstructionExport } from './construction/source';
+import {
+  mergeConstructionSources,
+  portableConstructionRecord,
+  sharedConstructionExport,
+} from './construction/source';
 import { mergeFactorySources, portableFactoryRecord } from './factory/source';
 import { mergeFactoryLooks, portableFactoryLooks } from './factory/looks';
 import { mergeDrawingSources, portableDrawingRecord } from './drawing/sources';
@@ -552,22 +556,61 @@ export default function App({
     if (left.length) pendingItemCommits.current.set(record.id, left);
     else pendingItemCommits.current.delete(record.id);
   }
-  function persist(record: StoredArtifact, stored = false) {
+  function adoptLocalRecord(record: StoredArtifact) {
     const next = recordsRef.current.some((a) => a.id === record.id)
       ? recordsRef.current.map((a) => (a.id === record.id ? record : a))
       : [...recordsRef.current, record];
     recordsRef.current = next;
     setRecords(next);
+  }
+  function withSavedHistory(record: StoredArtifact, saved: StoredArtifact) {
+    if (
+      record.versions === saved.versions &&
+      record.draft.baseVersionId === saved.draft.baseVersionId
+    )
+      return record;
+    return {
+      ...record,
+      versions: saved.versions,
+      draft: { ...record.draft, baseVersionId: saved.draft.baseVersionId },
+    };
+  }
+  function persist(record: StoredArtifact, stored = false, confirmVersionFirst = false) {
+    const lastSaved = referenceSavedRecords.current.get(record.id);
+    if (!confirmVersionFirst)
+      adoptLocalRecord(
+        !stored && record.kind === 'kpi-tree' && lastSaved
+          ? withSavedHistory(record, lastSaved)
+          : record,
+      );
     setStatus('Saving locally…');
     const generation = ++saveGeneration.current;
     const completion = writeQueue.current
-      .then(() => {
-        serializeHostNativeArtifact(record, hostNativeLimitOf(record.kind));
-        return stored ? undefined : storage.put(record);
+      .then(async () => {
+        const previous = referenceSavedRecords.current.get(record.id);
+        const guarded = !stored && record.kind === 'kpi-tree';
+        // A queued edit may have started while this tab was committing a version.
+        const next =
+          guarded && !confirmVersionFirst && previous ? withSavedHistory(record, previous) : record;
+        serializeHostNativeArtifact(next, hostNativeLimitOf(next.kind));
+        if (guarded) {
+          if (!(await storage.putIfUnchanged(next, previous)))
+            throw new Error(
+              '別のタブで保存内容が更新されました。編集内容をJSONに書き出してから再読み込みしてください。',
+            );
+        } else if (!stored) await storage.put(next);
+        return next;
       })
-      .then(() => {
+      .then((record) => {
         const priorSource = referenceSavedRecords.current.get(record.id);
         referenceSavedRecords.current.set(record.id, record);
+        if (record.kind === 'kpi-tree' && !stored) {
+          const local = recordsRef.current.find(({ id }) => id === record.id);
+          if (local) {
+            const confirmed = withSavedHistory(local, record);
+            if (confirmed !== local) adoptLocalRecord(confirmed);
+          }
+        }
         if (
           kindHooks(record.kind).feedsAnimationCatalog &&
           (priorSource?.name !== record.name || priorSource?.versions !== record.versions)
@@ -1080,8 +1123,10 @@ export default function App({
             saved: refOccurrences(saved.id, captured),
           },
         ]);
-      if (!(await persist(result)))
+      if (!(await persist(result, false, result.kind === 'kpi-tree'))) {
+        if (result.kind === 'kpi-tree') return;
         throw new Error('Versionを保存できませんでした。参照更新は通知されていません。');
+      }
       setError('');
       setReason('');
       editorEvents.emit('version', {
@@ -1304,12 +1349,20 @@ export default function App({
           portable = portableCadRecord({
             ...confirmedRecord,
             cadResources: shared?.mediaUrl
-              ? await sharedCharacterExportResources(confirmedRecord, sharedSession.confirmed.revision, shared.mediaUrl)
+              ? await sharedCharacterExportResources(
+                  confirmedRecord,
+                  sharedSession.confirmed.revision,
+                  shared.mediaUrl,
+                )
               : localCharacterResources(confirmedRecord, recordsRef.current),
           });
           await validateCadRecord(portable);
         }
-        downloadText(`${active.name}.artifact.json`, serializeArtifact(portable), 'application/json');
+        downloadText(
+          `${active.name}.artifact.json`,
+          serializeArtifact(portable),
+          'application/json',
+        );
       } catch (error) {
         setError(error instanceof Error ? error.message : String(error));
       }

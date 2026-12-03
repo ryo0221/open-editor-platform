@@ -35,6 +35,12 @@ E2E_SUITE=office npm run test:e2e -- tests/e2e/kpi-tree-playground.spec.ts tests
 
 独立Hostの既存7件と移行の試験は共通の `kpi-tree.embed` とnightlyのグループ2から実行できる。nightly全体の実行とは別に、上記コマンドで対象スイートを実行する。スクリーンショットとtraceはローカルのPlaywright出力に保持する。
 
+## 保存の競合と出版の拒否
+
+通常PlaygroundでKPIの下書きや版を書き込むときは、そのタブが直前に保存または読み込んだレコードとIndexedDBの現在値を照合する。変更を検出した場合は書き込みを拒否し、そのタブの編集を残す。JSONに書き出してから再読み込みすると、別タブが確定した版を開ける。確定版はIndexedDBへの保存成功後に履歴へ表示する。
+
+推定値の許可不足などで出版を拒否した場合は、新しいrunを台帳へ追加しない。新規runとData・receipt・依存索引は、出版の適格性を確認してから同じIndexedDBトランザクションで保存する。途中の書き込みに失敗した場合も、新規runと出版レコードはどちらも残らない。
+
 ## 確認項目
 
 | 条件         | 検証点                                                                                                                        |

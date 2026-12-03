@@ -4,6 +4,12 @@ const database = 'ep-kpi-local-v1';
 const records = 'records';
 const channelName = 'ep-kpi-local-changes';
 
+interface RecordWrite {
+  key: string;
+  expected: string | null;
+  value: string;
+}
+
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(database, 1);
@@ -30,10 +36,16 @@ export const browserKpiStorage = {
       db.close();
     }
   },
-  async compareAndSet(
+  compareAndSet(
     key: string,
     expected: string | null,
     value: string,
+    guard?: () => void,
+  ): Promise<boolean> {
+    return browserKpiStorage.compareAndSetAll([{ key, expected, value }], guard);
+  },
+  async compareAndSetAll(
+    writes: readonly [RecordWrite, ...RecordWrite[]],
     guard?: () => void,
   ): Promise<boolean> {
     const db = await open();
@@ -41,23 +53,26 @@ export const browserKpiStorage = {
       return await new Promise((resolve, reject) => {
         const tx = db.transaction(records, 'readwrite');
         const store = tx.objectStore(records);
+        let matching = 0;
         let written = false;
         let failure: unknown;
         tx.oncomplete = () => resolve(written);
         tx.onabort = () =>
           reject(failure ?? tx.error ?? new Error('KPI storage transaction aborted'));
-        const request = store.get(key);
-        request.onsuccess = () => {
-          if ((request.result ?? null) !== expected) return;
-          try {
-            guard?.();
-            store.put(value, key);
-            written = true;
-          } catch (error) {
-            failure = error;
-            tx.abort();
-          }
-        };
+        for (const { key, expected } of writes) {
+          const request = store.get(key);
+          request.onsuccess = () => {
+            if ((request.result ?? null) !== expected || ++matching !== writes.length) return;
+            try {
+              guard?.();
+              for (const write of writes) store.put(write.value, write.key);
+              written = true;
+            } catch (error) {
+              failure = error;
+              tx.abort();
+            }
+          };
+        }
       });
     } finally {
       db.close();

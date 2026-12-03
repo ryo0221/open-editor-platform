@@ -10,6 +10,13 @@ async function setReadOnly(page: Page, value: boolean) {
   await page.keyboard.press('Escape');
 }
 
+async function setMarginTarget(page: Page, value: string) {
+  const inspector = page.getByRole('complementary', { name: '選択した指標' });
+  await inspector.getByRole('button', { name: '目標を編集' }).click();
+  await inspector.getByRole('textbox', { name: '目標値', exact: false }).fill(value);
+  await inspector.getByRole('button', { name: '変更を反映' }).click();
+}
+
 test('edits, saves, reopens and imports a KPI tree through the normal library', async ({
   page,
 }, info) => {
@@ -74,6 +81,56 @@ test('edits, saves, reopens and imports a KPI tree through the normal library', 
   await page.screenshot({ path: info.outputPath('kpi-playground.png'), fullPage: true });
 });
 
+test('a stale Playground tab retains its local draft without replacing saved versions', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/');
+  await create(page, 'kpi-tree');
+  await save(page, 1);
+  const original = await nativeArtifact(page);
+  const stale = await context.newPage();
+  await stale.goto('/');
+  const staleGoal = stale.getByRole('region', { name: '営業利益率', exact: true });
+  await expect(staleGoal.locator('[data-series="目標"]')).toContainText('10%');
+
+  await setMarginTarget(page, '0.12');
+  await save(page, 2);
+  const winner = await nativeArtifact(page);
+  expect(winner.versions[0]).toEqual(original.versions[0]);
+
+  await setMarginTarget(stale, '0.13');
+  const saveStatus = stale.locator('.save-status');
+  await expect(saveStatus).toHaveText('Not saved');
+  await expect(stale.getByRole('alert')).toContainText('別のタブで保存内容が更新されました');
+  await expect(staleGoal.locator('[data-series="目標"]')).toContainText('13%');
+  const saveVersion = stale.getByRole('button', { name: 'Save version', exact: true });
+  await saveVersion.click();
+  await stale
+    .getByRole('dialog', { name: 'Save immutable version' })
+    .getByRole('button', { name: 'この版を保存' })
+    .click();
+  await expect(saveVersion).toBeEnabled();
+  await expect(saveStatus).toHaveText('Not saved');
+  await expect(stale.getByRole('alert')).toContainText('別のタブで保存内容が更新されました');
+  const recovered = await nativeArtifact(stale);
+  expect(recovered.versions).toEqual(original.versions);
+  assertKpiContent(recovered.draft.content);
+  expect(recovered.draft.content.observations).toContainEqual(
+    expect.objectContaining({
+      definitionId: 'margin',
+      periodKey: '2026-06',
+      series: 'target',
+      datum: expect.objectContaining({ decimal: '0.13' }),
+    }),
+  );
+
+  await stale.reload({ waitUntil: 'domcontentloaded' });
+  await expect(staleGoal.locator('[data-series="目標"]')).toContainText('12%');
+  expect((await nativeArtifact(stale)).versions).toEqual(winner.versions);
+  await stale.close();
+});
+
 test('publishes the chosen saved month and reads the old result after reload and a new version', async ({
   page,
 }, info) => {
@@ -89,10 +146,32 @@ test('publishes the chosen saved month and reads the old result after reload and
   await picker.selectOption('scenario');
   await publish.click();
   await expect(inspector.getByRole('alert')).toContainText('estimate-approval-required');
+  const ledger = () => kpiStorage(page, { action: 'keys', key: 'ep-kpi-runs:v1:' });
+  const publications = () => kpiStorage(page, { action: 'keys', key: 'ep-kpi-publication:v1:' });
+  expect(await ledger()).toEqual([]);
+  expect(await publications()).toEqual([]);
+
   await inspector.getByLabel('推定値の出版を許可').check();
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (typeof key === 'string' && key.startsWith('ep-kpi-publication:v1:')) {
+        IDBObjectStore.prototype.put = put;
+        throw new DOMException('Test: publication quota', 'QuotaExceededError');
+      }
+      return put.call(this, value, key);
+    };
+  });
+  await publish.click();
+  await expect(inspector.getByRole('alert')).toContainText('Test: publication quota');
+  expect(await ledger()).toEqual([]);
+  expect(await publications()).toEqual([]);
+
   await publish.click();
   await expect(inspector.getByText('固定結果を出版しました。')).toBeVisible();
   await expect(inspector.getByText('0.04 dimensionless', { exact: true })).toBeVisible();
+  expect(await ledger()).toHaveLength(1);
+  expect(await publications()).toHaveLength(1);
 
   await picker.selectOption('target');
   await publish.click();

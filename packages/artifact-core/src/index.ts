@@ -454,6 +454,39 @@ export class IndexedDBStorage<T extends { id: string }> implements StorageAdapte
       await this.dropParts([value.id]);
     });
   }
+  /** Replace the record only when it still matches the caller's last persisted snapshot. */
+  putIfUnchanged(value: T, expected: T | undefined): Promise<boolean> {
+    return this.locked('exclusive', async () => {
+      // Compare the joined snapshot so records written before parts were introduced still work.
+      const prior = await this.request<T | undefined>('readonly', (store) => store.get(value.id));
+      const current = prior ? (await this.joined([prior]))[0] : undefined;
+      if (!canonicalEqual(current, expected)) return false;
+      const [stub] = await this.writeParts([value]);
+      let written = false;
+      let failure: unknown;
+      try {
+        await this.request<T | undefined>('readwrite', (store) => {
+          const request = store.get(value.id);
+          request.onsuccess = () => {
+            // The comparison and write share a transaction even without Web Locks.
+            if (!canonicalEqual(request.result, prior)) return;
+            try {
+              store.put(stub);
+              written = true;
+            } catch (error) {
+              failure = error;
+              store.transaction.abort();
+            }
+          };
+          return request;
+        });
+      } catch (error) {
+        throw failure ?? error;
+      }
+      if (written && prior && this.outOfLine?.keys(prior).length) await this.dropParts([value.id]);
+      return written;
+    });
+  }
   putIfAbsent(value: T): Promise<T> {
     return this.locked('exclusive', async () => {
       const existing = await this.getJoined(value.id);
