@@ -54,6 +54,42 @@ test('uses the exact saved comparison, with an explicit effective month and sing
   ).rejects.toThrow('source-hash-mismatch');
 });
 
+test('starts savings at the later of the selected forecast month and saved effective month', async () => {
+  const model = expenseProcessExample();
+  const avoidance = model.comparisons[0].inputs.avoidance;
+  if (avoidance.state !== 'confirmed')
+    throw new Error('fixture requires a confirmed staffing rule');
+  avoidance.effectiveMonth = '2026-07';
+  const saved = await commitVersion(
+    createArtifact('business-process', 'expense', model),
+    null,
+    null,
+  );
+  const selection = {
+    artifactId: saved.id,
+    versionId: saved.versions[0].versionId,
+    comparisonId: 'expense-comparison',
+    effectStart: '2026-06',
+    operatingStart: '2026-06',
+    allowEstimated: true,
+    currency: 'JPY',
+  };
+  const july = await processInvestmentForecast(saved, selection);
+  expect(july).toMatchObject({
+    roiPercent: '175',
+    paybackMonths: 5,
+    effectStart: '2026-07',
+    estimated: true,
+  });
+  expect(july.periods.slice(0, 2)).toMatchObject([{ savings: '0' }, { savings: '150000' }]);
+  await expect(
+    processInvestmentForecast(saved, { ...selection, allowEstimated: false }),
+  ).rejects.toThrow('推定値');
+  await expect(
+    processInvestmentForecast(saved, { ...selection, effectStart: '2026-08' }),
+  ).resolves.toMatchObject({ roiPercent: '150', paybackMonths: 6, effectStart: '2026-08' });
+});
+
 test('allows an estimated source only when specified; unknown values stay unpublishable', async () => {
   const model = expenseProcessExample();
   const inputs = model.comparisons[0].inputs;

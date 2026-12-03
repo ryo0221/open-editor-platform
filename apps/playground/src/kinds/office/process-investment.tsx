@@ -200,6 +200,7 @@ export function ProcessInvestment({ host, currency }: { host: SurfaceHost; curre
             引用元 版 {result.sourceRevision} · 比較 {result.pin.comparisonId} ·{' '}
             {result.estimated ? '推定値を含む' : '確認済みの前提'}
           </p>
+          <p>試算に使った効果の開始月 {result.effectStart}</p>
           <p>
             12か月のROI {result.roiPercent === null ? '未算出' : `${result.roiPercent}%`} · 回収期間{' '}
             {result.paybackMonths === null ? '期間内の回収なし' : `${result.paybackMonths}か月`}{' '}

@@ -21,9 +21,9 @@ export function RouteAllocation({
 }) {
   const workload = comparison.inputs[side];
   const saved = new Map(workload.counts.map(({ routeId, cases }) => [routeId, cases]));
-  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [draft, setDraft] = useState(() => new Map<string, string>());
   const names = routeLabels(variant);
-  const value = (id: string) => draft[id] ?? String(saved.get(id) ?? 0);
+  const value = (id: string) => draft.get(id) ?? String(saved.get(id) ?? 0);
   return (
     <details className="business-process-decision">
       <summary>経路の件数配分</summary>
@@ -46,7 +46,7 @@ export function RouteAllocation({
               ),
             )
           )
-            setDraft({});
+            setDraft(new Map());
         }}
       >
         {variant.routes.map(({ id }) => (
@@ -59,12 +59,12 @@ export function RouteAllocation({
               readOnly={readOnly}
               onChange={(event) => {
                 const text = event.currentTarget.value;
-                setDraft((current) => ({ ...current, [id]: text }));
+                setDraft((current) => new Map(current).set(id, text));
               }}
             />
           </label>
         ))}
-        <button type="submit" disabled={readOnly || !Object.keys(draft).length}>
+        <button type="submit" disabled={readOnly || !draft.size}>
           件数配分を確定
         </button>
       </form>

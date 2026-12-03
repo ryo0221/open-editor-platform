@@ -9,6 +9,7 @@ import {
 } from '@editor-platform/business-finance-core';
 import {
   assertProcessContent,
+  expenseProcessExample,
   prepareSavedProcessComparison,
 } from '@editor-platform/business-process-core';
 
@@ -309,6 +310,53 @@ test('copies a scenario, previews sensitivity, and applies a proposal with nativ
   await expect(profit).toHaveText('140000（推定） JPY');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(profit).toHaveText('100000 JPY');
+});
+
+test('preserves imported route counts whose IDs are JavaScript property names', async ({
+  page,
+}) => {
+  const model = expenseProcessExample();
+  const variant = model.variants[1];
+  variant.routes[0].id = 'constructor';
+  variant.edges.push(
+    { id: 'automatic', from: 'to-be-start', to: 'to-be-end', kind: 'normal' },
+    { id: 'exceptional', from: 'to-be-start', to: 'to-be-end', kind: 'exception' },
+  );
+  variant.routes.push(
+    { id: 'toString', steps: [{ edgeId: 'automatic' }] },
+    { id: 'other-route', steps: [{ edgeId: 'exceptional' }] },
+  );
+  model.comparisons[0].inputs.candidate.counts = [
+    { routeId: 'constructor', cases: 450 },
+    { routeId: 'toString', cases: 100 },
+    { routeId: 'other-route', cases: 50 },
+  ];
+  await page.goto('/');
+  await page.getByLabel('Import artifact', { exact: true }).setInputFiles({
+    name: 'process.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        ...createArtifact('business-process', '経路IDの検証', model),
+        annotations: [],
+      }),
+    ),
+  });
+  await page.getByRole('combobox', { name: '表示する案', exact: true }).selectOption('to-be');
+  await page.getByText('経路の件数配分', { exact: true }).click();
+  await expect(page.getByTestId('process-route-allocation-constructor')).toHaveValue('450');
+  await expect(page.getByTestId('process-route-allocation-toString')).toHaveValue('100');
+  await page.getByTestId('process-route-allocation-toString').fill('75');
+  await page.getByTestId('process-route-allocation-other-route').fill('75');
+  await page.getByRole('button', { name: '件数配分を確定' }).click();
+  await save(page, 1);
+  const content = (await nativeArtifact(page)).versions[0].content;
+  assertProcessContent(content);
+  expect(content.comparisons[0].inputs.candidate.counts).toEqual([
+    { routeId: 'constructor', cases: 450 },
+    { routeId: 'toString', cases: 75 },
+    { routeId: 'other-route', cases: 75 },
+  ]);
 });
 
 test('forecasts investment from an explicitly selected saved process comparison', async ({
