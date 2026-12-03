@@ -5,7 +5,7 @@ import {
   prepareProcessEdit,
   type ProcessVariant,
 } from '@editor-platform/business-process-core';
-import { insertTask, removeTask } from './structure';
+import { decisionBranchEdits, insertTask, removeTask } from './structure';
 
 test('rewrites a parallel branch while retaining the comparison and retiring replaced IDs', () => {
   const original = expenseProcessExample();
@@ -62,4 +62,35 @@ test('rewrites a parallel branch while retaining the comparison and retiring rep
   expect(restored.retiredIds).toEqual(['branch', 'inserted', 'inserted-in', 'inserted-out']);
   expect(restored.comparisons).toEqual(original.comparisons);
   expect(evaluateComparison(restored, 'expense-comparison')).toEqual(baseline);
+
+  const other = { ...model.comparisons[0], id: 'other-comparison' };
+  const shared = { ...model, comparisons: [...model.comparisons, other] };
+  const request = {
+    edgeId: 'branch',
+    routeId: 'to-be-route',
+    id: 'decision',
+    title: '例外確認',
+    cases: 150,
+  };
+  expect(() =>
+    decisionBranchEdits(shared, 'expense-comparison', 'to-be', {
+      ...request,
+      cases: 601,
+    }),
+  ).toThrow('分岐元の件数以内');
+  const edits = decisionBranchEdits(shared, 'expense-comparison', 'to-be', request);
+  const branched = prepareProcessEdit(shared, edits).apply(shared);
+  expect(branched.retiredIds).toContain('branch');
+  expect(branched.comparisons[0].inputs.candidate).toMatchObject({
+    totalCases: 600,
+    counts: [
+      { routeId: 'to-be-route', cases: 450 },
+      { routeId: 'decision-route', cases: 150 },
+    ],
+  });
+  expect(branched.comparisons[1]).toEqual(other);
+  expect(evaluateComparison(branched, 'other-comparison')).toEqual(baseline);
+  expect(evaluateComparison(branched, 'expense-comparison').candidate.humanMinutes.state).toBe(
+    'unknown',
+  );
 });

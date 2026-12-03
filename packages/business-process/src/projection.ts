@@ -36,6 +36,29 @@ export const processGraphProfile: GraphProfile = {
 export function projectProcessVariant(variant: ProcessVariant): GraphDocument {
   const gaps = 228;
   const lanes = new Map(variant.lanes.map((lane, index) => [lane.id, index]));
+  const kinds = new Map(variant.nodes.map((node) => [node.id, node.kind]));
+  const splitByTarget = new Map(
+    variant.edges
+      .filter((edge) => edge.kind === 'normal' && kinds.get(edge.from) === 'xorSplit')
+      .map((edge) => [edge.to, edge.from]),
+  );
+  const branchTasks = new Set(
+    variant.edges
+      .filter(
+        (edge) =>
+          edge.kind === 'normal' &&
+          kinds.get(edge.from) === 'task' &&
+          kinds.get(edge.to) === 'xorJoin' &&
+          variant.edges.some(
+            (bypass) =>
+              bypass.kind === 'normal' &&
+              bypass.from === splitByTarget.get(edge.from) &&
+              bypass.to === edge.to,
+          ),
+      )
+      .map((edge) => edge.from),
+  );
+  const laneHeight = branchTasks.size ? 245 : 155;
   const nodes = variant.nodes.map((node) => ({
     id: node.id,
     type: node.kind,
@@ -65,11 +88,20 @@ export function projectProcessVariant(variant: ProcessVariant): GraphDocument {
       nodes: Object.fromEntries(
         variant.nodes.map((node, index) => [
           node.id,
-          { x: 16 + index * gaps, y: 47 + 155 * (lanes.get(node.laneId ?? '') ?? lanes.size) },
+          {
+            x: 16 + index * gaps,
+            y:
+              47 +
+              laneHeight * (lanes.get(node.laneId ?? '') ?? lanes.size) +
+              (branchTasks.has(node.id) ? 90 : 0),
+          },
         ]),
       ),
       sections: Object.fromEntries(
-        variant.lanes.map((lane, index) => [lane.id, { x: 0, y: index * 155, width, height: 145 }]),
+        variant.lanes.map((lane, index) => [
+          lane.id,
+          { x: 0, y: index * laneHeight, width, height: laneHeight - 10 },
+        ]),
       ),
     },
   };

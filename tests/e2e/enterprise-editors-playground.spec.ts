@@ -189,6 +189,68 @@ test('inserts and removes a process task with its route links in one edit each',
   await expect(hours).toHaveText('未入力');
 });
 
+test('allocates an optional process path and saves its deterministic comparison', async ({
+  page,
+}, info) => {
+  await page.goto('/');
+  await create(page, 'business-process');
+  await page.getByRole('combobox', { name: '表示する案', exact: true }).selectOption('to-be');
+  await page.getByText('業務フローの構造を編集', { exact: true }).click();
+  await page
+    .getByRole('combobox', { name: '挿入先の接続', exact: true })
+    .selectOption('to-be-enter');
+  await page.getByText('判断による分岐を追加', { exact: true }).click();
+  await page.getByRole('textbox', { name: '追加経路の作業名' }).fill('要確認の領収書を照合');
+  const cases = page.getByRole('textbox', { name: '追加経路の件数' });
+  const submit = page.getByRole('button', { name: '分岐を追加', exact: true });
+  const decision = page.getByRole('button', { name: 'Select node 追加作業が必要か', exact: true });
+  const hours = page.getByTestId('process-saved-hours');
+  await cases.fill('601');
+  await submit.click();
+  await expect(page.getByRole('alert')).toContainText('分岐元の件数以内');
+  await expect(decision).toHaveCount(0);
+  await expect(hours).toHaveText('50 人時');
+
+  await cases.fill('150');
+  await submit.click();
+  await expect(decision).toBeVisible();
+  await expect(hours).toHaveText('未入力');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(decision).toHaveCount(0);
+  await expect(hours).toHaveText('50 人時');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(decision).toBeVisible();
+  await page.getByRole('button', { name: 'Select node 要確認の領収書を照合', exact: true }).click();
+  await page
+    .getByRole('combobox', { name: '編集する時間', exact: true })
+    .selectOption('unassigned');
+  const actual = page.getByRole('textbox', { name: '人の実作業分', exact: true });
+  await actual.fill('2');
+  await actual.press('Enter');
+  await expect(hours).toHaveText('45 人時（推定）');
+  await expect(page.getByTestId('process-avoidable-cost')).toHaveText('135000 JPY（推定）');
+  await page.screenshot({ path: info.outputPath('process-decision.png') });
+  await save(page, 1);
+  await page.reload();
+  await expect(hours).toHaveText('45 人時（推定）');
+  const record = await nativeArtifact(page);
+  const version = record.versions[0];
+  const content = version.content;
+  assertProcessContent(content);
+  const comparison = content.comparisons[0];
+  const [bypass, alternative] = comparison.inputs.candidate.counts;
+  expect(bypass).toEqual({ routeId: 'to-be-route', cases: 450 });
+  expect(alternative.cases).toBe(150);
+  expect(comparison.inputs.candidate.totalCases).toBe(600);
+  const { result } = await prepareSavedProcessComparison(record, version.versionId, comparison.id);
+  expect(result.metrics).toContainEqual({
+    metricId: 'saved-labor-hours',
+    state: 'estimated',
+    unit: 'person-hour',
+    decimal: '45',
+  });
+});
+
 test('edits scenario assumptions independently and preserves the saved finance model', async ({
   page,
 }, info) => {

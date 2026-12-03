@@ -37,6 +37,10 @@
   gap: 0.8rem;
 }
 
+.business-process-decision {
+  margin-block: 0.65rem;
+}
+
 .business-process-surface :is(select, input, button) {
   min-height: 2.3rem;
   max-width: 100%;
