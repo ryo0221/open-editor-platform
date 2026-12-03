@@ -142,6 +142,53 @@ test('captures pending labor time in a saved process version and recomputes from
   );
 });
 
+test('inserts and removes a process task with its route links in one edit each', async ({
+  page,
+}, info) => {
+  await page.goto('/');
+  await create(page, 'business-process');
+  await page.getByRole('combobox', { name: '表示する案', exact: true }).selectOption('to-be');
+  await page.getByText('業務フローの構造を編集', { exact: true }).click();
+  await page
+    .getByRole('combobox', { name: '挿入先の接続', exact: true })
+    .selectOption('to-be-enter');
+  await page.getByRole('textbox', { name: '挿入する作業名', exact: true }).fill('領収書を分類');
+  await page.getByRole('button', { name: '作業を挿入', exact: true }).click();
+  const inserted = page.getByRole('button', { name: 'Select node 領収書を分類', exact: true });
+  await expect(inserted).toBeVisible();
+  const hours = page.getByTestId('process-saved-hours');
+  await expect(hours).toHaveText('未入力');
+  await page.screenshot({ path: info.outputPath('process-insert-task.png') });
+  const { draft } = await nativeArtifact(page);
+  assertProcessContent(draft.content);
+  const alternative = draft.content.variants.find((variant) => variant.id === 'to-be')!;
+  const task = alternative.nodes.find((node) => node.title === '領収書を分類')!;
+  expect(task.laneId).toBe('to-be-accounting');
+  expect(alternative.routes[0].steps).toEqual([
+    { edgeId: `${task.id}-in` },
+    { edgeId: `${task.id}-out` },
+    { edgeId: 'to-be-exit' },
+  ]);
+  expect(draft.content.retiredIds).toContain('to-be-enter');
+  const remove = page.getByRole('button', { name: '選択した作業を削除', exact: true });
+  const elapsed = page.getByRole('textbox', { name: '作業の経過分', exact: true });
+  await elapsed.fill('8');
+  await remove.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('編集中の入力');
+  await expect(elapsed).toBeFocused();
+  await expect(elapsed).toHaveValue('8');
+  await expect(inserted).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(elapsed).toHaveValue('');
+  await remove.click();
+  await expect(inserted).toHaveCount(0);
+  await expect(hours).toHaveText('50 人時');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(inserted).toBeVisible();
+  await expect(hours).toHaveText('未入力');
+});
+
 test('edits scenario assumptions independently and preserves the saved finance model', async ({
   page,
 }, info) => {
@@ -376,4 +423,58 @@ test('compares the same month across scenarios and updates after an override', a
     .filter({ has: page.getByRole('rowheader', { name: '楽観', exact: true }) });
   await expect(optimisticJuly.getByRole('cell', { name: /-60000.*資金不足/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath('finance-scenario-comparison.png') });
+
+  const inherit = page.getByRole('button', { name: 'この前提を基準に戻す', exact: true });
+  await quantity.fill('81');
+  await quantity.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(inherit).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('編集中の入力');
+  await expect(quantity).toBeFocused();
+  await expect(quantity).toHaveValue('81');
+  await page.keyboard.press('Escape');
+  await expect(quantity).toHaveValue('80');
+  await inherit.click();
+  await expect(page.getByText('基準から継承')).toBeVisible();
+  await expect(quantity).toHaveValue('100');
+  await expect(optimisticJuly.getByRole('cell', { name: '100000', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(quantity).toHaveValue('80');
+  await expect(
+    optimisticJuly.getByRole('cell', { name: '20000（推定）', exact: true }),
+  ).toBeVisible();
+});
+
+test('preserves composing or invalid numeric input when switching enterprise artifacts', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await create(page, 'business-finance');
+  await create(page, 'business-process');
+  await page.getByRole('button', { name: 'Toggle library', exact: true }).click();
+  const finance = page.getByRole('button', { name: /サブスク事業の収支計画/ });
+  const process = page.getByRole('button', { name: /経費精算の業務改善/ });
+  const cases = page.getByRole('textbox', { name: '両案の対象件数' });
+  await cases.dispatchEvent('compositionstart');
+  await cases.fill('480');
+  await cases.press('Enter');
+  await expect(page.getByTestId('process-saved-hours')).toHaveText('50 人時');
+  await finance.click();
+  await expect(cases).toHaveValue('480');
+  await expect(page.getByRole('alert')).toContainText('入力変換を確定');
+  await cases.dispatchEvent('compositionend');
+  await finance.click();
+  const quantity = page.getByRole('textbox', { name: '契約数', exact: true });
+  await expect(quantity).toHaveValue('100');
+  if (!(await process.isVisible()))
+    await page.getByRole('button', { name: 'Toggle library', exact: true }).click();
+  await quantity.fill('1.5');
+  await process.click();
+  await expect(quantity).toHaveValue('1.5');
+  await expect(quantity).toBeFocused();
+  await quantity.press('Escape');
+  await process.click();
+  await expect(cases).toHaveValue('480');
+  await expect(page.getByTestId('process-saved-hours')).toHaveText('40 人時');
 });

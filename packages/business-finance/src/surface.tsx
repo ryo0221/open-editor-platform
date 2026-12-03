@@ -7,7 +7,7 @@ import {
   type InputValue,
   type Value,
 } from '@editor-platform/business-finance-core';
-import type { EditorInputs } from '@editor-platform/editor-core';
+import { EditorInputs } from '@editor-platform/editor-core';
 import { BufferedNumber } from '@editor-platform/editor-ui/buffered-number';
 import './styles.css';
 
@@ -80,6 +80,7 @@ export function BusinessFinanceSurface({
   const [selectedMonth, setMonth] = useState('');
   const [comparing, setComparing] = useState(false);
   const [error, setError] = useState('');
+  const fieldInputs = useMemo(() => inputs ?? new EditorInputs(), [inputs]);
   const scenario = content.scenarios.find((item) => item.id === scenarioId);
   const driver = content.drivers.find((item) => item.id === driverId) ?? content.drivers[0];
   const result = useMemo(() => financeReport(content, scenario?.id), [content, scenario?.id]);
@@ -105,8 +106,30 @@ export function BusinessFinanceSurface({
 
   function leaveField(next: () => void) {
     try {
-      inputs?.flush();
+      fieldInputs.flush();
       next();
+      setError('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+  function clearOverride() {
+    if (readOnly || !scenario || !override) return;
+    try {
+      fieldInputs.assertNoPendingInput();
+      const apply = prepareEdit([
+        {
+          type: 'putScenario',
+          scenario: {
+            ...scenario,
+            overrides: scenario.overrides.filter(
+              (cell) =>
+                cell.driverId !== override.driverId || cell.periodKey !== override.periodKey,
+            ),
+          },
+        },
+      ]);
+      if (!apply()) throw new Error('シナリオの前提を基準に戻せませんでした。');
       setError('');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -201,13 +224,19 @@ export function BusinessFinanceSurface({
             key={JSON.stringify([scenario?.id, driver.id, periodKey])}
             label={driverNames.get(driver.id) ?? driver.id}
             value={source && source.state !== 'unknown' ? source.decimal : ''}
-            inputs={inputs}
+            basis={JSON.stringify([driver.unit, driver.kind, override !== undefined, source])}
+            inputs={fieldInputs}
             readOnly={readOnly}
             prepare={updateDriver}
             onError={setError}
           />
         )}
         {scenario && driver && <small>{override ? 'このシナリオの前提' : '基準から継承'}</small>}
+        {override && !readOnly && (
+          <button type="button" onClick={clearOverride}>
+            この前提を基準に戻す
+          </button>
+        )}
         {driver && periodKey && (
           <>
             <p className="business-finance-input-quality">

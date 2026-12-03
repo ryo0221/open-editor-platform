@@ -84,6 +84,36 @@ it('blocks composing clean buffers and retains rejected commits', () => {
   expect(() => inputs.flush()).toThrow('変更を確定できません');
   expect(inputs.getSnapshot().dirty).toBe(1);
 });
+it('focuses unfinished manual input without preparing it before a direct edit', () => {
+  const inputs = new EditorInputs();
+  const settlingFocus = vi.fn();
+  const manualFocus = vi.fn();
+  const prepare = vi.fn();
+  let composing = true;
+  let dirty = false;
+  inputs.register({
+    label: 'Background work',
+    read: () => ({ dirty: true, settles: true }),
+    prepare,
+    focus: settlingFocus,
+  });
+  inputs.register({
+    label: 'Manual input',
+    read: () => ({ dirty, composing }),
+    prepare,
+    focus: manualFocus,
+  });
+
+  expect(() => inputs.assertNoPendingInput()).toThrow('入力変換');
+  composing = false;
+  dirty = true;
+  expect(() => inputs.assertNoPendingInput()).toThrow('編集中の入力');
+  expect(manualFocus).toHaveBeenCalledTimes(2);
+  dirty = false;
+  expect(() => inputs.assertNoPendingInput()).not.toThrow();
+  expect(settlingFocus).not.toHaveBeenCalled();
+  expect(prepare).not.toHaveBeenCalled();
+});
 it('publishes stable snapshots when pending state changes and removes unmounted buffers', () => {
   const inputs = new EditorInputs(),
     notify = vi.fn();

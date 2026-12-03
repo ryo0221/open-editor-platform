@@ -68,6 +68,20 @@ export class EditorInputs {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
+  /** Refuse an edit while manual input is unfinished, returning focus to that input. */
+  assertNoPendingInput(): void {
+    for (const boundary of this.boundaries) {
+      const { dirty, composing, settles } = boundary.read();
+      if (composing || (dirty && !settles)) {
+        boundary.focus();
+        throw new EditorInputError(
+          composing
+            ? '入力変換を確定してから操作してください。'
+            : '編集中の入力を反映するか、Escで取り消してください。',
+        );
+      }
+    }
+  }
   history(direction: 'undo' | 'redo'): boolean {
     this.assertNotFlushing();
     for (const boundary of [...this.boundaries].reverse())

@@ -6,12 +6,14 @@ import {
   type Amount,
   type ProcessContent,
   type ProcessEdit,
+  type ProcessVariant,
   type Metric,
 } from '@editor-platform/business-process-core';
-import type { EditorInputs } from '@editor-platform/editor-core';
+import { EditorInputs } from '@editor-platform/editor-core';
 import { BufferedNumber } from '@editor-platform/editor-ui/buffered-number';
 import { GraphSurface } from '@editor-platform/structured-graph';
 import { processGraphProfile, projectProcessVariant } from './projection';
+import { insertTask, removeTask, taskLinks } from './structure';
 import './styles.css';
 
 export interface BusinessProcessSurfaceProps {
@@ -47,7 +49,10 @@ export function BusinessProcessSurface({
   const [variantId, setVariant] = useState('');
   const [selectedId, setSelected] = useState('');
   const [resourceId, setResource] = useState('');
+  const [insertionEdgeId, setInsertionEdge] = useState('');
+  const [insertionTitle, setInsertionTitle] = useState('');
   const [error, setError] = useState('');
+  const fieldInputs = useMemo(() => inputs ?? new EditorInputs(), [inputs]);
   const comparison =
     content.comparisons.find((c) => c.id === comparisonId) ?? content.comparisons[0];
   const base = content.variants.find((v) => v.id === comparison?.baselineVariantId);
@@ -63,6 +68,9 @@ export function BusinessProcessSurface({
   const people = activity?.resources.filter((resource) => resource.kind === 'human') ?? [];
   const person = people.find((resource) => resource.resourceId === resourceId);
   const minutes = person?.activeMinutes ?? activity?.elapsedMinutes;
+  const normalEdges = variant?.edges.filter((edge) => edge.kind === 'normal') ?? [];
+  const insertionEdge = normalEdges.find((edge) => edge.id === insertionEdgeId) ?? normalEdges[0];
+  const nodeTitles = new Map(variant?.nodes.map((node) => [node.id, node.title]));
   const graph = useMemo(() => variant && projectProcessVariant(variant), [variant]);
   const report = useMemo(() => {
     if (!comparison) return undefined;
@@ -75,11 +83,28 @@ export function BusinessProcessSurface({
 
   function leaveField(next: () => void) {
     try {
-      inputs?.flush();
+      fieldInputs.flush();
       next();
       setError('');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  function changeStructure(update: () => ProcessVariant, selection: string) {
+    if (readOnly) return false;
+    try {
+      fieldInputs.assertNoPendingInput();
+      const apply = prepareEdit([{ type: 'putVariant', variant: update() }]);
+      if (!apply()) throw new Error('構造の変更を反映できません。');
+      setSelected(selection);
+      setResource('');
+      if (selection) select?.(selection);
+      setError('');
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return false;
     }
   }
   function pick(id: string) {
@@ -207,6 +232,60 @@ export function BusinessProcessSurface({
           />
         </div>
       )}
+      {variant && (
+        <details className="business-process-structure">
+          <summary>業務フローの構造を編集</summary>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              const title = insertionTitle.trim();
+              if (!insertionEdge || !title) return;
+              const id = `task-${crypto.randomUUID()}`;
+              if (changeStructure(() => insertTask(variant, insertionEdge.id, id, title), id))
+                setInsertionTitle('');
+            }}
+          >
+            <label>
+              挿入先の接続
+              <select
+                value={insertionEdge?.id ?? ''}
+                disabled={readOnly || !insertionEdge}
+                onChange={(event) => setInsertionEdge(event.currentTarget.value)}
+              >
+                {normalEdges.map((edge) => (
+                  <option key={edge.id} value={edge.id}>
+                    {nodeTitles.get(edge.from)} → {nodeTitles.get(edge.to)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              挿入する作業名
+              <input
+                value={insertionTitle}
+                onChange={(event) => setInsertionTitle(event.currentTarget.value)}
+                disabled={readOnly}
+              />
+            </label>
+            <button type="submit" disabled={readOnly || !insertionEdge || !insertionTitle.trim()}>
+              作業を挿入
+            </button>
+            <button
+              type="button"
+              disabled={readOnly || !task || !taskLinks(variant, task)}
+              onClick={() => {
+                if (task)
+                  changeStructure(
+                    () => removeTask(variant, task, `link-${crypto.randomUUID()}`),
+                    '',
+                  );
+              }}
+            >
+              選択した作業を削除
+            </button>
+          </form>
+        </details>
+      )}
       <div className="business-process-work">
         <label>
           作業を選択
@@ -246,7 +325,8 @@ export function BusinessProcessSurface({
               key={JSON.stringify([task.id, person?.resourceId])}
               label={person ? '人の実作業分' : '作業の経過分'}
               value={minutes.state === 'unknown' ? '' : minutes.decimal}
-              inputs={inputs}
+              basis={canonicalJson(person ?? minutes)}
+              inputs={fieldInputs}
               readOnly={readOnly}
               onError={setError}
               prepare={updateTime}
@@ -264,7 +344,8 @@ export function BusinessProcessSurface({
               key={comparison.id}
               label="両案の対象件数"
               value={String(comparison.inputs.baseline.totalCases)}
-              inputs={inputs}
+              basis={canonicalJson(comparison.inputs)}
+              inputs={fieldInputs}
               readOnly={readOnly}
               prepare={updateCases}
               onError={setError}
