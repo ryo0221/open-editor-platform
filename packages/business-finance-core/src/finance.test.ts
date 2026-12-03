@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { contentHash } from '@editor-platform/artifact-core';
+import {
+  add,
+  decimal,
+  formatDecimal,
+  multiply,
+  quantize,
+  subtract,
+} from '@editor-platform/calculation-core';
 import { EditorSession } from '@editor-platform/editor-core';
 import {
   createFinanceRunLibrary,
@@ -58,7 +66,7 @@ describe('business finance simulation', () => {
     expect(breakEvenUnits('1000', '1000', '300000', true).state).toBe('unavailable');
   });
 
-  it('finds a break-even quantity with different rate units and rounds only the final result', () => {
+  it('converts different rate units before calculating a continuous break-even quantity', () => {
     const money = subscriptionFinanceExample().money;
     const price = { decimal: '5000', unit: 'currency:JPY:0/hour' };
     const cost = { decimal: '10', unit: 'currency:JPY:0/minute' };
@@ -80,6 +88,59 @@ describe('business finance simulation', () => {
         money,
       ),
     ).toEqual({ state: 'known', decimal: '76' });
+  });
+
+  it.each(['half-even', 'half-up', 'floor', 'ceil'] as const)(
+    'finds the first count with nonnegative monthly profit under %s rounding',
+    (rounding) => {
+      for (const minorScale of [0, 2]) {
+        const money = { currency: 'JPY', minorScale, rounding };
+        const unit = `currency:JPY:${minorScale}/count`;
+        const round = (amount: ReturnType<typeof decimal>) =>
+          quantize(amount, minorScale, rounding);
+        // Compare with an independent ascending scan using the monthly account rule.
+        for (let p = 1; p <= 15; p++) {
+          const price = { coefficient: BigInt(p), scale: minorScale + 1 };
+          for (let c = 0; c < p; c++) {
+            const cost = { coefficient: BigInt(c), scale: minorScale + 1 };
+            for (const f of [4n, 8n, 20n]) {
+              const fixed = { coefficient: f, scale: minorScale + 1 };
+              const roundedFixed = round(fixed);
+              const profit = (n: bigint) =>
+                subtract(
+                  round(multiply({ coefficient: n, scale: 0 }, price)),
+                  add(round(multiply({ coefficient: n, scale: 0 }, cost)), roundedFixed),
+                ).coefficient;
+              let first = 0n;
+              while (profit(first) < 0n) first++;
+              expect(
+                breakEvenQuantity(
+                  { decimal: formatDecimal(price), unit },
+                  { decimal: formatDecimal(cost), unit },
+                  formatDecimal(fixed),
+                  'count',
+                  money,
+                ),
+              ).toEqual({ state: 'known', decimal: String(first) });
+            }
+          }
+        }
+      }
+    },
+  );
+
+  it('finds the rounded break-even count even when a tiny margin spans billions of counts', () => {
+    const money = subscriptionFinanceExample().money;
+    const unit = 'currency:JPY:0/count';
+    expect(
+      breakEvenQuantity(
+        { decimal: '0.000000000001', unit },
+        { decimal: '0', unit },
+        '1',
+        'count',
+        money,
+      ),
+    ).toEqual({ state: 'known', decimal: '500000000001' });
   });
 
   it('counts an opening receivable, capital payments and depreciation independently', () => {

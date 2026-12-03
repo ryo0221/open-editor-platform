@@ -29,6 +29,7 @@ import {
   type Value,
 } from './model';
 import { assertFinanceContent, assertFinanceInput, orderFinanceFormulas } from './validation';
+import { firstRoundedBreakEven } from './rounded-break-even';
 
 const ZERO: Value = { state: 'known', decimal: '0' };
 const hasValue = (value: Value): value is Extract<Value, { decimal: string }> => 'decimal' in value;
@@ -321,6 +322,30 @@ export function breakEvenQuantity(
   const moneyUnit = financeCurrency(money);
   if (!sameDimension(priceUnit, moneyUnit) || !sameDimension(costUnit, moneyUnit))
     throw new CalculationError('unit-mismatch');
+  if (quantityUnit === 'count') {
+    const revenue = convert(decimal(price.decimal), priceUnit, moneyUnit);
+    const cost = convert(decimal(variableCost.decimal), costUnit, moneyUnit);
+    const fixed = decimal(fixedCost);
+    if (!positiveMargin(revenue, cost, fixed)) return noPositiveMargin;
+    const roundedFixed = quantize(fixed, money.minorScale, money.rounding);
+    const quantity = {
+      coefficient: firstRoundedBreakEven(
+        revenue,
+        cost,
+        roundedFixed,
+        money.minorScale,
+        money.rounding,
+      ),
+      scale: 0,
+    };
+    assertPersistable(quantity);
+    const revenueAmount = multiply(revenue, quantity);
+    const costAmount = multiply(cost, quantity);
+    assertPersistable(revenueAmount);
+    assertPersistable(costAmount);
+    assertPersistable(add(quantize(costAmount, money.minorScale, money.rounding), roundedFixed));
+    return { state: 'known', decimal: formatDecimal(quantity) } as const;
+  }
   const priceFactor = unitInfo(priceUnit);
   const costFactor = unitInfo(costUnit);
   // Keep both rates on the same rational denominator, without rounding before finding the margin.
@@ -330,16 +355,22 @@ export function breakEvenQuantity(
     scaled(price.decimal, priceFactor.numerator * costFactor.denominator),
     scaled(variableCost.decimal, costFactor.numerator * priceFactor.denominator),
     scaled(fixedCost, priceFactor.denominator * costFactor.denominator),
-    quantityUnit === 'count',
+    false,
   );
 }
 
-function breakEven(price: Decimal, variableCost: Decimal, fixedCost: Decimal, discrete: boolean) {
-  const marginal = subtract(price, variableCost);
+const noPositiveMargin = { state: 'unavailable', code: 'non-positive-margin' } as const;
+
+function positiveMargin(price: Decimal, variableCost: Decimal, fixedCost: Decimal) {
   if (fixedCost.coefficient < 0n || variableCost.coefficient < 0n)
     throw new CalculationError('negative-cost');
-  if (marginal.coefficient <= 0n)
-    return { state: 'unavailable', code: 'non-positive-margin' } as const;
+  const margin = subtract(price, variableCost);
+  return margin.coefficient > 0n ? margin : undefined;
+}
+
+function breakEven(price: Decimal, variableCost: Decimal, fixedCost: Decimal, discrete: boolean) {
+  const marginal = positiveMargin(price, variableCost, fixedCost);
+  if (!marginal) return noPositiveMargin;
   return {
     state: 'known',
     decimal: formatDecimal(

@@ -313,6 +313,41 @@ test('expresses break-even in the model quantity unit when its unit prices use d
   await expect(page.getByText(/損益分岐の契約数/)).toHaveCount(0);
 });
 
+test('the displayed whole-contract break-even agrees with rounded monthly profit', async ({
+  page,
+}) => {
+  const model = subscriptionFinanceExample();
+  for (const [id, decimal] of Object.entries({
+    price: '1.4',
+    'unit-cost': '0.6',
+    fixed: '0.8',
+    quantity: '1',
+  })) {
+    model.drivers.find((driver) => driver.id === id)!.inputs[0].value = {
+      state: 'confirmed',
+      decimal,
+    };
+  }
+  await page.goto('/');
+  const artifact = createArtifact('business-finance', '端数を含む契約モデル', model);
+  await page
+    .locator('input[type=file]')
+    .first()
+    .setInputFiles({
+      name: 'finance-rounded-break-even.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(artifact)),
+    });
+  const profit = page.getByTestId('finance-profit');
+  await expect(profit).toHaveText('-1 JPY');
+  const count = page.getByText('損益分岐の契約数').locator('..').locator('dd');
+  await expect(count).toHaveText('2 件');
+  const contracts = page.getByRole('textbox', { name: '契約数', exact: true });
+  await contracts.fill((await count.innerText()).split(' ')[0]);
+  await contracts.press('Enter');
+  await expect(profit).toHaveText('1（推定） JPY');
+});
+
 test('keeps an unfinished formula when saving or switching, then saves the explicit change', async ({
   page,
 }) => {
