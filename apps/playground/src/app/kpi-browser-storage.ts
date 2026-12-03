@@ -10,6 +10,12 @@ interface RecordWrite {
   value: string;
 }
 
+interface RecordCheck {
+  key: string;
+  /** Throw to abort the transaction without writing. */
+  validate(current: string | null): void;
+}
+
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(database, 1);
@@ -55,7 +61,7 @@ export const browserKpiStorage = {
     return browserKpiStorage.compareAndSetAll([{ key, expected, value }], guard);
   },
   async compareAndSetAll(
-    writes: readonly [RecordWrite, ...RecordWrite[]],
+    entries: readonly [RecordWrite, ...(RecordWrite | RecordCheck)[]],
     guard?: () => void,
   ): Promise<boolean> {
     const db = await open();
@@ -69,13 +75,16 @@ export const browserKpiStorage = {
         tx.oncomplete = () => resolve(written);
         tx.onabort = () =>
           reject(failure ?? tx.error ?? new Error('KPI storage transaction aborted'));
-        for (const { key, expected } of writes) {
-          const request = store.get(key);
+        for (const entry of entries) {
+          const request = store.get(entry.key);
           request.onsuccess = () => {
-            if ((request.result ?? null) !== expected || ++matching !== writes.length) return;
             try {
+              const current = request.result ?? null;
+              if ('validate' in entry) entry.validate(current);
+              else if (current !== entry.expected) return;
+              if (++matching !== entries.length) return;
               guard?.();
-              for (const write of writes) store.put(write.value, write.key);
+              for (const write of entries) if ('value' in write) store.put(write.value, write.key);
               written = true;
             } catch (error) {
               failure = error;

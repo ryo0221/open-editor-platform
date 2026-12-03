@@ -378,3 +378,64 @@ test('a retained run must still exist when the fixed result is returned', async 
   await expect(result).toHaveCount(0);
   await tab.close();
 });
+
+test('a new publication cannot commit when its reused run disappears', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/');
+  await create(page, 'kpi-tree');
+  await save(page, 1);
+  const inspector = page.getByRole('complementary', { name: '選択した指標' });
+  await inspector.getByText('固定結果', { exact: true }).click();
+  await inspector.getByLabel('固定する系列').selectOption('forecast');
+  const publish = inspector.getByRole('button', { name: 'Dataに出版' });
+  const allowEstimates = inspector.getByLabel('推定値の出版を許可');
+  const success = inspector.getByText('固定結果を出版しました。');
+  const result = inspector.getByText('0.05 dimensionless', { exact: true });
+  await expect(allowEstimates).not.toBeChecked();
+  await publish.click();
+  await expect(success).toBeVisible();
+  await expect(result).toBeVisible();
+
+  const publications = () => kpiStorage(page, { action: 'keys', key: 'ep-kpi-publication:v1:' });
+  const [firstKey] = (await publications()) as string[];
+  const first = JSON.parse((await kpiStorage(page, { action: 'get', key: firstKey })) as string);
+  const { source, runId } = first.receipt;
+  const nextId = await contentHash({ source, runId, allowEstimated: true });
+  const nextKey = `ep-kpi-publication:v1:${nextId}`;
+  const runKey = `ep-kpi-runs:v1:${source.artifactId}`;
+  const savedLedger = (await kpiStorage(page, { action: 'get', key: runKey })) as string;
+  const tab = await context.newPage();
+  await tab.goto('/');
+
+  await allowEstimates.check();
+  const withoutInputs = JSON.stringify({ ...JSON.parse(savedLedger), inputsByHash: {} });
+  for (const change of [{ action: 'delete' }, { action: 'put', value: withoutInputs }] as const) {
+    const verification = await pauseVerificationAfterRead(page, nextKey);
+    await publish.click();
+    try {
+      await verification.wait();
+      await kpiStorage(tab, { ...change, key: runKey, notify: false });
+    } finally {
+      await verification.resume();
+    }
+    await expect(publish).toBeEnabled();
+    expect(await publications()).toEqual([firstKey]);
+    await expect(inspector.getByRole('alert')).toContainText('publication-source-unavailable');
+    await expect(success).toHaveCount(0);
+    await expect(result).toHaveCount(0);
+    await kpiStorage(tab, { action: 'put', key: runKey, value: savedLedger, notify: false });
+  }
+
+  await publish.click();
+  await expect(success).toBeVisible();
+  await expect(result).toBeVisible();
+  expect(await publications()).toHaveLength(2);
+  const second = JSON.parse((await kpiStorage(page, { action: 'get', key: nextKey })) as string);
+  expect(second.receipt.runId).toBe(runId);
+  expect(await kpiStorage(page, { action: 'get', key: runKey })).toBe(savedLedger);
+  await inspector.getByRole('button', { name: '固定結果を開く' }).click();
+  await expect(inspector.getByText('固定結果を開きました。')).toBeVisible();
+  await tab.close();
+});

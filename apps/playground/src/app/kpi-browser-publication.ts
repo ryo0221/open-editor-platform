@@ -18,8 +18,8 @@ import {
 
 export const kpiRunStorageKey = (source: KpiRunSource) => 'ep-kpi-runs:v1:' + source.artifactId;
 
-function retainsRun(raw: string | null, run: KpiRun) {
-  if (raw === null) return false;
+function assertRunRetained(raw: string | null, run: KpiRun) {
+  if (raw === null) throw new CalculationError('publication-source-unavailable');
   const value: unknown = JSON.parse(raw);
   assertJson(value);
   const { schemaVersion, runs, inputsByHash } = record(value, [
@@ -34,14 +34,15 @@ function retainsRun(raw: string | null, run: KpiRun) {
     typeof inputsByHash !== 'object' ||
     Array.isArray(inputsByHash)
   )
-    return false;
+    throw new CalculationError('publication-source-unavailable');
   const { inputs, ...entry } = run;
   const matching = runs.filter((row) => row?.runId === run.runId);
-  return (
-    matching.length === 1 &&
-    canonicalEqual(matching[0], entry) &&
-    canonicalEqual((inputsByHash as Record<string, unknown>)[run.inputSnapshotHash], inputs)
-  );
+  if (
+    matching.length !== 1 ||
+    !canonicalEqual(matching[0], entry) ||
+    !canonicalEqual((inputsByHash as Record<string, unknown>)[run.inputSnapshotHash], inputs)
+  )
+    throw new CalculationError('publication-source-unavailable');
 }
 
 export async function kpiBrowserRequest(
@@ -125,16 +126,16 @@ export function browserKpiPublication(
             kpiRunStorageKey(run.source),
           ]);
           if (current !== raw) throw new CalculationError('publication-storage-changed');
-          if (!retainsRun(ledger, run))
-            throw new CalculationError('publication-source-unavailable');
+          assertRunRetained(ledger, run);
         },
-        async setItem(key, value, guard) {
+        async setItem(key, value, run, guard) {
           const output = { key, expected: null, value };
+          const runKey = kpiRunStorageKey(run.source);
           if (staged) {
             // This port is called after the Host has accepted the selected values.
             const next = await retainKpiRun(staged.before.retained, staged.run);
             const ledger = {
-              key: kpiRunStorageKey(staged.run.source),
+              key: runKey,
               expected: staged.before.raw,
               value: JSON.stringify(next),
             };
@@ -145,7 +146,13 @@ export function browserKpiPublication(
               })
             )
               return;
-          } else if (await browserKpiStorage.compareAndSet(key, null, value, guard)) return;
+          } else if (
+            await browserKpiStorage.compareAndSetAll(
+              [output, { key: runKey, validate: (current) => assertRunRetained(current, run) }],
+              guard,
+            )
+          )
+            return;
           throw new CalculationError('publication-storage-conflict');
         },
       },

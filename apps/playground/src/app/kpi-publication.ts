@@ -57,7 +57,8 @@ interface LocalKpiPublicationOptions {
     getItem(key: string): string | null | Promise<string | null>;
     /** Recheck the publication and the exact run used to verify it against current storage. */
     assertCurrent(key: string, raw: string, run: KpiRun): Promise<void>;
-    setItem(key: string, value: string, guard: () => void): void | Promise<void>;
+    /** Commit the bundle against the verified run in the same storage transaction. */
+    setItem(key: string, value: string, run: KpiRun, guard: () => void): void | Promise<void>;
   };
   /** Use one shared exclusive Web Lock per request key across tabs. */
   withLock<T>(key: string, task: () => Promise<T>): Promise<T>;
@@ -389,7 +390,7 @@ export function createLocalKpiPublicationHost({
         const encoded = JSON.stringify(bundle);
         guard();
         // The storage port commits the immutable Data, receipt and index together.
-        await storage.setItem(key, encoded, guard);
+        await storage.setItem(key, encoded, prepared.run, guard);
         guard();
         return deepFreeze({ artifact, receipt });
       });
