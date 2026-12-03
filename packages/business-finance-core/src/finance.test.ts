@@ -669,3 +669,159 @@ describe('business finance simulation', () => {
     },
   );
 });
+
+describe('adopted process values and economic events', () => {
+  const hash = 'a'.repeat(64);
+  const binding = (
+    metricId: 'avoidable-labor-cost' | 'incremental-operating-cost',
+    ids?: string[],
+  ) => ({
+    schemaVersion: 1 as const,
+    pin: { artifactId: 'process', versionId: 'v1', revision: 1, contentHash: hash },
+    selector: { comparisonId: 'c', metricId, periodKey: '2026-06' },
+    unit: 'currency:JPY:0',
+    basis: { engineVersion: 'business-process/2', basisHash: hash, resultHash: hash },
+    ...(ids ? { economicEventIds: ids } : {}),
+  });
+  const withDriver = (driver: Record<string, unknown>) => {
+    const model = subscriptionFinanceExample();
+    return { ...model, drivers: [...model.drivers, driver] };
+  };
+  const monthly = { unit: 'currency:JPY:0', kind: 'monthly' };
+
+  it('validates meanings, bindings and canonical event lists', async () => {
+    const { assertFinanceContent } = await import('./validation');
+    const bound = (value: unknown, meaning = 'gross-avoidable-cash') =>
+      withDriver({ id: 'g', ...monthly, meaning, inputs: [{ periodKey: '2026-06', value }] });
+    expect(() =>
+      assertFinanceContent(
+        bound({
+          state: 'estimated',
+          decimal: '1',
+          processBinding: binding('avoidable-labor-cost'),
+        }),
+      ),
+    ).not.toThrow();
+    // A gross saving cannot name cost components; an operating total must.
+    expect(() =>
+      assertFinanceContent(
+        bound({
+          state: 'estimated',
+          decimal: '1',
+          processBinding: binding('avoidable-labor-cost', ['a']),
+        }),
+      ),
+    ).toThrow('invalid-process-binding');
+    expect(() =>
+      assertFinanceContent(
+        bound(
+          {
+            state: 'confirmed',
+            decimal: '1',
+            processBinding: binding('incremental-operating-cost'),
+          },
+          'incremental-operating-cash',
+        ),
+      ),
+    ).toThrow('invalid-economic-events');
+    // Values land only in the driver whose meaning matches the metric, and never as actuals.
+    expect(() =>
+      assertFinanceContent(
+        bound({
+          state: 'confirmed',
+          decimal: '1',
+          processBinding: binding('incremental-operating-cost', ['a']),
+        }),
+      ),
+    ).toThrow('process-binding-destination-mismatch');
+    expect(() =>
+      assertFinanceContent(
+        bound({ state: 'observed', decimal: '1', processBinding: binding('avoidable-labor-cost') }),
+      ),
+    ).toThrow('invalid-process-binding');
+    expect(() =>
+      assertFinanceContent(
+        bound({
+          state: 'estimated',
+          decimal: '-1',
+          processBinding: binding('avoidable-labor-cost'),
+        }),
+      ),
+    ).toThrow('invalid-process-binding');
+    expect(() =>
+      assertFinanceContent(
+        withDriver({ id: 'x', ...monthly, economicEventIds: ['b', 'a'], inputs: [] }),
+      ),
+    ).toThrow('invalid-economic-events');
+    expect(() =>
+      assertFinanceContent(withDriver({ id: 'x', ...monthly, economicEventIds: [], inputs: [] })),
+    ).toThrow('invalid-economic-events');
+    expect(() =>
+      assertFinanceContent(
+        withDriver({
+          id: 'x',
+          unit: 'count',
+          kind: 'monthly',
+          economicEventIds: ['a'],
+          inputs: [],
+        }),
+      ),
+    ).toThrow('invalid-economic-events');
+    expect(() =>
+      assertFinanceContent(withDriver({ id: 'x', ...monthly, meaning: 'revenue', inputs: [] })),
+    ).toThrow('invalid-process-binding-driver');
+    const two = withDriver({ id: 'g1', ...monthly, meaning: 'gross-avoidable-cash', inputs: [] });
+    two.drivers.push({
+      id: 'g2',
+      ...monthly,
+      meaning: 'gross-avoidable-cash',
+      inputs: [],
+    } as never);
+    expect(() => assertFinanceContent(two)).toThrow('duplicate-process-binding-driver');
+    // Bindings are not accepted in scenario overrides or formula openings.
+    expect(() =>
+      prepareFinanceEdit(subscriptionFinanceExample(), [
+        {
+          type: 'putScenario',
+          scenario: {
+            id: 's',
+            overrides: [
+              {
+                driverId: 'fixed',
+                periodKey: '*',
+                value: {
+                  state: 'estimated',
+                  decimal: '1',
+                  processBinding: binding('avoidable-labor-cost'),
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    ).toThrow('invalid-process-binding');
+  });
+
+  it('evaluates an adopted value like any other monthly input', () => {
+    const model = withDriver({
+      id: 'g',
+      ...monthly,
+      meaning: 'gross-avoidable-cash',
+      inputs: [
+        {
+          periodKey: '2026-06',
+          value: {
+            state: 'estimated',
+            decimal: '150000',
+            processBinding: binding('avoidable-labor-cost'),
+          },
+        },
+      ],
+    });
+    expect(
+      evaluateFinance(model as never)
+        .series.find(({ id }) => id === 'g')
+        ?.values.map(val),
+    ).toEqual(['150000', 'missing-input', 'missing-input']);
+  });
+});

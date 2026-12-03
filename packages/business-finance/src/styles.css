@@ -116,3 +116,20 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.business-finance-binding {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid #2563eb;
+  overflow-wrap: anywhere;
+}
+.business-finance-binding div {
+  display: grid;
+  grid-template-columns: minmax(5rem, auto) minmax(0, 1fr);
+  gap: 0.5rem;
+}
+.business-finance-binding dd {
+  margin: 0;
+}

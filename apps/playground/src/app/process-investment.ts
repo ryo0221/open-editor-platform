@@ -1,9 +1,18 @@
-import type { Artifact } from '@editor-platform/artifact-core';
+import { canonicalJson, type Artifact } from '@editor-platform/artifact-core';
 import {
   evaluateComparison,
   prepareSavedProcessComparison,
+  readSavedProcessValue,
+  verifyAdoptedProcessValue,
+  type ProcessValueRequest,
 } from '@editor-platform/business-process-core';
-import { evaluateInvestment, shiftMonth } from '@editor-platform/business-finance-core';
+import {
+  evaluateInvestment,
+  prepareProcessValueAdoption,
+  shiftMonth,
+  type FinanceContent,
+} from '@editor-platform/business-finance-core';
+import { CalculationError } from '@editor-platform/calculation-core';
 
 export interface ProcessInvestmentSelection {
   artifactId: string;
@@ -107,4 +116,83 @@ export async function processInvestmentForecast(
     periods,
     ...evaluateInvestment(investment, periods),
   };
+}
+
+const adoptionMessages: Record<string, string> = {
+  'estimate-approval-required': '推定値を採用する場合は、推定値の使用を許可してください。',
+  'incompatible-comparison-period':
+    '同じ月の件数で標準化した比較だけを、その月の前提に採用できます。',
+  'source-hash-mismatch': '引用元の保存版を確認できません。',
+  'source-version-unavailable': '引用元の保存版を確認できません。',
+  'metric-not-calculable': '引用元の指標が未確定です。業務プロセス側で前提を確定してください。',
+  'missing-economic-events': '追加運用費を採用するときは、内訳の費目IDを指定してください。',
+  'duplicate-cost-event':
+    '同じ月に同じ費目IDが既に計上されています。重複する前提を外してから採用してください。',
+  'process-binding-manual-input-conflict':
+    'その月には手入力の値があります。手入力を消してから採用してください。',
+  'process-binding-unit-mismatch': '引用元と収支の通貨・桁を揃えてください。',
+  'adopted-value-mismatch': '採用値が引用元の保存版と一致しません。',
+};
+
+/** Japanese text for a calculation diagnostic. The code stays visible for support. */
+export function describeAdoptionError(error: unknown) {
+  if (error instanceof CalculationError && adoptionMessages[error.code])
+    return `${adoptionMessages[error.code]}（${error.message}）`;
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Reference Host adoption: read the pinned source, then read the Host's current copy again just
+ * before preparing the command, so a replaced or removed version is never adopted.
+ */
+export async function prepareProcessAdoption(
+  read: (artifactId: string) => Artifact<unknown> | undefined,
+  finance: unknown,
+  request: ProcessValueRequest,
+) {
+  const source = read(request.pin.artifactId);
+  if (!source) throw new CalculationError('source-version-unavailable');
+  const value = await readSavedProcessValue(source, request);
+  const current = read(request.pin.artifactId);
+  if (!current) throw new CalculationError('source-version-unavailable');
+  if (canonicalJson(await readSavedProcessValue(current, request)) !== canonicalJson(value))
+    throw new CalculationError('source-hash-mismatch');
+  return { value, command: prepareProcessValueAdoption(finance, value) };
+}
+
+export type AdoptionStatus =
+  | { state: 'current'; revision: number }
+  | { state: 'newer-version'; revision: number; latestRevision: number }
+  | { state: 'unavailable'; message: string };
+
+/** Re-verify every adopted cell against its retained source version. */
+export async function inspectProcessAdoptions(
+  finance: FinanceContent,
+  read: (artifactId: string) => Artifact<unknown> | undefined,
+) {
+  const rows = finance.drivers.flatMap((driver) =>
+    driver.inputs.flatMap(({ periodKey, value }) =>
+      'processBinding' in value ? [{ driverId: driver.id, periodKey, value }] : [],
+    ),
+  );
+  return Promise.all(
+    rows.map(async (row) => {
+      let status: AdoptionStatus;
+      try {
+        const source = read(row.value.processBinding.pin.artifactId);
+        if (!source) throw new CalculationError('source-version-unavailable');
+        const checked = await verifyAdoptedProcessValue(source, row.value);
+        status = checked.newerVersion
+          ? {
+              state: 'newer-version',
+              revision: checked.revision,
+              latestRevision: checked.latestRevision,
+            }
+          : { state: 'current', revision: checked.revision };
+      } catch (error) {
+        status = { state: 'unavailable', message: describeAdoptionError(error) };
+      }
+      return { ...row, status };
+    }),
+  );
 }

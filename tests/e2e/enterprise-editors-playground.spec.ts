@@ -914,3 +914,86 @@ test('preserves composing or invalid numeric input when switching enterprise art
   await expect(cases).toHaveValue('480');
   await expect(page.getByTestId('process-saved-hours')).toHaveText('40 人時');
 });
+
+test('adopts a saved process value into the finance plan, keeps it across a newer version, and rejects a double-counted cost', async ({
+  page,
+}, info) => {
+  await page.goto('/');
+  await create(page, 'business-process');
+  await save(page, 1);
+  const cases = page.getByRole('textbox', { name: '両案の対象件数' });
+  await cases.fill('480');
+  await cases.press('Enter');
+  await save(page, 2);
+  await create(page, 'business-finance');
+  const panel = page.getByTestId('process-adoption');
+  await panel.getByText('業務プロセスの値を前提に採用', { exact: true }).click();
+  await panel.getByRole('combobox', { name: '採用元の業務プロセス' }).selectOption({ index: 1 });
+  await panel.getByRole('combobox', { name: '採用元の保存版' }).selectOption({ index: 1 });
+  await panel.getByRole('combobox', { name: '採用する比較' }).selectOption({ index: 1 });
+  const adopt = panel.getByRole('button', { name: 'この値を前提に採用' });
+  await expect(adopt).toBeDisabled();
+  await panel.getByRole('button', { name: '値を確認' }).click();
+  await expect(panel.getByRole('alert')).toContainText('推定値の使用を許可');
+  await panel.getByRole('checkbox', { name: '推定値の採用を許可' }).check();
+  await panel.getByRole('button', { name: '値を確認' }).click();
+  await expect(panel.getByTestId('process-adoption-preview')).toContainText(
+    '回避可能人件費（総額） 150000 JPY（推定） · 版 1 · 2026-06',
+  );
+  await adopt.click();
+  await expect(panel.getByText('2026-06 の前提に採用しました。', { exact: false })).toBeVisible();
+  const adopted = panel.getByRole('table', { name: /採用済みの値/ });
+  await expect(adopted).toContainText('150000（推定）');
+  await expect(adopted).toContainText(
+    '引用元に新しい版（版 2）があります。採用値は版 1 のままです。',
+  );
+
+  await page
+    .getByRole('combobox', { name: '前提項目' })
+    .selectOption({ label: '業務改善の回避可能支出（採用値）' });
+  const source = page.getByLabel('採用した値の出典');
+  await expect(source).toContainText('版 1');
+  await expect(source).toContainText('expense-comparison · 回避可能人件費');
+  await expect(
+    page.getByRole('textbox', { name: '業務改善の回避可能支出（採用値）' }),
+  ).toBeDisabled();
+
+  // The operating cost total names its components; a manual driver may not count one again.
+  await panel
+    .getByRole('combobox', { name: '採用する指標' })
+    .selectOption('incremental-operating-cost');
+  await panel
+    .getByRole('textbox', { name: '内訳の費目ID' })
+    .fill('ai-subscription, equipment-operation');
+  await panel.getByRole('button', { name: '値を確認' }).click();
+  await expect(panel.getByTestId('process-adoption-preview')).toContainText('追加運用費 0 JPY');
+  await adopt.click();
+  await expect(adopted).toContainText('追加運用費');
+  await page.getByRole('combobox', { name: '前提項目' }).selectOption({ label: '固定費' });
+  await page.getByRole('textbox', { name: 'この前提が計上する費目ID' }).fill('ai-subscription');
+  await page.getByRole('button', { name: '費目IDを設定' }).click();
+  await expect(page.getByRole('alert').first()).toContainText('同じ費目IDが二重に計上されます');
+  await page.getByRole('textbox', { name: 'この前提が計上する費目ID' }).fill('office-rent');
+  await page.getByRole('button', { name: '費目IDを設定' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+
+  await save(page, 1);
+  const saved = (await nativeArtifact(page)).versions[0].content;
+  assertFinanceContent(saved);
+  const gross = saved.drivers.find(({ meaning }) => meaning === 'gross-avoidable-cash');
+  expect(gross?.inputs[0].value).toMatchObject({
+    state: 'estimated',
+    decimal: '150000',
+    processBinding: { pin: { revision: 1 }, selector: { periodKey: '2026-06' } },
+  });
+  expect(saved.drivers.find(({ id }) => id === 'fixed')?.economicEventIds).toEqual(['office-rent']);
+  await page.reload();
+  await page
+    .getByTestId('process-adoption')
+    .getByText('業務プロセスの値を前提に採用', { exact: true })
+    .click();
+  await expect(
+    page.getByTestId('process-adoption').getByRole('table', { name: /採用済みの値/ }),
+  ).toContainText('採用値は版 1 のままです。');
+  await page.screenshot({ path: info.outputPath('process-adoption.png'), fullPage: true });
+});

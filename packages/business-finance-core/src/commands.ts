@@ -7,8 +7,9 @@ import {
   type FinanceScenario,
   type Formula,
   type InputValue,
-  type ProcessSavingInput,
+  type ProcessBoundInput,
   financeCurrency,
+  processBindingMeanings,
 } from './model';
 import { assertFinanceContent, assertFinanceInput } from './validation';
 
@@ -26,11 +27,11 @@ function upsert<T extends { id: string }>(members: T[], item: T) {
   else members[index] = copy;
 }
 
-function applyEdit(content: FinanceContent, input: FinanceEdit) {
+function applyEdit(content: FinanceContent, input: FinanceEdit, allowBinding: boolean) {
   switch (input.type) {
     case 'setInput': {
       record(input, ['type', 'driverId', 'periodKey', 'value']);
-      assertFinanceInput(input.value, true);
+      assertFinanceInput(input.value, allowBinding);
       const driver = content.drivers.find((d) => d.id === input.driverId);
       if (!driver) throw new CalculationError('missing-driver');
       const index = driver.inputs.findIndex((i) => i.periodKey === input.periodKey);
@@ -63,8 +64,17 @@ function applyEdit(content: FinanceContent, input: FinanceEdit) {
   }
 }
 
-/** Prepare an atomic data-only edit for EditorSession. Its conservative read-set pins the model. */
-export function prepareFinanceEdit(snapshot: unknown, edits: unknown) {
+/** Adopted cells by driver and month, with their exact canonical values. */
+function boundCells(content: FinanceContent) {
+  const cells = new Map<string, string>();
+  for (const driver of content.drivers)
+    for (const { periodKey, value } of driver.inputs)
+      if ('processBinding' in value)
+        cells.set(JSON.stringify([driver.id, periodKey]), canonicalJson(value));
+  return cells;
+}
+
+function prepareEdit(snapshot: unknown, edits: unknown, allowBinding: boolean) {
   assertFinanceContent(snapshot);
   assertJson(edits);
   if (!Array.isArray(edits) || !edits.length || edits.length > 256)
@@ -76,9 +86,16 @@ export function prepareFinanceEdit(snapshot: unknown, edits: unknown) {
       ['type'],
       ['driverId', 'periodKey', 'value', 'driver', 'formula', 'scenario', 'id'],
     );
-    applyEdit(result, input as FinanceEdit);
+    applyEdit(result, input as FinanceEdit, allowBinding);
   }
   assertFinanceContent(result);
+  if (!allowBinding) {
+    // Ordinary edits, including proposals, can keep or remove an adoption but never forge one.
+    const before = boundCells(snapshot);
+    for (const [key, value] of boundCells(result))
+      if (before.get(key) !== value)
+        throw new CalculationError('process-binding-requires-adoption', key);
+  }
   const base = canonicalJson(snapshot);
   return withCommandReads(
     immutableCommand<FinanceContent>('business-finance.edit', 'Edit business finance', (live) => {
@@ -89,36 +106,39 @@ export function prepareFinanceEdit(snapshot: unknown, edits: unknown) {
   );
 }
 
-/** Use after the Host has re-read and authorized the pinned source. One slot per target month. */
-export function prepareProcessSavingAdoption(snapshot: unknown, saving: ProcessSavingInput) {
+/** Prepare an atomic data-only edit for EditorSession. Its conservative read-set pins the model. */
+export function prepareFinanceEdit(snapshot: unknown, edits: unknown) {
+  return prepareEdit(snapshot, edits, false);
+}
+
+const defaultBindingDrivers = {
+  'gross-avoidable-cash': 'process-gross-saving',
+  'incremental-operating-cash': 'process-operating-cost',
+} as const;
+
+/**
+ * Adopt one same-month process value. Use only after the Host has re-read and authorized the
+ * pinned source. One slot per meaning and month; a newer source version needs a new adoption.
+ */
+export function prepareProcessValueAdoption(snapshot: unknown, value: ProcessBoundInput) {
   assertFinanceContent(snapshot);
-  assertJson(saving);
-  assertFinanceInput(saving, true);
-  if (!saving.processSaving) throw new CalculationError('missing-process-saving-source');
-  const { unit, selector } = saving.processSaving;
+  assertJson(value);
+  assertFinanceInput(value, true);
+  if (!value.processBinding) throw new CalculationError('missing-process-binding');
+  const { unit, selector } = value.processBinding;
   if (unit !== financeCurrency(snapshot.money))
-    throw new CalculationError('process-saving-unit-mismatch');
-  const existing = snapshot.drivers.find((driver) => driver.meaning === 'gross-avoidable-cash');
+    throw new CalculationError('process-binding-unit-mismatch');
+  const meaning = processBindingMeanings[selector.metricId];
+  const existing = snapshot.drivers.find((driver) => driver.meaning === meaning);
   const slot = existing?.inputs.find(({ periodKey }) => periodKey === selector.periodKey);
-  if (slot && slot.value.state !== 'unknown' && !slot.value.processSaving)
-    throw new CalculationError('process-saving-manual-input-conflict');
-  const driverId = existing?.id ?? 'process-gross-saving';
-  if (!existing && snapshot.drivers.some(({ id }) => id === driverId))
-    throw new CalculationError('process-saving-driver-conflict');
+  if (slot && slot.value.state !== 'unknown' && !('processBinding' in slot.value))
+    throw new CalculationError('process-binding-manual-input-conflict');
+  const driverId = existing?.id ?? defaultBindingDrivers[meaning];
   const edits: FinanceEdit[] = existing
     ? []
-    : [
-        {
-          type: 'putDriver',
-          driver: {
-            id: driverId,
-            unit,
-            kind: 'monthly',
-            meaning: 'gross-avoidable-cash',
-            inputs: [],
-          },
-        },
-      ];
-  edits.push({ type: 'setInput', driverId, periodKey: selector.periodKey, value: saving });
-  return prepareFinanceEdit(snapshot, edits);
+    : [{ type: 'putDriver', driver: { id: driverId, unit, kind: 'monthly', meaning, inputs: [] } }];
+  if (!existing && snapshot.drivers.some(({ id }) => id === driverId))
+    throw new CalculationError('process-binding-driver-conflict');
+  edits.push({ type: 'setInput', driverId, periodKey: selector.periodKey, value });
+  return prepareEdit(snapshot, edits, true);
 }
