@@ -7,6 +7,7 @@ import {
   decimalType,
   divide,
   evaluateScalar,
+  exactConversionStep,
   expressionType,
   formatDecimal,
   multiply,
@@ -323,24 +324,25 @@ export function breakEvenQuantity(
   if (!sameDimension(priceUnit, moneyUnit) || !sameDimension(costUnit, moneyUnit))
     throw new CalculationError('unit-mismatch');
   if (quantityUnit === 'count') {
-    const revenue = convert(decimal(price.decimal), priceUnit, moneyUnit);
-    const cost = convert(decimal(variableCost.decimal), costUnit, moneyUnit);
+    const priceRate = { amount: decimal(price.decimal), unit: priceUnit };
+    const costRate = { amount: decimal(variableCost.decimal), unit: costUnit };
+    const step = exactConversionStep([priceRate, costRate], moneyUnit);
+    const convertedAmount = (rate: typeof priceRate, count: bigint) =>
+      convert(multiply(rate.amount, { coefficient: count, scale: 0 }), rate.unit, moneyUnit);
+    // Evaluate a whole block of contracts whose two account amounts convert exactly.
+    const revenue = convertedAmount(priceRate, step);
+    const cost = convertedAmount(costRate, step);
     const fixed = decimal(fixedCost);
     if (!positiveMargin(revenue, cost, fixed)) return noPositiveMargin;
     const roundedFixed = quantize(fixed, money.minorScale, money.rounding);
     const quantity = {
-      coefficient: firstRoundedBreakEven(
-        revenue,
-        cost,
-        roundedFixed,
-        money.minorScale,
-        money.rounding,
-      ),
+      coefficient:
+        step * firstRoundedBreakEven(revenue, cost, roundedFixed, money.minorScale, money.rounding),
       scale: 0,
     };
     assertPersistable(quantity);
-    const revenueAmount = multiply(revenue, quantity);
-    const costAmount = multiply(cost, quantity);
+    const revenueAmount = convertedAmount(priceRate, quantity.coefficient);
+    const costAmount = convertedAmount(costRate, quantity.coefficient);
     assertPersistable(revenueAmount);
     assertPersistable(costAmount);
     assertPersistable(add(quantize(costAmount, money.minorScale, money.rounding), roundedFixed));

@@ -143,6 +143,49 @@ describe('business finance simulation', () => {
     ).toEqual({ state: 'known', decimal: '500000000001' });
   });
 
+  it.each([
+    { costRate: '0', costUnit: 'currency:JPY:0/count', count: 3, profit: '0' },
+    {
+      costRate: '0.000000000001',
+      costUnit: 'currency:JPY:0/count*mm/cm',
+      count: 30,
+      profit: '45',
+    },
+  ])('finds the first count whose compound rate amounts can be booked ($count)', (example) => {
+    const model = subscriptionFinanceExample();
+    const price = model.drivers.find(({ id }) => id === 'price')!;
+    const cost = model.drivers.find(({ id }) => id === 'unit-cost')!;
+    const fixed = model.drivers.find(({ id }) => id === 'fixed')!;
+    const quantity = model.drivers.find(({ id }) => id === 'quantity')!;
+    price.unit = 'currency:JPY:0/count*minute/hour';
+    price.inputs[0].value = known('100');
+    cost.unit = example.costUnit;
+    cost.inputs[0].value = known(example.costRate);
+    fixed.inputs[0].value = known('5');
+    expect(
+      breakEvenQuantity(
+        { decimal: '100', unit: price.unit },
+        { decimal: example.costRate, unit: cost.unit },
+        '5',
+        'count',
+        model.money,
+      ),
+    ).toEqual({ state: 'known', decimal: String(example.count) });
+
+    const monthlyProfit = (count: number) => {
+      quantity.inputs[0].value = known(String(count));
+      return evaluateFinance(model).months[0].operatingProfit;
+    };
+    expect(monthlyProfit(1)).toMatchObject({ state: 'error', code: 'explicit-rounding-required' });
+    if (example.count === 30)
+      expect(monthlyProfit(3)).toMatchObject({ state: 'error', code: 'numeric-overflow' });
+    for (let count = 0; count < example.count; count++) {
+      const profit = monthlyProfit(count);
+      if ('decimal' in profit) expect(decimal(profit.decimal).coefficient).toBeLessThan(0n);
+    }
+    expect(monthlyProfit(example.count)).toEqual({ state: 'known', decimal: example.profit });
+  });
+
   it('counts an opening receivable, capital payments and depreciation independently', () => {
     const model = subscriptionFinanceExample();
     const yen = 'currency:JPY:0';

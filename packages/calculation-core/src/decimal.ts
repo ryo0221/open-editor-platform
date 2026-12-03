@@ -14,6 +14,7 @@ export interface Decimal {
   scale: number;
 }
 const pow = (n: number) => 10n ** BigInt(n);
+export const persistedDecimalScale = 12;
 export function normalize(d: Decimal): Decimal {
   let { coefficient, scale } = d;
   if (!coefficient) return { coefficient: 0n, scale: 0 };
@@ -36,7 +37,7 @@ export function decimal(text: string, persisted = true): Decimal {
 }
 export function assertPersistable(d: Decimal): void {
   const n = normalize(d);
-  if (n.coefficient.toString().replace('-', '').length > 34 || n.scale > 12)
+  if (n.coefficient.toString().replace('-', '').length > 34 || n.scale > persistedDecimalScale)
     throw new CalculationError('numeric-overflow');
 }
 export function formatDecimal(d: Decimal): string {
