@@ -1,4 +1,11 @@
-import type { Decimal, Rounding } from '@editor-platform/calculation-core';
+import {
+  CalculationError,
+  greatestCommonDivisor,
+  multiply,
+  persistedDecimalDigits,
+  type Decimal,
+  type Rounding,
+} from '@editor-platform/calculation-core';
 
 /** Sum floor((rate * i + offset) / denominator) over 0 <= i < count. */
 function sumFloors(count: bigint, denominator: bigint, rate: bigint, offset: bigint): bigint {
@@ -34,7 +41,7 @@ function sumRounded(count: bigint, start: bigint, rate: bigint, unit: bigint, ro
 }
 
 /** Find the first whole count reaching the rounded fixed charge at a positive unit margin. */
-export function firstRoundedBreakEven(
+function firstRoundedBreakEven(
   price: Decimal,
   cost: Decimal,
   roundedFixed: Decimal,
@@ -81,4 +88,47 @@ export function firstRoundedBreakEven(
     else first = middle + 1n;
   }
   return first;
+}
+
+function requiredQuantityStep(rate: Decimal, count: bigint): bigint {
+  const coefficient = rate.coefficient * count;
+  const excessDigits = coefficient.toString().length - persistedDecimalDigits;
+  if (excessDigits <= 0) return 1n;
+  if (excessDigits > rate.scale) throw new CalculationError('numeric-overflow');
+  const divisor = 10n ** BigInt(excessDigits);
+  if (coefficient % divisor === 0n) return 1n;
+  return divisor / greatestCommonDivisor(rate.coefficient, divisor);
+}
+
+/** Find the first profitable count whose unrounded account amounts fit the persisted precision. */
+export function firstPersistableRoundedBreakEven(
+  price: Decimal,
+  cost: Decimal,
+  roundedFixed: Decimal,
+  minorScale: number,
+  rounding: Rounding,
+): bigint {
+  let step = 1n;
+  let revenuePerStep = price;
+  let costPerStep = cost;
+  for (;;) {
+    const count = firstRoundedBreakEven(
+      revenuePerStep,
+      costPerStep,
+      roundedFixed,
+      minorScale,
+      rounding,
+    );
+    const revenueStep = requiredQuantityStep(revenuePerStep, count);
+    const costStep = requiredQuantityStep(costPerStep, count);
+    if (revenueStep === 1n && costStep === 1n) return count * step;
+
+    // A later candidate cannot have fewer unnormalized coefficient digits. It must cancel at least these
+    // many trailing zeros from both accounts. Restrict the next search to the common step.
+    const nextStep = (revenueStep / greatestCommonDivisor(revenueStep, costStep)) * costStep;
+    const multiplier = { coefficient: nextStep, scale: 0 };
+    step *= nextStep;
+    revenuePerStep = multiply(revenuePerStep, multiplier);
+    costPerStep = multiply(costPerStep, multiplier);
+  }
 }

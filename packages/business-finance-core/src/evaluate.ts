@@ -30,7 +30,7 @@ import {
   type Value,
 } from './model';
 import { assertFinanceContent, assertFinanceInput, orderFinanceFormulas } from './validation';
-import { firstRoundedBreakEven } from './rounded-break-even';
+import { firstPersistableRoundedBreakEven } from './rounded-break-even';
 
 const ZERO: Value = { state: 'known', decimal: '0' };
 const hasValue = (value: Value): value is Extract<Value, { decimal: string }> => 'decimal' in value;
@@ -337,7 +337,14 @@ export function breakEvenQuantity(
     const roundedFixed = quantize(fixed, money.minorScale, money.rounding);
     const quantity = {
       coefficient:
-        step * firstRoundedBreakEven(revenue, cost, roundedFixed, money.minorScale, money.rounding),
+        step *
+        firstPersistableRoundedBreakEven(
+          revenue,
+          cost,
+          roundedFixed,
+          money.minorScale,
+          money.rounding,
+        ),
       scale: 0,
     };
     assertPersistable(quantity);

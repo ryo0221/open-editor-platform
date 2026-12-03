@@ -144,6 +144,77 @@ describe('business finance simulation', () => {
   });
 
   it.each([
+    {
+      price: `${3n * 10n ** 32n}.1`,
+      cost: '0',
+      fixed: String(10n ** 33n),
+      firstOverflow: 4,
+      count: 10,
+    },
+    {
+      price: String(6n * 10n ** 32n),
+      cost: `${3n * 10n ** 32n}.1`,
+      fixed: String(10n ** 33n),
+      firstOverflow: 4,
+      count: 10,
+    },
+    {
+      price: `${4n * 10n ** 31n}.01`,
+      cost: '0',
+      fixed: String(95n * 10n ** 31n),
+      firstOverflow: 24,
+      count: 100,
+    },
+  ])('skips overflowing account amounts before a valid break-even at $count', (example) => {
+    const model = subscriptionFinanceExample();
+    for (const [id, value] of Object.entries({
+      price: example.price,
+      'unit-cost': example.cost,
+      fixed: example.fixed,
+    }))
+      model.drivers.find((driver) => driver.id === id)!.inputs[0].value = known(value);
+    const quantity = model.drivers.find(({ id }) => id === 'quantity')!;
+    const monthlyProfit = (count: number) => {
+      quantity.inputs[0].value = known(String(count));
+      return evaluateFinance(model).months[0].operatingProfit;
+    };
+    const unit = 'currency:JPY:0/count';
+    expect(
+      breakEvenQuantity(
+        { decimal: example.price, unit },
+        { decimal: example.cost, unit },
+        example.fixed,
+        'count',
+        model.money,
+      ),
+    ).toEqual({ state: 'known', decimal: String(example.count) });
+    expect(monthlyProfit(example.firstOverflow)).toMatchObject({
+      state: 'error',
+      code: 'numeric-overflow',
+    });
+    for (let count = 0; count < example.count; count++) {
+      const profit = monthlyProfit(count);
+      if ('decimal' in profit) expect(decimal(profit.decimal).coefficient).toBeLessThan(0n);
+    }
+    const profit = monthlyProfit(example.count);
+    expect(profit.state).toBe('known');
+    expect(decimal(val(profit)).coefficient).toBeGreaterThanOrEqual(0n);
+  });
+
+  it('stops when an account amount cannot fit even after removing every fractional digit', () => {
+    const unit = 'currency:JPY:0/count';
+    expect(() =>
+      breakEvenQuantity(
+        { decimal: `${9n * 10n ** 32n}.1`, unit },
+        { decimal: '0', unit },
+        String(91n * 10n ** 32n),
+        'count',
+        subscriptionFinanceExample().money,
+      ),
+    ).toThrow('numeric-overflow');
+  });
+
+  it.each([
     { costRate: '0', costUnit: 'currency:JPY:0/count', count: 3, profit: '0' },
     {
       costRate: '0.000000000001',

@@ -4,6 +4,7 @@ import {
   multiply,
   divide,
   formatDecimal,
+  greatestCommonDivisor,
   persistedDecimalScale,
   type Decimal,
   type Rounding,
@@ -69,16 +70,6 @@ function conversionRatio(from: string, to: string) {
     numerator: f.numerator * t.denominator,
     denominator: f.denominator * t.numerator,
   };
-}
-
-function greatestCommonDivisor(left: bigint, right: bigint): bigint {
-  if (left < 0n) left = -left;
-  while (right) {
-    const remainder = left % right;
-    left = right;
-    right = remainder;
-  }
-  return left;
 }
 
 /** Smallest whole multiplier that fits all exact conversions within the persisted fractional scale. */

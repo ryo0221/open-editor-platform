@@ -384,6 +384,41 @@ test('finds break-even for a compound rate whose amount converts only at some co
   await expect(profit).toHaveText('0（推定） JPY');
 });
 
+test('can enter the first bookable break-even count after an overflowing count', async ({
+  page,
+}) => {
+  const model = subscriptionFinanceExample();
+  for (const [id, decimal] of Object.entries({
+    price: `${3n * 10n ** 32n}.1`,
+    'unit-cost': '0',
+    fixed: String(10n ** 33n),
+    quantity: '4',
+  })) {
+    model.drivers.find((driver) => driver.id === id)!.inputs[0].value = {
+      state: 'confirmed',
+      decimal,
+    };
+  }
+  await page.goto('/');
+  const artifact = createArtifact('business-finance', '金額上限付近の契約モデル', model);
+  await page
+    .locator('input[type=file]')
+    .first()
+    .setInputFiles({
+      name: 'finance-break-even-at-amount-limit.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(artifact)),
+    });
+  const profit = page.getByTestId('finance-profit');
+  await expect(profit).toHaveText('計算不可（numeric-overflow） JPY');
+  const count = page.getByText('損益分岐の契約数').locator('..').locator('dd');
+  await expect(count).toHaveText('10 件');
+  const contracts = page.getByRole('textbox', { name: '契約数', exact: true });
+  await contracts.fill((await count.innerText()).split(' ')[0]);
+  await contracts.press('Enter');
+  await expect(profit).toHaveText(`${2n * 10n ** 33n + 1n}（推定） JPY`);
+});
+
 test('keeps an unfinished formula when saving or switching, then saves the explicit change', async ({
   page,
 }) => {
