@@ -44,6 +44,10 @@ export function FinancePublicationPanel({ host }: { host: SurfaceHost }) {
   const [error, setError] = useState('');
   const [published, setPublished] = useState<FinancePublicationReceipt>();
   const request = useRef(0);
+  // The Host's current access state, read again at the persistence boundary.
+  const current = useRef(host);
+  current.current = host;
+  const blocked = () => current.current.readOnly || current.current.shared;
   const read = (id: string) => host.savedRecords.current.get(id);
   const versions = read(host.active.id)?.versions ?? [];
   const version = versions.find((item) => item.versionId === versionId);
@@ -63,7 +67,7 @@ export function FinancePublicationPanel({ host }: { host: SurfaceHost }) {
   const month = periodKey || months[0];
 
   async function publish() {
-    if (!version || !month || !chosen.length) return;
+    if (!version || !month || !chosen.length || blocked()) return;
     const counter = ++request.current;
     setBusy(true);
     setError('');
@@ -77,12 +81,14 @@ export function FinancePublicationPanel({ host }: { host: SurfaceHost }) {
           read,
           ledger: browserFinanceLedger,
           async createData(artifact) {
+            if (blocked()) throw new Error('閲覧専用のため出版できません。');
             const stored = await createArtifactIfAbsent(
               storage,
               { ...(artifact as StoredArtifact), annotations: [] },
               canonicalJson(artifact.versions[0].content),
               (row) => canonicalJson(row.versions[0]?.content),
             );
+            if (blocked()) throw new Error('閲覧専用のため出版できません。');
             if ((await host.persist(stored as StoredArtifact)) !== true)
               throw new Error('Dataの保存が未完了です。同じ条件で再試行してください。');
             if (!host.sessions.current.has(stored.id))
@@ -117,7 +123,8 @@ export function FinancePublicationPanel({ host }: { host: SurfaceHost }) {
         の版として出版します。スライドや文書からは「参照を埋め込む」で固定引用できます。引用元の保存版・計算根拠・採用した業務プロセスの版を照合できない場合、引用は表示されません。
       </p>
       {!versions.length && <p>収支計画を版として保存してください。</p>}
-      {versions.length > 0 && (
+      {blocked() && <p>閲覧専用のため出版できません。</p>}
+      {versions.length > 0 && !blocked() && (
         <form
           onSubmit={(event) => {
             event.preventDefault();

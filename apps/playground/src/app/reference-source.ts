@@ -22,7 +22,11 @@ import {
   type GraphProfile,
 } from '@editor-platform/structured-graph';
 import { graphProfileFor } from './graph-templates';
-import { checkFinancePublication, isFinancePublication } from './finance-browser-publication';
+import {
+  browserFinanceLedger,
+  checkFinancePublication,
+  isFinancePublication,
+} from './finance-browser-publication';
 
 /** The saved Graph's Profile, pinned as the reference's one dependency. */
 const graphProfileDependency = async (profile: GraphProfile) => [
@@ -180,7 +184,14 @@ export function savedRecordReferences(context: {
     async list() {
       const options: ReferenceOption[] = [];
       for (const a of context.saved.current.values()) {
-        const content = a.versions.at(-1)?.content;
+        // Published finance results offer only the views of the receipt's Data version.
+        const published = isFinancePublication(a.id)
+          ? browserFinanceLedger.get(a.id)?.receipt.target.versionId
+          : undefined;
+        if (isFinancePublication(a.id) && !published) continue;
+        const content = (
+          published ? a.versions.find((row) => row.versionId === published) : a.versions.at(-1)
+        )?.content;
         if (isEstimate(content)) {
           const add = (id: string | null, baseline: string | null, label: string) => {
             for (const kind of ['table', 'chart'])
