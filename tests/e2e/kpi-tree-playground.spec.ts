@@ -17,6 +17,53 @@ async function setMarginTarget(page: Page, value: string) {
   await inspector.getByRole('button', { name: '変更を反映' }).click();
 }
 
+async function pauseVerificationAfterRead(page: Page, key: string) {
+  await page.evaluate((watchedKey) => {
+    const get = IDBObjectStore.prototype.get;
+    const digest = SubtleCrypto.prototype.digest;
+    const state = window as Window & {
+      publicationRead?: { waiting: boolean; release: () => void };
+    };
+    let opened = false;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    state.publicationRead = { waiting: false, release };
+    IDBObjectStore.prototype.get = function (query) {
+      if (query === watchedKey) opened = true;
+      return get.call(this, query);
+    };
+    SubtleCrypto.prototype.digest = async function (algorithm, data) {
+      if (opened) {
+        SubtleCrypto.prototype.digest = digest;
+        IDBObjectStore.prototype.get = get;
+        state.publicationRead!.waiting = true;
+        await gate;
+      }
+      return digest.call(this, algorithm, data);
+    };
+  }, key);
+  return {
+    wait: () =>
+      expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              (window as Window & { publicationRead?: { waiting: boolean } }).publicationRead
+                ?.waiting,
+          ),
+        )
+        .toBe(true),
+    resume: () =>
+      page.evaluate(() =>
+        (
+          window as Window & { publicationRead?: { release: () => void } }
+        ).publicationRead?.release(),
+      ),
+  };
+}
+
 test('edits, saves, reopens and imports a KPI tree through the normal library', async ({
   page,
 }, info) => {
@@ -247,44 +294,11 @@ test('two tabs deduplicate a publication and the reader refuses a missing depend
   expect(stored.artifact.versions).toHaveLength(1);
   expect(stored.dependencies).toHaveLength(1);
   const id = stored.receipt.target.versionId;
-  await page.evaluate((publicationKey) => {
-    const get = IDBObjectStore.prototype.get;
-    const digest = SubtleCrypto.prototype.digest;
-    const state = window as Window & {
-      publicationRead?: { waiting: boolean; release: () => void };
-    };
-    let opened = false;
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    state.publicationRead = { waiting: false, release };
-    IDBObjectStore.prototype.get = function (query) {
-      if (query === publicationKey) opened = true;
-      return get.call(this, query);
-    };
-    SubtleCrypto.prototype.digest = async function (algorithm, data) {
-      if (opened) {
-        SubtleCrypto.prototype.digest = digest;
-        IDBObjectStore.prototype.get = get;
-        state.publicationRead!.waiting = true;
-        await gate;
-      }
-      return digest.call(this, algorithm, data);
-    };
-  }, key);
+  const verification = await pauseVerificationAfterRead(page, key);
   const read = primary.getByRole('button', { name: '固定結果を開く' });
   await read.click();
   try {
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            (window as Window & { publicationRead?: { waiting: boolean } }).publicationRead
-              ?.waiting,
-        ),
-      )
-      .toBe(true);
+    await verification.wait();
     await kpiStorage(tab, {
       action: 'put',
       key,
@@ -292,9 +306,7 @@ test('two tabs deduplicate a publication and the reader refuses a missing depend
     });
     await expect(primary.getByRole('alert')).toContainText('固定結果が変わりました');
   } finally {
-    await page.evaluate(() =>
-      (window as Window & { publicationRead?: { release: () => void } }).publicationRead?.release(),
-    );
+    await verification.resume();
   }
   await expect(secondary.getByText(id, { exact: true })).toHaveCount(0);
   await expect(read).toBeEnabled();
@@ -325,5 +337,44 @@ test('two tabs deduplicate a publication and the reader refuses a missing depend
   );
   await read.click();
   await expect(primary.getByRole('alert')).toContainText('publication-source-unavailable');
+  await tab.close();
+});
+
+test('a retained run must still exist when the fixed result is returned', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/');
+  await create(page, 'kpi-tree');
+  await save(page, 1);
+  const inspector = page.getByRole('complementary', { name: '選択した指標' });
+  await inspector.getByText('固定結果', { exact: true }).click();
+  await inspector.getByRole('button', { name: 'Dataに出版' }).click();
+  const result = inspector.getByText('0.05 dimensionless', { exact: true });
+  await expect(result).toBeVisible();
+  const [key] = (await kpiStorage(page, { action: 'keys', key: 'ep-kpi-runs:v1:' })) as string[];
+  const original = (await kpiStorage(page, { action: 'get', key })) as string;
+  const tab = await context.newPage();
+  await tab.goto('/');
+
+  const read = inspector.getByRole('button', { name: '固定結果を開く' });
+  const verification = await pauseVerificationAfterRead(page, key);
+  await read.click();
+  try {
+    await verification.wait();
+    await kpiStorage(tab, { action: 'delete', key, notify: false });
+  } finally {
+    await verification.resume();
+  }
+  await expect(read).toBeEnabled();
+  await expect(inspector.getByRole('alert')).toContainText('publication-source-unavailable');
+  await expect(result).toHaveCount(0);
+
+  await kpiStorage(tab, { action: 'put', key, value: original, notify: false });
+  await read.click();
+  await expect(result).toBeVisible();
+  await kpiStorage(tab, { action: 'delete', key });
+  await expect(inspector.getByRole('alert')).toContainText('固定結果が変わりました');
+  await expect(result).toHaveCount(0);
   await tab.close();
 });

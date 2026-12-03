@@ -21,17 +21,27 @@ function open(): Promise<IDBDatabase> {
 
 export const browserKpiStorage = {
   async getItem(key: string): Promise<string | null> {
+    const [value] = await browserKpiStorage.getItems([key]);
+    return value;
+  },
+  async getItems(keys: readonly string[]): Promise<(string | null)[]> {
     const db = await open();
     try {
-      return await new Promise((resolve, reject) => {
-        const request = db.transaction(records).objectStore(records).get(key);
-        request.onsuccess = () => {
-          const value: unknown = request.result;
-          if (value === undefined || typeof value === 'string') resolve(value ?? null);
-          else reject(new Error('Invalid KPI storage record'));
-        };
-        request.onerror = () => reject(request.error);
-      });
+      const store = db.transaction(records).objectStore(records);
+      return await Promise.all(
+        keys.map(
+          (key) =>
+            new Promise<string | null>((resolve, reject) => {
+              const request = store.get(key);
+              request.onsuccess = () => {
+                const value: unknown = request.result;
+                if (value === undefined || typeof value === 'string') resolve(value ?? null);
+                else reject(new Error('Invalid KPI storage record'));
+              };
+              request.onerror = () => reject(request.error);
+            }),
+        ),
+      );
     } finally {
       db.close();
     }
@@ -80,11 +90,11 @@ export const browserKpiStorage = {
   },
 };
 
-export function subscribeKpiBrowserRecord(key: string, invalidate: () => void) {
+export function subscribeKpiBrowserRecords(keys: readonly string[], invalidate: () => void) {
   if (typeof BroadcastChannel !== 'function') return;
   const channel = new BroadcastChannel(channelName);
   channel.onmessage = (event: MessageEvent<unknown>) => {
-    if (event.data === key) invalidate();
+    if (typeof event.data === 'string' && keys.includes(event.data)) invalidate();
   };
   return () => channel.close();
 }

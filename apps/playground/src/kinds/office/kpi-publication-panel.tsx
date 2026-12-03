@@ -2,8 +2,12 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { canonicalJson } from '@editor-platform/artifact-core';
 import type { KpiPublicationSelection } from '@editor-platform/kpi-tree';
 import type { KpiRunSelection, KpiRunSource } from '@editor-platform/kpi-tree-core';
-import { browserKpiPublication, kpiBrowserRequest } from '../../app/kpi-browser-publication';
-import { subscribeKpiBrowserRecord } from '../../app/kpi-browser-storage';
+import {
+  browserKpiPublication,
+  kpiBrowserRequest,
+  kpiRunStorageKey,
+} from '../../app/kpi-browser-publication';
+import { subscribeKpiBrowserRecords } from '../../app/kpi-browser-storage';
 import { kpiPublicationStorageKey } from '../../app/kpi-publication';
 import { storage } from '../../app/records';
 import type { SurfaceHost } from '../surface-host';
@@ -95,17 +99,9 @@ export function KpiPublicationPanel({
           error: true,
         });
       };
-      const stop = subscribeKpiBrowserRecord(
-        kpiPublicationStorageKey(request.requestId),
-        invalidate,
-      );
-      const stopFallback =
-        fallback &&
-        subscribeKpiBrowserRecord(kpiPublicationStorageKey(fallback.requestId), invalidate);
-      unsubscribe.current = () => {
-        stop?.();
-        stopFallback?.();
-      };
+      const keys = [kpiRunStorageKey(source), kpiPublicationStorageKey(request.requestId)];
+      if (fallback) keys.push(kpiPublicationStorageKey(fallback.requestId));
+      unsubscribe.current = subscribeKpiBrowserRecords(keys, invalidate);
       const publication = browserKpiPublication(
         (id) => storage.get(id),
         (scope, operation) =>

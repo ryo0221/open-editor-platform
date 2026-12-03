@@ -3,10 +3,15 @@ import type { Page } from '@playwright/test';
 /** Use the same origin and store as the browser in the publication and migration tests. */
 export function kpiStorage(
   page: Page,
-  options: { action: 'get' | 'put' | 'delete' | 'keys'; key: string; value?: string },
+  options: {
+    action: 'get' | 'put' | 'delete' | 'keys';
+    key: string;
+    value?: string;
+    notify?: boolean;
+  },
 ) {
   return page.evaluate(
-    ({ action, key, value }) =>
+    ({ action, key, value, notify = true }) =>
       new Promise<string | string[] | null>((resolve, reject) => {
         const open = indexedDB.open('ep-kpi-local-v1', 1);
         open.onerror = () => reject(open.error);
@@ -30,7 +35,7 @@ export function kpiStorage(
           };
           tx.oncomplete = () => {
             db.close();
-            if (write) {
+            if (write && notify) {
               const channel = new BroadcastChannel('ep-kpi-local-changes');
               channel.postMessage(key);
               channel.close();

@@ -1,5 +1,5 @@
 import { canonicalEqual, clone, contentHash, type Artifact } from '@editor-platform/artifact-core';
-import { CalculationError } from '@editor-platform/calculation-core';
+import { assertJson, CalculationError, record } from '@editor-platform/calculation-core';
 import {
   assertKpiContent,
   createKpiRunHistory,
@@ -15,6 +15,34 @@ import {
   createLocalKpiPublicationHost,
   type LocalKpiPublicationAuthority,
 } from './kpi-publication';
+
+export const kpiRunStorageKey = (source: KpiRunSource) => 'ep-kpi-runs:v1:' + source.artifactId;
+
+function retainsRun(raw: string | null, run: KpiRun) {
+  if (raw === null) return false;
+  const value: unknown = JSON.parse(raw);
+  assertJson(value);
+  const { schemaVersion, runs, inputsByHash } = record(value, [
+    'schemaVersion',
+    'runs',
+    'inputsByHash',
+  ]);
+  if (
+    schemaVersion !== 1 ||
+    !Array.isArray(runs) ||
+    !inputsByHash ||
+    typeof inputsByHash !== 'object' ||
+    Array.isArray(inputsByHash)
+  )
+    return false;
+  const { inputs, ...entry } = run;
+  const matching = runs.filter((row) => row?.runId === run.runId);
+  return (
+    matching.length === 1 &&
+    canonicalEqual(matching[0], entry) &&
+    canonicalEqual((inputsByHash as Record<string, unknown>)[run.inputSnapshotHash], inputs)
+  );
+}
 
 export async function kpiBrowserRequest(
   source: KpiRunSource,
@@ -37,9 +65,8 @@ export function browserKpiPublication(
     return await locks.request(key, task);
   };
 
-  const runKey = (source: KpiRunSource) => 'ep-kpi-runs:v1:' + source.artifactId;
   async function history(source: KpiRunSource) {
-    const raw = await browserKpiStorage.getItem(runKey(source));
+    const raw = await browserKpiStorage.getItem(kpiRunStorageKey(source));
     const retained =
       raw === null ? createKpiRunHistory() : (await inspectKpiRunHistory(JSON.parse(raw))).history;
     return { raw, retained };
@@ -91,13 +118,23 @@ export function browserKpiPublication(
           if (staged && stored !== null) throw new CalculationError('publication-run-unavailable');
           return stored;
         },
+        async assertCurrent(key, raw, run) {
+          // Read both keys in one transaction after the asynchronous hash checks.
+          const [current, ledger] = await browserKpiStorage.getItems([
+            key,
+            kpiRunStorageKey(run.source),
+          ]);
+          if (current !== raw) throw new CalculationError('publication-storage-changed');
+          if (!retainsRun(ledger, run))
+            throw new CalculationError('publication-source-unavailable');
+        },
         async setItem(key, value, guard) {
           const output = { key, expected: null, value };
           if (staged) {
             // This port is called after the Host has accepted the selected values.
             const next = await retainKpiRun(staged.before.retained, staged.run);
             const ledger = {
-              key: runKey(staged.run.source),
+              key: kpiRunStorageKey(staged.run.source),
               expected: staged.before.raw,
               value: JSON.stringify(next),
             };
@@ -136,7 +173,7 @@ export function browserKpiPublication(
           throw new CalculationError('publication-access-changed');
       };
       guard();
-      return withLock(runKey(source), async () => {
+      return withLock(kpiRunStorageKey(source), async () => {
         guard();
         const artifact = await loadSource(source);
         const before = await history(source);

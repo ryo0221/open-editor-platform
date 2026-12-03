@@ -55,6 +55,8 @@ interface LocalKpiPublicationOptions {
   authority: LocalKpiPublicationAuthority;
   storage: {
     getItem(key: string): string | null | Promise<string | null>;
+    /** Recheck the publication and the exact run used to verify it against current storage. */
+    assertCurrent(key: string, raw: string, run: KpiRun): Promise<void>;
     setItem(key: string, value: string, guard: () => void): void | Promise<void>;
   };
   /** Use one shared exclusive Web Lock per request key across tabs. */
@@ -225,7 +227,7 @@ async function prepare(
       throw new CalculationError('publication-source-mismatch');
     const table = sourceTable(candidate);
     if (!isStructuredData(table)) throw new CalculationError('invalid-publication-data');
-    return { candidate, inputSnapshotHash: run.inputSnapshotHash, table };
+    return { candidate, run, table };
   } finally {
     guard();
   }
@@ -254,7 +256,7 @@ async function inspect(
   if ((await contentHash(prepared.table)) !== version.contentHash)
     throw new CalculationError('publication-target-hash-mismatch');
   const data = artifact as Artifact<StructuredData>;
-  const receipt = receiptFor(requestId, prepared.candidate, prepared.inputSnapshotHash, data);
+  const receipt = receiptFor(requestId, prepared.candidate, prepared.run.inputSnapshotHash, data);
   if (!canonicalEqual(stored.receipt, receipt))
     throw new CalculationError('publication-receipt-mismatch');
   if (!canonicalEqual(stored.dependencies, requiredEdges(receipt)))
@@ -308,10 +310,12 @@ export function createLocalKpiPublicationHost({
   storage,
   withLock,
 }: LocalKpiPublicationOptions) {
-  async function assertCurrentRecord(key: string, raw: string, guard: () => void) {
-    const current = await storage.getItem(key);
-    guard();
-    if (current !== raw) throw new CalculationError('publication-storage-changed');
+  async function assertCurrent(key: string, raw: string, run: KpiRun, guard: () => void) {
+    try {
+      await storage.assertCurrent(key, raw, run);
+    } finally {
+      guard();
+    }
   }
 
   async function read(requestId: string, rawSource: KpiRunSource, target?: DataPin) {
@@ -329,9 +333,9 @@ export function createLocalKpiPublicationHost({
     const { request } = readRequest(stored, requestId, scope.source);
     const prepared = await prepare(authority, scope, request, guard);
     const result = await inspect(stored, requestId, scope.targetArtifactId, prepared);
-    await assertCurrentRecord(key, raw, guard);
     if (target && !canonicalEqual(result.receipt.target, target))
       throw new CalculationError('publication-target-mismatch');
+    await assertCurrent(key, raw, prepared.run, guard);
     return result;
   }
   return {
@@ -365,7 +369,7 @@ export function createLocalKpiPublicationHost({
             scope.targetArtifactId,
             prepared,
           );
-          await assertCurrentRecord(key, raw, guard);
+          await assertCurrent(key, raw, prepared.run, guard);
           return existing;
         }
         const draft = createArtifact('data', 'KPIの固定結果', prepared.table);
@@ -377,7 +381,7 @@ export function createLocalKpiPublicationHost({
         const receipt = receiptFor(
           request.requestId,
           prepared.candidate,
-          prepared.inputSnapshotHash,
+          prepared.run.inputSnapshotHash,
           artifact,
         );
         const bundle = { artifact, receipt, dependencies: requiredEdges(receipt) };
