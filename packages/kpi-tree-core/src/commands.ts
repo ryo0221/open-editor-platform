@@ -62,6 +62,8 @@ function signatures(doc: KpiContent): Array<[string, string]> {
       JSON.stringify(['scenario', id]),
       canonicalJson({
         purpose,
+        calendarId: doc.calendar.id,
+        timezone: doc.calendar.timezone,
         scope: [
           ...new Set(
             overrides.map(({ definitionId, coverageKey }) =>
@@ -73,7 +75,11 @@ function signatures(doc: KpiContent): Array<[string, string]> {
     ]),
     ...doc.observations.map((observation): [string, string] => [
       JSON.stringify(['observation', observation.id]),
-      kpiSlotKey(observation),
+      canonicalJson({
+        calendarId: doc.calendar.id,
+        timezone: doc.calendar.timezone,
+        slot: kpiSlotKey(observation),
+      }),
     ]),
     ...[...immutableCollections].flatMap((key) =>
       doc[key].map((item): [string, string] => [
