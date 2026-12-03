@@ -115,10 +115,8 @@ export function BusinessFinanceSurface({
   }
   function clearOverride() {
     if (readOnly || !scenario || !override) return;
-    const pending = fieldInputs.getSnapshot();
     try {
-      if (pending.composing || pending.dirty)
-        throw new Error('編集中の数値を反映するか、Escで取り消してください。');
+      fieldInputs.assertNoPendingInput();
       const apply = prepareEdit([
         {
           type: 'putScenario',

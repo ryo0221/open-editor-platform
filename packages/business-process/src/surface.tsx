@@ -93,10 +93,8 @@ export function BusinessProcessSurface({
 
   function changeStructure(update: () => ProcessVariant, selection: string) {
     if (readOnly) return false;
-    const pending = fieldInputs.getSnapshot();
     try {
-      if (pending.composing || pending.dirty)
-        throw new Error('編集中の数値を反映するか、Escで取り消してください。');
+      fieldInputs.assertNoPendingInput();
       const apply = prepareEdit([{ type: 'putVariant', variant: update() }]);
       if (!apply()) throw new Error('構造の変更を反映できません。');
       setSelected(selection);

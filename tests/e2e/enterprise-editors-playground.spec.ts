@@ -170,7 +170,18 @@ test('inserts and removes a process task with its route links in one edit each',
     { edgeId: 'to-be-exit' },
   ]);
   expect(draft.content.retiredIds).toContain('to-be-enter');
-  await page.getByRole('button', { name: '選択した作業を削除', exact: true }).click();
+  const remove = page.getByRole('button', { name: '選択した作業を削除', exact: true });
+  const elapsed = page.getByRole('textbox', { name: '作業の経過分', exact: true });
+  await elapsed.fill('8');
+  await remove.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('編集中の入力');
+  await expect(elapsed).toBeFocused();
+  await expect(elapsed).toHaveValue('8');
+  await expect(inserted).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(elapsed).toHaveValue('');
+  await remove.click();
   await expect(inserted).toHaveCount(0);
   await expect(hours).toHaveText('50 人時');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -415,10 +426,15 @@ test('compares the same month across scenarios and updates after an override', a
 
   const inherit = page.getByRole('button', { name: 'この前提を基準に戻す', exact: true });
   await quantity.fill('81');
-  await inherit.click();
-  await expect(page.getByRole('alert')).toContainText('編集中の数値');
+  await quantity.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(inherit).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('編集中の入力');
+  await expect(quantity).toBeFocused();
   await expect(quantity).toHaveValue('81');
-  await quantity.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(quantity).toHaveValue('80');
   await inherit.click();
   await expect(page.getByText('基準から継承')).toBeVisible();
   await expect(quantity).toHaveValue('100');
