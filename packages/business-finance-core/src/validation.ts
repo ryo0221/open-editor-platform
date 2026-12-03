@@ -17,7 +17,10 @@ import {
   financeSchemaVersion,
   shiftMonth,
   type FinanceContent,
+  financeBindingLimits,
+  processBindingMeanings,
   type Formula,
+  type ProcessBinding,
 } from './model';
 
 function fail(code: string, path = ''): never {
@@ -39,14 +42,69 @@ function month(x: unknown): asserts x is string {
     fail('invalid-period');
 }
 
-export function assertFinanceInput(raw: unknown) {
-  const row = record(raw, ['state'], ['decimal', 'evidence']);
+const hash = /^[a-f0-9]{64}$/;
+
+/** Sorted, unique economic event IDs. The canonical order keeps saved bytes deterministic. */
+function economicEvents(raw: unknown, path: string) {
+  if (!Array.isArray(raw) || !raw.length || raw.length > financeBindingLimits.economicEvents)
+    fail('invalid-economic-events', path);
+  const ids: unknown[] = raw;
+  ids.forEach((id, index) => {
+    identifier(id);
+    if (index && !((ids[index - 1] as string) < id)) fail('invalid-economic-events', path);
+  });
+  return ids as string[];
+}
+
+function assertProcessBinding(raw: unknown) {
+  const source = record(
+    raw,
+    ['schemaVersion', 'pin', 'selector', 'unit', 'basis'],
+    ['economicEventIds'],
+  );
+  if (source.schemaVersion !== 1 || typeof source.unit !== 'string')
+    fail('invalid-process-binding');
+  const pin = record(source.pin, ['artifactId', 'versionId', 'revision', 'contentHash']);
+  identifier(pin.artifactId);
+  identifier(pin.versionId);
+  int(pin.revision, 1, Number.MAX_SAFE_INTEGER);
+  const selector = record(source.selector, ['comparisonId', 'metricId', 'periodKey']);
+  identifier(selector.comparisonId);
+  month(selector.periodKey);
+  if (
+    typeof selector.metricId !== 'string' ||
+    !Object.hasOwn(processBindingMeanings, selector.metricId)
+  )
+    fail('invalid-process-binding');
+  const basis = record(source.basis, ['engineVersion', 'basisHash', 'resultHash']);
+  identifier(basis.engineVersion);
+  for (const value of [pin.contentHash, basis.basisHash, basis.resultHash])
+    if (typeof value !== 'string' || !hash.test(value)) fail('invalid-process-binding');
+  // Operating cost totals name their components so another driver cannot count them again.
+  if (selector.metricId === 'incremental-operating-cost')
+    economicEvents(source.economicEventIds, 'processBinding');
+  else if (source.economicEventIds !== undefined) fail('invalid-process-binding');
+}
+
+/** `allowBinding` admits adopted process values. Only base driver inputs can hold them. */
+export function assertFinanceInput(raw: unknown, allowBinding = false) {
+  const row = record(raw, ['state'], ['decimal', 'evidence', 'processBinding']);
   if (row.state === 'unknown') record(raw, ['state']);
   else {
     oneOf(row.state, ['estimated', 'observed', 'confirmed']);
     if (typeof row.decimal !== 'string') fail('invalid-decimal');
     decimal(row.decimal);
     if (row.evidence !== undefined) textValue(row.evidence);
+    if (row.processBinding !== undefined) {
+      if (
+        !allowBinding ||
+        row.state === 'observed' ||
+        row.evidence !== undefined ||
+        decimal(row.decimal).coefficient < 0n
+      )
+        fail('invalid-process-binding');
+      assertProcessBinding(row.processBinding);
+    }
   }
   return row;
 }
@@ -142,20 +200,86 @@ export function assertFinanceContent(raw: unknown): asserts raw is FinanceConten
     )
       fail('invalid-input-period');
   }
+  const meanings = new Map<unknown, string>();
+  const boundCells = new Set<string>();
+  /**
+   * Base counting claims: driver → period key → economic events. A calculation (the base plan or
+   * one scenario) counts each event at most once per month; scenarios are checked separately.
+   */
+  const claims = new Map<string, Map<string, string[]>>();
+  const claim = (driverId: string, periodKey: string, ids: string[]) => {
+    const cells = claims.get(driverId) ?? new Map<string, string[]>();
+    claims.set(driverId, cells);
+    cells.set(periodKey, ids);
+  };
+  function assertCountedOnce(
+    calculation: Map<string, Map<string, string[]>>,
+    path: string,
+    capitalIds: readonly string[],
+  ) {
+    const counted = new Map<string, Map<string, string>>();
+    for (const [driverId, cells] of calculation)
+      for (const [periodKey, ids] of cells)
+        for (const key of periodKey === '*' ? [...validPeriods] : [periodKey]) {
+          const events = counted.get(key) ?? new Map<string, string>();
+          counted.set(key, events);
+          for (const eventId of ids) {
+            // One-off investments are capital events. A recurring driver must not count one again.
+            if (capitalIds.includes(eventId)) fail('duplicate-cost-event', `${path}${eventId}`);
+            const previous = events.get(eventId);
+            if (previous !== undefined && previous !== driverId)
+              fail('duplicate-cost-event', `${path}${key}/${eventId}`);
+            events.set(eventId, driverId);
+          }
+        }
+  }
+  const manualEvents = new Map<string, string[]>();
   for (const data of drivers) {
-    const d = record(data, ['id', 'unit', 'kind', 'inputs']);
+    const d = record(data, ['id', 'unit', 'kind', 'inputs'], ['meaning', 'economicEventIds']);
     const id = useId(d.id);
     assertUnit(d.unit, moneyUnit);
     units.set(id, d.unit);
     driverKinds.set(id, d.kind);
     oneOf(d.kind, ['constant', 'monthly']);
+    if (d.meaning !== undefined) {
+      if (
+        !Object.values(processBindingMeanings).includes(d.meaning as never) ||
+        d.kind !== 'monthly' ||
+        d.unit !== moneyUnit ||
+        d.economicEventIds !== undefined
+      )
+        fail('invalid-process-binding-driver', id);
+      if ([...meanings.values()].includes(d.meaning as string))
+        fail('duplicate-process-binding-driver', id);
+      meanings.set(id, d.meaning as string);
+    }
+    let events: string[] | undefined;
+    if (d.economicEventIds !== undefined) {
+      if (d.unit !== moneyUnit) fail('invalid-economic-events', id);
+      events = economicEvents(d.economicEventIds, id);
+      manualEvents.set(id, events);
+    }
     const periods = new Set<string>();
     for (const slot of list(d.inputs, financeLimits.months)) {
       const cell = record(slot, ['periodKey', 'value']);
       period(cell.periodKey, d.kind);
       if (periods.has(cell.periodKey)) fail('duplicate-input-period', id);
       periods.add(cell.periodKey);
-      assertFinanceInput(cell.value);
+      const value = assertFinanceInput(cell.value, true);
+      if (value.processBinding !== undefined) {
+        const source = value.processBinding as ProcessBinding;
+        if (
+          d.meaning !== processBindingMeanings[source.selector.metricId] ||
+          source.unit !== d.unit ||
+          source.selector.periodKey !== cell.periodKey
+        )
+          fail('process-binding-destination-mismatch', id);
+        boundCells.add(JSON.stringify([id, cell.periodKey]));
+        if (source.economicEventIds) claim(id, cell.periodKey, source.economicEventIds);
+      } else if (d.meaning === 'incremental-operating-cash' && value.state !== 'unknown')
+        // A manual total has no declared components, so overlaps could not be detected.
+        fail('unbound-operating-cost', id);
+      if (events && value.state !== 'unknown') claim(id, cell.periodKey, events);
     }
   }
   identifier(doc.openingCashDriverId);
@@ -252,9 +376,11 @@ export function assertFinanceContent(raw: unknown): asserts raw is FinanceConten
     event(item);
     oneOf(item.direction, ['in', 'out']);
   }
+  const capitalIds: string[] = [];
   for (const data of list(doc.capitalEvents, 1000)) {
     const item = record(data, ['id', 'month', 'amount'], ['depreciationAccountId']);
     event(item);
+    capitalIds.push(item.id as string);
     if (item.depreciationAccountId !== undefined) {
       identifier(item.depreciationAccountId);
       if (
@@ -268,10 +394,13 @@ export function assertFinanceContent(raw: unknown): asserts raw is FinanceConten
   for (const [id, kind] of recognized)
     if (kind === 'depreciation' && !depreciation.has(id)) fail('unlinked-depreciation', id);
 
+  assertCountedOnce(claims, '', capitalIds);
   for (const rawScenario of list(doc.scenarios, financeLimits.scenarios)) {
     const s = record(rawScenario, ['id', 'overrides']);
     const id = useId(s.id);
     const cells = new Set<string>();
+    // Overrides replace the base value of their cell in this scenario only.
+    const scenarioClaims = new Map([...claims].map(([driverId, row]) => [driverId, new Map(row)]));
     for (const item of list(s.overrides, financeLimits.series * financeLimits.months)) {
       const cell = record(item, ['driverId', 'periodKey', 'value']);
       identifier(cell.driverId);
@@ -281,7 +410,18 @@ export function assertFinanceContent(raw: unknown): asserts raw is FinanceConten
       const key = JSON.stringify([cell.driverId, cell.periodKey]);
       if (cells.has(key)) fail('duplicate-override', id);
       cells.add(key);
-      assertFinanceInput(cell.value);
+      // Adopted values and operating totals change only through a new explicit adoption.
+      if (boundCells.has(key) || meanings.get(cell.driverId) === 'incremental-operating-cash')
+        fail('process-binding-override', id);
+      const value = assertFinanceInput(cell.value);
+      const events = manualEvents.get(cell.driverId);
+      if (events) {
+        const row = scenarioClaims.get(cell.driverId) ?? new Map<string, string[]>();
+        scenarioClaims.set(cell.driverId, row);
+        if (value.state === 'unknown') row.delete(cell.periodKey);
+        else row.set(cell.periodKey, events);
+      }
     }
+    assertCountedOnce(scenarioClaims, `${id}/`, capitalIds);
   }
 }

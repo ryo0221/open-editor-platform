@@ -165,3 +165,147 @@ export async function readProcessMetric(raw: unknown, selector: ProcessMetricSel
     throw new CalculationError('metric-not-calculable', selector.metricId);
   return { ...result, basisHash: verified.basisHash };
 }
+
+export const processBindingMetricIds = [
+  'avoidable-labor-cost',
+  'incremental-operating-cost',
+] as const;
+export type ProcessBindingMetricId = (typeof processBindingMetricIds)[number];
+export const processBindingLimits = { economicEvents: 20 } as const;
+
+export interface ProcessValueRequest {
+  pin: { artifactId: string; versionId: string; contentHash: string };
+  selector: { comparisonId: string; metricId: ProcessBindingMetricId; periodKey: string };
+  /** Explicit approval to adopt an estimated metric. */
+  allowEstimated: boolean;
+  /**
+   * Economic event IDs that the operating cost total consists of. Required for operating cost,
+   * absent for gross savings. The receiving model rejects any event that is already counted.
+   */
+  economicEventIds?: readonly string[];
+}
+
+function economicEvents(metricId: ProcessBindingMetricId, raw: unknown) {
+  if (metricId === 'avoidable-labor-cost') {
+    if (raw !== undefined) throw new CalculationError('unexpected-economic-events', metricId);
+    return undefined;
+  }
+  if (!Array.isArray(raw) || !raw.length || raw.length > processBindingLimits.economicEvents)
+    throw new CalculationError('missing-economic-events', metricId);
+  const ids = [...raw].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  ids.forEach((id, index) => {
+    identifier(id);
+    if (index && ids[index - 1] === id) throw new CalculationError('duplicate-economic-event', id);
+  });
+  return ids as string[];
+}
+
+/**
+ * Same-month value from an authorized, explicitly selected immutable source. The Host re-reads
+ * and authorizes the artifact before calling this and again before applying the adoption.
+ */
+export async function readSavedProcessValue(artifact: Artifact<unknown>, raw: ProcessValueRequest) {
+  assertJson(raw);
+  const request = clone(record(raw, ['pin', 'selector', 'allowEstimated'], ['economicEventIds']));
+  const pin = record(request.pin, [
+    'artifactId',
+    'versionId',
+    'contentHash',
+  ]) as ProcessValueRequest['pin'];
+  const selector = record(request.selector, [
+    'comparisonId',
+    'metricId',
+    'periodKey',
+  ]) as ProcessValueRequest['selector'];
+  identifier(pin.artifactId);
+  identifier(pin.versionId);
+  identifier(selector.comparisonId);
+  if (!processBindingMetricIds.includes(selector.metricId))
+    throw new CalculationError('unsupported-process-binding-metric', String(selector.metricId));
+  if (typeof request.allowEstimated !== 'boolean')
+    throw new CalculationError('invalid-estimate-approval');
+  const events = economicEvents(selector.metricId, request.economicEventIds);
+  if (artifact.id !== pin.artifactId) throw new CalculationError('wrong-artifact');
+  const index = artifact.versions.findIndex((row) => row.versionId === pin.versionId);
+  if (index < 0 || artifact.versions[index].contentHash !== pin.contentHash)
+    throw new CalculationError('source-hash-mismatch');
+  const verified = await prepareSavedProcessComparison(
+    artifact,
+    pin.versionId,
+    selector.comparisonId,
+  );
+  if (
+    verified.result.periodKey !== selector.periodKey ||
+    verified.basis.comparisons[0].mode !== 'normalized'
+  )
+    throw new CalculationError('incompatible-comparison-period');
+  const metric = verified.result.metrics.find((row) => row.metricId === selector.metricId);
+  if (!metric || !('decimal' in metric))
+    throw new CalculationError('metric-not-calculable', selector.metricId);
+  if (metric.state === 'estimated' && request.allowEstimated !== true)
+    throw new CalculationError('estimate-approval-required', selector.metricId);
+  // The history may have been replaced while the comparison was verified.
+  if (
+    artifact.versions[index]?.versionId !== pin.versionId ||
+    artifact.versions[index]?.contentHash !== pin.contentHash
+  )
+    throw new CalculationError('source-hash-mismatch');
+  return deepFreeze({
+    state: metric.state === 'estimated' ? ('estimated' as const) : ('confirmed' as const),
+    decimal: metric.decimal,
+    processBinding: {
+      schemaVersion: 1 as const,
+      pin: { ...pin, revision: index + 1 },
+      selector: { ...selector },
+      unit: metric.unit,
+      basis: {
+        engineVersion: verified.engineVersion,
+        basisHash: verified.basisHash,
+        resultHash: verified.resultHash,
+      },
+      ...(events ? { economicEventIds: events } : {}),
+    },
+  });
+}
+
+export type ProcessBoundValue = Awaited<ReturnType<typeof readSavedProcessValue>>;
+
+/**
+ * Re-read an adopted value from its retained version. A newer saved version never changes it;
+ * the result only reports that one exists. Missing or altered sources fail with a diagnostic.
+ */
+export async function verifyAdoptedProcessValue(artifact: Artifact<unknown>, raw: unknown) {
+  assertJson(raw);
+  const value = record(clone(raw), ['state', 'decimal', 'processBinding']);
+  const binding = record(
+    value.processBinding,
+    ['schemaVersion', 'pin', 'selector', 'unit', 'basis'],
+    ['economicEventIds'],
+  ) as ProcessBoundValue['processBinding'];
+  const { revision, ...pin } = record(binding.pin, [
+    'artifactId',
+    'versionId',
+    'revision',
+    'contentHash',
+  ]) as ProcessBoundValue['processBinding']['pin'];
+  if (artifact.id !== pin.artifactId) throw new CalculationError('wrong-artifact');
+  if (!artifact.versions.some((row) => row.versionId === pin.versionId))
+    throw new CalculationError('source-version-unavailable');
+  const current = await readSavedProcessValue(artifact, {
+    pin,
+    selector: binding.selector,
+    allowEstimated: value.state === 'estimated',
+    ...(binding.economicEventIds ? { economicEventIds: binding.economicEventIds } : {}),
+  });
+  if (
+    canonicalJson(current) !== canonicalJson(value) ||
+    current.processBinding.pin.revision !== revision
+  )
+    throw new CalculationError('adopted-value-mismatch');
+  const latest = artifact.versions.at(-1)!;
+  return deepFreeze({
+    revision,
+    latestRevision: artifact.versions.length,
+    newerVersion: latest.versionId !== pin.versionId,
+  });
+}

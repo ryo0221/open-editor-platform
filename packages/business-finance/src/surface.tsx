@@ -5,10 +5,13 @@ import {
   financeLimits,
   financeCurrency,
   summarizeFinance,
+  type Driver,
+  type DriverMeaning,
   type FinanceContent,
   type FinanceEdit,
   type Formula,
   type InputValue,
+  type ProcessBinding,
   type Value,
 } from '@editor-platform/business-finance-core';
 import { EditorInputs } from '@editor-platform/editor-core';
@@ -33,6 +36,63 @@ const driverNames = new Map([
   ['unit-cost', '契約あたりの変動費'],
   ['fixed', '固定費'],
 ]);
+const meaningNames: Record<DriverMeaning, string> = {
+  'gross-avoidable-cash': '業務改善の回避可能支出（採用値）',
+  'incremental-operating-cash': '業務改善の追加運用費（採用値）',
+};
+function driverName(driver: Driver) {
+  return driver.meaning ? meaningNames[driver.meaning] : (driverNames.get(driver.id) ?? driver.id);
+}
+const metricNames: Record<ProcessBinding['selector']['metricId'], string> = {
+  'avoidable-labor-cost': '回避可能人件費',
+  'incremental-operating-cost': '追加運用費',
+};
+
+function BindingDetails({ binding }: { binding: ProcessBinding }) {
+  return (
+    <dl className="business-finance-binding" aria-label="採用した値の出典">
+      <div>
+        <dt>引用元</dt>
+        <dd>
+          業務プロセス {binding.pin.artifactId} · 版 {binding.pin.revision}
+        </dd>
+      </div>
+      <div>
+        <dt>比較と指標</dt>
+        <dd>
+          {binding.selector.comparisonId} · {metricNames[binding.selector.metricId]}
+        </dd>
+      </div>
+      <div>
+        <dt>対象月と単位</dt>
+        <dd>
+          {binding.selector.periodKey} · {binding.unit}
+        </dd>
+      </div>
+      {binding.economicEventIds && (
+        <div>
+          <dt>内訳の費目ID</dt>
+          <dd>{binding.economicEventIds.join(', ')}</dd>
+        </div>
+      )}
+      <div>
+        <dt>計算根拠</dt>
+        <dd>
+          <code title={binding.basis.basisHash}>{binding.basis.basisHash.slice(0, 12)}</code> ·{' '}
+          {binding.basis.engineVersion}
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
+/** Comma or space separated IDs, normalized to the model's sorted unique form. */
+function parseEventIds(text: string) {
+  const ids = [...new Set(text.split(/[\s,、]+/).filter(Boolean))].sort((a, b) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+  return ids.length ? ids : undefined;
+}
 const scenarioNames = new Map([
   ['optimistic', '楽観'],
   ['pessimistic', '悲観'],
@@ -107,6 +167,22 @@ function linearBreakEvenDrivers(content: FinanceContent) {
   }
 }
 
+const errorMessages: Record<string, string> = {
+  'duplicate-cost-event':
+    '同じ月に同じ費目IDが二重に計上されます。前提か採用値のどちらかで計上してください。',
+  'invalid-economic-events': '費目IDは英数字とハイフンなどで、20件まで指定してください。',
+  'unbound-operating-cost':
+    '追加運用費の採用値には手入力できません。業務プロセスから採用してください。',
+  'process-binding-override': '採用値はシナリオで上書きできません。',
+  'process-binding-requires-adoption':
+    '採用値は業務プロセスの保存版からの採用操作でのみ追加できます。',
+};
+function describeError(e: unknown) {
+  if (e instanceof Error && 'code' in e && typeof e.code === 'string' && errorMessages[e.code])
+    return `${errorMessages[e.code]}（${e.message}）`;
+  return e instanceof Error ? e.message : String(e);
+}
+
 function financeReport(content: FinanceContent, scenarioId?: string) {
   try {
     return { data: evaluateFinance(content, scenarioId) };
@@ -156,6 +232,14 @@ export function BusinessFinanceSurface({
   );
   const source =
     override?.value ?? driver?.inputs.find((cell) => cell.periodKey === periodKey)?.value;
+  const binding = source && 'processBinding' in source ? source.processBinding : undefined;
+  // Adopted values change only through a new adoption, and operating totals only by adoption.
+  const adoptedOnly = binding !== undefined || driver?.meaning === 'incremental-operating-cash';
+  const [eventText, setEventText] = useState<{ driverId: string; text: string }>();
+  const eventDraft =
+    eventText?.driverId === driver?.id
+      ? eventText.text
+      : (driver?.economicEventIds?.join(', ') ?? '');
   const breakEven = useMemo(() => {
     const drivers = linearBreakEvenDrivers(content);
     if (!result.data || !summary || !drivers) return undefined;
@@ -212,7 +296,7 @@ export function BusinessFinanceSurface({
       setError('');
       return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(describeError(e));
       return false;
     }
   }
@@ -347,7 +431,7 @@ export function BusinessFinanceSurface({
           >
             {content.drivers.map((item) => (
               <option key={item.id} value={item.id}>
-                {driverNames.get(item.id) ?? item.id}
+                {driverName(item)}
               </option>
             ))}
           </select>
@@ -371,11 +455,11 @@ export function BusinessFinanceSurface({
         {driver && periodKey && (
           <BufferedNumber
             key={JSON.stringify([scenario?.id, driver.id, periodKey])}
-            label={driverNames.get(driver.id) ?? driver.id}
+            label={driverName(driver)}
             value={source && source.state !== 'unknown' ? source.decimal : ''}
             basis={JSON.stringify([driver.unit, driver.kind, override !== undefined, source])}
             inputs={fieldInputs}
-            readOnly={readOnly}
+            readOnly={readOnly || adoptedOnly}
             prepare={updateDriver}
             onError={setError}
           />
@@ -395,10 +479,73 @@ export function BusinessFinanceSurface({
             <p className="business-finance-input-quality">
               前提の状態 {inputStates[source?.state ?? 'unknown']}
             </p>
-            {source && source.state !== 'unknown' && source.evidence && (
+            {source && 'evidence' in source && source.evidence && (
               <p className="business-finance-input-quality">根拠 {source.evidence}</p>
             )}
-            {!readOnly && <small>数値を変更すると、推定として保存し、根拠欄をクリアします。</small>}
+            {binding && <BindingDetails binding={binding} />}
+            {binding && !scenario && !readOnly && (
+              <button
+                type="button"
+                onClick={() =>
+                  commitEdit(() =>
+                    prepareEdit([
+                      {
+                        type: 'setInput',
+                        driverId: driver.id,
+                        periodKey,
+                        value: { state: 'unknown' },
+                      },
+                    ]),
+                  )
+                }
+              >
+                この月の採用を解除
+              </button>
+            )}
+            {adoptedOnly ? (
+              <small>
+                採用値は業務プロセスの保存版から明示的に採用して変更します。引用元に新しい版ができても自動では変わりません。
+              </small>
+            ) : (
+              !readOnly && <small>数値を変更すると、推定として保存し、根拠欄をクリアします。</small>
+            )}
+            {!driver.meaning && driver.unit === financeCurrency(content.money) && (
+              <form
+                className="business-finance-events"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const economicEventIds = parseEventIds(eventDraft);
+                  const { economicEventIds: _previous, ...rest } = driver;
+                  if (
+                    commitEdit(() =>
+                      prepareEdit([
+                        {
+                          type: 'putDriver',
+                          driver: economicEventIds ? { ...rest, economicEventIds } : rest,
+                        },
+                      ]),
+                    )
+                  )
+                    setEventText(undefined);
+                }}
+              >
+                <label>
+                  この前提が計上する費目ID
+                  <input
+                    value={eventDraft}
+                    disabled={readOnly}
+                    placeholder="ai-subscription"
+                    onChange={(event) =>
+                      setEventText({ driverId: driver.id, text: event.currentTarget.value })
+                    }
+                  />
+                </label>
+                <small>同じ月に同じ費目IDを二つの前提や採用値で計上すると、保存できません。</small>
+                <button type="submit" disabled={readOnly}>
+                  費目IDを設定
+                </button>
+              </form>
+            )}
           </>
         )}
       </div>

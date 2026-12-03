@@ -4,18 +4,52 @@ export const financeSchemaVersion = 1;
 export const financeEngineVersion = 'business-finance/2';
 export const financeLimits = { months: 36, series: 200, scenarios: 8, lag: 12, sensitivity: 20 };
 
+export const financeBindingLimits = { economicEvents: 20 } as const;
+
+/** Process metrics a Finance driver can adopt, and the driver meaning each one fills. */
+export const processBindingMeanings = {
+  'avoidable-labor-cost': 'gross-avoidable-cash',
+  'incremental-operating-cost': 'incremental-operating-cash',
+} as const;
+export type ProcessBindingMetricId = keyof typeof processBindingMeanings;
+export type DriverMeaning = (typeof processBindingMeanings)[ProcessBindingMetricId];
+
+/** A same-month value adopted from a retained process comparison version. */
+export interface ProcessBinding {
+  schemaVersion: 1;
+  pin: { artifactId: string; versionId: string; revision: number; contentHash: string };
+  selector: { comparisonId: string; metricId: ProcessBindingMetricId; periodKey: string };
+  unit: string;
+  basis: { engineVersion: string; basisHash: string; resultHash: string };
+  /** Economic events the operating cost total consists of. Absent for gross savings. */
+  economicEventIds?: string[];
+}
+export type ProcessBoundInput = {
+  state: 'estimated' | 'confirmed';
+  decimal: string;
+  processBinding: ProcessBinding;
+};
+
 export type InputValue =
   | { state: 'unknown' }
   | {
       state: 'estimated' | 'observed' | 'confirmed';
       decimal: string;
       evidence?: string;
-    };
+    }
+  | ProcessBoundInput;
 
 export interface Driver {
   id: string;
   unit: string;
   kind: 'constant' | 'monthly';
+  /** A driver that receives adopted process values. At most one driver per meaning. */
+  meaning?: DriverMeaning;
+  /**
+   * Economic events this manual cost driver counts in each month where it has a value. Each event
+   * can be counted once per month across drivers, adopted operating costs and capital events.
+   */
+  economicEventIds?: string[];
   inputs: { periodKey: string; value: InputValue }[];
 }
 
