@@ -1,0 +1,330 @@
+.kpi-editor {
+  --kpi-ink: #152b31;
+  --kpi-muted: #4a6268;
+  --kpi-border: #d5e2e3;
+  --kpi-accent: #126457;
+  --kpi-soft: #eaf5f1;
+  display: grid;
+  gap: 18px;
+  color: var(--kpi-ink);
+  font:
+    15px/1.55 system-ui,
+    sans-serif;
+  container-type: inline-size;
+}
+.kpi-editor * {
+  box-sizing: border-box;
+}
+.kpi-editor h1,
+.kpi-editor h2,
+.kpi-editor p,
+.kpi-editor dl {
+  margin: 0;
+}
+.kpi-editor h1 {
+  font-size: clamp(25px, 4cqi, 38px);
+  letter-spacing: -0.04em;
+}
+.kpi-editor h2 {
+  font-size: 21px;
+  line-height: 1.3;
+}
+.kpi-editor button,
+.kpi-editor select,
+.kpi-editor input {
+  min-block-size: 34px;
+  border: 1px solid var(--kpi-border);
+  border-radius: 7px;
+  padding: 5px 10px;
+  background: white;
+  color: inherit;
+  font: inherit;
+}
+.kpi-editor button {
+  cursor: pointer;
+}
+.kpi-editor button:hover:not(:disabled) {
+  border-color: var(--kpi-accent);
+}
+.kpi-editor button:disabled {
+  cursor: default;
+  opacity: 0.53;
+}
+.kpi-editor :is(button, select, summary, input):focus-visible {
+  outline: 2px solid #137e6b;
+  outline-offset: 2px;
+}
+.kpi-editor button.kpi-primary {
+  background: var(--kpi-accent);
+  border-color: var(--kpi-accent);
+  color: white;
+  font-weight: 650;
+}
+.kpi-header,
+.kpi-actions,
+.kpi-summary-heading,
+.kpi-related {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 11px;
+}
+.kpi-header {
+  align-items: end;
+  justify-content: space-between;
+}
+.kpi-context {
+  color: var(--kpi-muted);
+  font-size: 12px;
+  font-weight: 680;
+  letter-spacing: 0.06em;
+}
+.kpi-header label {
+  display: grid;
+  color: var(--kpi-muted);
+  gap: 3px;
+  font-size: 12px;
+}
+.kpi-header .kpi-actions {
+  align-items: end;
+}
+.kpi-summary {
+  border: 1px solid #bfd7d0;
+  border-radius: 12px;
+  background: var(--kpi-soft);
+  padding: 14px 18px;
+}
+.kpi-summary-heading .kpi-title-button {
+  border: 0;
+  min-block-size: 27px;
+  font-weight: 760;
+  padding: 0;
+  background: transparent;
+}
+.kpi-warning {
+  padding: 2px 8px;
+  border-radius: 5px;
+  color: #71400f;
+  background: #ffeed5;
+  font-size: 12px;
+  font-weight: 700;
+}
+.kpi-summary dl,
+.kpi-inspector-values {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 10px;
+}
+.kpi-summary dt,
+.kpi-inspector dt {
+  font-size: 12px;
+  color: var(--kpi-muted);
+}
+.kpi-summary dd,
+.kpi-inspector dd {
+  margin: 0;
+  font-weight: 700;
+}
+.kpi-summary dd {
+  font-size: clamp(17px, 3cqi, 27px);
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+.kpi-summary .kpi-summary-heading + dl {
+  margin-top: 9px;
+}
+.kpi-quality {
+  display: inline-block;
+  margin-inline-start: 6px;
+  color: var(--kpi-muted);
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: 0;
+}
+.kpi-tabs {
+  display: flex;
+  gap: 5px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--kpi-border);
+}
+.kpi-tabs button {
+  border-color: transparent;
+}
+.kpi-editor button[aria-pressed='true'] {
+  border-color: #bed9d1;
+  background: var(--kpi-soft);
+  color: #10483b;
+  font-weight: 680;
+}
+.kpi-work {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1.9fr) minmax(230px, 1fr);
+  align-items: start;
+}
+.kpi-view,
+.kpi-inspector {
+  min-width: 0;
+  border: 1px solid var(--kpi-border);
+  border-radius: 12px;
+  background: white;
+}
+.kpi-graph {
+  height: 330px;
+  overflow: hidden;
+  border-radius: 12px 12px 0 0;
+}
+.kpi-graph .ep-graph {
+  height: 100%;
+  min-height: 0;
+}
+.kpi-graph .ep-graph-edge-label {
+  visibility: hidden;
+}
+.kpi-outline {
+  max-height: 188px;
+  overflow: auto;
+  margin: 0;
+  list-style: none;
+  padding: 9px;
+  border-top: 1px solid var(--kpi-border);
+}
+.kpi-outline li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.kpi-outline li + li {
+  margin-block-start: 3px;
+}
+.kpi-outline button {
+  block-size: auto;
+  text-align: start;
+}
+.kpi-outline li > :last-child:not(:first-child) {
+  font-size: 12px;
+}
+.kpi-inspector {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+}
+.kpi-inspector-values {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.kpi-scope-control {
+  display: grid;
+  gap: 3px;
+  color: var(--kpi-muted);
+  font-size: 12px;
+}
+.kpi-summary .kpi-context + dl {
+  margin-top: 9px;
+}
+.kpi-inspector details {
+  border-top: 1px solid var(--kpi-border);
+  padding-top: 8px;
+}
+.kpi-inspector details p,
+.kpi-inspector details ul {
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.kpi-inspector details ul {
+  padding-inline-start: 18px;
+}
+.kpi-inspector summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.kpi-inspector-actions {
+  padding-top: 7px;
+  border-top: 1px solid var(--kpi-border);
+}
+.kpi-field {
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid #c9ddd7;
+  border-radius: 8px;
+  background: #f3faf7;
+}
+.kpi-field label {
+  display: grid;
+  gap: 5px;
+  font-weight: 680;
+}
+.kpi-field input {
+  width: 100%;
+  min-width: 0;
+  font-weight: 500;
+}
+.kpi-scroll {
+  overflow: auto;
+  padding: 10px;
+}
+.kpi-editor table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.kpi-editor th,
+.kpi-editor td {
+  border-bottom: 1px solid var(--kpi-border);
+  padding: 7px;
+  text-align: start;
+}
+.kpi-editor th {
+  font-weight: 650;
+  color: var(--kpi-muted);
+  white-space: nowrap;
+}
+.kpi-editor td {
+  white-space: nowrap;
+}
+.kpi-chart {
+  width: 100%;
+  display: block;
+  min-height: 120px;
+}
+.kpi-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.kpi-legend li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.kpi-legend li span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.kpi-editor .kpi-error {
+  color: #8f261a;
+  background: #fff2ee;
+  padding: 7px 10px;
+  border-radius: 7px;
+}
+.kpi-editor .kpi-notice {
+  color: #276451;
+}
+@container (max-width: 670px) {
+  .kpi-work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kpi-inspector {
+    order: -1;
+  }
+  .kpi-graph {
+    height: 255px;
+  }
+  .kpi-summary dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
