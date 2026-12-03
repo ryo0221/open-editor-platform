@@ -127,6 +127,7 @@ function SurfaceHost({
   const content = shared ? shared.viewContent : localContent;
   const session = shared ?? localSession!;
   const writable = !readOnly && !shared?.readOnly;
+  const enterpriseHistory = kind === 'business-process' || kind === 'business-finance';
   const history = (direction: 'undo' | 'redo') => {
     if (!writable) return;
     let handled = false;
@@ -134,8 +135,19 @@ function SurfaceHost({
       handled = inputs.history(direction);
     });
     if (handled) return;
+    if (enterpriseHistory) {
+      try {
+        inputs.assertNoPendingInput();
+      } catch (error) {
+        onEvent(error instanceof Error ? error.message : String(error));
+        return;
+      }
+    }
     if (shared) void shared.history(direction).catch((e) => onEvent(String(e)));
-    else setContent(localSession![direction]());
+    else {
+      setContent(localSession![direction]());
+      if (enterpriseHistory) onEvent(direction === 'undo' ? 'Host Undo' : 'Host Redo');
+    }
   };
   function execute<T>(command: EditorCommand<T>) {
     if (!writable) return false;
