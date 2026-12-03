@@ -201,6 +201,17 @@ test('publishes the chosen saved month and reads the old result after reload and
   await expect(inspector.getByLabel('推定値の出版を許可')).not.toBeChecked();
   await open.click();
   await expect(inspector.getByText('0.04 dimensionless', { exact: true })).toBeVisible();
+
+  // An existing Data bundle cannot be treated as a successful retry without its retained run.
+  await setReadOnly(page, false);
+  const [runKey] = (await ledger()) as string[];
+  const savedPublications = await publications();
+  await kpiStorage(page, { action: 'delete', key: runKey });
+  await inspector.getByLabel('推定値の出版を許可').check();
+  await publish.click();
+  await expect(inspector.getByRole('alert')).toContainText('publication-run-unavailable');
+  expect(await ledger()).toEqual([]);
+  expect(await publications()).toEqual(savedPublications);
 });
 
 test('two tabs deduplicate a publication and the reader refuses a missing dependency edge', async ({

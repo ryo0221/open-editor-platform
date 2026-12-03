@@ -86,7 +86,11 @@ export function browserKpiPublication(
         },
       },
       storage: {
-        getItem: browserKpiStorage.getItem,
+        async getItem(key) {
+          const stored = await browserKpiStorage.getItem(key);
+          if (staged && stored !== null) throw new CalculationError('publication-run-unavailable');
+          return stored;
+        },
         async setItem(key, value, guard) {
           const output = { key, expected: null, value };
           if (staged) {
