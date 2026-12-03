@@ -22,6 +22,11 @@ import {
   type GraphProfile,
 } from '@editor-platform/structured-graph';
 import { graphProfileFor } from './graph-templates';
+import {
+  browserFinanceLedger,
+  checkFinancePublication,
+  isFinancePublication,
+} from './finance-browser-publication';
 
 /** The saved Graph's Profile, pinned as the reference's one dependency. */
 const graphProfileDependency = async (profile: GraphProfile) => [
@@ -135,6 +140,18 @@ export function savedRecordReferences(context: {
 }): ReferenceSource {
   return {
     async checkSnapshot(source, snapshot) {
+      if (source.domain === 'data' && isFinancePublication(source.artifactId)) {
+        // Published finance results are readable only with their receipt and every upstream.
+        try {
+          await checkFinancePublication((id) => context.saved.current.get(id), snapshot);
+        } catch (error) {
+          throw new ReferenceError(
+            'forbidden',
+            `収支の固定結果を確認できません（${error instanceof Error ? error.message : String(error)}）。`,
+          );
+        }
+        return;
+      }
       if (source.domain !== 'fiction-map') return;
       const artifact = context.saved.current.get(source.artifactId);
       if (!artifact || artifact.kind !== 'fiction-map')
@@ -167,7 +184,14 @@ export function savedRecordReferences(context: {
     async list() {
       const options: ReferenceOption[] = [];
       for (const a of context.saved.current.values()) {
-        const content = a.versions.at(-1)?.content;
+        // Published finance results offer only the views of the receipt's Data version.
+        const published = isFinancePublication(a.id)
+          ? browserFinanceLedger.get(a.id)?.receipt.target.versionId
+          : undefined;
+        if (isFinancePublication(a.id) && !published) continue;
+        const content = (
+          published ? a.versions.find((row) => row.versionId === published) : a.versions.at(-1)
+        )?.content;
         if (isEstimate(content)) {
           const add = (id: string | null, baseline: string | null, label: string) => {
             for (const kind of ['table', 'chart'])
@@ -347,14 +371,29 @@ export function savedRecordReferences(context: {
       const a = context.saved.current.get(source.artifactId);
       if (!a || a.kind !== source.domain)
         throw new ReferenceError('missing-source', '保存済みの参照元が見つかりません。');
-      const version = a.versions.at(-1);
+      let version = a.versions.at(-1);
+      if (a.kind === 'data' && isFinancePublication(a.id)) {
+        // Only the published version, never a later edit of the Data, is the fixed result.
+        try {
+          const receipt = await checkFinancePublication(
+            (id) => context.saved.current.get(id),
+            a.versions[0],
+          );
+          version = a.versions.find((row) => row.versionId === receipt.target.versionId);
+        } catch (error) {
+          throw new ReferenceError(
+            'forbidden',
+            `収支の固定結果を確認できません（${error instanceof Error ? error.message : String(error)}）。`,
+          );
+        }
+      }
       if (!version)
         throw new ReferenceError('missing-source', '参照元をversionとして保存してください。');
       return {
         artifactId: a.id,
         domain: a.kind,
         versionId: version.versionId,
-        revision: a.versions.length,
+        revision: a.versions.indexOf(version) + 1,
         contentHash: version.contentHash,
         content: version.content,
         dependencies: upgradeGraphDocument(version.content)
