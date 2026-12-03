@@ -1,8 +1,13 @@
-import type {
-  ProcessEdge,
-  ProcessNode,
-  ProcessVariant,
-  RouteStep,
+import {
+  evaluateComparison,
+  prepareProcessEdit,
+  type ProcessContent,
+  type ProcessEdge,
+  type ProcessEdit,
+  type ProcessNode,
+  type ProcessVariant,
+  type RouteStep,
+  type Workload,
 } from '@editor-platform/business-process-core';
 
 /** Rewrite connected edges inside each sequence, including sequences in parallel branches. */
@@ -17,12 +22,8 @@ function rewriteRoute(
   );
 }
 
-export function insertTask(variant: ProcessVariant, edgeId: string, id: string, title: string) {
-  const edge = variant.edges.find((item) => item.id === edgeId && item.kind === 'normal');
-  if (!edge) throw new Error('通常の接続を選んでください。');
-  const target = variant.nodes.findIndex((item) => item.id === edge.to);
-  const laneId = variant.nodes[target]?.laneId;
-  const task: ProcessNode = {
+function newTask(id: string, title: string, laneId?: string): ProcessNode {
+  return {
     id,
     lineageId: id,
     title,
@@ -43,6 +44,13 @@ export function insertTask(variant: ProcessVariant, edgeId: string, id: string, 
       ],
     },
   };
+}
+
+export function insertTask(variant: ProcessVariant, edgeId: string, id: string, title: string) {
+  const edge = variant.edges.find((item) => item.id === edgeId && item.kind === 'normal');
+  if (!edge) throw new Error('通常の接続を選んでください。');
+  const target = variant.nodes.findIndex((item) => item.id === edge.to);
+  const task = newTask(id, title, variant.nodes[target]?.laneId);
   const from: ProcessEdge = { ...edge, id: `${id}-in`, to: id };
   const to: ProcessEdge = { ...edge, id: `${id}-out`, from: id };
   return {
@@ -60,6 +68,143 @@ export function insertTask(variant: ProcessVariant, edgeId: string, id: string, 
       ),
     })),
   };
+}
+
+function edgeOccurrences(steps: RouteStep[], edgeId: string): number {
+  return steps.reduce(
+    (count, step) =>
+      count +
+      ('edgeId' in step
+        ? Number(step.edgeId === edgeId)
+        : step.branches.reduce((sum, branch) => sum + edgeOccurrences(branch, edgeId), 0)),
+    0,
+  );
+}
+
+export function decisionRoutes(variant: ProcessVariant, workload: Workload, edgeId: string) {
+  const eligible = new Set(
+    variant.routes
+      .filter((route) => edgeOccurrences(route.steps, edgeId) === 1)
+      .map((route) => route.id),
+  );
+  return workload.counts.filter((item) => item.cases > 0 && eligible.has(item.routeId));
+}
+
+/** Split an explicit workload route into a bypass and a route that visits the new task. */
+export function decisionBranchEdits(
+  content: ProcessContent,
+  comparisonId: string,
+  variantId: string,
+  branch: { edgeId: string; routeId: string; id: string; title: string; cases: number },
+): ProcessEdit[] {
+  const comparison = content.comparisons.find((item) => item.id === comparisonId);
+  const variant = content.variants.find((item) => item.id === variantId);
+  const edge = variant?.edges.find((item) => item.id === branch.edgeId && item.kind === 'normal');
+  const side =
+    comparison?.baselineVariantId === variantId
+      ? 'baseline'
+      : comparison?.candidateVariantId === variantId
+        ? 'candidate'
+        : undefined;
+  if (!variant || !comparison || !edge || !side)
+    throw new Error('比較に含まれる案の通常の接続を選んでください。');
+  const workload = comparison.inputs[side];
+  const source = decisionRoutes(variant, workload, edge.id).find(
+    (item) => item.routeId === branch.routeId,
+  );
+  if (
+    !source ||
+    !Number.isSafeInteger(branch.cases) ||
+    branch.cases < 1 ||
+    branch.cases > source.cases
+  )
+    throw new Error('追加経路の件数を、分岐元の件数以内の正の整数で入力してください。');
+
+  const split = `${branch.id}-split`;
+  const join = `${branch.id}-join`;
+  const routeId = `${branch.id}-route`;
+  const target = variant.nodes.findIndex((node) => node.id === edge.to);
+  const laneId = variant.nodes[target]?.laneId;
+  const splitNode: ProcessNode = {
+    id: split,
+    lineageId: split,
+    kind: 'xorSplit',
+    title: '追加作業が必要か',
+    ...(laneId ? { laneId } : {}),
+  };
+  const joinNode: ProcessNode = {
+    id: join,
+    lineageId: join,
+    kind: 'xorJoin',
+    title: '合流',
+    ...(laneId ? { laneId } : {}),
+  };
+  const links: ProcessEdge[] = [
+    { id: `${branch.id}-enter`, from: edge.from, to: split, kind: 'normal' },
+    { id: `${branch.id}-skip`, from: split, to: join, kind: 'normal' },
+    { id: `${branch.id}-work`, from: split, to: branch.id, kind: 'normal' },
+    { id: `${branch.id}-finish`, from: branch.id, to: join, kind: 'normal' },
+    { id: `${branch.id}-leave`, from: join, to: edge.to, kind: 'normal' },
+  ];
+  const withPath = (steps: RouteStep[], path: ProcessEdge[]) =>
+    rewriteRoute(steps, (sequence) =>
+      sequence.flatMap((step) =>
+        'edgeId' in step && step.edgeId === edge.id
+          ? path.map(({ id }) => ({ edgeId: id }))
+          : [step],
+      ),
+    );
+  const [enter, skip, work, finish, leave] = links;
+  const sourceRoute = variant.routes.find((route) => route.id === source.routeId)!;
+  const edits: ProcessEdit[] = [
+    {
+      type: 'putVariant',
+      variant: {
+        ...variant,
+        nodes: [
+          ...variant.nodes.slice(0, target),
+          splitNode,
+          newTask(branch.id, branch.title, laneId),
+          joinNode,
+          ...variant.nodes.slice(target),
+        ],
+        edges: variant.edges.flatMap((item) => (item.id === edge.id ? links : [item])),
+        routes: [
+          ...variant.routes.map((route) => ({
+            ...route,
+            steps: withPath(route.steps, [enter, skip, leave]),
+          })),
+          { id: routeId, steps: withPath(sourceRoute.steps, [enter, work, finish, leave]) },
+        ],
+      },
+    },
+    {
+      type: 'putComparison',
+      comparison: {
+        ...comparison,
+        inputs: {
+          ...comparison.inputs,
+          [side]: {
+            ...workload,
+            counts: [
+              ...workload.counts.map((item) =>
+                item.routeId === source.routeId
+                  ? { ...item, cases: item.cases - branch.cases }
+                  : item,
+              ),
+              { routeId, cases: branch.cases },
+            ],
+          },
+        },
+      },
+    },
+  ];
+  const proposed = prepareProcessEdit(content, edits).apply(content);
+  for (const item of proposed.comparisons) {
+    if (item.baselineVariantId === variantId || item.candidateVariantId === variantId)
+      evaluateComparison(proposed, item.id);
+  }
+  return edits;
 }
 
 export function taskLinks(variant: ProcessVariant, task: ProcessNode) {

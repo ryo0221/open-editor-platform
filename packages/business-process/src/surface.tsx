@@ -6,14 +6,19 @@ import {
   type Amount,
   type ProcessContent,
   type ProcessEdit,
-  type ProcessVariant,
   type Metric,
 } from '@editor-platform/business-process-core';
 import { EditorInputs } from '@editor-platform/editor-core';
 import { BufferedNumber } from '@editor-platform/editor-ui/buffered-number';
 import { GraphSurface } from '@editor-platform/structured-graph';
 import { processGraphProfile, projectProcessVariant } from './projection';
-import { insertTask, removeTask, taskLinks } from './structure';
+import {
+  decisionBranchEdits,
+  decisionRoutes,
+  insertTask,
+  removeTask,
+  taskLinks,
+} from './structure';
 import './styles.css';
 
 export interface BusinessProcessSurfaceProps {
@@ -51,6 +56,9 @@ export function BusinessProcessSurface({
   const [resourceId, setResource] = useState('');
   const [insertionEdgeId, setInsertionEdge] = useState('');
   const [insertionTitle, setInsertionTitle] = useState('');
+  const [sourceRouteId, setSourceRoute] = useState('');
+  const [branchTitle, setBranchTitle] = useState('');
+  const [branchCases, setBranchCases] = useState('');
   const [error, setError] = useState('');
   const fieldInputs = useMemo(() => inputs ?? new EditorInputs(), [inputs]);
   const comparison =
@@ -70,6 +78,15 @@ export function BusinessProcessSurface({
   const minutes = person?.activeMinutes ?? activity?.elapsedMinutes;
   const normalEdges = variant?.edges.filter((edge) => edge.kind === 'normal') ?? [];
   const insertionEdge = normalEdges.find((edge) => edge.id === insertionEdgeId) ?? normalEdges[0];
+  const workload =
+    variant && comparison
+      ? variant.id === comparison.baselineVariantId
+        ? comparison.inputs.baseline
+        : comparison.inputs.candidate
+      : undefined;
+  const sources =
+    variant && workload && insertionEdge ? decisionRoutes(variant, workload, insertionEdge.id) : [];
+  const source = sources.find((item) => item.routeId === sourceRouteId) ?? sources[0];
   const nodeTitles = new Map(variant?.nodes.map((node) => [node.id, node.title]));
   const graph = useMemo(() => variant && projectProcessVariant(variant), [variant]);
   const report = useMemo(() => {
@@ -91,11 +108,11 @@ export function BusinessProcessSurface({
     }
   }
 
-  function changeStructure(update: () => ProcessVariant, selection: string) {
+  function changeStructure(edits: () => ProcessEdit[], selection: string) {
     if (readOnly) return false;
     try {
       fieldInputs.assertNoPendingInput();
-      const apply = prepareEdit([{ type: 'putVariant', variant: update() }]);
+      const apply = prepareEdit(edits());
       if (!apply()) throw new Error('構造の変更を反映できません。');
       setSelected(selection);
       setResource('');
@@ -241,7 +258,17 @@ export function BusinessProcessSurface({
               const title = insertionTitle.trim();
               if (!insertionEdge || !title) return;
               const id = `task-${crypto.randomUUID()}`;
-              if (changeStructure(() => insertTask(variant, insertionEdge.id, id, title), id))
+              if (
+                changeStructure(
+                  () => [
+                    {
+                      type: 'putVariant',
+                      variant: insertTask(variant, insertionEdge.id, id, title),
+                    },
+                  ],
+                  id,
+                )
+              )
                 setInsertionTitle('');
             }}
           >
@@ -276,7 +303,12 @@ export function BusinessProcessSurface({
               onClick={() => {
                 if (task)
                   changeStructure(
-                    () => removeTask(variant, task, `link-${crypto.randomUUID()}`),
+                    () => [
+                      {
+                        type: 'putVariant',
+                        variant: removeTask(variant, task, `link-${crypto.randomUUID()}`),
+                      },
+                    ],
                     '',
                   );
               }}
@@ -284,6 +316,74 @@ export function BusinessProcessSurface({
               選択した作業を削除
             </button>
           </form>
+          <details className="business-process-decision">
+            <summary>判断による分岐を追加</summary>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                const title = branchTitle.trim();
+                if (!comparison || !insertionEdge || !source || !title) return;
+                const id = `branch-${crypto.randomUUID()}`;
+                if (
+                  changeStructure(
+                    () =>
+                      decisionBranchEdits(content, comparison.id, variant.id, {
+                        edgeId: insertionEdge.id,
+                        routeId: source.routeId,
+                        id,
+                        title,
+                        cases: /^(0|[1-9]\d{0,8})$/.test(branchCases) ? Number(branchCases) : NaN,
+                      }),
+                    id,
+                  )
+                ) {
+                  setBranchTitle('');
+                  setBranchCases('');
+                }
+              }}
+            >
+              <label>
+                分岐元の経路
+                <select
+                  value={source?.routeId ?? ''}
+                  disabled={readOnly || !source}
+                  onChange={(event) => setSourceRoute(event.currentTarget.value)}
+                >
+                  {sources.map((item) => (
+                    <option key={item.routeId} value={item.routeId}>
+                      {item.routeId}（{item.cases}件）
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                追加経路の作業名
+                <input
+                  value={branchTitle}
+                  disabled={readOnly || !source}
+                  onChange={(event) => setBranchTitle(event.currentTarget.value)}
+                />
+              </label>
+              <label>
+                追加経路の件数
+                <input
+                  inputMode="numeric"
+                  value={branchCases}
+                  disabled={readOnly || !source}
+                  onChange={(event) => setBranchCases(event.currentTarget.value)}
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={readOnly || !source || !branchTitle.trim() || !branchCases}
+              >
+                分岐を追加
+              </button>
+            </form>
+            <small>
+              挿入先の接続で対象を選びます。指定した件数を、元の経路から追加作業を通る経路へ移します。
+            </small>
+          </details>
         </details>
       )}
       <div className="business-process-work">
