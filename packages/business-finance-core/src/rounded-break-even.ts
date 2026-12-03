@@ -132,3 +132,149 @@ export function firstPersistableRoundedBreakEven(
     costPerStep = multiply(costPerStep, multiplier);
   }
 }
+
+function lowerBound(start: bigint, end: bigint, matches: (index: bigint) => boolean): bigint {
+  while (start < end) {
+    const middle = (start + end) / 2n;
+    if (matches(middle)) end = middle;
+    else start = middle + 1n;
+  }
+  return start;
+}
+
+/** Count rounded costs equal to the residue modulo a power of ten. */
+function countCostResidue(
+  count: bigint,
+  rate: bigint,
+  offset: bigint,
+  unit: bigint,
+  modulus: bigint,
+  residue: bigint,
+  rounding: Rounding,
+): bigint {
+  if (modulus === 1n) return count;
+  const half = rounding === 'half-up' || rounding === 'half-even';
+  const denominator = half ? 2n * unit : unit;
+  const coefficient = half ? 2n * rate : rate;
+  const roundedOffset = half ? 2n * offset + unit : offset + (rounding === 'ceil' ? unit - 1n : 0n);
+  function sumQuotients(shift: bigint) {
+    const divisor = modulus * denominator;
+    const sum = sumFloors(count, divisor, coefficient, roundedOffset + shift * denominator);
+    if (rounding !== 'half-even') return sum;
+    const roundedUp = (modulus - shift) % modulus;
+    if (roundedUp % 2n === 0n) return sum;
+    // At a half-even tie rounded down, the half-up result is odd. The quotient changes
+    // only if that odd result plus the shift was divisible by the modulus.
+    const tieOffset = 2n * offset + 2n * modulus * unit - (2n * roundedUp - 1n) * unit;
+    return (
+      sum -
+      (sumFloors(count, 2n * modulus * unit, 2n * rate, tieOffset) -
+        sumFloors(count, 2n * modulus * unit, 2n * rate, tieOffset - 1n))
+    );
+  }
+  const shift = modulus - residue;
+  return sumQuotients(shift) - sumQuotients(shift - 1n);
+}
+
+const amountLimit = 10n ** BigInt(persistedDecimalDigits);
+
+function precisionRanges(rate: Decimal, minimumDrop: number, maximum: bigint) {
+  const ranges: { multiple: bigint; maximum: bigint }[] = [];
+  for (let drop = minimumDrop; drop <= rate.scale; drop++) {
+    const divisor = 10n ** BigInt(drop);
+    const limit = rate.coefficient ? (amountLimit * divisor - 1n) / rate.coefficient : maximum;
+    ranges.push({
+      multiple: divisor / greatestCommonDivisor(rate.coefficient, divisor),
+      maximum: limit < maximum ? limit : maximum,
+    });
+    if (limit >= maximum) break;
+  }
+  return ranges;
+}
+
+/** Continue past an overflowing result, using the same minor units as monthly postings. */
+export function nextBookableRoundedBreakEven(
+  price: Decimal,
+  cost: Decimal,
+  roundedFixed: Decimal,
+  minorScale: number,
+  rounding: Rounding,
+  minimum: bigint,
+  maximum: bigint,
+): bigint {
+  const minorUnits = 10n ** BigInt(minorScale);
+  const priceUnit = 10n ** BigInt(price.scale);
+  const costUnit = 10n ** BigInt(cost.scale);
+  const priceRate = price.coefficient * minorUnits;
+  const costRate = cost.coefficient * minorUnits;
+  const fixed = (roundedFixed.coefficient * minorUnits) / 10n ** BigInt(roundedFixed.scale);
+  const costRanges = precisionRanges(cost, 0, maximum);
+  let best = maximum + 1n;
+
+  // A profitable count with an overflowing total or profit has revenue at least amountLimit
+  // in minor units. Persistable revenue at that magnitude is exact and has at least one trailing zero.
+  // For a profit needing more trailing zeros, the larger revenue needs at least that many.
+  for (let profitZeros = 0; profitZeros <= minorScale; profitZeros++) {
+    const profitModulus = 10n ** BigInt(profitZeros);
+    const priceRanges = precisionRanges(
+      price,
+      Math.max(0, price.scale - minorScale + Math.max(1, profitZeros)),
+      maximum,
+    );
+    for (const priceRange of priceRanges) {
+      for (const costRange of costRanges) {
+        const limit =
+          priceRange.maximum < costRange.maximum ? priceRange.maximum : costRange.maximum;
+        if (limit < minimum) continue;
+        const stride =
+          (priceRange.multiple / greatestCommonDivisor(priceRange.multiple, costRange.multiple)) *
+          costRange.multiple;
+        // The revenue increment is a multiple of ten minor units, so even half-even
+        // ties preserve the monotonicity of profit along this progression.
+        const first = (minimum + stride - 1n) / stride;
+        const upper = limit < best ? limit : best - 1n;
+        const end = upper / stride + 1n;
+        if (first >= end) continue;
+        const quantity = (index: bigint) => index * stride;
+        const totalCost = (index: bigint) =>
+          sumRounded(1n, quantity(index), costRate, costUnit, rounding) + fixed;
+        const profit = (index: bigint) =>
+          (priceRate * quantity(index)) / priceUnit - totalCost(index);
+        const start = lowerBound(first, end, (index) => profit(index) >= 0n);
+        const profitEnd = lowerBound(
+          start,
+          end,
+          (index) => profit(index) >= amountLimit * profitModulus,
+        );
+        for (let costZeros = 0; costZeros <= minorScale; costZeros++) {
+          const costModulus = 10n ** BigInt(costZeros);
+          const last = lowerBound(
+            start,
+            profitEnd,
+            (index) => totalCost(index) >= amountLimit * costModulus,
+          );
+          if (start >= last) continue;
+          const modulus = costModulus > profitModulus ? costModulus : profitModulus;
+          const residue = (modulus - (fixed % modulus)) % modulus;
+          // Revenue is divisible by the profit modulus. The appropriate cost residue
+          // makes both the total cost and the resulting profit persistable.
+          const costOffset = costRate * quantity(start);
+          const hasMatch = (index: bigint) =>
+            countCostResidue(
+              index - start + 1n,
+              costRate * stride,
+              costOffset,
+              costUnit,
+              modulus,
+              residue,
+              rounding,
+            ) > 0n;
+          const match = lowerBound(start, last, hasMatch);
+          if (match < last && quantity(match) < best) best = quantity(match);
+        }
+      }
+    }
+  }
+  if (best > maximum) throw new CalculationError('numeric-overflow');
+  return best;
+}

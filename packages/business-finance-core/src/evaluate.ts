@@ -11,6 +11,7 @@ import {
   expressionType,
   formatDecimal,
   multiply,
+  persistedDecimalDigits,
   quantize,
   sameDimension,
   subtract,
@@ -30,7 +31,10 @@ import {
   type Value,
 } from './model';
 import { assertFinanceContent, assertFinanceInput, orderFinanceFormulas } from './validation';
-import { firstPersistableRoundedBreakEven } from './rounded-break-even';
+import {
+  firstPersistableRoundedBreakEven,
+  nextBookableRoundedBreakEven,
+} from './rounded-break-even';
 
 const ZERO: Value = { state: 'known', decimal: '0' };
 const hasValue = (value: Value): value is Extract<Value, { decimal: string }> => 'decimal' in value;
@@ -335,24 +339,43 @@ export function breakEvenQuantity(
     const fixed = decimal(fixedCost);
     if (!positiveMargin(revenue, cost, fixed)) return noPositiveMargin;
     const roundedFixed = quantize(fixed, money.minorScale, money.rounding);
-    const quantity = {
-      coefficient:
-        step *
-        firstPersistableRoundedBreakEven(
-          revenue,
-          cost,
-          roundedFixed,
-          money.minorScale,
-          money.rounding,
-        ),
-      scale: 0,
-    };
+    const maximum = (10n ** BigInt(persistedDecimalDigits) - 1n) / step;
+    let count = firstPersistableRoundedBreakEven(
+      revenue,
+      cost,
+      roundedFixed,
+      money.minorScale,
+      money.rounding,
+    );
+    if (count > maximum) throw new CalculationError('numeric-overflow');
+    function assertMonthlyTotals(revenueAmount: Decimal, costAmount: Decimal) {
+      const bookedRevenue = quantize(revenueAmount, money.minorScale, money.rounding);
+      const totalCost = add(quantize(costAmount, money.minorScale, money.rounding), roundedFixed);
+      assertPersistable(totalCost);
+      assertPersistable(subtract(bookedRevenue, totalCost));
+    }
+    const blocks = { coefficient: count, scale: 0 };
+    try {
+      assertMonthlyTotals(multiply(revenue, blocks), multiply(cost, blocks));
+    } catch (error) {
+      if (!(error instanceof CalculationError) || error.code !== 'numeric-overflow') throw error;
+      count = nextBookableRoundedBreakEven(
+        revenue,
+        cost,
+        roundedFixed,
+        money.minorScale,
+        money.rounding,
+        count + 1n,
+        maximum,
+      );
+    }
+    const quantity = { coefficient: count * step, scale: 0 };
     assertPersistable(quantity);
     const revenueAmount = convertedAmount(priceRate, quantity.coefficient);
     const costAmount = convertedAmount(costRate, quantity.coefficient);
     assertPersistable(revenueAmount);
     assertPersistable(costAmount);
-    assertPersistable(add(quantize(costAmount, money.minorScale, money.rounding), roundedFixed));
+    assertMonthlyTotals(revenueAmount, costAmount);
     return { state: 'known', decimal: formatDecimal(quantity) } as const;
   }
   const priceFactor = unitInfo(priceUnit);

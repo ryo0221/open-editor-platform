@@ -215,6 +215,100 @@ describe('business finance simulation', () => {
   });
 
   it.each([
+    { price: 2n * 10n ** 33n, cost: '0.25', fixed: '0.5', count: 2, profit: 4n * 10n ** 33n - 1n },
+    {
+      price: 2n * 10n ** 33n,
+      cost: '0.25',
+      fixed: String(2n * 10n ** 33n),
+      count: 4,
+      profit: 6n * 10n ** 33n - 1n,
+    },
+  ])('checks operating profit and total costs at the first bookable count ($count)', (example) => {
+    const currency = 'currency:USD:2';
+    const unit = `${currency}/count`;
+    const model = subscriptionFinanceExample();
+    model.money = { currency: 'USD', minorScale: 2, rounding: 'half-even' };
+    for (const series of [...model.drivers, ...model.formulas])
+      series.unit = series.unit.replace('currency:JPY:0', currency);
+    for (const [id, amount] of Object.entries({
+      price: String(example.price),
+      'unit-cost': example.cost,
+      fixed: example.fixed,
+    }))
+      model.drivers.find((driver) => driver.id === id)!.inputs[0].value = known(amount);
+    const quantity = model.drivers.find(({ id }) => id === 'quantity')!;
+    expect(
+      breakEvenQuantity(
+        { decimal: String(example.price), unit },
+        { decimal: example.cost, unit },
+        example.fixed,
+        'count',
+        model.money,
+      ),
+    ).toEqual({ state: 'known', decimal: String(example.count) });
+    for (let count = 0; count <= example.count; count++) {
+      quantity.inputs[0].value = known(String(count));
+      const profit = evaluateFinance(model).months[0].operatingProfit;
+      if (count === example.count)
+        expect(profit).toEqual({ state: 'known', decimal: String(example.profit) });
+      else if ('decimal' in profit) expect(decimal(profit.decimal).coefficient).toBeLessThan(0n);
+    }
+    quantity.inputs[0].value = known(String(example.count - 1));
+    const month = evaluateFinance(model).months[0];
+    expect([month.revenue.state, month.variableCost.state, month.fixedCost.state]).toEqual([
+      'known',
+      'known',
+      'known',
+    ]);
+    expect(month.operatingProfit).toEqual({ state: 'error', code: 'numeric-overflow' });
+  });
+
+  it.each([
+    ['half-even', '6'],
+    ['half-up', '5'],
+    ['floor', '6'],
+    ['ceil', '5'],
+  ] as const)('finds the necessary rounded cost residue with %s', (rounding, count) => {
+    const unit = 'currency:USD:2/count';
+    expect(
+      breakEvenQuantity(
+        { decimal: String(5n * 10n ** 32n), unit },
+        { decimal: '0.005', unit },
+        '0.97',
+        'count',
+        { currency: 'USD', minorScale: 2, rounding },
+      ),
+    ).toEqual({ state: 'known', decimal: count });
+  });
+
+  it('stops when the rounded profit cannot be booked at any profitable count', () => {
+    const unit = 'currency:USD:2/count';
+    expect(() =>
+      breakEvenQuantity(
+        { decimal: String(2n * 10n ** 33n), unit },
+        { decimal: '0', unit },
+        '0.5',
+        'count',
+        { currency: 'USD', minorScale: 2, rounding: 'half-even' },
+      ),
+    ).toThrow('numeric-overflow');
+  });
+
+  it('finds a bookable cost total across a long interval of overflowing totals', () => {
+    const unit = 'currency:USD:2/count';
+    const expected = 10n ** 33n + 10n ** 21n + 10n ** 12n;
+    expect(
+      breakEvenQuantity(
+        { decimal: '1', unit },
+        { decimal: '0.000000000001', unit },
+        String(10n ** 33n + 5n * 10n ** 11n),
+        'count',
+        { currency: 'USD', minorScale: 2, rounding: 'floor' },
+      ),
+    ).toEqual({ state: 'known', decimal: String(expected) });
+  });
+
+  it.each([
     { costRate: '0', costUnit: 'currency:JPY:0/count', count: 3, profit: '0' },
     {
       costRate: '0.000000000001',
