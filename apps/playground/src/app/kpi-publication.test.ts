@@ -331,6 +331,21 @@ it('rechecks current permission on retry and before delivering Data after an asy
   expect(await read()).toEqual(saved);
 });
 
+it('rejects an initially intact bundle when a required edge disappears during verification', async () => {
+  const { request, makeHost, loadRun, artifact, run, alter } = await fixture();
+  const host = makeHost();
+  const saved = await host.publish(request);
+  loadRun.mockImplementationOnce(async () => {
+    alter((bundle) => {
+      bundle.dependencies = [];
+    });
+    return { artifact, run };
+  });
+  await expect(
+    host.readFixed(request.requestId, request.source, saved.receipt.target),
+  ).rejects.toThrow('publication-storage-changed');
+});
+
 it('leaves nothing published if storage fails and supports an exact retry', async () => {
   const { request, makeHost, storage, values } = await fixture();
   storage.setItem.mockImplementationOnce(() => {

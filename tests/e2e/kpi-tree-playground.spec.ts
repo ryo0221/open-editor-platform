@@ -2,6 +2,7 @@ import { contentHash, type Artifact } from '@editor-platform/artifact-core';
 import { assertKpiContent, type KpiContent } from '@editor-platform/kpi-tree-core';
 import { create, expect, nativeArtifact, save, test } from './fixtures';
 import type { Page } from '@playwright/test';
+import { kpiStorage } from '../playwright/kpi-storage';
 
 async function setReadOnly(page: Page, value: boolean) {
   await page.getByRole('button', { name: 'More artifact actions', exact: true }).click();
@@ -33,7 +34,7 @@ test('edits, saves, reopens and imports a KPI tree through the normal library', 
   await expect(goal.locator('[data-series="目標"]')).toContainText('12%');
   await expect(goal.locator('[data-series="実績"]')).toContainText('5%');
   await save(page, 1);
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(trial).toContainText('9%');
   const record = await nativeArtifact(page);
   expect(record.kind).toBe('kpi-tree');
@@ -107,7 +108,7 @@ test('publishes the chosen saved month and reads the old result after reload and
   await expect(inspector.getByText('0.12 dimensionless', { exact: true })).toBeVisible();
   await expect(version).not.toHaveText(firstId!);
 
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await inspector.getByText('固定結果', { exact: true }).click();
   await picker.selectOption('target');
   await inspector.getByLabel('出版元の保存版').selectOption({ label: '第1版' });
@@ -146,25 +147,69 @@ test('two tabs deduplicate a publication and the reader refuses a missing depend
   );
   for (const inspector of [primary, secondary])
     await expect(inspector.getByText('固定結果を出版しました。')).toBeVisible();
-  const stored = await page.evaluate(() => {
-    const keys = Object.keys(localStorage).filter((key) =>
-      key.startsWith('ep-kpi-publication:v1:'),
-    );
-    return keys.length === 1 ? JSON.parse(localStorage.getItem(keys[0])!) : null;
-  });
-  expect(stored?.artifact.versions).toHaveLength(1);
-  expect(stored?.dependencies).toHaveLength(1);
+  const keys = (await kpiStorage(page, {
+    action: 'keys',
+    key: 'ep-kpi-publication:v1:',
+  })) as string[];
+  expect(keys).toHaveLength(1);
+  const key = keys[0];
+  const stored = JSON.parse((await kpiStorage(page, { action: 'get', key })) as string);
+  expect(stored.artifact.versions).toHaveLength(1);
+  expect(stored.dependencies).toHaveLength(1);
   const id = stored.receipt.target.versionId;
-  await page.evaluate(() => {
-    const key = Object.keys(localStorage).find((entry) =>
-      entry.startsWith('ep-kpi-publication:v1:'),
-    )!;
-    const bundle = JSON.parse(localStorage.getItem(key)!);
-    bundle.dependencies = [];
-    localStorage.setItem(key, JSON.stringify(bundle));
-  });
+  await page.evaluate((publicationKey) => {
+    const get = IDBObjectStore.prototype.get;
+    const digest = SubtleCrypto.prototype.digest;
+    const state = window as Window & {
+      publicationRead?: { waiting: boolean; release: () => void };
+    };
+    let opened = false;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    state.publicationRead = { waiting: false, release };
+    IDBObjectStore.prototype.get = function (query) {
+      if (query === publicationKey) opened = true;
+      return get.call(this, query);
+    };
+    SubtleCrypto.prototype.digest = async function (algorithm, data) {
+      if (opened) {
+        SubtleCrypto.prototype.digest = digest;
+        IDBObjectStore.prototype.get = get;
+        state.publicationRead!.waiting = true;
+        await gate;
+      }
+      return digest.call(this, algorithm, data);
+    };
+  }, key);
+  const read = primary.getByRole('button', { name: '固定結果を開く' });
+  await read.click();
+  try {
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (window as Window & { publicationRead?: { waiting: boolean } }).publicationRead
+              ?.waiting,
+        ),
+      )
+      .toBe(true);
+    await kpiStorage(tab, {
+      action: 'put',
+      key,
+      value: JSON.stringify({ ...stored, dependencies: [] }),
+    });
+    await expect(primary.getByRole('alert')).toContainText('固定結果が変わりました');
+  } finally {
+    await page.evaluate(() =>
+      (window as Window & { publicationRead?: { release: () => void } }).publicationRead?.release(),
+    );
+  }
   await expect(secondary.getByText(id, { exact: true })).toHaveCount(0);
-  await primary.getByRole('button', { name: '固定結果を開く' }).click();
+  await expect(read).toBeEnabled();
+  await expect(primary.getByText(id, { exact: true })).toHaveCount(0);
+  await read.click();
   await expect(primary.getByRole('alert')).toContainText('publication-dependency-mismatch');
   await expect(primary.getByText(id, { exact: true })).toHaveCount(0);
   await page.evaluate(
@@ -188,7 +233,7 @@ test('two tabs deduplicate a publication and the reader refuses a missing depend
       }),
     stored.receipt.source.artifactId,
   );
-  await primary.getByRole('button', { name: '固定結果を開く' }).click();
+  await read.click();
   await expect(primary.getByRole('alert')).toContainText('publication-source-unavailable');
   await tab.close();
 });

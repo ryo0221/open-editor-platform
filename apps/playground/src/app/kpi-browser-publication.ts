@@ -37,9 +37,10 @@ export function browserKpiPublication(
 
   const runKey = (source: KpiRunSource) => 'ep-kpi-runs:v1:' + source.artifactId;
   async function history(source: KpiRunSource) {
-    const raw = localStorage.getItem(runKey(source));
-    if (raw === null) return createKpiRunHistory();
-    return (await inspectKpiRunHistory(JSON.parse(raw))).history;
+    const raw = await browserKpiStorage.getItem(runKey(source));
+    const retained =
+      raw === null ? createKpiRunHistory() : (await inspectKpiRunHistory(JSON.parse(raw))).history;
+    return { raw, retained };
   }
 
   async function loadSource(source: KpiRunSource) {
@@ -66,7 +67,7 @@ export function browserKpiPublication(
       generation,
       async loadRun(source, runId) {
         const artifact = await loadSource(source);
-        const retained = await history(source);
+        const { retained } = await history(source);
         const entry = retained.runs.find((row) => row.runId === runId);
         if (!entry || !canonicalEqual(entry.source, source)) return undefined;
         return {
@@ -75,7 +76,13 @@ export function browserKpiPublication(
         };
       },
     },
-    storage: localStorage,
+    storage: {
+      getItem: browserKpiStorage.getItem,
+      async setItem(key, value, guard) {
+        if (!(await browserKpiStorage.compareAndSet(key, null, value, guard)))
+          throw new CalculationError('publication-storage-conflict');
+      },
+    },
     withLock,
   });
 
@@ -102,7 +109,7 @@ export function browserKpiPublication(
       await withLock(runKey(source), async () => {
         guard();
         const artifact = await loadSource(source);
-        const retained = await history(source);
+        const { raw, retained } = await history(source);
         guard();
         const existing = retained.runs.find((row) => row.runId === runId);
         if (existing && canonicalEqual(existing.source, source)) return;
@@ -110,7 +117,8 @@ export function browserKpiPublication(
         const next = await retainKpiRun(retained, run);
         const encoded = JSON.stringify(next);
         guard();
-        localStorage.setItem(runKey(source), encoded);
+        if (!(await browserKpiStorage.compareAndSet(runKey(source), raw, encoded, guard)))
+          throw new CalculationError('run-storage-conflict');
       });
       guard();
       return publication.publish(request);

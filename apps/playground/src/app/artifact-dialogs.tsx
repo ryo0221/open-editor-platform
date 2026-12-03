@@ -205,6 +205,7 @@ async function createFromTemplate(
         record.kind !== 'react-ui' &&
         record.kind !== 'structured-graph' &&
         record.kind !== 'geo' &&
+        record.kind !== 'kpi-tree' &&
         record.kind !== 'cad' &&
         record.kind !== 'bim' &&
         record.kind !== 'character' &&

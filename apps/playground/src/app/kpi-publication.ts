@@ -53,7 +53,10 @@ export interface LocalKpiPublicationAuthority {
 
 interface LocalKpiPublicationOptions {
   authority: LocalKpiPublicationAuthority;
-  storage: Pick<Storage, 'getItem' | 'setItem'>;
+  storage: {
+    getItem(key: string): string | null | Promise<string | null>;
+    setItem(key: string, value: string, guard: () => void): void | Promise<void>;
+  };
   /** Use one shared exclusive Web Lock per request key across tabs. */
   withLock<T>(key: string, task: () => Promise<T>): Promise<T>;
 }
@@ -305,6 +308,12 @@ export function createLocalKpiPublicationHost({
   storage,
   withLock,
 }: LocalKpiPublicationOptions) {
+  async function assertCurrentRecord(key: string, raw: string, guard: () => void) {
+    const current = await storage.getItem(key);
+    guard();
+    if (current !== raw) throw new CalculationError('publication-storage-changed');
+  }
+
   async function read(requestId: string, rawSource: KpiRunSource, target?: DataPin) {
     const targetArtifactId = targetIdFor(requestId);
     assertPin(rawSource, 'kpi-tree');
@@ -312,13 +321,15 @@ export function createLocalKpiPublicationHost({
     if (target && target.artifactId !== targetArtifactId)
       throw new CalculationError('publication-target-mismatch');
     const guard = guardFor(authority, scope, ['read']);
-    const raw = storage.getItem(kpiPublicationStorageKey(requestId));
+    const key = kpiPublicationStorageKey(requestId);
+    const raw = await storage.getItem(key);
+    guard();
     if (raw === null) return undefined;
     const stored = readStored(raw);
     const { request } = readRequest(stored, requestId, scope.source);
     const prepared = await prepare(authority, scope, request, guard);
     const result = await inspect(stored, requestId, scope.targetArtifactId, prepared);
-    guard();
+    await assertCurrentRecord(key, raw, guard);
     if (target && !canonicalEqual(result.receipt.target, target))
       throw new CalculationError('publication-target-mismatch');
     return result;
@@ -341,7 +352,8 @@ export function createLocalKpiPublicationHost({
       return withLock(key, async () => {
         guard();
         const prepared = await prepare(authority, scope, request, guard);
-        const raw = storage.getItem(key);
+        const raw = await storage.getItem(key);
+        guard();
         if (raw !== null) {
           const previous = readStored(raw);
           const { digest } = readRequest(previous, request.requestId, request.source);
@@ -353,7 +365,7 @@ export function createLocalKpiPublicationHost({
             scope.targetArtifactId,
             prepared,
           );
-          guard();
+          await assertCurrentRecord(key, raw, guard);
           return existing;
         }
         const draft = createArtifact('data', 'KPIの固定結果', prepared.table);
@@ -372,8 +384,9 @@ export function createLocalKpiPublicationHost({
         assertJson(bundle);
         const encoded = JSON.stringify(bundle);
         guard();
-        // A single synchronous write publishes the immutable Data, receipt and index together.
-        storage.setItem(key, encoded);
+        // The storage port commits the immutable Data, receipt and index together.
+        await storage.setItem(key, encoded, guard);
+        guard();
         return deepFreeze({ artifact, receipt });
       });
     },

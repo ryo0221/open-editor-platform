@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { canonicalJson } from '@editor-platform/artifact-core';
 import type { KpiPublicationSelection } from '@editor-platform/kpi-tree';
 import type { KpiRunSelection, KpiRunSource } from '@editor-platform/kpi-tree-core';
 import { browserKpiPublication, kpiBrowserRequest } from '../../app/kpi-browser-publication';
+import { subscribeKpiBrowserRecord } from '../../app/kpi-browser-storage';
 import { kpiPublicationStorageKey } from '../../app/kpi-publication';
 import { storage } from '../../app/records';
 import type { SurfaceHost } from '../surface-host';
@@ -30,6 +31,7 @@ export function KpiPublicationPanel({
   const [working, setWorking] = useState(false);
   const pending = useRef(false);
   const access = useRef({ generation: 0, read: false, write: false });
+  const unsubscribe = useRef<(() => void) | undefined>(undefined);
 
   const artifactId = host.active.id;
   const versions = host.savedRecords.current.get(artifactId)?.versions ?? [];
@@ -62,6 +64,8 @@ export function KpiPublicationPanel({
     setOutcome(undefined);
     return () => {
       access.current = { generation: generation + 1, read: false, write: false };
+      unsubscribe.current?.();
+      unsubscribe.current = undefined;
     };
   }, [canRead, canWrite, viewKey]);
 
@@ -69,13 +73,39 @@ export function KpiPublicationPanel({
     if (!source || pending.current || !access.current.read) return;
     if (mode === 'publish' && (!useLocks || !access.current.write)) return;
     const generation = access.current.generation;
-    const current = () => generation === access.current.generation;
+    let invalidated = false;
+    const current = () => !invalidated && generation === access.current.generation;
+    unsubscribe.current?.();
     pending.current = true;
     setWorking(true);
     setOutcome(undefined);
     try {
       const request = await kpiBrowserRequest(source, target, estimates);
+      const fallback =
+        mode === 'read' && isForecast && !estimates
+          ? await kpiBrowserRequest(source, target, true)
+          : undefined;
       if (!current()) return;
+      const invalidate = () => {
+        if (!current()) return;
+        invalidated = true;
+        setOutcome({
+          key: viewKey,
+          message: '固定結果が変わりました。開き直してください。',
+          error: true,
+        });
+      };
+      const stop = subscribeKpiBrowserRecord(
+        kpiPublicationStorageKey(request.requestId),
+        invalidate,
+      );
+      const stopFallback =
+        fallback &&
+        subscribeKpiBrowserRecord(kpiPublicationStorageKey(fallback.requestId), invalidate);
+      unsubscribe.current = () => {
+        stop?.();
+        stopFallback?.();
+      };
       const publication = browserKpiPublication(
         (id) => storage.get(id),
         (scope, operation) =>
@@ -90,8 +120,8 @@ export function KpiPublicationPanel({
       );
       let result =
         mode === 'publish' ? await publication.publish(request) : await publication.read(request);
-      if (mode === 'read' && !result && isForecast && !estimates && current()) {
-        result = await publication.read(await kpiBrowserRequest(source, target, true));
+      if (!result && fallback && current()) {
+        result = await publication.read(fallback);
       }
       if (current())
         setOutcome({
@@ -119,19 +149,6 @@ export function KpiPublicationPanel({
   const visible = canRead && outcome?.key === viewKey ? outcome : undefined;
   const receipt = visible?.result?.receipt;
   const publishedRow = visible?.result?.artifact.versions[0].content.rows[0];
-  useEffect(() => {
-    if (!receipt) return;
-    const key = kpiPublicationStorageKey(receipt.requestId);
-    const invalidate = (event: StorageEvent) => {
-      if (
-        event.storageArea === localStorage &&
-        (event.key === null || (event.key === key && event.oldValue !== null))
-      )
-        setOutcome((current) => (current?.result?.receipt === receipt ? undefined : current));
-    };
-    window.addEventListener('storage', invalidate);
-    return () => window.removeEventListener('storage', invalidate);
-  }, [receipt]);
   return (
     <details>
       <summary>固定結果</summary>
