@@ -1,7 +1,79 @@
 import { expect, test } from 'vitest';
 import { commitVersion, createArtifact, updateDraft } from '@editor-platform/artifact-core';
-import { expenseProcessExample } from '@editor-platform/business-process-core';
+import {
+  expenseProcessExample,
+  readSavedProcessSaving,
+} from '@editor-platform/business-process-core';
+import {
+  assertFinanceContent,
+  evaluateFinance,
+  prepareFinanceRun,
+  prepareProcessSavingAdoption,
+  subscriptionFinanceExample,
+} from '@editor-platform/business-finance-core';
 import { processInvestmentForecast } from './process-investment';
+
+test('adopts gross savings into one exact monthly input and retains the immutable source in the run', async () => {
+  const original = await commitVersion(
+    createArtifact('business-process', 'expense', expenseProcessExample()),
+    null,
+    null,
+  );
+  const { versionId, contentHash } = original.versions[0];
+  const pin = { artifactId: original.id, versionId, contentHash };
+  const finance = subscriptionFinanceExample();
+  const chosen = await readSavedProcessSaving(original, pin, 'expense-comparison', '2026-06', true);
+  expect(chosen).toMatchObject({
+    state: 'estimated',
+    decimal: '150000',
+    processSaving: {
+      pin: { ...pin, revision: 1 },
+      selector: { comparisonId: 'expense-comparison', periodKey: '2026-06' },
+    },
+  });
+  const command = prepareProcessSavingAdoption(finance, chosen);
+  const draft = command.apply(finance);
+  const stored = JSON.parse(JSON.stringify(draft));
+  assertFinanceContent(stored);
+  expect(stored.drivers.at(-1)).toMatchObject({
+    meaning: 'gross-avoidable-cash',
+    inputs: [{ periodKey: '2026-06', value: chosen }],
+  });
+  expect(
+    evaluateFinance(stored).series.find(({ id }) => id === 'process-gross-saving')?.values,
+  ).toMatchObject([
+    { state: 'estimated', decimal: '150000' },
+    { state: 'unknown' },
+    { state: 'unknown' },
+  ]);
+  expect(
+    (await prepareFinanceRun(stored)).inputs.drivers.find(({ id }) => id === 'process-gross-saving')
+      ?.inputs[0].value,
+  ).toEqual(chosen);
+  expect(prepareProcessSavingAdoption(stored, chosen).apply(stored)).toEqual(stored);
+  await expect(
+    readSavedProcessSaving(original, pin, 'expense-comparison', '2026-07', true),
+  ).rejects.toThrow('incompatible-comparison-period');
+  await expect(
+    readSavedProcessSaving(original, pin, 'expense-comparison', '2026-06', false),
+  ).rejects.toThrow('estimate-approval-required');
+  await expect(
+    readSavedProcessSaving(
+      original,
+      { ...pin, contentHash: '0'.repeat(64) },
+      'expense-comparison',
+      '2026-06',
+      true,
+    ),
+  ).rejects.toThrow('source-hash-mismatch');
+  expect(() =>
+    prepareProcessSavingAdoption(finance, {
+      ...chosen,
+      processSaving: { ...chosen.processSaving, unit: 'currency:USD:2' },
+    }),
+  ).toThrow('process-saving-unit-mismatch');
+  expect(() => command.apply({ ...finance, id: 'other-plan' })).toThrow('stale-edit');
+});
 
 test('uses the exact saved comparison, with an explicit effective month and single capital payment', async () => {
   const original = expenseProcessExample();
@@ -40,6 +112,25 @@ test('uses the exact saved comparison, with an explicit effective month and sing
   });
   expect(latest).toMatchObject({ roiPercent: '140', paybackMonths: 5, sourceRevision: 2 });
   expect(old.basisHash).not.toEqual(latest.basisHash);
+  const readSaving = (revision: number) => {
+    const { versionId, contentHash } = second.versions[revision - 1];
+    return readSavedProcessSaving(
+      second,
+      { artifactId: second.id, versionId, contentHash },
+      'expense-comparison',
+      '2026-06',
+      true,
+    );
+  };
+  const oldSaving = await readSaving(1);
+  const newSaving = await readSaving(2);
+  expect(oldSaving).toMatchObject({ decimal: '150000', processSaving: { pin: { revision: 1 } } });
+  expect(newSaving).toMatchObject({ decimal: '120000', processSaving: { pin: { revision: 2 } } });
+  const finance = subscriptionFinanceExample();
+  const adopted = prepareProcessSavingAdoption(finance, oldSaving).apply(finance);
+  const replaced = prepareProcessSavingAdoption(adopted, newSaving).apply(adopted);
+  expect(adopted.drivers.at(-1)?.inputs[0].value).toEqual(oldSaving);
+  expect(replaced.drivers.at(-1)?.inputs).toEqual([{ periodKey: '2026-06', value: newSaving }]);
   await expect(processInvestmentForecast(second, { ...input, currency: 'USD' })).rejects.toThrow(
     '通貨',
   );

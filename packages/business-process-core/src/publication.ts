@@ -165,3 +165,51 @@ export async function readProcessMetric(raw: unknown, selector: ProcessMetricSel
     throw new CalculationError('metric-not-calculable', selector.metricId);
   return { ...result, basisHash: verified.basisHash };
 }
+
+/** Same-month gross saving from an authorized, explicitly selected immutable source. */
+export async function readSavedProcessSaving(
+  artifact: Artifact<unknown>,
+  expected: { artifactId: string; versionId: string; contentHash: string },
+  comparisonId: string,
+  periodKey: string,
+  allowEstimated: boolean,
+) {
+  const { artifactId, versionId, contentHash } = expected;
+  const pin = { artifactId, versionId, contentHash };
+  if (artifact.id !== pin.artifactId) throw new CalculationError('wrong-artifact');
+  const index = artifact.versions.findIndex((row) => row.versionId === pin.versionId);
+  if (index < 0 || artifact.versions[index].contentHash !== pin.contentHash)
+    throw new CalculationError('source-hash-mismatch');
+  const verified = await prepareSavedProcessComparison(artifact, pin.versionId, comparisonId);
+  if (
+    verified.result.periodKey !== periodKey ||
+    verified.basis.comparisons[0].mode !== 'normalized'
+  )
+    throw new CalculationError('incompatible-comparison-period');
+  const metricId = 'avoidable-labor-cost';
+  const metric = verified.result.metrics.find((row) => row.metricId === metricId);
+  if (!metric || !('decimal' in metric))
+    throw new CalculationError('metric-not-calculable', metricId);
+  if (metric.state === 'estimated' && allowEstimated !== true)
+    throw new CalculationError('estimate-approval-required', metricId);
+  if (
+    artifact.versions[index]?.versionId !== pin.versionId ||
+    artifact.versions[index]?.contentHash !== pin.contentHash
+  )
+    throw new CalculationError('source-hash-mismatch');
+  return deepFreeze({
+    state: metric.state === 'estimated' ? ('estimated' as const) : ('confirmed' as const),
+    decimal: metric.decimal,
+    processSaving: {
+      schemaVersion: 1 as const,
+      pin: { ...pin, revision: index + 1 },
+      selector: { comparisonId, metricId, periodKey } as const,
+      unit: metric.unit,
+      basis: {
+        engineVersion: verified.engineVersion,
+        basisHash: verified.basisHash,
+        resultHash: verified.resultHash,
+      },
+    },
+  });
+}

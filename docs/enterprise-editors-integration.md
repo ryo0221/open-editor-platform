@@ -76,3 +76,9 @@ P1/F1 で共通変更は `package-lock.json` のみ。両 PR のレビューは�
 [単一の合成入力と手計算の期待値](../tests/fixtures/enterprise-editors.json) を A/B/C/D の受入候補とする。A/B の既存4例を保持し、D と費用内訳、期間・分母不一致、索引の要求辺欠落等の受入ケースを足す。数値正本と期待値は各 Editor の evaluator と独立して検算。API・運用認可の実行結果と今回の検算は [検証記録](verification/enterprise-editors/README.md) のとおり。
 
 正式な workspace 統合では、両パッケージを含む lock で、共有 JSON を読む tracked test を継続実行する。単月→月次予測、型付き selector の意味・単位・期間・quality・basis、費目の重複、確定版の ID、認可の契約を含める。純粋 core で確認する算術と Host 結合の合否は個別に記録する。
+
+### 業務プロセスから事業収支への単月採用
+
+Host が、認可済みの業務プロセス保存版と照合する ID・hash、比較 ID、対象月、推定値の許可を `readSavedProcessSaving` に渡す。正規化比較の回避可能人件費を再計算し、元の版・比較・指標・対象月・通貨単位・計算エンジン版・basis／result hash を値に付ける。`prepareProcessSavingAdoption` は同じ月・通貨の基準前提を1件追加または置換する。版が追加されても既存の値は保持し、別版の採用には新たな操作を要する。通常の Finance run にも採用元が残る。
+
+この前提を利益・キャッシュフローに反映するにはモデル上の費目と式に明示的に接続する。複数月への展開は予測の手続きで行う。製品統合では採用直前の再認可、依存辺の登録、失効時の遮断を Host に実装する。

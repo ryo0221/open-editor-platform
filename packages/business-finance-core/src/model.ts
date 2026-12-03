@@ -4,18 +4,34 @@ export const financeSchemaVersion = 1;
 export const financeEngineVersion = 'business-finance/2';
 export const financeLimits = { months: 36, series: 200, scenarios: 8, lag: 12, sensitivity: 20 };
 
+/** A same-month gross cash saving adopted from a retained process comparison. */
+export interface ProcessSavingSource {
+  schemaVersion: 1;
+  pin: { artifactId: string; versionId: string; revision: number; contentHash: string };
+  selector: { comparisonId: string; metricId: 'avoidable-labor-cost'; periodKey: string };
+  unit: string;
+  basis: { engineVersion: string; basisHash: string; resultHash: string };
+}
+export type ProcessSavingInput = {
+  state: 'estimated' | 'confirmed';
+  decimal: string;
+  processSaving: ProcessSavingSource;
+};
+
 export type InputValue =
   | { state: 'unknown' }
   | {
       state: 'estimated' | 'observed' | 'confirmed';
       decimal: string;
       evidence?: string;
+      processSaving?: ProcessSavingSource;
     };
 
 export interface Driver {
   id: string;
   unit: string;
   kind: 'constant' | 'monthly';
+  meaning?: 'gross-avoidable-cash';
   inputs: { periodKey: string; value: InputValue }[];
 }
 

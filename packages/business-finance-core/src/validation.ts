@@ -18,6 +18,7 @@ import {
   shiftMonth,
   type FinanceContent,
   type Formula,
+  type ProcessSavingSource,
 } from './model';
 
 function fail(code: string, path = ''): never {
@@ -39,14 +40,41 @@ function month(x: unknown): asserts x is string {
     fail('invalid-period');
 }
 
-export function assertFinanceInput(raw: unknown) {
-  const row = record(raw, ['state'], ['decimal', 'evidence']);
+export function assertFinanceInput(raw: unknown, allowProcessSaving = false) {
+  const row = record(raw, ['state'], ['decimal', 'evidence', 'processSaving']);
   if (row.state === 'unknown') record(raw, ['state']);
   else {
     oneOf(row.state, ['estimated', 'observed', 'confirmed']);
     if (typeof row.decimal !== 'string') fail('invalid-decimal');
     decimal(row.decimal);
     if (row.evidence !== undefined) textValue(row.evidence);
+    if (row.processSaving !== undefined) {
+      if (!allowProcessSaving || row.state === 'observed' || decimal(row.decimal).coefficient < 0n)
+        fail('invalid-process-saving');
+      const source = record(row.processSaving, [
+        'schemaVersion',
+        'pin',
+        'selector',
+        'unit',
+        'basis',
+      ]);
+      if (source.schemaVersion !== 1 || typeof source.unit !== 'string')
+        fail('invalid-process-saving');
+      const pin = record(source.pin, ['artifactId', 'versionId', 'revision', 'contentHash']);
+      identifier(pin.artifactId);
+      identifier(pin.versionId);
+      int(pin.revision, 1, Number.MAX_SAFE_INTEGER);
+      const selector = record(source.selector, ['comparisonId', 'metricId', 'periodKey']);
+      identifier(selector.comparisonId);
+      month(selector.periodKey);
+      if (selector.metricId !== 'avoidable-labor-cost') fail('invalid-process-saving');
+      const basis = record(source.basis, ['engineVersion', 'basisHash', 'resultHash']);
+      identifier(basis.engineVersion);
+      for (const hash of [pin.contentHash, basis.basisHash, basis.resultHash]) {
+        if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash))
+          fail('invalid-process-saving');
+      }
+    }
   }
   return row;
 }
@@ -142,20 +170,39 @@ export function assertFinanceContent(raw: unknown): asserts raw is FinanceConten
     )
       fail('invalid-input-period');
   }
+  let grossSavingDriver = false;
   for (const data of drivers) {
-    const d = record(data, ['id', 'unit', 'kind', 'inputs']);
+    const d = record(data, ['id', 'unit', 'kind', 'inputs'], ['meaning']);
     const id = useId(d.id);
     assertUnit(d.unit, moneyUnit);
     units.set(id, d.unit);
     driverKinds.set(id, d.kind);
     oneOf(d.kind, ['constant', 'monthly']);
+    if (
+      d.meaning !== undefined &&
+      (d.meaning !== 'gross-avoidable-cash' || d.kind !== 'monthly' || d.unit !== moneyUnit)
+    )
+      fail('invalid-process-saving-driver', id);
+    if (d.meaning === 'gross-avoidable-cash') {
+      if (grossSavingDriver) fail('duplicate-process-saving-driver', id);
+      grossSavingDriver = true;
+    }
     const periods = new Set<string>();
     for (const slot of list(d.inputs, financeLimits.months)) {
       const cell = record(slot, ['periodKey', 'value']);
       period(cell.periodKey, d.kind);
       if (periods.has(cell.periodKey)) fail('duplicate-input-period', id);
       periods.add(cell.periodKey);
-      assertFinanceInput(cell.value);
+      const value = assertFinanceInput(cell.value, true);
+      if (value.processSaving !== undefined) {
+        const source = value.processSaving as ProcessSavingSource;
+        if (
+          d.meaning !== 'gross-avoidable-cash' ||
+          source.unit !== d.unit ||
+          source.selector.periodKey !== cell.periodKey
+        )
+          fail('process-saving-destination-mismatch', id);
+      }
     }
   }
   identifier(doc.openingCashDriverId);

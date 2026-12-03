@@ -7,6 +7,8 @@ import {
   type FinanceScenario,
   type Formula,
   type InputValue,
+  type ProcessSavingInput,
+  financeCurrency,
 } from './model';
 import { assertFinanceContent, assertFinanceInput } from './validation';
 
@@ -28,7 +30,7 @@ function applyEdit(content: FinanceContent, input: FinanceEdit) {
   switch (input.type) {
     case 'setInput': {
       record(input, ['type', 'driverId', 'periodKey', 'value']);
-      assertFinanceInput(input.value);
+      assertFinanceInput(input.value, true);
       const driver = content.drivers.find((d) => d.id === input.driverId);
       if (!driver) throw new CalculationError('missing-driver');
       const index = driver.inputs.findIndex((i) => i.periodKey === input.periodKey);
@@ -85,4 +87,38 @@ export function prepareFinanceEdit(snapshot: unknown, edits: unknown) {
     }),
     { content: ['*'] },
   );
+}
+
+/** Use after the Host has re-read and authorized the pinned source. One slot per target month. */
+export function prepareProcessSavingAdoption(snapshot: unknown, saving: ProcessSavingInput) {
+  assertFinanceContent(snapshot);
+  assertJson(saving);
+  assertFinanceInput(saving, true);
+  if (!saving.processSaving) throw new CalculationError('missing-process-saving-source');
+  const { unit, selector } = saving.processSaving;
+  if (unit !== financeCurrency(snapshot.money))
+    throw new CalculationError('process-saving-unit-mismatch');
+  const existing = snapshot.drivers.find((driver) => driver.meaning === 'gross-avoidable-cash');
+  const slot = existing?.inputs.find(({ periodKey }) => periodKey === selector.periodKey);
+  if (slot && slot.value.state !== 'unknown' && !slot.value.processSaving)
+    throw new CalculationError('process-saving-manual-input-conflict');
+  const driverId = existing?.id ?? 'process-gross-saving';
+  if (!existing && snapshot.drivers.some(({ id }) => id === driverId))
+    throw new CalculationError('process-saving-driver-conflict');
+  const edits: FinanceEdit[] = existing
+    ? []
+    : [
+        {
+          type: 'putDriver',
+          driver: {
+            id: driverId,
+            unit,
+            kind: 'monthly',
+            meaning: 'gross-avoidable-cash',
+            inputs: [],
+          },
+        },
+      ];
+  edits.push({ type: 'setInput', driverId, periodKey: selector.periodKey, value: saving });
+  return prepareFinanceEdit(snapshot, edits);
 }
