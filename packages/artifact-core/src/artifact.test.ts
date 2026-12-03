@@ -127,6 +127,32 @@ for (const kind of ['memory', 'indexeddb'])
     });
   });
 
+it('admits only one replacement from the same IndexedDB snapshot', async () => {
+  const name = `compare-${crypto.randomUUID()}`;
+  const first = new IndexedDBStorage<{ id: string; text: string }>(name);
+  const second = new IndexedDBStorage<{ id: string; text: string }>(name);
+  try {
+    const original = { id: 'shared', text: 'initial' };
+    expect(await first.putIfUnchanged(original, undefined)).toBe(true);
+    const a = { ...original, text: 'a' };
+    const b = { ...original, text: 'b' };
+    const previousA = await first.get(original.id);
+    const previousB = await second.get(original.id);
+    const [wonA, wonB] = await Promise.all([
+      first.putIfUnchanged(a, previousA),
+      second.putIfUnchanged(b, previousB),
+    ]);
+    expect([wonA, wonB]).toContain(true);
+    expect([wonA, wonB]).toContain(false);
+    const winner = wonA ? a : b;
+    expect(await first.get(original.id)).toEqual(winner);
+    expect(await second.putIfUnchanged(original, previousB)).toBe(false);
+    expect(await second.get(original.id)).toEqual(winner);
+  } finally {
+    await Promise.all([first.close(), second.close()]);
+  }
+});
+
 describe('IndexedDB storage with parts kept apart (#812, ST-218)', () => {
   // TS-1448
   type Rec = { id: string; blobs: { key: string; data: string }[] };

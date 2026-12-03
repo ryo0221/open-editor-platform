@@ -1,4 +1,5 @@
 import {
+  canonicalEqual,
   commitVersion,
   contentHash,
   createArtifact,
@@ -115,6 +116,12 @@ async function fixture() {
     setItem: vi.fn((key: string, value: string) => {
       values.set(key, value);
     }),
+    async assertCurrent(key: string, raw: string, expected: typeof run) {
+      if (storage.getItem(key) !== raw) throw new Error('publication-storage-changed');
+      const current = await loadRun(expected.source, expected.runId);
+      if (!current || !canonicalEqual(current.run, expected))
+        throw new Error('publication-source-unavailable');
+    },
   };
   const loadRun = vi.fn<LocalKpiPublicationAuthority['loadRun']>(async () => ({ artifact, run }));
   const authority: LocalKpiPublicationAuthority = { loadRun, generation: () => 1 };
@@ -330,6 +337,37 @@ it('rechecks current permission on retry and before delivering Data after an asy
   await expect(read()).rejects.toThrow('publication-access-changed');
   expect(await read()).toEqual(saved);
 });
+
+it('rejects an initially intact bundle when a required edge disappears during verification', async () => {
+  const { request, makeHost, loadRun, artifact, run, alter } = await fixture();
+  const host = makeHost();
+  const saved = await host.publish(request);
+  loadRun.mockImplementationOnce(async () => {
+    alter((bundle) => {
+      bundle.dependencies = [];
+    });
+    return { artifact, run };
+  });
+  await expect(
+    host.readFixed(request.requestId, request.source, saved.receipt.target),
+  ).rejects.toThrow('publication-storage-changed');
+});
+
+it.each(['find', 'read', 'retry'] as const)(
+  'refuses to %s a publication whose run disappears during verification',
+  async (mode) => {
+    const { request, makeHost, loadRun, artifact, run } = await fixture();
+    const host = makeHost();
+    const saved = await host.publish(request);
+    loadRun.mockResolvedValueOnce({ artifact, run }).mockResolvedValue(undefined);
+    const delivers = {
+      find: () => host.findPublished(request.requestId, request.source),
+      read: () => host.readFixed(request.requestId, request.source, saved.receipt.target),
+      retry: () => host.publish(request),
+    };
+    await expect(delivers[mode]()).rejects.toThrow('publication-source-unavailable');
+  },
+);
 
 it('leaves nothing published if storage fails and supports an exact retry', async () => {
   const { request, makeHost, storage, values } = await fixture();

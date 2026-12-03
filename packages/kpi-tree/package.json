@@ -5,10 +5,12 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./kind": "./src/kind.ts",
     "./sample": "./src/sample.ts"
   },
   "dependencies": {
     "@editor-platform/artifact-core": "*",
+    "@editor-platform/artifact-kinds": "*",
     "@editor-platform/calculation-core": "*",
     "@editor-platform/editor-core": "*",
     "@editor-platform/kpi-tree-core": "*",

@@ -14,6 +14,8 @@ import {
 } from '@editor-platform/fiction-map/host';
 import { fictionMapKind } from '@editor-platform/fiction-map/kind';
 import { geoKind } from '@editor-platform/geo-inspector/kind';
+import { kpiTreeKind } from '@editor-platform/kpi-tree/kind';
+import { assertKpiHistory } from '@editor-platform/kpi-tree-core';
 import { mindmapKind } from '@editor-platform/mindmap/kind';
 import { fileKind, reviewKind } from '@editor-platform/review-surfaces/kind';
 import { hasSlideAnimations } from '@editor-platform/slide';
@@ -32,6 +34,10 @@ function checkProcessRecord(record: StoredArtifact) {
   assertProcessComparisonHistory(record.draft.content, record.versions);
 }
 
+function checkKpiRecord(record: StoredArtifact) {
+  assertKpiHistory(record.draft.content, record.versions);
+}
+
 export const officeRecords = [
   recordKind(estimateKind, { storedVersionHashes: true, reusableAdapter: noReusable }),
   recordKind(analysisKind, { storedVersionHashes: true, reusableAdapter: noReusable }),
@@ -42,6 +48,12 @@ export const officeRecords = [
     reusableAdapter: noReusable,
   }),
   recordKind(businessFinanceKind, { storedVersionHashes: true, reusableAdapter: noReusable }),
+  recordKind(kpiTreeKind, {
+    storedVersionHashes: true,
+    verifyStored: checkKpiRecord,
+    importExtras: checkKpiRecord,
+    reusableAdapter: noReusable,
+  }),
   recordKind(animationKind, { storedVersionHashes: true, reusableAdapter: noReusable }),
   recordKind(fictionMapKind, {
     verifyStored: verifyFictionMapArtifact,

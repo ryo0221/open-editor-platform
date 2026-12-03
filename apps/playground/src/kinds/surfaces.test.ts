@@ -10,7 +10,7 @@ vi.mock('virtual:playground-manga-tools', () => ({ MangaArtTools: undefined }));
 const { kindHooks } = await import('./surfaces');
 const { kindRegistry } = await import('../model');
 const kinds = kindRegistry.all().map((entry) => entry.kind);
-const enterpriseKinds = ['business-process', 'business-finance'];
+const enterpriseKinds = ['business-process', 'business-finance', 'kpi-tree'];
 const where = (pick: (hooks: ReturnType<typeof kindHooks>) => unknown) =>
   kinds.filter((kind) => pick(kindHooks(kind)));
 
@@ -46,12 +46,12 @@ it('keeps the Playground behaviour each kind had in App.tsx', () => {
     ['fiction-map', 'schedule', 'character', 'cad', 'react-ui'].sort(),
   );
   expect(where((h) => h.restore).sort()).toEqual(
-    ['cad', 'character', 'structured-graph', 'business-process'].sort(),
+    ['cad', 'character', 'structured-graph', 'business-process', 'kpi-tree'].sort(),
   );
   expect(where((h) => h.beforeVersion).sort()).toEqual(
-    ['fiction-map', 'geo', 'cad', 'character', 'bim', 'business-process'].sort(),
+    ['fiction-map', 'geo', 'cad', 'character', 'bim', 'business-process', 'kpi-tree'].sort(),
   );
-  expect(where((h) => h.strictCapture)).toEqual(['business-process', 'geo']);
+  expect(where((h) => h.strictCapture)).toEqual(['business-process', 'kpi-tree', 'geo']);
   expect(where((h) => h.flushBeforeReadOnly).sort()).toEqual(
     ['animation', 'mindmap', 'schedule', ...enterpriseKinds].sort(),
   );
@@ -133,6 +133,7 @@ it('keeps the record handling each kind had in records and import', async () => 
       'factory',
       'drawing',
       'business-process',
+      'kpi-tree',
     ].sort(),
   );
   expect(pick((h) => h.invalidReason)).toEqual(['structured-graph']);
@@ -149,6 +150,7 @@ it('keeps the record handling each kind had in records and import', async () => 
       'drawing',
       'simulation',
       'business-process',
+      'kpi-tree',
     ].sort(),
   );
   expect(pick((h) => h.relink)).toEqual(['cosim']);

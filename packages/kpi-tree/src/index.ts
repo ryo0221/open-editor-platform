@@ -1,1 +1,1 @@
-export { KpiTreeSurface, type KpiTreeSurfaceProps } from './surface';
+export { KpiTreeSurface, type KpiTreeSurfaceProps, type KpiPublicationSelection } from './surface';

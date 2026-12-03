@@ -1,4 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import type { Artifact } from '@editor-platform/artifact-core';
+import type { KpiContent } from '@editor-platform/kpi-tree-core';
+import { kpiStorage } from '../../playwright/kpi-storage';
 
 test('trial changes only the forecast and can be inspected, undone and saved', async ({ page }) => {
   const errors: string[] = [];
@@ -110,6 +113,14 @@ test('tab, folding, keyboard, IME and guarded input work at mobile width', async
 
 const storageKey = 'open-editor-platform.kpi-tree.sample.v1';
 
+async function rawSample(page: Page) {
+  return (await kpiStorage(page, { action: 'get', key: storageKey })) as string | null;
+}
+
+async function sample(page: Page): Promise<Artifact<KpiContent>> {
+  return JSON.parse((await rawSample(page))!);
+}
+
 async function setGoal(page: import('@playwright/test').Page, value: string) {
   const inspector = page.getByRole('complementary', { name: '選択した指標' });
   await inspector.getByRole('button', { name: '目標を編集' }).click();
@@ -131,38 +142,31 @@ async function seedCoverage(
   mode: 'partial' | 'full' | 'ambiguous',
   reverse = false,
 ) {
-  await page.evaluate(
-    ({ storageKey, artifact, mode, reverse }) => {
-      const record = JSON.parse(artifact) as import('@editor-platform/artifact-core').Artifact<
-        import('@editor-platform/kpi-tree-core').KpiContent
-      >;
-      record.versions = [];
-      record.draft.baseVersionId = null;
-      const content = record.draft.content;
-      content.populations[0].leafIds = ['a', 'b', 'c'];
-      const base = { ...content.coverages[0] };
-      const choices = [
-        { ...base, key: 'A-B', leafIds: ['a', 'b'] },
-        { ...base, key: 'B-C', leafIds: ['b', 'c'] },
-      ];
-      if (mode !== 'partial') choices.push({ ...base, leafIds: ['a', 'b', 'c'] });
-      if (mode === 'ambiguous')
-        choices.push({ ...base, key: 'all-reported', leafIds: ['a', 'b', 'c'] });
-      content.coverages = reverse ? choices.reverse() : choices;
-      const observations = content.observations;
-      content.observations = content.coverages.flatMap(({ key }) =>
-        observations.map((entry) => ({ ...entry, id: entry.id + '/' + key, coverageKey: key })),
-      );
-      for (const scenario of content.scenarios) {
-        const overrides = scenario.overrides;
-        scenario.overrides = content.coverages.flatMap(({ key }) =>
-          overrides.map((entry) => ({ ...entry, coverageKey: key })),
-        );
-      }
-      localStorage.setItem(storageKey, JSON.stringify(record));
-    },
-    { storageKey, artifact, mode, reverse },
+  const record = JSON.parse(artifact) as Artifact<KpiContent>;
+  record.versions = [];
+  record.draft.baseVersionId = null;
+  const content = record.draft.content;
+  content.populations[0].leafIds = ['a', 'b', 'c'];
+  const base = { ...content.coverages[0] };
+  const choices = [
+    { ...base, key: 'A-B', leafIds: ['a', 'b'] },
+    { ...base, key: 'B-C', leafIds: ['b', 'c'] },
+  ];
+  if (mode !== 'partial') choices.push({ ...base, leafIds: ['a', 'b', 'c'] });
+  if (mode === 'ambiguous')
+    choices.push({ ...base, key: 'all-reported', leafIds: ['a', 'b', 'c'] });
+  content.coverages = reverse ? choices.reverse() : choices;
+  const observations = content.observations;
+  content.observations = content.coverages.flatMap(({ key }) =>
+    observations.map((entry) => ({ ...entry, id: entry.id + '/' + key, coverageKey: key })),
   );
+  for (const scenario of content.scenarios) {
+    const overrides = scenario.overrides;
+    scenario.overrides = content.coverages.flatMap(({ key }) =>
+      overrides.map((entry) => ({ ...entry, coverageKey: key })),
+    );
+  }
+  await kpiStorage(page, { action: 'put', key: storageKey, value: JSON.stringify(record) });
   await page.reload();
 }
 
@@ -170,7 +174,7 @@ test('partial or ambiguous coverage requires a choice and edits stay in the sele
   page,
 }) => {
   await saveFirstVersion(page);
-  const raw = (await page.evaluate((key) => localStorage.getItem(key), storageKey))!;
+  const raw = (await rawSample(page))!;
   const goal = page.getByRole('region', { name: '営業利益率', exact: true });
   const inspector = page.getByRole('complementary', { name: '選択した指標' });
   const scopes = inspector.getByRole('combobox', { name: '集計範囲', exact: true });
@@ -208,23 +212,20 @@ test('partial or ambiguous coverage requires a choice and edits stay in the sele
   await expect(
     page.getByRole('status').filter({ hasText: '第1版をこのブラウザに保存' }),
   ).toBeVisible();
-  const saved = await page.evaluate((key) => {
-    const record = JSON.parse(localStorage.getItem(key)!);
-    const doc = record.versions[0].content as import('@editor-platform/kpi-tree-core').KpiContent;
-    return {
-      goals: doc.observations
-        .filter(
-          (item) =>
-            item.definitionId === 'margin' &&
-            item.periodKey === '2026-06' &&
-            item.series === 'target',
-        )
-        .map((item) => [item.coverageKey, item.datum.state === 'known' && item.datum.decimal]),
-      trials: doc.scenarios[0].overrides
-        .filter((item) => item.definitionId === 'processing' && item.periodKey === '2026-06')
-        .map((item) => [item.coverageKey, item.datum.state === 'known' && item.datum.decimal]),
-    };
-  }, storageKey);
+  const doc = (await sample(page)).versions[0].content;
+  const saved = {
+    goals: doc.observations
+      .filter(
+        (item) =>
+          item.definitionId === 'margin' &&
+          item.periodKey === '2026-06' &&
+          item.series === 'target',
+      )
+      .map((item) => [item.coverageKey, item.datum.state === 'known' && item.datum.decimal]),
+    trials: doc.scenarios[0].overrides
+      .filter((item) => item.definitionId === 'processing' && item.periodKey === '2026-06')
+      .map((item) => [item.coverageKey, item.datum.state === 'known' && item.datum.decimal]),
+  };
   expect(Object.fromEntries(saved.goals)).toEqual({ 'A-B': '0.1', 'B-C': '0.12' });
   expect(Object.fromEntries(saved.trials)).toEqual({ 'A-B': '12', 'B-C': '7' });
 
@@ -262,15 +263,34 @@ test('an unreadable record is preserved and a separate copy can be saved', async
   );
 });
 
+test('the first save of a legacy browser record keeps its original saved version', async ({
+  page,
+}) => {
+  await saveFirstVersion(page);
+  const legacy = (await rawSample(page))!;
+  await page.evaluate(({ key, raw }) => localStorage.setItem(key, raw), {
+    key: storageKey,
+    raw: legacy,
+  });
+  await kpiStorage(page, { action: 'delete', key: storageKey });
+  await page.reload();
+  await setGoal(page, '0.12');
+  await page.getByRole('button', { name: '版を保存' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: '第2版をこのブラウザに保存' }),
+  ).toBeVisible();
+  const migrated = await sample(page);
+  expect(migrated.versions[0]).toEqual(JSON.parse(legacy).versions[0]);
+  expect(migrated.versions[1].parentVersionId).toBe(migrated.versions[0].versionId);
+  expect(await page.evaluate((key) => localStorage.getItem(key), storageKey)).toBe(legacy);
+});
+
 test('concurrent tabs preserve the first save and reopening retains the version chain', async ({
   page,
   context,
 }) => {
   await saveFirstVersion(page);
-  const initial = await page.evaluate(
-    (key) => JSON.parse(localStorage.getItem(key)!).versions[0].versionId,
-    storageKey,
-  );
+  const initial = (await sample(page)).versions[0].versionId;
   const other = await context.newPage();
   await other.goto('/');
   await setGoal(page, '0.11');
@@ -295,10 +315,7 @@ test('concurrent tabs preserve the first save and reopening retains the version 
         { saved: 0, conflict: 1 },
       ]),
     );
-  const history = await page.evaluate(
-    (key) => JSON.parse(localStorage.getItem(key)!).versions,
-    storageKey,
-  );
+  const history = (await sample(page)).versions;
   expect(history).toHaveLength(2);
   expect(history[0].versionId).toBe(initial);
   expect(history[1].parentVersionId).toBe(initial);
@@ -309,25 +326,22 @@ test('concurrent tabs preserve the first save and reopening retains the version 
   await expect(
     stale.getByRole('status').filter({ hasText: '第3版をこのブラウザに保存' }),
   ).toBeVisible();
-  const after = await page.evaluate(
-    (key) => JSON.parse(localStorage.getItem(key)!).versions,
-    storageKey,
-  );
+  const after = (await sample(page)).versions;
   expect(after.slice(0, 2)).toEqual(history);
   expect(after[2].parentVersionId).toBe(history[1].versionId);
 });
 
 test('a failed write retains the saved bytes and the draft can be retried', async ({ page }) => {
   await saveFirstVersion(page);
-  const original = await page.evaluate((key) => localStorage.getItem(key), storageKey);
+  const original = await rawSample(page);
   await page.evaluate((key) => {
-    const setItem = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (name, value) {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, name) {
       if (name === key) {
-        Storage.prototype.setItem = setItem;
+        IDBObjectStore.prototype.put = put;
         throw new DOMException('Test: storage quota', 'QuotaExceededError');
       }
-      return setItem.call(this, name, value);
+      return put.call(this, value, name);
     };
   }, storageKey);
   await setGoal(page, '0.12');
@@ -336,7 +350,7 @@ test('a failed write retains the saved bytes and the draft can be retried', asyn
   await expect(
     page.getByRole('region', { name: '営業利益率' }).locator('[data-series="目標"]'),
   ).toContainText('12%');
-  expect(await page.evaluate((key) => localStorage.getItem(key), storageKey)).toBe(original);
+  expect(await rawSample(page)).toBe(original);
   await page.getByRole('button', { name: '版を保存' }).click();
   await expect(
     page.getByRole('status').filter({ hasText: '第2版をこのブラウザに保存' }),
@@ -357,5 +371,5 @@ test('browser version saving is disabled when an exclusive lock is unavailable',
   await expect(page.getByRole('alert')).toContainText('排他保存を利用できません');
   await expect(page.getByRole('button', { name: '版を保存' })).toBeDisabled();
   await expect(page.getByRole('button', { name: '別ファイルに保存' })).toBeEnabled();
-  expect(await page.evaluate((key) => localStorage.getItem(key), storageKey)).toBeNull();
+  expect(await rawSample(page)).toBeNull();
 });

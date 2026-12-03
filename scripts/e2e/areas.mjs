@@ -105,6 +105,7 @@ export const specRules = [
     area: 'office',
     owners: ['business-process', 'business-finance'],
   },
+  { match: /^kpi-tree-playground(-mobile)?$/, area: 'office', owners: ['kpi-tree'] },
   { match: /^animation-2d$/, area: 'office', owners: ['animation'], suite: 'animation-2d' },
   {
     match: /^animation-connection$/,
@@ -307,6 +308,7 @@ export const kindPackages = {
   'fiction-map': ['fiction-map'],
   file: ['review-surfaces'],
   geo: ['geo-inspector'],
+  'kpi-tree': ['kpi-tree', 'kpi-tree-core'],
   ladder: ['ladder'],
   mindmap: ['mindmap'],
   pcb: ['pcb'],

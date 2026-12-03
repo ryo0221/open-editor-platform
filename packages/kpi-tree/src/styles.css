@@ -124,6 +124,7 @@
 .kpi-inspector dd {
   margin: 0;
   font-weight: 700;
+  overflow-wrap: anywhere;
 }
 .kpi-summary dd {
   font-size: clamp(17px, 3cqi, 27px);

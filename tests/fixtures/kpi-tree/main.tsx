@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   commitVersion,
+  contentHash,
   createArtifact,
   deserializeArtifact,
   serializeArtifact,
@@ -17,35 +18,40 @@ import {
 } from '@editor-platform/kpi-tree-core';
 import { KpiTreeSurface } from '@editor-platform/kpi-tree';
 import { createKpiSample, sampleTrialMetricId } from '@editor-platform/kpi-tree/sample';
+import { browserKpiStorage } from '../../../apps/playground/src/app/kpi-browser-storage';
 import './style.css';
 
 const storageKey = 'open-editor-platform.kpi-tree.sample.v1';
 
 const sampleName = '青葉オフィスサービスの事業計画';
 
-function openSample(): {
+async function openSample(): Promise<{
   artifact: Artifact<KpiContent>;
   notice: string;
-  source?: { raw: string | null };
+  source?: { saved: string | null };
   original?: string;
-} {
+}> {
   let raw: string | null = null;
   try {
-    raw = localStorage.getItem(storageKey);
+    const saved = await browserKpiStorage.getItem(storageKey);
+    raw = saved ?? localStorage.getItem(storageKey);
     if (raw !== null) {
       const artifact = deserializeArtifact(raw);
       if (artifact.kind !== 'kpi-tree') throw new Error('KPIツリーの版を開けません。');
       assertKpiHistory(artifact.draft.content, artifact.versions);
+      for (const version of artifact.versions)
+        if ((await contentHash(version.content)) !== version.contentHash)
+          throw new Error('KPIツリーの版の内容が一致しません。');
       return {
         artifact: artifact as Artifact<KpiContent>,
         notice: '保存した版を開きました。',
-        source: { raw },
+        source: { saved },
       };
     }
     return {
       artifact: createArtifact('kpi-tree', sampleName, createKpiSample()),
       notice: '',
-      source: { raw },
+      source: { saved },
     };
   } catch {
     return {
@@ -67,8 +73,7 @@ function downloadFile(text: string, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function SampleHost() {
-  const [initial] = useState(openSample);
+function SampleHost({ initial }: { initial: Awaited<ReturnType<typeof openSample>> }) {
   const artifact = useRef(initial.artifact);
   const source = useRef(initial.source);
   const [session] = useState(() => new EditorSession(artifact.current.draft.content));
@@ -131,11 +136,10 @@ function SampleHost() {
       setSaving(true);
       const saved = await commitVersion(updateDraft(artifact.current, session.content), null, null);
       const next = serializeArtifact(saved);
-      await navigator.locks.request(storageKey, () => {
-        // Compare the exact record and write synchronously under the same lock.
-        if (localStorage.getItem(storageKey) !== loaded.raw) throw new SaveConflict();
-        localStorage.setItem(storageKey, next);
-        source.current = { raw: next };
+      await navigator.locks.request(storageKey, async () => {
+        if (!(await browserKpiStorage.compareAndSet(storageKey, loaded.saved, next)))
+          throw new SaveConflict();
+        source.current = { saved: next };
         artifact.current = saved;
       });
       setNotice(`第${saved.versions.length}版をこのブラウザに保存しました。`);
@@ -266,4 +270,6 @@ function SampleHost() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<SampleHost />);
+const root = createRoot(document.getElementById('root')!);
+root.render(<p role="status">保存した版を確認しています。</p>);
+void openSample().then((initial) => root.render(<SampleHost initial={initial} />));
