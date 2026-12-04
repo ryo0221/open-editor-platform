@@ -451,7 +451,11 @@ export function slideMotionCommand(input: SlideMotionOperation): EditorCommand<S
       }
     const candidate = edits.reduce((next, edit) => edit(next), deck);
     if (sameMotion(deck, candidate)) return deck;
-    return validateSlideEdit({ ...candidate, schemaVersion: 3 });
+    // Motion needs schema 3; a schema 4 deck (citations) keeps its version.
+    return validateSlideEdit({
+      ...candidate,
+      schemaVersion: candidate.schemaVersion === 4 ? 4 : 3,
+    });
   });
 }
 
