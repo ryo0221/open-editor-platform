@@ -28,6 +28,11 @@ import {
 } from './export-playback';
 import { slideExportRenderer } from './export-drawing';
 import { slideAnimationPoster } from './animation-poster';
+import {
+  captureSlideCitations,
+  drawnCitationObject,
+  type SlideCitationConnection,
+} from './citation-capture';
 
 export interface SlideExportState {
   content: SlideContent;
@@ -35,6 +40,7 @@ export interface SlideExportState {
   pages: string[];
   references?: ReferenceResolver;
   liveReferences?: LiveReferenceConnection;
+  citations?: SlideCitationConnection;
 }
 type ExportState = { readonly current: SlideExportState };
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -46,7 +52,8 @@ export type SlideOutput =
 function assertCurrent(state: ExportState, initial: SlideExportState, inputs?: EditorInputs) {
   if (
     state.current.references !== initial.references ||
-    state.current.liveReferences !== initial.liveReferences
+    state.current.liveReferences !== initial.liveReferences ||
+    state.current.citations !== initial.citations
   )
     throw Error('書き出し中に参照接続が変わりました。再実行してください。');
   if (
@@ -104,6 +111,27 @@ async function captureObjects(
   if (embedded.length && !initial.references) throw Error('参照付きの出力には参照接続が必要です。');
   const captured = embedded.length ? await initial.references!.capture(embedded) : [];
   const replacements = new Map(embedded.map((object, index) => [object, captured[index]]));
+  // Citations are resolved for export as one capture; any one that is not usable stops the
+  // export (no older value, no placeholder in a published file).
+  const cited = [...objects].filter(({ citation }) => citation);
+  if (cited.length) {
+    if (!initial.citations) throw Error('引用を含む出力には引用の接続が必要です。');
+    const only: SlideContent = {
+      ...initial.content,
+      slides: initial.content.slides.map((page) => ({
+        ...page,
+        objects: page.objects.filter((o) => cited.includes(o)),
+      })),
+    };
+    const drawings = await captureSlideCitations(
+      only,
+      initial.citations,
+      'export',
+      signal ?? new AbortController().signal,
+    );
+    for (const object of cited)
+      replacements.set(object, drawnCitationObject(object, drawings.get(object)));
+  }
   if (!raster) return replacements;
   const images = new Map<string, string>();
   for (const object of objects) {

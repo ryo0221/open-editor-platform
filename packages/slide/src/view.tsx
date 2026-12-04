@@ -11,6 +11,7 @@ import {
   Suspense,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useLayoutEffect,
   useRef,
@@ -18,6 +19,14 @@ import {
 } from 'react';
 import { EditorExportGuardContext, EditorInputsContext } from '@editor-platform/editor-ui';
 import './styles.css';
+import {
+  captureSlideCitations,
+  displaySlideCitations,
+  drawnCitationObject,
+  slideCitationObjects,
+  type SlideCitationConnection,
+  type SlideCitationDrawing,
+} from './citation-capture';
 import { flushSync } from 'react-dom';
 import { FileText } from 'lucide-react';
 import { canonicalJson, deepFreeze, isDeepFrozen, newId } from '@editor-platform/artifact-core';
@@ -95,7 +104,8 @@ function canvasTarget(object: SlideObject, index: number): SlideCanvasTarget {
     textDrawing: slideDrawing(object),
     parentId: object.groupId,
     label: `${object.type} object ${index + 1}`,
-    editableText: !object.liveQuote && (object.type === 'text' || object.type === 'shape'),
+    editableText:
+      !object.liveQuote && !object.citation && (object.type === 'text' || object.type === 'shape'),
     hitBox: object.type === 'text',
     container: object.type === 'group',
   };
@@ -123,6 +133,8 @@ export interface SlideSurfaceProps
   documentConversion?: SlideDocumentHost;
   layout?: Partial<EditorLayoutProps>;
   focusAddress?: ElementAddress;
+  /** The Host's citation resolver for cross-artifact citations (schema 4 objects). */
+  citations?: SlideCitationConnection;
 }
 /** Selects the slide containing a newly focused element address (or the addressed slide). */
 function useFocusAddress(
@@ -144,6 +156,31 @@ function useFocusAddress(
     setActiveId(page.id);
     setSelected(page.id === focusAddress.elementId ? [] : [focusAddress.elementId]);
   }, [focusAddress, slides]);
+}
+/**
+ * What each citation object draws, resolved for display through the Host and verified (an image's
+ * pixels decoded). Resolved again when the deck or the connection changes, or the Host says access
+ * or retention changed; until then, an object that is not resolved shows the placeholder.
+ */
+function useSlideCitationDrawings(
+  content: SlideContent,
+  citations: SlideCitationConnection | undefined,
+) {
+  const [drawings, setDrawings] = useState(new Map<string, SlideCitationDrawing>());
+  const [revision, setRevision] = useState(0);
+  useEffect(() => citations?.resolver.subscribe(() => setRevision((n) => n + 1)), [citations]);
+  useEffect(() => {
+    // Held values are dropped first: nothing older is drawn while resolving again.
+    setDrawings(new Map());
+    if (!citations || !slideCitationObjects(content).length) return;
+    const controller = new AbortController();
+    displaySlideCitations(content, citations, controller.signal).then(
+      (next) => !controller.signal.aborted && setDrawings(next),
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, [content, citations, revision]);
+  return drawings;
 }
 /** Reference projections of every slide's objects, grouped by page and object ID. */
 function useProjectedObjects(
@@ -333,6 +370,7 @@ function SlideSurfaceEditor({
   focusAddress,
   animationSources,
   openAnimation,
+  citations,
 }: Omit<SlideSurfaceProps, 'locale' | 'labels'>) {
   const guardExport = useContext(EditorExportGuardContext);
   const latestExportGuard = useLatest(guardExport);
@@ -361,8 +399,25 @@ function SlideSurfaceEditor({
     objects = slide?.objects ?? [],
     ids = selected.filter((id) => objects.some((o) => o.id === id)),
     chosen = objects.filter((o) => ids.includes(o.id));
-  const projectedByPage = useProjectedObjects(content, references);
-  const exportState = useLatest({ content, slide, pages, references, liveReferences });
+  const referenceProjections = useProjectedObjects(content, references);
+  const citationDrawings = useSlideCitationDrawings(content, citations);
+  const projectedByPage = useMemo(() => {
+    if (!citationDrawings.size && !slideCitationObjects(content).length)
+      return referenceProjections;
+    return new Map(
+      content.slides.map((page) => {
+        const map = new Map(referenceProjections.get(page.id));
+        for (const o of page.objects)
+          if (o.citation)
+            map.set(o.id, {
+              ...drawnCitationObject(o, citationDrawings.get(o.id)),
+              citation: o.citation,
+            });
+        return [page.id, map];
+      }),
+    );
+  }, [content, referenceProjections, citationDrawings]);
+  const exportState = useLatest({ content, slide, pages, references, liveReferences, citations });
   const apply = checkedApply(content, readOnly, execute, setError);
   const choose = (next: string[], pageId = slide?.id) => {
     setSelected(next);
@@ -376,6 +431,7 @@ function SlideSurfaceEditor({
     sharedEditing,
     references,
     liveReferences,
+    citations,
     apply,
     choose,
     setError,
@@ -764,6 +820,8 @@ function SlideCanvas({
     [slide.objects],
   );
   const targets = slidePaintOrder(slide).map((o) => {
+    // A citation object draws its resolved image or value (or the placeholder).
+    if (o.citation) return canvasTarget(projected?.get(o.id) ?? o, objectIndex.get(o.id)!.index);
     const src = (projected?.get(o.id) ?? o).src;
     return canvasTarget(src === o.src ? o : { ...o, src }, objectIndex.get(o.id)!.index);
   });
@@ -849,7 +907,42 @@ function PptxExport({
   close(): void;
 }) {
   const t = useWording();
-  const { content, liveReferences } = editing;
+  const { content: native, liveReferences, citations } = editing;
+  // Citations are resolved for export as one capture before the dialog gets the deck; a deck
+  // with a citation that is not usable is not exported.
+  const [cited, setCited] = useState<{ content?: SlideContent; error?: string }>(() =>
+    slideCitationObjects(native).length ? {} : { content: native },
+  );
+  useEffect(() => {
+    if (!slideCitationObjects(native).length) return setCited({ content: native });
+    if (!citations) return setCited({ error: '引用を含む出力には引用の接続が必要です。' });
+    const controller = new AbortController();
+    captureSlideCitations(native, citations, 'export', controller.signal).then(
+      (drawings) =>
+        !controller.signal.aborted &&
+        setCited({
+          content: {
+            ...native,
+            slides: native.slides.map((page) => ({
+              ...page,
+              objects: page.objects.map((o) => drawnCitationObject(o, drawings.get(o))),
+            })),
+          },
+        }),
+      (error: unknown) =>
+        !controller.signal.aborted &&
+        setCited({ error: error instanceof Error ? error.message : String(error) }),
+    );
+    return () => controller.abort();
+  }, [native, citations]);
+  if (cited.error)
+    return (
+      <p role="alert">
+        {cited.error} <button onClick={close}>{t('Dismiss')}</button>
+      </p>
+    );
+  const content = cited.content;
+  if (!content) return <p role="status">{t('Opening PPTX export…')}</p>;
   return (
     <Suspense fallback={<p role="status">{t('Opening PPTX export…')}</p>}>
       <SlidePptxDialog
