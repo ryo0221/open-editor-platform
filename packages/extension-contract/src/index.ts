@@ -89,6 +89,57 @@ export const ITEMS_ADDON_V1 = 'items@1-draft' as const;
 export const ITEMS_ADDON_VERSIONS = [ITEMS_ADDON, ITEMS_ADDON_V1] as const;
 export type ItemsAddonVersion = (typeof ITEMS_ADDON_VERSIONS)[number];
 /**
+ * Next version of the references add-on (docs/cross-artifact-citation-design.md 6.1). It lists
+ * the citations the package can make as tuples of target × usage × representation. A `0-draft`
+ * declaration keeps its meaning; a Host that reads only `0-draft` refuses a `1-draft` one.
+ */
+export const REFERENCES_ADDON_V1 = 'references@1-draft' as const;
+/** References add-on versions this OEP reads, oldest first. */
+export const REFERENCES_ADDON_VERSIONS = [REFERENCES_ADDON, REFERENCES_ADDON_V1] as const;
+/**
+ * Exact token for the optional citations add-on (design 6.2): the package can hold citations of
+ * other artifacts. Its native content keeps only `{ schemaVersion, citationId, handle }` for each.
+ */
+export const CITATIONS_ADDON = 'citations@0-draft' as const;
+export type CitationUsage = 'display' | 'value' | 'link' | 'derive';
+export type CitationPurpose = 'display' | 'compute' | 'export' | 'edit';
+export type RepresentationRef = Readonly<{ namespace: string; name: string; version: number }>;
+/** One tuple a source package can project. Purposes may only narrow the usage's defaults. */
+export type ProvidedCitationDeclaration = Readonly<{
+  target: Readonly<{ kind: string; version: number }>;
+  usage: CitationUsage;
+  representation: RepresentationRef;
+  maxProjectionBytes: number;
+  reproducible: boolean;
+  purposes?: readonly CitationPurpose[];
+}>;
+/** One tuple a destination package can hold, with the address kind and version it is put at. */
+export type AcceptedCitationDeclaration = Readonly<{
+  usage: CitationUsage;
+  representation: RepresentationRef;
+  destination: Readonly<{
+    address: Readonly<{ kind: string; version: number }>;
+    placement: 'object' | 'inline' | 'input';
+    /** Quantities only: accepted dimensions, each as a unit of it (`m`, `m2`, `currency:JPY:0`). */
+    dimensions?: readonly string[];
+  }>;
+  purposes?: readonly CitationPurpose[];
+}>;
+/** Destination commands of design 6.6. A Host refuses any operation the package does not list. */
+export const CITATION_OPERATIONS = ['insert', 'update', 'move', 'remove', 'duplicate'] as const;
+export type CitationOperation = (typeof CITATION_OPERATIONS)[number];
+export type ReferencesAddonDeclaration =
+  | Readonly<{ version: typeof REFERENCES_ADDON }>
+  | Readonly<{
+      version: typeof REFERENCES_ADDON_V1;
+      provides: readonly ProvidedCitationDeclaration[];
+    }>;
+export type CitationsAddonDeclaration = Readonly<{
+  version: typeof CITATIONS_ADDON;
+  accepts: readonly AcceptedCitationDeclaration[];
+  operations: readonly CitationOperation[];
+}>;
+/**
  * Where an item's ID is. A string names the property that holds the whole ID. `leading-token`
  * means the ID is written at the head of the named text property, before the first space; the
  * Host decides which tokens are IDs with its own ID forms (the package gives no pattern).
@@ -177,7 +228,13 @@ export interface ManifestAddons {
     declarations: readonly OperationDeclaration[];
   }>;
   create?: Readonly<{ version: typeof CREATE_ADDON }>;
-  references?: Readonly<{ version: typeof REFERENCES_ADDON }>;
+  /**
+   * `references@1-draft` and `citations@0-draft` are declarations only in this version: a Host can
+   * read and match them, and package code for them (projection, destination commands) arrives
+   * with the first Editors that use them. Registering a package that declares them is refused.
+   */
+  references?: ReferencesAddonDeclaration;
+  citations?: CitationsAddonDeclaration;
   history?: Readonly<{ version: typeof HISTORY_ADDON; keepHighest: readonly string[] }>;
   items?: Readonly<{ version: ItemsAddonVersion; collections: readonly ItemsCollection[] }>;
 }

@@ -7,12 +7,12 @@
  */
 import { canonicalJson } from '@editor-platform/artifact-core';
 import { keepHighestProblems } from '@editor-platform/editor-core/keep-highest';
+import { citationsDeclarationProblems, referencesDeclarationProblems } from './citation-addons';
 import { itemsDeclarationProblems } from './items';
 import {
   COLLABORATION_ADDON,
   CREATE_ADDON,
   OPERATIONS_ADDON,
-  REFERENCES_ADDON,
   HISTORY_ADDON,
   type ManifestAddons,
   type OperationDeclaration,
@@ -201,6 +201,7 @@ export function parseAddons(input: unknown): ManifestAddons {
         k !== 'create' &&
         k !== 'collaboration' &&
         k !== 'references' &&
+        k !== 'citations' &&
         k !== 'history' &&
         k !== 'items',
     )
@@ -210,6 +211,7 @@ export function parseAddons(input: unknown): ManifestAddons {
     input.operations === undefined &&
     input.create === undefined &&
     input.references === undefined &&
+    input.citations === undefined &&
     input.history === undefined &&
     input.items === undefined
   )
@@ -257,13 +259,14 @@ export function parseAddons(input: unknown): ManifestAddons {
       input.create.version !== CREATE_ADDON)
   )
     throw new Error('Unsupported create add-on');
-  if (
-    input.references !== undefined &&
-    (!plain(input.references) ||
-      Object.keys(input.references).length !== 1 ||
-      input.references.version !== REFERENCES_ADDON)
-  )
-    throw new Error('Unsupported references add-on');
+  if (input.references !== undefined) {
+    const problems = referencesDeclarationProblems(input.references);
+    if (problems.length) throw new Error(`Unsupported references add-on: ${problems[0]}`);
+  }
+  if (input.citations !== undefined) {
+    const problems = citationsDeclarationProblems(input.citations);
+    if (problems.length) throw new Error(`Unsupported citations add-on: ${problems[0]}`);
+  }
   // `history@0-draft` is data only: its version and the places whose numbers Undo never lowers.
   if (input.history !== undefined) {
     const h = input.history;

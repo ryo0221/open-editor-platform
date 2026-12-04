@@ -2,6 +2,7 @@ import {
   CAPABILITIES,
   CONTRACT_VERSION,
   PERMISSIONS,
+  REFERENCES_ADDON,
   type ExtensionDefinition,
   type ExtensionManifest,
   type OperationDeclaration,
@@ -164,6 +165,13 @@ export class ExtensionRegistry {
     const makeEmpty = definition.create;
     if (!!manifest.addons?.create !== (typeof makeEmpty === 'function'))
       throw new Error('Create add-on/adapter mismatch');
+    // Package code for `references@1-draft` and `citations@0-draft` is not defined yet (stage O2):
+    // the declarations can be read and matched, but such a package is not registered.
+    if (
+      manifest.addons?.citations ||
+      (manifest.addons?.references && manifest.addons.references.version !== REFERENCES_ADDON)
+    )
+      throw new Error('Citation add-ons are not supported by this runtime yet');
     const referencesAdapter = definition.references;
     if (
       !!manifest.addons?.references !== (referencesAdapter !== undefined) ||
