@@ -285,7 +285,7 @@ export const sharedSlideMotionReason =
 export function unsupportedSlideContent(value: unknown) {
   const deck = value as Partial<SlideContent> | null | undefined;
   if (
-    deck?.schemaVersion === 3 &&
+    (deck?.schemaVersion === 3 || deck?.schemaVersion === 4) &&
     (deck.exportSettings !== undefined ||
       (Array.isArray(deck.slides) &&
         deck.slides.some((page) => page?.steps !== undefined || page?.transition !== undefined)))

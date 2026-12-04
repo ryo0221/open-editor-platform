@@ -151,7 +151,7 @@ export function inspectSlideStep(
 }
 
 export function inspectSlideMotion(deck: SlideContent) {
-  const current = deck.schemaVersion === 3;
+  const current = deck.schemaVersion >= 3;
   if (
     !current &&
     ('exportSettings' in deck ||

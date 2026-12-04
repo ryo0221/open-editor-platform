@@ -113,7 +113,18 @@ export interface ChartSnapshot {
   type?: 'bar' | 'line' | 'pie';
   legend?: boolean;
 }
+/**
+ * A cross-artifact citation held by an object (design 6.2, schema 4). Native content keeps only
+ * this; the envelope and projection live in the Host's citation store. An image object shows a
+ * `display` citation, a text object a `value` citation.
+ */
+export interface SlideCitationRef {
+  schemaVersion: 1;
+  citationId: string;
+  handle: string;
+}
 export interface SlideObject extends VisualStyle {
+  citation?: SlideCitationRef;
   /** Reference source is canonical; src is a retained rendering cache. */
   reference?: EmbeddedReference;
   /** Stored form: schema 2 with its version, or schema 3 packed (its version in `liveSnapshots`). */
@@ -141,7 +152,8 @@ export interface Slide {
   transition?: SlideTransition;
 }
 export interface SlideContent {
-  schemaVersion: 1 | 2 | 3;
+  /** 4: objects may hold cross-artifact citations (`citation`). */
+  schemaVersion: 1 | 2 | 3 | 4;
   exportSettings?: SlideExportSettings;
   reuse?: ReuseState;
   theme?: { color: string; fontFamily: string };
@@ -583,6 +595,7 @@ export const duplicateSlide = (
     command('slide.duplicate', 'Duplicate slide', (d) => {
       const slide = requireSlide(d, id);
       inspectSlideDeck(d);
+      refuseCitationCopy(slide.objects);
       const taken = slideIds(d);
       if (taken.has(copyId)) throw new Error('Slide ID already exists');
       taken.add(copyId);
@@ -698,7 +711,7 @@ export function slideDiff(a: SlideContent, b: SlideContent): CompareResult {
 export function slidePaintOrder(s: Slide) {
   return hierarchyPaintOrder(s.objects, (o) => o.groupId);
 }
-export function slideDrawing({ liveQuote, ...o }: SlideObject): Drawing {
+export function slideDrawing({ liveQuote, citation: _citation, ...o }: SlideObject): Drawing {
   const animation =
     o.type === 'animation' && o.animation ? inspectPlayableAnimationEmbed(o.animation) : undefined;
   const poster = animation && slideAnimationPoster(animation.embed);
@@ -784,10 +797,36 @@ const validChart = (chart: SlideObject['chart']) =>
     chart.values.every(Number.isFinite) &&
     Array.isArray(chart.labels) &&
     chart.labels.every((l) => typeof l === 'string'));
+const isCitationId = (v: unknown): v is string =>
+  typeof v === 'string' &&
+  v.length > 0 &&
+  v.length <= 512 &&
+  !['__proto__', 'prototype', 'constructor'].includes(v);
+/** A citation object holds nothing else that draws content: no image, reference, quote or chart. */
+function validCitationObject(o: SlideObject): boolean {
+  const c = o.citation;
+  if (c === undefined) return true;
+  return (
+    !!c &&
+    typeof c === 'object' &&
+    Object.keys(c).every((k) => ['schemaVersion', 'citationId', 'handle'].includes(k)) &&
+    c.schemaVersion === 1 &&
+    isCitationId(c.citationId) &&
+    isCitationId(c.handle) &&
+    (o.type === 'image' || o.type === 'text') &&
+    o.reference === undefined &&
+    o.liveQuote === undefined &&
+    o.src === undefined &&
+    o.chart === undefined &&
+    o.table === undefined &&
+    o.animation === undefined
+  );
+}
 function validObject(o: SlideObject): boolean {
   if (checkedObjects.has(o)) return true;
   const valid =
     !!o &&
+    validCitationObject(o) &&
     typeof o.id === 'string' &&
     typeof o.text === 'string' &&
     typeof o.fill === 'string' &&
@@ -828,8 +867,7 @@ const validPageSize = (d: SlideContent) =>
 export function inspectSlideDeck(value: unknown) {
   if (!value || typeof value !== 'object') rejectSlide('unsupported-version', 'content');
   const d = value as SlideContent;
-  if (d.schemaVersion !== 1 && d.schemaVersion !== 2 && d.schemaVersion !== 3)
-    rejectSlide('unsupported-version', 'content');
+  if (![1, 2, 3, 4].includes(d.schemaVersion)) rejectSlide('unsupported-version', 'content');
   if (
     !Array.isArray(d.slides) ||
     !validNativeReuse(d.reuse, 'slide') ||
@@ -837,6 +875,7 @@ export function inspectSlideDeck(value: unknown) {
     new Set(d.slides.map((s) => s?.id)).size !== d.slides.length ||
     !d.slides.every(validSlide) ||
     !validSlideReferences(d.slides, d.liveSnapshots) ||
+    !validSlideCitations(d) ||
     !validAnimationDeck(d.slides) ||
     (hasSlideAnimations(d) && hasSlideReuse(d))
   )
@@ -865,6 +904,21 @@ export function validateSlideEdit(candidate: SlideContent): SlideContent {
   return candidate;
 }
 
+/** Citations need schema 4; each citation ID and each handle is held once in the deck. */
+function validSlideCitations(d: SlideContent): boolean {
+  const held = d.slides.flatMap((s) => s.objects.flatMap((o) => (o.citation ? [o.citation] : [])));
+  if (!held.length) return true;
+  return (
+    d.schemaVersion === 4 &&
+    new Set(held.map((c) => c.citationId)).size === held.length &&
+    new Set(held.map((c) => c.handle)).size === held.length
+  );
+}
+/** Copies never carry a citation: its handle is bound to one place (6.6). */
+function refuseCitationCopy(objects: readonly SlideObject[]) {
+  if (objects.some((o) => o.citation))
+    throw new Error('引用を含むオブジェクトは、引用の複製の操作で複製してください。');
+}
 function validSlideReferences(slides: Slide[], liveSnapshots: LiveSnapshots | undefined) {
   const objects = slides.flatMap((slide) => slide.objects);
   return (
@@ -1214,6 +1268,7 @@ export function copiedObjects(
 ): SlideObject[] {
   const all = expanded(s, ids),
     copied = s.objects.filter((o) => all.has(o.id)),
+    _refused = refuseCitationCopy(copied),
     mapping = new Map(copied.map((o) => [o.id, mint('object')]));
   return copied.map((o) => ({
     ...clone(o),
