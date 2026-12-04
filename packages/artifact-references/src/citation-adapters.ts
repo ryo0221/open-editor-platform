@@ -384,6 +384,8 @@ export function checkedCitationDestination<T>(
         if (place && problemsCopy(adapter.checkPlace(content, place)).length)
           throw new Error('Citation place is not available');
         const kept = rest(content);
+        // The package ran (checkPlace, withoutCitations): check activity again before its command.
+        active();
         const next = apply(content);
         if (!options.validate(next)) throw new Error('Invalid destination content');
         const after = list(next);
