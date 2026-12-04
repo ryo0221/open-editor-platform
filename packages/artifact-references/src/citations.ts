@@ -641,7 +641,9 @@ export async function verifyProjection<V = unknown>(
   const envelope = freezeDeep(JSON.parse(canonicalJson(input.envelope)) as CitationEnvelope);
   // Copy first: the caller keeps no way to change the bytes between the digest and the decode.
   if (!(input.bytes instanceof Uint8Array)) return unavailable;
-  const bytes = input.bytes.slice();
+  // `new Uint8Array(typedArray)` copies through internal slots. A subclass's own `slice` (for
+  // example Node's Buffer, whose slice shares memory) is never called.
+  const bytes = new Uint8Array(input.bytes);
   if (
     envelope.handle !== request.handle ||
     envelope.citationId !== request.destination.citationId ||
@@ -649,7 +651,10 @@ export async function verifyProjection<V = unknown>(
     !canonicalEqual(envelope.destination.address, request.destination.address)
   )
     return unavailable;
-  const accepted = input.accepts.find(
+  // Every accepted tuple for this usage, representation and address type counts; declaration
+  // order never decides. The citation is usable when one of them allows the purpose and, for a
+  // quantity, the decoded dimension.
+  const candidates = input.accepts.filter(
     (a) =>
       a.usage === envelope.usage &&
       sameRepresentation(a.representation, envelope.representation) &&
@@ -657,13 +662,11 @@ export async function verifyProjection<V = unknown>(
       a.destination.address.version === envelope.destination.address.version,
   );
   const format = input.registry.get(envelope.representation);
-  if (!accepted || !format) return { ok: false, reason: 'capability' };
-  if (
-    !allowedPurposes(envelope.usage, accepted.purposes, input.hostPurposes).includes(
-      request.purpose,
-    )
-  )
-    return { ok: false, reason: 'unsupported-purpose' };
+  if (!candidates.length || !format) return { ok: false, reason: 'capability' };
+  const forPurpose = candidates.filter((a) =>
+    allowedPurposes(envelope.usage, a.purposes, input.hostPurposes).includes(request.purpose),
+  );
+  if (!forPurpose.length) return { ok: false, reason: 'unsupported-purpose' };
   const limit = Math.min(format.maxBytes, input.maxBytes ?? Infinity);
   if (bytes.length !== envelope.projection.bytes || bytes.length > limit) return unavailable;
   if ((await sha256(bytes)) !== envelope.projection.digest) return unavailable;
@@ -673,10 +676,9 @@ export async function verifyProjection<V = unknown>(
   } catch {
     return unavailable;
   }
-  if (accepted.destination.dimensions) {
-    const unit = (value as Partial<QuantityValue>)?.unit;
-    if (!dimensionAccepted(accepted, unit)) return { ok: false, reason: 'capability' };
-  }
+  const unit = (value as Partial<QuantityValue> | null)?.unit;
+  if (!forPurpose.some((a) => dimensionAccepted(a, unit)))
+    return { ok: false, reason: 'capability' };
   return { ok: true, envelope, value: freezeDeep(value) };
 }
 

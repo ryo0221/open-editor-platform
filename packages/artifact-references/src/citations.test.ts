@@ -708,3 +708,80 @@ it('envelope JSON stays canonical when copied', async () => {
   const env = await envelopeFor(quantityBytes);
   expect(canonicalJson(parseCitationEnvelope(env))).toBe(canonicalJson(env));
 });
+
+describe('review fixes', () => {
+  it('copies a Node Buffer instead of calling its shared-memory slice', async () => {
+    const env = await envelopeFor(quantityBytes);
+    const buffer = Buffer.from(quantityBytes);
+    const pending = verifyProjection({
+      request: request(),
+      envelope: env,
+      bytes: buffer,
+      accepts,
+      registry,
+    });
+    buffer.set(new TextEncoder().encode('{"amount":"99"'));
+    const result = await pending;
+    expect(result.ok && result.value).toEqual({ amount: '12', unit: 'mm', scale: 0 });
+  });
+  it('considers every accepted tuple, whatever their order', async () => {
+    const env = await envelopeFor(quantityBytes);
+    const shared = { usage: 'value' as const, representation: QUANTITY_REPRESENTATION };
+    const displayOnly: AcceptedCitation = {
+      ...shared,
+      destination: { address: { kind: 'sheet-cell', version: 1 }, placement: 'object' },
+      purposes: ['display'],
+    };
+    const massOnly: AcceptedCitation = {
+      ...shared,
+      destination: {
+        address: { kind: 'sheet-cell', version: 1 },
+        placement: 'inline',
+        dimensions: ['kg'],
+      },
+    };
+    const lengthInput: AcceptedCitation = {
+      ...shared,
+      destination: {
+        address: { kind: 'sheet-cell', version: 1 },
+        placement: 'input',
+        dimensions: ['m'],
+      },
+    };
+    expect(acceptedCitationsProblems([displayOnly, massOnly, lengthInput])).toEqual([]);
+    for (const order of [
+      [displayOnly, massOnly, lengthInput],
+      [lengthInput, massOnly, displayOnly],
+    ])
+      expect(
+        (
+          await verifyProjection({
+            request: request(),
+            envelope: env,
+            bytes: quantityBytes,
+            accepts: order,
+            registry,
+          })
+        ).ok,
+      ).toBe(true);
+    // Without a tuple that allows both the purpose and the dimension, it still fails.
+    expect(
+      await verifyProjection({
+        request: request(),
+        envelope: env,
+        bytes: quantityBytes,
+        accepts: [displayOnly, massOnly],
+        registry,
+      }),
+    ).toEqual({ ok: false, reason: 'capability' });
+    expect(
+      await verifyProjection({
+        request: request(),
+        envelope: env,
+        bytes: quantityBytes,
+        accepts: [displayOnly],
+        registry,
+      }),
+    ).toEqual({ ok: false, reason: 'unsupported-purpose' });
+  });
+});
