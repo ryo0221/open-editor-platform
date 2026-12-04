@@ -28,7 +28,7 @@ const deck: SlideContent = {
   slides: [{ id: 's1', title: 'One', background: '#fff', objects: [] }],
 };
 
-async function setup() {
+async function setup(options: { unsavedData?: boolean; renderer?: () => boolean } = {}) {
   const dataRecord = {
     id: 'data-1',
     kind: 'data',
@@ -55,21 +55,27 @@ async function setup() {
     operations: new MemoryStorage<StoredCitationOperation>(),
   };
   let n = 0;
-  const citations = playgroundCitations({
+  const deps: Parameters<typeof playgroundCitations>[0] = {
     records: () => [dataRecord, deckRecord],
+    // What storage holds: the deck's saved versions, and Data unless its write failed.
+    saved: () => (options.unsavedData ? [deckRecord] : [dataRecord, deckRecord]),
     editing: (id) =>
       id === 'deck-1'
         ? { content: () => session.content, revision: `s:${session.sequence}` }
         : undefined,
-    renderer: async () => ({
-      render: async (_svg, w, h) => png(Math.min(w, 32), Math.min(h, 32)),
-      requires: [{ name: 'resvg-wasm', digest: 'a'.repeat(64) }],
-    }),
+    renderer: async () => {
+      if (options.renderer && !options.renderer()) throw new Error('fonts unavailable');
+      return {
+        render: async (_svg, w, h) => png(Math.min(w, 32), Math.min(h, 32)),
+        requires: [{ name: 'resvg-wasm', digest: 'a'.repeat(64) }],
+      };
+    },
     stores: () => stores,
     decodeImage: async () => undefined,
     newHandle: () => `h${++n}`,
     exclusive: (f) => f(),
-  });
+  };
+  const citations = playgroundCitations(deps);
   const save = async (versionId: string) => {
     deckRecord = {
       ...deckRecord,
@@ -80,7 +86,7 @@ async function setup() {
     } as StoredArtifact;
     await citations.retain('deck-1', versionId);
   };
-  return { citations, session, apply, stores, save };
+  return { citations, session, apply, stores, save, deps };
 }
 
 describe('Playground citations (O2d-3)', () => {
@@ -169,5 +175,46 @@ describe('Playground citations (O2d-3)', () => {
     const [a, b] = swapped.slides[0].objects;
     [a.citation!.handle, b.citation!.handle] = [b.citation!.handle, a.citation!.handle];
     expect(await t.citations.preflight('deck-1', swapped)).toHaveLength(2);
+  });
+
+  it('offers only Data versions that reached storage', async () => {
+    const t = await setup({ unsavedData: true });
+    const inserter = t.citations.connection('deck-1', { insert: true }).inserter!;
+    expect(inserter.sources()).toEqual([]);
+    expect(await inserter.targets('data-1', new AbortController().signal)).toEqual([]);
+  });
+
+  it('resolves retained citations when the projector cannot load', async () => {
+    let load = true;
+    const t = await setup({ renderer: () => load });
+    const connection = t.citations.connection('deck-1', { insert: true });
+    const inserter = connection.inserter!;
+    const cell = (await inserter.targets('data-1', new AbortController().signal)).find(
+      (c) => c.usage === 'value',
+    )!;
+    await placeSlideCitation({
+      slideId: 's1',
+      sourceArtifactId: 'data-1',
+      choice: cell,
+      connection: { ...connection, inserter },
+      content: () => t.session.content,
+      apply: t.apply,
+      signal: new AbortController().signal,
+    });
+    // A fresh tab where the renderer or fonts fail to load.
+    load = false;
+    const other = playgroundCitations({
+      ...t.deps,
+      renderer: async () => {
+        throw new Error('fonts unavailable');
+      },
+    });
+    const drawn = await captureSlideCitations(
+      t.session.content,
+      other.connection('deck-1', { insert: false }),
+      'display',
+      new AbortController().signal,
+    );
+    expect([...drawn.values()]).toEqual([{ status: 'ready', text: '12.5 kg' }]);
   });
 });

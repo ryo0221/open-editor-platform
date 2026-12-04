@@ -28,13 +28,19 @@ import { dataCitationSource, savedCitationSnapshot } from './data-source';
 import {
   LocalCitationHost,
   type LocalCitationDestination,
+  type LocalCitationSource,
   type LocalCitationStores,
   type LocalCitationWorld,
 } from './local-host';
 
 export interface PlaygroundCitationDeps {
-  /** The Library's stored records as they are now. */
+  /** The Library's records as they are now (open drafts included). */
   records(): readonly StoredArtifact[];
+  /**
+   * The records as last written to storage. Sources and saved versions are read only from these,
+   * so a version whose write failed is never cited or counted as saved.
+   */
+  saved(): readonly StoredArtifact[];
   /**
    * The open editing state of an artifact (its session), if any: its content and a token that
    * changes whenever the content does (the session's revision).
@@ -64,6 +70,7 @@ const DATA_KINDS = [
 export function playgroundCitations(deps: PlaygroundCitationDeps) {
   const registry = defaultRepresentationRegistry();
   const record = (id: string) => deps.records().find((r) => r.id === id);
+  const persisted = (id: string) => deps.saved().find((r) => r.id === id);
   // The editing generation of a deck: it moves on whenever its editing content changes.
   const generations = new Map<string, { token: unknown; n: number }>();
   function generation(id: string): number | undefined {
@@ -83,7 +90,8 @@ export function playgroundCitations(deps: PlaygroundCitationDeps) {
     if (version.kind === 'editing') {
       if (generation(id) !== version.generation) return undefined;
       content = deps.editing(id)?.content() ?? r.draft.content;
-    } else content = r.versions.find((v) => v.versionId === version.versionId)?.content;
+    } else
+      content = persisted(id)?.versions.find((v) => v.versionId === version.versionId)?.content;
     return isDeck(content) ? slideList(content) : undefined;
   }
   const destination = (id: string): LocalCitationDestination | undefined => {
@@ -93,17 +101,25 @@ export function playgroundCitations(deps: PlaygroundCitationDeps) {
       accepts: slideCitationAccepts,
       generation: () => generation(id),
       held: (version) => held(id, version),
-      savedVersions: () => r.versions.map((v) => v.versionId),
+      savedVersions: () => persisted(id)?.versions.map((v) => v.versionId) ?? [],
     };
   };
 
   const listeners = new Set<(change: Change) => void>();
-  let ready: Promise<{ host: LocalCitationHost; world: LocalCitationWorld }> | undefined;
+  // The store and resolver need no projector: retained citations resolve even when the renderer
+  // or fonts cannot be loaded. The Data projector loads when a citation is listed or issued.
+  let data: LocalCitationSource | undefined;
+  let loading: Promise<LocalCitationSource> | undefined;
+  function projector() {
+    loading ??= (async () => (data = await dataCitationSource(await deps.renderer(), registry)))();
+    loading.catch(() => (loading = undefined));
+    return loading;
+  }
+  let ready: Promise<{ host: LocalCitationHost }> | undefined;
   function start() {
     ready ??= (async () => {
-      const data = await dataCitationSource(await deps.renderer(), registry);
       const world: LocalCitationWorld = {
-        snapshot: async (source) => savedCitationSnapshot(record(source.artifactId), source),
+        snapshot: async (source) => savedCitationSnapshot(persisted(source.artifactId), source),
         source: (domain) => (domain === 'data' ? data : undefined),
         destination,
         registry,
@@ -112,7 +128,7 @@ export function playgroundCitations(deps: PlaygroundCitationDeps) {
       host.subscribe((change) => listeners.forEach((notify) => notify(change)));
       // Candidates left by a closed tab or a failed save (C12).
       await host.recover().catch(() => 0);
-      return { host, world };
+      return { host };
     })().catch((e: unknown) => {
       ready = undefined;
       throw e;
@@ -138,15 +154,14 @@ export function playgroundCitations(deps: PlaygroundCitationDeps) {
     return {
       sources: () =>
         deps
-          .records()
+          .saved()
           .filter((r) => r.kind === 'data' && r.versions.length)
           .map((r) => ({ artifactId: r.id, label: r.name })),
       async targets(sourceArtifactId, signal) {
-        const r = record(sourceArtifactId);
+        const r = persisted(sourceArtifactId);
         const latest = r?.versions.at(-1);
         if (!r || !latest) return [];
-        const { world } = await start();
-        const source = world.source('data')!;
+        const source = await projector();
         const snapshot = savedCitationSnapshot(r, {
           domain: 'data',
           artifactId: r.id,
@@ -166,10 +181,11 @@ export function playgroundCitations(deps: PlaygroundCitationDeps) {
         return out;
       },
       async issue(request, signal) {
-        const r = record(request.sourceArtifactId);
+        const r = persisted(request.sourceArtifactId);
         const latest = r?.versions.at(-1);
         if (!r || !latest) return { ok: false, reason: 'unavailable' };
         const operationId = `op_${crypto.randomUUID()}`;
+        await projector();
         const { host } = await start();
         const result = await host.issue(
           {
@@ -250,7 +266,7 @@ export function playgroundCitations(deps: PlaygroundCitationDeps) {
     },
     /** A saved version of the deck keeps the handles it holds (call after the write lands). */
     async retain(deckId: string, versionId: string) {
-      const r = record(deckId);
+      const r = persisted(deckId);
       const content = r?.versions.find((v) => v.versionId === versionId)?.content;
       if (!isDeck(content) || !slideList(content).length) return;
       await (await start()).host.retain(deckId, versionId);

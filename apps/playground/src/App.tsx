@@ -300,6 +300,7 @@ export default function App({
     () =>
       playgroundCitations({
         records: () => recordsRef.current,
+        saved: () => [...referenceSavedRecords.current.values()],
         editing: (id) => {
           const session = sessions.current.get(id);
           if (!session) return undefined;
