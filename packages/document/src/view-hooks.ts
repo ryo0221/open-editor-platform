@@ -10,6 +10,7 @@ import { sameDocumentProjection } from './local-engine-command';
 import { exportHtml, exportMarkdown, resolveDocumentAddress, type DocumentContent } from './model';
 import { exportDocumentPdf, renderDocumentPages } from './print';
 import { captureDocumentReferences } from './references';
+import { captureDocumentCitations } from './citation-capture';
 import { type EmittedProjection, type TypingGroup } from './view-editor';
 import {
   assertCaptureCurrent,
@@ -24,10 +25,11 @@ export function useEmbeddedRefresh(
   embeddedViews: { current: Set<() => void> },
   references: unknown,
   liveReferences?: unknown,
+  citationDrawings?: unknown,
 ) {
   useEffect(() => {
     for (const render of embeddedViews.current) render();
-  }, [references, liveReferences]);
+  }, [references, liveReferences, citationDrawings]);
 }
 
 export function useAnnotationRefresh(view: ViewRef, annotations: Annotation[]) {
@@ -176,6 +178,42 @@ export interface DocumentCaptureContext extends CaptureGuard {
   setError: (message: string) => void;
 }
 
+/**
+ * The content one output emits: references captured, then citations resolved for `export` as one
+ * capture (O2e). `check()` stops the output when the draft, a connection or a Host change notice
+ * changed since; call it again right before anything leaves the editor.
+ */
+async function captureForOutput(
+  ctx: DocumentCaptureContext,
+  initial: DocumentContent,
+  includeHidden: boolean,
+) {
+  let noticed = false;
+  const unsubscribe = ctx.citations?.resolver.subscribe(() => {
+    noticed = true;
+  });
+  const check = () => {
+    assertCaptureCurrent(ctx, initial);
+    if (noticed) throw new Error('書き出し中に引用の解決が変わりました。再実行してください。');
+  };
+  try {
+    const references = await captureDocumentReferences(initial, ctx.references, includeHidden);
+    check();
+    const content = await captureDocumentCitations(
+      references,
+      ctx.citations,
+      new AbortController().signal,
+      () => !noticed,
+      includeHidden,
+    );
+    check();
+    return { content, check, noticed: () => noticed, stop: () => unsubscribe?.() };
+  } catch (error) {
+    unsubscribe?.();
+    throw error;
+  }
+}
+
 export function usePrintPreview(ctx: DocumentCaptureContext) {
   const [printPages, setPrintPages] = useState<string[] | null>();
   const printGeneration = useRef(0);
@@ -191,12 +229,17 @@ export function usePrintPreview(ctx: DocumentCaptureContext) {
     try {
       ctx.guardExport?.();
       const initial = ctx.callbacks.current.content;
-      const captured = await captureDocumentReferences(initial, ctx.references);
-      assertCaptureCurrent(ctx, initial);
-      const pages = await renderDocumentPages(captured);
-      assertReferencesUnchanged(ctx);
-      if (generation === printGeneration.current)
-        setPrintPages(pages.map((p) => p.toDataURL('image/png')));
+      const captured = await captureForOutput(ctx, initial, false);
+      try {
+        const pages = await renderDocumentPages(captured.content);
+        assertReferencesUnchanged(ctx);
+        if (captured.noticed())
+          throw new Error('書き出し中に引用の解決が変わりました。再実行してください。');
+        if (generation === printGeneration.current)
+          setPrintPages(pages.map((p) => p.toDataURL('image/png')));
+      } finally {
+        captured.stop();
+      }
     } catch (e) {
       if (generation === printGeneration.current) {
         ctx.setError(String(e));
@@ -229,10 +272,16 @@ export function useDocumentExport(ctx: DocumentCaptureContext) {
     try {
       ctx.guardExport?.();
       const initial = ctx.callbacks.current.content;
-      const snapshot = await captureDocumentReferences(initial, ctx.references, format === 'md');
-      assertCaptureCurrent(ctx, initial);
-      if (format === 'pdf') await exportDocumentPdf(snapshot);
-      else downloadDocument(format, snapshot);
+      const captured = await captureForOutput(ctx, initial, format === 'md');
+      try {
+        if (format === 'pdf') await exportDocumentPdf(captured.content, captured.check);
+        else {
+          captured.check();
+          downloadDocument(format, captured.content);
+        }
+      } finally {
+        captured.stop();
+      }
       ctx.setError('');
     } catch (e) {
       ctx.setError((e as Error).message);

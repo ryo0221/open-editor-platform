@@ -484,3 +484,24 @@ ruby .ep-emphasis {
   max-width: 100%;
   height: auto;
 }
+
+/* Cross-artifact citations (O2e): drawn from the Host's resolver, never edited as text. */
+.ep-cited-figure img {
+  max-width: 100%;
+  height: auto;
+}
+.ep-cited-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 6rem;
+  border: 2px dashed #8a8f98;
+  color: #5b616b;
+}
+.ep-cited-value {
+  border-bottom: 1px dotted currentColor;
+}
+.ep-cited-value[data-status='pending'],
+.ep-cited-value[data-status='unresolved'] {
+  color: #8a5a00;
+}

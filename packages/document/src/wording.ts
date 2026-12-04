@@ -42,6 +42,7 @@ export const documentWording: EditorWordingSet = {
     'Close find': '検索を閉じる',
     // Dialogs
     'Loading DOCX export…': 'DOCX の書き出しを準備しています…',
+    Dismiss: '閉じる',
     'Document print preview': '印刷プレビュー',
     '{0} pages · Same pagination as exported PDF': '{0} ページ · 書き出す PDF と同じページ割りです',
     'Rendering print pages…': '印刷ページを作っています…',

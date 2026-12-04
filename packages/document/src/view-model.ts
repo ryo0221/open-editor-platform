@@ -1,3 +1,4 @@
+import type { CitationDrawing, DocumentCitationConnection } from './citation-capture';
 import { EditorState, type Command, type Transaction } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import {
@@ -231,16 +232,21 @@ export interface DocumentCallbacks {
   references?: ReferenceSurfaceProps['references'];
   liveReferences?: ReferenceSurfaceProps['liveReferences'];
   history?: { undo(): void; redo(): void };
+  /** Cross-artifact citations (O2e): the Host's connection and what each one draws now. */
+  citations?: DocumentCitationConnection;
+  citationDrawings?: ReadonlyMap<string, CitationDrawing>;
 }
 
 export interface CaptureGuard {
   callbacks: { current: DocumentCallbacks };
   references?: ReferenceSurfaceProps['references'];
+  citations?: DocumentCitationConnection;
   inputs?: EditorInputs;
 }
 
-export function assertReferencesUnchanged({ callbacks, references }: CaptureGuard) {
+export function assertReferencesUnchanged({ callbacks, references, citations }: CaptureGuard) {
   if (callbacks.current.references !== references) throw new Error(referencesChanged);
+  if (callbacks.current.citations !== citations) throw new Error(referencesChanged);
 }
 
 export function assertCaptureCurrent(guard: CaptureGuard, initial: DocumentContent) {

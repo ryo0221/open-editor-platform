@@ -9,6 +9,11 @@ import {
   type SlideContent,
 } from '@editor-platform/slide';
 import type { StructuredData } from '@editor-platform/structured-data';
+import {
+  captureDocumentCitations,
+  placeDocumentCitation,
+  type DocumentContent,
+} from '@editor-platform/document';
 import type { StoredArtifact } from '../model';
 import type { StoredCitation, StoredCitationOperation } from './local-host';
 import { playgroundCitations } from './playground-citations';
@@ -28,7 +33,9 @@ const deck: SlideContent = {
   slides: [{ id: 's1', title: 'One', background: '#fff', objects: [] }],
 };
 
-async function setup(options: { unsavedData?: boolean; renderer?: () => boolean } = {}) {
+async function setup(
+  options: { unsavedData?: boolean; renderer?: () => boolean; document?: DocumentContent } = {},
+) {
   const dataRecord = {
     id: 'data-1',
     kind: 'data',
@@ -38,13 +45,13 @@ async function setup(options: { unsavedData?: boolean; renderer?: () => boolean 
   } as unknown as StoredArtifact;
   let deckRecord = {
     id: 'deck-1',
-    kind: 'slide',
+    kind: options.document ? 'document' : 'slide',
     name: 'Deck',
-    draft: { content: deck },
+    draft: { content: options.document ?? deck },
     versions: [],
   } as unknown as StoredArtifact;
   // The open session of the deck: its content and revision.
-  const session = { content: deck, sequence: 0 };
+  const session = { content: (options.document ?? deck) as SlideContent, sequence: 0 };
   const apply = (command: EditorCommand<SlideContent>) => {
     session.content = command.apply(session.content);
     session.sequence++;
@@ -216,5 +223,49 @@ describe('Playground citations (O2d-3)', () => {
       new AbortController().signal,
     );
     expect([...drawn.values()]).toEqual([{ status: 'ready', text: '12.5 kg' }]);
+  });
+});
+
+describe('Playground citations into a Document (O2e-2)', () => {
+  it('issues a value at the caret and a figure after a block, exports them, and keeps them on save', async () => {
+    const doc: DocumentContent = {
+      schemaVersion: 2,
+      blocks: [{ id: 'p', type: 'paragraph', text: 'Mass ', rich: [{ text: 'Mass ' }] }],
+    };
+    const t = await setup({ document: doc });
+    const session = t.session as unknown as { content: DocumentContent; sequence: number };
+    const apply = (command: EditorCommand<DocumentContent>) => {
+      session.content = command.apply(session.content);
+      session.sequence++;
+      return true;
+    };
+    const connection = t.citations.document('deck-1', { insert: true });
+    const inserter = connection.inserter!;
+    const choices = await inserter.targets('data-1', new AbortController().signal);
+    const signal = new AbortController().signal;
+    const place = (usage: 'value' | 'display', caret: object) =>
+      placeDocumentCitation({
+        caret: { inText: true, ...caret },
+        sourceArtifactId: 'data-1',
+        choice: choices.find((c) => c.usage === usage)!,
+        connection: { ...connection, inserter },
+        content: () => session.content,
+        apply,
+        signal,
+      });
+    const inline = await place('value', { blockId: 'p', textOffset: 5 });
+    const figure = await place('display', { blockId: 'p' });
+    expect(session.content.schemaVersion).toBe(3);
+    expect(session.content.blocks.map((b) => b.id)).toEqual(['p', figure]);
+    expect(session.content.blocks[0].rich?.[1].citedValue?.id).toBe(inline);
+    const exported = await captureDocumentCitations(session.content, connection, signal);
+    expect(exported.blocks[0].text).toBe('Mass 12.5 kg');
+    expect(exported.blocks[1].src).toMatch(/^data:image\/png/);
+    expect(await t.citations.preflight('deck-1', session.content)).toEqual([]);
+    await t.save('d1');
+    expect(await t.stores.citations.get('h1')).toMatchObject({
+      state: 'committed',
+      versions: ['d1'],
+    });
   });
 });

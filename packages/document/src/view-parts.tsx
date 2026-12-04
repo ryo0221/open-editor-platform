@@ -1,3 +1,4 @@
+import { UNRESOLVED_CITATION_TEXT, type CitationDrawing } from './citation-capture';
 import { useEffect, useState, memo, type ReactElement } from 'react';
 import {
   type ReferenceSurfaceProps,
@@ -14,12 +15,15 @@ export function Embedded({
   block,
   references,
   liveReferences,
+  citationDrawing,
 }: {
   block: DocumentBlock;
   references?: ReferenceSurfaceProps['references'];
   liveReferences?: ReferenceSurfaceProps['liveReferences'];
+  citationDrawing?: CitationDrawing;
 }) {
   const t = useWording();
+  if (block.citation) return <CitedFigure block={block} drawing={citationDrawing} />;
   if (block.liveFigure)
     return (
       <DocumentLiveFigure reference={block.liveFigure} block={block} connection={liveReferences} />
@@ -38,6 +42,27 @@ export function Embedded({
       <strong>{t('Trusted React adapter')}</strong>
       <p>{block.text}</p>
     </div>
+  );
+}
+
+/** A cited figure (O2e): the display image the Host resolved, or a dashed placeholder. */
+function CitedFigure({ block, drawing }: { block: DocumentBlock; drawing?: CitationDrawing }) {
+  const ready = drawing?.status === 'ready' && 'src' in drawing ? drawing : undefined;
+  return (
+    <figure className="ep-cited-figure" data-status={drawing?.status ?? 'pending'}>
+      {ready ? (
+        <img
+          src={ready.src}
+          alt={block.alt ?? '成果物からの引用'}
+          width={block.width ?? Math.min(ready.width, 600)}
+        />
+      ) : (
+        <div className="ep-cited-placeholder" role="img" aria-label={UNRESOLVED_CITATION_TEXT}>
+          {UNRESOLVED_CITATION_TEXT}
+        </div>
+      )}
+      {block.caption && <figcaption>{block.caption}</figcaption>}
+    </figure>
   );
 }
 

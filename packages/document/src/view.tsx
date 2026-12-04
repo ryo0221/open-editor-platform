@@ -13,7 +13,7 @@ import {
   EditorOfficeCapabilitiesContext,
 } from '@editor-platform/editor-ui';
 import { useRef, useState, useCallback, useMemo, useEffect } from 'react';
-import { type EditorState } from 'prosemirror-state';
+import { NodeSelection, type EditorState } from 'prosemirror-state';
 import { type EditorView } from 'prosemirror-view';
 import { canonicalJson, isDeepFrozen, newId } from '@editor-platform/artifact-core';
 import {
@@ -34,7 +34,10 @@ import {
   useWording,
   type EditorWordingProps,
 } from '@editor-platform/editor-ui';
-import { activeBlock, jumpToBlock } from './engine';
+import { activeBlock, activeTextRange, jumpToBlock } from './engine';
+import { DocumentCitationInsertTools, type DocumentCitationCaret } from './citation-insert';
+import { useDocumentCitationDrawings } from './citation-view';
+import type { DocumentCitationConnection } from './citation-capture';
 import { createLocalDocumentCommand, sameDocumentProjection } from './local-engine-command';
 import { isVerticalDocument, type DocumentContent } from './model';
 import { documentActions } from './view-actions';
@@ -98,10 +101,42 @@ interface DocumentSurfaceBodyProps
   layout?: Pick<EditorLayoutProps, 'panels' | 'defaultPanels' | 'onPanelsChange' | 'viewKey'>;
   /** Host-owned inputs of the novel workspace. Passing it or `workspace` shows the switch. */
   novel?: DocumentNovelOptions;
+  /** Cross-artifact citations (O2e): the Host's resolver for this document. */
+  citations?: DocumentCitationConnection;
 }
 type DocumentSurfaceProps = DocumentSurfaceBodyProps & EditorWordingProps;
 export type { DocumentSurfaceProps };
 const wordingSets = [editorUiWording, documentWording];
+/** The current block and the caret in it, for placing a new citation. */
+function documentCitationCaret(state: EditorState | undefined): DocumentCitationCaret {
+  if (!state) return { inText: false };
+  // A selected top-level node (an image, an embedded block) is the block a figure goes after.
+  const selected =
+    state.selection instanceof NodeSelection && state.selection.$from.depth === 0
+      ? (state.selection.node.attrs.id as string | undefined)
+      : undefined;
+  if (selected) return { blockId: selected, inText: false };
+  const block = activeBlock(state);
+  const text = activeTextRange(state);
+  const node = block && state.doc.content.content.find((n) => n.attrs.id === block.id);
+  const inText =
+    !!text && text.id === block?.id && /^(paragraph|heading)$/.test(node?.type.name ?? '');
+  // Cited values have no text: count the ones directly before the caret, so a new value goes
+  // on the caret's side of them.
+  const $from = state.selection.$from;
+  let valuesBefore = 0;
+  if (inText && $from.textOffset === 0)
+    for (let i = $from.index(); i > 0; i--) {
+      if ($from.parent.child(i - 1).type.name !== 'cited_value') break;
+      valuesBefore++;
+    }
+  return {
+    blockId: block?.id,
+    textOffset: inText ? text!.start : undefined,
+    valuesBefore,
+    inText,
+  };
+}
 /** The Document Surface. `locale` and `labels` choose its visible wording. */
 export function DocumentSurface({ locale, labels, ...props }: DocumentSurfaceProps) {
   return (
@@ -127,6 +162,7 @@ function DocumentSurfaceBody({
   onWorkspaceRequest,
   onWorkspaceTransition,
   novel,
+  citations,
 }: DocumentSurfaceBodyProps) {
   const t = useWording();
   const emitted = useRef<EmittedProjection>(null);
@@ -157,6 +193,12 @@ function DocumentSurfaceBody({
   const mode = useEditorWorkspace<'write' | 'read'>('write', {}, inputs);
   const reading = novelShown && mode.displayed === 'read' && !!novel?.reading;
   const officeCapability = useContext(EditorOfficeCapabilitiesContext);
+  const citationDrawings = useDocumentCitationDrawings(content, citations);
+  // One connection object per Host connection, so the insert tools keep the chosen target.
+  const insertConnection = useMemo(
+    () => (citations?.inserter ? { ...citations, inserter: citations.inserter } : undefined),
+    [citations],
+  );
   const mount = useRef<HTMLDivElement>(null),
     view = useRef<EditorView | null>(null),
     callbacks = useRef<DocumentCallbacks>({
@@ -169,6 +211,8 @@ function DocumentSurfaceBody({
       references,
       liveReferences,
       history,
+      citations,
+      citationDrawings,
     });
   callbacks.current = {
     content,
@@ -180,6 +224,8 @@ function DocumentSurfaceBody({
     references,
     liveReferences,
     history,
+    citations,
+    citationDrawings,
   };
   const embeddedViews = useRef(new Set<() => void>());
   const chooseOutline = useCallback((id: string) => {
@@ -240,12 +286,12 @@ function DocumentSurfaceBody({
     actions,
     textEngine,
   });
-  useEmbeddedRefresh(embeddedViews, references, liveReferences);
+  useEmbeddedRefresh(embeddedViews, references, liveReferences, citationDrawings);
   useAnnotationRefresh(view, annotations);
   useFocusAddress(view, content, focusAddress);
   useContentSync({ view, emitted, typing, setEngineState }, content, readOnly, textEngine);
   useReadOnlySync(view, readOnly, textEngine);
-  const capture = { callbacks, references, inputs, guardExport, setError };
+  const capture = { callbacks, references, citations, inputs, guardExport, setError };
   const { printPages, printPreview, closePrintPreview } = usePrintPreview(capture);
   const { exporting, exportFile } = useDocumentExport(capture);
   const toolButton = toolButtonFor(readOnly);
@@ -446,6 +492,14 @@ function DocumentSurfaceBody({
           : {})}
       >
         {offerNovel && switchRow}
+        {insertConnection && !readOnly && !textEngine && !reading && (
+          <DocumentCitationInsertTools
+            connection={insertConnection!}
+            caret={() => documentCitationCaret(view.current?.state)}
+            content={() => callbacks.current.content}
+            apply={(command) => callbacks.current.execute(command) !== false}
+          />
+        )}
         {(liveReferences || engineState?.doc) && (
           <DocumentLiveReferences
             state={engineState}
@@ -497,6 +551,7 @@ function DocumentSurfaceBody({
       {docxOpen && (
         <DocumentDocxExport
           content={content}
+          citations={citations}
           onClose={() => setDocxOpen(false)}
           onNavigate={(blockId) => {
             select(blockId);

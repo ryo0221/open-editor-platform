@@ -325,6 +325,47 @@ describe('Document as a citation destination (O2e)', () => {
     expect(documentTextOffset(paragraph, 2)).toBe(1);
   });
 
+  it('inserts a value at a plain-text offset, splitting the run there', () => {
+    const d = destination();
+    const base: DocumentContent = {
+      schemaVersion: 2,
+      blocks: [{ id: 'p', type: 'paragraph', text: 'abcd', rich: [{ text: 'abcd', bold: true }] }],
+    };
+    where = { textOffset: 2 };
+    const content = d
+      .insert(base, documentValuePlace('p', 'v1'), { citationId: 'c1', handle: 'h1' })
+      .apply(base);
+    expect(content.blocks[0].rich!.map((s) => (s.citedValue ? '#' : s.text))).toEqual([
+      'ab',
+      '#',
+      'cd',
+    ]);
+    expect(content.blocks[0].rich![2].bold).toBe(true);
+  });
+
+  it('puts a new value on the caret side of a cited value at the same offset', () => {
+    const d = destination();
+    const base: DocumentContent = {
+      schemaVersion: 2,
+      blocks: [{ id: 'p', type: 'paragraph', text: 'ab', rich: [{ text: 'ab' }] }],
+    };
+    where = { textOffset: 1 };
+    const one = d
+      .insert(base, documentValuePlace('p', 'v1'), { citationId: 'c1', handle: 'h1' })
+      .apply(base);
+    const order = (c: DocumentContent) => c.blocks[0].rich!.map((s) => s.citedValue?.id ?? s.text);
+    where = { textOffset: 1, valuesBefore: 1 };
+    const after = d
+      .insert(one, documentValuePlace('p', 'v2'), { citationId: 'c2', handle: 'h2' })
+      .apply(one);
+    expect(order(after)).toEqual(['a', 'v1', 'v2', 'b']);
+    where = { textOffset: 1, valuesBefore: 0 };
+    const before = d
+      .insert(one, documentValuePlace('p', 'v2'), { citationId: 'c2', handle: 'h2' })
+      .apply(one);
+    expect(order(before)).toEqual(['a', 'v2', 'v1', 'b']);
+  });
+
   it('keeps a cited value when the text next to it is edited', () => {
     const d = destination();
     const base: DocumentContent = {
