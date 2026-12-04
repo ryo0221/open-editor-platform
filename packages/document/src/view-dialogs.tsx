@@ -90,7 +90,8 @@ export function DocumentDocxExport({
     if (!citations) return setCited({ error: '引用を含む出力には引用の接続が必要です。' });
     setCited({});
     const controller = new AbortController();
-    captureDocumentCitations(native, citations, controller.signal, () => true, true).then(
+    // The DOCX encoder skips hidden blocks, so their citations are not resolved.
+    captureDocumentCitations(native, citations, controller.signal, () => true, false).then(
       (content) => {
         if (controller.signal.aborted) return;
         drawnFor.current = { native: canonicalJson(native), content };
