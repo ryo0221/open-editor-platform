@@ -13,7 +13,7 @@ import {
   EditorOfficeCapabilitiesContext,
 } from '@editor-platform/editor-ui';
 import { useRef, useState, useCallback, useMemo, useEffect } from 'react';
-import { type EditorState } from 'prosemirror-state';
+import { NodeSelection, type EditorState } from 'prosemirror-state';
 import { type EditorView } from 'prosemirror-view';
 import { canonicalJson, isDeepFrozen, newId } from '@editor-platform/artifact-core';
 import {
@@ -110,6 +110,12 @@ const wordingSets = [editorUiWording, documentWording];
 /** The current block and the caret in it, for placing a new citation. */
 function documentCitationCaret(state: EditorState | undefined): DocumentCitationCaret {
   if (!state) return { inText: false };
+  // A selected top-level node (an image, an embedded block) is the block a figure goes after.
+  const selected =
+    state.selection instanceof NodeSelection && state.selection.$from.depth === 0
+      ? (state.selection.node.attrs.id as string | undefined)
+      : undefined;
+  if (selected) return { blockId: selected, inText: false };
   const block = activeBlock(state);
   const text = activeTextRange(state);
   const node = block && state.doc.content.content.find((n) => n.attrs.id === block.id);
