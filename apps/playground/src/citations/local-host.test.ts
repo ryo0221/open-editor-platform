@@ -66,6 +66,7 @@ async function setup(
     dimensions?: string[];
     store?: LocalCitationStores;
     render?: (signal: AbortSignal) => Promise<void>;
+    prefix?: string;
   } = {},
 ) {
   const artifact = {
@@ -85,6 +86,9 @@ async function setup(
     generation: 3,
     held: new Map<string, HeldCitation[]>(),
     destinationExists: true,
+    hostPurposes: options.hostPurposes as CitationPurpose[] | undefined,
+    /** Awaited inside every source read (to change things while a call is in flight). */
+    gate: undefined as (() => Promise<void>) | undefined,
   };
   const renderer = {
     async render(_svg: string, width: number, height: number, signal: AbortSignal) {
@@ -98,8 +102,10 @@ async function setup(
   const store = options.store ?? stores();
   let n = 0;
   const world = {
-    snapshot: async (s: CitationSource) =>
-      state.readable ? savedCitationSnapshot(artifact as never, s) : undefined,
+    snapshot: async (s: CitationSource) => {
+      await state.gate?.();
+      return state.readable ? savedCitationSnapshot(artifact as never, s) : undefined;
+    },
     source: (domain: string) => (domain === 'data' ? data : undefined),
     destination: (id: string) =>
       id === 'deck-1' && state.destinationExists
@@ -107,13 +113,19 @@ async function setup(
             accepts: accepts(options.dimensions),
             generation: () => state.generation,
             held: (v: DestinationVersion) => state.held.get(key(v)) ?? [],
+            savedVersions: () =>
+              [...state.held.keys()]
+                .filter((k) => k.startsWith('saved:'))
+                .map((k) => k.slice('saved:'.length)),
           }
         : undefined,
     registry,
-    hostPurposes: options.hostPurposes,
+    get hostPurposes() {
+      return state.hostPurposes;
+    },
     maxBytes: options.maxBytes,
   };
-  const host = new LocalCitationHost(world, store, () => `h${++n}`);
+  const host = new LocalCitationHost(world, store, () => `${options.prefix ?? 'h'}${++n}`);
   const request = (over: Partial<IssueRequest> = {}): IssueRequest => ({
     operationId: 'op1',
     destination: { artifactId: 'deck-1', citationId: 'c1', address, base: { generation: 3 } },
@@ -422,6 +434,80 @@ describe('local citation Host (O2c)', () => {
     expect(again.ok && kept.ok && again.envelope.projection.digest).toBe(
       kept.ok && kept.envelope.projection.digest,
     );
+  });
+
+  it('after a restart, commits a candidate a saved version already holds, and keeps one it cannot check', async () => {
+    const store = stores();
+    const t = await setup({ store });
+    await t.host.issue(t.request(), signal());
+    await t.host.issue(
+      t.request({
+        operationId: 'op2',
+        destination: { ...t.request().destination, citationId: 'c2' },
+      }),
+      signal(),
+    );
+    // The save of d1 landed with h1, but the browser closed before commit.
+    t.hold({ kind: 'saved', versionId: 'd1' }, 'h1');
+    t.state.destinationExists = false;
+    expect(await t.host.recover()).toBe(0);
+    expect((await store.citations.list()).map((r) => r.state)).toEqual(['candidate', 'candidate']);
+    t.state.destinationExists = true;
+    expect(await t.host.recover()).toBe(1);
+    expect(await store.citations.get('h1')).toMatchObject({ state: 'committed', versions: ['d1'] });
+    expect(await store.citations.get('h2')).toBeUndefined();
+    expect((await t.resolve('h1', { kind: 'saved', versionId: 'd1' })).ok).toBe(true);
+  });
+
+  it('records one handle per operation across Host instances on the same store', async () => {
+    const store = stores();
+    const a = await setup({ store, prefix: 'a' });
+    const b = await setup({ store, prefix: 'b' });
+    const [x, y] = await Promise.all([
+      a.host.issue(a.request(), signal()),
+      b.host.issue(b.request(), signal()),
+    ]);
+    expect(x.ok && y.ok).toBe(true);
+    expect(x.ok && y.ok && x.handle).toBe(y.ok && y.handle);
+    expect((await store.citations.list()).length).toBe(1);
+    expect((await store.operations.list()).length).toBe(1);
+  });
+
+  it('never answers with a resolution that started before a change notice', async () => {
+    const t = await setup();
+    await t.host.issue(t.request(), signal());
+    t.hold({ kind: 'saved', versionId: 'd1' }, 'h1');
+    await t.host.commit('op1', 'd1');
+    t.state.gate = async () => {
+      t.state.gate = undefined;
+      t.host.changed('all');
+    };
+    expect(await t.resolve('h1', { kind: 'saved', versionId: 'd1' })).toEqual({
+      ok: false,
+      reason: 'stale',
+    });
+    // Access to the destination is gone by the end of the call.
+    t.state.gate = async () => {
+      t.state.gate = undefined;
+      t.state.destinationExists = false;
+    };
+    expect(await t.resolve('h1', { kind: 'saved', versionId: 'd1' })).toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+  });
+
+  it("applies the Host's purpose restriction as it is now to earlier citations", async () => {
+    const t = await setup();
+    await t.host.issue(t.request(), signal());
+    t.hold({ kind: 'editing', generation: 3 }, 'h1');
+    expect((await t.resolve('h1', undefined, 'compute')).ok).toBe(true);
+    t.state.hostPurposes = ['display'];
+    expect(await t.resolve('h1', undefined, 'compute')).toEqual({
+      ok: false,
+      reason: 'unsupported-purpose',
+    });
+    expect((await t.resolve('h1', undefined, 'display')).ok).toBe(true);
   });
 
   it('collects committed handles nothing needs, and tells holders', async () => {

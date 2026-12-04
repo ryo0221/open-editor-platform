@@ -1,10 +1,10 @@
 /**
  * The Playground's wiring of Data as a citation source and of the local citation store (stage
- * O2c). Data is a trusted, bundled Editor: its projector identity names the package version and a
- * digest of the bundled citation-source module, so a change to that code changes every new
- * envelope's identity.
+ * O2c). Data is a trusted, bundled Editor: its projector identity carries a digest of the sources
+ * of the package and its workspace dependencies, so a change to any code that can shape a
+ * projection changes every new envelope's identity.
  */
-import { contentHash, IndexedDBStorage } from '@editor-platform/artifact-core';
+import { IndexedDBStorage } from '@editor-platform/artifact-core';
 import {
   checkedCitationSource,
   type ProvidedCitation,
@@ -17,11 +17,11 @@ import {
   DATA_QUANTITY_RECIPE,
   type DataCitationRenderer,
 } from '@editor-platform/structured-data/citation-source';
-import dataCitationSourceText from '@editor-platform/structured-data/citation-source?raw';
 import { isStructuredData, validateData } from '@editor-platform/structured-data';
 import type { CitationSource } from '@editor-platform/artifact-references/citations';
 import type { ReferenceSnapshot } from '@editor-platform/extension-contract';
 import type { StoredArtifact } from '../model';
+import { dataProjectorIntegrity } from './data-integrity';
 import type {
   LocalCitationSource,
   LocalCitationStores,
@@ -54,9 +54,9 @@ export async function dataCitationSource(
     projector: {
       package: {
         id: '@editor-platform/structured-data',
-        // The bundled workspace package; the digest below is what pins its code.
+        // The bundled workspace package; the digest of its code closure is what pins it.
         version: 'workspace',
-        integrity: `sha256:${await contentHash(dataCitationSourceText)}`,
+        integrity: await dataProjectorIntegrity(),
       },
       runtime: PLAYGROUND_RUNTIME,
       adapter: DATA_CITATION_ADAPTER,

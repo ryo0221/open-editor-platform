@@ -64,6 +64,8 @@ export interface LocalCitationDestination {
   generation(): number | undefined;
   /** Citations that version of the artifact holds; undefined when that version is not readable. */
   held(version: DestinationVersion): readonly HeldCitation[] | undefined;
+  /** IDs of the artifact's saved versions, read from its persisted record. */
+  savedVersions(): readonly string[];
 }
 export interface LocalCitationWorld {
   /**
@@ -98,7 +100,12 @@ export interface StoredCitationOperation {
 }
 export interface LocalCitationStores {
   citations: StorageAdapter<StoredCitation>;
-  operations: StorageAdapter<StoredCitationOperation>;
+  /**
+   * `putIfAbsent` must be atomic for every Host instance on the store (IndexedDB runs it in one
+   * transaction), so two tabs can never record one operation ID with two handles.
+   */
+  operations: StorageAdapter<StoredCitationOperation> &
+    Required<Pick<StorageAdapter<StoredCitationOperation>, 'putIfAbsent'>>;
 }
 
 const unavailable = { ok: false, reason: 'unavailable' } as const;
@@ -140,8 +147,10 @@ export class PortableCitationsUnsupported extends Error {
 
 export class LocalCitationHost implements CitationIssuer, CitationResolver {
   private readonly listeners = new Set<(change: { handles: readonly string[] | 'all' }) => void>();
-  /** Store writes run one at a time, so an operation is recorded once. */
+  /** Store writes of this instance run one at a time. */
   private queue: Promise<unknown> = Promise.resolve();
+  /** Bumped by every change notice; a resolve that started before one never succeeds. */
+  private epoch = 0;
 
   constructor(
     private readonly world: LocalCitationWorld,
@@ -253,11 +262,17 @@ export class LocalCitationHost implements CitationIssuer, CitationResolver {
           operationId: fixed.operationId,
           versions: [],
         });
-        await this.stores.operations.put({
+        // The operation is reserved atomically across Host instances (other tabs): only the first
+        // handle is ever recorded for it, and a later one is taken back.
+        const reserved = await this.stores.operations.putIfAbsent({
           id: fixed.operationId,
           request: key,
           handle: envelope.handle,
         });
+        if (reserved.handle !== envelope.handle) {
+          await this.stores.citations.remove(envelope.handle);
+          return this.repeat(reserved, key);
+        }
         return { ok: true, handle: envelope.handle, envelope: structuredClone(envelope) } as const;
       });
     }
@@ -375,6 +390,7 @@ export class LocalCitationHost implements CitationIssuer, CitationResolver {
   async resolve(request: ResolveRequest, signal: AbortSignal): Promise<ResolveResult> {
     if (resolveRequestProblems(request).length) return unavailable;
     const fixed = JSON.parse(canonicalJson(request)) as ResolveRequest;
+    const epoch = this.epoch;
     const record = await this.stores.citations.get(fixed.handle);
     if (signal.aborted || !record) return unavailable;
     const { envelope } = record;
@@ -395,7 +411,11 @@ export class LocalCitationHost implements CitationIssuer, CitationResolver {
     } else if (destination.generation() !== version.generation)
       return { ok: false, reason: 'stale' };
     if (!this.holds(envelope, version)) return unavailable;
-    if (!envelope.purposes.includes(fixed.purpose))
+    // The purposes bound at issue, narrowed by the Host's restriction as it is now.
+    if (
+      !envelope.purposes.includes(fixed.purpose) ||
+      (this.world.hostPurposes && !this.world.hostPurposes.includes(fixed.purpose))
+    )
       return { ok: false, reason: 'unsupported-purpose' };
     // The source must still be readable now (access is checked on every resolve).
     const readable = await this.world.snapshot(envelope.source);
@@ -408,8 +428,13 @@ export class LocalCitationHost implements CitationIssuer, CitationResolver {
     )
       return unavailable;
     if (signal.aborted) return unavailable;
-    if (version.kind === 'editing' && destination.generation() !== version.generation)
+    // Access, retention or the edit changed while this ran: the answer belongs to the old context.
+    if (this.epoch !== epoch) return { ok: false, reason: 'stale' };
+    const now = this.world.destination(fixed.destination.artifactId);
+    if (!now) return unavailable;
+    if (version.kind === 'editing' && now.generation() !== version.generation)
       return { ok: false, reason: 'stale' };
+    if (!this.holds(envelope, version)) return unavailable;
     return { ok: true, envelope: structuredClone(envelope), bytes };
   }
 
@@ -420,6 +445,7 @@ export class LocalCitationHost implements CitationIssuer, CitationResolver {
 
   /** Access, retention or connection changed: holders drop values until they resolve again. */
   changed(handles: readonly string[] | 'all'): void {
+    this.epoch++;
     const change = { handles: handles === 'all' ? ('all' as const) : Object.freeze([...handles]) };
     for (const notify of [...this.listeners]) notify(change);
   }
@@ -427,18 +453,39 @@ export class LocalCitationHost implements CitationIssuer, CitationResolver {
   // ---- retention --------------------------------------------------------------------------------
 
   /**
-   * After a restart or a failed save: candidates (issued, never saved) are dropped. Committed
-   * handles are kept.
+   * After a restart or a failed save, each candidate is reconciled with the destination's
+   * persisted saved versions: one a saved version holds is committed with those versions (the
+   * save landed, the commit did not), one none holds is dropped, and one whose destination cannot
+   * be read now is kept for a later run. Committed handles are kept.
    */
   recover(): Promise<number> {
     return this.serial(async () => {
       const dropped: string[] = [];
-      for (const record of await this.stores.citations.list())
-        if (record.state === 'candidate') {
-          await this.stores.citations.remove(record.id);
-          await this.stores.operations.remove(record.operationId);
-          dropped.push(record.id);
+      for (const record of await this.stores.citations.list()) {
+        if (record.state !== 'candidate') continue;
+        const destination = this.world.destination(record.envelope.destination.artifactId);
+        let versions: readonly string[];
+        try {
+          if (!destination) continue;
+          versions = destination.savedVersions();
+        } catch {
+          continue;
         }
+        const holding = versions.filter((versionId) =>
+          this.holds(record.envelope, { kind: 'saved', versionId }),
+        );
+        if (holding.length) {
+          await this.stores.citations.put({
+            ...record,
+            state: 'committed',
+            versions: [...holding],
+          });
+          continue;
+        }
+        await this.stores.citations.remove(record.id);
+        await this.stores.operations.remove(record.operationId);
+        dropped.push(record.id);
+      }
       if (dropped.length) this.changed(dropped);
       return dropped.length;
     });
