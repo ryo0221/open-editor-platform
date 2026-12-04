@@ -63,7 +63,10 @@ type Change = { handles: readonly string[] | 'all' };
 const slideList = createSlideCitationDestination().list;
 const documentList = createDocumentCitationDestination().list;
 /** The citations a destination's content holds, by its kind (undefined: not a destination). */
-function heldIn(kind: string, content: unknown): readonly HeldCitation[] | undefined {
+export function heldCitationsIn(
+  kind: string,
+  content: unknown,
+): readonly HeldCitation[] | undefined {
   if (kind === 'slide') return isDeck(content) ? slideList(content) : undefined;
   if (kind === 'document') return isDocument(content) ? documentList(content) : undefined;
   return undefined;
@@ -109,7 +112,7 @@ export function playgroundCitations(deps: PlaygroundCitationDeps) {
       content = deps.editing(id)?.content() ?? r.draft.content;
     } else
       content = persisted(id)?.versions.find((v) => v.versionId === version.versionId)?.content;
-    return heldIn(r.kind, content);
+    return heldCitationsIn(r.kind, content);
   }
   const destination = (id: string): LocalCitationDestination | undefined => {
     const r = record(id);
@@ -273,7 +276,7 @@ export function playgroundCitations(deps: PlaygroundCitationDeps) {
      */
     async preflight(deckId: string, content: unknown): Promise<string[]> {
       const kind = record(deckId)?.kind ?? (isDeck(content) ? 'slide' : 'document');
-      const list = heldIn(kind, content) ?? [];
+      const list = heldCitationsIn(kind, content) ?? [];
       if (!list.length) return [];
       const { host } = await start();
       const problems: string[] = [];
@@ -293,7 +296,7 @@ export function playgroundCitations(deps: PlaygroundCitationDeps) {
     async retain(deckId: string, versionId: string) {
       const r = persisted(deckId);
       const content = r?.versions.find((v) => v.versionId === versionId)?.content;
-      if (!r || !heldIn(r.kind, content)?.length) return;
+      if (!r || !heldCitationsIn(r.kind, content)?.length) return;
       await (await start()).host.retain(deckId, versionId);
     },
     /** Tells drawings to resolve again (access or the Library changed). */
