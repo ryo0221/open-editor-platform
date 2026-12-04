@@ -288,6 +288,18 @@ describe('Document as a citation destination (O2e)', () => {
     expect(split(4)).not.toThrow();
   });
 
+  it('never lets a cited figure take an ID the engine derives', () => {
+    const d = destination();
+    where = {};
+    expect(d.checkPlace(doc(), documentFigurePlace('item1:text'))).not.toEqual([]);
+    const content = d
+      .insert(doc(), documentFigurePlace('fig'), { citationId: 'c1', handle: 'h1' })
+      .apply(doc());
+    const clash = structuredClone(content);
+    clash.blocks.find((b) => b.citation)!.id = 'item1:text';
+    expect(isDocument(clash)).toBe(false);
+  });
+
   it('stores opaque citation IDs and handles as the shared contract allows', () => {
     const d = destination();
     where = {};

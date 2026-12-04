@@ -947,6 +947,7 @@ export function validDocumentCitations(d: DocumentContent): boolean {
     if (
       block.citation !== undefined &&
       (!validCitationRef(block.citation) ||
+        !isCitationId(block.id) ||
         block.type !== 'image' ||
         block.src !== undefined ||
         block.reference !== undefined ||

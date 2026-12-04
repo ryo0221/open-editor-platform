@@ -76,16 +76,22 @@ type Address =
   | { kind: 'figure'; blockId: string }
   | { kind: 'value'; blockId: string; inlineId: string };
 const id = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 256;
+/**
+ * A node ID a citation creates (a cited figure's block, a cited value's inline node): no colon,
+ * so it never takes an ID the engine derives (`<item>:text`, `<table>:cell:r:c`).
+ */
+const nodeId = (v: unknown): v is string =>
+  typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
 function addressOf(place: CitationPlace): Address | undefined {
   const a = place.address;
   const v = a.value as Record<string, unknown> | null;
   if (!v || typeof v !== 'object' || a.version !== 1) return undefined;
   if (a.kind === DOCUMENT_BLOCK_ADDRESS.kind && place.placement === 'object')
-    return Object.keys(v).length === 1 && id(v.blockId)
+    return Object.keys(v).length === 1 && nodeId(v.blockId)
       ? { kind: 'figure', blockId: v.blockId }
       : undefined;
   if (a.kind === DOCUMENT_INLINE_ADDRESS.kind && place.placement === 'inline')
-    return Object.keys(v).length === 2 && id(v.blockId) && id(v.inlineId)
+    return Object.keys(v).length === 2 && id(v.blockId) && nodeId(v.inlineId)
       ? { kind: 'value', blockId: v.blockId, inlineId: v.inlineId }
       : undefined;
   return undefined;
