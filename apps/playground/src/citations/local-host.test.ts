@@ -517,6 +517,17 @@ describe('local citation Host (O2c)', () => {
     expect(again.ok && issued.ok && again.handle).toBe('h1');
   });
 
+  it('recover removes an operation whose handle has no record, so the operation can issue again', async () => {
+    const t = await setup();
+    await t.host.issue(t.request(), signal());
+    // A deletion was cut short: the record is gone, its operation mapping is left.
+    await t.store.citations.remove('h1');
+    expect((await t.host.issue(t.request(), signal())).ok).toBe(false);
+    await t.host.recover();
+    expect(await t.store.operations.get('op1')).toBeUndefined();
+    expect((await t.host.issue(t.request(), signal())).ok).toBe(true);
+  });
+
   it('records one handle per operation across Host instances on the same store', async () => {
     const store = stores();
     const a = await setup({ store, prefix: 'a' });
