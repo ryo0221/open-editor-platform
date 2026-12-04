@@ -206,6 +206,7 @@ export function checkedCitationSource(
       // C3: the source Editor checks the selector before anything is projected.
       if (problemsCopy(adapter.checkSelector(input, req.target)).length)
         throw new Error('Invalid citation selector');
+      active();
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
       const result: CitationProjection = await adapter.project(input, req, signal);
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -464,7 +465,8 @@ export function checkedCitationDestination<T>(
       allow('update');
       active();
       const r = refOf({ citationId, handle });
-      if (!exists(content, citationId) || usedHandle(content, r.handle))
+      const prepared = list(content).find((h) => h.citationId === citationId);
+      if (!prepared || usedHandle(content, r.handle))
         throw new Error('Unknown citation or handle already present');
       return checked(adapter.update(content, r.citationId, r.handle), (before, after) => {
         const old = byId(before).get(r.citationId),
@@ -472,6 +474,8 @@ export function checkedCitationDestination<T>(
         return (
           !before.some((h) => h.handle === r.handle) &&
           !!old &&
+          // The new handle was issued for the place the citation had when the update was prepared.
+          canonicalEqual(old.place, prepared.place) &&
           !!now &&
           now.handle === r.handle &&
           canonicalEqual(now.place, old.place) &&
