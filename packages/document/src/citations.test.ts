@@ -10,6 +10,7 @@ import {
 } from './citations';
 import {
   contentToNode,
+  documentPlugins,
   documentSchema,
   documentTextOffset,
   documentTextPosition,
@@ -17,6 +18,7 @@ import {
 } from './engine';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import { wrapInList } from 'prosemirror-schema-list';
+import { splitBlock } from 'prosemirror-commands';
 import { localDocumentCommand } from './local-engine-command';
 import { documentTextEditCommand } from './text-access';
 import { isDocument, migrateDocument, type DocumentContent } from './model';
@@ -256,6 +258,43 @@ describe('Document as a citation destination (O2e)', () => {
     expect(() =>
       localDocumentCommand(content, next!.doc, { origin: 'local', transactionId: 't1' }),
     ).toThrow(/リストや表/);
+  });
+
+  it('refuses splitting a paragraph so that a cited value would change its address', () => {
+    const d = destination();
+    const base: DocumentContent = {
+      schemaVersion: 2,
+      blocks: [{ id: 'p', type: 'paragraph', text: 'ab', rich: [{ text: 'ab' }] }],
+    };
+    where = { textOffset: 2 };
+    const content = d
+      .insert(base, documentValuePlace('p', 'v1'), { citationId: 'c1', handle: 'h1' })
+      .apply(base);
+    const node = contentToNode(content);
+    const split = (pos: number) => {
+      const state = EditorState.create({
+        doc: node,
+        plugins: documentPlugins(),
+        selection: TextSelection.create(node, pos),
+      });
+      let next: EditorState | undefined;
+      splitBlock(state, (t) => (next = state.applyTransaction(t).state));
+      return () =>
+        localDocumentCommand(content, next!.doc, { origin: 'local', transactionId: 't1' });
+    };
+    // Before the value: the value goes to the new paragraph (another block ID).
+    expect(split(2)).toThrow(/分割・結合/);
+    // After it: the value stays in the paragraph it was issued for.
+    expect(split(4)).not.toThrow();
+  });
+
+  it('stores opaque citation IDs and handles as the shared contract allows', () => {
+    const d = destination();
+    where = {};
+    const content = d
+      .insert(doc(), documentValuePlace('p1', 'v1'), { citationId: 'cit:1', handle: 'host:h1' })
+      .apply(doc());
+    expect(isDocument(content)).toBe(true);
   });
 
   it('maps plain-text offsets past a cited value', () => {

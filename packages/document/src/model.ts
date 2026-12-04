@@ -851,16 +851,23 @@ export function isDocument(value: unknown): value is DocumentContent {
     validDocumentCitations(d)
   );
 }
+/** A cited value's inline node ID (an editor node ID: no colon, which derived IDs use). */
 const isCitationId = (v: unknown): v is string =>
   typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
+/** Citation IDs and handles are opaque (the shared citation contract): 1–512 characters. */
+const isOpaqueCitationValue = (v: unknown): v is string =>
+  typeof v === 'string' &&
+  v.length > 0 &&
+  v.length <= 512 &&
+  !['__proto__', 'prototype', 'constructor'].includes(v);
 function validCitationRef(c: unknown): c is DocumentCitationRef {
   return (
     !!c &&
     typeof c === 'object' &&
     Object.keys(c).every((k) => ['schemaVersion', 'citationId', 'handle'].includes(k)) &&
     (c as DocumentCitationRef).schemaVersion === 1 &&
-    isCitationId((c as DocumentCitationRef).citationId) &&
-    isCitationId((c as DocumentCitationRef).handle)
+    isOpaqueCitationValue((c as DocumentCitationRef).citationId) &&
+    isOpaqueCitationValue((c as DocumentCitationRef).handle)
   );
 }
 const citedSpanKeys = ['text', 'citedValue'];

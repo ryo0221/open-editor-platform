@@ -6,6 +6,7 @@ import { immutableCommand, type LocalCommandContext } from '@editor-platform/edi
 import { nodeToContent, projectedSchemaVersion } from './engine';
 import {
   packDocumentLiveReferences,
+  documentCitationEntries,
   validDocumentCitations,
   validDocumentLiveReferences,
   type DocumentBlock,
@@ -45,6 +46,9 @@ export function sameDocumentProjection(left: unknown, right: unknown): boolean {
   return true;
 }
 
+const citationAddress = (e: { blockId: string; inlineId?: string }) =>
+  `${e.blockId}\u0000${e.inlineId ?? ''}`;
+
 /** Private local-view boundary: EditorState has already applied its transactions.
  * Wire/shared updates still use the engine codec and its complete replay checks.
  * Own the projection before exposing it, since engine attrs can hold mutable data.
@@ -67,6 +71,18 @@ function prepareLocalDocumentCommand(
     throw new Error(
       '成果物の引用はリストや表の中には置けません。引用を削除してから変換してください。',
     );
+  // A citation's handle is bound to its address: an ordinary edit (splitting or joining the
+  // paragraph that holds it) may keep or delete a citation, never move it to another address.
+  const before = new Map(
+    documentCitationEntries(basis.blocks).map((e) => [e.citation.handle, citationAddress(e)]),
+  );
+  for (const e of documentCitationEntries(projected.blocks)) {
+    const was = before.get(e.citation.handle);
+    if (was !== undefined && was !== citationAddress(e))
+      throw new Error(
+        '成果物の引用がある段落は分割・結合できません。引用の前後で分ける場合は、引用を挿入し直してください。',
+      );
+  }
   const previous = new Map(basis.blocks.map((block) => [block.id, block]));
   const { liveSnapshots: _previousRows, ...rest } = basis;
   const content: DocumentContent = deepFreeze({
