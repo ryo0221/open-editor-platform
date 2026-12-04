@@ -397,3 +397,34 @@ O1 で決めたこと：
 - **登録**：package の関数（投影・引用先のコマンド）の型は O2 で決める。それまで、新しい add-on を宣言した package の登録は断る（宣言は読めて照合に使える）。`references@0-draft` は今のまま。
 
 O1 で入れた受入の試験：C1、C2、C3（宣言に無い kind・version を照合で断る部分。selector の検証は O2 の adapter）、C5（名乗りの validator の部分）、C10 と 14.4 の追加、C11・C13 の capture の部分（同じ handle の矛盾・上限を含む）、C14、usage×purpose（14.3。引用元の制限の引き継ぎを含む）。C4・C6〜C9・C12 は O2 以降。
+
+## 16. O2 の計画
+
+O2 は、Data を引用元、Slide と Document を引用先として、追加のサーバー無しの local Host（Playground）で、成果物をまたぐ引用を一通り動かす段。O1 の型と 8 節の「断る」は変えない。
+
+### 16.1 段
+
+統合 branch `feat/cross-citations-o2` に段ごとの PR を入れ、全体を一つの受入の PR で main に入れる。
+
+| 段  | 内容                                                                                                                                                                                                                                                                                                                                                                   |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| O2a | package の関数の契約：引用元（`listTargets`・`checkSelector`・`project`・`compareTargets`）と引用先（`insert`・`update`・`move`・`remove`・`duplicate`、native には `{ schemaVersion, citationId, handle }` だけ）の型。`extension-runtime` の登録（O1 で断っていたもの）を、宣言と関数の一致・凍結した呼び出し・中断を確かめて開く。headless のコマンドも同じ口を通す |
+| O2b | Data の引用元：target `artifact`・`view`（表）・`row`・`column`・`cell`。`cell` は `value`（`oep/quantity@1`）、ほかは `display`（`oep/image-png@1`）。画像は既存の表・グラフの SVG を、固定した resvg-wasm とフォントで PNG にする（その digest を `requires` に入れ、`reproducible: true`）。`compareTargets` は行・列・表示の安定した ID で比べる                   |
+| O2c | Playground の local Host：引用の保管所（IndexedDB。封筒・投影の bytes・候補／確定・保持の参照）、`CitationIssuer`（発行のときに `issuedPurposes` と引用元のサイズの上限を適用）、`CitationResolver`（権限・成果物・版の照合、変化の通知）。再読込・保持・欠け（C9・C12）。移植用の package は断り、native だけのコピーは「解決できない」                               |
+| O2d | Slide の引用先：表示（画像の object）と値（text）。6.6 の操作と Undo、`preflight`（native に handle 以外が無いこと・citationId と handle の対応）、描画の境界での PNG の実際の復号、PPTX・PDF の出力（`purpose: 'export'` の capture）                                                                                                                                 |
+| O2e | Document の引用先：block の図と inline の値。O2d と同じ契約。HTML・PDF・DOCX の出力                                                                                                                                                                                                                                                                                    |
+| O2f | 断る経路（共同編集・proposal で新しい形の引用を含む操作を拒否）、互換（schema 1〜3・`liveSnapshots`・`references@0-draft`・`items` の試験と bytes・hash が変わらない）、e2e（desktop・mobile）、受入の記録                                                                                                                                                             |
+
+### 16.2 受入
+
+O2 の受入は C4・C6〜C9・C12、C11・C13 の UI・出力の部分、それに O1 の再レビューから引き継いだ次の 5 点：
+
+1. placement の宣言と実際の挿入先が合わなければ断る（object の組で text に入れない）。
+2. 非同期の解決・発行・計算・出力で、入力と対象の版を固定し、対象の変更・権限の失効では古い結果を採用しない。確定の直前に照合し直す。
+3. PNG の実際の復号を描画・静的な出力の境界で確かめ、復号できない画像を成功として扱わない。
+4. Host が、セッション・保存版をまたいで handle の不変性を守り、発行・保存・復旧（再起動）で整合する。
+5. 発行のときに、引用元の組の `maxProjectionBytes` と `purposes` を確実に適用する。
+
+### 16.3 未決
+
+- **U3 Data の数量の単位**：今の Data の列は単位を持たない（通貨の列だけ通貨を持つ）。案 A：列に任意の `unit`（calculation-core の単位）を足す（新しい schema。既存の文書の bytes は変えない）。通貨の列は `currency:<符号>:<桁>` として読む。案 B：列は変えず、通貨の列と無次元の数だけを値として引用できる。推奨は A（寸法・重さ・時間を見積の入力にできる）。
