@@ -391,6 +391,12 @@ export class LocalCitationHost implements CitationIssuer, CitationResolver {
     });
   }
 
+  /** The stored envelope of a handle (for the destination's preflight); undefined when unknown. */
+  async envelope(handle: string): Promise<CitationEnvelope | undefined> {
+    const record = await this.stores.citations.get(handle);
+    return record && structuredClone(record.envelope);
+  }
+
   // ---- resolve ----------------------------------------------------------------------------------
 
   /** True when that version of the destination holds the envelope's handle where it was issued. */

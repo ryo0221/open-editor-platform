@@ -17,6 +17,7 @@ import {
   type ResolveRequest,
 } from '@editor-platform/artifact-references/citations';
 import { slideCitationAccepts, slideCitationPlace } from './citations';
+import type { SlideCitationInserter } from './citation-insert';
 import type { SlideContent, SlideObject } from './model';
 
 /** What the Host gives the Slide surface for its citations. */
@@ -30,6 +31,8 @@ export interface SlideCitationConnection {
   hostPurposes?: readonly CitationPurpose[];
   /** Decodes the image's pixels (in a browser, `createImageBitmap`); rejects when it cannot. */
   decodeImage(src: string, signal: AbortSignal): Promise<void>;
+  /** Present when the person may insert new citations into this deck. */
+  inserter?: SlideCitationInserter;
 }
 /** What a citation object draws once resolved. */
 export type SlideCitationDrawing =

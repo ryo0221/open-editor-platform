@@ -27,6 +27,7 @@ import {
   type SlideCitationConnection,
   type SlideCitationDrawing,
 } from './citation-capture';
+import { SlideCitationInsertTools } from './citation-insert';
 import { flushSync } from 'react-dom';
 import { FileText } from 'lucide-react';
 import { canonicalJson, deepFreeze, isDeepFrozen, newId } from '@editor-platform/artifact-core';
@@ -641,6 +642,15 @@ function SlideSurfaceEditor({
           {...layout}
         >
           {citationTools}
+          {citations?.inserter && !readOnly && (
+            <SlideCitationInsertTools
+              connection={citations as Parameters<typeof SlideCitationInsertTools>[0]['connection']}
+              slideId={slide?.id}
+              content={() => exportState.current.content}
+              apply={apply}
+              onPlaced={(objectId, pageId) => choose([objectId], pageId)}
+            />
+          )}
           {sharedReferences &&
             chosen.length === 1 &&
             (chosen[0].liveQuote || chosen[0].reference) && (

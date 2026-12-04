@@ -1,0 +1,264 @@
+/**
+ * The Playground's citation wiring (stage O2d-3): one LocalCitationHost over the Library's saved
+ * artifacts, a Slide connection per deck (resolve, decode, insert), the save-time preflight and
+ * retention. Data is the only source in O2; Slide is the destination here (Document in O2e).
+ */
+import {
+  defaultRepresentationRegistry,
+  IMAGE_PNG_REPRESENTATION,
+  QUANTITY_REPRESENTATION,
+  type DestinationVersion,
+} from '@editor-platform/artifact-references/citations';
+import { canonicalJson } from '@editor-platform/artifact-core';
+import type { HeldCitation } from '@editor-platform/extension-contract';
+import {
+  createSlideCitationDestination,
+  slideCitationAccepts,
+} from '@editor-platform/slide/citations';
+import {
+  isDeck,
+  type SlideCitationChoice,
+  type SlideCitationConnection,
+  type SlideCitationInserter,
+  type SlideContent,
+} from '@editor-platform/slide';
+import type { DataCitationRenderer } from '@editor-platform/structured-data/citation-source';
+import type { Content, StoredArtifact } from '../model';
+import { dataCitationSource, savedCitationSnapshot } from './data-source';
+import {
+  LocalCitationHost,
+  type LocalCitationDestination,
+  type LocalCitationStores,
+  type LocalCitationWorld,
+} from './local-host';
+
+export interface PlaygroundCitationDeps {
+  /** The Library's stored records as they are now. */
+  records(): readonly StoredArtifact[];
+  /**
+   * The open editing state of an artifact (its session), if any: its content and a token that
+   * changes whenever the content does (the session's revision).
+   */
+  editing(artifactId: string): { content(): Content; revision: string } | undefined;
+  /** The pinned resvg renderer and fonts (loaded when first needed). */
+  renderer(): Promise<DataCitationRenderer>;
+  stores(): LocalCitationStores;
+  /** Decodes an image's pixels; rejects when it cannot. */
+  decodeImage(src: string, signal: AbortSignal): Promise<void>;
+  newHandle?: () => string;
+  exclusive?: <R>(f: () => Promise<R>) => Promise<R>;
+}
+
+type Change = { handles: readonly string[] | 'all' };
+const slideList = createSlideCitationDestination().list;
+
+/** Labels for the Data targets, in the order the picker shows them. */
+const DATA_KINDS = [
+  { kind: 'artifact', usage: 'display', label: '表全体（画像）' },
+  { kind: 'view', usage: 'display', label: '表示（画像）' },
+  { kind: 'row', usage: 'display', label: '行（画像）' },
+  { kind: 'column', usage: 'display', label: '列（画像）' },
+  { kind: 'cell', usage: 'value', label: 'セルの値' },
+] as const;
+
+export function playgroundCitations(deps: PlaygroundCitationDeps) {
+  const registry = defaultRepresentationRegistry();
+  const record = (id: string) => deps.records().find((r) => r.id === id);
+  // The editing generation of a deck: it moves on whenever its editing content changes.
+  const generations = new Map<string, { token: unknown; n: number }>();
+  function generation(id: string): number | undefined {
+    const r = record(id);
+    if (!r) return undefined;
+    const token = deps.editing(id)?.revision ?? r.draft;
+    const seen = generations.get(id);
+    if (seen?.token === token) return seen.n;
+    const n = (seen?.n ?? 0) + 1;
+    generations.set(id, { token, n });
+    return n;
+  }
+  function held(id: string, version: DestinationVersion): readonly HeldCitation[] | undefined {
+    const r = record(id);
+    if (!r) return undefined;
+    let content: unknown;
+    if (version.kind === 'editing') {
+      if (generation(id) !== version.generation) return undefined;
+      content = deps.editing(id)?.content() ?? r.draft.content;
+    } else content = r.versions.find((v) => v.versionId === version.versionId)?.content;
+    return isDeck(content) ? slideList(content) : undefined;
+  }
+  const destination = (id: string): LocalCitationDestination | undefined => {
+    const r = record(id);
+    if (!r || r.kind !== 'slide') return undefined;
+    return {
+      accepts: slideCitationAccepts,
+      generation: () => generation(id),
+      held: (version) => held(id, version),
+      savedVersions: () => r.versions.map((v) => v.versionId),
+    };
+  };
+
+  const listeners = new Set<(change: Change) => void>();
+  let ready: Promise<{ host: LocalCitationHost; world: LocalCitationWorld }> | undefined;
+  function start() {
+    ready ??= (async () => {
+      const data = await dataCitationSource(await deps.renderer(), registry);
+      const world: LocalCitationWorld = {
+        snapshot: async (source) => savedCitationSnapshot(record(source.artifactId), source),
+        source: (domain) => (domain === 'data' ? data : undefined),
+        destination,
+        registry,
+      };
+      const host = new LocalCitationHost(world, deps.stores(), deps.newHandle, deps.exclusive);
+      host.subscribe((change) => listeners.forEach((notify) => notify(change)));
+      // Candidates left by a closed tab or a failed save (C12).
+      await host.recover().catch(() => 0);
+      return { host, world };
+    })().catch((e: unknown) => {
+      ready = undefined;
+      throw e;
+    });
+    return ready;
+  }
+
+  const resolver: SlideCitationConnection['resolver'] = {
+    async resolve(request, signal) {
+      try {
+        return await (await start()).host.resolve(request, signal);
+      } catch {
+        return { ok: false, reason: 'unavailable' };
+      }
+    },
+    subscribe(notify) {
+      listeners.add(notify);
+      return () => void listeners.delete(notify);
+    },
+  };
+
+  function inserter(deckId: string): SlideCitationInserter {
+    return {
+      sources: () =>
+        deps
+          .records()
+          .filter((r) => r.kind === 'data' && r.versions.length)
+          .map((r) => ({ artifactId: r.id, label: r.name })),
+      async targets(sourceArtifactId, signal) {
+        const r = record(sourceArtifactId);
+        const latest = r?.versions.at(-1);
+        if (!r || !latest) return [];
+        const { world } = await start();
+        const source = world.source('data')!;
+        const snapshot = savedCitationSnapshot(r, {
+          domain: 'data',
+          artifactId: r.id,
+          versionId: latest.versionId,
+          revision: r.versions.length,
+          contentHash: latest.contentHash,
+        });
+        if (!snapshot) return [];
+        const out: SlideCitationChoice[] = [];
+        for (const k of DATA_KINDS) {
+          signal.throwIfAborted();
+          // The first page of each kind; a long table lists its first rows only.
+          const { items } = source.adapter.listTargets(snapshot, { kind: k.kind, version: 1 });
+          for (const item of items)
+            out.push({ label: `${k.label}: ${item.label}`, usage: k.usage, target: item.target });
+        }
+        return out;
+      },
+      async issue(request, signal) {
+        const r = record(request.sourceArtifactId);
+        const latest = r?.versions.at(-1);
+        if (!r || !latest) return { ok: false, reason: 'unavailable' };
+        const operationId = `op_${crypto.randomUUID()}`;
+        const { host } = await start();
+        const result = await host.issue(
+          {
+            operationId,
+            destination: {
+              artifactId: deckId,
+              citationId: request.citationId,
+              address: request.place.address,
+              base: { generation: request.generation },
+            },
+            source: {
+              domain: 'data',
+              artifactId: r.id,
+              versionId: latest.versionId,
+              revision: r.versions.length,
+              contentHash: latest.contentHash,
+            },
+            target: request.choice.target,
+            usage: request.choice.usage,
+            representation:
+              request.choice.usage === 'display'
+                ? IMAGE_PNG_REPRESENTATION
+                : QUANTITY_REPRESENTATION,
+          },
+          signal,
+        );
+        return result.ok
+          ? { ok: true, handle: result.handle, operationId }
+          : { ok: false, reason: result.reason };
+      },
+      async discard(operationId) {
+        await (await start()).host.discard(operationId);
+      },
+    };
+  }
+
+  const connections = new Map<string, SlideCitationConnection>();
+  return {
+    /** The deck's connection (stable per deck, so the surface keeps its drawings). */
+    connection(deckId: string, options: { insert: boolean }): SlideCitationConnection {
+      const key = `${deckId}:${options.insert}`;
+      let c = connections.get(key);
+      if (!c) {
+        c = Object.freeze({
+          destinationArtifactId: deckId,
+          version: () => ({ kind: 'editing', generation: generation(deckId) ?? 0 }) as const,
+          resolver,
+          registry,
+          decodeImage: deps.decodeImage,
+          ...(options.insert ? { inserter: inserter(deckId) } : {}),
+        });
+        connections.set(key, c);
+      }
+      return c;
+    },
+    /**
+     * Before a deck is saved (6.6 preflight): every citation object's ID and handle must be the
+     * pair the store issued for this deck at that place. A handle the store does not know (a
+     * native copy without its store) is let through and resolves as unavailable.
+     */
+    async preflight(deckId: string, content: unknown): Promise<string[]> {
+      if (!isDeck(content)) return [];
+      const list = slideList(content as SlideContent);
+      if (!list.length) return [];
+      const { host } = await start();
+      const problems: string[] = [];
+      for (const h of list) {
+        const envelope = await host.envelope(h.handle);
+        if (!envelope) continue;
+        if (
+          envelope.citationId !== h.citationId ||
+          envelope.destination.artifactId !== deckId ||
+          canonicalJson(envelope.destination.address) !== canonicalJson(h.place.address)
+        )
+          problems.push(`引用 ${h.citationId} の handle が別の引用のものです。`);
+      }
+      return problems;
+    },
+    /** A saved version of the deck keeps the handles it holds (call after the write lands). */
+    async retain(deckId: string, versionId: string) {
+      const r = record(deckId);
+      const content = r?.versions.find((v) => v.versionId === versionId)?.content;
+      if (!isDeck(content) || !slideList(content).length) return;
+      await (await start()).host.retain(deckId, versionId);
+    },
+    /** Tells drawings to resolve again (access or the Library changed). */
+    changed() {
+      void ready?.then(({ host }) => host.changed('all'));
+    },
+  };
+}
+export type PlaygroundCitations = ReturnType<typeof playgroundCitations>;
