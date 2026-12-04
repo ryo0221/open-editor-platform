@@ -67,6 +67,7 @@ async function setup(
     store?: LocalCitationStores;
     render?: (signal: AbortSignal) => Promise<void>;
     prefix?: string;
+    exclusive?: <R>(f: () => Promise<R>) => Promise<R>;
   } = {},
 ) {
   const artifact = {
@@ -112,7 +113,7 @@ async function setup(
         ? {
             accepts: accepts(options.dimensions),
             generation: () => state.generation,
-            held: (v: DestinationVersion) => state.held.get(key(v)) ?? [],
+            held: (v: DestinationVersion) => (state.held.has(key(v)) ? state.held.get(key(v)) : []),
             savedVersions: () =>
               [...state.held.keys()]
                 .filter((k) => k.startsWith('saved:'))
@@ -125,7 +126,12 @@ async function setup(
     },
     maxBytes: options.maxBytes,
   };
-  const host = new LocalCitationHost(world, store, () => `${options.prefix ?? 'h'}${++n}`);
+  const host = new LocalCitationHost(
+    world,
+    store,
+    () => `${options.prefix ?? 'h'}${++n}`,
+    options.exclusive,
+  );
   const request = (over: Partial<IssueRequest> = {}): IssueRequest => ({
     operationId: 'op1',
     destination: { artifactId: 'deck-1', citationId: 'c1', address, base: { generation: 3 } },
@@ -471,6 +477,51 @@ describe('local citation Host (O2c)', () => {
     expect(x.ok && y.ok && x.handle).toBe(y.ok && y.handle);
     expect((await store.citations.list()).length).toBe(1);
     expect((await store.operations.list()).length).toBe(1);
+  });
+
+  it('keeps a candidate when a saved version that might hold it cannot be read now', async () => {
+    const t = await setup();
+    await t.host.issue(t.request(), signal());
+    t.hold({ kind: 'saved', versionId: 'd1' }, 'h1');
+    const held = t.state.held;
+    // d1 is listed as saved but its content is not readable right now.
+    t.state.held = new Map(
+      [...held].map(([k, v]) => [k, k === 'saved:d1' ? (undefined as never) : v]),
+    );
+    expect(await t.host.recover()).toBe(0);
+    expect(await t.store.citations.get('h1')).toMatchObject({ state: 'candidate' });
+    t.state.held = held;
+    expect(await t.host.recover()).toBe(0);
+    expect(await t.store.citations.get('h1')).toMatchObject({
+      state: 'committed',
+      versions: ['d1'],
+    });
+  });
+
+  it('merges saved versions of one handle from Host instances that share a lock', async () => {
+    const store = stores();
+    let queue: Promise<unknown> = Promise.resolve();
+    const exclusive = <R>(f: () => Promise<R>): Promise<R> => {
+      const run = queue.then(f, f);
+      queue = run.catch(() => undefined);
+      return run;
+    };
+    const a = await setup({ store, exclusive });
+    const b = await setup({ store, exclusive });
+    await a.host.issue(a.request(), signal());
+    for (const t of [a, b]) {
+      t.hold({ kind: 'saved', versionId: 'd1' }, 'h1');
+      t.hold({ kind: 'saved', versionId: 'd2' }, 'h1');
+    }
+    // Slow store reads would interleave the two read-merge-writes without the shared lock.
+    const get = store.citations.get.bind(store.citations);
+    store.citations.get = async (id) => {
+      const value = await get(id);
+      await new Promise((r) => setTimeout(r, 5));
+      return value;
+    };
+    await Promise.all([a.host.commit('op1', 'd1'), b.host.retain('deck-1', 'd2')]);
+    expect((await store.citations.get('h1'))?.versions.sort()).toEqual(['d1', 'd2']);
   });
 
   it('never answers with a resolution that started before a change notice', async () => {

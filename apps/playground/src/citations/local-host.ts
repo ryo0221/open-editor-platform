@@ -145,6 +145,12 @@ export class PortableCitationsUnsupported extends Error {
   }
 }
 
+/** Exclusive across tabs of this origin when the Web Locks API exists. */
+const webLock = <R>(f: () => Promise<R>): Promise<R> => {
+  const locks = (globalThis.navigator as { locks?: LockManager } | undefined)?.locks;
+  return locks ? (locks.request('oep-citation-store', f) as Promise<R>) : f();
+};
+
 export class LocalCitationHost implements CitationIssuer, CitationResolver {
   private readonly listeners = new Set<(change: { handles: readonly string[] | 'all' }) => void>();
   /** Store writes of this instance run one at a time. */
@@ -156,10 +162,19 @@ export class LocalCitationHost implements CitationIssuer, CitationResolver {
     private readonly world: LocalCitationWorld,
     private readonly stores: LocalCitationStores,
     private readonly newHandle: () => string = () => `cite_${crypto.randomUUID()}`,
+    /**
+     * Runs a store read-merge-write exclusively for every Host instance on the same store (other
+     * tabs too). The default is the Web Locks API; without it, writes of this instance still run
+     * one at a time.
+     */
+    private readonly exclusive: <R>(f: () => Promise<R>) => Promise<R> = webLock,
   ) {}
 
   private serial<R>(f: () => Promise<R>): Promise<R> {
-    const run = this.queue.then(f, f);
+    const run = this.queue.then(
+      () => this.exclusive(f),
+      () => this.exclusive(f),
+    );
     this.queue = run.catch(() => undefined);
     return run;
   }
@@ -373,18 +388,28 @@ export class LocalCitationHost implements CitationIssuer, CitationResolver {
 
   /** True when that version of the destination holds the envelope's handle where it was issued. */
   private holds(envelope: CitationEnvelope, version: DestinationVersion): boolean {
+    return this.holding(envelope, version) === 'yes';
+  }
+  /** Whether that version holds the handle; `unknown` when the version cannot be read now. */
+  private holding(
+    envelope: CitationEnvelope,
+    version: DestinationVersion,
+  ): 'yes' | 'no' | 'unknown' {
     let held: readonly HeldCitation[] | undefined;
     try {
       held = this.world.destination(envelope.destination.artifactId)?.held(version);
     } catch {
-      return false;
+      return 'unknown';
     }
-    return !!held?.some(
+    if (!held) return 'unknown';
+    return held.some(
       (h) =>
         h.citationId === envelope.citationId &&
         h.handle === envelope.handle &&
         canonicalEqual(h.place.address, envelope.destination.address),
-    );
+    )
+      ? 'yes'
+      : 'no';
   }
 
   async resolve(request: ResolveRequest, signal: AbortSignal): Promise<ResolveResult> {
@@ -471,17 +496,17 @@ export class LocalCitationHost implements CitationIssuer, CitationResolver {
         } catch {
           continue;
         }
-        const holding = versions.filter((versionId) =>
-          this.holds(record.envelope, { kind: 'saved', versionId }),
-        );
+        const answers = versions.map((versionId) => ({
+          versionId,
+          answer: this.holding(record.envelope, { kind: 'saved', versionId }),
+        }));
+        const holding = answers.filter((a) => a.answer === 'yes').map((a) => a.versionId);
         if (holding.length) {
-          await this.stores.citations.put({
-            ...record,
-            state: 'committed',
-            versions: [...holding],
-          });
+          await this.stores.citations.put({ ...record, state: 'committed', versions: holding });
           continue;
         }
+        // A saved version that cannot be read now might hold it: keep it for a later run.
+        if (answers.some((a) => a.answer === 'unknown')) continue;
         await this.stores.citations.remove(record.id);
         await this.stores.operations.remove(record.operationId);
         dropped.push(record.id);
