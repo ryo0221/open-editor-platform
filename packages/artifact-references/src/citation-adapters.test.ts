@@ -487,6 +487,35 @@ describe('checked citation destination (O2a)', () => {
     const blocked = d.insert(start, frame('f2'), { citationId: 'c2', handle: 'h2' }).apply(start);
     expect(() => move.apply(blocked)).toThrow(/not available/);
   });
+  it('does not run the command when the registration is revoked by an earlier package call', () => {
+    let revoked = false,
+      ran = false;
+    const d = checkedCitationDestination(
+      destination({
+        withoutCitations: (doc) => {
+          if (ran === false && doc.slots.every((slot) => !slot.citation)) revoked = true;
+          return { slots: doc.slots.map(({ citation: _c, ...slot }) => slot) };
+        },
+        insert: (_d, place, ref) => ({
+          type: 'citation.insert',
+          label: 'insert',
+          apply: (doc: Deck) => {
+            ran = true;
+            return setSlot(doc, place.address.value as string, { schemaVersion: 1, ...ref });
+          },
+        }),
+      }),
+      {
+        ...destOptions,
+        assertActive: () => {
+          if (revoked) throw new Error('Registration revoked');
+        },
+      },
+    );
+    const command = d.insert(deck(), frame('f1'), { citationId: 'c1', handle: 'h1' });
+    expect(() => command.apply(deck())).toThrow(/revoked/);
+    expect(ran).toBe(false);
+  });
   it('refuses a prepared update after the citation moved to another address', () => {
     const d = checkedCitationDestination(destination(), destOptions);
     const start = d.insert(deck(), frame('f1'), { citationId: 'c1', handle: 'h1' }).apply(deck());
