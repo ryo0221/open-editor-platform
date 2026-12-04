@@ -386,8 +386,8 @@ export class LocalCitationHost implements CitationIssuer, CitationResolver {
       if (!op) return;
       const record = await this.stores.citations.get(op.handle);
       if (record?.state === 'committed') return;
-      if (record) await this.stores.citations.remove(record.id);
       await this.stores.operations.remove(operationId);
+      if (record) await this.stores.citations.remove(record.id);
     });
   }
 
@@ -541,10 +541,14 @@ export class LocalCitationHost implements CitationIssuer, CitationResolver {
           continue;
         // A saved version that cannot be read now might hold it: keep it for a later run.
         if (answers.some((a) => a.answer === 'unknown')) continue;
-        await this.stores.citations.remove(record.id);
-        await this.stores.operations.remove(record.operationId);
+        await this.drop(record);
         dropped.push(record.id);
       }
+      // An operation whose handle has no record (a deletion cut short by an older version of
+      // this Host) would refuse its retries for ever: it is removed so the operation can issue.
+      for (const op of await this.stores.operations.list())
+        if (!(await this.stores.citations.get(op.handle)))
+          await this.stores.operations.remove(op.id);
       if (dropped.length) this.changed(dropped);
       return dropped.length;
     });
@@ -560,13 +564,24 @@ export class LocalCitationHost implements CitationIssuer, CitationResolver {
       const dropped: string[] = [];
       for (const record of await this.stores.citations.list())
         if (record.state === 'committed' && !needed(record)) {
-          await this.stores.citations.remove(record.id);
-          await this.stores.operations.remove(record.operationId);
+          await this.drop(record);
           dropped.push(record.id);
         }
       if (dropped.length) this.changed(dropped);
       return dropped.length;
     });
+  }
+
+  /**
+   * Removes a record, and its operation's mapping only when that mapping names this handle: an
+   * orphan left by an interrupted issue shares its operation ID with the handle a retry recorded.
+   */
+  private async drop(record: StoredCitation) {
+    // The mapping goes first: a crash between the two leaves a record without its operation,
+    // which the next recover or collect drops, never an operation naming a missing handle.
+    const op = await this.stores.operations.get(record.operationId);
+    if (op?.handle === record.id) await this.stores.operations.remove(record.operationId);
+    await this.stores.citations.remove(record.id);
   }
 
   /** Moving citations between Hosts needs a portable package (design 7); not in O2. */

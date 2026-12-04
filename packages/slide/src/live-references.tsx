@@ -7,6 +7,7 @@ import {
 import type { LiveReference } from '@editor-platform/artifact-references';
 import { slideDrawing, slideLiveReference, type SlideObject } from './model';
 import { projectedReference, type SlideEditing } from './view-shared';
+import { drawnCitationObject } from './citation-capture';
 
 /** One object as drawn in thumbnails and the presentation, including fixed citations. */
 export function SlideObjectDrawing({
@@ -17,6 +18,14 @@ export function SlideObjectDrawing({
   editing: SlideEditing;
 }) {
   if (object.hidden) return null;
+  if (object.citation)
+    return (
+      <DrawingView
+        drawing={slideDrawing(
+          drawnCitationObject(object, editing.citationDrawings?.get(object.id)),
+        )}
+      />
+    );
   return object.liveQuote ? (
     <SlideLiveDrawing
       object={{ ...object, liveQuote: slideLiveReference(editing.content, object.liveQuote) }}

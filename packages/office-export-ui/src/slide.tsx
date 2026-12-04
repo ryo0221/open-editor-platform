@@ -21,6 +21,7 @@ export function SlidePptxDialog({
   selectedPageIds,
   resolveReference,
   isComposing,
+  drawCitations,
   onNavigate,
   onClose,
 }: {
@@ -28,6 +29,11 @@ export function SlidePptxDialog({
   selectedPageIds: string[];
   resolveReference?: PptxFigureSource;
   isComposing?(): boolean;
+  /**
+   * The deck as drawn, for the native deck the Host captured (cross-artifact citations resolved
+   * for export). Throws when that capture is not the deck the drawing was made for.
+   */
+  drawCitations?(captured: SlideContent): SlideContent;
   onNavigate(address: SlideExportAddress): void;
   onClose(): void;
 }) {
@@ -87,7 +93,7 @@ export function SlidePptxDialog({
     if (isComposing?.()) throw Error('Finish text composition before preparing an Office export.');
     if (!isDeck(value.content))
       throw Error('The active artifact is no longer a Slide. Reopen its export menu.');
-    return { ...value, content: value.content };
+    return { ...value, content: drawCitations ? drawCitations(value.content) : value.content };
   }
   async function prepare() {
     const attempt = ++generation.current;

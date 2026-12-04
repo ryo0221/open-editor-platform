@@ -497,6 +497,37 @@ describe('local citation Host (O2c)', () => {
     expect((await t.resolve('h1', { kind: 'saved', versionId: 'd2' })).ok).toBe(true);
   });
 
+  it("dropping an orphan of an interrupted issue keeps the retry's operation mapping", async () => {
+    const t = await setup();
+    const issued = await t.host.issue(t.request(), signal());
+    // An earlier attempt of op1 wrote its candidate and stopped before reserving the operation.
+    const record = (await t.store.citations.get('h1'))!;
+    await t.store.citations.put({
+      ...record,
+      id: 'orphan',
+      envelope: { ...record.envelope, handle: 'orphan' },
+      issuedAt: 0,
+    });
+    t.hold({ kind: 'saved', versionId: 'd1' }, 'h1');
+    await t.host.commit('op1', 'd1');
+    expect(await t.host.recover({ candidateGraceMs: 0 })).toBe(1);
+    expect(await t.store.citations.get('orphan')).toBeUndefined();
+    expect(await t.store.operations.get('op1')).toMatchObject({ handle: 'h1' });
+    const again = await t.host.issue(t.request(), signal());
+    expect(again.ok && issued.ok && again.handle).toBe('h1');
+  });
+
+  it('recover removes an operation whose handle has no record, so the operation can issue again', async () => {
+    const t = await setup();
+    await t.host.issue(t.request(), signal());
+    // A deletion was cut short: the record is gone, its operation mapping is left.
+    await t.store.citations.remove('h1');
+    expect((await t.host.issue(t.request(), signal())).ok).toBe(false);
+    await t.host.recover();
+    expect(await t.store.operations.get('op1')).toBeUndefined();
+    expect((await t.host.issue(t.request(), signal())).ok).toBe(true);
+  });
+
   it('records one handle per operation across Host instances on the same store', async () => {
     const store = stores();
     const a = await setup({ store, prefix: 'a' });

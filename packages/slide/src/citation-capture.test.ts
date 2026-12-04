@@ -156,9 +156,27 @@ describe('Slide citation capture (O2d-2)', () => {
       alt: UNRESOLVED_CITATION_TEXT,
     });
     expect(drawnCitationObject(img, drawn.get('img')).src).toBeUndefined();
+    // An image with no source draws nothing: the placeholder is a framed box with its text.
+    expect(drawnCitationObject(img, drawn.get('img'))).toMatchObject({
+      type: 'shape',
+      text: UNRESOLVED_CITATION_TEXT,
+    });
     const shown = drawnCitationObject(val, drawn.get('val'));
     expect(shown.text).toBe('12.5 kg');
     expect(shown.citation).toBeUndefined();
+  });
+
+  it('refuses an answer that is not what the object draws (a value under an image object)', async () => {
+    const swapped: SlideContent = structuredClone(deck);
+    const [img, val] = swapped.slides[0].objects;
+    // A native edit swapped the handles: the image object now names the value citation.
+    [img.citation!.handle, val.citation!.handle] = [val.citation!.handle, img.citation!.handle];
+    await expect(captureSlideCitations(swapped, connection(), 'export', signal())).rejects.toThrow(
+      /合いません/,
+    );
+    const shown = await displaySlideCitations(swapped, connection(), signal());
+    expect(shown.get('img')).toEqual({ status: 'unresolved' });
+    expect(shown.get('val')).toEqual({ status: 'unresolved' });
   });
 
   it('formats quantities by unit', () => {
