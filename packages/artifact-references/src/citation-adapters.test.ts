@@ -547,6 +547,32 @@ describe('checked citation destination (O2a)', () => {
     d.checkPlace(doc, frame('f1'));
     expect(doc).toEqual(deck());
   });
+  it('does not call the command builder when an earlier package call revoked the registration', () => {
+    let revoked = false,
+      built = false;
+    const d = checkedCitationDestination(
+      destination({
+        checkPlace: () => {
+          revoked = true;
+          return [];
+        },
+        insert: (_d, place, ref) => {
+          built = true;
+          return destination().insert(_d, place, ref);
+        },
+      }),
+      {
+        ...destOptions,
+        assertActive: () => {
+          if (revoked) throw new Error('Registration revoked');
+        },
+      },
+    );
+    expect(() => d.insert(deck(), frame('f1'), { citationId: 'c1', handle: 'h1' })).toThrow(
+      /revoked/,
+    );
+    expect(built).toBe(false);
+  });
   it('refuses a prepared update after the citation moved to another address', () => {
     const d = checkedCitationDestination(destination(), destOptions);
     const start = d.insert(deck(), frame('f1'), { citationId: 'c1', handle: 'h1' }).apply(deck());
