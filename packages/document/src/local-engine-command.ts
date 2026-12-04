@@ -1,3 +1,4 @@
+import { containsCrossCitation } from '@editor-platform/artifact-references/citations';
 import { assertReferenceItems, unpackLiveReferences } from '@editor-platform/artifact-references';
 import type { Node as PMNode } from 'prosemirror-model';
 import { canonicalJson, clone, deepFreeze, isDeepFrozen } from '@editor-platform/artifact-core';
@@ -5,6 +6,7 @@ import { immutableCommand, type LocalCommandContext } from '@editor-platform/edi
 import { nodeToContent, projectedSchemaVersion } from './engine';
 import {
   packDocumentLiveReferences,
+  validDocumentCitations,
   validDocumentLiveReferences,
   type DocumentBlock,
   type DocumentContent,
@@ -59,6 +61,12 @@ function prepareLocalDocumentCommand(
   assertReferenceItems(projected.blocks);
   if (!validDocumentLiveReferences(projected.blocks, projected.liveSnapshots))
     throw new Error('引用が不正か、件数または容量の上限を超えています。');
+  // A cross-artifact citation stays where its handle is bound: an edit that would carry it into
+  // a list or table (or otherwise break it) is refused before the editor changes.
+  if (containsCrossCitation(projected.blocks) && !validDocumentCitations(projected))
+    throw new Error(
+      '成果物の引用はリストや表の中には置けません。引用を削除してから変換してください。',
+    );
   const previous = new Map(basis.blocks.map((block) => [block.id, block]));
   const { liveSnapshots: _previousRows, ...rest } = basis;
   const content: DocumentContent = deepFreeze({
