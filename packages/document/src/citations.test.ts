@@ -9,6 +9,7 @@ import {
   type DocumentCitationPosition,
 } from './citations';
 import { contentToNode, documentTextOffset, documentTextPosition, nodeToContent } from './engine';
+import { documentTextEditCommand } from './text-access';
 import { isDocument, migrateDocument, type DocumentContent } from './model';
 
 const doc = (): DocumentContent => ({
@@ -215,5 +216,31 @@ describe('Document as a citation destination (O2e)', () => {
     // Plain-text offset 1 is after the first "a": the atom (one position, no text) comes first.
     expect(documentTextPosition(paragraph, 1)).toBe(2);
     expect(documentTextOffset(paragraph, 2)).toBe(1);
+  });
+
+  it('keeps a cited value when the text next to it is edited', () => {
+    const d = destination();
+    const base: DocumentContent = {
+      schemaVersion: 2,
+      blocks: [{ id: 'p', type: 'paragraph', text: 'aaaa', rich: [{ text: 'aaaa' }] }],
+    };
+    where = { runIndex: 0 };
+    const content = d
+      .insert(base, documentValuePlace('p', 'v1'), { citationId: 'c1', handle: 'h1' })
+      .apply(base);
+    const edit = (start: number, end: number, expected: string, text: string) =>
+      documentTextEditCommand(content, [{ segmentId: 'p', start, end, expected, text }]).apply(
+        content,
+      ).blocks[0].rich!;
+    // Replacing the first character keeps the citation before it.
+    expect(edit(0, 1, 'a', 'b')).toEqual([
+      {
+        citedValue: { id: 'v1', citation: { schemaVersion: 1, citationId: 'c1', handle: 'h1' } },
+        text: '',
+      },
+      { text: 'baaa' },
+    ]);
+    // Inserting at offset 0 does not remove it either.
+    expect(edit(0, 0, '', 'x')[0].citedValue?.id).toBe('v1');
   });
 });
