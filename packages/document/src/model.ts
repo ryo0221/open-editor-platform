@@ -41,9 +41,20 @@ export type BlockType =
   | 'mermaid'
   | 'html'
   | 'react-preview';
+/**
+ * A cross-artifact citation held in native content (design 6.2, schema 3). Only this is stored;
+ * the envelope and projection live in the Host's citation store.
+ */
+export interface DocumentCitationRef {
+  schemaVersion: 1;
+  citationId: string;
+  handle: string;
+}
 export interface InlineSpan {
   text: string;
   liveQuote?: { id: string; reference: LiveCitation };
+  /** A cited value (schema 3): `id` is its stable inline address in the block; `text` is ''. */
+  citedValue?: { id: string; citation: DocumentCitationRef };
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
@@ -155,6 +166,8 @@ export function nestedLists(item: DocumentListItem): NonNullable<DocumentListIte
   );
 }
 export interface DocumentBlock {
+  /** A cited figure (schema 3): an image block owned by its citation, with no source of its own. */
+  citation?: DocumentCitationRef;
   reference?: EmbeddedReference;
   liveFigure?: LiveCitation;
   id: string;
@@ -247,7 +260,8 @@ export function styledDocumentSpans(spans: InlineSpan[], style?: DocumentTextSty
   }));
 }
 export interface DocumentContent {
-  schemaVersion: 1 | 2;
+  /** 3: blocks and inline runs may hold cross-artifact citations (`citation`, `citedValue`). */
+  schemaVersion: 1 | 2 | 3;
   reuse?: ReuseState;
   page?: {
     size: 'A4' | 'Letter';
@@ -821,7 +835,7 @@ export function isDocument(value: unknown): value is DocumentContent {
   if (!value || typeof value !== 'object') return false;
   const d = value as DocumentContent;
   return (
-    (d.schemaVersion === 1 || d.schemaVersion === 2) &&
+    (d.schemaVersion === 1 || d.schemaVersion === 2 || d.schemaVersion === 3) &&
     Array.isArray(d.blocks) &&
     validNativeReuse(d.reuse, 'document') &&
     (d.page === undefined ||
@@ -833,8 +847,147 @@ export function isDocument(value: unknown): value is DocumentContent {
         (d.page.writingMode === undefined || documentWritingModes.includes(d.page.writingMode)))) &&
     validBlocks(d.blocks) &&
     validReferenceItems(d.blocks) &&
-    validDocumentLiveReferences(d.blocks, d.liveSnapshots)
+    validDocumentLiveReferences(d.blocks, d.liveSnapshots) &&
+    validDocumentCitations(d)
   );
+}
+/** A cited value's inline node ID (an editor node ID: no colon, which derived IDs use). */
+const isCitationId = (v: unknown): v is string =>
+  typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
+/** Citation IDs and handles are opaque (the shared citation contract): 1–512 characters. */
+const isOpaqueCitationValue = (v: unknown): v is string =>
+  typeof v === 'string' &&
+  v.length > 0 &&
+  v.length <= 512 &&
+  !['__proto__', 'prototype', 'constructor'].includes(v);
+function validCitationRef(c: unknown): c is DocumentCitationRef {
+  return (
+    !!c &&
+    typeof c === 'object' &&
+    Object.keys(c).every((k) => ['schemaVersion', 'citationId', 'handle'].includes(k)) &&
+    (c as DocumentCitationRef).schemaVersion === 1 &&
+    isOpaqueCitationValue((c as DocumentCitationRef).citationId) &&
+    isOpaqueCitationValue((c as DocumentCitationRef).handle)
+  );
+}
+const citedSpanKeys = ['text', 'citedValue'];
+/** Every citation the document holds, with where it is (block figures and inline values). */
+export function documentCitationEntries(blocks: readonly DocumentBlock[]) {
+  const out: {
+    blockId: string;
+    inlineId?: string;
+    citation: DocumentCitationRef;
+  }[] = [];
+  for (const block of blocks) {
+    if (block.citation) out.push({ blockId: block.id, citation: block.citation });
+    for (const span of block.rich ?? [])
+      if (span.citedValue)
+        out.push({
+          blockId: block.id,
+          inlineId: span.citedValue.id,
+          citation: span.citedValue.citation,
+        });
+  }
+  return out;
+}
+/** Cited values sit only in a paragraph or heading's own runs (not lists, tables or cells). */
+function citedSpansOutside(block: DocumentBlock): boolean {
+  const any = (spans?: InlineSpan[]) => !!spans?.some((s) => s?.citedValue !== undefined);
+  return (
+    (block.items ?? []).some(function nested(item: DocumentListItem): boolean {
+      return any(item.rich) || nestedLists(item).some((l) => l.items.some(nested));
+    }) ||
+    !!block.cellRich?.some((row) => row?.some((cell) => any(cell ?? undefined))) ||
+    !!block.cellParagraphs?.some((row) =>
+      row?.some((cell) => cell?.some((paragraph) => any(paragraph.rich))),
+    )
+  );
+}
+/**
+ * Every node ID the editor gives this content (blocks, list items and their paragraphs, lists,
+ * table-cell paragraphs, quoted values), except cited values. IDs the engine derives itself
+ * (`<id>:text`, `<id>:cell:r:c`) hold a colon, which a citation ID never does.
+ */
+export function documentNodeIds(blocks: readonly DocumentBlock[]): Set<string> {
+  const ids = new Set<string>();
+  const add = (id: unknown) => typeof id === 'string' && ids.add(id);
+  const spans = (rich?: readonly InlineSpan[] | null) =>
+    rich?.forEach((s) => s?.liveQuote && add(s.liveQuote.id));
+  const items = (list: readonly DocumentListItem[]) =>
+    list.forEach((item) => {
+      add(item.id);
+      add(item.paragraphId);
+      add(item.childrenId);
+      spans(item.rich);
+      for (const nested of nestedLists(item)) {
+        add(nested.id);
+        items(nested.items);
+      }
+    });
+  for (const block of blocks) {
+    add(block.id);
+    spans(block.rich);
+    items(block.items ?? []);
+    block.cellRich?.forEach((row) => row?.forEach((cell) => spans(cell)));
+    block.cellParagraphIds?.forEach((row) => row?.forEach(add));
+    block.cellParagraphs?.forEach((row) =>
+      row?.forEach((cell) =>
+        cell?.forEach((p) => {
+          add(p.id);
+          spans(p.rich);
+        }),
+      ),
+    );
+  }
+  return ids;
+}
+export function validDocumentCitations(d: DocumentContent): boolean {
+  for (const block of d.blocks) {
+    if (citedSpansOutside(block)) return false;
+    if (
+      block.citation !== undefined &&
+      (!validCitationRef(block.citation) ||
+        !isCitationId(block.id) ||
+        block.type !== 'image' ||
+        block.src !== undefined ||
+        block.reference !== undefined ||
+        block.liveFigure !== undefined)
+    )
+      return false;
+    for (const span of block.rich ?? []) {
+      if (span.citedValue === undefined) continue;
+      const v = span.citedValue;
+      if (
+        !textOnlyBlockTypes.includes(block.type) ||
+        !v ||
+        typeof v !== 'object' ||
+        Object.keys(v).some((k) => k !== 'id' && k !== 'citation') ||
+        !isCitationId(v.id) ||
+        !validCitationRef(v.citation) ||
+        span.text !== '' ||
+        Object.keys(span).some((k) => !citedSpanKeys.includes(k))
+      )
+        return false;
+    }
+  }
+  const held = documentCitationEntries(d.blocks);
+  if (!held.length) return true;
+  // Inline IDs are unique in the whole document and never another node's ID (the editor keeps
+  // node IDs unique document-wide, so a repeated one would be renamed under its handle).
+  const inline = held.flatMap((h) => (h.inlineId === undefined ? [] : [h.inlineId]));
+  const blockIds = documentNodeIds(d.blocks);
+  return (
+    d.schemaVersion === 3 &&
+    new Set(held.map((h) => h.citation.citationId)).size === held.length &&
+    new Set(held.map((h) => h.citation.handle)).size === held.length &&
+    new Set(inline).size === inline.length &&
+    !inline.some((id) => blockIds.has(id))
+  );
+}
+/** Copies never carry a citation: its handle is bound to one place (6.6). */
+export function refuseDocumentCitationCopy(blocks: readonly DocumentBlock[]) {
+  if (documentCitationEntries(blocks).length)
+    throw new Error('引用を含むブロックは、引用の複製の操作で複製してください。');
 }
 export function validDocumentLiveReferences(
   blocks: DocumentBlock[],
@@ -1087,7 +1240,7 @@ function markdownBreaks(text: string): string {
   );
 }
 export function migrateDocument(d: DocumentContent): DocumentContent {
-  return d.schemaVersion === 2
+  return d.schemaVersion !== 1
     ? d
     : {
         ...clone(d),
