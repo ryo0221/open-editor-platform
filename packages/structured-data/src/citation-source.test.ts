@@ -14,9 +14,9 @@ import {
   DATA_IMAGE_RECIPE,
   DATA_QUANTITY_RECIPE,
   dataCitationProvides,
-  DEFAULT_VIEW_ID,
 } from './citation-source';
 import { isStructuredData, setColumnUnit, type StructuredData } from './model';
+import { guardDataCommand } from './session';
 
 /** A valid PNG of the given size (the renderer's output stands in for resvg here). */
 function png(width: number, height: number) {
@@ -169,7 +169,7 @@ describe('Data citation source (O2b)', () => {
     ]);
     expect(
       source.listTargets(s, { kind: 'view', version: 1 }).items.map((i) => i.target.selector),
-    ).toEqual([{ viewId: DEFAULT_VIEW_ID }, { viewId: 'v-chart' }]);
+    ).toEqual([{ viewId: 'v-chart' }]);
     expect(source.listTargets(s, { kind: 'row', version: 1 }).items.map((i) => i.label)).toEqual([
       'Bolt',
       'Nut',
@@ -318,6 +318,72 @@ describe('Data citation source (O2b)', () => {
     ).rejects.toThrow(/Undeclared/);
   });
 
+  it('cites a saved view named "default" as that view; the default view is the artifact target', async () => {
+    const { source, drawn } = setup();
+    const d = data();
+    d.views = [{ ...d.views![0], id: 'default', name: 'Saved default' }];
+    expect(source.checkSelector(snapshot(d), target('view', { viewId: 'default' }))).toEqual([]);
+    await source.project(
+      snapshot(d),
+      {
+        target: target('view', { viewId: 'default' }),
+        usage: 'display',
+        representation: IMAGE_PNG_REPRESENTATION,
+        recipe: DATA_IMAGE_RECIPE,
+      },
+      new AbortController().signal,
+    );
+    // The saved chart, not a new unfiltered grid.
+    expect([drawn[0].width, drawn[0].height]).toEqual([900, 430]);
+    const without = data();
+    without.views = [];
+    expect(source.checkSelector(snapshot(without), target('view', { viewId: 'default' }))).toEqual([
+      'no such view',
+    ]);
+  });
+
+  it('formats chart numbers in the pinned locale', async () => {
+    const { source, drawn } = setup();
+    const d = data();
+    d.rows[0].values.mass = 1234.5;
+    await source.project(
+      snapshot(d),
+      {
+        target: target('view', { viewId: 'v-chart' }),
+        usage: 'display',
+        representation: IMAGE_PNG_REPRESENTATION,
+        recipe: DATA_IMAGE_RECIPE,
+      },
+      new AbortController().signal,
+    );
+    expect(drawn[0].svg).toContain('1,234.5');
+  });
+
+  it('fits a table of the largest allowed size within the image format', async () => {
+    const { source, drawn } = setup();
+    const wide = data();
+    wide.columns = Array.from({ length: 30 }, (_, i) => ({
+      id: `c${i}`,
+      name: `C${i}`,
+      type: 'text' as const,
+    }));
+    wide.views = [];
+    wide.rows = Array.from({ length: 100 }, (_, i) => ({ id: `r${i}`, values: { c0: `P${i}` } }));
+    const projection = await source.project(
+      snapshot(wide),
+      {
+        target: target('artifact', {}),
+        usage: 'display',
+        representation: IMAGE_PNG_REPRESENTATION,
+        recipe: DATA_IMAGE_RECIPE,
+      },
+      new AbortController().signal,
+    );
+    expect(drawn[0].width).toBeLessThanOrEqual(4096);
+    expect(drawn[0].height).toBeLessThanOrEqual(4096);
+    expect(imagePngFormat.decode(projection.bytes).width).toBe(drawn[0].width);
+  });
+
   it('refuses an image larger than the limits instead of cutting it', () => {
     const { source } = setup();
     const many = data();
@@ -377,5 +443,22 @@ describe('Data column unit (U3 = A, schema 4)', () => {
     expect(() => setColumnUnit('len', 'furlong').apply(plain())).toThrow(/Invalid unit/);
     expect(() => setColumnUnit('len', 'currency:JPY:0').apply(plain())).toThrow(/Invalid unit/);
     expect(() => setColumnUnit('gone', 'mm').apply(plain())).toThrow(/deleted/);
+  });
+  it('accepts a unit on a General column (format "")', () => {
+    const general = plain();
+    general.columns[1].format = '' as never;
+    expect(setColumnUnit('len', 'mm').apply(general).columns[1]).toMatchObject({
+      format: '',
+      unit: 'mm',
+    });
+  });
+  it('sets and clears the unit of a read-only column through the session executor', () => {
+    const locked = plain();
+    locked.columns[1].readOnly = true;
+    const set = guardDataCommand(setColumnUnit('len', 'mm')).apply(locked);
+    expect(set.columns[1].unit).toBe('mm');
+    expect(
+      guardDataCommand(setColumnUnit('len', undefined)).apply(set).columns[1].unit,
+    ).toBeUndefined();
   });
 });

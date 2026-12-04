@@ -794,7 +794,8 @@ export function validColumnUnit(column: Column): boolean {
   if (
     typeof column.unit !== 'string' ||
     !['number', 'formula'].includes(column.type) ||
-    (column.format !== undefined && column.format !== 'decimal')
+    // General is stored as `''` by the field editor; it is a plain number like no format.
+    !['', 'decimal', undefined].includes(column.format as string | undefined)
   )
     return false;
   try {
@@ -812,20 +813,25 @@ export const setColumnUnit = (
   columnId: string,
   unit: string | undefined,
 ): EditorCommand<StructuredData> =>
-  immutableCommand('data.update-column-unit', unit ? 'Set unit' : 'Clear unit', (d) => {
-    const column = d.columns.find((c) => c.id === columnId);
-    if (!column) throw new Error('The column was deleted');
-    const { unit: _old, ...rest } = column;
-    void _old;
-    const next: Column = unit === undefined ? rest : { ...rest, unit };
-    if (unit !== undefined && !validColumnUnit(next))
-      throw new Error('Invalid unit for this column');
-    return {
-      ...d,
-      ...(unit !== undefined ? { schemaVersion: 4 as const } : {}),
-      columns: d.columns.map((c) => (c.id === columnId ? next : c)),
-    };
-  });
+  // A schema edit of the column (allowed on a read-only column), never a cell-value edit.
+  columnSchemaCommand(
+    columnId,
+    'update',
+    immutableCommand('data.update-column-unit', unit ? 'Set unit' : 'Clear unit', (d) => {
+      const column = d.columns.find((c) => c.id === columnId);
+      if (!column) throw new Error('The column was deleted');
+      const { unit: _old, ...rest } = column;
+      void _old;
+      const next: Column = unit === undefined ? rest : { ...rest, unit };
+      if (unit !== undefined && !validColumnUnit(next))
+        throw new Error('Invalid unit for this column');
+      return {
+        ...d,
+        ...(unit !== undefined ? { schemaVersion: 4 as const } : {}),
+        columns: d.columns.map((c) => (c.id === columnId ? next : c)),
+      };
+    }),
+  );
 function validRows(rows: DataRow[]): boolean {
   if (validRowCollections.has(rows)) return true;
   const ids = new Set<string>();

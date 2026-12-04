@@ -149,7 +149,10 @@ export function viewRows(
   data: StructuredData,
   view: Pick<DataView, 'search' | 'sorts' | 'filters' | 'filterMode'> &
     Partial<Pick<DataView, 'groupBy'>>,
+  /** Pins case folding and text sorting (a citation's projection); the user's locale otherwise. */
+  locale?: string,
 ): DataRow[] {
+  const lower = (text: string) => text.toLocaleLowerCase(locale);
   const matches = (row: DataRow, f: FilterRule) => {
     const v = value(data, row, f.columnId);
     switch (f.operator) {
@@ -158,25 +161,21 @@ export function viewRows(
       case 'not-empty':
         return v !== null && v !== '';
       case 'equals':
-        return String(v ?? '').toLocaleLowerCase() === f.value.toLocaleLowerCase();
+        return lower(String(v ?? '')) === lower(f.value);
       case 'not-equals':
-        return String(v ?? '').toLocaleLowerCase() !== f.value.toLocaleLowerCase();
+        return lower(String(v ?? '')) !== lower(f.value);
       case 'greater':
         return v !== null && Number(v) > Number(f.value);
       case 'less':
         return v !== null && Number(v) < Number(f.value);
       default:
-        return String(v ?? '')
-          .toLocaleLowerCase()
-          .includes(f.value.toLocaleLowerCase());
+        return lower(String(v ?? '')).includes(lower(f.value));
     }
   };
   const rows = data.rows.filter(
     (row) =>
       (!view.search ||
-        data.columns.some((c) =>
-          displayCell(data, row, c).toLocaleLowerCase().includes(view.search.toLocaleLowerCase()),
-        )) &&
+        data.columns.some((c) => lower(displayCell(data, row, c)).includes(lower(view.search)))) &&
       (!view.filters.length ||
         (view.filterMode === 'or'
           ? view.filters.some((f) => matches(row, f))
@@ -193,7 +192,7 @@ export function viewRows(
         const cmp =
           typeof x === 'number' && typeof y === 'number'
             ? x - y
-            : String(x).localeCompare(String(y), undefined, { numeric: true });
+            : String(x).localeCompare(String(y), locale, { numeric: true });
         if (cmp) return cmp * (s.descending ? -1 : 1);
       }
       return 0;
