@@ -1,17 +1,17 @@
-# 成果物をまたぐ引用・再利用の契約の設計（S0）
+# 成果物をまたぐ引用・再利用の契約の設計
 
-状態：**設計案（レビュー待ち）**。実装なし。Host 側の設計（認可・固定版・受領記録・由来・依存の追跡）は [PaoBub #984](https://github.com/ryo0221/paobub/pull/984)（`docs/design/cross-project-references.md`、3 回目のレビューで基本設計は合格）にあり、ここでは繰り返さない。この文書は、そのうち OEP が持つ部分（S0）を決める。
+状態：**設計案（第 2 版、レビュー待ち）**。実装なし。第 1 版（260b685）のレビューで基本の構想（U1・U2 とも案 A）は合格。第 2 版で、引用先の利用・解決の文脈・handle の寿命・local Host の永続化と移植・経路ごとの境界・表現の登録・形式ごとの検証と上限を足した。
 
 ## 1. 目的と分担
 
 **どの Editor の成果物の固定版の、どの要素でも、別の成果物のどの Editor へ、同じ契約で引用・再利用できる**ようにする。表とスライドの組に限らない（Design・Whiteboard・3D/CAD・Document・動画・漫画・GIS・工程定義など）。
 
-| 層                                     | 受け持つこと                                                                                                                                                |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| OEP（Editor の package と共通の core） | 引用できる対象の列挙、selector の検証、固定版からの投影（表現を作る）、提供できる組・受け入れられる組の宣言、引用先の挿入・更新のコマンド、要素の対応の比較 |
-| Host                                   | 引用元の発見、固定版の解決、権限・公開の境界、handle の発行と解決、受領記録・由来・依存の索引、投影の保持                                                   |
+| 層                                     | 受け持つこと                                                                                                                                                                        |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OEP（Editor の package と共通の core） | 引用できる対象の列挙、selector の検証、固定版からの投影（表現を作る）、提供できる組・受け入れられる組の宣言、引用先の挿入・更新・利用のコマンド、要素の対応の比較、表現の形式の検証 |
+| Host                                   | 引用元の発見、固定版の解決、権限・公開の境界、handle の発行・解決・保持、使った記録（由来）・依存の索引、投影の保持、移植の許可                                                     |
 
-OEP は認証・組織の方針・AI を持たない（[AGENTS.md](../AGENTS.md)）。OEP の契約は、追加のサーバー無しの local Host（Playground）でも実装できる形にする。
+OEP は認証・組織の方針・AI を持たない（[AGENTS.md](../AGENTS.md)）。認可の方式は Host の責務で、この文書は Host が照合に使える文脈を契約として渡すところまでを決める。OEP の契約は、追加のサーバー無しの local Host（Playground）でも第一級に実装できる形にする。
 
 ## 2. いまある契約
 
@@ -19,28 +19,17 @@ OEP は認証・組織の方針・AI を持たない（[AGENTS.md](../AGENTS.md)
 | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | schema 1 の参照付き埋め込み（[参照契約](artifact-references.md)、[設計](artifact-reference-design.md)） | Data の表・chart、Graph を Document・Slide・Design・Whiteboard の画像に。固定・更新連動 | 変えない。新しい契約の `usage: display`・`representation: image` の一つの形として位置づける |
 | schema 2・3 の固定引用（値・図、`liveSnapshots`）                                                       | Document・Slide。版の写しを本文に持つ                                                   | 変えない。同じ成果物の中の引用と既存の文書は今のまま読み書きできる                          |
-| `references@0-draft`（`list`・`resolve`）                                                               | 保存版の値（有限数）と図（ラベルと安全な画像）                                          | 変えない。Host が新しい契約の部分集合として読み替えられるようにする（6 節）                 |
+| `references@0-draft`（`list`・`resolve`）                                                               | 保存版の値（有限数）と図（ラベルと安全な画像）                                          | 変えない。Host が新しい契約の部分集合として読み替えられるようにする（6.1）                  |
 | `items@0-draft`・`items@1-draft`                                                                        | 項目 ID と参照の欄の data だけの宣言                                                    | 変えない。`target.kind: 'item'` の selector と、依存の辺の元として使う                      |
 
-## 3. 決めること
+## 3. 決めたこと
 
-### U1：add-on の版（推奨：A）
+| ID  | 決めたこと                                                                                                                                                                                                                                                                |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| U1  | **新しい add-on の版を足す**：引用元の `references@1-draft`（提供の組・対象の列挙・投影・要素の比較）と、引用先の `citations@0-draft`（受け入れの組・挿入・更新・利用）。`references@0-draft` と既存の保存形式の意味は変えない                                            |
+| U2  | **引用先の native content には `{ schemaVersion, citationId, handle }` だけを書く**。handle は Host が発行する不透明で immutable な値。封筒と投影は Host が handle から、引用先と利用目的の文脈を照合して解く（6.5）。条件として 6.4〜6.6・7 節の寿命・永続化・移植を守る |
 
-| 案            | 内容                                                                                                                                                                                                 |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **A（推奨）** | 新しい add-on の版を足す：引用元の `references@1-draft`（提供の組・対象の列挙・投影・要素の比較）と、引用先の `citations@0-draft`（受け入れの組・挿入・更新）。`references@0-draft` の意味は変えない |
-| B             | `references@0-draft` を広げる                                                                                                                                                                        |
-
-A の理由：`items@0-draft` → `items@1-draft` と同じく、既存の宣言の意味を変えずに足せる。0-draft だけを宣言した package は今のまま動く。
-
-### U2：引用先の成果物に何を書くか（推奨：A）
-
-| 案            | 内容                                                                                                                                                  |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **A（推奨）** | 引用先の native content には `{ schemaVersion, citationId, handle }` だけを書く。封筒と投影は Host が handle から解く。表示は Host が解いた投影で描く |
-| B             | 封筒と小さな投影を本文に書く                                                                                                                          |
-
-A の理由：成果物のファイル（Git など）の読み手が、引用元の ID・selector・投影を読めてしまうのを防ぐ（Host 側の設計 §6.1・§14）。local Host は、自分の保管所（ブラウザの保存・ファイル）で handle を解けばよい。成果物をまたがない引用の既存の形（schema 1〜3）は残す。
+U2 の理由：成果物のファイルを読める人（ファイルの共有・版管理の履歴など）が、引用元の ID・selector・投影を読めてしまうのを防ぐ。そのかわり、成果物のファイル単独では引用を再現できないので、Host が引用の保管所を持ち、移植の契約（7 節）を守る。成果物をまたがない引用の既存の形（schema 1〜3）は残す。
 
 ## 4. 共通の封筒（`CitationEnvelope` schema 1）
 
@@ -49,9 +38,9 @@ Host と Editor の間で渡す形。引用先の native content に丸ごとは
 ```ts
 type CitationEnvelope = {
   schemaVersion: 1;
-  citationId: string; // 引用先の中の論理の ID（編集で動かしても同じ）
+  citationId: string; // 引用先の中の論理の ID
   handle: string; // Host が発行する immutable handle（不透明。何からも作らない）
-  destination: { artifactId: string; address: TypedValue }; // 引用先の Editor が宣言した形のアドレス
+  destination: { artifactId: string; address: TypedValue }; // 引用先の Editor が宣言した形の安定したアドレス
   source: {
     domain: string;
     artifactId: string;
@@ -61,7 +50,7 @@ type CitationEnvelope = {
   };
   target: { kind: string; version: number; selector: unknown }; // selector は引用元の Editor が検証する
   usage: 'display' | 'value' | 'link' | 'derive';
-  representation: { kind: string; version: number; schema: string };
+  representation: RepresentationId; // 9.1
   projector: ProjectorIdentity; // 5 節
   projection: { digest: string; bytes: number; reproducible: boolean };
   dependencies: {
@@ -71,12 +60,13 @@ type CitationEnvelope = {
   }[];
 };
 type TypedValue = { kind: string; version: number; value: unknown };
+type RepresentationId = { namespace: string; name: string; version: number };
 ```
 
-- **handle は immutable**：同じ handle が後から別の封筒を指すことはない。引用の更新（新しい版へ）は新しい handle を発行し、`citationId` はそのまま。旧い版の成果物は旧い handle を持ち、旧い投影を出す。
+- **handle は immutable**：同じ handle が後から別の封筒を指すことはない。封筒は引用先のアドレスも含むので、どの操作で新しい handle を発行するかは 6.6 で決める。
 - `source` の名乗りは既存の `ReferenceSnapshot` と同じ（`versionId`・`revision`・`contentHash`）。
 - `dependencies` は投影の計算に要った最小の依存。認可で引き継ぐ依存は Host が別に持つ（OEP は扱わない）。
-- 検証：`citationId`・`handle`・ID は空・512 文字超・非文字列を拒否、`digest` は SHA-256 の 16 進、`bytes` は非負整数、未知の欄を拒否。`selector`・`address`・投影の中身は該当 Editor の validator が確かめる。
+- 検証：`citationId`・`handle`・ID は空・512 文字超・非文字列を拒否、`digest` は SHA-256 の 16 進、`bytes` は非負整数、未知の欄を拒否、正規の JSON（重複キー・非有限数・`__proto__` などのキーの扱いは既存の参照契約と同じ）。`selector`・`address`・投影の中身は該当 Editor と表現の形式の validator が確かめる（9.2）。
 
 ## 5. 投影の実行の契約
 
@@ -85,18 +75,20 @@ type ProjectorIdentity = {
   package: { id: string; version: string; integrity: string }; // 検証済み package の中身の hash
   runtime: { kind: string; version: string }; // 例：'quickjs'。将来の隔離した binary・streaming の投影器も名乗りで区別する
   adapter: { name: string; version: number };
-  recipe: unknown; // 結果を変えうる設定のすべて（selector 以外）：単位・丸め・時間基準・カメラ・描画の設定・フォントなど
+  recipe: { schema: string; version: number; value: unknown }; // 結果を変えうる設定のすべて（selector 以外）
   requires: { name: string; digest: string }[]; // 実行が必要とした依存（フォント・描画器など）
 };
 ```
 
 - **名乗りが同じなら同じ実行**。同じ版の名でも integrity・依存・レシピが違えば別の名乗り。
+- **レシピ**：単位・丸め・時間基準・座標系・カメラ・描画の設定・フォントなど、投影の結果に効く設定と依存をすべて含める。形は canonicalJson で、Editor が宣言した版つきの recipe の schema で検証する。
 - **結果は Host が作る**：投影は Host（local Host を含む）が固定版の正本から、宣言した package の関数で作る。Host は結果の digest を自分で計算する。クライアントや AI が出した digest・本体は受け取らない。
 - **再表示と再計算を分ける**：保存した投影の bytes がいつでも正本。`reproducible: true` は、同じ名乗りで同じ bytes を作れると package が宣言した投影だけ（決定的な計算）。非決定的な投影（描画器に依存するレンダリング、動画のエンコードなど）は false で、再生成を約束しない。
 - 旧い版を最新の adapter で解釈し直さない。名乗りの実行器が使えなければ、保存した bytes を出し、再計算は `projector-unavailable` で断る。
-- 利用者の任意のコード、検証していない HTML・JS は実行しない。投影の画像は今の安全な画像投影の規則に従う。
+- 利用者の任意のコード、検証していない HTML・JS は実行しない。
+- 投影の関数は非同期で、中断（`AbortSignal`）でき、検証済みの bytes を Host が保持する形にする。大容量の streaming（O4）を締め出さない。
 
-## 6. 能力の宣言（`references@1-draft`・`citations@0-draft`）
+## 6. 能力の宣言と利用
 
 ### 6.1 引用元（`references@1-draft`）
 
@@ -109,17 +101,18 @@ manifest.addons.references = {
     {
       target: { kind: 'artifact', version: 1 },
       usage: 'display',
-      representation: { kind: 'image', version: 1, schema: 'png' },
+      representation: { namespace: 'oep', name: 'image-png', version: 1 },
       maxProjectionBytes: 2_000_000,
+      reproducible: true,
     },
     {
       target: { kind: 'cell', version: 1 },
       usage: 'value',
-      representation: { kind: 'number', version: 1, schema: 'finite' },
+      representation: { namespace: 'oep', name: 'quantity', version: 1 },
       maxProjectionBytes: 1024,
+      reproducible: true,
     },
   ],
-  reproducible: ['…'], // 決定的な組（provides の添字か組の名）
 };
 ```
 
@@ -128,9 +121,9 @@ manifest.addons.references = {
 - package の関数：
   - `listTargets(version, kind, cursor?)`：その版の対象（ID・ラベル・型）を列挙する。
   - `checkSelector(version, target)`：selector を検証する。
-  - `project(version, target, usage, representation, recipe)`：投影を作る。
+  - `project(version, target, usage, representation, recipe, signal)`：投影を作る。
   - `compareTargets(oldVersion, newVersion, target)`：`same`・`changed`・`removed`・`split`・`unknown`。安定した ID と型つきの selector で比べ、名前や座標のあいまいな一致はしない（対応が決まらなければ `unknown`）。
-- `references@0-draft` だけの package は、Host が `{ value（有限数）, figure（画像） }` の組を持つ引用元として読み替えてよい（`compareTargets` は無いので常に `unknown`）。
+- `references@0-draft` だけの package は、Host が「値（有限数）と図（画像）の表示」の組を持つ引用元として読み替えてよい（`compareTargets` は無いので常に `unknown`）。
 
 ### 6.2 引用先（`citations@0-draft`）
 
@@ -140,64 +133,166 @@ manifest.addons.citations = {
   accepts: [
     {
       usage: 'display',
-      representation: { kind: 'image', version: 1, schema: 'png' },
+      representation: { namespace: 'oep', name: 'image-png', version: 1 },
       destination: { addressKind: 'slide-frame', placement: 'object' },
     },
     {
       usage: 'value',
-      representation: { kind: 'number', version: 1, schema: 'finite' },
-      destination: { addressKind: 'document-text', placement: 'inline', units: ['*'] },
+      representation: { namespace: 'oep', name: 'quantity', version: 1 },
+      destination: { addressKind: 'sheet-cell', placement: 'input', dimensions: ['length'] },
     },
   ],
+  operations: ['insert', 'update', 'move', 'remove', 'duplicate'], // 6.6 の対応する操作。無いものは拒否
 };
 ```
 
-- 受け入れの組に、挿入先のアドレスの型・置き方・単位を含める。
-- package の関数（引用先の Editor のコマンド。1 回の Undo で戻る）：
-  - `insert(address, { citationId, handle })`：引用を入れる。native content に書くのは `{ schemaVersion, citationId, handle }` だけ（U2）。
-  - `update(citationId, handle)`：同じ引用を新しい handle に替える。
-  - `remove(citationId)`。
-- 表示は Host の `resolve(handle)` が返す投影で描く。解けない handle は、ID・名前・版を出さない「表示できない引用」で描く（存在も示さない）。
+- 受け入れの組に、挿入先のアドレスの型・置き方・単位の次元を含める。
+- package の関数（引用先の Editor のコマンド。それぞれ 1 回の Undo で戻る）：`insert(address, { citationId, handle })`・`update(citationId, handle)`・`move(citationId, address, handle?)`・`remove(citationId)`・`duplicate(citationId, address, { citationId, handle })`。native content に書くのは `{ schemaVersion, citationId, handle }` だけ（U2）。
 - 引用先の validator は、`citationId` の重複、handle の形の不正、宣言に無いアドレスの型を拒否する。
 
 ### 6.3 照合
 
-- Host は provides と accepts の両方に同じ組（usage・representation）があり、挿入先のアドレスの型・単位が合うときだけ候補に出す。合わなければ `capability` で断る。黙って画像に落とさない。
-- 変換が要る組は、変換を明示して宣言した adapter（例：数を画像にする描画）があるときだけ。変換も 5 節の名乗りに入る。
+- Host は provides と accepts の両方に同じ組（usage・representation）があり、挿入先のアドレスの型・単位の次元が合うときだけ候補に出す。合わなければ `capability` で断る。黙って画像に落とさない。
+- 変換が要る組は、変換を明示して宣言した adapter（例：数量を画像にする描画）があるときだけ。変換も 5 節の名乗りに入る。
 
-## 7. 互換
+### 6.4 引用先での利用（表示・計算・編集）
+
+`insert` は置き場所の契約にすぎない。`value`・`link`・`derive` は、引用先の計算・解析・編集が入力として使う。
+
+- 引用先の Editor は、引用を使う場面を目的（`purpose`）で区別する：`display`（描く）、`compute`（計算・解析の入力）、`export`（静的な出力）、`edit`（native を開いて編集・再利用。O4）。
+- 計算の入力は、値を写して持たず、`citationId` を指す入力として持つ（例：見積の式の引数に `{ citation: 'c-12' }`）。計算のたびに Host に `purpose: 'compute'` で解決を頼み、9.1 の型つきの投影（単位つき数量など）を受け取る。
+- 同じ引用でも、CAD の寸法を見積の計算に使う（`value`・`quantity`）ことと、形状を画像として描く（`display`・`image-png`）ことは別の組で、別の handle になる。
+- **解決できない入力をゼロや空の値として計算しない。** 計算は「入力が解決できない」で止め、結果を出さない（前の結果も使わない）。
+- Host は、どの目的で、どの固定版・投影の digest を、どの引用先の要素が使ったかを、解決の要求から知れる（由来の記録は Host の責務）。
+- `link`・`derive` の詳細（native を開く・独立に編集して由来を保つ）は O4。O1 の型はこれらを表せる形にしておく。
+
+### 6.5 解決の契約（`CitationResolver`）
+
+```ts
+type ResolveRequest = {
+  handle: string;
+  destination: {
+    artifactId: string;
+    citationId: string;
+    address: TypedValue;
+    version: { kind: 'saved'; versionId: string } | { kind: 'editing'; generation: number };
+  };
+  purpose: 'display' | 'compute' | 'export' | 'edit';
+};
+type ResolveResult =
+  | { ok: true; envelope: CitationEnvelope; projection: TypedProjection }
+  | { ok: false; reason: 'unavailable' | 'unsupported-purpose' | 'stale' };
+type TypedProjection = { representation: RepresentationId; digest: string; value: unknown };
+interface CitationResolver {
+  resolve(request: ResolveRequest, signal: AbortSignal): Promise<ResolveResult>;
+  subscribe(notify: (change: { handles: string[] | 'all' }) => void): () => void;
+}
+```
+
+- Host は、要求の handle が、その引用先の成果物・`citationId`・安定したアドレス・版（保存版なら版、編集中なら編集の世代）と一致するかを、**クライアントの申告ではなく実際の成果物と版から**確かめる。別の成果物・別の要素へ写された handle は一致しない。
+- 失敗の理由は、存在を明かさない粗い分類だけ（`unavailable` は「無い」「読めない」「一致しない」を区別しない）。
+- 戻り値の投影は、Host が digest を確かめ、9.2 の形式の validator を通したもの。digest が封筒と違えば `unavailable`。
+- **非同期の規則**（既存の `ReferenceResolver` と同じ考え方）：要求ごとに文脈（文書・選択・権限の世代）を覚え、応答の時点で文脈が変わっていれば捨てる。古い応答・同じ handle で矛盾する応答・逆行する応答を拒否する。`subscribe` の通知（権限・保持・接続の変化）を受けたら、保持している描画と値を無効にし、解決し直すまで表示・計算・出力に使わない。
+
+負例：別の成果物・要素への handle の転用、解決の途中の文書の切り替え・権限の失効、封筒と違う投影の bytes、未知の handle。どれでも以前の内容を表示・計算・出力に使わない。
+
+### 6.6 handle の寿命（移動・複製・Undo/Redo）
+
+| 操作                      | citationId | handle                                                        |
+| ------------------------- | ---------- | ------------------------------------------------------------- |
+| 新しい引用                | 新しい     | 新しい                                                        |
+| 引用元の版の更新          | 同じ       | 新しい                                                        |
+| 位置の変更                | 同じ       | 安定したアドレスが変わるなら新しい。座標だけの変更などは同じ  |
+| 複製・貼り付け            | 新しい     | 新しい                                                        |
+| 別の成果物へのコピー      | 新しい     | Host が確かめ直して新しい（確かめられなければ貼り付けを断る） |
+| Undo/Redo・過去の版の閲覧 | 当時の ID  | 当時の handle                                                 |
+
+- 新しい handle が要る操作は、Editor の編集・検証と、Host の handle の発行・確定を一つの操作として扱う。Host の発行が失敗したら、編集を適用せず、元の編集の状態と履歴を保つ。
+- Undo/Redo や過去の版でも、Host による今の利用条件の確認（6.5）を省かない。
+- 対応していない操作（`operations` に無いもの）は、黙って handle を流用せず、明示的に断る。
+
+## 7. local Host の保管所と移植
+
+handle の方式では、成果物の native ファイル単独では引用を再現できない。追加のサーバー無しで動く local Host も第一級の利用形態なので、引用の保管所の契約を決める。保管の実装（IndexedDB・ファイルなど）は Host に任せる。
+
+- **通常の native の保存は handle だけ**。封筒・投影は保管所に置く。
+- **再起動・再読込**：保管所は永続化し、再読込のあとも保存版と過去の版の引用を同じ digest で再現できる。
+- **保持と削除**：最新の下書きから引用を消しても、保持している版・Undo/Redo の履歴・バックアップが要る封筒と投影は消さない。保管所は、それを参照する版・履歴が無くなったものだけを掃除する。保存の失敗・中断・再起動のあとは、確定していない封筒（発行したが成果物の保存に入らなかった handle）を掃除し、確定したものは消さない。
+- **欠け**：保管所に handle が無ければ「解決できない」と明示し（6.5 の `unavailable`）、既存のファイルを壊さない・書き換えない。
+- **バックアップ・移植**：別の端末・別の Host への移植は、Host が明示的に許したときだけ、必要な封筒・投影・依存の閉包を入れた**移植用の package**（native ファイルとは別のもの）で行う。
+- **import**：移植用の package を受け取る側は、handle の衝突、同じ handle で違う封筒、digest、引用元の固定版の名乗りとの整合を確かめる。別の Host で handle の発行し直しが要るなら、それは正規の import の操作（成果物の新しい版を作る）として扱い、保存済みの原本を黙って書き換えない。
+- 移植を後の段にする間も、移植用の package の無い移植（native ファイルだけのコピー）は「解決できない引用」として扱い、import が成功したように見せない。
+
+## 8. 経路ごとの境界
+
+既存のどの経路を通っても、handle と引用先の対応、投影の完全性、Host の利用条件を確かめる。O2 で全部を実装しなくてよいが、対応していない経路は明示的に断る。
+
+| 経路                           | O2 の扱い                                                                                                                                       |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 一人の編集（UI）               | 対応。6.4〜6.6                                                                                                                                  |
+| headless のコマンド            | 対応。UI と同じ契約（同じ validator・同じ解決）を通す                                                                                           |
+| `EditorHostAdapter`・preflight | 対応。保存の前に、native content に handle 以外（封筒・投影）が混ざっていないこと、`citationId` と handle の対応を確かめる                      |
+| 共同編集（Authority）          | O2 では断る（新しい形の引用を含む操作を拒否）。対応するときは、Authority の側で handle の発行と確認をし、クライアントの handle や申告を信じない |
+| proposal（外部の操作の提案）   | O2 では断る。対応するときは UI と同じ契約を通し、適用の時点で確かめ直す                                                                         |
+| native の import・export       | 対応。export は handle だけ。import は 7 節                                                                                                     |
+| 静的な出力（HTML・PDF・画像）  | 対応。出力の範囲の引用を `purpose: 'export'` で解決して固定する。解決できない引用を古いキャッシュで出力しない（出力を止めるか、空欄の印）       |
+| Undo/Redo                      | 対応。6.6                                                                                                                                       |
+| schema 1〜3 の既存の引用       | 今のまま                                                                                                                                        |
+
+## 9. 表現の形式（registry）と検証
+
+### 9.1 表現の形式の登録
+
+Editor の kind（成果物の種類）と、表現の形式（PNG・GLB・単位つき数量など）は別の概念。表現は異なる Editor の間で共有されるので、**共通の representation registry** を kind registry とは別の責務として置く（仕組みは kind registry と同じ作り方でよい）。
+
+- 名前空間・名前・版・schema の同一性で一意。重複登録と未知の形式は拒否する。
+- 形式ごとに、必要な意味を規定する：単位と次元・精度（数量）、座標系と単位（3D・GIS）、時間基準とフレーム（動画・アニメーション）、色空間（画像）。数量は既存の `calculation-core` の型を使い、単なる有限数だけで寸法や金額の互換を判定しない。
+- 形式の間の変換は、明示した adapter だけ（6.3）。
+
+### 9.2 形式ごとの validator と資源の上限
+
+- 形式ごとに validator を持つ。今の安全な画像投影の規則に加え、vector・3D・動画・構造化データにも、サイズ・依存の数・深さ・実行時間などの上限を形式ごとに決める。
+- 宣言の値（`maxProjectionBytes` など）だけでなく、Host の側の上限を強制する（小さい方）。
+- 未知の形式、不正な外部 URI、実行できるデータ（スクリプトを含む SVG・HTML など）、非正規の JSON、非有限数・範囲外の数を拒否する。
+
+## 10. 互換
 
 - schema 1 の参照付き埋め込み、schema 2・3 の固定引用、`liveSnapshots`、`references@0-draft`・`items@0/1-draft` の package は、読み・保存・bytes・hash を変えない。
 - 引用先の Editor は、旧い形と新しい形（handle）の引用が同じ文書に混じっても読める。旧い形を新しい形へ勝手に書き換えない。
-- Host が成果物をまたぐ引用を旧い形で作らないことは、Host の側の条件（PaoBub の設計 §6.1）。OEP の API は、旧い形の作成を今どおり提供する。
+- 成果物をまたぐ引用を旧い形で作るかどうかは Host の方針。OEP の API は、旧い形の作成を今どおり提供する。
 
-## 8. 段（OEP）
+## 11. 段（OEP）
 
-| 段  | 内容                                                                                                                                                                                                                                  |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| O1  | 共通の core：`CitationEnvelope`・`ProjectorIdentity`・組の型と validator、照合の関数（`@editor-platform/artifact-references` に足す）。add-on の版の token と宣言の検査（`@editor-platform/extension-contract`・`extension-runtime`） |
-| O2  | Data（引用元：artifact・cell・row・column・table、値と画像）、Document・Slide（引用先：値と画像）の adapter。Playground の local Host の handle の保管所                                                                              |
-| O3  | Design（引用元：layer・component）と 3D/CAD（引用元：part・dimension）の adapter（Host 側の S3）                                                                                                                                      |
-| O4  | 非決定的な投影・大容量・link・derive（Host 側の S4）                                                                                                                                                                                  |
+| 段  | 内容                                                                                                                                                                                                                                                                                           |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| O1  | 共通の core：封筒・名乗り・組・`ResolveRequest`／`ResolveResult` の型と validator、照合の関数、representation registry と最初の形式（`image-png`・`quantity`）（`@editor-platform/artifact-references` に足す）。add-on の版の token と宣言の検査（`extension-contract`・`extension-runtime`） |
+| O2  | Data（引用元：artifact・cell・row・column・table、値と画像）、Document・Slide（引用先：表示と値）の adapter。6.6 の操作、8 節の O2 の経路。Playground の local Host の保管所（7 節の永続化・保持・欠け。移植は拒否で明示）                                                                     |
+| O3  | Design（引用元：layer・component）と 3D/CAD（引用元：part・dimension）の adapter。見積などの計算の入力としての `value`                                                                                                                                                                         |
+| O4  | 非決定的な投影・大容量の streaming・`link`・`derive`・移植用の package・共同編集と proposal の対応                                                                                                                                                                                             |
 
-Host 側の S1（PaoBub）は O1・O2 を使う。
+O1・O2 が、安全な最小の実装。O3・O4 の拡張は、O1 の型と 8 節の「断る」を変えずに足す。
 
-## 9. 受入（S0 の契約の試験）
+## 12. 受入（契約の試験）
 
 | ID  | 確かめること                                                                                                                                                                                      |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| C1  | 封筒・名乗り・組の validator：未知の欄・不正な ID・digest・bytes を拒否                                                                                                                           |
-| C2  | 組の照合：画像の表示は許すが derive は許さない宣言で、derive を `capability` で断る。挿入先の型・単位が合わないと断る                                                                             |
+| C1  | 封筒・名乗り・組の validator：未知の欄・不正な ID・digest・bytes・非正規の JSON を拒否                                                                                                            |
+| C2  | 組の照合：画像の表示は許すが derive は許さない宣言で、derive を `capability` で断る。挿入先の型・単位の次元が合わないと断る                                                                       |
 | C3  | selector の検証は引用元の Editor が行い、宣言に無い kind・version を断る                                                                                                                          |
-| C4  | handle の不変：更新で新しい handle、旧い版の成果物は旧い handle と旧い投影                                                                                                                        |
+| C4  | 6.6 の表：各操作で citationId と handle が表のとおりになる。発行の失敗で編集と履歴が元のまま。対応しない操作を断る                                                                                |
 | C5  | 投影の名乗り：package の更新、設定や依存が違う同じ名の版、偽造した digest、古い投影器が使えない、のそれぞれで、別の名乗り・拒否・保存 bytes の表示になる。旧い版を最新の adapter で解釈し直さない |
 | C6  | `compareTargets`：同じ・変わった・消えた・分かれた・不明。あいまいな一致で `same` にしない                                                                                                        |
-| C7  | 引用先の native content に handle 以外（source・selector・投影）が書かれない。解けない handle は何も明かさずに描く                                                                                |
+| C7  | 引用先の native content に handle 以外（source・selector・投影）が書かれない（保存・preflight・export）。解けない handle は何も明かさずに描く                                                     |
 | C8  | 互換：schema 1〜3・`liveSnapshots`・`references@0-draft`・`items@0/1-draft` の既存の試験がそのまま通り、既存の文書の bytes・hash が変わらない                                                     |
-| C9  | local Host（Playground）で、追加のサーバー無しに C1〜C7 の流れが動く                                                                                                                              |
+| C9  | local Host（Playground）で、追加のサーバー無しに、同じセッションに加えて再起動・再読込のあとも、過去の版の引用を同じ digest で再現できる                                                          |
+| C10 | 6.5 の負例：別の成果物・要素への handle の転用、解決の途中の文書の切り替え・権限の失効（通知）、封筒と違う bytes、未知の handle。以前の内容を表示・計算・出力に使わない                           |
+| C11 | 6.4：解決できない計算の入力で、計算が止まり、ゼロや空の値で結果を出さない。同じ引用元の表示と計算が別の組・別の handle になる                                                                     |
+| C12 | 7 節：最新の下書きから消しても、保持版・Undo の履歴が要る投影は消えない。保管所の欠けで、ファイルを壊さず「解決できない」。native ファイルだけのコピーを import 成功に見せない                    |
+| C13 | 8 節：共同編集・proposal の経路で新しい形の引用を含む操作を断る。静的な出力で解決できない引用を古いキャッシュで出さない                                                                           |
+| C14 | 9 節：未知の形式・重複登録・不正な URI・スクリプトを含む SVG・非有限数を拒否。Host の上限が宣言より小さければ Host の上限で断る。単位の次元が違う数量を互換と判定しない                           |
 
-## 10. 未決
+## 13. 未決
 
-- 表現の型（`representation.kind`・`schema`）の登録の置き場：kind registry（[設計](kind-registry-design.md)）に寄せるか、add-on の中に閉じるか。推奨は kind registry（domain の型と同じ管理）。
-- `recipe` の canonical な形（canonicalJson でよいか、Editor ごとの schema を要るか）。推奨は canonicalJson と、Editor が宣言する recipe の schema の検査。
-- 大容量の投影の streaming の口（O4 で決める）。
+- 大容量の投影の streaming の口と、検証済みの bytes の分割保持（O4）。O1 の投影の関数は非同期・中断・Host による保持を前提にしておく。
+- 移植用の package の形式（O4）。それまでは 7 節の「解決できない」で扱う。
+- 共同編集で handle を発行する Authority の口（O4）。
