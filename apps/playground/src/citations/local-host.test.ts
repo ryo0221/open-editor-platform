@@ -17,6 +17,7 @@ import type { HeldCitation } from '@editor-platform/extension-contract';
 import type { StructuredData } from '@editor-platform/structured-data';
 import { dataCitationSource, savedCitationSnapshot } from './data-source';
 import {
+  CANDIDATE_GRACE_MS,
   LocalCitationHost,
   PortableCitationsUnsupported,
   type LocalCitationStores,
@@ -434,7 +435,7 @@ describe('local citation Host (O2c)', () => {
     );
     const restarted = await setup({ store });
     restarted.hold({ kind: 'saved', versionId: 'd1' }, 'h1');
-    expect(await restarted.host.recover()).toBe(1);
+    expect(await restarted.host.recover({ candidateGraceMs: 0 })).toBe(1);
     expect((await store.citations.list()).map((r) => r.id)).toEqual(['h1']);
     const again = await restarted.resolve('h1', { kind: 'saved', versionId: 'd1' });
     expect(again.ok && kept.ok && again.envelope.projection.digest).toBe(
@@ -456,13 +457,44 @@ describe('local citation Host (O2c)', () => {
     // The save of d1 landed with h1, but the browser closed before commit.
     t.hold({ kind: 'saved', versionId: 'd1' }, 'h1');
     t.state.destinationExists = false;
-    expect(await t.host.recover()).toBe(0);
+    expect(await t.host.recover({ candidateGraceMs: 0 })).toBe(0);
     expect((await store.citations.list()).map((r) => r.state)).toEqual(['candidate', 'candidate']);
     t.state.destinationExists = true;
-    expect(await t.host.recover()).toBe(1);
+    expect(await t.host.recover({ candidateGraceMs: 0 })).toBe(1);
     expect(await store.citations.get('h1')).toMatchObject({ state: 'committed', versions: ['d1'] });
     expect(await store.citations.get('h2')).toBeUndefined();
     expect((await t.resolve('h1', { kind: 'saved', versionId: 'd1' })).ok).toBe(true);
+  });
+
+  it('keeps a young candidate (another tab may be editing with it) and one this tab is editing with', async () => {
+    const t = await setup();
+    await t.host.issue(t.request(), signal());
+    // Issued just now, held by nothing saved: another tab's unsaved edit may hold it.
+    expect(await t.host.recover()).toBe(0);
+    expect(await t.store.citations.get('h1')).toMatchObject({ state: 'candidate' });
+    // Old enough, but this tab's editing version holds it.
+    t.hold({ kind: 'editing', generation: 3 }, 'h1');
+    const later = Date.now() + CANDIDATE_GRACE_MS + 1;
+    expect(await t.host.recover({ now: later })).toBe(0);
+    t.state.held.delete('editing');
+    expect(await t.host.recover({ now: later })).toBe(1);
+    expect(await t.store.citations.get('h1')).toBeUndefined();
+  });
+
+  it('adds saved versions that hold a committed handle and were not recorded yet', async () => {
+    const t = await setup();
+    await t.host.issue(t.request(), signal());
+    t.hold({ kind: 'saved', versionId: 'd1' }, 'h1');
+    await t.host.commit('op1', 'd1');
+    // d2 was saved with h1 too, but its retain never ran.
+    t.hold({ kind: 'saved', versionId: 'd2' }, 'h1');
+    expect((await t.resolve('h1', { kind: 'saved', versionId: 'd2' })).ok).toBe(false);
+    expect(await t.host.recover()).toBe(0);
+    expect(await t.store.citations.get('h1')).toMatchObject({
+      state: 'committed',
+      versions: ['d1', 'd2'],
+    });
+    expect((await t.resolve('h1', { kind: 'saved', versionId: 'd2' })).ok).toBe(true);
   });
 
   it('records one handle per operation across Host instances on the same store', async () => {
@@ -488,10 +520,10 @@ describe('local citation Host (O2c)', () => {
     t.state.held = new Map(
       [...held].map(([k, v]) => [k, k === 'saved:d1' ? (undefined as never) : v]),
     );
-    expect(await t.host.recover()).toBe(0);
+    expect(await t.host.recover({ candidateGraceMs: 0 })).toBe(0);
     expect(await t.store.citations.get('h1')).toMatchObject({ state: 'candidate' });
     t.state.held = held;
-    expect(await t.host.recover()).toBe(0);
+    expect(await t.host.recover({ candidateGraceMs: 0 })).toBe(0);
     expect(await t.store.citations.get('h1')).toMatchObject({
       state: 'committed',
       versions: ['d1'],

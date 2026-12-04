@@ -12,7 +12,8 @@
  * - Resolving checks the handle against the destination artifact itself (the version named, the
  *   citation ID and address found there), never against what the client claims, and returns the
  *   stored envelope and bytes only after their digest and format check again.
- * - After a restart, candidates are dropped and committed handles stay; a handle with no record
+ * - After a restart, candidates no saved version holds are dropped once they are old enough and
+ *   no edit holds them, and committed handles stay; a handle with no record
  *   (for example after copying only a native file) resolves as `unavailable`. Portable packages are
  *   not supported yet and are refused.
  */
@@ -91,6 +92,8 @@ export interface StoredCitation {
   operationId: string;
   /** Saved destination versions that keep this handle. */
   versions: string[];
+  /** When the handle was issued (ms since the epoch); `recover` leaves young candidates alone. */
+  issuedAt?: number;
 }
 export interface StoredCitationOperation {
   /** The operation ID. */
@@ -107,6 +110,9 @@ export interface LocalCitationStores {
   operations: StorageAdapter<StoredCitationOperation> &
     Required<Pick<StorageAdapter<StoredCitationOperation>, 'putIfAbsent'>>;
 }
+
+/** A candidate younger than this may belong to an unsaved edit in another tab (24 h). */
+export const CANDIDATE_GRACE_MS = 24 * 60 * 60 * 1000;
 
 const unavailable = { ok: false, reason: 'unavailable' } as const;
 const capability = { ok: false, reason: 'capability' } as const;
@@ -276,6 +282,7 @@ export class LocalCitationHost implements CitationIssuer, CitationResolver {
           state: 'candidate',
           operationId: fixed.operationId,
           versions: [],
+          issuedAt: Date.now(),
         });
         // The operation is reserved atomically across Host instances (other tabs): only the first
         // handle is ever recorded for it, and a later one is taken back.
@@ -478,21 +485,29 @@ export class LocalCitationHost implements CitationIssuer, CitationResolver {
   // ---- retention --------------------------------------------------------------------------------
 
   /**
-   * After a restart or a failed save, each candidate is reconciled with the destination's
-   * persisted saved versions: one a saved version holds is committed with those versions (the
-   * save landed, the commit did not), one none holds is dropped, and one whose destination cannot
-   * be read now is kept for a later run. Committed handles are kept.
+   * After a restart or a failed save, each handle is reconciled with the destination's persisted
+   * saved versions.
+   *
+   * - A candidate a saved version holds is committed with those versions (the save landed, the
+   *   commit did not). One none holds is dropped, unless it may still be in use: issued less than
+   *   `candidateGraceMs` ago (another tab may be editing with it, unsaved), held by this tab's
+   *   editing version, or a saved version that might hold it cannot be read now.
+   * - A committed handle gains every saved version that holds it and is not recorded yet (a later
+   *   save landed and its `retain` did not). Committed handles are never dropped here.
    */
-  recover(): Promise<number> {
+  recover(options: { now?: number; candidateGraceMs?: number } = {}): Promise<number> {
+    const now = options.now ?? Date.now();
+    const grace = options.candidateGraceMs ?? CANDIDATE_GRACE_MS;
     return this.serial(async () => {
       const dropped: string[] = [];
       for (const record of await this.stores.citations.list()) {
-        if (record.state !== 'candidate') continue;
         const destination = this.world.destination(record.envelope.destination.artifactId);
         let versions: readonly string[];
+        let generation: number | undefined;
         try {
           if (!destination) continue;
           versions = destination.savedVersions();
+          generation = destination.generation();
         } catch {
           continue;
         }
@@ -501,10 +516,23 @@ export class LocalCitationHost implements CitationIssuer, CitationResolver {
           answer: this.holding(record.envelope, { kind: 'saved', versionId }),
         }));
         const holding = answers.filter((a) => a.answer === 'yes').map((a) => a.versionId);
+        if (record.state === 'committed') {
+          const merged = [...new Set([...record.versions, ...holding])];
+          if (merged.length !== record.versions.length)
+            await this.stores.citations.put({ ...record, versions: merged });
+          continue;
+        }
         if (holding.length) {
           await this.stores.citations.put({ ...record, state: 'committed', versions: holding });
           continue;
         }
+        // Possibly still in use by an unsaved edit, here or in another tab: keep it for now.
+        if (now - (record.issuedAt ?? 0) < grace) continue;
+        if (
+          generation !== undefined &&
+          this.holding(record.envelope, { kind: 'editing', generation }) !== 'no'
+        )
+          continue;
         // A saved version that cannot be read now might hold it: keep it for a later run.
         if (answers.some((a) => a.answer === 'unknown')) continue;
         await this.stores.citations.remove(record.id);
