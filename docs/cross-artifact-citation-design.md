@@ -1,6 +1,6 @@
 # 成果物をまたぐ引用・再利用の契約の設計
 
-状態：**設計案（第 2 版、レビュー待ち）**。実装なし。第 1 版（260b685）のレビューで基本の構想（U1・U2 とも案 A）は合格。第 2 版で、引用先の利用・解決の文脈・handle の寿命・local Host の永続化と移植・経路ごとの境界・表現の登録・形式ごとの検証と上限を足した。
+状態：**設計案（第 2 版で基本設計は合格。O1 の実装へ進む）**。実装なし。第 1 版（260b685）のレビューで基本の構想（U1・U2 とも案 A）は合格。第 2 版で、引用先の利用・解決の文脈・handle の寿命・local Host の永続化と移植・経路ごとの境界・表現の登録・形式ごとの検証と上限を足した。
 
 ## 1. 目的と分担
 
@@ -296,3 +296,78 @@ O1・O2 が、安全な最小の実装。O3・O4 の拡張は、O1 の型と 8 �
 - 大容量の投影の streaming の口と、検証済みの bytes の分割保持（O4）。O1 の投影の関数は非同期・中断・Host による保持を前提にしておく。
 - 移植用の package の形式（O4）。それまでは 7 節の「解決できない」で扱う。
 - 共同編集で handle を発行する Authority の口（O4）。
+
+## 14. O1 で閉じる実装の契約（第 2 版のレビュー）
+
+基本設計は合格（第 2 版のレビュー）。以下は O1 の型と受入の試験に入れ、O2 の受入の前に閉じる。
+
+### 14.1 保存した bytes と、使う値の完全性
+
+`TypedProjection` の `value` を別に渡すと、digest の文字列だけ封筒と同じにして値を差し替えられる（保存は 12 mm なのに 20 mm を返す）。そこで：
+
+- representation registry の各形式に、digest の対象となる**正確な bytes**、JSON 系の canonical encoding、decode と検証の規則を置く。
+- 解決の結果は `{ envelope, bytes }` とし、利用する値は OEP の共通の境界（`verifyProjection(envelope, bytes)`）が、検証した bytes から復元したものだけにする。別に渡された `value` を信じない。復元した値は凍結した immutable な値として渡す。
+- 解決が成功したとき、共通の境界は次を確かめる：要求の handle・citationId・引用先と封筒の一致、representation の完全な一致、bytes の長さ・digest・形式の validator。Host は認可を、OEP の共通の境界は整合を受け持つ。
+- どれかが合わなければ失敗。旧い投影を成功として扱わない。
+
+### 14.2 handle の発行と、利用した結果の確定
+
+読み取りの口（6.5）に加えて、発行と確定の口を決める。
+
+```ts
+type IssueRequest = {
+  operationId: string; // 冪等の鍵
+  destination: {
+    artifactId: string;
+    citationId: string;
+    address: TypedValue;
+    base: { generation: number };
+  };
+  source: CitationEnvelope['source'];
+  target: CitationEnvelope['target'];
+  usage: CitationEnvelope['usage'];
+  representation: RepresentationId;
+};
+type IssueResult =
+  | { ok: true; handle: string; envelope: CitationEnvelope }
+  | { ok: false; reason: 'unavailable' | 'capability' | 'conflict' };
+interface CitationIssuer {
+  issue(request: IssueRequest, signal: AbortSignal): Promise<IssueResult>; // 候補の handle（未確定）
+  commit(operationId: string, savedVersion: string): Promise<void>; // 引用先の版の保存に入ったら確定
+  discard(operationId: string): Promise<void>; // 編集の失敗・中断で破棄
+}
+```
+
+- 発行した handle は**候補**で、引用先の版の保存（`EditorHostAdapter` の保存と preflight）に入ったときに確定する。確定していない handle は、ほかの確定した版の根拠にしない。
+- Editor のコマンドは、発行を頼んだときと同じ base（編集の世代）に適用する。世代が変わっていれば `conflict` で、元の content と Undo の履歴を保つ。コマンドや保存が失敗したら `discard`。
+- 同じ `operationId` の再送は同じ結果を返す。発行と保存の間の再起動では、保存に入らなかった候補を掃除する（7 節）。
+- **capture**：計算と静的な出力は、対象の範囲の引用（各 handle・固定版・digest）を一度の capture に束ねる。結果を採用・公開する**直前**に、文脈・世代・Host の利用条件をもう一度確かめる。複数の引用の解決の途中で一つでも失効したら、全体を止める。
+- 由来：Host への通知で、「解決した」（`resolve`）と「結果に使って確定した」（capture の採用）を区別できるようにする。
+- 既存の `EditorHostAdapter`・preflight・capture・proposal の適用前の確認の考え方を使い、保存や履歴の仕組みを二重に作らない。
+
+### 14.3 usage と purpose、数量の意味、アドレスの版
+
+- **usage と purpose の対応**：既定で拒否する共通の表を置き、能力の組で広げる場合だけ明示する。Host の追加の制限と積をとる。
+
+| usage     | 既定で許す purpose             |
+| --------- | ------------------------------ |
+| `display` | `display`・`export`            |
+| `value`   | `display`・`compute`・`export` |
+| `link`    | `display`・`edit`（O4）        |
+| `derive`  | `edit`（O4）                   |
+
+表示のために許された投影を `compute`・`edit` に流用しない。
+
+- **数量**：次元が合うだけでは足りない。単位・倍率・精度、必要なら通貨を、変換を明示して確かめる（`calculation-core` の型。変換は宣言した adapter だけ）。
+- **アドレスの版**：`destination.address` の `TypedValue.kind`・`version` を、accepts の `addressKind` と版つきで照合する。
+
+### 14.4 受入に足すもの
+
+| ID              | 確かめること                                                                                                                                           |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| C10 に追加      | digest は正しいが値または representation が違う／decode した可変の object を書き換える／長さが違う。どれも失敗で、旧い投影を成功にしない               |
+| C4・C9 に追加   | 発行のあとのコマンドの失敗・保存の失敗、同時の編集（`conflict`）、同じ再送、発行と保存の間の再起動                                                     |
+| C11・C13 に追加 | 計算の途中・出力の途中の失効と文書の切り替えで、結果を採用・公開しない。複数の引用の一つが失効しても全体を止める                                       |
+| C15             | usage と purpose：`display` で許された投影を `compute` に使えない。数量の単位・倍率・通貨の違いを互換と判定しない。アドレスの版が accepts と違えば断る |
+| C16（O2）       | 共同編集・proposal・移植の拒否は、操作の名前ではなく、引用を含む既存の content と操作のあとの content を検査して判断する                               |
+| C17（O3）       | Design と 3D/CAD の引用。画像の引用に加えて、数量を見積に使う経路を必須とする                                                                          |
