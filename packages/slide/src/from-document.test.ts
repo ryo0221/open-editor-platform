@@ -242,7 +242,7 @@ describe('Document to Slide', () => {
 
   it('reports the source location and rejects the whole conversion for invalid or excessive content', () => {
     const table = block('table', 'table', '', { cells: [['Data']] });
-    expect(() => prepareSlideDocument({ schemaVersion: 3, blocks: [] })).toThrow('Document の版');
+    expect(() => prepareSlideDocument({ schemaVersion: 99, blocks: [] })).toThrow('Document の版');
     expect(() =>
       prepareSlideDocument(doc(block('hidden', 'heading', '', { hidden: true }))),
     ).toThrow('見出しがありません');
@@ -266,5 +266,29 @@ describe('Document to Slide', () => {
     expect(() =>
       prepareSlideDocument(doc(heading, block('large', 'paragraph', '日'.repeat(2_796_203)))),
     ).toThrow('8 MiB');
+  });
+
+  it('refuses a document that shows a cross-artifact citation, and skips a hidden one (O2f)', () => {
+    const citation = { schemaVersion: 1 as const, citationId: 'c1', handle: 'h1' };
+    const v3 = (...blocks: DocumentBlock[]): DocumentContent => ({ schemaVersion: 3, blocks });
+    const value = block('p', 'paragraph', 'Mass is ', {
+      rich: [{ text: 'Mass is ' }, { text: '', citedValue: { id: 'v1', citation } }],
+    });
+    const figure = block('fig', 'image', '', { citation });
+    // Neither copied (the handle would be reused) nor dropped (the value would vanish).
+    expect(() => prepareSlideDocument(v3(heading, value))).toThrow(/2 件目.*成果物の引用/);
+    expect(() => prepareSlideDocument(v3(heading, figure))).toThrow(/2 件目.*成果物の引用/);
+    expect(() =>
+      prepareSlideDocument(
+        v3({
+          ...heading,
+          rich: [{ text: 'Plan ' }, { text: '', citedValue: { id: 'v2', citation } }],
+        }),
+      ),
+    ).toThrow(/1 件目.*成果物の引用/);
+    // A hidden block is not converted, so its citation is not either.
+    const { content } = prepareSlideDocument(v3(heading, { ...value, hidden: true }));
+    expect(JSON.stringify(content)).not.toContain('"citation"');
+    expect(content.slides).toHaveLength(1);
   });
 });

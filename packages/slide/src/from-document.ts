@@ -10,6 +10,7 @@ import {
   hydrateLiveReference,
   type LiveReference,
 } from '@editor-platform/artifact-references';
+import { containsCrossCitation } from '@editor-platform/artifact-references/citations';
 import {
   isDocument,
   nestedLists,
@@ -61,7 +62,7 @@ export function validateSlideDocument(value: unknown): DocumentContent {
   } catch {
     /* A malformed native block can throw. */
   }
-  if (!valid) invalid('文書の内容', 'Document の版 1 または 2 の有効な内容を選んでください。');
+  if (!valid) invalid('文書の内容', 'Document の版 1〜3 の有効な内容を選んでください。');
   return value as DocumentContent;
 }
 
@@ -124,6 +125,10 @@ function sectionBuilder(doc: DocumentContent) {
   for (const [index, block] of doc.blocks.entries()) {
     if (block.hidden) continue;
     location = `${index + 1} 件目のブロック（${block.type}）`;
+    // A cross-artifact citation is held by its handle only: copying the ref would reuse the
+    // handle, and dropping it would lose the value silently, so O2 refuses it (design §8).
+    if (containsCrossCitation(block))
+      invalid(location, '成果物の引用は変換できません。文書で引用を外してから選び直してください。');
     if (block.type === 'heading') {
       if (sections.length >= slideDocumentLimits.pages)
         invalid(location, '生成ページが 100 枚を超えています。');
