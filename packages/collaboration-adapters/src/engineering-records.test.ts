@@ -317,3 +317,35 @@ it('retires deleted Factory object IDs and restores them with selective Undo', (
   expect(authority.snapshot().content.retiredIds).toEqual(doc.retiredIds);
   expect(authority.snapshot().content.objects.map(o => [o.id,o.name])).toEqual([['first','First'],['second','Updated']]);
 });
+
+it('co-edits a Factory that stands in a Building and keeps its BIM and CAD references as opened', () => {
+  const hash = 'a'.repeat(64);
+  const doc = newFactory('Plant');
+  doc.building = { artifactId: 'hall', versionId: 'hall-v1', contentHash: hash };
+  doc.objects.push(
+    { id: 'press', kind: 'drain', name: 'Press', look: { artifactId: 'press-cad', versionId: 'v1', contentHash: hash } },
+    { id: 'out', kind: 'drain', name: 'Out' },
+  );
+  expect(factoryEditorCodec.validate(doc)).toBe(true);
+  expect(factoryEditorCodec.unsupportedContentReason?.(doc)).toBeUndefined();
+  const { authority, edit } = scenario(factoryEditorCodec, doc);
+  const rename = edit(a, current => ({
+    ...current, objects: current.objects.map(o => o.id === 'press' ? { ...o, name: 'Press 2' } : o),
+  }));
+  expect(authority.submit(a, rename).status).toBe('accepted');
+  const removeOut = edit(b, current => applyFactoryOperation(current, { type: 'removeObject', id: 'out' }));
+  expect(authority.submit(b, removeOut).status).toBe('accepted');
+  expect(authority.undo(b, removeOut.operationId).status).toBe('accepted');
+  // The pinned versions are not changed, added or dropped by a shared edit.
+  expect(() => edit(a, current => ({ ...current, building: { ...current.building!, versionId: 'hall-v2' } }))).toThrow();
+  expect(() => edit(a, current => ({
+    ...current, objects: current.objects.map(o => o.id === 'press' ? { ...o, look: { ...o.look!, versionId: 'v2' } } : o),
+  }))).toThrow();
+  expect(() => edit(a, current => ({
+    ...current, objects: current.objects.map(o => o.id === 'out' ? { ...o, look: { artifactId: 'x', versionId: 'v1', contentHash: hash } } : o),
+  }))).toThrow();
+  expect(() => edit(a, current => applyFactoryOperation(current, { type: 'removeObject', id: 'press' }))).toThrow(/建物や CAD の見た目/);
+  const content = authority.snapshot().content;
+  expect(content.building).toEqual(doc.building);
+  expect(content.objects.map(o => [o.id, o.name, o.look?.versionId])).toEqual([['press', 'Press 2', 'v1'], ['out', 'Out', undefined]]);
+});
