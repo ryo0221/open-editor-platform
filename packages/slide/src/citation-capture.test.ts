@@ -11,7 +11,9 @@ import {
 import { png } from '@editor-platform/artifact-references/testing/png';
 import {
   captureSlideCitations,
+  captureSlideCitationsByPage,
   displaySlideCitations,
+  drawnExportDeck,
   drawnCitationObject,
   formatCitedQuantity,
   UNRESOLVED_CITATION_TEXT,
@@ -184,5 +186,60 @@ describe('Slide citation capture (O2d-2)', () => {
       'JPY 1200',
     );
     expect(formatCitedQuantity({ amount: '3', scale: 0, unit: 'dimensionless' })).toBe('3');
+  });
+});
+
+describe('Slide export pages (acceptance review: PPTX scope)', () => {
+  // Page s1 resolves; s2 (hidden) and s3 (left out) hold citations that cannot be resolved, and
+  // s1 also has a hidden object whose citation cannot be.
+  const [img, val] = deck.slides[0].objects;
+  const cite = (id: string, handle: string, extra = {}) => ({
+    ...val,
+    id,
+    citation: { schemaVersion: 1 as const, citationId: `c-${id}`, handle },
+    ...extra,
+  });
+  const scoped: SlideContent = {
+    ...deck,
+    slides: [
+      {
+        ...deck.slides[0],
+        objects: [
+          img,
+          val,
+          { id: 'g', type: 'group', bounds: val.bounds, text: '', fill: '#000', hidden: true },
+          cite('in-hidden-group', 'bad', { groupId: 'g' }),
+        ],
+      },
+      { id: 's2', title: 'Hidden', background: '#fff', hidden: true, objects: [cite('h', 'bad')] },
+      { id: 's3', title: 'Other', background: '#fff', objects: [cite('o', 'bad')] },
+    ],
+  };
+  it('resolves each page alone, skipping hidden objects, and lets the scope decide', async () => {
+    const c = connection({ fail: ['bad'] });
+    const pages = await captureSlideCitationsByPage(scoped, c, signal());
+    expect(c.requests.map((r) => r.handle).sort()).toEqual(['bad', 'bad', 'h1', 'h2']);
+    expect('slide' in pages.get('s1')!).toBe(true);
+    expect('error' in pages.get('s2')!).toBe(true);
+    expect('error' in pages.get('s3')!).toBe(true);
+    // Only page s1, hidden pages left out: exported, with no ref anywhere in the drawn deck.
+    const drawn = drawnExportDeck(scoped, pages, { pageIds: ['s1'], includeHiddenSlides: false });
+    expect(JSON.stringify(drawn)).not.toContain('"citation"');
+    expect(drawn.slides[0].objects[1].text).toBe('12.5 kg');
+    expect(drawn.slides[2].objects[0].text).toBe(UNRESOLVED_CITATION_TEXT);
+    // An output that emits a page that cannot be resolved stops.
+    expect(() =>
+      drawnExportDeck(scoped, pages, { pageIds: 'all', includeHiddenSlides: false }),
+    ).toThrow('引用を解決できません');
+    expect(() =>
+      drawnExportDeck(scoped, pages, { pageIds: ['s1', 's2'], includeHiddenSlides: true }),
+    ).toThrow('引用を解決できません');
+  });
+  it('marks every cited page as not drawable without a connection', async () => {
+    const pages = await captureSlideCitationsByPage(scoped, undefined, signal());
+    expect([...pages.values()].every((p) => 'error' in p)).toBe(true);
+    expect(() =>
+      drawnExportDeck(scoped, pages, { pageIds: ['s1'], includeHiddenSlides: false }),
+    ).toThrow('引用の接続');
   });
 });

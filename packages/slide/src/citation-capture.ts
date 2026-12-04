@@ -21,7 +21,7 @@ import {
 } from '@editor-platform/artifact-references/citations';
 import { slideCitationAccepts, slideCitationPlace } from './citations';
 import type { SlideCitationInserter } from './citation-insert';
-import type { SlideContent, SlideObject } from './model';
+import type { Slide, SlideContent, SlideObject } from './model';
 
 /** What the Host gives the Slide surface for its citations. */
 export interface SlideCitationConnection {
@@ -211,4 +211,94 @@ export function drawnCitationObject(
         alt: UNRESOLVED_CITATION_TEXT,
       }
     : { ...rest, text: UNRESOLVED_CITATION_TEXT };
+}
+
+/** Which pages an export emits: the chosen pages, and hidden pages only when included. */
+export type SlideExportScope = Readonly<{
+  pageIds: 'all' | readonly string[];
+  includeHiddenSlides: boolean;
+}>;
+/** Each cited page resolved for export on its own: the drawn page, or why it cannot be drawn. */
+export type SlideExportPages = ReadonlyMap<string, { slide: Slide } | { error: string }>;
+
+/** True when the object or a group above it is hidden: an export never paints it. */
+function hiddenOnPage(slide: Slide, object: SlideObject) {
+  const byId = new Map(slide.objects.map((o) => [o.id, o]));
+  const seen = new Set<string>();
+  for (
+    let o: SlideObject | undefined = object;
+    o && !seen.has(o.id);
+    o = o.groupId ? byId.get(o.groupId) : undefined
+  ) {
+    seen.add(o.id);
+    if (o.hidden) return true;
+  }
+  return false;
+}
+
+/**
+ * Resolves the citations of each page for export separately, so a citation the output will not
+ * emit (on a page left out or hidden, or in a hidden object) cannot block the pages that are
+ * emitted. Which pages are emitted is chosen later in the export dialog (`drawnExportDeck`).
+ */
+export async function captureSlideCitationsByPage(
+  content: SlideContent,
+  connection: SlideCitationConnection | undefined,
+  signal: AbortSignal,
+  stillCurrent: () => boolean = () => true,
+): Promise<SlideExportPages> {
+  const pages = new Map<string, { slide: Slide } | { error: string }>();
+  await Promise.all(
+    content.slides.map(async (slide) => {
+      if (!slide.objects.some((o) => o.citation)) return;
+      if (!connection) {
+        pages.set(slide.id, { error: '引用を含む出力には引用の接続が必要です。' });
+        return;
+      }
+      const shown = slide.objects.filter((o) => !(o.citation && hiddenOnPage(slide, o)));
+      try {
+        const drawings = await captureSlideCitations(
+          { ...content, slides: [{ ...slide, objects: shown }] },
+          connection,
+          'export',
+          signal,
+          stillCurrent,
+        );
+        pages.set(slide.id, {
+          slide: {
+            ...slide,
+            objects: slide.objects.map((o) => drawnCitationObject(o, drawings.get(o))),
+          },
+        });
+      } catch (error) {
+        pages.set(slide.id, { error: error instanceof Error ? error.message : String(error) });
+      }
+    }),
+  );
+  signal.throwIfAborted();
+  return pages;
+}
+
+/**
+ * The deck an export draws for this scope. A page the scope emits must have been resolved;
+ * a page it leaves out is drawn with placeholders, never with its ref.
+ */
+export function drawnExportDeck(
+  native: SlideContent,
+  pages: SlideExportPages,
+  scope: SlideExportScope,
+): SlideContent {
+  const emitted = (slide: Slide) =>
+    (scope.pageIds === 'all' || scope.pageIds.includes(slide.id)) &&
+    (!slide.hidden || scope.includeHiddenSlides);
+  return {
+    ...native,
+    slides: native.slides.map((slide) => {
+      const page = pages.get(slide.id);
+      if (!page) return slide;
+      if ('slide' in page) return page.slide;
+      if (emitted(slide)) throw new Error(page.error);
+      return { ...slide, objects: slide.objects.map((o) => drawnCitationObject(o, undefined)) };
+    }),
+  };
 }

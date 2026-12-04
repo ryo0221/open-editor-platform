@@ -20,10 +20,13 @@ import {
 import { EditorExportGuardContext, EditorInputsContext } from '@editor-platform/editor-ui';
 import './styles.css';
 import {
-  captureSlideCitations,
+  captureSlideCitationsByPage,
   displaySlideCitations,
   drawnCitationObject,
+  drawnExportDeck,
   slideCitationObjects,
+  type SlideExportPages,
+  type SlideExportScope,
   type SlideCitationConnection,
   type SlideCitationDrawing,
 } from './citation-capture';
@@ -919,14 +922,12 @@ function PptxExport({
 }) {
   const t = useWording();
   const { content: native, liveReferences, citations } = editing;
-  // Citations are resolved for export as one capture before the dialog gets the deck; a deck
-  // with a citation that is not usable is not exported.
-  const [cited, setCited] = useState<{ content?: SlideContent; error?: string }>(() =>
-    slideCitationObjects(native).length ? {} : { content: native },
-  );
-  // A Host change notice drops the drawn deck; it is resolved again before any export.
+  // Each cited page is resolved for export before the dialog opens. Which pages are emitted is
+  // chosen in the dialog, so a page that cannot be resolved stops only an output that emits it.
+  const [ready, setReady] = useState(() => !slideCitationObjects(native).length);
+  // A Host change notice drops the drawn pages; they are resolved again before any export.
   const [revision, setRevision] = useState(0);
-  const drawnFor = useRef<{ native: string; content: SlideContent } | undefined>(undefined);
+  const drawnFor = useRef<{ native: string; pages: SlideExportPages } | undefined>(undefined);
   useEffect(
     () =>
       citations?.resolver.subscribe(() => {
@@ -937,45 +938,30 @@ function PptxExport({
   );
   useEffect(() => {
     drawnFor.current = undefined;
-    if (!slideCitationObjects(native).length) return setCited({ content: native });
-    if (!citations) return setCited({ error: '引用を含む出力には引用の接続が必要です。' });
-    setCited({});
+    if (!slideCitationObjects(native).length) return setReady(true);
+    setReady(false);
     const controller = new AbortController();
-    captureSlideCitations(native, citations, 'export', controller.signal).then(
-      (drawings) => {
+    captureSlideCitationsByPage(native, citations, controller.signal).then(
+      (pages) => {
         if (controller.signal.aborted) return;
-        const content = {
-          ...native,
-          slides: native.slides.map((page) => ({
-            ...page,
-            objects: page.objects.map((o) => drawnCitationObject(o, drawings.get(o))),
-          })),
-        };
-        drawnFor.current = { native: canonicalJson(native), content };
-        setCited({ content });
+        drawnFor.current = { native: canonicalJson(native), pages };
+        setReady(true);
       },
-      (error: unknown) =>
-        !controller.signal.aborted &&
-        setCited({ error: error instanceof Error ? error.message : String(error) }),
+      () => undefined,
     );
     return () => controller.abort();
   }, [native, citations, revision]);
   /** The Host's capture must be the deck the citations were resolved for. */
-  const drawCitations = (captured: SlideContent) => {
+  const drawCitations = (captured: SlideContent, scope: SlideExportScope) => {
     if (!slideCitationObjects(captured).length) return captured;
     const drawn = drawnFor.current;
     if (!drawn || drawn.native !== canonicalJson(captured))
       throw Error('引用の解決後にデッキが変わりました。書き出しを開き直してください。');
-    return drawn.content;
+    return drawnExportDeck(captured, drawn.pages, scope);
   };
-  if (cited.error)
-    return (
-      <p role="alert">
-        {cited.error} <button onClick={close}>{t('Dismiss')}</button>
-      </p>
-    );
-  const content = cited.content;
-  if (!content) return <p role="status">{t('Opening PPTX export…')}</p>;
+  // The dialog gets the native deck: what it exports is always drawn for the chosen scope.
+  const content = native;
+  if (!ready) return <p role="status">{t('Opening PPTX export…')}</p>;
   return (
     <Suspense fallback={<p role="status">{t('Opening PPTX export…')}</p>}>
       <SlidePptxDialog
