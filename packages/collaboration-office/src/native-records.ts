@@ -20,6 +20,8 @@ export function records<T extends object>(
     taggedCollections?: readonly (keyof T & string)[];
     validRecordId?(value: unknown): boolean;
     fixedProjection?(content: T): unknown;
+    /** The refusal shown when fixedProjection changes (defaults to the mesh/rig wording). */
+    fixedProjectionReason?: string;
   },
 ): Schema<T> {
   const unsupported = (value: T) =>
@@ -33,7 +35,7 @@ export function records<T extends object>(
       fail('invalid-operation', '共同編集中は固定した参照元や素材を変更できません。');
     if (options?.fixedProjection &&
         canonical(options.fixedProjection(before)) !== canonical(options.fixedProjection(after)))
-      fail('invalid-operation', '共同編集中は固定したメッシュやリグの構造を変更できません。');
+      fail('invalid-operation', options.fixedProjectionReason ?? '共同編集中は固定したメッシュやリグの構造を変更できません。');
   }
   return {
     root,

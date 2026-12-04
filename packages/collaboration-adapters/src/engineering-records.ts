@@ -154,9 +154,19 @@ export const engineeringSchemas = {
       ],
       links: ['from', 'to', 'productIds', 'transport'],
     },
-    (doc) => doc.building || doc.objects.some((object) => object.look)
-      ? 'CAD・BIM を参照する工場は共同編集できません。'
-      : undefined,
+    undefined,
+    [],
+    {
+      // The Building and the CAD looks are pinned versions the shared session cannot keep with
+      // the record: they stay as opened. Objects carrying a look are neither added nor removed.
+      fixedProjection: (doc) => ({
+        building: doc.building ?? null,
+        looks: doc.objects.filter((object) => object.look)
+          .map((object) => [object.id, object.look])
+          .sort(([a], [b]) => String(a).localeCompare(String(b))),
+      }),
+      fixedProjectionReason: '共同編集中は工場の建物や CAD の見た目の参照を変更できません。',
+    },
   ),
   cosim: records<CosimDocument>(
     'cosim', isCosimDocument, ['name', 'bindings'], {},
