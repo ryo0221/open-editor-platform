@@ -424,6 +424,50 @@ describe('checked citation destination (O2a)', () => {
       .apply(deck());
     expect(() => wrongHandle.update(start, 'c1', 'h2').apply(start)).toThrow(/changed more/);
   });
+  it('needs a new handle when a move changes the stable address (6.6)', () => {
+    const d = checkedCitationDestination(destination(), destOptions);
+    const doc = d.insert(deck(), frame('f1'), { citationId: 'c1', handle: 'h1' }).apply(deck());
+    expect(() => d.move(doc, 'c1', frame('f2'))).toThrow(/needs a new handle/);
+    const moved = d.move(doc, 'c1', frame('f2'), 'h2').apply(doc);
+    expect(d.list(moved)[0]).toMatchObject({ handle: 'h2', place: frame('f2') });
+  });
+  it('rechecks preconditions on the content a prepared command is applied to', () => {
+    const d = checkedCitationDestination(destination(), destOptions);
+    const prepared = d.insert(deck(), frame('f2'), { citationId: 'c1', handle: 'h1' });
+    const dup = d.insert(deck(), frame('f2'), { citationId: 'c9', handle: 'h1' });
+    // Meanwhile another edit held c1 / h1 at f1.
+    const changed = d.insert(deck(), frame('f1'), { citationId: 'c1', handle: 'h1' }).apply(deck());
+    // Either the result list is malformed (two c1) or the postcondition fails; both refuse.
+    expect(() => prepared.apply(changed)).toThrow();
+    expect(() => dup.apply(changed)).toThrow(/changed more/);
+    const copy = d.duplicate(changed, 'c1', frame('f2'), { citationId: 'c2', handle: 'h2' });
+    expect(() => copy.apply(deck())).toThrow(/changed more/);
+  });
+  it('makes every citation command its own Undo step and rechecks activity after the package ran', () => {
+    let revoked = false;
+    const d = checkedCitationDestination(
+      destination({
+        insert: (_d, place, ref) => ({
+          type: 'citation.insert',
+          label: 'insert',
+          context: { origin: 'local', transactionId: 't1', mergeKey: 'typing' },
+          apply: (d: Deck) => {
+            revoked = true;
+            return setSlot(d, place.address.value as string, { schemaVersion: 1, ...ref });
+          },
+        }),
+      }),
+      {
+        ...destOptions,
+        assertActive: () => {
+          if (revoked) throw new Error('Registration revoked');
+        },
+      },
+    );
+    const command = d.insert(deck(), frame('f1'), { citationId: 'c1', handle: 'h1' });
+    expect(command.context).toEqual({ origin: 'local', transactionId: 't1', mergeKey: undefined });
+    expect(() => command.apply(deck())).toThrow(/revoked/);
+  });
   it('refuses operations the package does not declare', () => {
     const d = checkedCitationDestination(destination(), { ...destOptions, operations: ['insert'] });
     const doc = d.insert(deck(), frame('f1'), { citationId: 'c1', handle: 'h1' }).apply(deck());
