@@ -327,11 +327,13 @@ export function documentLeafText(node: PMNode) {
       : '';
 }
 
+/** Inline atoms whose plain text differs from their one ProseMirror position. */
+const inlineAtoms = ['live_quote', 'cited_value'];
 /** A quote occupies one ProseMirror position and its full displayed length in plain text. */
 export function documentTextOffset(node: PMNode, position: number) {
   let offset = position;
   node.forEach((child, start) => {
-    if (child.type.name === 'live_quote' && start < position)
+    if (inlineAtoms.includes(child.type.name) && start < position)
       offset += documentLeafText(child).length - child.nodeSize;
   });
   return offset;
@@ -344,7 +346,7 @@ export function documentTextPosition(
 ) {
   let position = offset;
   node.forEach((child, start) => {
-    if (child.type.name !== 'live_quote' || position <= start) return;
+    if (!inlineAtoms.includes(child.type.name) || position <= start) return;
     const length = documentLeafText(child).length;
     position =
       position < start + length

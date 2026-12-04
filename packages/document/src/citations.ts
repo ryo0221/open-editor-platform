@@ -182,9 +182,20 @@ export function createDocumentCitationDestination(
       const { schemaVersion: _version, ...rest } = content;
       return {
         ...rest,
+        // A paragraph or heading without runs reads as one run of its text, so a citation
+        // inserted into it (which materializes its runs) compares equal to the original.
         blocks: content.blocks
           .filter((b) => !b.citation)
-          .map((b) => (b.rich ? { ...b, rich: joined(b.rich.filter((s) => !s.citedValue)) } : b)),
+          .map((b) =>
+            textBlock(b) || b.rich
+              ? {
+                  ...b,
+                  rich: joined(
+                    (b.rich ?? (b.text ? [{ text: b.text }] : [])).filter((s) => !s.citedValue),
+                  ),
+                }
+              : b,
+          ),
       };
     },
     checkPlace(content, place) {

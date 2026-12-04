@@ -8,7 +8,7 @@ import {
   documentValuePlace,
   type DocumentCitationPosition,
 } from './citations';
-import { contentToNode, nodeToContent } from './engine';
+import { contentToNode, documentTextOffset, documentTextPosition, nodeToContent } from './engine';
 import { isDocument, migrateDocument, type DocumentContent } from './model';
 
 const doc = (): DocumentContent => ({
@@ -165,5 +165,55 @@ describe('Document as a citation destination (O2e)', () => {
     const back = nodeToContent(contentToNode(content), content);
     expect(back.schemaVersion).toBe(3);
     expect(d.list(back)).toEqual(d.list(content));
+  });
+
+  it('inserts a value into a paragraph that has no runs of its own', () => {
+    const d = destination();
+    const sparse: DocumentContent = {
+      schemaVersion: 2,
+      blocks: [{ id: 'p', type: 'paragraph', text: 'Hello' }],
+    };
+    where = {};
+    const content = d
+      .insert(sparse, documentValuePlace('p', 'v1'), { citationId: 'c1', handle: 'h1' })
+      .apply(sparse);
+    expect(content.blocks[0].rich?.map((s) => (s.citedValue ? '#' : s.text))).toEqual([
+      'Hello',
+      '#',
+    ]);
+  });
+
+  it('keeps inline IDs unique in the whole document', () => {
+    const d = destination();
+    where = {};
+    const content = d
+      .insert(doc(), documentValuePlace('p1', 'v1'), { citationId: 'c1', handle: 'h1' })
+      .apply(doc());
+    expect(d.checkPlace(content, documentValuePlace('p2', 'v1'))).toEqual([]);
+    const clash = structuredClone(content);
+    clash.blocks[1].rich = [
+      ...(clash.blocks[1].rich ?? []),
+      {
+        text: '',
+        citedValue: { id: 'v1', citation: { schemaVersion: 1, citationId: 'c2', handle: 'h2' } },
+      },
+    ];
+    expect(isDocument(clash)).toBe(false);
+  });
+
+  it('maps plain-text offsets past a cited value', () => {
+    const d = destination();
+    const base: DocumentContent = {
+      schemaVersion: 2,
+      blocks: [{ id: 'p', type: 'paragraph', text: 'aaaa', rich: [{ text: 'aaaa' }] }],
+    };
+    where = { runIndex: 0 };
+    const content = d
+      .insert(base, documentValuePlace('p', 'v1'), { citationId: 'c1', handle: 'h1' })
+      .apply(base);
+    const paragraph = contentToNode(content).firstChild!;
+    // Plain-text offset 1 is after the first "a": the atom (one position, no text) comes first.
+    expect(documentTextPosition(paragraph, 1)).toBe(2);
+    expect(documentTextOffset(paragraph, 2)).toBe(1);
   });
 });

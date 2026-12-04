@@ -926,12 +926,16 @@ function validDocumentCitations(d: DocumentContent): boolean {
   }
   const held = documentCitationEntries(d.blocks);
   if (!held.length) return true;
-  const places = held.map((h) => `${h.blockId}/${h.inlineId ?? ''}`);
+  // Inline IDs are unique in the whole document and never a block ID (the editor keeps node IDs
+  // unique document-wide, so a repeated one would be renamed under its handle).
+  const inline = held.flatMap((h) => (h.inlineId === undefined ? [] : [h.inlineId]));
+  const blockIds = new Set(d.blocks.map((b) => b.id));
   return (
     d.schemaVersion === 3 &&
     new Set(held.map((h) => h.citation.citationId)).size === held.length &&
     new Set(held.map((h) => h.citation.handle)).size === held.length &&
-    new Set(places).size === places.length
+    new Set(inline).size === inline.length &&
+    !inline.some((id) => blockIds.has(id))
   );
 }
 /** Copies never carry a citation: its handle is bound to one place (6.6). */
