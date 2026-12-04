@@ -127,12 +127,28 @@ export function checkedCitationSource(
   options: CheckedSourceOptions,
 ): CheckedCitationSource {
   const active = options.assertActive ?? (() => undefined);
+  /** Every package call (the validator included) runs only while the adapter may run. */
+  const call = <R>(f: () => R): R => {
+    active();
+    const result = f();
+    active();
+    return result;
+  };
+  const validate = (value: unknown) => call(() => options.validate(value));
+  const pkg = {
+    listTargets: (...a: Parameters<CitationSourceAdapter['listTargets']>) =>
+      call(() => adapter.listTargets(...a)),
+    checkSelector: (...a: Parameters<CitationSourceAdapter['checkSelector']>) =>
+      call(() => adapter.checkSelector(...a)),
+    compareTargets: (...a: Parameters<CitationSourceAdapter['compareTargets']>) =>
+      call(() => adapter.compareTargets(...a)),
+  };
   const snapshotOf = (snapshot: ReferenceSnapshot): ReferenceSnapshot => {
     if (!validReferenceSnapshot(snapshot) || snapshot.domain !== options.domain)
       throw new Error('Invalid citation source snapshot');
     // The package's validator gets a detached copy, never the caller's snapshot.
     const copy = freezeDeep(structuredClone(snapshot));
-    if (!options.validate(copy.content)) throw new Error('Invalid citation source snapshot');
+    if (!validate(copy.content)) throw new Error('Invalid citation source snapshot');
     return copy;
   };
   const declared = (kind: unknown, version: unknown) =>
@@ -153,7 +169,7 @@ export function checkedCitationSource(
         (typeof cursor !== 'string' || cursor.length > citationAdapterLimits.cursorLength)
       )
         throw new Error('Invalid cursor');
-      const result = adapter.listTargets(
+      const result = pkg.listTargets(
         input,
         Object.freeze({ kind: target.kind, version: target.version }),
         cursor,
@@ -185,7 +201,7 @@ export function checkedCitationSource(
     },
     checkSelector(snapshot, target) {
       active();
-      const problems = problemsCopy(adapter.checkSelector(snapshotOf(snapshot), targetOf(target)));
+      const problems = problemsCopy(pkg.checkSelector(snapshotOf(snapshot), targetOf(target)));
       active();
       return problems;
     },
@@ -203,7 +219,7 @@ export function checkedCitationSource(
       const format = options.registry.get(req.representation);
       if (!tuple || !format) throw new Error('Undeclared citation projection');
       // C3: the source Editor checks the selector before anything is projected.
-      if (problemsCopy(adapter.checkSelector(input, req.target)).length)
+      if (problemsCopy(pkg.checkSelector(input, req.target)).length)
         throw new Error('Invalid citation selector');
       active();
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -239,7 +255,7 @@ export function checkedCitationSource(
       const a = snapshotOf(before),
         b = snapshotOf(after);
       if (a.artifactId !== b.artifactId) throw new Error('Different artifacts');
-      const result = adapter.compareTargets(a, b, targetOf(target));
+      const result = pkg.compareTargets(a, b, targetOf(target));
       active();
       if (!COMPARISONS.includes(result)) throw new Error('Invalid target comparison');
       return result;
@@ -309,6 +325,24 @@ export function checkedCitationDestination<T>(
   options: CheckedDestinationOptions<T>,
 ): CheckedCitationDestination<T> {
   const active = options.assertActive ?? (() => undefined);
+  /** Every package call (the validator included) runs only while the adapter may run. */
+  const call = <R>(f: () => R): R => {
+    active();
+    const result = f();
+    active();
+    return result;
+  };
+  const validate = (value: unknown): value is T => call(() => options.validate(value));
+  const pkg: CitationDestinationAdapter<T> = {
+    list: (c) => call(() => adapter.list(c)),
+    withoutCitations: (c) => call(() => adapter.withoutCitations(c)),
+    checkPlace: (c, p) => call(() => adapter.checkPlace(c, p)),
+    insert: (c, p, r) => call(() => adapter.insert(c, p, r)),
+    update: (c, id, h) => call(() => adapter.update(c, id, h)),
+    move: (c, id, p, h) => call(() => adapter.move(c, id, p, h)),
+    remove: (c, id) => call(() => adapter.remove(c, id)),
+    duplicate: (c, id, p, r) => call(() => adapter.duplicate(c, id, p, r)),
+  };
   /** Carried-over check 1: the place must match an accepted address kind, version and placement. */
   const accepted = (place: CitationPlace) => acceptsPlace(options.accepts, place);
   /**
@@ -317,11 +351,11 @@ export function checkedCitationDestination<T>(
    */
   const isolated = (content: T): T => {
     const copy = freezeDeep(structuredClone(content));
-    if (!options.validate(copy)) throw new Error('Invalid destination content');
+    if (!validate(copy)) throw new Error('Invalid destination content');
     return copy;
   };
   const list = (content: T): readonly HeldCitation[] => {
-    const raw = adapter.list(isolated(content));
+    const raw = pkg.list(isolated(content));
     if (!Array.isArray(raw) || raw.length > citationAdapterLimits.held)
       throw new Error('Invalid citation list');
     const ids = new Set<string>();
@@ -364,8 +398,9 @@ export function checkedCitationDestination<T>(
    * before/after comparison below.
    */
   const rest = (content: T): string => {
+    const value = pkg.withoutCitations(isolated(content));
     try {
-      return canonicalJson(adapter.withoutCitations(isolated(content)));
+      return canonicalJson(value);
     } catch {
       throw new Error('Invalid content without citations');
     }
@@ -385,14 +420,14 @@ export function checkedCitationDestination<T>(
         active();
         const before = list(content);
         // The place is checked again on the content the command is applied to.
-        if (place && problemsCopy(adapter.checkPlace(isolated(content), place)).length)
+        if (place && problemsCopy(pkg.checkPlace(isolated(content), place)).length)
           throw new Error('Citation place is not available');
         const kept = rest(content);
         // The package ran (checkPlace, withoutCitations): check activity again before its command.
         active();
         // The command gets its own copy too; only its checked result reaches the caller.
         const next = apply(structuredClone(content));
-        if (!options.validate(next)) throw new Error('Invalid destination content');
+        if (!validate(next)) throw new Error('Invalid destination content');
         const after = list(next);
         if (!expect(before, after)) throw new Error('Citation command changed more than it named');
         // Nothing but citations may change (C4).
@@ -439,7 +474,7 @@ export function checkedCitationDestination<T>(
       active();
       const copy = placeCopy(place);
       if (!copy || !accepted(copy)) return Object.freeze(['place not accepted by this Editor']);
-      const problems = problemsCopy(adapter.checkPlace(isolated(content), copy));
+      const problems = problemsCopy(pkg.checkPlace(isolated(content), copy));
       active();
       return problems;
     },
@@ -450,10 +485,10 @@ export function checkedCitationDestination<T>(
         r = refOf(ref);
       if (exists(content, r.citationId) || usedHandle(content, r.handle))
         throw new Error('Citation or handle already present');
-      if (problemsCopy(adapter.checkPlace(isolated(content), p)).length)
+      if (problemsCopy(pkg.checkPlace(isolated(content), p)).length)
         throw new Error('Citation place is not available');
       return checked(
-        adapter.insert(isolated(content), p, r),
+        pkg.insert(isolated(content), p, r),
         (before, after) => {
           const added = byId(after).get(r.citationId);
           // Rechecked on the content the command is applied to, which may differ from `content`.
@@ -475,7 +510,7 @@ export function checkedCitationDestination<T>(
       const prepared = list(content).find((h) => h.citationId === citationId);
       if (!prepared || usedHandle(content, r.handle))
         throw new Error('Unknown citation or handle already present');
-      return checked(adapter.update(isolated(content), r.citationId, r.handle), (before, after) => {
+      return checked(pkg.update(isolated(content), r.citationId, r.handle), (before, after) => {
         const old = byId(before).get(r.citationId),
           now = byId(after).get(r.citationId);
         return (
@@ -502,7 +537,7 @@ export function checkedCitationDestination<T>(
       if (handle === undefined && !canonicalEqual(current.place.address, p.address))
         throw new Error('Moving to another address needs a new handle');
       return checked(
-        adapter.move(isolated(content), citationId, p, handle),
+        pkg.move(isolated(content), citationId, p, handle),
         (before, after) => {
           const old = byId(before).get(citationId),
             now = byId(after).get(citationId);
@@ -525,7 +560,7 @@ export function checkedCitationDestination<T>(
       active();
       if (!exists(content, citationId)) throw new Error('Unknown citation');
       return checked(
-        adapter.remove(isolated(content), citationId),
+        pkg.remove(isolated(content), citationId),
         (before, after) => !byId(after).has(citationId) && restSame(before, after, [citationId]),
       );
     },
@@ -541,7 +576,7 @@ export function checkedCitationDestination<T>(
       )
         throw new Error('Unknown citation, or new citation or handle already present');
       return checked(
-        adapter.duplicate(isolated(content), citationId, p, r),
+        pkg.duplicate(isolated(content), citationId, p, r),
         (before, after) => {
           const added = byId(after).get(r.citationId);
           return (
