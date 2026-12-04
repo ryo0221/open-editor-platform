@@ -298,6 +298,7 @@ function destination(
   const holder = (d: Deck, citationId: string) =>
     d.slots.find((s) => s.citation?.citationId === citationId)!;
   return {
+    withoutCitations: (d) => ({ slots: d.slots.map(({ citation: _c, ...slot }) => slot) }),
     list: (d) =>
       d.slots.flatMap((s): HeldCitation[] =>
         s.citation ? [{ ...s.citation, place: placeOf(s) }] : [],
@@ -442,6 +443,48 @@ describe('checked citation destination (O2a)', () => {
     expect(() => dup.apply(changed)).toThrow(/changed more/);
     const copy = d.duplicate(changed, 'c1', frame('f2'), { citationId: 'c2', handle: 'h2' });
     expect(() => copy.apply(deck())).toThrow(/changed more/);
+  });
+  it('rechecks the place on the content the command is applied to', () => {
+    const d = checkedCitationDestination(destination(), destOptions);
+    const prepared = d.insert(deck(), frame('f2'), { citationId: 'c1', handle: 'h1' });
+    // Meanwhile another citation took f2
+    const taken = d.insert(deck(), frame('f2'), { citationId: 'c2', handle: 'h2' }).apply(deck());
+    expect(() => prepared.apply(taken)).toThrow(/not available/);
+    const start = d.insert(deck(), frame('f1'), { citationId: 'c1', handle: 'h1' }).apply(deck());
+    const move = d.move(start, 'c1', frame('f2'), 'h3');
+    const blocked = d.insert(start, frame('f2'), { citationId: 'c2', handle: 'h2' }).apply(start);
+    expect(() => move.apply(blocked)).toThrow(/not available/);
+  });
+  it('refuses a command that changes content outside citations, or a strip that keeps them', () => {
+    const sloppy = checkedCitationDestination(
+      destination({
+        update: (_d, citationId, handle) => ({
+          type: 'citation.update',
+          label: 'update',
+          apply: (d: Deck) => ({
+            slots: d.slots.map((s) =>
+              s.citation?.citationId === citationId
+                ? { ...s, citation: { schemaVersion: 1 as const, citationId, handle } }
+                : s.id === 't1'
+                  ? { ...s, kind: 'frame' as const }
+                  : s,
+            ),
+          }),
+        }),
+      }),
+      destOptions,
+    );
+    const start = checkedCitationDestination(destination(), destOptions)
+      .insert(deck(), frame('f1'), { citationId: 'c1', handle: 'h1' })
+      .apply(deck());
+    expect(() => sloppy.update(start, 'c1', 'h2').apply(start)).toThrow(/outside citations/);
+    const keeps = checkedCitationDestination(
+      destination({ withoutCitations: (d) => d }),
+      destOptions,
+    );
+    expect(() =>
+      keeps.insert(deck(), frame('f1'), { citationId: 'c1', handle: 'h1' }).apply(deck()),
+    ).toThrow(/still holds a citation/);
   });
   it('makes every citation command its own Undo step and rechecks activity after the package ran', () => {
     let revoked = false;

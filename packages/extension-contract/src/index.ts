@@ -314,6 +314,11 @@ export type HeldCitation = Readonly<{
  */
 export interface CitationDestinationAdapter<T> {
   list(content: T): readonly HeldCitation[];
+  /**
+   * The content with every held citation taken out (no citation ID or handle left). The Host
+   * compares it before and after each command: a citation command must leave it unchanged.
+   */
+  withoutCitations(content: T): unknown;
   /** Problems of putting a citation at this place in this content. */
   checkPlace(content: T, place: CitationPlace): readonly string[];
   insert(content: T, place: CitationPlace, ref: CitationRef): EditorCommand<T>;

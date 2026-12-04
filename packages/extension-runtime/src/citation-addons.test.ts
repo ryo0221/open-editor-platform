@@ -180,6 +180,7 @@ describe('citation add-on declarations', () => {
     const base = counterExtension(hash);
     const destination = {
       list: () => [],
+      withoutCitations: (d: unknown) => d,
       checkPlace: () => [],
       insert: () => ({ type: 'x', label: 'x', apply: (c: never) => c }),
       update: () => ({ type: 'x', label: 'x', apply: (c: never) => c }),

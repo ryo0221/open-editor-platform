@@ -245,7 +245,16 @@ export async function loadVerifiedExtension<T>(
       ? undefined
       : bindAll(
           destination ?? {},
-          ['list', 'checkPlace', 'insert', 'update', 'move', 'remove', 'duplicate'],
+          [
+            'list',
+            'withoutCitations',
+            'checkPlace',
+            'insert',
+            'update',
+            'move',
+            'remove',
+            'duplicate',
+          ],
           'citation destination',
         );
   let operations: ExtensionDefinition<T>['operations'];

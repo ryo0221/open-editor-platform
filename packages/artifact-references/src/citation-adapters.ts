@@ -353,9 +353,26 @@ export function checkedCitationDestination<T>(
    * Wraps the package command so that applying it checks the result: valid content, and exactly
    * the expected change to the held citations. Anything else throws inside apply.
    */
+  /**
+   * The content outside its citations, as canonical JSON. It must not hold any of the handles or
+   * citation IDs, or the package did not take the citations out.
+   */
+  const rest = (content: T, held: readonly HeldCitation[]): string => {
+    let text: string;
+    try {
+      text = canonicalJson(adapter.withoutCitations(content));
+    } catch {
+      throw new Error('Invalid content without citations');
+    }
+    for (const h of held)
+      if (text.includes(JSON.stringify(h.handle)) || text.includes(JSON.stringify(h.citationId)))
+        throw new Error('Content without citations still holds a citation');
+    return text;
+  };
   const checked = (
     command: EditorCommand<T>,
     expect: (before: readonly HeldCitation[], after: readonly HeldCitation[]) => boolean,
+    place?: CitationPlace,
   ): EditorCommand<T> => {
     if (!command || typeof command.apply !== 'function') throw new Error('Invalid command');
     const apply = command.apply.bind(command);
@@ -366,10 +383,17 @@ export function checkedCitationDestination<T>(
       apply(content: T): T {
         active();
         const before = list(content);
+        // The place is checked again on the content the command is applied to.
+        if (place && problemsCopy(adapter.checkPlace(content, place)).length)
+          throw new Error('Citation place is not available');
+        const kept = rest(content, before);
         const next = apply(content);
         if (!options.validate(next)) throw new Error('Invalid destination content');
         const after = list(next);
         if (!expect(before, after)) throw new Error('Citation command changed more than it named');
+        // Nothing but citations may change (C4).
+        if (rest(next, [...before, ...after]) !== kept)
+          throw new Error('Citation command changed content outside citations');
         // The package ran in between: a registration revoked meanwhile must not reach history.
         active();
         return next;
@@ -401,6 +425,12 @@ export function checkedCitationDestination<T>(
       active();
       return list(content);
     },
+    withoutCitations(content: T): unknown {
+      active();
+      const value: unknown = JSON.parse(rest(contentOf(content), list(content)));
+      active();
+      return freezeDeep(value);
+    },
     checkPlace(content: T, place: CitationPlace) {
       active();
       const copy = placeCopy(place);
@@ -418,17 +448,21 @@ export function checkedCitationDestination<T>(
         throw new Error('Citation or handle already present');
       if (problemsCopy(adapter.checkPlace(content, p)).length)
         throw new Error('Citation place is not available');
-      return checked(adapter.insert(content, p, r), (before, after) => {
-        const added = byId(after).get(r.citationId);
-        // Rechecked on the content the command is applied to, which may differ from `content`.
-        return (
-          fresh(before, r) &&
-          !!added &&
-          added.handle === r.handle &&
-          canonicalEqual(added.place, p) &&
-          restSame(before, after, [r.citationId])
-        );
-      });
+      return checked(
+        adapter.insert(content, p, r),
+        (before, after) => {
+          const added = byId(after).get(r.citationId);
+          // Rechecked on the content the command is applied to, which may differ from `content`.
+          return (
+            fresh(before, r) &&
+            !!added &&
+            added.handle === r.handle &&
+            canonicalEqual(added.place, p) &&
+            restSame(before, after, [r.citationId])
+          );
+        },
+        p,
+      );
     },
     update(content: T, citationId: string, handle: string) {
       allow('update');
@@ -460,20 +494,24 @@ export function checkedCitationDestination<T>(
       // 6.6: a change of stable address needs a new handle (the envelope names the address).
       if (handle === undefined && !canonicalEqual(current.place.address, p.address))
         throw new Error('Moving to another address needs a new handle');
-      return checked(adapter.move(content, citationId, p, handle), (before, after) => {
-        const old = byId(before).get(citationId),
-          now = byId(after).get(citationId);
-        return (
-          !!old &&
-          (handle === undefined
-            ? canonicalEqual(old.place.address, p.address)
-            : !before.some((h) => h.handle === handle)) &&
-          !!now &&
-          now.handle === (handle ?? old.handle) &&
-          canonicalEqual(now.place, p) &&
-          restSame(before, after, [citationId])
-        );
-      });
+      return checked(
+        adapter.move(content, citationId, p, handle),
+        (before, after) => {
+          const old = byId(before).get(citationId),
+            now = byId(after).get(citationId);
+          return (
+            !!old &&
+            (handle === undefined
+              ? canonicalEqual(old.place.address, p.address)
+              : !before.some((h) => h.handle === handle)) &&
+            !!now &&
+            now.handle === (handle ?? old.handle) &&
+            canonicalEqual(now.place, p) &&
+            restSame(before, after, [citationId])
+          );
+        },
+        p,
+      );
     },
     remove(content: T, citationId: string) {
       allow('remove');
@@ -495,17 +533,21 @@ export function checkedCitationDestination<T>(
         usedHandle(content, r.handle)
       )
         throw new Error('Unknown citation, or new citation or handle already present');
-      return checked(adapter.duplicate(content, citationId, p, r), (before, after) => {
-        const added = byId(after).get(r.citationId);
-        return (
-          byId(before).has(citationId) &&
-          fresh(before, r) &&
-          !!added &&
-          added.handle === r.handle &&
-          canonicalEqual(added.place, p) &&
-          restSame(before, after, [r.citationId])
-        );
-      });
+      return checked(
+        adapter.duplicate(content, citationId, p, r),
+        (before, after) => {
+          const added = byId(after).get(r.citationId);
+          return (
+            byId(before).has(citationId) &&
+            fresh(before, r) &&
+            !!added &&
+            added.handle === r.handle &&
+            canonicalEqual(added.place, p) &&
+            restSame(before, after, [r.citationId])
+          );
+        },
+        p,
+      );
     },
   });
 }
