@@ -202,6 +202,7 @@ export class ExtensionRegistry {
         (!destinationAdapter ||
           typeof destinationAdapter.list !== 'function' ||
           typeof destinationAdapter.checkPlace !== 'function' ||
+          typeof destinationAdapter.withoutCitations !== 'function' ||
           destinationDeclaration!.operations.some(
             (name) => typeof destinationAdapter[name] !== 'function',
           )))

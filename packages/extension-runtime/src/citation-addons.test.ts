@@ -217,5 +217,15 @@ describe('citation add-on declarations', () => {
         admission,
       ),
     ).toThrow(/mismatch/);
+    expect(() =>
+      new ExtensionRegistry().install(
+        {
+          ...base,
+          manifest: manifest({ citations }) as never,
+          citationDestination: { ...destination, withoutCitations: undefined as never },
+        },
+        admission,
+      ),
+    ).toThrow(/mismatch/);
   });
 });
