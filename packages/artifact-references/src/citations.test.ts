@@ -12,6 +12,8 @@ import {
   defaultRepresentationRegistry,
   imagePngFormat,
   issueRequestProblems,
+  issuedPurposes,
+  captureLimits,
   matchCitation,
   parseCitationEnvelope,
   projectorIdentityProblems,
@@ -119,6 +121,7 @@ async function envelopeFor(bytes: Uint8Array, over: Partial<CitationEnvelope> = 
     },
     target: { kind: 'cell', version: 1, selector: { dimension: 'd-4' } },
     usage: 'value',
+    purposes: ['display', 'compute', 'export'],
     representation: QUANTITY_REPRESENTATION,
     projector: {
       package: { id: 'cad', version: '1.2.0', integrity: `sha256:${hex('b')}` },
@@ -285,6 +288,7 @@ describe('C15 usage × purpose', () => {
     const bytes = png();
     const env = await envelopeFor(bytes, {
       usage: 'display',
+      purposes: ['display', 'export'],
       representation: IMAGE_PNG_REPRESENTATION,
       destination: {
         artifactId: 'estimate-1',
@@ -783,5 +787,171 @@ describe('review fixes', () => {
         registry,
       }),
     ).toEqual({ ok: false, reason: 'unsupported-purpose' });
+  });
+});
+
+describe('second review fixes', () => {
+  it('validates the purposes bound to an envelope', async () => {
+    const env = await envelopeFor(quantityBytes);
+    for (const purposes of [[], ['display', 'display'], ['edit'], ['run'], undefined])
+      expect(citationEnvelopeProblems({ ...env, purposes })).not.toEqual([]);
+    expect(citationEnvelopeProblems({ ...env, purposes: ['compute'] })).toEqual([]);
+  });
+  it('keeps the source side narrowing: display-only value is never computed', async () => {
+    const sourceDisplayOnly: ProvidedCitation = { ...provides[1], purposes: ['display'] };
+    const destinationCompute: AcceptedCitation = { ...accepts[1], purposes: ['compute'] };
+    expect(issuedPurposes(sourceDisplayOnly, accepts[1])).toEqual(['display']);
+    expect(issuedPurposes(sourceDisplayOnly, destinationCompute)).toEqual([]);
+    expect(issuedPurposes(provides[1], accepts[1], ['display', 'compute', 'edit'])).toEqual([
+      'display',
+      'compute',
+    ]);
+    const wanted = {
+      target: { kind: 'cell', version: 1 },
+      usage: 'value' as const,
+      representation: QUANTITY_REPRESENTATION,
+      address: { kind: 'sheet-cell', version: 1 },
+      unit: 'mm',
+    };
+    expect(matchCitation([sourceDisplayOnly], [destinationCompute], wanted, registry)).toEqual({
+      ok: false,
+      reason: 'capability',
+    });
+    const m = matchCitation([sourceDisplayOnly], accepts, wanted, registry);
+    expect(m.ok && m.purposes).toEqual(['display']);
+    // The Host issued the envelope with the source's narrowing. The destination allows compute
+    // and the Host adds no restriction, yet compute is refused.
+    const env = await envelopeFor(quantityBytes, { purposes: ['display'] });
+    expect(
+      await verifyProjection({
+        request: request({ purpose: 'compute' }),
+        envelope: env,
+        bytes: quantityBytes,
+        accepts: [destinationCompute, accepts[1]],
+        registry,
+      }),
+    ).toEqual({ ok: false, reason: 'unsupported-purpose' });
+    expect(
+      (
+        await verifyProjection({
+          request: request({ purpose: 'display' }),
+          envelope: env,
+          bytes: quantityBytes,
+          accepts,
+          registry,
+        })
+      ).ok,
+    ).toBe(true);
+  });
+  it('ignores an overridden length or slice on a Uint8Array subclass', async () => {
+    const env = await envelopeFor(quantityBytes);
+    class Lying extends Uint8Array {
+      override get length() {
+        return 1;
+      }
+      override slice() {
+        return this;
+      }
+    }
+    const lying = new Lying(quantityBytes);
+    const result = await verifyProjection({
+      request: request(),
+      envelope: env,
+      bytes: lying,
+      accepts,
+      registry,
+    });
+    expect(result.ok && result.value).toEqual({ amount: '12', unit: 'mm', scale: 0 });
+    const tooLong = Buffer.alloc(quantityFormat.maxBytes + 1);
+    expect(
+      await verifyProjection({
+        request: request(),
+        envelope: { ...env, projection: { ...env.projection, bytes: tooLong.length } },
+        bytes: tooLong,
+        accepts,
+        registry,
+      }),
+    ).toEqual({ ok: false, reason: 'unavailable' });
+  });
+  it('refuses colour and metadata chunks other than sRGB', () => {
+    expect(imagePngFormat.decode(png(1, 1, [chunk('sRGB', new Uint8Array([0]))])).width).toBe(1);
+    for (const type of ['gAMA', 'cHRM', 'cICP', 'tEXt', 'iTXt', 'eXIf'])
+      expect(() => imagePngFormat.decode(png(1, 1, [chunk(type, new Uint8Array(4))]))).toThrow(
+        /not allowed/,
+      );
+  });
+  async function store() {
+    const twelve = quantityBytes;
+    const twenty = quantityFormat.encode({ amount: '20', unit: 'mm', scale: 0 });
+    const envTwelve = await envelopeFor(twelve);
+    const envTwenty = await envelopeFor(twenty);
+    return { twelve, twenty, envTwelve, envTwenty };
+  }
+  it('fails a capture when one handle comes back with two different envelopes', async () => {
+    const { twelve, twenty, envTwelve, envTwenty } = await store();
+    let calls = 0;
+    const flipping = {
+      resolve: async (): Promise<ResolveResult> =>
+        calls++ === 0
+          ? { ok: true, envelope: envTwelve, bytes: twelve }
+          : { ok: true, envelope: envTwenty, bytes: twenty },
+    };
+    const run = (resolver: typeof flipping) =>
+      captureCitations({
+        requests: [request(), request()],
+        resolver,
+        accepts,
+        registry,
+        stillCurrent: () => true,
+        signal: new AbortController().signal,
+      });
+    expect(await run(flipping)).toEqual({ ok: false, failed: 1, reason: 'inconsistent' });
+    const steady = {
+      resolve: async (): Promise<ResolveResult> => ({
+        ok: true,
+        envelope: envTwelve,
+        bytes: twelve,
+      }),
+    };
+    const same = await run(steady);
+    expect(same.ok && same.items.length).toBe(2);
+  });
+  it('bounds the number of citations and their total bytes, with no partial result', async () => {
+    const { twelve, envTwelve } = await store();
+    const resolver = {
+      resolve: async (): Promise<ResolveResult> => ({
+        ok: true,
+        envelope: envTwelve,
+        bytes: twelve,
+      }),
+    };
+    const run = (count: number, limits?: { citations?: number; totalBytes?: number }) =>
+      captureCitations({
+        requests: Array.from({ length: count }, () => request()),
+        resolver,
+        accepts,
+        registry,
+        limits,
+        stillCurrent: () => true,
+        signal: new AbortController().signal,
+      });
+    expect(await run(captureLimits.citations + 1)).toEqual({
+      ok: false,
+      failed: 0,
+      reason: 'limit',
+    });
+    expect(await run(3, { citations: 2 })).toEqual({ ok: false, failed: 0, reason: 'limit' });
+    expect(await run(3, { totalBytes: twelve.length * 2 })).toEqual({
+      ok: false,
+      failed: 2,
+      reason: 'limit',
+    });
+    // A Host cannot raise the bounds.
+    expect(await run(captureLimits.citations + 1, { citations: 10_000 })).toEqual({
+      ok: false,
+      failed: 0,
+      reason: 'limit',
+    });
+    expect((await run(3)).ok).toBe(true);
   });
 });

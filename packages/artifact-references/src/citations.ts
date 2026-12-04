@@ -68,6 +68,13 @@ export interface CitationEnvelope {
   source: CitationSource;
   target: CitationTarget;
   usage: CitationUsage;
+  /**
+   * Purposes this citation may be used for, fixed by the Host at issue: the usage's default
+   * purposes ∩ the source's `provides` tuple ∩ the destination's `accepts` tuple ∩ the Host's own
+   * restriction (`issuedPurposes`). Bound to the immutable handle, so a later check can only
+   * narrow it further.
+   */
+  purposes: CitationPurpose[];
   representation: RepresentationId;
   projector: ProjectorIdentity;
   projection: { digest: string; bytes: number; reproducible: boolean };
@@ -304,6 +311,7 @@ export function citationEnvelopeProblems(value: unknown): string[] {
     'source',
     'target',
     'usage',
+    'purposes',
     'representation',
     'projector',
     'projection',
@@ -323,6 +331,7 @@ export function citationEnvelopeProblems(value: unknown): string[] {
   problems.push(...sourceProblems(r.source, 'envelope.source'));
   problems.push(...targetProblems(r.target, 'envelope.target'));
   problems.push(...usageProblems(r.usage, 'envelope.usage'));
+  problems.push(...purposesProblems(r.usage, r.purposes, 'envelope.purposes'));
   problems.push(...representationIdProblems(r.representation, 'envelope.representation'));
   problems.push(...projectorIdentityProblems(r.projector, 'envelope.projector'));
   const projection = closed(r.projection, 'envelope.projection', [
@@ -446,22 +455,24 @@ export function allowedPurposes(
   const base = DEFAULT_CITATION_PURPOSES[usage] ?? [];
   return base.filter((p) => narrowing.every((n) => n === undefined || n.includes(p)));
 }
+/** A non-empty, duplicate-free subset of the usage's default purposes, in table order. */
+function purposesProblems(usage: unknown, purposes: unknown, path: string): string[] {
+  const defaults = DEFAULT_CITATION_PURPOSES[usage as CitationUsage] ?? [];
+  if (
+    !Array.isArray(purposes) ||
+    !purposes.length ||
+    new Set(purposes).size !== purposes.length ||
+    purposes.some((p) => !defaults.includes(p as CitationPurpose))
+  )
+    return [`${path}: must narrow the default purposes of the usage`];
+  return [];
+}
 function tupleBaseProblems(t: Record<string, unknown>, at: string): string[] {
-  const problems = [
+  return [
     ...usageProblems(t.usage, `${at}.usage`),
     ...representationIdProblems(t.representation, `${at}.representation`),
+    ...(t.purposes === undefined ? [] : purposesProblems(t.usage, t.purposes, `${at}.purposes`)),
   ];
-  if (t.purposes !== undefined) {
-    const defaults = DEFAULT_CITATION_PURPOSES[t.usage as CitationUsage] ?? [];
-    if (
-      !Array.isArray(t.purposes) ||
-      !t.purposes.length ||
-      new Set(t.purposes).size !== t.purposes.length ||
-      t.purposes.some((p) => !defaults.includes(p as CitationPurpose))
-    )
-      problems.push(`${at}.purposes: must narrow the default purposes of the usage`);
-  }
-  return problems;
 }
 /** Problems of a `references@1-draft` `provides` list (data only). */
 export function providedCitationsProblems(value: unknown, path = 'provides'): string[] {
@@ -562,8 +573,26 @@ export interface CitationWanted {
   unit?: string;
 }
 export type CitationMatch =
-  | { ok: true; provided: ProvidedCitation; accepted: AcceptedCitation }
+  | {
+      ok: true;
+      provided: ProvidedCitation;
+      accepted: AcceptedCitation;
+      /** The purposes both sides allow. The Host narrows them with `issuedPurposes`. */
+      purposes: readonly CitationPurpose[];
+    }
   | { ok: false; reason: 'capability' };
+/**
+ * Purposes the Host writes into a new envelope: the usage's defaults ∩ the source tuple ∩ the
+ * destination tuple ∩ the Host's restriction. Empty means the citation cannot be issued.
+ */
+export function issuedPurposes(
+  provided: Pick<ProvidedCitation, 'usage' | 'purposes'>,
+  accepted: Pick<AcceptedCitation, 'usage' | 'purposes'>,
+  hostPurposes?: readonly CitationPurpose[],
+): CitationPurpose[] {
+  if (provided.usage !== accepted.usage) return [];
+  return [...allowedPurposes(provided.usage, provided.purposes, accepted.purposes, hostPurposes)];
+}
 /**
  * A candidate only when the same usage and representation are in both `provides` and `accepts`,
  * the representation is registered, the target and the address (kind and version) match, and a
@@ -576,14 +605,16 @@ export function matchCitation(
   registry: RepresentationRegistry,
 ): CitationMatch {
   if (!registry.get(wanted.representation)) return { ok: false, reason: 'capability' };
-  const provided = provides.find(
+  // Every tuple counts; declaration order never decides. A pair is a candidate when both sides
+  // share at least one purpose.
+  const providedTuples = provides.filter(
     (p) =>
       p.usage === wanted.usage &&
       sameRepresentation(p.representation, wanted.representation) &&
       p.target.kind === wanted.target.kind &&
       p.target.version === wanted.target.version,
   );
-  const accepted = accepts.find(
+  const acceptedTuples = accepts.filter(
     (a) =>
       a.usage === wanted.usage &&
       sameRepresentation(a.representation, wanted.representation) &&
@@ -591,9 +622,12 @@ export function matchCitation(
       a.destination.address.version === wanted.address.version &&
       dimensionAccepted(a, wanted.unit),
   );
-  return provided && accepted
-    ? { ok: true, provided, accepted }
-    : { ok: false, reason: 'capability' };
+  for (const provided of providedTuples)
+    for (const accepted of acceptedTuples) {
+      const purposes = issuedPurposes(provided, accepted);
+      if (purposes.length) return { ok: true, provided, accepted, purposes };
+    }
+  return { ok: false, reason: 'capability' };
 }
 function dimensionAccepted(accepted: AcceptedCitation, unit: string | undefined): boolean {
   const dimensions = accepted.destination.dimensions;
@@ -619,6 +653,18 @@ export interface VerifyProjectionInput {
 export type VerifiedProjection<V = unknown> =
   | { ok: true; envelope: CitationEnvelope; value: V }
   | { ok: false; reason: 'unavailable' | 'unsupported-purpose' | 'capability' };
+const typedArrayLengthGetter = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype),
+  'length',
+)!.get!;
+function typedArrayLength(value: unknown): number | undefined {
+  if (!(value instanceof Uint8Array)) return undefined;
+  try {
+    return typedArrayLengthGetter.call(value) as number;
+  } catch {
+    return undefined;
+  }
+}
 async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -639,11 +685,6 @@ export async function verifyProjection<V = unknown>(
   if (resolveRequestProblems(request).length) return unavailable;
   if (citationEnvelopeProblems(input.envelope).length) return unavailable;
   const envelope = freezeDeep(JSON.parse(canonicalJson(input.envelope)) as CitationEnvelope);
-  // Copy first: the caller keeps no way to change the bytes between the digest and the decode.
-  if (!(input.bytes instanceof Uint8Array)) return unavailable;
-  // `new Uint8Array(typedArray)` copies through internal slots. A subclass's own `slice` (for
-  // example Node's Buffer, whose slice shares memory) is never called.
-  const bytes = new Uint8Array(input.bytes);
   if (
     envelope.handle !== request.handle ||
     envelope.citationId !== request.destination.citationId ||
@@ -652,8 +693,9 @@ export async function verifyProjection<V = unknown>(
   )
     return unavailable;
   // Every accepted tuple for this usage, representation and address type counts; declaration
-  // order never decides. The citation is usable when one of them allows the purpose and, for a
-  // quantity, the decoded dimension.
+  // order never decides. The citation is usable when one of them allows the purpose (together
+  // with the purposes bound to the envelope and the Host's restriction) and, for a quantity, the
+  // decoded dimension.
   const candidates = input.accepts.filter(
     (a) =>
       a.usage === envelope.usage &&
@@ -664,11 +706,21 @@ export async function verifyProjection<V = unknown>(
   const format = input.registry.get(envelope.representation);
   if (!candidates.length || !format) return { ok: false, reason: 'capability' };
   const forPurpose = candidates.filter((a) =>
-    allowedPurposes(envelope.usage, a.purposes, input.hostPurposes).includes(request.purpose),
+    allowedPurposes(envelope.usage, envelope.purposes, a.purposes, input.hostPurposes).includes(
+      request.purpose,
+    ),
   );
   if (!forPurpose.length) return { ok: false, reason: 'unsupported-purpose' };
+  // Length through the standard getter (a subclass cannot override it), checked before copying.
+  const length = typedArrayLength(input.bytes);
   const limit = Math.min(format.maxBytes, input.maxBytes ?? Infinity);
-  if (bytes.length !== envelope.projection.bytes || bytes.length > limit) return unavailable;
+  if (length === undefined || length !== envelope.projection.bytes || length > limit)
+    return unavailable;
+  // `new Uint8Array(typedArray)` copies through internal slots into a standard array. A
+  // subclass's own `slice` (Node's Buffer#slice shares memory) is never called, and nothing the
+  // caller does later reaches the bytes that are hashed and decoded.
+  const bytes = new Uint8Array(input.bytes as Uint8Array);
+  if (bytes.length !== length) return unavailable;
   if ((await sha256(bytes)) !== envelope.projection.digest) return unavailable;
   let value: V;
   try {
@@ -709,6 +761,11 @@ export function useQuantity(quantity: QuantityValue, use: QuantityUse): string {
 
 // ---- capture (14.2) ---------------------------------------------------------------------------
 
+/** Bounds of one capture. A Host may only lower them (`CaptureInput.limits`). */
+export const captureLimits = Object.freeze({
+  citations: 256,
+  totalBytes: 32 * 1024 * 1024,
+});
 export interface CaptureInput {
   requests: readonly ResolveRequest[];
   resolver: Pick<CitationResolver, 'resolve'>;
@@ -716,6 +773,8 @@ export interface CaptureInput {
   registry: RepresentationRegistry;
   maxBytes?: number;
   hostPurposes?: readonly CitationPurpose[];
+  /** Lower bounds set by the Host. Larger values are ignored. */
+  limits?: { citations?: number; totalBytes?: number };
   /** Checked right before the result is handed over: context, generation and Host conditions. */
   stillCurrent: () => boolean | Promise<boolean>;
   signal: AbortSignal;
@@ -728,15 +787,36 @@ export type CaptureResult =
   | {
       ok: false;
       failed: number;
-      reason: 'unavailable' | 'unsupported-purpose' | 'capability' | 'stale' | 'aborted';
+      reason:
+        | 'unavailable'
+        | 'unsupported-purpose'
+        | 'capability'
+        | 'stale'
+        | 'aborted'
+        | 'inconsistent'
+        | 'limit';
     };
 /**
  * Resolves and verifies every citation a computation or export uses, as one capture. If any one
  * fails, is aborted, or the context changed before the end, the whole capture fails and nothing
  * may be adopted or published.
+ *
+ * A handle is immutable, so within one capture the same handle must always come back with the
+ * same envelope (same digest, so the same bytes); any difference fails the whole capture as
+ * `inconsistent`. Repeating a handle is allowed and counts towards the limits each time. The
+ * number of citations and their total projection bytes are bounded (`captureLimits`, lowered by
+ * the Host); going over fails the whole capture as `limit`, with no partial result. Invariance
+ * across captures, sessions and saved versions stays the Host's responsibility.
  */
 export async function captureCitations(input: CaptureInput): Promise<CaptureResult> {
   const items: { request: ResolveRequest; envelope: CitationEnvelope; value: unknown }[] = [];
+  const bound = (own: number, host: number | undefined) =>
+    Number.isSafeInteger(host) && (host as number) >= 0 ? Math.min(own, host as number) : own;
+  const maxCitations = bound(captureLimits.citations, input.limits?.citations);
+  const maxTotal = bound(captureLimits.totalBytes, input.limits?.totalBytes);
+  if (input.requests.length > maxCitations) return { ok: false, failed: 0, reason: 'limit' };
+  const seen = new Map<string, string>();
+  let total = 0;
   for (let i = 0; i < input.requests.length; i++) {
     if (input.signal.aborted) return { ok: false, failed: i, reason: 'aborted' };
     const request = input.requests[i];
@@ -763,6 +843,13 @@ export async function captureCitations(input: CaptureInput): Promise<CaptureResu
       hostPurposes: input.hostPurposes,
     });
     if (!verified.ok) return { ok: false, failed: i, reason: verified.reason };
+    const canonical = canonicalJson(verified.envelope);
+    const earlier = seen.get(verified.envelope.handle);
+    if (earlier !== undefined && earlier !== canonical)
+      return { ok: false, failed: i, reason: 'inconsistent' };
+    seen.set(verified.envelope.handle, canonical);
+    total += verified.envelope.projection.bytes;
+    if (total > maxTotal) return { ok: false, failed: i, reason: 'limit' };
     items.push(
       Object.freeze({
         request: freezeDeep(JSON.parse(canonicalJson(request))),

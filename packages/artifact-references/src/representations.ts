@@ -179,9 +179,17 @@ function crc(bytes: Uint8Array, start: number, end: number) {
   return (c ^ 0xffffffff) >>> 0;
 }
 /**
- * Bounded structural check of a static PNG: signature, chunk lengths and CRCs, IHDR first, IEND
- * last with nothing after it. Animated PNG (`acTL`) and embedded colour profiles (`iCCP`) are
- * refused, so the pixels always mean sRGB. Pixel decoding stays a browser boundary.
+ * Chunks a `oep/image-png@1` projection may hold. Everything else is refused, including the
+ * chunks that would change how pixel values map to colour (`iCCP`, `gAMA`, `cHRM`, `cICP`,
+ * `mDCV`, `cLLI`), animation (`acTL`, `fcTL`, `fdAT`) and text metadata. Pixel values therefore
+ * always mean sRGB; an `sRGB` chunk may say so explicitly.
+ */
+const pngChunks = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'sRGB', 'tRNS', 'bKGD', 'pHYs']);
+/**
+ * Bounded **structural** check of a static PNG: signature, chunk lengths and CRCs, IHDR first,
+ * IEND last with nothing after it, IDAT present, only the allowed chunks. It does not decode the
+ * IDAT stream: whether the pixels decode is checked where the image is drawn or exported (stage
+ * O2), and an image that fails to decode there is treated as unavailable, never shown as success.
  */
 function pngInfo(bytes: Uint8Array): { width: number; height: number } {
   if (
@@ -218,7 +226,8 @@ function pngInfo(bytes: Uint8Array): { width: number; height: number } {
         throw new Error('PNG dimensions exceed the limit');
     }
     if (type === 'acTL') throw new Error('Animated PNG is not a static image');
-    if (type === 'iCCP') throw new Error('PNG colour profiles are not supported (sRGB only)');
+    if (!pngChunks.has(type))
+      throw new Error(`PNG chunk ${type} is not allowed (static sRGB images only)`);
     if (type === 'IDAT') idat = true;
     offset = end + 4;
     if (type === 'IEND') {

@@ -50,6 +50,7 @@ type CitationEnvelope = {
   };
   target: { kind: string; version: number; selector: unknown }; // selector は引用元の Editor が検証する
   usage: 'display' | 'value' | 'link' | 'derive';
+  purposes: ('display' | 'compute' | 'export' | 'edit')[]; // 発行のときに Host が決めた積（15 節）
   representation: RepresentationId; // 9.1
   projector: ProjectorIdentity; // 5 節
   projection: { digest: string; bytes: number; reproducible: boolean };
@@ -386,11 +387,13 @@ interface CitationIssuer {
 O1 で決めたこと：
 
 - **purpose は狭めるだけ**：組の `purposes` と Host の制限は、14.3 の表との積をとる。表に無い purpose を足す宣言は拒否する（広げる口は、必要になった段で足す）。
+- **purpose を handle に結ぶ**：Host は発行のときに、表 ∩ 引用元の組 ∩ 引用先の組 ∩ Host の制限（`issuedPurposes`）を封筒の `purposes` に書く。封筒は immutable なので、引用元の制限は解決・capture まで引き継がれる。`verifyProjection` は、封筒の `purposes` ∩ 引用先の組 ∩ そのときの Host の制限で確かめる（どれも狭めるだけ）。照合（`matchCitation`）は、両方の組に共通の purpose が無ければ断る。
 - **数量の bytes**：`{ amount, scale, unit }` の canonical JSON（UTF-8）だけ。`amount` は calculation-core の正規の decimal の文字列、`scale` は精度（小数の桁。`amount` はこれより細かくない）、`unit` は calculation-core の単位。空白・キーの順・重複キー・未知の欄は拒否する（同じ数量に二つの bytes と digest を作らない）。
 - **数量の次元**：accepts の `dimensions` は、その次元の calculation-core の単位で書く（`m`・`m2`・`currency:JPY:0`）。利用（`useQuantity`）は、同じ単位で精度が足りるときだけそのまま。単位や精度が違えば、丸めを明示した変換が要る。通貨は通貨の符号と桁で別の次元。
-- **PNG**：静的な PNG（sRGB）だけ。chunk の CRC・IHDR が先頭・IEND で終わり後ろに何も無いことを確かめ、`acTL`（アニメーション）と `iCCP`（色の profile）を拒否する。上限は 4 MiB・一辺 4096 px・16M 画素。値は検証した bytes の `data:image/png;base64,` だけ。
+- **PNG**：静的な PNG（sRGB）だけ。O1 の検査は**構造の検査**で、chunk の CRC・IHDR が先頭・IDAT がある・IEND で終わり後ろに何も無いことを確かめる。chunk は `IHDR`・`PLTE`・`IDAT`・`IEND`・`sRGB`・`tRNS`・`bKGD`・`pHYs` だけを許し、色の意味を変える chunk（`iCCP`・`gAMA`・`cHRM`・`cICP`・`mDCV`・`cLLI`）、アニメーション、文字の metadata を拒否する。画素の値はいつも sRGB として読む。IDAT が実際に復号できるかは、描画・静的な出力の境界（O2）で確かめ、復号できない画像は「解決できない」として扱い、成功として採用しない。上限は 4 MiB・一辺 4096 px・16M 画素。値は検証した bytes の `data:image/png;base64,` だけ。
 - **アドレスの版**：accepts の `destination.address` は `{ kind, version }`。封筒と要求のアドレス（`TypedValue`）の kind と version で照合し、値は canonical に一致を確かめる。
-- **verifyProjection**：bytes を最初に複製してから、長さ・上限（形式と Host の小さい方）・SHA-256・形式の validator の順に確かめ、複製から復元した値を凍結して返す。失敗の理由は `unavailable`・`unsupported-purpose`・`capability` だけ。
+- **verifyProjection**：長さを標準の getter で読んで上限（形式と Host の小さい方）と封筒の bytes 数を確かめてから、`new Uint8Array(…)` で標準の独立した配列に複製する（派生型の `slice`・`length` は使わない。Node の `Buffer#slice` は元と共有する view）。その複製に SHA-256・形式の validator をかけ、復元した値を凍結して返す。失敗の理由は `unavailable`・`unsupported-purpose`・`capability` だけ。
+- **capture**：同じ handle が一度の capture の中で違う封筒で返れば、全体を `inconsistent` で止める（同じ封筒での再利用は可）。件数（256）と投影の bytes の合計（32 MiB）に上限を置き、Host は下げるだけできる。超えたら全体を `limit` で止め、部分の結果を返さない。capture・セッション・保存版をまたぐ handle の不変性は Host の責務（O2 の試験で確かめる）。
 - **登録**：package の関数（投影・引用先のコマンド）の型は O2 で決める。それまで、新しい add-on を宣言した package の登録は断る（宣言は読めて照合に使える）。`references@0-draft` は今のまま。
 
-O1 で入れた受入の試験：C1、C2、C3（宣言に無い kind・version を照合で断る部分。selector の検証は O2 の adapter）、C5（名乗りの validator の部分）、C10 と 14.4 の追加、C11・C13 の capture の部分、C14、usage×purpose（14.3）。C4・C6〜C9・C12 は O2 以降。
+O1 で入れた受入の試験：C1、C2、C3（宣言に無い kind・version を照合で断る部分。selector の検証は O2 の adapter）、C5（名乗りの validator の部分）、C10 と 14.4 の追加、C11・C13 の capture の部分（同じ handle の矛盾・上限を含む）、C14、usage×purpose（14.3。引用元の制限の引き継ぎを含む）。C4・C6〜C9・C12 は O2 以降。
