@@ -152,7 +152,7 @@ manifest.addons.citations = {
 ```
 
 - 受け入れの組に、挿入先のアドレスの型・置き方・単位の次元を含める。
-- package の関数（引用先の Editor のコマンド。それぞれ 1 回の Undo で戻る）：`insert(address, { citationId, handle })`・`update(citationId, handle)`・`move(citationId, address, handle?)`・`remove(citationId)`・`duplicate(citationId, address, { citationId, handle })`。native content に書くのは `{ schemaVersion, citationId, handle }` だけ（U2）。ほかに `withoutCitations(content)`（引用をすべて取り除いた中身）を持ち、Host はコマンドの前後でそれが変わらないこと（引用のほかを変えないこと）と、引用の ID・handle が残っていないことを確かめる。
+- package の関数（引用先の Editor のコマンド。それぞれ 1 回の Undo で戻る）：`insert(address, { citationId, handle })`・`update(citationId, handle)`・`move(citationId, address, handle?)`・`remove(citationId)`・`duplicate(citationId, address, { citationId, handle })`。native content に書くのは `{ schemaVersion, citationId, handle }` だけ（U2）。ほかに `withoutCitations(content)`（引用をすべて取り除いた中身）を持ち、Host はコマンドの前後でそれが変わらないこと（引用のほかを変えないこと）を確かめる（どの操作も引用を変えるので、引用を取り除かない関数はこの比べで断られる）。
 - 引用先の validator は、`citationId` の重複、handle の形の不正、宣言に無いアドレスの型を拒否する。
 
 ### 6.3 照合
