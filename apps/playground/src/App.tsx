@@ -47,6 +47,9 @@ import { mergeBimParts } from './character/parts';
 import { ReferenceResolver } from '@editor-platform/artifact-references';
 import { nativeReferenceAdapters } from '@editor-platform/reference-adapters';
 import { artifactReferenceItems, captureArtifactReferences } from './artifact-references';
+import { browserDataCitationRenderer, decodeCitedImage } from './citations/browser-renderer';
+import { indexedDbCitationStores } from './citations/data-source';
+import { playgroundCitations } from './citations/playground-citations';
 import type { PrivateVideoEntry } from './private-video/catalog';
 import { relationProfile, isGraphDocument, validateGraph } from '@editor-platform/structured-graph';
 import { flushSync } from 'react-dom';
@@ -292,6 +295,24 @@ export default function App({
     [activeId],
   );
   const liveReferences = useMemo(() => savedExtensionReferences(activeId), [activeId]);
+  // O2: cross-artifact citations over the Library's saved artifacts (one Host per tab).
+  const citations = useMemo(
+    () =>
+      playgroundCitations({
+        records: () => recordsRef.current,
+        saved: () => [...referenceSavedRecords.current.values()],
+        editing: (id) => {
+          const session = sessions.current.get(id);
+          if (!session) return undefined;
+          const { sessionId, sequence } = session.revision;
+          return { content: () => session.content, revision: `${sessionId}:${sequence}` };
+        },
+        renderer: () => browserDataCitationRenderer(),
+        stores: () => indexedDbCitationStores(),
+        decodeImage: decodeCitedImage,
+      }),
+    [],
+  );
   /** Opens a cited business item: focuses it in its artifact and returns to the citing element. */
   const itemNavigation = useRef<
     (targetArtifactId: string, targetElementId: string, from: ItemRefSource) => boolean
@@ -1079,6 +1100,8 @@ export default function App({
       await verifyEstimateArtifact(saved);
       await verifyAnalysisArtifact(saved);
       await kindHooks(saved.kind).beforeVersion?.(saved);
+      const citationProblems = await citations.preflight(saved.id, saved.draft.content);
+      if (citationProblems.length) throw new Error(citationProblems[0]);
       const captured = await captureArtifactReferences(saved.draft.content, references);
       // Plain native versions can commit their owned capture while later native edits remain
       // in the draft. References and Geo resource admission retain strict identity checks.
@@ -1129,6 +1152,8 @@ export default function App({
       }
       setError('');
       setReason('');
+      // The saved version keeps its citations' handles (a failure leaves them to recover()).
+      void citations.retain(result.id, result.versions.at(-1)!.versionId).catch(() => undefined);
       editorEvents.emit('version', {
         artifactId: result.id,
         versionId: result.versions.at(-1)!.versionId,
@@ -1812,6 +1837,7 @@ export default function App({
     revealAddress,
     references,
     liveReferences,
+    citations: shared ? undefined : citations,
     itemReferences,
     loadErrors,
     animationCatalog,

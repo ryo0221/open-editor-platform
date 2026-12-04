@@ -35,6 +35,11 @@ function SlideHost({ host, content }: HostSurfaceProps<KindContent<typeof slideK
       }
       references={sharedSession ? undefined : host.references}
       liveReferences={host.shared ? undefined : host.liveReferences}
+      citations={
+        sharedSession
+          ? undefined
+          : host.citations?.connection(host.active.id, { insert: !host.readOnly })
+      }
       onCitationProposal={host.shared ? undefined : host.reviewCitationProposal}
       focusReferenceId={revealAddress?.elementId}
       focusAddress={revealAddress}

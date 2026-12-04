@@ -138,6 +138,9 @@ export async function exportPages(
         : await rasterizeSvg(page.svg, page.width, page.height, scale);
   }
   const entries = Object.entries(files);
+  // The content may have stopped being current while it was rendered.
+  lifecycle?.signal?.throwIfAborted();
+  lifecycle?.beforeDownload?.();
   if (entries.length === 1)
     downloadBlob(
       entries[0][0],

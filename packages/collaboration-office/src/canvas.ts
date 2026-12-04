@@ -1,3 +1,4 @@
+import { containsCrossCitation } from '@editor-platform/artifact-references/citations';
 import { assertNoSharedReference, containsSharedReference } from './reference-guard';
 import {
   copy,
@@ -282,8 +283,14 @@ function canvas<T>(
 export const sharedSlideMotionReason =
   '段・効果、ページの切り替え、書き出し設定を含むスライドの共同編集は未対応です。ローカルで編集してください。';
 
+export const sharedSlideCitationReason =
+  '成果物の引用を含むスライドの共同編集は未対応です。ローカルで編集してください。';
+
 export function unsupportedSlideContent(value: unknown) {
   const deck = value as Partial<SlideContent> | null | undefined;
+  // The shared Host has no citation resolver yet: every citation would be unresolved there.
+  if (deck?.schemaVersion === 4 && containsCrossCitation(deck.slides))
+    return sharedSlideCitationReason;
   if (
     (deck?.schemaVersion === 3 || deck?.schemaVersion === 4) &&
     (deck.exportSettings !== undefined ||

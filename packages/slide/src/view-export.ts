@@ -329,6 +329,7 @@ async function exportSlidesIn(
       output.scale,
       'slide-deck',
       manifest,
+      { signal: lifecycle.signal, beforeDownload },
     );
   }
 }

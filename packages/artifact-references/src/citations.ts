@@ -844,3 +844,28 @@ function freezeDeep<T>(value: T): T {
   }
   return value;
 }
+
+/**
+ * True when the value holds a cross-artifact citation ref anywhere (`{ schemaVersion: 1,
+ * citationId, handle }` under a `citation` key). Paths that copy content (templates, reusable
+ * parts) or that cannot resolve citations (shared editing) refuse such content.
+ */
+export function containsCrossCitation(value: unknown): boolean {
+  const seen = new Set<object>();
+  function visit(item: unknown): boolean {
+    if (!item || typeof item !== 'object' || seen.has(item)) return false;
+    seen.add(item);
+    const fields = Object.getOwnPropertyDescriptors(item);
+    const ref = fields.citation?.value as Record<string, unknown> | undefined;
+    if (
+      ref &&
+      typeof ref === 'object' &&
+      ref.schemaVersion === 1 &&
+      typeof ref.citationId === 'string' &&
+      typeof ref.handle === 'string'
+    )
+      return true;
+    return Object.values(fields).some((field) => 'value' in field && visit(field.value));
+  }
+  return visit(value);
+}
