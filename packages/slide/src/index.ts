@@ -9,3 +9,5 @@ export {
   type SlideDocumentPreview,
   type SlideDocumentSource,
 } from './view-from-document';
+export * from './citation-capture';
+export * from './citation-insert';

@@ -73,8 +73,8 @@ async function envelope(request: ResolveRequest, bytes: Uint8Array<ArrayBuffer>)
   };
   return e;
 }
+const listeners = new Set<(c: { handles: 'all' }) => void>();
 function connection(notifyDuringResolve: boolean): SlideCitationConnection {
-  const listeners = new Set<(c: { handles: 'all' }) => void>();
   return {
     destinationArtifactId: 'deck-1',
     version: () => ({ kind: 'editing', generation: 1 }),
@@ -120,5 +120,15 @@ describe('Slide export with citations (O2d-2)', () => {
       exportSlides(state(connection(true)), undefined, { format: 'svg', scope: 'all', scale: 1 }),
     ).rejects.toThrow();
     expect(exportPages).not.toHaveBeenCalled();
+  });
+
+  it('stops before the SVG/PNG download when a notice comes while the pages are rendered', async () => {
+    exportPages.mockImplementationOnce((async (...args: unknown[]) => {
+      listeners.forEach((n) => n({ handles: 'all' }));
+      (args[5] as { beforeDownload(): void }).beforeDownload();
+    }) as never);
+    await expect(
+      exportSlides(state(connection(false)), undefined, { format: 'png', scope: 'all', scale: 1 }),
+    ).rejects.toThrow(/引用/);
   });
 });
