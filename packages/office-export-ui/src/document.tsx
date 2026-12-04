@@ -18,10 +18,16 @@ function download(name: string, blob: Blob) {
 }
 export function DocumentDocxDialog({
   content,
+  drawCitations,
   onNavigate,
   onClose,
 }: {
   content: DocumentContent;
+  /**
+   * The document as drawn, for the native document the Host captured (cross-artifact citations
+   * resolved for export). Throws when that capture is not the document the drawing was made for.
+   */
+  drawCitations?(captured: DocumentContent): DocumentContent;
   onNavigate(address: DocumentExportAddress): void;
   onClose(): void;
 }) {
@@ -78,7 +84,7 @@ export function DocumentDocxDialog({
     };
     if (!isDocument(value.content))
       throw Error('The active artifact is no longer a Document. Reopen its export menu.');
-    return { ...value, content: value.content };
+    return { ...value, content: drawCitations ? drawCitations(value.content) : value.content };
   }
   async function prepare() {
     const attempt = ++generation.current;

@@ -218,6 +218,24 @@ describe('Document as a citation destination (O2e)', () => {
     expect(documentTextOffset(paragraph, 2)).toBe(1);
   });
 
+  it('inserts a value at a plain-text offset, splitting the run there', () => {
+    const d = destination();
+    const base: DocumentContent = {
+      schemaVersion: 2,
+      blocks: [{ id: 'p', type: 'paragraph', text: 'abcd', rich: [{ text: 'abcd', bold: true }] }],
+    };
+    where = { textOffset: 2 };
+    const content = d
+      .insert(base, documentValuePlace('p', 'v1'), { citationId: 'c1', handle: 'h1' })
+      .apply(base);
+    expect(content.blocks[0].rich!.map((s) => (s.citedValue ? '#' : s.text))).toEqual([
+      'ab',
+      '#',
+      'cd',
+    ]);
+    expect(content.blocks[0].rich![2].bold).toBe(true);
+  });
+
   it('keeps a cited value when the text next to it is edited', () => {
     const d = destination();
     const base: DocumentContent = {

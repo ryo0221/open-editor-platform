@@ -1,6 +1,14 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { canonicalJson } from '@editor-platform/artifact-core';
+import { captureDocumentCitations, type DocumentCitationConnection } from './citation-capture';
 import { Dialog, useWording } from '@editor-platform/editor-ui';
-import { rubyLimits, safeLink, type BlockType, type DocumentContent } from './model';
+import {
+  documentCitationEntries,
+  rubyLimits,
+  safeLink,
+  type BlockType,
+  type DocumentContent,
+} from './model';
 import { type DocumentActions } from './view-actions';
 import { type useFindReplace } from './view-hooks';
 import { blockLabels } from './view-model';
@@ -48,19 +56,72 @@ export function DocumentFindBar({
 }
 
 export function DocumentDocxExport({
-  content,
+  content: native,
+  citations,
   onClose,
   onNavigate,
 }: {
   content: DocumentContent;
+  citations?: DocumentCitationConnection;
   onClose: () => void;
   onNavigate: (blockId: string) => void;
 }) {
   const t = useWording();
+  const held = documentCitationEntries(native.blocks).length > 0;
+  // Citations are resolved for export as one capture before the dialog gets the document; one
+  // with a citation that is not usable is not exported.
+  const [cited, setCited] = useState<{ content?: DocumentContent; error?: string }>(() =>
+    held ? {} : { content: native },
+  );
+  // A Host change notice drops the drawn document; it is resolved again before any export.
+  const [revision, setRevision] = useState(0);
+  const drawnFor = useRef<{ native: string; content: DocumentContent } | undefined>(undefined);
+  useEffect(
+    () =>
+      citations?.resolver.subscribe(() => {
+        drawnFor.current = undefined;
+        setRevision((n) => n + 1);
+      }),
+    [citations],
+  );
+  useEffect(() => {
+    drawnFor.current = undefined;
+    if (!held) return setCited({ content: native });
+    if (!citations) return setCited({ error: '引用を含む出力には引用の接続が必要です。' });
+    setCited({});
+    const controller = new AbortController();
+    captureDocumentCitations(native, citations, controller.signal, () => true, true).then(
+      (content) => {
+        if (controller.signal.aborted) return;
+        drawnFor.current = { native: canonicalJson(native), content };
+        setCited({ content });
+      },
+      (error: unknown) =>
+        !controller.signal.aborted &&
+        setCited({ error: error instanceof Error ? error.message : String(error) }),
+    );
+    return () => controller.abort();
+  }, [native, citations, revision, held]);
+  /** The Host's capture must be the document the citations were resolved for. */
+  const drawCitations = (captured: DocumentContent) => {
+    if (!documentCitationEntries(captured.blocks).length) return captured;
+    const drawn = drawnFor.current;
+    if (!drawn || drawn.native !== canonicalJson(captured))
+      throw Error('引用の解決後に文書が変わりました。書き出しを開き直してください。');
+    return drawn.content;
+  };
+  if (cited.error)
+    return (
+      <p role="alert">
+        {cited.error} <button onClick={onClose}>{t('Dismiss')}</button>
+      </p>
+    );
+  if (!cited.content) return <p role="status">{t('Loading DOCX export…')}</p>;
   return (
     <Suspense fallback={<p role="status">{t('Loading DOCX export…')}</p>}>
       <DocumentDocxDialog
-        content={content}
+        content={cited.content}
+        drawCitations={drawCitations}
         onClose={onClose}
         onNavigate={(address) => {
           if (!address.blockId) return;

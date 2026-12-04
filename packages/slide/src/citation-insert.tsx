@@ -8,7 +8,6 @@ import { useEffect, useRef, useState } from 'react';
 import { newId } from '@editor-platform/artifact-core';
 import { checkedCitationDestination } from '@editor-platform/artifact-references/citations';
 import type { EditorCommand } from '@editor-platform/editor-core';
-import type { CitationPlace, CitationTargetRef } from '@editor-platform/extension-contract';
 import {
   createSlideCitationDestination,
   newSlideCitationObjectId,
@@ -18,37 +17,18 @@ import {
 } from './citations';
 import type { SlideCitationConnection } from './citation-capture';
 import { isDeck, type SlideContent } from './model';
+import type {
+  CitationChoice as SlideCitationChoice,
+  CitationInserter as SlideCitationInserter,
+} from '@editor-platform/artifact-references/citation-drawing';
 
-/** A saved artifact the Host lets this deck cite. */
-export interface SlideCitationSourceChoice {
-  artifactId: string;
-  label: string;
-}
-/** One target of the source's latest saved version, as the source Editor lists it. */
-export interface SlideCitationChoice {
-  label: string;
-  usage: 'display' | 'value';
-  target: CitationTargetRef;
-}
-export interface SlideCitationIssue {
-  sourceArtifactId: string;
-  choice: SlideCitationChoice;
-  citationId: string;
-  place: CitationPlace;
-  /** The editing generation the deck was at when the person asked. */
-  generation: number;
-}
-export type SlideCitationIssued =
-  | { ok: true; handle: string; operationId: string }
-  | { ok: false; reason: string };
-/** What the Host gives the surface to insert citations. */
-export interface SlideCitationInserter {
-  sources(): readonly SlideCitationSourceChoice[];
-  targets(sourceArtifactId: string, signal: AbortSignal): Promise<readonly SlideCitationChoice[]>;
-  issue(request: SlideCitationIssue, signal: AbortSignal): Promise<SlideCitationIssued>;
-  /** The insert did not land: the candidate handle is dropped. */
-  discard(operationId: string): Promise<void>;
-}
+export type {
+  CitationSourceChoice as SlideCitationSourceChoice,
+  CitationChoice as SlideCitationChoice,
+  CitationIssue as SlideCitationIssue,
+  CitationIssued as SlideCitationIssued,
+  CitationInserter as SlideCitationInserter,
+} from '@editor-platform/artifact-references/citation-drawing';
 
 const destination = () =>
   checkedCitationDestination(createSlideCitationDestination(), {

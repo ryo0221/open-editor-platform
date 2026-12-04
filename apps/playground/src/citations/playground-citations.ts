@@ -1,7 +1,7 @@
 /**
  * The Playground's citation wiring (stage O2d-3): one LocalCitationHost over the Library's saved
- * artifacts, a Slide connection per deck (resolve, decode, insert), the save-time preflight and
- * retention. Data is the only source in O2; Slide is the destination here (Document in O2e).
+ * artifacts, a connection per destination (resolve, decode, insert), the save-time preflight and
+ * retention. Data is the only source in O2; Slide (O2d) and Document (O2e) are the destinations.
  */
 import {
   defaultRepresentationRegistry,
@@ -15,13 +15,17 @@ import {
   createSlideCitationDestination,
   slideCitationAccepts,
 } from '@editor-platform/slide/citations';
+import { isDeck, type SlideCitationConnection } from '@editor-platform/slide';
 import {
-  isDeck,
-  type SlideCitationChoice,
-  type SlideCitationConnection,
-  type SlideCitationInserter,
-  type SlideContent,
-} from '@editor-platform/slide';
+  createDocumentCitationDestination,
+  documentCitationAccepts,
+} from '@editor-platform/document/cross-citations';
+import { isDocument } from '@editor-platform/document/model';
+import type { DocumentCitationConnection } from '@editor-platform/document';
+import type {
+  CitationChoice,
+  CitationInserter,
+} from '@editor-platform/artifact-references/citation-drawing';
 import type { DataCitationRenderer } from '@editor-platform/structured-data/citation-source';
 import type { Content, StoredArtifact } from '../model';
 import { dataCitationSource, savedCitationSnapshot } from './data-source';
@@ -57,6 +61,19 @@ export interface PlaygroundCitationDeps {
 
 type Change = { handles: readonly string[] | 'all' };
 const slideList = createSlideCitationDestination().list;
+const documentList = createDocumentCitationDestination().list;
+/** The citations a destination's content holds, by its kind (undefined: not a destination). */
+function heldIn(kind: string, content: unknown): readonly HeldCitation[] | undefined {
+  if (kind === 'slide') return isDeck(content) ? slideList(content) : undefined;
+  if (kind === 'document') return isDocument(content) ? documentList(content) : undefined;
+  return undefined;
+}
+const acceptsOf = (kind: string) =>
+  kind === 'slide'
+    ? slideCitationAccepts
+    : kind === 'document'
+      ? documentCitationAccepts
+      : undefined;
 
 /** Labels for the Data targets, in the order the picker shows them. */
 const DATA_KINDS = [
@@ -92,13 +109,14 @@ export function playgroundCitations(deps: PlaygroundCitationDeps) {
       content = deps.editing(id)?.content() ?? r.draft.content;
     } else
       content = persisted(id)?.versions.find((v) => v.versionId === version.versionId)?.content;
-    return isDeck(content) ? slideList(content) : undefined;
+    return heldIn(r.kind, content);
   }
   const destination = (id: string): LocalCitationDestination | undefined => {
     const r = record(id);
-    if (!r || r.kind !== 'slide') return undefined;
+    const accepts = r && acceptsOf(r.kind);
+    if (!accepts) return undefined;
     return {
-      accepts: slideCitationAccepts,
+      accepts,
       generation: () => generation(id),
       held: (version) => held(id, version),
       savedVersions: () => persisted(id)?.versions.map((v) => v.versionId) ?? [],
@@ -150,7 +168,7 @@ export function playgroundCitations(deps: PlaygroundCitationDeps) {
     },
   };
 
-  function inserter(deckId: string): SlideCitationInserter {
+  function inserter(destinationId: string): CitationInserter {
     return {
       sources: () =>
         deps
@@ -170,7 +188,7 @@ export function playgroundCitations(deps: PlaygroundCitationDeps) {
           contentHash: latest.contentHash,
         });
         if (!snapshot) return [];
-        const out: SlideCitationChoice[] = [];
+        const out: CitationChoice[] = [];
         for (const k of DATA_KINDS) {
           signal.throwIfAborted();
           // The first page of each kind; a long table lists its first rows only.
@@ -191,7 +209,7 @@ export function playgroundCitations(deps: PlaygroundCitationDeps) {
           {
             operationId,
             destination: {
-              artifactId: deckId,
+              artifactId: destinationId,
               citationId: request.citationId,
               address: request.place.address,
               base: { generation: request.generation },
@@ -222,33 +240,40 @@ export function playgroundCitations(deps: PlaygroundCitationDeps) {
     };
   }
 
-  const connections = new Map<string, SlideCitationConnection>();
+  const connections = new Map<string, SlideCitationConnection | DocumentCitationConnection>();
+  function connect(id: string, insert: boolean) {
+    const key = `${id}:${insert}`;
+    let c = connections.get(key);
+    if (!c) {
+      c = Object.freeze({
+        destinationArtifactId: id,
+        version: () => ({ kind: 'editing', generation: generation(id) ?? 0 }) as const,
+        resolver,
+        registry,
+        decodeImage: deps.decodeImage,
+        ...(insert ? { inserter: inserter(id) } : {}),
+      });
+      connections.set(key, c);
+    }
+    return c;
+  }
   return {
     /** The deck's connection (stable per deck, so the surface keeps its drawings). */
     connection(deckId: string, options: { insert: boolean }): SlideCitationConnection {
-      const key = `${deckId}:${options.insert}`;
-      let c = connections.get(key);
-      if (!c) {
-        c = Object.freeze({
-          destinationArtifactId: deckId,
-          version: () => ({ kind: 'editing', generation: generation(deckId) ?? 0 }) as const,
-          resolver,
-          registry,
-          decodeImage: deps.decodeImage,
-          ...(options.insert ? { inserter: inserter(deckId) } : {}),
-        });
-        connections.set(key, c);
-      }
-      return c;
+      return connect(deckId, options.insert);
+    },
+    /** The document's connection (stable per document). */
+    document(documentId: string, options: { insert: boolean }): DocumentCitationConnection {
+      return connect(documentId, options.insert);
     },
     /**
-     * Before a deck is saved (6.6 preflight): every citation object's ID and handle must be the
-     * pair the store issued for this deck at that place. A handle the store does not know (a
+     * Before a deck or document is saved (6.6 preflight): every citation's ID and handle must be
+     * the pair the store issued for this artifact at that place. A handle the store does not know (a
      * native copy without its store) is let through and resolves as unavailable.
      */
     async preflight(deckId: string, content: unknown): Promise<string[]> {
-      if (!isDeck(content)) return [];
-      const list = slideList(content as SlideContent);
+      const kind = record(deckId)?.kind ?? (isDeck(content) ? 'slide' : 'document');
+      const list = heldIn(kind, content) ?? [];
       if (!list.length) return [];
       const { host } = await start();
       const problems: string[] = [];
@@ -264,11 +289,11 @@ export function playgroundCitations(deps: PlaygroundCitationDeps) {
       }
       return problems;
     },
-    /** A saved version of the deck keeps the handles it holds (call after the write lands). */
+    /** A saved version of the deck or document keeps the handles it holds (call after the write lands). */
     async retain(deckId: string, versionId: string) {
       const r = persisted(deckId);
       const content = r?.versions.find((v) => v.versionId === versionId)?.content;
-      if (!isDeck(content) || !slideList(content).length) return;
+      if (!r || !heldIn(r.kind, content)?.length) return;
       await (await start()).host.retain(deckId, versionId);
     },
     /** Tells drawings to resolve again (access or the Library changed). */

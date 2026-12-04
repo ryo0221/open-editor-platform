@@ -2,6 +2,7 @@ import { useEffect, type RefObject } from 'react';
 import { type Root } from 'react-dom/client';
 import { EditorState, NodeSelection, TextSelection, type Transaction } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
+import { Fragment, Slice, type Node as PMNode } from 'prosemirror-model';
 import { newId } from '@editor-platform/artifact-core';
 import { documentPlugins, contentToNode, activeTextRange } from './engine';
 import { type createLocalDocumentCommand } from './local-engine-command';
@@ -15,7 +16,7 @@ import {
   type DocumentCallbacks,
   type DocumentTextBridge,
 } from './view-model';
-import { embeddedNodeView, listItemNodeView } from './view-node-views';
+import { citedValueNodeView, embeddedNodeView, listItemNodeView } from './view-node-views';
 
 export interface TypingGroup {
   key: string;
@@ -123,6 +124,32 @@ function dispatchTransaction(ctx: DocumentEditorContext, editor: EditorView, tr:
     if (citation) citation.error = error;
     else ctx.setError(error);
   }
+}
+
+/**
+ * Copies never carry a cross-artifact citation (its handle is bound to one place, design 6.6):
+ * a pasted or copy-dropped slice loses its cited figures and values. Moving by drag keeps them,
+ * since the citation stays the same one at the same address.
+ */
+export function withoutCopiedCitations(slice: Slice, moving: boolean): Slice {
+  if (moving) return slice;
+  let found = false;
+  const strip = (fragment: Fragment): Fragment => {
+    const kept: PMNode[] = [];
+    fragment.forEach((node) => {
+      if (
+        node.type.name === 'cited_value' ||
+        (node.type.name === 'embedded' && node.attrs.block?.citation)
+      ) {
+        found = true;
+        return;
+      }
+      kept.push(node.isLeaf ? node : node.copy(strip(node.content)));
+    });
+    return Fragment.from(kept);
+  };
+  const content = strip(slice.content);
+  return found ? new Slice(content, slice.openStart, slice.openEnd) : slice;
 }
 
 function insertDroppedImage(ctx: DocumentEditorContext, files: FileList | undefined | null) {
@@ -269,9 +296,12 @@ function createDocumentEditor(ctx: DocumentEditorContext, mount: HTMLDivElement,
       embedded: (node) =>
         embeddedNodeView(node, { callbacks, embeddedViews: ctx.embeddedViews, roots }),
       list_item: (node, view, getPos) => listItemNodeView(node, view, getPos, callbacks),
+      cited_value: (node) =>
+        citedValueNodeView(node, { callbacks, embeddedViews: ctx.embeddedViews, roots }),
     },
     dispatchTransaction: (tr) => dispatchTransaction(ctx, editor, tr),
     handlePaste: (_view, event) => insertDroppedImage(ctx, event.clipboardData?.files),
+    transformPasted: (slice, view) => withoutCopiedCitations(slice, !!view.dragging?.move),
     handleDrop: (_view, event) => insertDroppedImage(ctx, event.dataTransfer?.files),
     handleKeyDown: (view, event) => handleKeyDown(ctx, view, event),
   });
