@@ -455,6 +455,14 @@ describe('checked citation destination (O2a)', () => {
     const blocked = d.insert(start, frame('f2'), { citationId: 'c2', handle: 'h2' }).apply(start);
     expect(() => move.apply(blocked)).toThrow(/not available/);
   });
+  it('accepts citation IDs and handles that equal unrelated strings in the content', () => {
+    const d = checkedCitationDestination(destination(), destOptions);
+    // The frame's own ID is 'f1', the same text as the new citation's ID
+    const doc = d.insert(deck(), frame('f1'), { citationId: 'f1', handle: 't1' }).apply(deck());
+    expect(d.list(doc)).toEqual([
+      { schemaVersion: 1, citationId: 'f1', handle: 't1', place: frame('f1') },
+    ]);
+  });
   it('refuses a command that changes content outside citations, or a strip that keeps them', () => {
     const sloppy = checkedCitationDestination(
       destination({
@@ -484,7 +492,7 @@ describe('checked citation destination (O2a)', () => {
     );
     expect(() =>
       keeps.insert(deck(), frame('f1'), { citationId: 'c1', handle: 'h1' }).apply(deck()),
-    ).toThrow(/still holds a citation/);
+    ).toThrow(/outside citations/);
   });
   it('makes every citation command its own Undo step and rechecks activity after the package ran', () => {
     let revoked = false;

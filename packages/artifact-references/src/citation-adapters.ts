@@ -354,20 +354,16 @@ export function checkedCitationDestination<T>(
    * the expected change to the held citations. Anything else throws inside apply.
    */
   /**
-   * The content outside its citations, as canonical JSON. It must not hold any of the handles or
-   * citation IDs, or the package did not take the citations out.
+   * The content outside its citations, as canonical JSON. Every citation command changes some
+   * citation, so a strip that keeps citations (or returns the content as it is) fails the
+   * before/after comparison below.
    */
-  const rest = (content: T, held: readonly HeldCitation[]): string => {
-    let text: string;
+  const rest = (content: T): string => {
     try {
-      text = canonicalJson(adapter.withoutCitations(content));
+      return canonicalJson(adapter.withoutCitations(content));
     } catch {
       throw new Error('Invalid content without citations');
     }
-    for (const h of held)
-      if (text.includes(JSON.stringify(h.handle)) || text.includes(JSON.stringify(h.citationId)))
-        throw new Error('Content without citations still holds a citation');
-    return text;
   };
   const checked = (
     command: EditorCommand<T>,
@@ -386,13 +382,13 @@ export function checkedCitationDestination<T>(
         // The place is checked again on the content the command is applied to.
         if (place && problemsCopy(adapter.checkPlace(content, place)).length)
           throw new Error('Citation place is not available');
-        const kept = rest(content, before);
+        const kept = rest(content);
         const next = apply(content);
         if (!options.validate(next)) throw new Error('Invalid destination content');
         const after = list(next);
         if (!expect(before, after)) throw new Error('Citation command changed more than it named');
         // Nothing but citations may change (C4).
-        if (rest(next, [...before, ...after]) !== kept)
+        if (rest(next) !== kept)
           throw new Error('Citation command changed content outside citations');
         // The package ran in between: a registration revoked meanwhile must not reach history.
         active();
@@ -427,7 +423,7 @@ export function checkedCitationDestination<T>(
     },
     withoutCitations(content: T): unknown {
       active();
-      const value: unknown = JSON.parse(rest(contentOf(content), list(content)));
+      const value: unknown = JSON.parse(rest(contentOf(content)));
       active();
       return freezeDeep(value);
     },
