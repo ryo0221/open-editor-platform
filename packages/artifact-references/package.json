@@ -8,7 +8,8 @@
     "./react": "./src/react.tsx",
     "./items": "./src/items.ts",
     "./item-react": "./src/item-react.tsx",
-    "./citations": "./src/citations.ts"
+    "./citations": "./src/citations.ts",
+    "./testing/png": "./src/testing/png.ts"
   },
   "dependencies": {
     "@editor-platform/artifact-core": "*",
