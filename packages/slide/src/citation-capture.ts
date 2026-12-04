@@ -7,6 +7,9 @@
  */
 import {
   captureCitations,
+  IMAGE_PNG_REPRESENTATION,
+  QUANTITY_REPRESENTATION,
+  sameRepresentation,
   type AcceptedCitation,
   type CitationPurpose,
   type CitationResolver,
@@ -116,7 +119,18 @@ export async function captureSlideCitations(
   }
   for (const [i, item] of captured.items.entries()) {
     const object = entries[i].object;
-    if (object.type === 'image') {
+    // The answer must be what this object draws: an image object shows a display image, a text
+    // object a value (a native edit could have changed the object's type under its handle).
+    const image = object.type === 'image';
+    if (
+      item.envelope.usage !== (image ? 'display' : 'value') ||
+      !sameRepresentation(
+        item.envelope.representation,
+        image ? IMAGE_PNG_REPRESENTATION : QUANTITY_REPRESENTATION,
+      )
+    )
+      throw new Error(`引用の形がオブジェクトと合いません（${object.id}）。`);
+    if (image) {
       const image = item.value as ImagePngValue;
       try {
         await connection.decodeImage(image.src, signal);
@@ -178,7 +192,20 @@ export function drawnCitationObject(
   if (drawing?.status === 'ready' && 'src' in drawing)
     return { ...rest, src: drawing.src, alt: object.alt ?? 'Cited image' };
   if (drawing?.status === 'ready' && 'text' in drawing) return { ...rest, text: drawing.text };
+  // An image without a source draws nothing: an unresolved image is drawn as a framed box with
+  // the placeholder text, so the person sees it is there.
   return object.type === 'image'
-    ? { ...rest, alt: UNRESOLVED_CITATION_TEXT }
+    ? {
+        ...rest,
+        type: 'shape',
+        shape: 'rectangle',
+        src: undefined,
+        fill: '#f3f4f6',
+        stroke: '#9ca3af',
+        strokeWidth: 1,
+        dash: '6 4',
+        text: UNRESOLVED_CITATION_TEXT,
+        alt: UNRESOLVED_CITATION_TEXT,
+      }
     : { ...rest, text: UNRESOLVED_CITATION_TEXT };
 }

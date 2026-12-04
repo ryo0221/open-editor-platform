@@ -432,6 +432,7 @@ function SlideSurfaceEditor({
     references,
     liveReferences,
     citations,
+    citationDrawings,
     apply,
     choose,
     setError,
@@ -913,28 +914,50 @@ function PptxExport({
   const [cited, setCited] = useState<{ content?: SlideContent; error?: string }>(() =>
     slideCitationObjects(native).length ? {} : { content: native },
   );
+  // A Host change notice drops the drawn deck; it is resolved again before any export.
+  const [revision, setRevision] = useState(0);
+  const drawnFor = useRef<{ native: string; content: SlideContent } | undefined>(undefined);
+  useEffect(
+    () =>
+      citations?.resolver.subscribe(() => {
+        drawnFor.current = undefined;
+        setRevision((n) => n + 1);
+      }),
+    [citations],
+  );
   useEffect(() => {
+    drawnFor.current = undefined;
     if (!slideCitationObjects(native).length) return setCited({ content: native });
     if (!citations) return setCited({ error: '引用を含む出力には引用の接続が必要です。' });
+    setCited({});
     const controller = new AbortController();
     captureSlideCitations(native, citations, 'export', controller.signal).then(
-      (drawings) =>
-        !controller.signal.aborted &&
-        setCited({
-          content: {
-            ...native,
-            slides: native.slides.map((page) => ({
-              ...page,
-              objects: page.objects.map((o) => drawnCitationObject(o, drawings.get(o))),
-            })),
-          },
-        }),
+      (drawings) => {
+        if (controller.signal.aborted) return;
+        const content = {
+          ...native,
+          slides: native.slides.map((page) => ({
+            ...page,
+            objects: page.objects.map((o) => drawnCitationObject(o, drawings.get(o))),
+          })),
+        };
+        drawnFor.current = { native: canonicalJson(native), content };
+        setCited({ content });
+      },
       (error: unknown) =>
         !controller.signal.aborted &&
         setCited({ error: error instanceof Error ? error.message : String(error) }),
     );
     return () => controller.abort();
-  }, [native, citations]);
+  }, [native, citations, revision]);
+  /** The Host's capture must be the deck the citations were resolved for. */
+  const drawCitations = (captured: SlideContent) => {
+    if (!slideCitationObjects(captured).length) return captured;
+    const drawn = drawnFor.current;
+    if (!drawn || drawn.native !== canonicalJson(captured))
+      throw Error('引用の解決後にデッキが変わりました。書き出しを開き直してください。');
+    return drawn.content;
+  };
   if (cited.error)
     return (
       <p role="alert">
@@ -949,6 +972,7 @@ function PptxExport({
         content={content}
         selectedPageIds={pages}
         isComposing={isComposing}
+        drawCitations={drawCitations}
         resolveReference={
           liveReferences &&
           ((reference) =>
