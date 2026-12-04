@@ -19,6 +19,7 @@ import {
   type ProposedCommands,
 } from '@editor-platform/editor-core';
 import { isDeck } from '@editor-platform/slide/model';
+import { heldCitationsIn } from '../citations/playground-citations';
 import { validContent, type Content } from '../model';
 import { proposalAdapter } from './proposal-runtime';
 
@@ -88,6 +89,20 @@ function citationChanges(before: Content, after: Content) {
   });
 }
 
+/**
+ * O2 refuses a proposal that changes a cross-artifact citation (design §8, C13): the proposal path
+ * has no issuer, so a held citation must stay as it is (same ID, handle and place) and none may
+ * be added, copied or removed. A proposal may still edit the content around an unchanged one.
+ */
+export const proposalCitationRefusal =
+  '成果物の引用を変える提案は未対応です。引用はエディタで操作してください。';
+function assertSameCrossCitations(kind: string, before: Content, after: Content) {
+  const held = (content: Content) =>
+    (heldCitationsIn(kind, content) ?? []).map((item) => canonicalJson(item)).sort();
+  if (canonicalJson(held(before)) !== canonicalJson(held(after)))
+    throw new Error(proposalCitationRefusal);
+}
+
 function citationSummary(reference: LiveReference | undefined) {
   if (!reference) return undefined;
   const { source, snapshot, presentation } = reference;
@@ -109,6 +124,7 @@ function citationAdapter(draft: Draft): ProposalDiffAdapter<Content> | undefined
         )),
     diff(before, after) {
       if (!validContent(draft.kind, after)) throw new Error('引用の形式または資源上限が不正です。');
+      assertSameCrossCitations(draft.kind, before, after);
       const changes = citationChanges(before, after);
       const diff = native?.diff(before, after) ?? {
         changes: [],
@@ -161,6 +177,8 @@ export async function applyLocalProposal(
       throw new Error('The draft changed. Reject this stale proposal and request a new one.');
   }
   assertCurrent();
+  if (review.domain === 'document' || review.domain === 'slide')
+    assertSameCrossCitations(review.domain, preview.baseContent, preview.content);
   const changes = citationChanges(preview.baseContent, preview.content);
   for (const { old, next } of changes) {
     const { provider, destinationArtifactId } = connection;

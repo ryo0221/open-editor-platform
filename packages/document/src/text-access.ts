@@ -140,7 +140,7 @@ export function documentTextEditCommand(
     )
       throw new Error('Text range is outside ' + edit.segmentId);
     const start = documentTextPosition(block.node, edit.start);
-    const end = documentTextPosition(block.node, edit.end, 'end');
+    const end = edit.start === edit.end ? start : documentTextPosition(block.node, edit.end, 'end');
     if (
       documentTextOffset(block.node, start) !== edit.start ||
       documentTextOffset(block.node, end) !== edit.end

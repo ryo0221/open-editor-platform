@@ -3,6 +3,7 @@ import { type Node as ProseMirrorNode } from 'prosemirror-model';
 import { type EditorView, type NodeView } from 'prosemirror-view';
 import { Embedded } from './view-parts';
 import { type DocumentCallbacks } from './view-model';
+import { drawnValueText } from './citation-capture';
 
 export interface DocumentNodeViewContext {
   callbacks: { current: DocumentCallbacks };
@@ -23,6 +24,7 @@ export function embeddedNodeView(node: ProseMirrorNode, ctx: DocumentNodeViewCon
         block={node.attrs.block}
         references={ctx.callbacks.current.references}
         liveReferences={ctx.callbacks.current.liveReferences}
+        citationDrawing={ctx.callbacks.current.citationDrawings?.get(node.attrs.id)}
       />,
     );
   ctx.embeddedViews.current.add(render);
@@ -87,5 +89,37 @@ export function listItemNodeView(
       return true;
     },
     stopEvent: (e) => e.target === check,
+  } satisfies NodeView;
+}
+
+/**
+ * A cited value (O2e): the value the Host's resolver answers for display, or the placeholder
+ * while it is not resolved. The atom has no text of its own; copies never carry it.
+ */
+export function citedValueNodeView(node: ProseMirrorNode, ctx: DocumentNodeViewContext): NodeView {
+  const dom = document.createElement('span');
+  dom.className = 'ep-cited-value';
+  dom.contentEditable = 'false';
+  const render = () => {
+    const drawing = ctx.callbacks.current.citationDrawings?.get(node.attrs.id);
+    dom.dataset.citedValue = node.attrs.id;
+    dom.dataset.status = drawing?.status ?? 'pending';
+    dom.textContent = drawnValueText(drawing);
+    dom.title = drawing?.status === 'ready' ? '成果物からの引用' : '引用を解決できません';
+  };
+  ctx.embeddedViews.current.add(render);
+  render();
+  return {
+    dom,
+    update(next) {
+      if (next.type !== node.type) return false;
+      node = next;
+      render();
+      return true;
+    },
+    destroy() {
+      ctx.embeddedViews.current.delete(render);
+    },
+    ignoreMutation: () => true,
   } satisfies NodeView;
 }

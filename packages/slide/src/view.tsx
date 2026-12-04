@@ -11,6 +11,7 @@ import {
   Suspense,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useLayoutEffect,
   useRef,
@@ -18,6 +19,18 @@ import {
 } from 'react';
 import { EditorExportGuardContext, EditorInputsContext } from '@editor-platform/editor-ui';
 import './styles.css';
+import {
+  captureSlideCitationsByPage,
+  displaySlideCitations,
+  drawnCitationObject,
+  drawnExportDeck,
+  slideCitationObjects,
+  type SlideExportPages,
+  type SlideExportScope,
+  type SlideCitationConnection,
+  type SlideCitationDrawing,
+} from './citation-capture';
+import { SlideCitationInsertTools } from './citation-insert';
 import { flushSync } from 'react-dom';
 import { FileText } from 'lucide-react';
 import { canonicalJson, deepFreeze, isDeepFrozen, newId } from '@editor-platform/artifact-core';
@@ -95,7 +108,8 @@ function canvasTarget(object: SlideObject, index: number): SlideCanvasTarget {
     textDrawing: slideDrawing(object),
     parentId: object.groupId,
     label: `${object.type} object ${index + 1}`,
-    editableText: !object.liveQuote && (object.type === 'text' || object.type === 'shape'),
+    editableText:
+      !object.liveQuote && !object.citation && (object.type === 'text' || object.type === 'shape'),
     hitBox: object.type === 'text',
     container: object.type === 'group',
   };
@@ -123,6 +137,8 @@ export interface SlideSurfaceProps
   documentConversion?: SlideDocumentHost;
   layout?: Partial<EditorLayoutProps>;
   focusAddress?: ElementAddress;
+  /** The Host's citation resolver for cross-artifact citations (schema 4 objects). */
+  citations?: SlideCitationConnection;
 }
 /** Selects the slide containing a newly focused element address (or the addressed slide). */
 function useFocusAddress(
@@ -144,6 +160,31 @@ function useFocusAddress(
     setActiveId(page.id);
     setSelected(page.id === focusAddress.elementId ? [] : [focusAddress.elementId]);
   }, [focusAddress, slides]);
+}
+/**
+ * What each citation object draws, resolved for display through the Host and verified (an image's
+ * pixels decoded). Resolved again when the deck or the connection changes, or the Host says access
+ * or retention changed; until then, an object that is not resolved shows the placeholder.
+ */
+function useSlideCitationDrawings(
+  content: SlideContent,
+  citations: SlideCitationConnection | undefined,
+) {
+  const [drawings, setDrawings] = useState(new Map<string, SlideCitationDrawing>());
+  const [revision, setRevision] = useState(0);
+  useEffect(() => citations?.resolver.subscribe(() => setRevision((n) => n + 1)), [citations]);
+  useEffect(() => {
+    // Held values are dropped first: nothing older is drawn while resolving again.
+    setDrawings(new Map());
+    if (!citations || !slideCitationObjects(content).length) return;
+    const controller = new AbortController();
+    displaySlideCitations(content, citations, controller.signal).then(
+      (next) => !controller.signal.aborted && setDrawings(next),
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, [content, citations, revision]);
+  return drawings;
 }
 /** Reference projections of every slide's objects, grouped by page and object ID. */
 function useProjectedObjects(
@@ -333,6 +374,7 @@ function SlideSurfaceEditor({
   focusAddress,
   animationSources,
   openAnimation,
+  citations,
 }: Omit<SlideSurfaceProps, 'locale' | 'labels'>) {
   const guardExport = useContext(EditorExportGuardContext);
   const latestExportGuard = useLatest(guardExport);
@@ -361,8 +403,25 @@ function SlideSurfaceEditor({
     objects = slide?.objects ?? [],
     ids = selected.filter((id) => objects.some((o) => o.id === id)),
     chosen = objects.filter((o) => ids.includes(o.id));
-  const projectedByPage = useProjectedObjects(content, references);
-  const exportState = useLatest({ content, slide, pages, references, liveReferences });
+  const referenceProjections = useProjectedObjects(content, references);
+  const citationDrawings = useSlideCitationDrawings(content, citations);
+  const projectedByPage = useMemo(() => {
+    if (!citationDrawings.size && !slideCitationObjects(content).length)
+      return referenceProjections;
+    return new Map(
+      content.slides.map((page) => {
+        const map = new Map(referenceProjections.get(page.id));
+        for (const o of page.objects)
+          if (o.citation)
+            map.set(o.id, {
+              ...drawnCitationObject(o, citationDrawings.get(o.id)),
+              citation: o.citation,
+            });
+        return [page.id, map];
+      }),
+    );
+  }, [content, referenceProjections, citationDrawings]);
+  const exportState = useLatest({ content, slide, pages, references, liveReferences, citations });
   const apply = checkedApply(content, readOnly, execute, setError);
   const choose = (next: string[], pageId = slide?.id) => {
     setSelected(next);
@@ -376,6 +435,8 @@ function SlideSurfaceEditor({
     sharedEditing,
     references,
     liveReferences,
+    citations,
+    citationDrawings,
     apply,
     choose,
     setError,
@@ -585,6 +646,15 @@ function SlideSurfaceEditor({
           {...layout}
         >
           {citationTools}
+          {citations?.inserter && !readOnly && (
+            <SlideCitationInsertTools
+              connection={citations as Parameters<typeof SlideCitationInsertTools>[0]['connection']}
+              slideId={slide?.id}
+              content={() => exportState.current.content}
+              apply={apply}
+              onPlaced={(objectId, pageId) => choose([objectId], pageId)}
+            />
+          )}
           {sharedReferences &&
             chosen.length === 1 &&
             (chosen[0].liveQuote || chosen[0].reference) && (
@@ -764,6 +834,8 @@ function SlideCanvas({
     [slide.objects],
   );
   const targets = slidePaintOrder(slide).map((o) => {
+    // A citation object draws its resolved image or value (or the placeholder).
+    if (o.citation) return canvasTarget(projected?.get(o.id) ?? o, objectIndex.get(o.id)!.index);
     const src = (projected?.get(o.id) ?? o).src;
     return canvasTarget(src === o.src ? o : { ...o, src }, objectIndex.get(o.id)!.index);
   });
@@ -849,13 +921,54 @@ function PptxExport({
   close(): void;
 }) {
   const t = useWording();
-  const { content, liveReferences } = editing;
+  const { content: native, liveReferences, citations } = editing;
+  // Each cited page is resolved for export before the dialog opens. Which pages are emitted is
+  // chosen in the dialog, so a page that cannot be resolved stops only an output that emits it.
+  const [ready, setReady] = useState(() => !slideCitationObjects(native).length);
+  // A Host change notice drops the drawn pages; they are resolved again before any export.
+  const [revision, setRevision] = useState(0);
+  const drawnFor = useRef<{ native: string; pages: SlideExportPages } | undefined>(undefined);
+  useEffect(
+    () =>
+      citations?.resolver.subscribe(() => {
+        drawnFor.current = undefined;
+        setRevision((n) => n + 1);
+      }),
+    [citations],
+  );
+  useEffect(() => {
+    drawnFor.current = undefined;
+    if (!slideCitationObjects(native).length) return setReady(true);
+    setReady(false);
+    const controller = new AbortController();
+    captureSlideCitationsByPage(native, citations, controller.signal).then(
+      (pages) => {
+        if (controller.signal.aborted) return;
+        drawnFor.current = { native: canonicalJson(native), pages };
+        setReady(true);
+      },
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, [native, citations, revision]);
+  /** The Host's capture must be the deck the citations were resolved for. */
+  const drawCitations = (captured: SlideContent, scope: SlideExportScope) => {
+    if (!slideCitationObjects(captured).length) return captured;
+    const drawn = drawnFor.current;
+    if (!drawn || drawn.native !== canonicalJson(captured))
+      throw Error('引用の解決後にデッキが変わりました。書き出しを開き直してください。');
+    return drawnExportDeck(captured, drawn.pages, scope);
+  };
+  // The dialog gets the native deck: what it exports is always drawn for the chosen scope.
+  const content = native;
+  if (!ready) return <p role="status">{t('Opening PPTX export…')}</p>;
   return (
     <Suspense fallback={<p role="status">{t('Opening PPTX export…')}</p>}>
       <SlidePptxDialog
         content={content}
         selectedPageIds={pages}
         isComposing={isComposing}
+        drawCitations={drawCitations}
         resolveReference={
           liveReferences &&
           ((reference) =>

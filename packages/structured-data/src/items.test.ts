@@ -141,7 +141,7 @@ describe('Data schema 3: item declarations and row references', () => {
   });
 
   it('AR3 refuses a newer schema than this version reads, so it cannot drop fields it does not know', () => {
-    expect(isStructuredData({ ...table(), schemaVersion: 4 })).toBe(false);
+    expect(isStructuredData({ ...table(), schemaVersion: 5 })).toBe(false);
     expect(isStructuredData(table())).toBe(true);
   });
 

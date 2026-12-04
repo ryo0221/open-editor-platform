@@ -21,6 +21,7 @@ export function SlidePptxDialog({
   selectedPageIds,
   resolveReference,
   isComposing,
+  drawCitations,
   onNavigate,
   onClose,
 }: {
@@ -28,6 +29,15 @@ export function SlidePptxDialog({
   selectedPageIds: string[];
   resolveReference?: PptxFigureSource;
   isComposing?(): boolean;
+  /**
+   * The deck as drawn, for the native deck the Host captured (cross-artifact citations resolved
+   * for export). Throws when that capture is not the deck the drawing was made for, or when a
+   * citation the chosen output emits (its pages, hidden pages only when included) is not usable.
+   */
+  drawCitations?(
+    captured: SlideContent,
+    scope: Pick<SlidePptxOptions, 'pageIds' | 'includeHiddenSlides'>,
+  ): SlideContent;
   onNavigate(address: SlideExportAddress): void;
   onClose(): void;
 }) {
@@ -87,7 +97,16 @@ export function SlidePptxDialog({
     if (isComposing?.()) throw Error('Finish text composition before preparing an Office export.');
     if (!isDeck(value.content))
       throw Error('The active artifact is no longer a Slide. Reopen its export menu.');
-    return { ...value, content: value.content };
+    const pageIds = scope === 'all' ? ('all' as const) : selectedPageIds;
+    return {
+      ...value,
+      content: drawCitations
+        ? drawCitations(value.content, {
+            pageIds,
+            includeHiddenSlides: options.includeHiddenSlides,
+          })
+        : value.content,
+    };
   }
   async function prepare() {
     const attempt = ++generation.current;

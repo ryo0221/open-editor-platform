@@ -1,3 +1,4 @@
+import { containsCrossCitation } from '@editor-platform/artifact-references/citations';
 import { assertNoSharedReference, containsSharedReference } from './reference-guard';
 import { EditorState, type Transaction } from 'prosemirror-state';
 import type { Node as PMNode } from 'prosemirror-model';
@@ -132,17 +133,24 @@ function validNodeIds(node: PMNode) {
   });
   return valid;
 }
+export const sharedDocumentCitationReason =
+  '成果物の引用を含む文書の共同編集は未対応です。ローカルで編集してください。';
 export const documentCodec: DomainCodec<DocumentContent> = {
   domain: 'document',
   validate: (v): v is DocumentContent => {
     try {
       // Ruby and 傍点 are ordinary marks and travel in engine steps; the writing mode is a page
       // setting that text steps never change (novel-creation design §9).
-      return isDocument(v) && validIds(v) && !containsSharedReference(v);
+      return (
+        isDocument(v) && validIds(v) && !containsSharedReference(v) && !containsCrossCitation(v)
+      );
     } catch {
       return false;
     }
   },
+  // The shared Host has no citation resolver yet: every citation would be unresolved there.
+  unsupportedContentReason: (v) =>
+    isDocument(v) && containsCrossCitation(v.blocks) ? sharedDocumentCitationReason : undefined,
   resource: (d, key) => documentResources(d, [key])[0],
   resources: documentResources,
   validateAnchor: (d, a) =>

@@ -119,7 +119,7 @@ export type AcceptedCitationDeclaration = Readonly<{
   representation: RepresentationRef;
   destination: Readonly<{
     address: Readonly<{ kind: string; version: number }>;
-    placement: 'object' | 'inline' | 'input';
+    placement: CitationPlacement;
     /** Quantities only: accepted dimensions, each as a unit of it (`m`, `m2`, `currency:JPY:0`). */
     dimensions?: readonly string[];
   }>;
@@ -228,11 +228,6 @@ export interface ManifestAddons {
     declarations: readonly OperationDeclaration[];
   }>;
   create?: Readonly<{ version: typeof CREATE_ADDON }>;
-  /**
-   * `references@1-draft` and `citations@0-draft` are declarations only in this version: a Host can
-   * read and match them, and package code for them (projection, destination commands) arrives
-   * with the first Editors that use them. Registering a package that declares them is refused.
-   */
   references?: ReferencesAddonDeclaration;
   citations?: CitationsAddonDeclaration;
   history?: Readonly<{ version: typeof HISTORY_ADDON; keepHighest: readonly string[] }>;
@@ -257,6 +252,86 @@ export interface ScopedHost<T> {
   select(elementIds: readonly string[]): void;
   requireCapability(capability: string): void;
 }
+/** A value whose shape its owner names and versions (an Editor's address, a recipe). */
+export type CitationTypedValue = Readonly<{ kind: string; version: number; value: unknown }>;
+/** What a source package can project: a declared target kind and version and its selector. */
+export type CitationTargetRef = Readonly<{ kind: string; version: number; selector: unknown }>;
+export type CitationTargetItem = Readonly<{ target: CitationTargetRef; label: string }>;
+export type CitationRecipe = Readonly<{ schema: string; version: number; value: unknown }>;
+export type CitationProjectRequest = Readonly<{
+  target: CitationTargetRef;
+  usage: CitationUsage;
+  representation: RepresentationRef;
+  /** Every setting that can change the result, besides the selector. */
+  recipe: CitationRecipe;
+}>;
+/** Exact bytes of one projection and the dependencies (fonts, renderers) that produced them. */
+export type CitationProjection = Readonly<{
+  bytes: Uint8Array;
+  requires: readonly Readonly<{ name: string; digest: string }>[];
+}>;
+export type CitationTargetComparison = 'same' | 'changed' | 'removed' | 'split' | 'unknown';
+/**
+ * Package code of `references@1-draft` (docs/cross-artifact-citation-design.md 6.1). Every call
+ * gets a saved version the Host has authenticated; nothing reads Host state.
+ */
+export interface CitationSourceAdapter {
+  /** Targets of one declared kind and version in that version, in pages. */
+  listTargets(
+    snapshot: ReferenceSnapshot,
+    target: Readonly<{ kind: string; version: number }>,
+    cursor?: string,
+  ): Readonly<{ items: readonly CitationTargetItem[]; next?: string }>;
+  /** Problems of a selector in that version; empty when it names one existing target. */
+  checkSelector(snapshot: ReferenceSnapshot, target: CitationTargetRef): readonly string[];
+  project(
+    snapshot: ReferenceSnapshot,
+    request: CitationProjectRequest,
+    signal: AbortSignal,
+  ): Promise<CitationProjection>;
+  /** Stable-ID comparison only; never a fuzzy match by name or position. */
+  compareTargets(
+    before: ReferenceSnapshot,
+    after: ReferenceSnapshot,
+    target: CitationTargetRef,
+  ): CitationTargetComparison;
+}
+export type CitationPlacement = 'object' | 'inline' | 'input';
+/** Where a citation goes: a typed, stable address and how it is placed there. */
+export type CitationPlace = Readonly<{ address: CitationTypedValue; placement: CitationPlacement }>;
+/** The only thing native content holds for a citation (U2). */
+export type CitationRef = Readonly<{ citationId: string; handle: string }>;
+export type HeldCitation = Readonly<{
+  schemaVersion: 1;
+  citationId: string;
+  handle: string;
+  place: CitationPlace;
+}>;
+/**
+ * Package code of `citations@0-draft` (design 6.2・6.6). Each command is one Undo step and
+ * changes nothing but the named citation. Native content keeps `{ schemaVersion, citationId,
+ * handle }` only; the address comes from where the citation sits.
+ */
+export interface CitationDestinationAdapter<T> {
+  list(content: T): readonly HeldCitation[];
+  /**
+   * The content with every held citation taken out (no citation ID or handle left). The Host
+   * compares it before and after each command: a citation command must leave it unchanged.
+   */
+  withoutCitations(content: T): unknown;
+  /** Problems of putting a citation at this place in this content. */
+  checkPlace(content: T, place: CitationPlace): readonly string[];
+  insert(content: T, place: CitationPlace, ref: CitationRef): EditorCommand<T>;
+  update(content: T, citationId: string, handle: string): EditorCommand<T>;
+  move(content: T, citationId: string, place: CitationPlace, handle?: string): EditorCommand<T>;
+  remove(content: T, citationId: string): EditorCommand<T>;
+  duplicate(
+    content: T,
+    citationId: string,
+    place: CitationPlace,
+    ref: CitationRef,
+  ): EditorCommand<T>;
+}
 export interface ExtensionDefinition<T> {
   manifest: ExtensionManifest;
   /**
@@ -276,6 +351,10 @@ export interface ExtensionDefinition<T> {
   create?: () => T;
   /** The Host authenticates saved snapshots and access before calling this adapter. */
   references?: ReferencesAdapter;
+  /** Present exactly when the manifest declares `references@1-draft`. */
+  citationSource?: CitationSourceAdapter;
+  /** Present exactly when the manifest declares `citations@0-draft`. */
+  citationDestination?: CitationDestinationAdapter<T>;
 }
 /** Trusted adapter binds one artifact, owns session/history/persistence and final authorization. */
 export interface HostAdapter<T> {

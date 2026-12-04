@@ -67,6 +67,7 @@ const holdFields = {
   holdSeconds: true,
 } satisfies Record<keyof SlideStateHold, true>;
 const objectFields = {
+  citation: true,
   reference: true,
   liveQuote: true,
   animation: true,

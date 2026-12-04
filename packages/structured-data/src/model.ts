@@ -8,6 +8,7 @@ import {
   type CompareResult,
 } from '@editor-platform/artifact-core';
 import { command, immutableCommand, type EditorCommand } from '@editor-platform/editor-core';
+import { unitInfo } from '@editor-platform/calculation-core';
 import { columnSchemaCommand } from './schema-command';
 import {
   dataItemsProblems,
@@ -31,6 +32,12 @@ export interface Column {
   format?: 'decimal' | 'currency' | 'percent' | 'iso-date';
   decimals?: number;
   currency?: string;
+  /**
+   * Schema 4 only: the unit of a number or formula column, as a `calculation-core` unit (`mm`,
+   * `kg`, `hour`, `m2`). Numbers are cited with it (docs/cross-artifact-citation-design.md U3).
+   * Currency columns take their unit from `currency`; columns without either are dimensionless.
+   */
+  unit?: string;
 }
 export interface DataRow {
   id: string;
@@ -50,8 +57,8 @@ export interface StructuredData {
   /** Explicit graph display settings, never a copy of records or relations. */
   graphView?: DataGraphView;
   reuse?: ReuseState;
-  /** 3 adds `items` and row `refs`; this version reads 1–3. */
-  schemaVersion: 1 | 2 | 3;
+  /** 3 adds `items` and row `refs`; 4 adds column `unit`. This version reads 1–4. */
+  schemaVersion: 1 | 2 | 3 | 4;
   views?: DataView[];
   columns: Column[];
   rows: DataRow[];
@@ -59,8 +66,8 @@ export interface StructuredData {
   items?: DataItemsDeclaration[];
 }
 /** The schema a table keeps after an edit that needs at least schema 2 (3 stays 3). */
-export const atLeastSchema2 = (d: Pick<StructuredData, 'schemaVersion'>): 2 | 3 =>
-  d.schemaVersion === 3 ? 3 : 2;
+export const atLeastSchema2 = (d: Pick<StructuredData, 'schemaVersion'>): 2 | 3 | 4 =>
+  d.schemaVersion === 3 || d.schemaVersion === 4 ? d.schemaVersion : 2;
 export interface ValidationError {
   rowId: string;
   columnId: string;
@@ -151,7 +158,7 @@ export const setRowRefs = (
   if (!validRowRefs({ [field]: fixed }))
     throw new Error('References must be distinct, non-empty IDs');
   return immutableCommand('data.update-row-refs', 'Edit references', (d) => {
-    if (d.schemaVersion !== 3) throw new Error('References need a schema 3 table');
+    if (d.schemaVersion < 3) throw new Error('References need a schema 3 table');
     if (!declaredRefFields(d).includes(field))
       throw new Error('The reference field is not declared');
     if (!d.rows.some((r) => r.id === rowId)) throw new Error('A target record was deleted');
@@ -782,6 +789,49 @@ function validColumns(columns: Column[]): boolean {
   if (valid && isDeepFrozen(columns)) validColumnStructures.add(columns);
   return valid;
 }
+/** A unit only on number or formula columns that are not currency, percent or dates. */
+export function validColumnUnit(column: Column): boolean {
+  if (
+    typeof column.unit !== 'string' ||
+    !['number', 'formula'].includes(column.type) ||
+    // General is stored as `''` by the field editor; it is a plain number like no format.
+    !['', 'decimal', undefined].includes(column.format as string | undefined)
+  )
+    return false;
+  try {
+    // Currencies are written with the column's `currency`, never as a free unit.
+    return !column.unit.includes('currency:') && !!unitInfo(column.unit);
+  } catch {
+    return false;
+  }
+}
+/**
+ * Sets or clears the unit of a number or formula column. A table gets schema 4 when a unit is set,
+ * so readers of older schemas refuse it instead of dropping the unit.
+ */
+export const setColumnUnit = (
+  columnId: string,
+  unit: string | undefined,
+): EditorCommand<StructuredData> =>
+  // A schema edit of the column (allowed on a read-only column), never a cell-value edit.
+  columnSchemaCommand(
+    columnId,
+    'update',
+    immutableCommand('data.update-column-unit', unit ? 'Set unit' : 'Clear unit', (d) => {
+      const column = d.columns.find((c) => c.id === columnId);
+      if (!column) throw new Error('The column was deleted');
+      const { unit: _old, ...rest } = column;
+      void _old;
+      const next: Column = unit === undefined ? rest : { ...rest, unit };
+      if (unit !== undefined && !validColumnUnit(next))
+        throw new Error('Invalid unit for this column');
+      return {
+        ...d,
+        ...(unit !== undefined ? { schemaVersion: 4 as const } : {}),
+        columns: d.columns.map((c) => (c.id === columnId ? next : c)),
+      };
+    }),
+  );
 function validRows(rows: DataRow[]): boolean {
   if (validRowCollections.has(rows)) return true;
   const ids = new Set<string>();
@@ -797,7 +847,10 @@ export function isStructuredData(value: unknown): value is StructuredData {
   if (validDataStructures.has(value)) return true;
   const d = value as StructuredData;
   const valid =
-    (d.schemaVersion === 1 || d.schemaVersion === 2 || d.schemaVersion === 3) &&
+    (d.schemaVersion === 1 ||
+      d.schemaVersion === 2 ||
+      d.schemaVersion === 3 ||
+      d.schemaVersion === 4) &&
     Array.isArray(d.columns) &&
     Array.isArray(d.rows) &&
     validNativeReuse(d.reuse, 'data') &&
@@ -806,9 +859,11 @@ export function isStructuredData(value: unknown): value is StructuredData {
     validRows(d.rows) &&
     (d.graphView === undefined || validDataGraphView(d.graphView, d)) &&
     // 宣言と行の参照は schema 3 だけが持つ（古い版が黙って落とさないよう、版で分ける）
-    (d.schemaVersion === 3
+    (d.schemaVersion >= 3
       ? d.items === undefined || dataItemsProblems(d.items, d.columns).length === 0
-      : d.items === undefined && d.rows.every((r) => r.refs === undefined));
+      : d.items === undefined && d.rows.every((r) => r.refs === undefined)) &&
+    // 列の単位は schema 4 だけが持つ
+    d.columns.every((c) => c.unit === undefined || (d.schemaVersion === 4 && validColumnUnit(c)));
   // Only structurally certified immutable data can reuse a result. Mutable import
   // input and shallow freezes are checked on every call; new rows/columns/views
   // get their own validation even when other branches are shared.

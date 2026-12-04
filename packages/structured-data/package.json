@@ -14,7 +14,8 @@
     "./host": "./src/host.ts",
     "./mock-host": "./src/mock-host.ts",
     "./native-host": "./src/native-host.ts",
-    "./kind": "./src/kind.ts"
+    "./kind": "./src/kind.ts",
+    "./citation-source": "./src/citation-source.ts"
   },
   "dependencies": {
     "@editor-platform/artifact-kinds": "*",
@@ -27,7 +28,9 @@
     "@editor-platform/property-input": "*",
     "@editor-platform/time-axis": "*",
     "@editor-platform/editor-host": "*",
-    "@editor-platform/artifact-references": "*"
+    "@editor-platform/artifact-references": "*",
+    "@editor-platform/calculation-core": "*",
+    "@editor-platform/extension-contract": "*"
   },
   "peerDependencies": {
     "react": "^19.1.1"

@@ -19,6 +19,7 @@ import type { DataView } from '@editor-platform/structured-data';
 import type { InputValue, PrivateViewSettings } from '@editor-platform/templates';
 import type { savedAnimationCatalog } from '../animation-library';
 import type { Content, StoredArtifact } from '../model';
+import type { PlaygroundCitations } from '../citations/playground-citations';
 
 type SurfaceExecute = <T extends Content>(cmd: EditorCommand<T>) => boolean;
 type SurfaceSelect = (ids: string | string[], region?: Region, pageId?: string) => void;
@@ -45,6 +46,8 @@ export interface SurfaceHost {
   revealAddress: ElementAddress | undefined;
   references: ReferenceResolver;
   liveReferences: LiveReferenceConnection;
+  /** O2 cross-artifact citations (local Library only; not in shared sessions). */
+  citations?: PlaygroundCitations;
   /** AR2: business item references (Graph `items.refs`, Data reference fields). Not in shared sessions. */
   itemReferences?: ItemReferenceSurfaceProps['itemReferences'];
   loadErrors: Record<string, string>;

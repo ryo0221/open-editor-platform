@@ -8,12 +8,16 @@
     "./react": "./src/react.tsx",
     "./items": "./src/items.ts",
     "./item-react": "./src/item-react.tsx",
-    "./citations": "./src/citations.ts"
+    "./citations": "./src/citations.ts",
+    "./citation-drawing": "./src/citation-drawing.ts",
+    "./testing/png": "./src/testing/png.ts"
   },
   "dependencies": {
     "@editor-platform/artifact-core": "*",
     "@editor-platform/calculation-core": "*",
-    "@editor-platform/editor-ui": "*"
+    "@editor-platform/editor-core": "*",
+    "@editor-platform/editor-ui": "*",
+    "@editor-platform/extension-contract": "*"
   },
   "peerDependencies": {
     "react": "^19.1.1"

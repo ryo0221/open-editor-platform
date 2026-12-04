@@ -152,7 +152,7 @@ manifest.addons.citations = {
 ```
 
 - 受け入れの組に、挿入先のアドレスの型・置き方・単位の次元を含める。
-- package の関数（引用先の Editor のコマンド。それぞれ 1 回の Undo で戻る）：`insert(address, { citationId, handle })`・`update(citationId, handle)`・`move(citationId, address, handle?)`・`remove(citationId)`・`duplicate(citationId, address, { citationId, handle })`。native content に書くのは `{ schemaVersion, citationId, handle }` だけ（U2）。
+- package の関数（引用先の Editor のコマンド。それぞれ 1 回の Undo で戻る）：`insert(address, { citationId, handle })`・`update(citationId, handle)`・`move(citationId, address, handle?)`・`remove(citationId)`・`duplicate(citationId, address, { citationId, handle })`。native content に書くのは `{ schemaVersion, citationId, handle }` だけ（U2）。ほかに `withoutCitations(content)`（引用をすべて取り除いた中身）を持ち、Host はコマンドの前後でそれが変わらないこと（引用のほかを変えないこと）を確かめる（どの操作も引用を変えるので、引用を取り除かない関数はこの比べで断られる）。
 - 引用先の validator は、`citationId` の重複、handle の形の不正、宣言に無いアドレスの型を拒否する。
 
 ### 6.3 照合
@@ -294,6 +294,8 @@ O1・O2 が、安全な最小の実装。O3・O4 の拡張は、O1 の型と 8 �
 | C12 | 7 節：最新の下書きから消しても、保持版・Undo の履歴が要る投影は消えない。保管所の欠けで、ファイルを壊さず「解決できない」。native ファイルだけのコピーを import 成功に見せない                    |
 | C13 | 8 節：共同編集・proposal の経路で新しい形の引用を含む操作を断る。静的な出力で解決できない引用を古いキャッシュで出さない                                                                           |
 | C14 | 9 節：未知の形式・重複登録・不正な URI・スクリプトを含む SVG・非有限数を拒否。Host の上限が宣言より小さければ Host の上限で断る。単位の次元が違う数量を互換と判定しない                           |
+
+O2 の受入の結果は [O2 の受入の記録](verification/cross-artifact-citations-o2/README.md) にある。
 
 ## 13. 未決
 
