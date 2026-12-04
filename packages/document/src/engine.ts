@@ -346,8 +346,11 @@ export function documentTextPosition(
 ) {
   let position = offset;
   node.forEach((child, start) => {
-    if (!inlineAtoms.includes(child.type.name) || position <= start) return;
+    if (!inlineAtoms.includes(child.type.name) || position < start) return;
     const length = documentLeafText(child).length;
+    // A range starting where a zero-text atom sits (a cited value) starts after it, and one ending
+    // there ends before it, so editing the adjacent text never removes the atom.
+    if (position === start && !(edge === 'start' && length === 0)) return;
     position =
       position < start + length
         ? start + (edge === 'end' ? child.nodeSize : 0)
