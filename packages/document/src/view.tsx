@@ -115,7 +115,21 @@ function documentCitationCaret(state: EditorState | undefined): DocumentCitation
   const node = block && state.doc.content.content.find((n) => n.attrs.id === block.id);
   const inText =
     !!text && text.id === block?.id && /^(paragraph|heading)$/.test(node?.type.name ?? '');
-  return { blockId: block?.id, textOffset: inText ? text!.start : undefined, inText };
+  // Cited values have no text: count the ones directly before the caret, so a new value goes
+  // on the caret's side of them.
+  const $from = state.selection.$from;
+  let valuesBefore = 0;
+  if (inText && $from.textOffset === 0)
+    for (let i = $from.index(); i > 0; i--) {
+      if ($from.parent.child(i - 1).type.name !== 'cited_value') break;
+      valuesBefore++;
+    }
+  return {
+    blockId: block?.id,
+    textOffset: inText ? text!.start : undefined,
+    valuesBefore,
+    inText,
+  };
 }
 /** The Document Surface. `locale` and `labels` choose its visible wording. */
 export function DocumentSurface({ locale, labels, ...props }: DocumentSurfaceProps) {
@@ -174,6 +188,11 @@ function DocumentSurfaceBody({
   const reading = novelShown && mode.displayed === 'read' && !!novel?.reading;
   const officeCapability = useContext(EditorOfficeCapabilitiesContext);
   const citationDrawings = useDocumentCitationDrawings(content, citations);
+  // One connection object per Host connection, so the insert tools keep the chosen target.
+  const insertConnection = useMemo(
+    () => (citations?.inserter ? { ...citations, inserter: citations.inserter } : undefined),
+    [citations],
+  );
   const mount = useRef<HTMLDivElement>(null),
     view = useRef<EditorView | null>(null),
     callbacks = useRef<DocumentCallbacks>({
@@ -467,9 +486,9 @@ function DocumentSurfaceBody({
           : {})}
       >
         {offerNovel && switchRow}
-        {citations?.inserter && !readOnly && !textEngine && !reading && (
+        {insertConnection && !readOnly && !textEngine && !reading && (
           <DocumentCitationInsertTools
-            connection={{ ...citations, inserter: citations.inserter }}
+            connection={insertConnection!}
             caret={() => documentCitationCaret(view.current?.state)}
             content={() => callbacks.current.content}
             apply={(command) => callbacks.current.execute(command) !== false}

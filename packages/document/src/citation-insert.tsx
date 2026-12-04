@@ -32,6 +32,8 @@ export type DocumentCitationInserter = CitationInserter;
 export interface DocumentCitationCaret {
   blockId?: string;
   textOffset?: number;
+  /** Cited values right before the caret at that offset (they stay before the new one). */
+  valuesBefore?: number;
   /** The current block is a paragraph or heading (a value can go into it). */
   inText: boolean;
 }
@@ -60,7 +62,7 @@ export async function placeDocumentCitation(options: {
   const place = figure ? documentFigurePlace(id) : documentValuePlace(caret.blockId!, id);
   const position: DocumentCitationPosition = figure
     ? { afterBlockId: caret.blockId }
-    : { textOffset: caret.textOffset };
+    : { textOffset: caret.textOffset, valuesBefore: caret.valuesBefore };
   const adapter = checkedCitationDestination(
     createDocumentCitationDestination(() => position),
     {

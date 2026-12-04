@@ -111,6 +111,7 @@ import {
   type ProposedCommands,
 } from '@editor-platform/editor-core';
 import {
+  captureDocumentCitations,
   captureDocumentReferences,
   exportHtml,
   exportMarkdown,
@@ -1332,9 +1333,28 @@ export default function App({
         format === 'markdown',
       );
       if (!sharedSession) assertReferenceCaptureCurrent(current.id, current.draft.content);
+      // Cross-artifact citations are resolved for export as one capture; any one that is not
+      // usable, or a Host change notice before the download, stops the export.
+      const connection = citations.document(current.id, { insert: false });
+      let noticed = false;
+      const unsubscribe = connection.resolver.subscribe(() => (noticed = true));
+      let drawn: typeof document;
+      try {
+        drawn = await captureDocumentCitations(
+          document,
+          connection,
+          new AbortController().signal,
+          () => !noticed,
+          format === 'markdown',
+        );
+        if (!sharedSession) assertReferenceCaptureCurrent(current.id, current.draft.content);
+        if (noticed) throw new Error('書き出し中に引用の解決が変わりました。再実行してください。');
+      } finally {
+        unsubscribe();
+      }
       downloadText(
         `${current.name}.${format === 'markdown' ? 'md' : 'html'}`,
-        format === 'markdown' ? exportMarkdown(document) : exportHtml(document),
+        format === 'markdown' ? exportMarkdown(drawn) : exportHtml(drawn),
         format === 'markdown' ? 'text/markdown' : 'text/html',
       );
     } catch (error) {

@@ -97,11 +97,14 @@ const textBlock = (b: DocumentBlock | undefined) =>
  * Where the surface wants a new citation: a figure goes after `afterBlockId` (at the end when
  * absent or gone); a value goes at `runIndex` runs into its block, or at the plain-text offset
  * `textOffset` (splitting the run there; a quoted value is never split), else at the end.
+ * Cited values have no text, so `valuesBefore` says how many of those sitting at that offset
+ * stay before the new one (the caret's side of them).
  */
 export interface DocumentCitationPosition {
   afterBlockId?: string;
   runIndex?: number;
   textOffset?: number;
+  valuesBefore?: number;
 }
 
 /** Adjacent runs with the same formatting read as one: removing a cited run joins its sides. */
@@ -163,12 +166,18 @@ function insertRun(
   run: InlineSpan,
   index?: number,
   textOffset?: number,
+  valuesBefore = 0,
 ): DocumentBlock {
   const rich = [...(block.rich ?? (block.text ? [{ text: block.text }] : []))];
   if (index === undefined && textOffset !== undefined) {
     let left = Math.max(0, textOffset);
+    let skip = valuesBefore;
     for (let i = 0; i <= rich.length; i++) {
       const span = rich[i];
+      if (left === 0 && span?.citedValue && skip > 0) {
+        skip--;
+        continue;
+      }
       if (!span || left === 0) {
         index = i;
         break;
@@ -263,7 +272,13 @@ export function createDocumentCitationDestination(
             d,
             d.blocks.map((b) =>
               b.id === address.blockId
-                ? insertRun(b, valueRun(address.inlineId, ref), where.runIndex, where.textOffset)
+                ? insertRun(
+                    b,
+                    valueRun(address.inlineId, ref),
+                    where.runIndex,
+                    where.textOffset,
+                    where.valuesBefore,
+                  )
                 : b,
             ),
           );
@@ -327,7 +342,13 @@ export function createDocumentCitationDestination(
           d,
           stripped.map((b) =>
             b.id === to.blockId
-              ? insertRun(b, valueRun(to.inlineId, ref), where.runIndex, where.textOffset)
+              ? insertRun(
+                  b,
+                  valueRun(to.inlineId, ref),
+                  where.runIndex,
+                  where.textOffset,
+                  where.valuesBefore,
+                )
               : b,
           ),
         );
