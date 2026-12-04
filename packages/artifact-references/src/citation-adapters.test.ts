@@ -229,6 +229,38 @@ describe('checked citation source (O2a)', () => {
     revoked = true;
     expect(() => s.checkSelector(snapshot({ a1: 1 }), cell('a1'))).toThrow('revoked');
   });
+  it('does not project when the registration is revoked while the selector is checked', async () => {
+    let revoked = false,
+      projected = false;
+    const s = checkedCitationSource(
+      source({
+        checkSelector: () => {
+          revoked = true;
+          return [];
+        },
+        project: async (snap, request, sig) => {
+          projected = true;
+          return source().project(snap, request, sig);
+        },
+      }),
+      {
+        ...options,
+        assertActive: () => {
+          if (revoked) throw new Error('revoked');
+        },
+      },
+    );
+    const request = {
+      target: cell('a1'),
+      usage: 'value' as const,
+      representation: QUANTITY_REPRESENTATION,
+      recipe,
+    };
+    await expect(
+      s.project(snapshot({ a1: 1 }), request, new AbortController().signal),
+    ).rejects.toThrow('revoked');
+    expect(projected).toBe(false);
+  });
   it('C6: compares targets by stable ID only and checks the answer', () => {
     const s = checkedCitationSource(source(), options);
     expect(s.compareTargets(snapshot({ a1: 1 }), snapshot({ a1: 1 }, 'v2'), cell('a1'))).toBe(
@@ -454,6 +486,13 @@ describe('checked citation destination (O2a)', () => {
     const move = d.move(start, 'c1', frame('f2'), 'h3');
     const blocked = d.insert(start, frame('f2'), { citationId: 'c2', handle: 'h2' }).apply(start);
     expect(() => move.apply(blocked)).toThrow(/not available/);
+  });
+  it('refuses a prepared update after the citation moved to another address', () => {
+    const d = checkedCitationDestination(destination(), destOptions);
+    const start = d.insert(deck(), frame('f1'), { citationId: 'c1', handle: 'h1' }).apply(deck());
+    const update = d.update(start, 'c1', 'h2');
+    const moved = d.move(start, 'c1', frame('f2'), 'h3').apply(start);
+    expect(() => update.apply(moved)).toThrow(/changed more/);
   });
   it('accepts citation IDs and handles that equal unrelated strings in the content', () => {
     const d = checkedCitationDestination(destination(), destOptions);
