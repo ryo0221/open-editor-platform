@@ -12,9 +12,16 @@ import {
   type ReferenceSnapshot,
   type ReferenceTarget,
   type ReferencesAdapter,
+  type CitationDestinationAdapter,
+  type CitationSourceAdapter,
 } from '@editor-platform/extension-contract';
 import { canonicalJson } from '@editor-platform/artifact-core';
 import type { LocalCommandContext } from '@editor-platform/editor-core';
+import {
+  checkedCitationDestination,
+  checkedCitationSource,
+  defaultRepresentationRegistry,
+} from '@editor-platform/artifact-references/citations';
 import { operationInputProblems, parseAddons } from './operations';
 
 export {
@@ -117,6 +124,13 @@ export interface Registration<T> {
   readonly create?: () => T;
   /** The caller must authenticate the saved version and current access. */
   readonly references?: ReferencesAdapter;
+  /**
+   * Present only when the manifest declares `references@1-draft`. Every call is checked by the
+   * common citation boundary (`checkedCitationSource`) and stops working once uninstalled.
+   */
+  readonly citationSource?: CitationSourceAdapter;
+  /** Present only when the manifest declares `citations@0-draft` (`checkedCitationDestination`). */
+  readonly citationDestination?: CitationDestinationAdapter<T>;
   open(host: HostAdapter<T>): ExtensionHandle<T>;
   uninstall(): void;
 }
@@ -165,16 +179,39 @@ export class ExtensionRegistry {
     const makeEmpty = definition.create;
     if (!!manifest.addons?.create !== (typeof makeEmpty === 'function'))
       throw new Error('Create add-on/adapter mismatch');
-    // Package code for `references@1-draft` and `citations@0-draft` is not defined yet (stage O2):
-    // the declarations can be read and matched, but such a package is not registered.
+    const referencesDeclaration = manifest.addons?.references;
+    const sourceDeclaration =
+      referencesDeclaration && referencesDeclaration.version !== REFERENCES_ADDON
+        ? referencesDeclaration
+        : undefined;
+    const destinationDeclaration = manifest.addons?.citations;
+    const sourceAdapter = definition.citationSource;
+    const destinationAdapter = definition.citationDestination;
     if (
-      manifest.addons?.citations ||
-      (manifest.addons?.references && manifest.addons.references.version !== REFERENCES_ADDON)
+      !!sourceDeclaration !== (sourceAdapter !== undefined) ||
+      (sourceAdapter !== undefined &&
+        (!sourceAdapter ||
+          (['listTargets', 'checkSelector', 'project', 'compareTargets'] as const).some(
+            (name) => typeof sourceAdapter[name] !== 'function',
+          )))
     )
-      throw new Error('Citation add-ons are not supported by this runtime yet');
+      throw new Error('Citation source add-on/adapter mismatch');
+    if (
+      !!destinationDeclaration !== (destinationAdapter !== undefined) ||
+      (destinationAdapter !== undefined &&
+        (!destinationAdapter ||
+          typeof destinationAdapter.list !== 'function' ||
+          typeof destinationAdapter.checkPlace !== 'function' ||
+          destinationDeclaration!.operations.some(
+            (name) => typeof destinationAdapter[name] !== 'function',
+          )))
+    )
+      throw new Error('Citation destination add-on/adapter mismatch');
+    if (destinationAdapter && !manifest.capabilities.includes('local-edit'))
+      throw new Error('Citation destinations require local-edit');
     const referencesAdapter = definition.references;
     if (
-      !!manifest.addons?.references !== (referencesAdapter !== undefined) ||
+      (!!referencesDeclaration && !sourceDeclaration) !== (referencesAdapter !== undefined) ||
       (referencesAdapter !== undefined &&
         (!referencesAdapter ||
           typeof referencesAdapter.list !== 'function' ||
@@ -293,10 +330,35 @@ export class ExtensionRegistry {
           },
         })
       : undefined;
+    const guard = () => {
+      this.assertIdle();
+      assertActive();
+    };
+    const citationSource =
+      sourceAdapter && sourceDeclaration
+        ? checkedCitationSource(sourceAdapter, {
+            domain: manifest.artifactKind,
+            provides: sourceDeclaration.provides,
+            validate,
+            registry: defaultRepresentationRegistry(),
+            assertActive: guard,
+          })
+        : undefined;
+    const citationDestination =
+      destinationAdapter && destinationDeclaration
+        ? checkedCitationDestination<T>(destinationAdapter, {
+            accepts: destinationDeclaration.accepts,
+            operations: destinationDeclaration.operations,
+            validate,
+            assertActive: guard,
+          })
+        : undefined;
     return Object.freeze({
       manifest,
       ...(create ? { create } : {}),
       ...(references ? { references } : {}),
+      ...(citationSource ? { citationSource } : {}),
+      ...(citationDestination ? { citationDestination } : {}),
       uninstall: () =>
         this.transition(() => {
           entry.revoke();

@@ -203,7 +203,9 @@ export async function loadVerifiedExtension<T>(
     mount = returned.mount,
     ops = returned.operations,
     create = returned.create,
-    refs = returned.references;
+    refs = returned.references,
+    source = returned.citationSource,
+    destination = returned.citationDestination;
   if (typeof validate !== 'function') throw Error('Missing domain validator');
   if (mount !== undefined && typeof mount !== 'function') throw Error('Invalid surface adapter');
   if (create !== undefined && typeof create !== 'function') throw Error('Invalid create adapter');
@@ -218,6 +220,34 @@ export async function loadVerifiedExtension<T>(
       resolve: (...args: Parameters<typeof resolve>) => resolve.apply(refs, args),
     });
   }
+  // Citation adapters: bind every member once, so later changes to the returned object do nothing.
+  const bindAll = <A extends object>(adapter: A, names: readonly string[], what: string): A => {
+    const bound: Record<string, unknown> = {};
+    for (const name of names) {
+      const fn = (adapter as Record<string, unknown>)[name];
+      if (fn === undefined) continue;
+      if (typeof fn !== 'function') throw Error(`Invalid ${what} adapter`);
+      bound[name] = (...args: unknown[]) =>
+        (fn as (...a: unknown[]) => unknown).apply(adapter, args);
+    }
+    return Object.freeze(bound) as A;
+  };
+  const citationSource =
+    source === undefined
+      ? undefined
+      : bindAll(
+          source ?? {},
+          ['listTargets', 'checkSelector', 'project', 'compareTargets'],
+          'citation source',
+        );
+  const citationDestination =
+    destination === undefined
+      ? undefined
+      : bindAll(
+          destination ?? {},
+          ['list', 'checkPlace', 'insert', 'update', 'move', 'remove', 'duplicate'],
+          'citation destination',
+        );
   let operations: ExtensionDefinition<T>['operations'];
   if (ops !== undefined) {
     const checkInput = ops?.checkInput,
@@ -235,6 +265,8 @@ export async function loadVerifiedExtension<T>(
     ...(mount ? { mount } : {}),
     ...(operations ? { operations } : {}),
     ...(references ? { references } : {}),
+    ...(citationSource ? { citationSource } : {}),
+    ...(citationDestination ? { citationDestination } : {}),
     ...(create ? { create: () => create.call(returned) } : {}),
   });
   const loaded: LoadedExtension<T> = Object.freeze({
