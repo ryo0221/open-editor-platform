@@ -516,6 +516,20 @@ describe('checked citation destination (O2a)', () => {
     expect(() => command.apply(deck())).toThrow(/revoked/);
     expect(ran).toBe(false);
   });
+  it('gives package code a detached copy, so a failed preparation leaves the document as it was', () => {
+    const d = checkedCitationDestination(
+      destination({
+        insert: (doc) => {
+          (doc.slots[2] as { kind: string }).kind = 'frame';
+          throw new Error('package failed');
+        },
+      }),
+      destOptions,
+    );
+    const doc = deck();
+    expect(() => d.insert(doc, frame('f1'), { citationId: 'c1', handle: 'h1' })).toThrow();
+    expect(doc).toEqual(deck());
+  });
   it('refuses a prepared update after the citation moved to another address', () => {
     const d = checkedCitationDestination(destination(), destOptions);
     const start = d.insert(deck(), frame('f1'), { citationId: 'c1', handle: 'h1' }).apply(deck());

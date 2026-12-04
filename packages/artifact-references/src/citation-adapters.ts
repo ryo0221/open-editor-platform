@@ -316,8 +316,10 @@ export function checkedCitationDestination<T>(
     if (!options.validate(content)) throw new Error('Invalid destination content');
     return content;
   };
+  /** A detached, frozen copy: package code never gets the caller's document to mutate. */
+  const isolated = (content: T): T => freezeDeep(structuredClone(contentOf(content)));
   const list = (content: T): readonly HeldCitation[] => {
-    const raw = adapter.list(contentOf(content));
+    const raw = adapter.list(isolated(content));
     if (!Array.isArray(raw) || raw.length > citationAdapterLimits.held)
       throw new Error('Invalid citation list');
     const ids = new Set<string>();
@@ -361,7 +363,7 @@ export function checkedCitationDestination<T>(
    */
   const rest = (content: T): string => {
     try {
-      return canonicalJson(adapter.withoutCitations(content));
+      return canonicalJson(adapter.withoutCitations(isolated(content)));
     } catch {
       throw new Error('Invalid content without citations');
     }
@@ -381,12 +383,13 @@ export function checkedCitationDestination<T>(
         active();
         const before = list(content);
         // The place is checked again on the content the command is applied to.
-        if (place && problemsCopy(adapter.checkPlace(content, place)).length)
+        if (place && problemsCopy(adapter.checkPlace(isolated(content), place)).length)
           throw new Error('Citation place is not available');
         const kept = rest(content);
         // The package ran (checkPlace, withoutCitations): check activity again before its command.
         active();
-        const next = apply(content);
+        // The command gets its own copy too; only its checked result reaches the caller.
+        const next = apply(structuredClone(content));
         if (!options.validate(next)) throw new Error('Invalid destination content');
         const after = list(next);
         if (!expect(before, after)) throw new Error('Citation command changed more than it named');
@@ -434,7 +437,7 @@ export function checkedCitationDestination<T>(
       active();
       const copy = placeCopy(place);
       if (!copy || !accepted(copy)) return Object.freeze(['place not accepted by this Editor']);
-      const problems = problemsCopy(adapter.checkPlace(contentOf(content), copy));
+      const problems = problemsCopy(adapter.checkPlace(isolated(content), copy));
       active();
       return problems;
     },
@@ -445,10 +448,10 @@ export function checkedCitationDestination<T>(
         r = refOf(ref);
       if (exists(content, r.citationId) || usedHandle(content, r.handle))
         throw new Error('Citation or handle already present');
-      if (problemsCopy(adapter.checkPlace(content, p)).length)
+      if (problemsCopy(adapter.checkPlace(isolated(content), p)).length)
         throw new Error('Citation place is not available');
       return checked(
-        adapter.insert(content, p, r),
+        adapter.insert(isolated(content), p, r),
         (before, after) => {
           const added = byId(after).get(r.citationId);
           // Rechecked on the content the command is applied to, which may differ from `content`.
@@ -470,7 +473,7 @@ export function checkedCitationDestination<T>(
       const prepared = list(content).find((h) => h.citationId === citationId);
       if (!prepared || usedHandle(content, r.handle))
         throw new Error('Unknown citation or handle already present');
-      return checked(adapter.update(content, r.citationId, r.handle), (before, after) => {
+      return checked(adapter.update(isolated(content), r.citationId, r.handle), (before, after) => {
         const old = byId(before).get(r.citationId),
           now = byId(after).get(r.citationId);
         return (
@@ -497,7 +500,7 @@ export function checkedCitationDestination<T>(
       if (handle === undefined && !canonicalEqual(current.place.address, p.address))
         throw new Error('Moving to another address needs a new handle');
       return checked(
-        adapter.move(content, citationId, p, handle),
+        adapter.move(isolated(content), citationId, p, handle),
         (before, after) => {
           const old = byId(before).get(citationId),
             now = byId(after).get(citationId);
@@ -520,7 +523,7 @@ export function checkedCitationDestination<T>(
       active();
       if (!exists(content, citationId)) throw new Error('Unknown citation');
       return checked(
-        adapter.remove(content, citationId),
+        adapter.remove(isolated(content), citationId),
         (before, after) => !byId(after).has(citationId) && restSame(before, after, [citationId]),
       );
     },
@@ -536,7 +539,7 @@ export function checkedCitationDestination<T>(
       )
         throw new Error('Unknown citation, or new citation or handle already present');
       return checked(
-        adapter.duplicate(content, citationId, p, r),
+        adapter.duplicate(isolated(content), citationId, p, r),
         (before, after) => {
           const added = byId(after).get(r.citationId);
           return (
