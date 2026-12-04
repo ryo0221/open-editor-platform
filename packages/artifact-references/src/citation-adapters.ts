@@ -128,13 +128,12 @@ export function checkedCitationSource(
 ): CheckedCitationSource {
   const active = options.assertActive ?? (() => undefined);
   const snapshotOf = (snapshot: ReferenceSnapshot): ReferenceSnapshot => {
-    if (
-      !validReferenceSnapshot(snapshot) ||
-      snapshot.domain !== options.domain ||
-      !options.validate(snapshot.content)
-    )
+    if (!validReferenceSnapshot(snapshot) || snapshot.domain !== options.domain)
       throw new Error('Invalid citation source snapshot');
-    return freezeDeep(structuredClone(snapshot));
+    // The package's validator gets a detached copy, never the caller's snapshot.
+    const copy = freezeDeep(structuredClone(snapshot));
+    if (!options.validate(copy.content)) throw new Error('Invalid citation source snapshot');
+    return copy;
   };
   const declared = (kind: unknown, version: unknown) =>
     options.provides.some((p) => p.target.kind === kind && p.target.version === version);
@@ -312,12 +311,15 @@ export function checkedCitationDestination<T>(
   const active = options.assertActive ?? (() => undefined);
   /** Carried-over check 1: the place must match an accepted address kind, version and placement. */
   const accepted = (place: CitationPlace) => acceptsPlace(options.accepts, place);
-  const contentOf = (content: T): T => {
-    if (!options.validate(content)) throw new Error('Invalid destination content');
-    return content;
+  /**
+   * A detached, frozen, validated copy: package code (the validator included) never gets the
+   * caller's document to mutate.
+   */
+  const isolated = (content: T): T => {
+    const copy = freezeDeep(structuredClone(content));
+    if (!options.validate(copy)) throw new Error('Invalid destination content');
+    return copy;
   };
-  /** A detached, frozen copy: package code never gets the caller's document to mutate. */
-  const isolated = (content: T): T => freezeDeep(structuredClone(contentOf(content)));
   const list = (content: T): readonly HeldCitation[] => {
     const raw = adapter.list(isolated(content));
     if (!Array.isArray(raw) || raw.length > citationAdapterLimits.held)
@@ -429,7 +431,7 @@ export function checkedCitationDestination<T>(
     },
     withoutCitations(content: T): unknown {
       active();
-      const value: unknown = JSON.parse(rest(contentOf(content)));
+      const value: unknown = JSON.parse(rest(content));
       active();
       return freezeDeep(value);
     },
