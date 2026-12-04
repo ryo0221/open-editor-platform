@@ -24,7 +24,8 @@
     "@editor-platform/editor-host": "*",
     "@editor-platform/extension-contract": "*",
     "quickjs-emscripten": "0.32.0",
-    "@editor-platform/collaboration-core": "*"
+    "@editor-platform/collaboration-core": "*",
+    "@editor-platform/artifact-references": "*"
   },
   "devDependencies": {
     "@editor-platform/extension-sample": "*"

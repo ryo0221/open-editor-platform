@@ -7,10 +7,12 @@
     ".": "./src/index.ts",
     "./react": "./src/react.tsx",
     "./items": "./src/items.ts",
-    "./item-react": "./src/item-react.tsx"
+    "./item-react": "./src/item-react.tsx",
+    "./citations": "./src/citations.ts"
   },
   "dependencies": {
     "@editor-platform/artifact-core": "*",
+    "@editor-platform/calculation-core": "*",
     "@editor-platform/editor-ui": "*"
   },
   "peerDependencies": {
