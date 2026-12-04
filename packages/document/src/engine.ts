@@ -58,6 +58,7 @@ import {
   type DocumentContent,
   type InlineSpan,
   type DocumentListItem,
+  documentCitationEntries,
 } from './model';
 const textAttrs = {
   id: { default: null },
@@ -86,6 +87,20 @@ const nodes: Record<string, NodeSpec> = {
       'span',
       { class: 'ep-live-quote', 'data-live-quote': node.attrs.id },
       `引用 ${liveQuoteText(node.attrs.reference)}`,
+    ],
+  },
+  // A cross-artifact cited value (schema 3): drawn by the surface from the Host's resolver.
+  cited_value: {
+    inline: true,
+    group: 'inline',
+    atom: true,
+    marks: '',
+    attrs: { id: {}, citation: {} },
+    leafText: () => '',
+    toDOM: (node) => [
+      'span',
+      { class: 'ep-cited-value', 'data-cited-value': node.attrs.id },
+      '〔引用〕',
     ],
   },
   hard_break: {
@@ -341,8 +356,12 @@ export function documentTextPosition(
 
 export function inlineNodes(rich: InlineSpan[], schema = documentSchema): PMNode[] {
   return rich
-    .filter((s) => s.text)
+    .filter((s) => s.text || s.citedValue)
     .flatMap((span) => {
+      if (span.citedValue) {
+        if (!schema.nodes.cited_value) throw new Error('Cited values are not supported here');
+        return [schema.nodes.cited_value.create(span.citedValue)];
+      }
       if (span.liveQuote && schema.nodes.live_quote)
         return [schema.nodes.live_quote.create(span.liveQuote)];
       const formatting = Object.entries(span)
@@ -378,6 +397,10 @@ export function spansFromNode(node: PMNode): InlineSpan[] {
   node.forEach((child) => {
     if (child.type.name === 'hard_break') {
       spans.push({ text: '\n' });
+      return;
+    }
+    if (child.type.name === 'cited_value') {
+      spans.push({ text: '', citedValue: { id: child.attrs.id, citation: child.attrs.citation } });
       return;
     }
     if (child.type.name === 'live_quote') {
@@ -663,6 +686,8 @@ export function projectedSchemaVersion(
   base: DocumentContent,
   blocks: DocumentBlock[],
 ): DocumentContent['schemaVersion'] {
+  // Citations need schema 3; a document keeps 3 once it has it (its readers expect it).
+  if (base.schemaVersion === 3 || documentCitationEntries(blocks).length) return 3;
   return base.schemaVersion === 1 &&
     !blocks.some((b) => (b.type === 'paragraph' || b.type === 'heading') && b.rich)
     ? 1

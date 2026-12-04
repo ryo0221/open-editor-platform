@@ -14,13 +14,15 @@
     "./native-host": "./src/native-host.ts",
     "./pdf-text": "./src/pdf-text.ts",
     "./kind": "./src/kind.ts",
-    "./citations": "./src/citation-command.ts"
+    "./citations": "./src/citation-command.ts",
+    "./cross-citations": "./src/citations.ts"
   },
   "dependencies": {
     "@editor-platform/artifact-kinds": "*",
     "@editor-platform/artifact-core": "*",
     "@editor-platform/canvas-ui": "*",
     "@editor-platform/editor-core": "*",
+    "@editor-platform/extension-contract": "*",
     "@editor-platform/editor-ui": "*",
     "@editor-platform/office-export-ui": "*",
     "@editor-platform/reuse-core": "*",
