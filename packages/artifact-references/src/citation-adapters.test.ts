@@ -530,6 +530,23 @@ describe('checked citation destination (O2a)', () => {
     expect(() => d.insert(doc, frame('f1'), { citationId: 'c1', handle: 'h1' })).toThrow();
     expect(doc).toEqual(deck());
   });
+  it('gives the validator a detached copy too', () => {
+    const d = checkedCitationDestination(destination(), {
+      ...destOptions,
+      validate: (value: unknown): value is Deck => {
+        try {
+          (value as Deck).slots.push({ id: 'x', kind: 'text' });
+        } catch {
+          // frozen copy: the mutation fails and the caller's document is untouched
+        }
+        return isDeck(value);
+      },
+    });
+    const doc = deck();
+    d.list(doc);
+    d.checkPlace(doc, frame('f1'));
+    expect(doc).toEqual(deck());
+  });
   it('refuses a prepared update after the citation moved to another address', () => {
     const d = checkedCitationDestination(destination(), destOptions);
     const start = d.insert(deck(), frame('f1'), { citationId: 'c1', handle: 'h1' }).apply(deck());
