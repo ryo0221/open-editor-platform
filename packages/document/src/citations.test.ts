@@ -8,7 +8,16 @@ import {
   documentValuePlace,
   type DocumentCitationPosition,
 } from './citations';
-import { contentToNode, documentTextOffset, documentTextPosition, nodeToContent } from './engine';
+import {
+  contentToNode,
+  documentSchema,
+  documentTextOffset,
+  documentTextPosition,
+  nodeToContent,
+} from './engine';
+import { EditorState, TextSelection } from 'prosemirror-state';
+import { wrapInList } from 'prosemirror-schema-list';
+import { localDocumentCommand } from './local-engine-command';
 import { documentTextEditCommand } from './text-access';
 import { isDocument, migrateDocument, type DocumentContent } from './model';
 
@@ -200,6 +209,53 @@ describe('Document as a citation destination (O2e)', () => {
       },
     ];
     expect(isDocument(clash)).toBe(false);
+  });
+
+  it('never lets an inline ID take a list item, list or cell paragraph ID', () => {
+    const d = destination();
+    const base: DocumentContent = {
+      schemaVersion: 2,
+      blocks: [
+        {
+          id: 'l',
+          type: 'bulleted-list',
+          text: 'a',
+          items: [{ id: 'item1', rich: [{ text: 'a' }], paragraphId: 'para1' }],
+        },
+        { id: 'p', type: 'paragraph', text: 'x', rich: [{ text: 'x' }] },
+      ],
+    };
+    where = {};
+    for (const id of ['item1', 'para1', 'l'])
+      expect(d.checkPlace(base, documentValuePlace('p', id))).not.toEqual([]);
+    const content = d
+      .insert(base, documentValuePlace('p', 'v1'), { citationId: 'c1', handle: 'h1' })
+      .apply(base);
+    const clash = structuredClone(content);
+    clash.blocks[1].rich!.find((s) => s.citedValue)!.citedValue!.id = 'item1';
+    expect(isDocument(clash)).toBe(false);
+  });
+
+  it('refuses an editor change that would carry a cited value into a list', () => {
+    const d = destination();
+    const base: DocumentContent = {
+      schemaVersion: 2,
+      blocks: [{ id: 'p', type: 'paragraph', text: 'x', rich: [{ text: 'x' }] }],
+    };
+    where = {};
+    const content = d
+      .insert(base, documentValuePlace('p', 'v1'), { citationId: 'c1', handle: 'h1' })
+      .apply(base);
+    const node = contentToNode(content);
+    const state = EditorState.create({ doc: node });
+    const tr = state.tr.setSelection(TextSelection.create(node, 1));
+    const wrapped = state.apply(tr);
+    let next: EditorState | undefined;
+    wrapInList(documentSchema.nodes.bullet_list)(wrapped, (t) => (next = wrapped.apply(t)));
+    expect(next).toBeDefined();
+    expect(() =>
+      localDocumentCommand(content, next!.doc, { origin: 'local', transactionId: 't1' }),
+    ).toThrow(/リストや表/);
   });
 
   it('maps plain-text offsets past a cited value', () => {

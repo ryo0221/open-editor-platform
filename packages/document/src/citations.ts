@@ -28,6 +28,7 @@ import type {
 } from '@editor-platform/extension-contract';
 import {
   documentCitationEntries,
+  documentNodeIds,
   isDocument,
   type DocumentBlock,
   type DocumentContent,
@@ -137,7 +138,7 @@ function located(content: DocumentContent, citationId: string) {
 }
 const taken = (content: DocumentContent) =>
   new Set([
-    ...content.blocks.map((b) => b.id),
+    ...documentNodeIds(content.blocks),
     ...documentCitationEntries(content.blocks).flatMap((e) => (e.inlineId ? [e.inlineId] : [])),
   ]);
 function figure(blockId: string, ref: CitationRef, like?: DocumentBlock): DocumentBlock {

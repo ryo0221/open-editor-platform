@@ -896,7 +896,45 @@ function citedSpansOutside(block: DocumentBlock): boolean {
     )
   );
 }
-function validDocumentCitations(d: DocumentContent): boolean {
+/**
+ * Every node ID the editor gives this content (blocks, list items and their paragraphs, lists,
+ * table-cell paragraphs, quoted values), except cited values. IDs the engine derives itself
+ * (`<id>:text`, `<id>:cell:r:c`) hold a colon, which a citation ID never does.
+ */
+export function documentNodeIds(blocks: readonly DocumentBlock[]): Set<string> {
+  const ids = new Set<string>();
+  const add = (id: unknown) => typeof id === 'string' && ids.add(id);
+  const spans = (rich?: readonly InlineSpan[] | null) =>
+    rich?.forEach((s) => s?.liveQuote && add(s.liveQuote.id));
+  const items = (list: readonly DocumentListItem[]) =>
+    list.forEach((item) => {
+      add(item.id);
+      add(item.paragraphId);
+      add(item.childrenId);
+      spans(item.rich);
+      for (const nested of nestedLists(item)) {
+        add(nested.id);
+        items(nested.items);
+      }
+    });
+  for (const block of blocks) {
+    add(block.id);
+    spans(block.rich);
+    items(block.items ?? []);
+    block.cellRich?.forEach((row) => row?.forEach((cell) => spans(cell)));
+    block.cellParagraphIds?.forEach((row) => row?.forEach(add));
+    block.cellParagraphs?.forEach((row) =>
+      row?.forEach((cell) =>
+        cell?.forEach((p) => {
+          add(p.id);
+          spans(p.rich);
+        }),
+      ),
+    );
+  }
+  return ids;
+}
+export function validDocumentCitations(d: DocumentContent): boolean {
   for (const block of d.blocks) {
     if (citedSpansOutside(block)) return false;
     if (
@@ -926,10 +964,10 @@ function validDocumentCitations(d: DocumentContent): boolean {
   }
   const held = documentCitationEntries(d.blocks);
   if (!held.length) return true;
-  // Inline IDs are unique in the whole document and never a block ID (the editor keeps node IDs
-  // unique document-wide, so a repeated one would be renamed under its handle).
+  // Inline IDs are unique in the whole document and never another node's ID (the editor keeps
+  // node IDs unique document-wide, so a repeated one would be renamed under its handle).
   const inline = held.flatMap((h) => (h.inlineId === undefined ? [] : [h.inlineId]));
-  const blockIds = new Set(d.blocks.map((b) => b.id));
+  const blockIds = documentNodeIds(d.blocks);
   return (
     d.schemaVersion === 3 &&
     new Set(held.map((h) => h.citation.citationId)).size === held.length &&
