@@ -2,6 +2,7 @@ import {
   containsEmbeddedReference,
   containsLiveReference,
 } from '@editor-platform/artifact-references';
+import { containsCrossCitation } from '@editor-platform/artifact-references/citations';
 import { isDeck, hasSlideAnimations } from '@editor-platform/slide/model';
 import { clone, contentHash, newId } from '@editor-platform/artifact-core';
 import { isWhiteboard } from '@editor-platform/whiteboard/model';
@@ -84,6 +85,12 @@ function assertNoArtifactReferences(content: NativeContent): void {
     problem(
       'unsupported-template',
       '参照を含む範囲はテンプレート／再利用部品にできません。参照を解除してから保存してください。',
+    );
+  // A cross-artifact citation's handle is bound to one place: a copy would need new handles.
+  if (containsCrossCitation(content))
+    problem(
+      'unsupported-template',
+      '成果物の引用を含む範囲はテンプレート／再利用部品にできません。引用を外してから保存してください。',
     );
 }
 export function selectTemplateContent(
