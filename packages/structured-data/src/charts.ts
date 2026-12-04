@@ -11,6 +11,8 @@ export function chartPoints(
   data: StructuredData,
   rows: DataRow[],
   config: ChartConfig,
+  /** Pins label sorting (a citation's projection); the user's locale otherwise. */
+  locale?: string,
 ): SeriesPoint[] {
   const x = data.columns.find((c) => c.id === config.x),
     series = data.columns.find((c) => c.id === config.series),
@@ -30,7 +32,7 @@ export function chartPoints(
   }));
   return result.sort((a, b) =>
     config.sort === 'label'
-      ? a.label.localeCompare(b.label)
+      ? a.label.localeCompare(b.label, locale)
       : ((a.value ?? 0) - (b.value ?? 0)) * (config.sort === 'descending' ? -1 : 1),
   );
 }
@@ -41,9 +43,11 @@ export function chartSvg(
   width = 900,
   height = 430,
   accent?: string,
+  /** Pins number formatting and label sorting (a citation's projection). */
+  locale?: string,
 ): string {
   const colors = accent && /^#[a-f0-9]{6}$/i.test(accent) ? [accent, ...palette.slice(1)] : palette;
-  const points = chartPoints(data, rows, config),
+  const points = chartPoints(data, rows, config, locale),
     series = [...new Set(points.map((p) => p.series))],
     labels = [...new Set(points.map((p) => p.label))],
     e = escapeXml;
@@ -51,7 +55,7 @@ export function chartSvg(
     title = `${config.aggregate} · ${y?.name ?? 'Records'}`;
   const format = (n: number) =>
     new Intl.NumberFormat(
-      undefined,
+      locale,
       config.format === 'currency'
         ? { style: 'currency', currency: y?.currency ?? 'USD', maximumFractionDigits: 1 }
         : config.format === 'percent'

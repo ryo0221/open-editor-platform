@@ -98,8 +98,11 @@ export interface DataCitationRenderer {
   requires: readonly Readonly<{ name: string; digest: string }>[];
 }
 
-/** A view ID that names the table's default view, which has no saved ID. */
-export const DEFAULT_VIEW_ID = 'default';
+/**
+ * Locale of every text a projection formats or sorts (numbers on charts, label and row order), so
+ * the same version gives the same bytes in every Host.
+ */
+export const DATA_CITATION_LOCALE = 'en-US';
 
 type Table = { kind: 'table'; title: string; header: string[]; rows: string[][] };
 type Chart = { kind: 'chart'; title: string; svg: string; width: number; height: number };
@@ -121,10 +124,12 @@ function dataOf(snapshot: ReferenceSnapshot): StructuredData {
   if (!isStructuredData(d) || validateData(d).length) throw new Error('Invalid Data version');
   return d;
 }
+/**
+ * Only saved views, by their stable ID. The table's default view has no ID of its own; it is the
+ * `artifact` target, so it can never shadow a saved view.
+ */
 const viewOf = (data: StructuredData, viewId: string): DataView | undefined =>
-  viewId === DEFAULT_VIEW_ID
-    ? { ...defaultView(data), id: DEFAULT_VIEW_ID }
-    : data.views?.find((v) => v.id === viewId);
+  data.views?.find((v) => v.id === viewId);
 const shownColumns = (data: StructuredData, view: DataView) =>
   data.columns.filter((c) => !view.hidden.includes(c.id));
 const rowLabel = (data: StructuredData, row: DataRow) => {
@@ -160,7 +165,7 @@ function viewModel(data: StructuredData, view: DataView): Resolved {
   ].filter(Boolean);
   if (used.some((id) => !data.columns.some((c) => c.id === id)))
     return { problems: ['the view uses a deleted column'] };
-  const rows = viewRows(data, view);
+  const rows = viewRows(data, view, DATA_CITATION_LOCALE);
   if (view.projection === 'Chart') {
     if (rows.length > dataCitationLimits.rows)
       return { problems: [`more than ${dataCitationLimits.rows} rows; narrow the view`] };
@@ -170,7 +175,7 @@ function viewModel(data: StructuredData, view: DataView): Resolved {
       model: {
         kind: 'chart',
         title: view.name,
-        svg: chartSvg(data, rows, view.chart, width, height, view.accent),
+        svg: chartSvg(data, rows, view.chart, width, height, view.accent, DATA_CITATION_LOCALE),
         width,
         height,
       },
@@ -220,7 +225,7 @@ function resolve(data: StructuredData, target: CitationTargetRef): Resolved {
   switch (target.kind) {
     case 'artifact': {
       const problems = selectorProblems(target.selector, []);
-      return problems.length ? { problems } : viewModel(data, viewOf(data, DEFAULT_VIEW_ID)!);
+      return problems.length ? { problems } : viewModel(data, defaultView(data));
     }
     case 'view': {
       const problems = selectorProblems(target.selector, ['viewId']);
@@ -277,7 +282,9 @@ function exists(data: StructuredData, target: CitationTargetRef): boolean {
   }
 }
 function tableSvg(model: Table) {
-  const width = Math.max(400, model.header.length * 160),
+  // Every allowed table fits the image format's 4096 px side: columns narrow from 160 px.
+  const column = Math.min(160, Math.floor(4096 / model.header.length));
+  const width = Math.max(400, model.header.length * column),
     height = Math.max(64, (model.rows.length + 1) * 40);
   const svg = drawingSvg(
     [
@@ -308,10 +315,7 @@ function items(data: StructuredData, kind: string): CitationTargetItem[] {
     case 'artifact':
       return [{ target: ref({}), label: 'Default view' }];
     case 'view':
-      return [
-        { target: ref({ viewId: DEFAULT_VIEW_ID }), label: 'Default view' },
-        ...(data.views ?? []).map((v) => ({ target: ref({ viewId: v.id }), label: v.name })),
-      ];
+      return [...(data.views ?? []).map((v) => ({ target: ref({ viewId: v.id }), label: v.name }))];
     case 'row':
       return data.rows.map((r) => ({ target: ref({ rowId: r.id }), label: rowLabel(data, r) }));
     case 'column':
