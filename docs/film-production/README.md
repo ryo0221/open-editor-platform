@@ -2,7 +2,7 @@
 
 **状態：設計の提案（改訂 1：Ryo のレビュー 2026-12-05 を反映）。実装なし。** 親は [tokiwa-ecosystem #15](https://github.com/ryo0221/tokiwa-ecosystem/issues/15)（経路B）。
 3リポジトリの共通契約（安定ID・時間・固定版参照・素材・出力・証拠）は
-[tokiwa-ecosystem 判断記録 0003](https://github.com/ryo0221/tokiwa-ecosystem/blob/cd5100fdfd39637ab0cde16f2c20f5f93614e327/docs/decisions/0003-film-production-contract.md)（提案、`cd5100f` の版。0003 が改訂されたら照合し直す）に置き、
+[tokiwa-ecosystem 判断記録 0003](https://github.com/ryo0221/tokiwa-ecosystem/blob/3811a4f07bfde62cebb141c2e46580b5d85559c9/docs/decisions/0003-film-production-contract.md)（提案、`3811a4f` の版。0003 が改訂されたら照合し直す）に置き、
 この文書は OEP が持つ部分（Editor・domain・時間と出力の実装）だけを扱う。WebM/Opus 16 ケースの照合と再現は
 [検証記録](../verification/issue-156/README.md)。
 
@@ -63,7 +63,7 @@ A5・A6b・B3 の出力の受入は、0003 の C5 の検証の行列（codec と
 - [検証記録](../verification/issue-156/README.md)の16行（G01〜G16）は**そのまま残し**、新しい書き手で同じ16行を再試験する。結果は新しい行として足し、旧の行を書き換えない。
 - 0003 の Q2 で案B・C を採ったときだけ、範囲外の長さに「拒否の試験」を足す。境界の前後（案B：959・960・961、案C：1999・2000・2001）、44.1 kHz の入力で**48 kHz に変換した後**の長さが境界をまたぐ場合を含める。
 - 範囲は**出力全体の長さ**。長い sequence の中の短い clip（例：17 sample の音の clip を含む 10 秒の出力）は通常に出力できることを試験する。
-- 拒否したときは出力ファイル・partial・receipt を残さず、原本と native を変えない（試験で確かめる）。
+- 範囲外の長さは**予約の前の入力の検証**で断る。このときは実行 ID・出力ファイル・partial・receipt を作らず、原本と native を変えない（試験で確かめる）。予約の後の失敗・取消は、成功の receipt を作らず未受入の失敗の記録を残す（0003 の C7 の 5）。
 - Cues を外さない。seek からの再 decode が先頭からの decode と一致する。
 
 #### A5 の受入
@@ -84,6 +84,14 @@ A5・A6b・B3 の出力の受入は、0003 の C5 の検証の行列（codec と
 | B3   | mix と stem の書き出し（WAV）                                                            | B1、A4                           | mix の数値の oracle、Video と同じ PCM の契約、C5 の WAV の行 |
 
 **Audio を通常 build に登録する条件**：実際の WAV の読み（PCM 16/24 bit・48/44.1 kHz・壊れたファイルの拒否）、保存と開き直し、素材の権限（E1 の port を通す。権限が切れたら止まる）、波形の表示、宣言した mix の subset（gain・pan・fade の範囲）の oracle。どれかが NOT RUN なら登録しない。
+
+**B3 の WAV の独立した検証**（0003 の C5 の WAV の列を OEP で具体化したもの）：
+
+- 制作側の writer・model を使わず、別の RIFF/WAVE parser（`sox --i` と ffprobe）で、出力の実 bytes の fmt（形式・sample rate・チャンネル数・bit 深さ・block align）・data の大きさ・chunk の並びを読み、宣言した値と照合する。
+- 別の実装（`sox` で raw へ）で PCM を読み直し、sample 数と、宣言した量子化（例：24 bit の丸めと飽和）を適用した期待の PCM と bit 一致すること。float の mix は量子化の前の誤差を宣言し、その範囲で照合する。
+- 任意の sample 位置からの範囲読みが全体の読みと一致すること。stem どうしの cue の位置が sample で揃うこと。
+- 検証の実装・版・設定と、実 bytes の SHA-256 を receipt に結ぶ。映像・AV 同期・container の seek 表などの項目は「N/A（音だけの WAV）」と理由を書く。
+- 壊れた WAV（data の大きさが合わない・fmt が無い）は読み手が断る負例も足す。
 
 MIDI・ピアノロール・楽譜は後の段。最初の応募に必須にしない。
 
@@ -190,3 +198,4 @@ B0（この PR）
 ## 改訂の記録
 
 - 改訂 1（2026-12-05）：Ryo のレビュー（PR #157）を反映。A2 の受入で Q2 を先取りせず、16 行を残して新条件の行を足す形に。独立した検証を 0003 の C5 の行列に。A5 の受入に PTS・色・priming/padding・同期・失敗/取消/再開。C1 の移行で version ID を作らない規則と C の試験。A6 を早期の実機確認 A6a と統合 A6b に分けた。D3・E2 の依存、Audio の登録の条件、Video の能力ごとの登録、ST の正本を D1 に一つ、ファイルの所有と統合の順。検証記録に証拠のハッシュ・harness の差分・shim・16 行の実測。
+- 改訂 1 の追記（Ryo の再レビュー）：B3 の WAV の独立した検証を具体化（0003 `3811a4f` の C5 に WAV の列を追加済み）。A2 の拒否を予約の前の入力の検証に限り、予約の後の失敗は未受入の記録にする形に揃えた。0003 の参照を `3811a4f` に更新。
