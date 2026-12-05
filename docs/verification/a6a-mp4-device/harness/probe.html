@@ -1,0 +1,383 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>A6a H.264 / AAC</title>
+<video id="player" controls muted width="320" height="180"></video>
+<pre id="report"></pre>
+<script type="module">
+const width = 320, height = 180, fps = 24, rate = 48000, seconds = 10;
+const aacFrame = 1024, movieScale = 1000, maxPriming = 4096;
+const flashes = [48, 120, 192];
+const marks = [0, 96000, 240000, 384000, 475904];
+const stripes = [[32, 128, 128], [96, 90, 160], [144, 170, 85], [208, 128, 128]];
+const color = {primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false};
+const video = {codec: 'avc1.42001f', width, height, framerate: fps, bitrate: 800000,
+  hardwareAcceleration: 'no-preference', latencyMode: 'realtime', avc: {format: 'avc'}};
+const audio = {codec: 'mp4a.40.2', sampleRate: rate, numberOfChannels: 1, bitrate: 128000};
+const videoTime = i => Math.round(i * 1000000 / fps);
+const audioTime = i => Math.round(i * 1000000 / rate);
+
+async function probe(Encoder, config) {
+  if (!Encoder) return {supported: false, reason: 'Encoder API unavailable'};
+  try {
+    const result = await Encoder.isConfigSupported(config);
+    return result.supported ? result : {...result, reason: 'isConfigSupported returned false'};
+  } catch (error) {
+    return {supported: false, reason: String(error)};
+  }
+}
+
+async function encode(Encoder, config, feed) {
+  const samples = [];
+  let description, failure;
+  const encoder = new Encoder({
+    output(chunk, metadata) {
+      if (metadata.decoderConfig?.description) {
+        const next = new Uint8Array(metadata.decoderConfig.description);
+        if (description && (description.length !== next.length ||
+            description.some((byte, i) => byte !== next[i]))) {
+          failure = new Error('Decoder configuration changed');
+        }
+        description = next;
+      }
+      const bytes = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(bytes);
+      samples.push({bytes, pts: chunk.timestamp, duration: chunk.duration, key: chunk.type === 'key'});
+    },
+    error(error) { failure = error; },
+  });
+  try {
+    encoder.configure(config);
+    const inputSamples = await feed(encoder);
+    await encoder.flush();
+    if (failure) throw failure;
+    if (!description?.length || !samples.length) throw new Error('Missing decoder configuration or packets');
+    return {description, samples, inputSamples};
+  } finally {
+    if (encoder.state !== 'closed') encoder.close();
+  }
+}
+
+function pixels(flash) {
+  const data = new Uint8Array(width * height * 3 / 2);
+  let offset = 0;
+  for (let plane = 0; plane < 3; plane++) {
+    const w = plane ? width / 2 : width, h = plane ? height / 2 : height;
+    for (let x = 0; x < w; x++) {
+      data[offset + x] = flash ? (plane ? 128 : 235) : stripes[Math.floor(4 * x / w)][plane];
+    }
+    for (let y = 1; y < h; y++) data.copyWithin(offset + y * w, offset, offset + w);
+    offset += w * h;
+  }
+  return data;
+}
+
+async function feedVideo(encoder) {
+  const ordinary = pixels(false), bright = pixels(true);
+  for (let i = 0; i < seconds * fps; i++) {
+    const frame = new VideoFrame(flashes.includes(i) ? bright : ordinary, {
+      format: 'I420', codedWidth: width, codedHeight: height, colorSpace: color,
+      timestamp: videoTime(i), duration: videoTime(i + 1) - videoTime(i),
+    });
+    try { encoder.encode(frame, {keyFrame: i % fps === 0}); }
+    finally { frame.close(); }
+    if (encoder.encodeQueueSize >= 12) await encoder.flush();
+  }
+}
+
+function chirp(i) {
+  const t = i / rate;
+  return 0.52 * Math.sin(2 * Math.PI * (600 * t + 32000 * t * t) + Math.PI / 2);
+}
+
+async function feedAudio(encoder) {
+  const inputSamples = seconds * rate;
+  // Give the encoder a silent suffix to flush the final source samples.
+  const pcm = new Float32Array(Math.ceil((inputSamples + maxPriming) / aacFrame) * aacFrame);
+  for (const mark of marks) {
+    for (let i = 0; i < 4096; i++) pcm[mark + i] = chirp(i);
+  }
+  for (let start = 0; start < pcm.length; start += aacFrame) {
+    const data = pcm.subarray(start, start + aacFrame);
+    const frame = new AudioData({format: 'f32', sampleRate: rate, numberOfChannels: 1,
+      numberOfFrames: data.length, timestamp: audioTime(start), data});
+    try { encoder.encode(frame); }
+    finally { frame.close(); }
+  }
+  return inputSamples;
+}
+
+async function measureAudioEdit(encoded) {
+  const {description, samples, inputSamples} = encoded;
+  const pcm = new Float32Array(samples.length * aacFrame);
+  let count = 0, failure;
+  const decoder = new AudioDecoder({
+    output(data) {
+      try {
+        if (data.sampleRate !== rate || data.numberOfChannels !== 1 ||
+            Math.abs(data.timestamp - audioTime(count)) > 1 ||
+            count + data.numberOfFrames > pcm.length) {
+          throw new Error('Unexpected raw AAC decode format or timing');
+        }
+        data.copyTo(pcm.subarray(count, count + data.numberOfFrames), {planeIndex: 0, format: 'f32-planar'});
+        count += data.numberOfFrames;
+      } catch (error) {
+        failure = error;
+      } finally {
+        data.close();
+      }
+    },
+    error(error) { failure = error; },
+  });
+  try {
+    decoder.configure({codec: audio.codec, sampleRate: rate, numberOfChannels: 1, description});
+    for (const [i, sample] of samples.entries()) {
+      decoder.decode(new EncodedAudioChunk({type: 'key', data: sample.bytes, timestamp: audioTime(i * aacFrame)}));
+    }
+    await decoder.flush();
+    if (failure) throw failure;
+    if (count !== pcm.length) throw new Error('Raw AAC decode did not cover every access unit');
+  } finally {
+    if (decoder.state !== 'closed') decoder.close();
+  }
+  // The centre of the first marker gives the PCM origin even if encoder PTS starts at zero.
+  const reference = Array.from({length: 128}, (_, i) => chirp(1536 + 12 * i));
+  const referencePower = reference.reduce((sum, value) => sum + value * value, 0);
+  let primingSamples = 0, correlation = -1;
+  for (let lag = 0; lag <= maxPriming; lag++) {
+    let dot = 0, power = 0;
+    for (const [i, value] of reference.entries()) {
+      const sample = pcm[lag + 1536 + 12 * i];
+      dot += sample * value;
+      power += sample * sample;
+    }
+    const score = power ? dot / Math.sqrt(power * referencePower) : -1;
+    if (score > correlation) { correlation = score; primingSamples = lag; }
+  }
+  const paddingSamples = count - primingSamples - inputSamples;
+  if (correlation < 0.90 || paddingSamples < 0) {
+    throw new Error('Cannot establish AAC priming and a complete presentation interval');
+  }
+  return {primingSamples, paddingSamples, sourceSamples: inputSamples, decodedSamples: count, correlation};
+}
+
+const utf8 = new TextEncoder();
+const word = (bytes, value) => {
+  if (!Number.isSafeInteger(value) || value < 0 || value >= 2 ** (8 * bytes)) {
+    throw new Error('MP4 integer out of range: ' + value);
+  }
+  return Uint8Array.from({length: bytes}, (_, i) => (value >>> (8 * (bytes - i - 1))) & 255);
+};
+const u16 = value => word(2, value), u32 = value => word(4, value);
+const zero = n => new Uint8Array(n), text = value => utf8.encode(value);
+function bytes(...parts) {
+  const output = zero(parts.reduce((n, part) => n + part.length, 0));
+  let offset = 0;
+  for (const part of parts) { output.set(part, offset); offset += part.length; }
+  return output;
+}
+const box = (name, ...parts) => bytes(u32(8 + parts.reduce((n, p) => n + p.length, 0)), text(name), ...parts);
+const full = (name, flags, ...parts) => box(name, u32(flags), ...parts);
+const identity = bytes(...[65536, 0, 0, 0, 65536, 0, 0, 0, 0x40000000].map(u32));
+
+function aacEntry(description) {
+  // AAC-LC, 48 kHz, mono, 1024 PCM samples per access unit.
+  if (description.length < 2 || description[0] !== 0x11 || (description[1] & 0xfe) !== 0x88) {
+    throw new Error('Unexpected AAC AudioSpecificConfig: ' + Array.from(description));
+  }
+  const desc = (tag, ...parts) => {
+    const payload = bytes(...parts);
+    if (payload.length >= 128) throw new Error('Unexpected long MPEG-4 descriptor');
+    return bytes(Uint8Array.of(tag, payload.length), payload);
+  };
+  const decoder = desc(4, Uint8Array.of(0x40, 0x15), zero(3), u32(audio.bitrate),
+    u32(audio.bitrate), desc(5, description));
+  const esds = full('esds', 0, desc(3, u16(2), zero(1), decoder, desc(6, Uint8Array.of(2))));
+  return box('mp4a', zero(6), u16(1), zero(8), u16(1), u16(16), zero(4), u32(rate * 65536), esds);
+}
+
+function avcEntry(description) {
+  return box('avc1', zero(6), u16(1), zero(16), u16(width), u16(height),
+    u32(72 * 65536), u32(72 * 65536), u32(0), u16(1), zero(32), u16(24), u16(65535),
+    box('avcC', description), box('colr', text('nclx'), u16(1), u16(1), u16(1), zero(1)));
+}
+
+function track(encoded, isVideo, offset, audioEdit) {
+  const {samples, description} = encoded;
+  const id = isVideo ? 1 : 2, scale = isVideo ? fps : rate, step = isVideo ? 1 : aacFrame;
+  const isExpectedTime = (sample, i) => isVideo ? sample.pts === videoTime(i)
+    : Math.abs(sample.pts - samples[0].pts - audioTime(i * step)) <= 1;
+  if (samples.some((sample, i) => !isExpectedTime(sample, i))) {
+    throw new Error('Non-contiguous or reordered ' + (isVideo ? 'AVC' : 'AAC') + ' timestamps');
+  }
+  if (isVideo && (samples.length !== seconds * fps || !samples[0].key)) {
+    throw new Error('Incomplete AVC output');
+  }
+  const mediaDuration = samples.length * step;
+  const duration = (isVideo ? mediaDuration : audioEdit.sourceSamples) * movieScale / scale;
+  const edits = isVideo ? [] : [
+    box('edts', full('elst', 0, u32(1), u32(duration), u32(audioEdit.primingSamples), u16(1), u16(0))),
+  ];
+  const tkhd = full('tkhd', 3, zero(8), u32(id), zero(4), u32(duration), zero(12),
+    u16(isVideo ? 0 : 256), zero(2), identity, u32(isVideo ? width * 65536 : 0),
+    u32(isVideo ? height * 65536 : 0));
+  const mdhd = full('mdhd', 0, zero(8), u32(scale), u32(mediaDuration), u16(0x55c4), zero(2));
+  const hdlr = full('hdlr', 0, zero(4), text(isVideo ? 'vide' : 'soun'), zero(12),
+    text(isVideo ? 'Video' : 'Audio'), zero(1));
+  const header = isVideo ? full('vmhd', 1, zero(8)) : full('smhd', 0, zero(4));
+  const dinf = box('dinf', full('dref', 0, u32(1), full('url ', 1)));
+  const entry = isVideo ? avcEntry(description) : aacEntry(description);
+  const keys = isVideo ? samples.flatMap((sample, i) => sample.key ? [u32(i + 1)] : []) : [];
+  const stbl = box('stbl', full('stsd', 0, u32(1), entry),
+    full('stts', 0, u32(1), u32(samples.length), u32(step)),
+    ...(isVideo ? [full('stss', 0, u32(keys.length), ...keys)] : []),
+    full('stsc', 0, u32(1), u32(1), u32(samples.length), u32(1)),
+    full('stsz', 0, zero(4), u32(samples.length), ...samples.map(sample => u32(sample.bytes.length))),
+    full('stco', 0, u32(1), u32(offset)));
+  return {duration, data: box('trak', tkhd, ...edits, box('mdia', mdhd, hdlr, box('minf', header, dinf, stbl)))};
+}
+
+function mux(v, a, audioEdit) {
+  const ftyp = box('ftyp', text('isom'), u32(512), text('isomiso2avc1mp41'));
+  const videoBytes = v.samples.map(sample => sample.bytes);
+  const audioBytes = a ? a.samples.map(sample => sample.bytes) : [];
+  const videoLength = videoBytes.reduce((n, packet) => n + packet.length, 0);
+  function moov(offset) {
+    const vTrack = track(v, true, offset), aTrack = a && track(a, false, offset + videoLength, audioEdit);
+    const mvhd = full('mvhd', 0, zero(8), u32(movieScale), u32(Math.max(vTrack.duration, aTrack?.duration ?? 0)),
+      u32(65536), u16(256), zero(10), identity, zero(24), u32(a ? 3 : 2));
+    return box('moov', mvhd, vTrack.data, ...(aTrack ? [aTrack.data] : []));
+  }
+  const header = moov(ftyp.length + moov(0).length + 8);
+  return new Blob([ftyp, header, box('mdat', ...videoBytes, ...audioBytes)], {type: 'video/mp4'});
+}
+
+async function send(name, body) {
+  const response = await fetch('/' + name, {method: 'POST', body});
+  if (!response.ok) throw new Error('Cannot save ' + name + ': HTTP ' + response.status);
+}
+function once(player, event) {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => finish(new Error('Playback timeout: ' + event)), 10000);
+    const success = () => finish();
+    const failure = () => finish(new Error(player.error?.message || 'Media error'));
+    function finish(error) {
+      clearTimeout(timeout);
+      player.removeEventListener(event, success);
+      player.removeEventListener('error', failure);
+      if (error) reject(error); else resolve();
+    }
+    player.addEventListener(event, success);
+    player.addEventListener('error', failure);
+  });
+}
+async function playback(name) {
+  const player = document.querySelector('#player');
+  const response = await fetch('/' + name);
+  if (!response.ok) throw new Error('Cannot reopen ' + name);
+  const url = URL.createObjectURL(await response.blob());
+  try {
+    const loaded = once(player, 'loadeddata');
+    player.src = url;
+    await loaded;
+    const seeked = once(player, 'seeked');
+    player.currentTime = 5;
+    await seeked;
+    const seekTime = player.currentTime;
+    await player.play();
+    const deadline = performance.now() + 10000;
+    while (player.currentTime < 5.25) {
+      if (player.error || performance.now() > deadline) throw new Error('Playback did not advance');
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    const frames = player.getVideoPlaybackQuality().totalVideoFrames;
+    if (!frames || player.videoWidth !== width || player.videoHeight !== height ||
+        Math.abs(seekTime - 5) > 0.05 || Math.abs(player.duration - 10) > 0.1) {
+      throw new Error('Playback dimensions, duration, seek or frame count outside the fixture bounds');
+    }
+    return {status: 'PASS', duration: player.duration, seekTime, advancedTo: player.currentTime,
+      presentedFrames: frames, muted: player.muted};
+  } finally {
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function decodeSavedAudio(name) {
+  const response = await fetch('/' + name);
+  if (!response.ok) throw new Error('Cannot reopen ' + name + ' for browser audio decode');
+  const context = new OfflineAudioContext(1, 1, rate);
+  const pcm = await context.decodeAudioData(await response.arrayBuffer());
+  const channel = pcm.getChannelData(0);
+  const beepPeaks = marks.slice(1, 4).map(start => {
+    let peak = 0;
+    for (const value of channel.subarray(start - 1024, start + 4096 + 1024)) {
+      peak = Math.max(peak, Math.abs(value));
+    }
+    return peak;
+  });
+  return {status: pcm.numberOfChannels === 1 && beepPeaks.every(peak => peak > 0.1) ? 'PASS' : 'FAIL',
+    sampleRate: pcm.sampleRate, channels: pcm.numberOfChannels, decodedSamples: pcm.length, beepPeaks};
+}
+
+const report = {userAgent: navigator.userAgent, secureContext: isSecureContext,
+  requested: {video, audio}, probe: {}, encode: {}, output: {}};
+async function attempt(kind, Encoder, config, feed) {
+  const support = await probe(Encoder, config);
+  report.probe[kind] = support;
+  if (!support.supported) {
+    report.encode[kind] = {status: 'NOT RUN', reason: support.reason};
+    return null;
+  }
+  try {
+    const result = await encode(Encoder, config, feed);
+    const first = result.samples[0], last = result.samples.at(-1);
+    report.encode[kind] = {status: 'PASS', packets: result.samples.length,
+      firstPtsUs: first.pts, lastPtsUs: last.pts, firstDurationUs: first.duration,
+      lastDurationUs: last.duration, decoderConfigBytes: result.description.length};
+    return result;
+  } catch (error) {
+    report.encode[kind] = {status: 'FAIL', reason: String(error)};
+    return null;
+  }
+}
+async function save(name, v, a) {
+  try {
+    const audioEdit = a && await measureAudioEdit(a);
+    const file = mux(v, a, audioEdit);
+    await send(name, file);
+    report.output[name] = {status: 'PASS', bytes: file.size};
+    if (audioEdit) report.output[name].audioEdit = audioEdit;
+    try { report.output[name].player = await playback(name); }
+    catch (error) { report.output[name].player = {status: 'FAIL', reason: String(error)}; }
+    if (a) {
+      try { report.output[name].audioDecode = await decodeSavedAudio(name); }
+      catch (error) { report.output[name].audioDecode = {status: 'FAIL', reason: String(error)}; }
+    }
+  } catch (error) {
+    report.output[name] = {status: 'FAIL', reason: String(error)};
+  }
+}
+
+try {
+  report.browser = await navigator.userAgentData?.getHighEntropyValues(['fullVersionList', 'platformVersion']);
+  const v = await attempt('video', globalThis.VideoEncoder, video, feedVideo);
+  const a = await attempt('audio', globalThis.AudioEncoder, audio, feedAudio);
+  if (v && a) await save('fixture.mp4', v, a);
+  else {
+    const blocked = Object.entries(report.encode).filter(([, result]) => result.status !== 'PASS');
+    report.output['fixture.mp4'] = {
+      status: blocked.some(([, result]) => result.status === 'FAIL') ? 'FAIL' : 'NOT RUN',
+      reason: blocked.map(([kind, result]) => kind + ': ' + result.reason).join('; '),
+    };
+  }
+  if (v && report.output['fixture.mp4'].status !== 'PASS') await save('h264-only.mp4', v, null);
+} catch (error) {
+  report.error = String(error);
+} finally {
+  const json = JSON.stringify(report, null, 2);
+  document.querySelector('#report').textContent = json;
+  await send('browser.json', json);
+}
+</script>
