@@ -22,6 +22,7 @@ import {
   type GraphBox,
   type GraphCanvasExtent,
   type GraphEndpointGesture,
+  type GraphHiddenTypeCaptions,
   type GraphScene,
 } from './view-model';
 
@@ -107,7 +108,7 @@ function GraphEdgeView(props: GraphEdgeViewProps) {
           {displayText}: {label(edge.from)} → {label(edge.to)}
         </title>
       </path>
-      {route.path && (
+      {route.path && displayText && (
         <g
           className={`ep-graph-edge-label ${placement.deferred ? 'deferred' : ''}`}
           pointerEvents="none"
@@ -317,7 +318,7 @@ function GraphNodeView({
       >
         <span className="ep-graph-node-content">
           {text}
-          <small>{typeLabel}</small>
+          {typeLabel && <small>{typeLabel}</small>}
           {overlayText && <span>{overlayText}</span>}
         </span>
       </button>
@@ -366,6 +367,8 @@ export interface GraphCanvasProps {
   sectionHandlers: SectionDragHandlers;
   /** True when Sections cannot be edited here; they still draw and collapse. */
   sectionsReadOnly: boolean;
+  hiddenTypeCaptions?: GraphHiddenTypeCaptions;
+  sectionHeader?: 'top' | 'side';
 }
 
 function GraphEdges(props: GraphCanvasProps) {
@@ -414,7 +417,11 @@ function GraphNodes(props: GraphCanvasProps) {
       look={scene.looks[n.id]}
       className={graphNodeClassName(n.id, props)}
       text={scene.label(n.id)}
-      typeLabel={profile.nodes[n.type].ui?.label ?? n.type}
+      typeLabel={
+        props.hiddenTypeCaptions?.nodes?.includes(n.type)
+          ? ''
+          : (profile.nodes[n.type].ui?.label ?? n.type)
+      }
       icon={resolveGraphNodeIcon(profile, n)}
       overlayText={overlay?.[n.id]}
       autoSizeKey={props.autoSize ? scene.nodeSizeKey(n) : undefined}
@@ -462,6 +469,8 @@ export function GraphCanvas(props: GraphCanvasProps) {
             handlers={props.sectionHandlers}
             edge={props.edge}
             endpoint={endpoint}
+            hiddenTypes={props.hiddenTypeCaptions?.sections}
+            header={props.sectionHeader}
           />
           <svg width={worldWidth} height={worldHeight} aria-label="Graph connections">
             <defs>
