@@ -40,6 +40,8 @@
 .business-finance-summary dd {
   margin: 0.15rem 0 0;
   font-weight: 650;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .business-finance-overflow {
@@ -61,41 +63,55 @@
   box-sizing: border-box;
   font-family: monospace;
 }
-.business-finance-trend {
-  list-style: none;
-  padding: 0;
-  display: grid;
+.business-finance-chart {
+  margin: 1rem 0;
+}
+.business-finance-chart figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
   gap: 0.75rem;
+  font-weight: 600;
 }
-.business-finance-trend li {
-  display: grid;
-  gap: 0.25rem;
+.business-finance-legend {
+  display: inline-flex;
+  gap: 0.75rem;
+  font-weight: 400;
+  font-size: 0.85rem;
 }
-.business-finance-trend li div {
-  display: grid;
-  grid-template-columns: minmax(9rem, 1fr) minmax(4rem, 2fr);
-  align-items: center;
-  gap: 0.5rem;
-  overflow-wrap: anywhere;
+.business-finance-legend span::before {
+  content: '';
+  display: inline-block;
+  width: 0.8rem;
+  height: 0.8rem;
+  margin-inline-end: 0.3rem;
+  vertical-align: -0.1rem;
+  border-radius: 2px;
 }
-.business-finance-trend-axis {
-  position: relative;
-  height: 0.85rem;
-  background: linear-gradient(
-    90deg,
-    transparent calc(50% - 1px),
-    currentColor 50%,
-    transparent calc(50% + 1px)
-  );
-}
-.business-finance-bar {
-  position: absolute;
-  top: 0.12rem;
-  height: 0.6rem;
+.business-finance-legend .operatingProfit::before,
+.business-finance-chart rect.operatingProfit {
   background: #1864ab;
+  fill: #1864ab;
 }
-.business-finance-bar.closingCash {
+.business-finance-legend .closingCash::before,
+.business-finance-chart rect.closingCash {
   background: #0b7860;
+  fill: #0b7860;
+}
+.business-finance-chart rect.negative {
+  fill: #c92a2a;
+}
+.business-finance-chart line.zero {
+  stroke: #475569;
+  stroke-width: 1;
+}
+.business-finance-chart text {
+  font-size: 11px;
+  fill: #1f2937;
+}
+.business-finance-chart text.period {
+  font-size: 12px;
+  font-weight: 600;
 }
 .business-finance-overflow table {
   border-collapse: collapse;
@@ -109,6 +125,7 @@
   padding: 0.5rem;
   white-space: nowrap;
   text-align: end;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 760px) {
