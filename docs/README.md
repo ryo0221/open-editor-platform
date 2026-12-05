@@ -23,6 +23,7 @@
 
 計算領域の設計：[共通計算](calculation/design.md)・[分析ノート](analysis-notebook/design.md)・[見積・積算・工程](design-estimation/design.md)。初期設計の検証記録と現在の実装記録は区別します。
 Slideの動き・書き出し・文書からの作成の設計：[スライドの動きと書き出し](slide-motion-design.md)。
+短編映画制作（Video・Audio・Animation連携・Storyboard/Animatic）の設計：[B0 設計](film-production/README.md)・[WebM/Opus 16ケースの照合](verification/issue-156/README.md)。
 
 | 目的                            | 文書                                                                                                                                                   |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
