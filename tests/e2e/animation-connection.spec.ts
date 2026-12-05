@@ -1175,7 +1175,9 @@ test('Slide inspector keeps image editing separate from retained Animation poste
   await motion.click({ modifiers: ['Shift'] });
   if (!(await inspector.isVisible()))
     await page.getByRole('button', { name: 'Toggle Slide inspector', exact: true }).click();
-  await expect(inspector.getByText('2 selected · Geometry', { exact: true })).toBeVisible();
+  await expect(
+    inspector.getByText(/^(位置と大きさ · 2 個|Position and size · 2 items)$/),
+  ).toBeVisible();
   await noImageEditing();
   const after = (await nativeArtifact(page)).draft.content as SlideContent;
   expect(after.slides[0].objects[1].alt).toBe('Still image');

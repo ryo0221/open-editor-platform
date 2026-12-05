@@ -981,6 +981,18 @@ export function insertSlideCitation(
       slide.objects.length,
       () => objectId,
     );
+    // A quoted figure (a table or a chart) needs room to be read: a wide box, its whole image
+    // fitted inside rather than cropped.
+    const figure = reference.presentation.kind === 'figure';
+    if (figure) {
+      object.bounds = {
+        ...object.bounds,
+        width: Math.round(deck.width * 0.6),
+        height: Math.round(deck.height * 0.55),
+      };
+      object.imageFit = 'fit';
+      object.fill = '#ffffff';
+    }
     const width = Math.min(object.bounds.width, deck.width);
     const height = Math.min(object.bounds.height, deck.height);
     object.bounds = {

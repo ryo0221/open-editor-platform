@@ -56,13 +56,23 @@ export function liveReferenceText(reference: LiveReference) {
     : reference.presentation.label;
 }
 
+/**
+ * The selected quote: what it shows in words, with the source, version and target IDs folded
+ * underneath for people who need to trace them. IDs can be long Host identifiers.
+ */
 export function LiveReferenceDetails({ reference }: { reference: LiveReference }) {
   const { target, artifactId } = reference.source;
   return (
-    <p className="ep-live-details">
-      {artifactId} · {reference.snapshot.versionId} ·{' '}
-      {target.kind === 'value' ? `${target.targetId} · ${target.metricId}` : target.figureId}
-    </p>
+    <details className="ep-live-summary">
+      <summary>
+        {reference.presentation.kind === 'value' ? '値の引用' : '図の引用'}：
+        {liveReferenceText(reference)}（固定版）
+      </summary>
+      <p className="ep-live-details">
+        {artifactId} · {reference.snapshot.versionId} ·{' '}
+        {target.kind === 'value' ? `${target.targetId} · ${target.metricId}` : target.figureId}
+      </p>
+    </details>
   );
 }
 
