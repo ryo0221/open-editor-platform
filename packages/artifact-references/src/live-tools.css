@@ -85,3 +85,19 @@
   font-size: 0.85em;
   color: var(--ep-muted);
 }
+
+/* The selected quote in words; its IDs stay folded underneath. */
+.ep-live-summary {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.ep-live-summary > summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.ep-live-summary .ep-live-details {
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+  color: #64748b;
+  overflow-wrap: anywhere;
+}

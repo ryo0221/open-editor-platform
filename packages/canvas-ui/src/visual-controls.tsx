@@ -382,8 +382,10 @@ function GeometrySection(props: {
 }) {
   const { items, ratio } = props;
   const first = items[0];
+  const t = useWording();
+  const count = items.length > 1 ? t('{0} items', items.length) : '';
   return (
-    <Section title={`${items.length} selected · Geometry`}>
+    <Section title={`${t('Position and size')}${count ? ` · ${count}` : ''}`}>
       <div className="ep-fields">
         {(['x', 'y', 'width', 'height'] as const).map((k) => (
           <CommitInput
@@ -420,8 +422,10 @@ function GeometrySection(props: {
         onCommit={(v) => props.onPatch({ rotation: Number(v) % 360 })}
       />
       <p className="hint">
-        Coordinates and dimensions in px. Positive sizes; negative positions allowed. Blank or
-        invalid numbers are cancelled.
+        <T>
+          Coordinates and dimensions in px. Positive sizes; negative positions allowed. Blank or
+          invalid numbers are cancelled.
+        </T>
       </p>
     </Section>
   );

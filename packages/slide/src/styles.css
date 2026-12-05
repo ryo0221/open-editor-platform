@@ -6,13 +6,13 @@
   width: 100%;
   border: 1px solid #d6dce7;
   border-radius: 2px;
-  padding: 7px;
+  padding: 4px;
   background: #f6f7fa;
   text-align: left;
 }
 .slide-thumb[aria-pressed='true'] {
   border: 2px solid #3267c8;
-  padding: 6px;
+  padding: 3px;
   background: #edf3ff;
 }
 .slide-thumb > span {
