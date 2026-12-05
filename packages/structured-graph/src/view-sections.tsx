@@ -108,6 +108,8 @@ export function GraphSectionFrames({
   handlers,
   edge,
   endpoint,
+  hiddenTypes,
+  header = 'top',
 }: {
   graph: GraphDocument;
   profile: GraphProfile;
@@ -122,6 +124,10 @@ export function GraphSectionFrames({
   edge?: GraphEdge;
   /** A dragged connection end over a Section marks it as a valid or refused target. */
   endpoint?: GraphEndpointGesture;
+  /** Section types whose type caption is not drawn after the name. */
+  hiddenTypes?: readonly string[];
+  /** `'side'`: the name runs in a band down the left edge of an open frame. */
+  header?: 'top' | 'side';
 }) {
   return scene.sections.order.map((section) => {
     const type = profile.sections[section.type],
@@ -141,7 +147,7 @@ export function GraphSectionFrames({
     return (
       <div
         key={section.id}
-        className={`ep-graph-section ${selected === section.id ? 'selected' : ''} ${isCollapsed ? 'collapsed' : ''} ${edge && (edge.from === section.id || edge.to === section.id) ? 'connected' : ''} ${endpoint?.target === section.id ? (endpoint.reason ? 'invalid-target' : 'valid-target') : ''}`}
+        className={`ep-graph-section ${header === 'side' && !isCollapsed ? 'side-header' : ''} ${selected === section.id ? 'selected' : ''} ${isCollapsed ? 'collapsed' : ''} ${edge && (edge.from === section.id || edge.to === section.id) ? 'connected' : ''} ${endpoint?.target === section.id ? (endpoint.reason ? 'invalid-target' : 'valid-target') : ''}`}
         data-section-id={section.id}
         style={{
           left: frame.x,
@@ -172,7 +178,9 @@ export function GraphSectionFrames({
             {...(editable ? gesture('move') : {})}
           >
             {name}
-            <small>{type?.ui?.label ?? section.type}</small>
+            {!hiddenTypes?.includes(section.type) && (
+              <small>{type?.ui?.label ?? section.type}</small>
+            )}
           </button>
           {editable && (
             <button

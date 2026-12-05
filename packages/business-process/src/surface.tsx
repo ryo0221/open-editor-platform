@@ -12,7 +12,14 @@ import {
 import { EditorInputs } from '@editor-platform/editor-core';
 import { BufferedNumber } from '@editor-platform/editor-ui/buffered-number';
 import { GraphSurface } from '@editor-platform/structured-graph';
-import { processGraphProfile, projectProcessVariant } from './projection';
+import {
+  processGraphProfile,
+  processHiddenTypeCaptions,
+  processNodeSize,
+  processDrawingHeight,
+  processOverlay,
+  projectProcessVariant,
+} from './projection';
 import {
   addParallelTask,
   checkedStructure,
@@ -107,6 +114,19 @@ export function BusinessProcessSurface({
   const nodeTitles = new Map(variant?.nodes.map((node) => [node.id, node.title]));
   const routeTitles = useMemo(() => variant && routeLabels(variant), [variant]);
   const graph = useMemo(() => variant && projectProcessVariant(variant), [variant]);
+  const overlay = useMemo(() => variant && processOverlay(variant), [variant]);
+  // The frame grows with the lanes so three or more stay readable instead of shrinking to fit.
+  // It takes the taller of the compared variants, so switching between them keeps the scale.
+  const drawingHeight = useMemo(
+    () =>
+      Math.max(
+        0,
+        ...(comparison ? [base, alternative] : [variant]).map((shown) =>
+          shown ? processDrawingHeight(projectProcessVariant(shown)) : 0,
+        ),
+      ),
+    [comparison, base, alternative, variant],
+  );
   const report = useMemo(() => {
     if (!comparison) return undefined;
     try {
@@ -255,7 +275,10 @@ export function BusinessProcessSurface({
       </div>
       {(error || report?.error) && <p role="alert">{error || report?.error}</p>}
       {graph && (
-        <div className="business-process-graph">
+        <div
+          className="business-process-graph"
+          style={{ height: `clamp(320px, ${Math.ceil(drawingHeight) + 96}px, 85vh)` }}
+        >
           <GraphSurface
             content={graph}
             profile={processGraphProfile}
@@ -266,6 +289,11 @@ export function BusinessProcessSurface({
             readOnly
             showInspector={false}
             initialView="fit"
+            fitMinZoom={0.6}
+            nodeSize={(node) => processNodeSize(node.type)}
+            overlay={overlay}
+            hiddenTypeCaptions={processHiddenTypeCaptions}
+            sectionHeader="side"
           />
         </div>
       )}

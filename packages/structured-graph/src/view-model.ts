@@ -116,10 +116,13 @@ export function graphInspectorTitle(
         : undefined;
 }
 
-/** A named connection shows its name alone; an unnamed one shows its relation type. */
-export function graphEdgeText(profile: GraphProfile, edge: GraphEdge) {
+/**
+ * A named connection shows its name alone; an unnamed one shows its relation type, or nothing
+ * when that type's caption is hidden.
+ */
+export function graphEdgeText(profile: GraphProfile, edge: GraphEdge, typeHidden = false) {
   const ui = profile.edges[edge.type]?.ui;
-  const text = ui?.label ?? edge.type;
+  const text = typeHidden ? '' : (ui?.label ?? edge.type);
   const value = ui?.labelField ? edge.attributes[ui.labelField] : undefined;
   return typeof value === 'string' && value.trim()
     ? value
@@ -156,6 +159,14 @@ export interface GraphSceneInput {
   labelSizes: GraphLabelSizes;
   overlay?: Record<string, string>;
   readOnly: boolean;
+  hiddenTypeCaptions?: GraphHiddenTypeCaptions;
+}
+
+/** Type names whose canvas caption is left out (GraphSurface `hiddenTypeCaptions`). */
+export interface GraphHiddenTypeCaptions {
+  nodes?: readonly string[];
+  edges?: readonly string[];
+  sections?: readonly string[];
 }
 
 /** Only the coordinates: shape and style must not reach drag comparisons or move commands. */
@@ -403,7 +414,7 @@ export function computeGraphScene(input: GraphSceneInput) {
     const summary = sections.summaries.get(edge.id);
     return summary
       ? `${profile.edges[edge.type]?.ui?.label ?? edge.type} ×${summary.count}`
-      : graphEdgeText(profile, edge);
+      : graphEdgeText(profile, edge, !!input.hiddenTypeCaptions?.edges?.includes(edge.type));
   };
   // Open, drawn Section frames that connections may end at (#594).
   const frameEnds: Record<string, GraphBox> = Object.fromEntries(
