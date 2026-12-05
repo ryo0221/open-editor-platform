@@ -1,0 +1,328 @@
+{
+  "runId": "9bd98e20-7005-4e51-9493-8a8ac36b2918",
+  "tools": {
+    "ffmpeg": "ffmpeg version 4.4.2-0ubuntu0.22.04.1 Copyright (c) 2000-2021 the FFmpeg developers",
+    "ffprobe": "ffprobe version 4.4.2-0ubuntu0.22.04.1 Copyright (c) 2007-2021 the FFmpeg developers"
+  },
+  "targets": {
+    "fixture.mp4": {
+      "status": "FAIL",
+      "bytes": 175272,
+      "sha256": "c78c9080107dd0dc9b10148f10cdd12f1e2effea385f4d23545b00f025d1f995",
+      "checks": {
+        "container": {
+          "status": "PASS",
+          "streams": [
+            [
+              "video",
+              "h264",
+              "avc1"
+            ],
+            [
+              "audio",
+              "aac",
+              "mp4a"
+            ]
+          ],
+          "formatDurationSeconds": "10.000000",
+          "tracks": {
+            "video": {
+              "startPts": 0,
+              "durationTicks": 240,
+              "timeBase": "1/24",
+              "profile": "Baseline",
+              "packets": 240,
+              "initialPacketPts": 0,
+              "lastPacketPts": 239,
+              "packetSideData": []
+            },
+            "audio": {
+              "startPts": 0,
+              "durationTicks": 480000,
+              "timeBase": "1/48000",
+              "profile": "LC",
+              "packets": 469,
+              "initialPacketPts": 0,
+              "lastPacketPts": 479232,
+              "packetSideData": []
+            }
+          },
+          "isoBmff": {
+            "majorBrand": "isom",
+            "movieTimescale": 1000,
+            "movieDurationTicks": 10000,
+            "tracks": {
+              "vide": {
+                "codec": "avc1",
+                "mediaTimescale": 24,
+                "mediaDurationTicks": 240,
+                "trackDurationMovieTicks": 10000,
+                "sampleCount": 240,
+                "sampleTiming": [
+                  [
+                    240,
+                    1
+                  ]
+                ],
+                "edits": []
+              },
+              "soun": {
+                "codec": "mp4a",
+                "mediaTimescale": 48000,
+                "mediaDurationTicks": 484352,
+                "trackDurationMovieTicks": 10000,
+                "sampleCount": 473,
+                "sampleTiming": [
+                  [
+                    473,
+                    1024
+                  ]
+                ],
+                "edits": [
+                  {
+                    "durationMovieTicks": 10000,
+                    "mediaStartTicks": 0,
+                    "rate": [
+                      1,
+                      0
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "videoDecode": {
+          "status": "FAIL",
+          "reason": "Unrecognized option 'fps_mode'.\nError splitting the argument list: Option not found"
+        },
+        "videoPts": {
+          "status": "NOT RUN",
+          "reason": "Required upstream measurement failed"
+        },
+        "sdrPixels": {
+          "status": "NOT RUN",
+          "reason": "Required upstream measurement failed"
+        },
+        "videoSeek": {
+          "status": "NOT RUN",
+          "reason": "Required upstream measurement failed"
+        },
+        "audioDecode": {
+          "status": "PASS",
+          "rawDecodedSamples": 484352,
+          "rate": 48000,
+          "channels": 1,
+          "profile": "LC"
+        },
+        "audioPts": {
+          "status": "FAIL",
+          "reason": "'pts'"
+        },
+        "primingPadding": {
+          "status": "NOT RUN",
+          "reason": "Required upstream measurement failed"
+        },
+        "avSync": {
+          "status": "NOT RUN",
+          "reason": "Required upstream measurement failed"
+        },
+        "audioSeek": {
+          "status": "NOT RUN",
+          "reason": "Required upstream measurement failed"
+        },
+        "browserAudioDecode": {
+          "status": "PASS",
+          "sampleRate": 48000,
+          "channels": 1,
+          "decodedSamples": 480000,
+          "beepPeaks": [
+            0.5699814558029175,
+            0.5568175315856934,
+            0.5509241223335266
+          ]
+        },
+        "browserPlayback": {
+          "status": "PASS",
+          "duration": 10,
+          "seekTime": 5,
+          "advancedTo": 5.274712,
+          "presentedFrames": 11,
+          "muted": true
+        },
+        "sha256Reopen": {
+          "status": "PASS",
+          "reopenedSha256": "c78c9080107dd0dc9b10148f10cdd12f1e2effea385f4d23545b00f025d1f995"
+        }
+      }
+    },
+    "h264-only.mp4": {
+      "status": "NOT RUN",
+      "reason": "No output for this target",
+      "bytes": null,
+      "sha256": null,
+      "checks": {
+        "container": {
+          "status": "NOT RUN",
+          "reason": "No output for this target"
+        },
+        "videoDecode": {
+          "status": "NOT RUN",
+          "reason": "No output for this target"
+        },
+        "videoPts": {
+          "status": "NOT RUN",
+          "reason": "No output for this target"
+        },
+        "sdrPixels": {
+          "status": "NOT RUN",
+          "reason": "No output for this target"
+        },
+        "videoSeek": {
+          "status": "NOT RUN",
+          "reason": "No output for this target"
+        },
+        "audioDecode": {
+          "status": "NOT RUN",
+          "reason": "No output for this target"
+        },
+        "audioPts": {
+          "status": "NOT RUN",
+          "reason": "No output for this target"
+        },
+        "primingPadding": {
+          "status": "NOT RUN",
+          "reason": "No output for this target"
+        },
+        "avSync": {
+          "status": "NOT RUN",
+          "reason": "No output for this target"
+        },
+        "audioSeek": {
+          "status": "NOT RUN",
+          "reason": "No output for this target"
+        },
+        "browserAudioDecode": {
+          "status": "NOT RUN",
+          "reason": "No output for this target"
+        },
+        "browserPlayback": {
+          "status": "NOT RUN",
+          "reason": "No output for this target"
+        },
+        "sha256Reopen": {
+          "status": "NOT RUN",
+          "reason": "No output for this target"
+        }
+      }
+    }
+  },
+  "commands": [
+    [
+      "ffmpeg",
+      "-version"
+    ],
+    [
+      "ffprobe",
+      "-version"
+    ],
+    [
+      "ffprobe",
+      "-v",
+      "error",
+      "-show_streams",
+      "-show_format",
+      "-of",
+      "json",
+      "fixture.mp4"
+    ],
+    [
+      "ffprobe",
+      "-v",
+      "error",
+      "-show_packets",
+      "-of",
+      "json",
+      "fixture.mp4"
+    ],
+    [
+      "ffprobe",
+      "-v",
+      "error",
+      "-show_frames",
+      "-of",
+      "json",
+      "fixture.mp4"
+    ],
+    [
+      "ffmpeg",
+      "-nostdin",
+      "-hide_banner",
+      "-v",
+      "error",
+      "-xerror",
+      "-threads",
+      "1",
+      "-i",
+      "fixture.mp4",
+      "-map",
+      "0:v:0",
+      "-pix_fmt",
+      "yuv420p",
+      "-fps_mode",
+      "passthrough",
+      "-threads",
+      "1",
+      "-f",
+      "rawvideo",
+      "pipe:1"
+    ],
+    [
+      "ffmpeg",
+      "-nostdin",
+      "-hide_banner",
+      "-v",
+      "error",
+      "-xerror",
+      "-ignore_editlist",
+      "1",
+      "-threads",
+      "1",
+      "-i",
+      "fixture.mp4",
+      "-map",
+      "0:a:0",
+      "-c:a",
+      "pcm_f32le",
+      "-f",
+      "f32le",
+      "pipe:1"
+    ],
+    [
+      "ffprobe",
+      "-v",
+      "error",
+      "-ignore_editlist",
+      "1",
+      "-select_streams",
+      "a:0",
+      "-show_frames",
+      "-of",
+      "json",
+      "fixture.mp4"
+    ],
+    [
+      "ffprobe",
+      "-v",
+      "error",
+      "-ignore_editlist",
+      "1",
+      "-select_streams",
+      "a:0",
+      "-show_packets",
+      "-of",
+      "json",
+      "fixture.mp4"
+    ]
+  ]
+}
