@@ -70,8 +70,10 @@ test('lays the flow out left to right in contiguous lanes with start and end ins
   expect(inside('read', 'ai')).toBe(true);
   expect(inside('to-be-check', 'to-be-accounting')).toBe(true);
   expect(inside('to-be-end', 'to-be-accounting')).toBe(true);
-  // Start and end stay out of Section membership; only the drawing places them.
-  expect(graph.nodes.find((node) => node.id === 'to-be-start')?.sectionId).toBeUndefined();
+  // The drawing's lane membership follows the placement, so collapsing a lane hides them too.
+  expect(graph.nodes.find((node) => node.id === 'to-be-start')?.sectionId).toBe('applicant');
+  expect(graph.nodes.find((node) => node.id === 'to-be-end')?.sectionId).toBe('to-be-accounting');
+  expect(variant.nodes.find((node) => node.id === 'to-be-start')?.laneId).toBeUndefined();
   expect(processDrawingHeight(graph)).toBe(
     lane('to-be-accounting').y + lane('to-be-accounting').height,
   );

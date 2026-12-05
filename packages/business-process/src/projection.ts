@@ -235,12 +235,17 @@ export function projectProcessVariant(variant: ProcessVariant): GraphDocument {
       type: 'lane',
       attributes: { title: lane.title },
     })),
-    nodes: variant.nodes.map((node) => ({
-      id: node.id,
-      type: node.kind,
-      attributes: { title: node.title },
-      ...(node.laneId ? { sectionId: node.laneId } : {}),
-    })),
+    // The drawing places start, end and lane-less gateways in a lane, so they also belong to it
+    // here: a collapsed lane then hides them with its work. The process content is unchanged.
+    nodes: variant.nodes.map((node) => {
+      const lane = variant.lanes.length ? laneOf.get(node.id) : undefined;
+      return {
+        id: node.id,
+        type: node.kind,
+        attributes: { title: node.title },
+        ...(lane ? { sectionId: lane } : {}),
+      };
+    }),
     edges: variant.edges.map((edge) => ({
       id: edge.id,
       from: edge.from,
