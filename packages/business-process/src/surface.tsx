@@ -43,10 +43,18 @@ export interface BusinessProcessSurfaceProps {
   select?(id: string): void;
 }
 
+/** Thousands separators for display; the decimal digits are unchanged. */
+function grouped(decimal: string) {
+  const match = /^(-?)(\d+)(\.\d+)?$/.exec(decimal);
+  if (!match) return decimal;
+  const [, sign, whole, fraction = ''] = match;
+  return `${sign}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${fraction}`;
+}
+
 function display(metric?: Amount | Metric, suffix = '', showObserved = false) {
   if (!metric || metric.state === 'unknown') return '未入力';
   const status = metric.state === 'estimated' ? '（推定）' : showObserved ? '（実績）' : '';
-  return `${metric.decimal}${suffix}${status}`;
+  return `${grouped(metric.decimal)}${suffix}${status}`;
 }
 
 const sixty = decimal('60');

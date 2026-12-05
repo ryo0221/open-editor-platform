@@ -14,6 +14,9 @@ import {
   prepareSavedProcessComparison,
 } from '@editor-platform/business-process-core';
 
+/** A displayed amount: the same digits with thousands separators. */
+const grouped = (value: bigint) => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
 async function submitVersion(page: Page) {
   await page.getByRole('button', { name: 'Save version', exact: true }).click();
   await page
@@ -41,7 +44,7 @@ test('compares As-Is and To-Be, edits a shared workload and saves a fixed versio
   await elapsed.press('Enter');
   await page.getByText('計算の根拠', { exact: true }).click();
   await expect(page.getByText('ケース経過時間の合計', { exact: false })).toContainText(
-    '4800 分（推定）',
+    '4,800 分（推定）',
   );
   await expect(hours).toHaveText('50 人時');
 
@@ -61,12 +64,12 @@ test('compares As-Is and To-Be, edits a shared workload and saves a fixed versio
   await actual.fill('8');
   await actual.press('Enter');
   await expect(hours).toHaveText('40 人時（推定）');
-  await expect(avoidable).toHaveText('120000 JPY（推定）');
+  await expect(avoidable).toHaveText('120,000 JPY（推定）');
   await expect(page.getByText('人の実作業時間の合計')).toContainText(
     '改善案 600件 80 人時（推定）',
   );
   await expect(page.getByText('確認済みの回避単価')).toContainText('回避率 100%');
-  await expect(page.getByText('追加運用費')).toContainText('初期投資 600000 JPY（実績）');
+  await expect(page.getByText('追加運用費')).toContainText('初期投資 600,000 JPY（実績）');
   await page.getByText('追加運用費').scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('process-labor.png') });
   await page.getByRole('button', { name: 'Undo', exact: true }).first().click();
@@ -83,7 +86,7 @@ test('compares As-Is and To-Be, edits a shared workload and saves a fixed versio
   await cases.fill('480');
   await page.getByRole('button', { name: '反映', exact: true }).click();
   await expect(hours).toHaveText('40 人時');
-  await expect(page.getByTestId('process-avoidable-cost')).toHaveText('120000 JPY（推定）');
+  await expect(page.getByTestId('process-avoidable-cost')).toHaveText('120,000 JPY（推定）');
   await page.getByRole('button', { name: 'Undo', exact: true }).first().click();
   await expect(hours).toHaveText('50 人時');
   await page.getByRole('button', { name: 'Redo', exact: true }).first().click();
@@ -117,7 +120,7 @@ test('captures pending labor time in a saved process version and recomputes from
   await save(page, 1);
   await page.reload();
   await expect(hours).toHaveText('40 人時（推定）');
-  await expect(avoidable).toHaveText('120000 JPY（推定）');
+  await expect(avoidable).toHaveText('120,000 JPY（推定）');
   await variant.selectOption('to-be');
   await task.selectOption('to-be-check');
   await timeKind.selectOption('accounting');
@@ -238,7 +241,7 @@ test('allocates an optional process path and saves its deterministic comparison'
   await actual.fill('2');
   await actual.press('Enter');
   await expect(hours).toHaveText('45 人時（推定）');
-  await expect(page.getByTestId('process-avoidable-cost')).toHaveText('135000 JPY（推定）');
+  await expect(page.getByTestId('process-avoidable-cost')).toHaveText('135,000 JPY（推定）');
   await page.screenshot({ path: info.outputPath('process-decision.png') });
   await save(page, 1);
   await page.reload();
@@ -308,7 +311,7 @@ test('expresses break-even in the model quantity unit when its unit prices use d
       mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify({ ...artifact, annotations: [] })),
     });
-  await expect(page.getByTestId('finance-profit')).toHaveText('140000 JPY');
+  await expect(page.getByTestId('finance-profit')).toHaveText('140,000 JPY');
   await expect(page.getByText('68.18181818 時間', { exact: true })).toBeVisible();
   await expect(page.getByText(/損益分岐の契約数/)).toHaveCount(0);
 });
@@ -416,7 +419,7 @@ test('can enter the first bookable break-even count after an overflowing count',
   const contracts = page.getByRole('textbox', { name: '契約数', exact: true });
   await contracts.fill((await count.innerText()).split(' ')[0]);
   await contracts.press('Enter');
-  await expect(profit).toHaveText(`${2n * 10n ** 33n + 1n}（推定） JPY`);
+  await expect(profit).toHaveText(`${grouped(2n * 10n ** 33n + 1n)}（推定） JPY`);
 });
 
 test('does not show a break-even quantity whose operating profit overflows', async ({ page }) => {
@@ -452,7 +455,7 @@ test('does not show a break-even quantity whose operating profit overflows', asy
   const contracts = page.getByRole('textbox', { name: '契約数', exact: true });
   await contracts.fill((await count.innerText()).split(' ')[0]);
   await contracts.press('Enter');
-  await expect(profit).toHaveText(`${4n * 10n ** 33n - 1n}（推定） USD`);
+  await expect(profit).toHaveText(`${grouped(4n * 10n ** 33n - 1n)}（推定） USD`);
 });
 
 test('keeps an unfinished formula when saving or switching, then saves the explicit change', async ({
@@ -475,7 +478,7 @@ test('keeps an unfinished formula when saving or switching, then saves the expli
   await submitVersion(page);
   await expect(page.getByRole('alert')).toContainText('計算式: 変更を確定するか');
   await expect(formula).toHaveValue(edited);
-  await expect(page.getByTestId('finance-profit')).toHaveText('100000 JPY');
+  await expect(page.getByTestId('finance-profit')).toHaveText('100,000 JPY');
   await picker.selectOption('variable');
   await expect(picker).toHaveValue('sales');
   await expect(formula).toBeFocused();
@@ -486,10 +489,10 @@ test('keeps an unfinished formula when saving or switching, then saves the expli
   await picker.selectOption('sales');
   await formula.fill(edited);
   await page.getByRole('button', { name: '計算式を確定' }).click();
-  await expect(page.getByTestId('finance-profit')).toHaveText('101000 JPY');
+  await expect(page.getByTestId('finance-profit')).toHaveText('101,000 JPY');
   await save(page, 2);
   await page.reload();
-  await expect(page.getByTestId('finance-profit')).toHaveText('101000 JPY');
+  await expect(page.getByTestId('finance-profit')).toHaveText('101,000 JPY');
   const saved = (await nativeArtifact(page)).versions[1].content;
   assertFinanceContent(saved);
   expect(saved.formulas.find(({ id }) => id === 'sales')?.expression).toEqual(addition);
@@ -507,7 +510,7 @@ test('copies a scenario, previews sensitivity, and applies a proposal with nativ
   await page.getByRole('textbox', { name: '新しいシナリオID' }).fill('growth');
   await page.getByRole('button', { name: '現在のシナリオから作成' }).click();
   await expect(scenario).toHaveValue('growth');
-  await expect(profit).toHaveText('180000 JPY');
+  await expect(profit).toHaveText('180,000 JPY');
   await page.getByText('感度分析', { exact: true }).click();
   await page.getByRole('textbox', { name: '試算の下限' }).fill('80');
   await page.getByRole('textbox', { name: '試算の上限' }).fill('120');
@@ -517,14 +520,14 @@ test('copies a scenario, previews sensitivity, and applies a proposal with nativ
   await slider.press('Home');
   await expect(slider).toHaveAttribute('aria-valuetext', '80 件');
   await expect(
-    page.getByText('試算値 80 件 · 営業利益 20000（推定）', { exact: false }),
+    page.getByText('試算値 80 件 · 営業利益 20,000（推定）', { exact: false }),
   ).toBeVisible();
-  await expect(profit).toHaveText('180000 JPY');
+  await expect(profit).toHaveText('180,000 JPY');
   await page.screenshot({ path: info.outputPath('finance-sensitivity.png') });
   await page.getByRole('button', { name: '選択した試算値を前提に反映' }).click();
-  await expect(profit).toHaveText('20000（推定） JPY');
+  await expect(profit).toHaveText('20,000（推定） JPY');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(profit).toHaveText('180000 JPY');
+  await expect(profit).toHaveText('180,000 JPY');
   await page.getByRole('combobox', { name: '表の集計単位' }).selectOption('year');
   await expect(page.getByRole('table', { name: '年次損益と資金繰り（JPY）' })).toContainText(
     '一部期間',
@@ -538,9 +541,9 @@ test('copies a scenario, previews sensitivity, and applies a proposal with nativ
   const dialog = page.getByRole('dialog', { name: 'External proposal preview' });
   await expect(dialog.getByRole('region', { name: 'Proposed changes' })).toContainText('quantity');
   await dialog.getByRole('button', { name: 'Apply proposal', exact: true }).click();
-  await expect(profit).toHaveText('140000（推定） JPY');
+  await expect(profit).toHaveText('140,000（推定） JPY');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(profit).toHaveText('100000 JPY');
+  await expect(profit).toHaveText('100,000 JPY');
 });
 
 test('preserves imported route counts whose IDs are JavaScript property names', async ({
@@ -633,7 +636,7 @@ test('edits scenario assumptions independently and preserves the saved finance m
   const profit = page.getByTestId('finance-profit');
   const scenario = page.getByRole('combobox', { name: 'シナリオ', exact: true });
   const contracts = page.getByRole('textbox', { name: '契約数' });
-  await expect(profit).toHaveText('100000 JPY');
+  await expect(profit).toHaveText('100,000 JPY');
   await expect(page.getByText('単位 件。適用範囲 計画の全期間')).toBeVisible();
   await expect(page.getByText('2026-06は資金不足です。')).toBeVisible();
   await contracts.fill('1.5');
@@ -651,21 +654,21 @@ test('edits scenario assumptions independently and preserves the saved finance m
   await price.fill('-1');
   await price.press('Enter');
   await expect(page.getByRole('alert')).toContainText('単価と費用は0以上');
-  await expect(profit).toHaveText('100000 JPY');
+  await expect(profit).toHaveText('100,000 JPY');
   await price.press('Escape');
   await driver.selectOption('quantity');
 
   await scenario.selectOption('optimistic');
-  await expect(profit).toHaveText('180000 JPY');
+  await expect(profit).toHaveText('180,000 JPY');
   await contracts.fill('80');
   await contracts.press('Enter');
-  await expect(profit).toHaveText('20000（推定） JPY');
+  await expect(profit).toHaveText('20,000（推定） JPY');
   await scenario.selectOption('');
-  await expect(profit).toHaveText('100000 JPY');
+  await expect(profit).toHaveText('100,000 JPY');
   await save(page, 1);
   await page.reload();
   await scenario.selectOption('optimistic');
-  await expect(profit).toHaveText('20000（推定） JPY');
+  await expect(profit).toHaveText('20,000（推定） JPY');
   await page.getByRole('button', { name: 'More artifact actions', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Open collaboratively', exact: true })).toHaveCount(
     0,
@@ -715,7 +718,7 @@ test('keeps finance input provenance and publication approval tied to the saved 
 
   await contracts.fill('121');
   await contracts.press('Enter');
-  await expect(profit).toHaveText('184000（推定） JPY');
+  await expect(profit).toHaveText('184,000（推定） JPY');
   await expect(page.getByText('根拠 販促計画の見積書')).toHaveCount(0);
   await undo.click();
   await expect(page.getByText('根拠 販促計画の見積書')).toBeVisible();
@@ -730,15 +733,15 @@ test('keeps finance input provenance and publication approval tied to the saved 
   await contracts.fill('110');
   await contracts.press('Enter');
   await expect(page.getByText('このシナリオの前提')).toBeVisible();
-  await expect(profit).toHaveText('140000（推定） JPY');
+  await expect(profit).toHaveText('140,000（推定） JPY');
   await scenario.selectOption('');
   await expect(page.getByText('根拠 6月の契約台帳')).toBeVisible();
-  await expect(profit).toHaveText('100000 JPY');
+  await expect(profit).toHaveText('100,000 JPY');
 
   await save(page, 1);
   await page.reload();
   await scenario.selectOption('optimistic');
-  await expect(profit).toHaveText('184000（推定） JPY');
+  await expect(profit).toHaveText('184,000（推定） JPY');
   await expect(page.getByText('前提の状態 推定')).toBeVisible();
   const exported = await nativeArtifact(page);
   const persisted = exported.versions[0].content as FinanceContent;
@@ -784,31 +787,31 @@ test('aligns finance summary and monthly input with the selected period', async 
   const month = page.getByRole('combobox', { name: '対象月', exact: true });
   const quantityField = page.getByRole('textbox', { name: '契約数', exact: true });
   const profit = page.getByTestId('finance-profit');
-  await expect(profit).toHaveText('100000 JPY');
+  await expect(profit).toHaveText('100,000 JPY');
   await month.selectOption('2026-07');
   await expect(quantityField).toHaveValue('50');
   await expect(page.getByText('単位 件。適用範囲 2026-07')).toBeVisible();
   await expect(page.getByText('2026-07 営業利益')).toBeVisible();
-  await expect(profit).toHaveText('-100000 JPY');
+  await expect(profit).toHaveText('-100,000 JPY');
   await quantityField.fill('25');
   await quantityField.press('Enter');
-  await expect(profit).toHaveText('-200000（推定） JPY');
+  await expect(profit).toHaveText('-200,000（推定） JPY');
   await page.screenshot({ path: info.outputPath('finance-month.png') });
   await month.selectOption('2026-06');
-  await expect(profit).toHaveText('100000 JPY');
+  await expect(profit).toHaveText('100,000 JPY');
   await page.getByRole('combobox', { name: '前提項目', exact: true }).selectOption('opening');
   const opening = page.getByRole('textbox', { name: '開始時資金', exact: true });
   await opening.fill('-1000');
   await opening.press('Enter');
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(page.getByTestId('finance-cash')).toHaveText('-601000（推定） JPY');
+  await expect(page.getByTestId('finance-cash')).toHaveText('-601,000（推定） JPY');
 
   await save(page, 1);
   await page.reload();
-  await expect(profit).toHaveText('100000 JPY');
+  await expect(profit).toHaveText('100,000 JPY');
   await month.selectOption('2026-07');
   await expect(quantityField).toHaveValue('25');
-  await expect(profit).toHaveText('-200000（推定） JPY');
+  await expect(profit).toHaveText('-200,000（推定） JPY');
   const record = await nativeArtifact(page);
   expect(record.versions).toHaveLength(1);
   const version = record.versions[0];
@@ -839,8 +842,8 @@ test('compares the same month across scenarios and updates after an override', a
   const optimistic = table
     .getByRole('row')
     .filter({ has: page.getByRole('rowheader', { name: '楽観', exact: true }) });
-  await expect(baseline.getByRole('cell', { name: '100000', exact: true })).toBeVisible();
-  await expect(optimistic.getByRole('cell', { name: '180000', exact: true })).toBeVisible();
+  await expect(baseline.getByRole('cell', { name: '100,000', exact: true })).toBeVisible();
+  await expect(optimistic.getByRole('cell', { name: '180,000', exact: true })).toBeVisible();
   await expect(table.getByRole('rowheader', { name: '悲観', exact: true })).toBeVisible();
   await expect(baseline.getByRole('cell', { name: /資金不足/ })).toBeVisible();
 
@@ -848,16 +851,16 @@ test('compares the same month across scenarios and updates after an override', a
   const quantity = page.getByRole('textbox', { name: '契約数', exact: true });
   await quantity.fill('80');
   await quantity.press('Enter');
-  await expect(optimistic.getByRole('cell', { name: '20000（推定）', exact: true })).toBeVisible();
-  await expect(baseline.getByRole('cell', { name: '100000', exact: true })).toBeVisible();
-  await expect(optimistic.getByRole('cell', { name: /-80000.*資金不足/ })).toBeVisible();
+  await expect(optimistic.getByRole('cell', { name: '20,000（推定）', exact: true })).toBeVisible();
+  await expect(baseline.getByRole('cell', { name: '100,000', exact: true })).toBeVisible();
+  await expect(optimistic.getByRole('cell', { name: /-80,000.*資金不足/ })).toBeVisible();
   await page.getByRole('combobox', { name: '対象月', exact: true }).selectOption('2026-07');
   const julyTable = page.getByRole('table', { name: '2026-07 のシナリオ比較（JPY）' });
   await expect(table).toHaveCount(0);
   const optimisticJuly = julyTable
     .getByRole('row')
     .filter({ has: page.getByRole('rowheader', { name: '楽観', exact: true }) });
-  await expect(optimisticJuly.getByRole('cell', { name: /-60000.*資金不足/ })).toBeVisible();
+  await expect(optimisticJuly.getByRole('cell', { name: /-60,000.*資金不足/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath('finance-scenario-comparison.png') });
 
   const inherit = page.getByRole('button', { name: 'この前提を基準に戻す', exact: true });
@@ -874,11 +877,11 @@ test('compares the same month across scenarios and updates after an override', a
   await inherit.click();
   await expect(page.getByText('基準から継承')).toBeVisible();
   await expect(quantity).toHaveValue('100');
-  await expect(optimisticJuly.getByRole('cell', { name: '100000', exact: true })).toBeVisible();
+  await expect(optimisticJuly.getByRole('cell', { name: '100,000', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(quantity).toHaveValue('80');
   await expect(
-    optimisticJuly.getByRole('cell', { name: '20000（推定）', exact: true }),
+    optimisticJuly.getByRole('cell', { name: '20,000（推定）', exact: true }),
   ).toBeVisible();
 });
 
