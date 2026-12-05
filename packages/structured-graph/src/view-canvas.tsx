@@ -32,6 +32,8 @@ interface GraphEdgeViewProps {
   placement: GraphEdgeLabel;
   text: string;
   displayText: string;
+  /** An unnamed connection whose type caption is hidden draws no label box. */
+  bare?: boolean;
   selected: boolean;
   dimmed: boolean;
   editable: boolean;
@@ -108,7 +110,7 @@ function GraphEdgeView(props: GraphEdgeViewProps) {
           {displayText}: {label(edge.from)} → {label(edge.to)}
         </title>
       </path>
-      {route.path && displayText && (
+      {route.path && !props.bare && (
         <g
           className={`ep-graph-edge-label ${placement.deferred ? 'deferred' : ''}`}
           pointerEvents="none"
@@ -389,6 +391,7 @@ function GraphEdges(props: GraphCanvasProps) {
             placement={scene.edgeLabels.get(edge.id)!}
             text={edgeType?.ui?.label ?? edge.type}
             displayText={scene.edgeText(edge)}
+            bare={!scene.edgeText(edge) && !!props.hiddenTypeCaptions?.edges?.includes(edge.type)}
             selected={selected === edge.id}
             dimmed={isGraphEdgeDimmed(edge, node, highlightAdjacent)}
             editable={!readOnly && !edgeType?.readOnly && !summary}
