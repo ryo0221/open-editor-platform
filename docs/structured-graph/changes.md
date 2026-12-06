@@ -3,6 +3,15 @@
 Structured Graph は互換を守る保存形式です（2026-11-14 から。[互換性の約束](../structured-graph-contract.md#互換性)）。
 保存形式を変えるときは schema の番号を上げ、古い番号の読み込みを残します。
 
+## 種類の札とSectionの横帯（業務プロセスのスイムレーン表示）
+
+- **追加：** `GraphSurface` の `hiddenTypeCaptions`（`{nodes, edges, sections}` に種類名の配列）。図の上だけ、ノードとSectionの名前の下の
+  種類の札と、名前の無い接続の種類の文字を出しません。名前のある接続は名前を出します。読み上げの名前と Inspector は種類を保ちます。
+  `graphEdgeText` の第 3 引数 `typeHidden`。型 `GraphHiddenTypeCaptions`。
+- **追加：** `GraphSurface` の `sectionHeader`（`'top'`（既定）・`'side'`）。`'side'` は開いたSectionの名前を左の縦の帯に出します
+  （幅は CSS 変数 `--ep-graph-section-side-width`、既定 112px）。畳んだSectionは上の帯のままです。描画だけで内容は変わりません。
+- **互換：** 既定値では今までと同じ描画です。保存形式は変わりません。
+
 ## sidecar の Section（#99 WD1）
 
 - **変更：** presentation sidecar は schema 3 になりました。`presentation` に `sections`（Section の ID → 枠）が加わります。

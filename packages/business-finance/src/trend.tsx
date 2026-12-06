@@ -1,6 +1,16 @@
 import type { FinanceResult, Value } from '@editor-platform/business-finance-core';
 
-/** Display-scale numbers are used only for marks; labels retain the calculated decimal. */
+const metrics = [
+  { id: 'operatingProfit', label: '営業利益' },
+  { id: 'closingCash', label: '月末資金残高' },
+] as const;
+
+const numeric = (value: Value) => ('decimal' in value ? Number(value.decimal) : 0);
+
+/**
+ * Monthly profit and closing cash as a column chart, always shown under the table. Display-scale
+ * numbers are used only for marks; the labels keep the calculated decimal.
+ */
 export function FinanceTrend({
   rows,
   currency,
@@ -10,48 +20,82 @@ export function FinanceTrend({
   currency: string;
   format(value: Value): string;
 }) {
-  const metrics = [
-    { id: 'operatingProfit', label: '営業利益' },
-    { id: 'closingCash', label: '月末資金残高' },
-  ] as const;
   const magnitude = Math.max(
     1,
-    ...rows.flatMap((row) =>
-      metrics.map(({ id }) => {
-        const value = row[id];
-        return 'decimal' in value ? Math.abs(Number(value.decimal)) : 0;
-      }),
-    ),
+    ...rows.flatMap((row) => metrics.map(({ id }) => Math.abs(numeric(row[id])))),
   );
+  const hasNegative = rows.some((row) => metrics.some(({ id }) => numeric(row[id]) < 0));
+  const hasPositive = rows.some((row) => metrics.some(({ id }) => numeric(row[id]) > 0));
+  const slot = 140,
+    bar = 44,
+    left = 12,
+    top = 24,
+    plot = 150,
+    // The zero line sits where the signs need it: at the bottom, the top or the middle.
+    zero = top + (hasNegative && hasPositive ? plot / 2 : hasNegative ? 0 : plot),
+    scale = (hasNegative && hasPositive ? plot / 2 : plot) / magnitude,
+    width = left * 2 + Math.max(1, rows.length) * slot,
+    height = top + plot + 44;
   return (
-    <details className="business-finance-comparison">
-      <summary>利益と資金残高の推移</summary>
-      <p>中央が0です。棒の右側が正、左側が負の値です。</p>
-      <ul className="business-finance-trend" aria-label={`月次推移（${currency}）`}>
-        {rows.map((row) => (
-          <li key={row.periodKey}>
-            <strong>{row.periodKey}</strong>
-            {metrics.map(({ id, label }) => {
-              const value = row[id];
-              const amount = 'decimal' in value ? Number(value.decimal) : 0;
-              const width = (Math.abs(amount) / magnitude) * 50;
-              return (
-                <div key={id}>
-                  <span>
-                    {label} {format(value)}
-                  </span>
-                  <span className="business-finance-trend-axis" aria-hidden="true">
-                    <span
-                      className={`business-finance-bar ${id}`}
-                      style={{ width: `${width}%`, left: `${amount < 0 ? 50 - width : 50}%` }}
-                    />
-                  </span>
-                </div>
-              );
-            })}
-          </li>
-        ))}
-      </ul>
-    </details>
+    <figure className="business-finance-chart" aria-label={`月次推移（${currency}）`}>
+      <figcaption>
+        利益と資金残高の推移（{currency}）
+        <span className="business-finance-legend" aria-hidden="true">
+          <span className="operatingProfit">営業利益</span>
+          <span className="closingCash">月末資金残高</span>
+        </span>
+      </figcaption>
+      <div className="business-finance-overflow">
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          width={width}
+          height={height}
+          role="group"
+          aria-label={`営業利益と月末資金残高の月次推移（${currency}）`}
+        >
+          <line className="zero" x1={left} x2={width - left} y1={zero} y2={zero} />
+          {rows.map((row, index) => {
+            const x = left + index * slot + (slot - bar * 2 - 10) / 2;
+            return (
+              <g key={row.periodKey}>
+                {metrics.map(({ id }, offset) => {
+                  const value = numeric(row[id]);
+                  const size = Math.abs(value) * scale;
+                  const y = value < 0 ? zero : zero - size;
+                  const bx = x + offset * (bar + 10);
+                  return (
+                    <g key={id}>
+                      <rect
+                        className={`${id} ${value < 0 ? 'negative' : ''}`}
+                        x={bx}
+                        y={y}
+                        width={bar}
+                        height={Math.max(size, 1)}
+                        rx="2"
+                      />
+                      <text
+                        x={bx + bar / 2}
+                        y={value < 0 ? y + size + 12 : y - 4}
+                        textAnchor="middle"
+                      >
+                        {format(row[id]).replace(/（.*）$/, '')}
+                      </text>
+                    </g>
+                  );
+                })}
+                <text
+                  className="period"
+                  x={left + index * slot + slot / 2}
+                  y={top + plot + 34}
+                  textAnchor="middle"
+                >
+                  {row.periodKey}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    </figure>
   );
 }

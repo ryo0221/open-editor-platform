@@ -453,6 +453,40 @@
 .ep-graph-section-toggle {
   min-width: 28px;
 }
+/* Side header (`sectionHeader="side"`): the name runs in a band down the frame's left edge, as
+   swimlane diagrams name their lanes. Hosts leave this width free when placing nodes. */
+.ep-graph-section.side-header .ep-graph-section-header {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--ep-graph-section-side-width, 112px);
+  box-sizing: border-box;
+  flex-direction: column;
+  justify-content: center;
+  padding: 6px 4px;
+  border-right: 2px solid
+    var(--ep-graph-section-stroke, var(--ep-graph-section-default-stroke, #94a3b8));
+  background: var(--ep-graph-section-side-fill, #e2e8f0);
+}
+.ep-graph-section.side-header .ep-graph-section-toggle {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+}
+.ep-graph-section.side-header .ep-graph-section-select {
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+  font-size: 15px;
+  line-height: 1.3;
+}
+.ep-graph-section.side-header .ep-graph-section-select small {
+  display: block;
+  margin: 2px 0 0;
+}
+.ep-graph-section.side-header .ep-graph-drag {
+  margin: 0;
+}
 .ep-graph-section .ep-graph-drag {
   margin-left: auto;
 }

@@ -108,11 +108,20 @@ const inputStates: Record<InputValue['state'], string> = {
   confirmed: '確認済み',
 };
 
+/** A calculated decimal with thousands separators; the digits themselves are unchanged. */
+export function groupDecimal(decimal: string) {
+  const match = /^(-?)(\d+)(\.\d+)?$/.exec(decimal);
+  if (!match) return decimal;
+  const [, sign, whole, fraction = ''] = match;
+  return `${sign}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${fraction}`;
+}
+
 function amount(value: Value) {
   if (value.state === 'unknown') return '未入力';
   if (value.state === 'error') return `計算不可（${value.code}）`;
   if (!('decimal' in value)) throw new Error('Invalid value');
-  return value.state === 'estimated' ? `${value.decimal}（推定）` : value.decimal;
+  const shown = groupDecimal(value.decimal);
+  return value.state === 'estimated' ? `${shown}（推定）` : shown;
 }
 
 function displayUnit(unit: string, money: FinanceContent['money']) {

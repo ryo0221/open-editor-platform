@@ -352,6 +352,9 @@ it('#378 a named connection shows its name alone and Connect nodes stores the ty
     edge = { id: 'e', type: 'related', from: 'a', to: 'b', attributes: { label: '出資' } };
   expect(graphEdgeText(profile, edge)).toBe('出資');
   expect(graphEdgeText(profile, { ...edge, attributes: {} })).toBe('Related');
+  // A hidden type caption leaves an unnamed connection bare; a named one keeps its name.
+  expect(graphEdgeText(profile, { ...edge, attributes: {} }, true)).toBe('');
+  expect(graphEdgeText(profile, edge, true)).toBe('出資');
   expect(graphConnectionLabelField(profile, 'related')).toBe('label');
   const graph = createRelationGraph();
   const intent = prepareGraphConnection({

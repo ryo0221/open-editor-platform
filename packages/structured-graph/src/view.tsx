@@ -29,6 +29,7 @@ import {
   type GraphEndpointGesture,
   type GraphSectionDrag,
   type GraphInitialView,
+  type GraphHiddenTypeCaptions,
 } from './view-model';
 import { createSectionDragHandlers } from './view-sections';
 import { useGraphMeasurements } from './view-measure';
@@ -61,7 +62,11 @@ import { GraphDeletionDialog } from './view-dialog';
 import './styles.css';
 export { graphSurfaceLabels, type GraphSurfaceLabels } from './labels';
 export { type GraphToolbarOptions } from './view-toolbar';
-export { type GraphInitialView, wheelGraphCamera } from './view-model';
+export {
+  type GraphHiddenTypeCaptions,
+  type GraphInitialView,
+  wheelGraphCamera,
+} from './view-model';
 export interface GraphSurfaceProps {
   content: GraphDocument;
   profile: GraphProfile;
@@ -151,6 +156,18 @@ export interface GraphSurfaceProps {
    * Default `'membership'`.
    */
   sectionDrop?: 'membership' | 'move-only';
+  /**
+   * Canvas captions to leave out, by type name: the type caption under a node's or Section's
+   * name, and the type text of an unnamed connection (a named one keeps its name). Accessible
+   * names and the Inspector keep the types. Default: every caption is drawn.
+   */
+  hiddenTypeCaptions?: GraphHiddenTypeCaptions;
+  /**
+   * Where a Section's name is drawn: a strip along the top (`'top'`, default) or a band down
+   * its left side (`'side'`), as swimlane diagrams name their lanes. Collapsed Sections keep the
+   * top strip. Rendering only.
+   */
+  sectionHeader?: 'top' | 'side';
 }
 export function GraphSurface({
   content: graph,
@@ -185,6 +202,8 @@ export function GraphSurface({
   sectionDropOutside = 'clear',
   sectionDrop = 'membership',
   itemReferences,
+  hiddenTypeCaptions,
+  sectionHeader = 'top',
 }: GraphSurfaceProps) {
   const labels = useMemo(
     () => resolveGraphSurfaceLabels(locale, labelOverrides),
@@ -280,6 +299,7 @@ export function GraphSurface({
     labelSizes,
     overlay,
     readOnly,
+    hiddenTypeCaptions,
   });
   const { zoom, setZoom, pan, setPan, fit, extent } = useGraphCamera({
     graphId: graph.id,
@@ -534,6 +554,8 @@ export function GraphSurface({
             toggleSection={toggleSection}
             sectionHandlers={sectionDragHandlers}
             sectionsReadOnly={!sectionsEditable}
+            hiddenTypeCaptions={hiddenTypeCaptions}
+            sectionHeader={sectionHeader}
           />
           <GraphInspector
             showInspector={showInspector}
