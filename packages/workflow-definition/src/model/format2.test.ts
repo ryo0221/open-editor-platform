@@ -214,6 +214,19 @@ describe('OWD format 2 (#164)', () => {
     d.separations = [{ id: 'x', type: 'not-performer', conditions: [id] }];
     const next = apply(d, [{ type: 'delete', kind: 'acceptance', id, cascade: true }]);
     expect(next.acceptance.some((a) => a.id === id)).toBe(false);
+    expect(next.separations).toEqual(d.separations);
+  });
+
+  it('leaves format 2 only fields of a format 1 draft untouched by role edits', () => {
+    const d = sampleDefinition();
+    d.roles = [{ id: 'opaque-role', name: 'x' }];
+    d.acceptance[0].performers = { roles: ['opaque-role'] };
+    const renamed = apply(d, [
+      { type: 'rename-id', kind: 'role', id: 'opaque-role', to: 'other-role' },
+    ]);
+    expect(renamed.acceptance[0].performers).toEqual({ roles: ['opaque-role'] });
+    const deleted = apply(d, [{ type: 'delete', kind: 'role', id: 'opaque-role' }]);
+    expect(deleted.acceptance[0].performers).toEqual({ roles: ['opaque-role'] });
   });
 
   it('removes a deleted role from performers with cascade, as from approvers', () => {

@@ -154,7 +154,8 @@ export function walkOwdReferences(definition: OwdDefinition, edit: Edit) {
     single(owner, r, 'target', 'deliverable', edit);
     list(owner, r, ['rules'], 'rule', edit);
     list(owner, r, ['approvers', 'roles'], 'role', edit);
-    list(owner, r, ['performers', 'roles'], 'role', edit);
+    // Format 2 only: in format 1 `performers` is an unknown field the Editor keeps untouched.
+    if (definition.format === 2) list(owner, r, ['performers', 'roles'], 'role', edit);
   });
   each('item', (owner, r) => single(owner, r, 'parent', 'item', edit));
   each('rule', (owner, r) => {
@@ -210,7 +211,7 @@ export function walkOwdGateReferences(
     if (kept.length !== values.length) holder[key] = kept;
   };
   gates(definition as OwdRecord, 'gates');
-  const separations = definition.separations;
+  const separations = definition.format === 2 ? definition.separations : undefined;
   if (Array.isArray(separations))
     for (const separation of separations) {
       if (!isRecord(separation) || !Array.isArray(separation.conditions)) continue;
