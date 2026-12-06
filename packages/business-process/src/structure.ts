@@ -10,6 +10,7 @@ import {
   type RouteStep,
   type Workload,
   type Comparison,
+  type Activity,
 } from '@editor-platform/business-process-core';
 
 /** Rewrite connected edges inside each sequence, including sequences in parallel branches. */
@@ -115,6 +116,64 @@ export function checkedStructure(content: ProcessContent, variant: ProcessVarian
       evaluateComparison(next, comparison.id);
   }
   return edits;
+}
+
+/** Who does a task, as chosen in the editor. Equipment-only or empty tasks read as 'other'. */
+export type TaskActor = 'human' | 'ai' | 'mixed';
+export function taskActor(activity: Activity | undefined): TaskActor | 'other' {
+  const kinds = new Set(activity?.resources.map((resource) => resource.kind) ?? []);
+  if (kinds.has('human') && kinds.has('ai')) return 'mixed';
+  if (kinds.has('ai')) return 'ai';
+  if (kinds.has('human')) return 'human';
+  return 'other';
+}
+
+const zero = { state: 'estimated', decimal: '0' } as const;
+/** A resource ID not taken by any resource kept on the task (duplicate IDs are invalid content). */
+function freeId(base: string, taken: readonly Activity['resources'][number][]) {
+  const ids = new Set(taken.map((resource) => resource.resourceId));
+  let id = base;
+  for (let n = 2; ids.has(id); n++) id = `${base}-${n}`;
+  return id;
+}
+const unassignedPerson = (resourceId = 'unassigned'): Activity['resources'][number] => ({
+  kind: 'human',
+  resourceId,
+  activeMinutes: { state: 'unknown' },
+  hourlyRate: { state: 'unknown' },
+  count: 1,
+});
+/**
+ * The AI added when a task is handed to AI. Its own minutes and rate are 0 so the comparison stays
+ * calculable: what AI costs is entered as the task's variable cost or the operating cost.
+ */
+const assistant = (resourceId = 'ai'): Activity['resources'][number] => ({
+  kind: 'ai',
+  resourceId,
+  activeMinutes: { ...zero },
+  hourlyRate: { ...zero },
+  count: 1,
+});
+
+/**
+ * Change who does a task. People already on the task keep their minutes when they stay; equipment
+ * is left as it is. Handing a task to AI alone takes the people off it.
+ */
+export function withTaskActor(activity: Activity, actor: TaskActor): Activity {
+  const people = activity.resources.filter((resource) => resource.kind === 'human');
+  const ai = activity.resources.filter((resource) => resource.kind === 'ai');
+  const others = activity.resources.filter((resource) => resource.kind === 'equipment');
+  const keepPeople = people.length
+    ? people
+    : [unassignedPerson(freeId('unassigned', [...ai, ...others]))];
+  const keepAi = ai.length ? ai : [assistant(freeId('ai', [...people, ...others]))];
+  const resources =
+    actor === 'human'
+      ? [...keepPeople, ...others]
+      : actor === 'ai'
+        ? [...keepAi, ...others]
+        : [...keepPeople, ...keepAi, ...others];
+  return { ...activity, resources };
 }
 
 function newTask(id: string, title: string, laneId?: string): ProcessNode {

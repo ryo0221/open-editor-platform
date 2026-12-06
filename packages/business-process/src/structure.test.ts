@@ -13,6 +13,8 @@ import {
   insertTask,
   reconnectEdge,
   removeTask,
+  taskActor,
+  withTaskActor,
   workloadAllocation,
 } from './structure';
 
@@ -164,4 +166,55 @@ test('case allocations must add up and only replace the selected comparison side
       inputs: { ...comparison.inputs, candidate: { ...comparison.inputs.candidate, counts } },
     },
   });
+});
+
+test('changes who does a task between people, AI and both, keeping the comparison calculable', () => {
+  const content = expenseProcessExample();
+  const variant = content.variants[1];
+  const task = variant.nodes.find((node) => node.kind === 'task' && node.activity)!;
+  const person = task.activity!.resources.find((resource) => resource.kind === 'human')!;
+  const ai = withTaskActor(task.activity!, 'ai');
+  expect([taskActor(task.activity), taskActor(ai)]).toEqual(['human', 'ai']);
+  expect(ai.resources.filter((resource) => resource.kind === 'human')).toEqual([]);
+  expect(ai.resources.find((resource) => resource.kind === 'ai')).toMatchObject({
+    activeMinutes: { decimal: '0' },
+    hourlyRate: { decimal: '0' },
+  });
+  const both = withTaskActor(task.activity!, 'mixed');
+  expect(taskActor(both)).toBe('mixed');
+  // People who stay keep their minutes
+  expect(both.resources.find((resource) => resource.kind === 'human')).toEqual(person);
+  expect(taskActor(withTaskActor(ai, 'human'))).toBe('human');
+  const next = prepareProcessEdit(content, [
+    {
+      type: 'putVariant',
+      variant: {
+        ...variant,
+        nodes: variant.nodes.map((node) =>
+          node.id === task.id ? { ...node, activity: ai } : node,
+        ),
+      },
+    },
+  ]).apply(content);
+  expect(() => evaluateComparison(next, next.comparisons[0].id)).not.toThrow();
+});
+
+test('adds the other actor under a resource ID not already on the task', () => {
+  const content = expenseProcessExample();
+  const task = content.variants[1].nodes.find((node) => node.kind === 'task' && node.activity)!;
+  const person = {
+    ...task.activity!.resources.find((resource) => resource.kind === 'human')!,
+    resourceId: 'ai',
+  };
+  const both = withTaskActor({ ...task.activity!, resources: [person] }, 'mixed');
+  expect(both.resources.map((resource) => [resource.kind, resource.resourceId])).toEqual([
+    ['human', 'ai'],
+    ['ai', 'ai-2'],
+  ]);
+  const machine = { ...person, kind: 'equipment' as const, resourceId: 'unassigned' };
+  const human = withTaskActor({ ...task.activity!, resources: [machine] }, 'human');
+  expect(human.resources.map((resource) => resource.resourceId)).toEqual([
+    'unassigned-2',
+    'unassigned',
+  ]);
 });

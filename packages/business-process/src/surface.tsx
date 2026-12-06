@@ -31,6 +31,9 @@ import {
   reconnectEdge,
   routeLabels,
   taskLinks,
+  taskActor,
+  withTaskActor,
+  type TaskActor,
 } from './structure';
 import { RouteAllocation } from './route-controls';
 import './styles.css';
@@ -661,6 +664,39 @@ export function BusinessProcessSurface({
                   {lane.title}
                 </option>
               ))}
+            </select>
+          </label>
+        )}
+        {variant && task && activity && (
+          <label>
+            担い手
+            <select
+              value={taskActor(activity)}
+              disabled={readOnly}
+              onChange={(event) => {
+                const actor = event.currentTarget.value as TaskActor;
+                changeStructure(
+                  () => [
+                    {
+                      type: 'putVariant',
+                      variant: {
+                        ...variant,
+                        nodes: variant.nodes.map((node) =>
+                          node.id === task.id
+                            ? { ...node, activity: withTaskActor(activity, actor) }
+                            : node,
+                        ),
+                      },
+                    },
+                  ],
+                  task.id,
+                );
+              }}
+            >
+              {taskActor(activity) === 'other' && <option value="other">設備のみ</option>}
+              <option value="human">人</option>
+              <option value="ai">AI</option>
+              <option value="mixed">人＋AI</option>
             </select>
           </label>
         )}
