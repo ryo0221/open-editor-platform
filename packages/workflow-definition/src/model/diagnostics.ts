@@ -256,6 +256,24 @@ export function structureDiagnostics(definition: OwdDefinition): WorkflowDefinit
         });
     }
   }
+  // Format 2 separation IDs share the element namespace (OWD check: 職務分離の id が重なっている).
+  const separations = definition.format === 2 ? definition.separations : undefined;
+  if (Array.isArray(separations)) {
+    const space = seen.get('element') ?? new Set<string>();
+    seen.set('element', space);
+    separations.forEach((separation, index) => {
+      const id = (separation as OwdRecord | null)?.id;
+      if (typeof id !== 'string') return;
+      if (space.has(id))
+        push({
+          path: ['separations', index, 'id'],
+          code: 'duplicate-id',
+          args: { id },
+          message: `separation ${id}: the ID is already used`,
+        });
+      space.add(id);
+    });
+  }
   return out;
 }
 /** Phase order cycles (`after`), as non-blocking diagnostics on each phase in a cycle. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { canonicalJson, clone } from '@editor-platform/artifact-core';
 import { check as checkV2 } from '../../fixtures/owd-820172b/src/check.mjs';
-import { fixture, owdCheck, sampleDefinition } from './fixtures';
+import { fixture, owdCheck, owdFixtures, sampleDefinition } from './fixtures';
 import {
   applyWorkflowDefinitionIntents as apply,
   isOwdDefinition,
@@ -169,6 +169,28 @@ describe('OWD format 2 (#164)', () => {
     expect(d.separations).toEqual(formatTwo().separations);
   });
 
+  it('keeps separation IDs in the element namespace', () => {
+    for (const intent of [
+      { type: 'rename-id', kind: 'phase', id: 'make', to: 'decide.independent' },
+      { type: 'add', kind: 'deliverable', id: 'decide.not-maker' },
+    ] as const)
+      expect(() => apply(formatTwo(), [intent])).toThrow(/already used/);
+    // Item kinds, rules and roles have their own namespaces.
+    expect(() =>
+      apply(formatTwo(), [
+        { type: 'add', kind: 'role', id: 'decide.independent', fields: { name: 'x' } },
+      ]),
+    ).not.toThrow();
+    const dup = formatTwo();
+    (dup.separations as { id: string }[])[1].id = 'make';
+    expect(structureDiagnostics(dup)).toMatchObject([
+      { code: 'duplicate-id', path: ['separations', 1, 'id'], blocking: true },
+    ]);
+    expect(
+      owdCheckV2(dup).some((m) => m.includes('職務分離の id が違うか重なっている: make')),
+    ).toBe(true);
+  });
+
   it('removes a deleted role from performers with cascade, as from approvers', () => {
     expect(() => apply(formatTwo(), [{ type: 'delete', kind: 'role', id: 'maker' }])).toThrow(
       /is used by acceptance make.done/,
@@ -243,7 +265,7 @@ describe('OWD format 2 (#164)', () => {
     mixed.separations = [];
     expect(isOwdDefinition(mixed)).toBe(true);
     expect(owdCheckV2(mixed)).toContain('separations は format 2 の欄');
-    for (const def of [fixture('fiction-manga'), sampleDefinition()]) {
+    for (const def of [...Object.keys(owdFixtures).map(fixture), sampleDefinition()]) {
       expect(owdCheck(def)).toEqual([]);
       expect(owdCheckV2(def)).toEqual([]);
     }
