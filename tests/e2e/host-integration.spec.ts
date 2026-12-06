@@ -51,14 +51,42 @@ async function clickInPreview(page: Page, target: Locator) {
     .scrollIntoViewIfNeeded();
   await clickAfterScroll(target);
 }
-/**
- * Samples the Host lists before the test adds any: the Studio seeds five; the reference Host one
- * per reference kind (ids `reference-*`), plus CAD and building samples when it serves a kernel.
- */
-async function samples(page: Page) {
-  if (studio) return 5;
-  await expect(page.locator('[data-artifact-id="reference-slide"]')).toBeVisible();
-  return page.locator('.host-artifacts article[data-artifact-id^="reference-"]').count();
+// The reference Host's samples, kept apart from the list on screen so a missing one fails: one per
+// kind of referenceArtifacts() (apps/artifact-host/src/model.ts), plus the CAD part and the building
+// when the Host was built with a kernel (apps/artifact-host/src/main.tsx). The Studio seeds five.
+const referenceIds = [
+  'estimate',
+  'analysis',
+  'slide',
+  'whiteboard',
+  'design',
+  'code',
+  'data',
+  'fiction-map',
+].map((kind) => 'reference-' + kind);
+const kernelIds = ['reference-cad', 'reference-bim'];
+const listedIds = (page: Page) =>
+  page
+    .locator('.host-artifacts article')
+    .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-artifact-id')!).sort());
+/** Waits until the list holds exactly the samples, and returns their ids. */
+async function expectSamplesOnly(page: Page, kernel: 'maybe' | 'none' = 'maybe') {
+  if (studio) {
+    await expect(page.locator('.host-artifacts article')).toHaveCount(5);
+    return listedIds(page);
+  }
+  const allowed = [referenceIds, ...(kernel === 'maybe' ? [[...referenceIds, ...kernelIds]] : [])];
+  let ids: string[] = [];
+  await expect
+    .poll(
+      async () => {
+        ids = await listedIds(page);
+        return allowed.some((set) => JSON.stringify([...set].sort()) === JSON.stringify(ids));
+      },
+      { message: 'the list holds exactly the reference samples' },
+    )
+    .toBe(true);
+  return ids;
 }
 async function native(page: Page): Promise<Artifact<HostContent>> {
   const pending = page.waitForEvent('download');
@@ -158,7 +186,7 @@ test('capacity: public IndexedDB Host saves and reopens the same owner above 16 
 test('list → native Slide edit/save/back/reopen/reload with retained same-tab Undo', async ({
   page,
 }, info) => {
-  await expect(page.locator('.host-artifacts article')).toHaveCount(await samples(page));
+  await expectSamplesOnly(page);
   await open(page, 'slide');
   const before = await native(page);
   if (!('slides' in before.draft.content)) throw Error('Not Slide');
@@ -443,13 +471,15 @@ test('storage failure retains draft/history and retries through the normal save 
 test('invalid native JSON is rejected and exported native envelope reopens with all retained versions', async ({
   page,
 }) => {
+  const listed = await expectSamplesOnly(page);
   await page.locator('input[type=file]').setInputFiles({
     name: 'invalid.json',
     mimeType: 'application/json',
     buffer: Buffer.from('{"kind":"slide","schemaVersion":99}'),
   });
   await expect(page.getByRole('alert')).toBeVisible();
-  await expect(page.locator('.host-artifacts article')).toHaveCount(await samples(page));
+  // Rejecting the file neither adds a row nor loses one.
+  expect(await listedIds(page)).toEqual(listed);
   await open(page, 'slide');
   await tool(page, 'Add slide');
   await page.getByRole('button', { name: '保存してアプリに戻る', exact: true }).click();
@@ -603,9 +633,11 @@ test('slow initial storage load gates import and duplication without dropping ne
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.getByRole('button', { name: 'Finish initial load', exact: true }).click();
   await expect(page.getByRole('button', { name: '成果物JSONを開く', exact: true })).toBeEnabled();
-  const seeded = await samples(page);
+  // This fixture Host has no kernel build.
+  const seeded = await expectSamplesOnly(page, 'none');
   await page.getByRole('button', { name: '複製', exact: true }).first().click();
-  await expect(page.locator('.host-artifacts article')).toHaveCount(seeded + 1);
+  await expect.poll(async () => (await listedIds(page)).length).toBe(seeded.length + 1);
+  expect(await listedIds(page)).toEqual(expect.arrayContaining(seeded));
   await open(page, 'code');
   const imported = await native(page);
   imported.id = 'fixture-import';
@@ -617,7 +649,8 @@ test('slow initial storage load gates import and duplication without dropping ne
     buffer: Buffer.from(JSON.stringify(imported)),
   });
   await expect(page.locator('[data-artifact-id="fixture-import"]')).toBeVisible();
-  await expect(page.locator('.host-artifacts article')).toHaveCount(seeded + 2);
+  await expect(page.locator('.host-artifacts article')).toHaveCount(seeded.length + 2);
+  expect(await listedIds(page)).toEqual(expect.arrayContaining([...seeded, 'fixture-import']));
 });
 
 test('replaced access adapter cannot be overwritten by an old read ignoring abort', async ({
@@ -789,9 +822,10 @@ for (const operation of ['import', 'duplicate'] as const) {
       id = (await page.locator('.host-artifacts article').last().getAttribute('data-artifact-id'))!;
     }
     const row = page.locator(`[data-artifact-id="${id}"]`);
-    // The import is read and added asynchronously; wait for its guard rather than sample it once.
-    await expect.poll(guarded).toBe(true);
+    // The row and its unload guard are set in the same update: once the row shows as unsaved, the
+    // guard must already hold.
     await expect(row).toContainText('ブラウザー未保存');
+    expect(await guarded()).toBe(true);
     await shot(page, info, operation + '-unpersisted');
     await clickAfterScroll(row.getByRole('button', { name: /を開く$/ }));
     await expect(page.getByLabel('成果物Editor', { exact: true })).toContainText('保存内容と一致');
