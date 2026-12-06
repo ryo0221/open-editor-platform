@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { unzipSync, strFromU8 } from 'fflate';
 import type { Locator, Page, TestInfo } from '@playwright/test';
@@ -65,28 +66,28 @@ const referenceIds = [
   'fiction-map',
 ].map((kind) => 'reference-' + kind);
 const kernelIds = ['reference-cad', 'reference-bim'];
+// Whether the served build has a kernel, read from the build output rather than the list: the
+// build empties dist/artifact-host and emits the kernel there only when it had one
+// (scripts/dev/cad-kernel.mjs), the same condition that adds the two samples.
+const builtWithKernel = existsSync(
+  new URL('../../dist/artifact-host/cad-kernel/kernel.js', import.meta.url),
+);
 const listedIds = (page: Page) =>
   page
     .locator('.host-artifacts article')
     .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-artifact-id')!).sort());
-/** Waits until the list holds exactly the samples, and returns their ids. */
-async function expectSamplesOnly(page: Page, kernel: 'maybe' | 'none' = 'maybe') {
+/**
+ * Waits until the list holds exactly the samples, and returns their ids. `kernel` says whether
+ * this page offers the kernel samples; the lifecycle fixture never does.
+ */
+async function expectSamplesOnly(page: Page, kernel = builtWithKernel) {
   if (studio) {
     await expect(page.locator('.host-artifacts article')).toHaveCount(5);
     return listedIds(page);
   }
-  const allowed = [referenceIds, ...(kernel === 'maybe' ? [[...referenceIds, ...kernelIds]] : [])];
-  let ids: string[] = [];
-  await expect
-    .poll(
-      async () => {
-        ids = await listedIds(page);
-        return allowed.some((set) => JSON.stringify([...set].sort()) === JSON.stringify(ids));
-      },
-      { message: 'the list holds exactly the reference samples' },
-    )
-    .toBe(true);
-  return ids;
+  const expected = [...referenceIds, ...(kernel ? kernelIds : [])].sort();
+  await expect.poll(() => listedIds(page)).toEqual(expected);
+  return expected;
 }
 async function native(page: Page): Promise<Artifact<HostContent>> {
   const pending = page.waitForEvent('download');
@@ -634,10 +635,14 @@ test('slow initial storage load gates import and duplication without dropping ne
   await page.getByRole('button', { name: 'Finish initial load', exact: true }).click();
   await expect(page.getByRole('button', { name: '成果物JSONを開く', exact: true })).toBeEnabled();
   // This fixture Host has no kernel build.
-  const seeded = await expectSamplesOnly(page, 'none');
+  const seeded = await expectSamplesOnly(page, false);
   await page.getByRole('button', { name: '複製', exact: true }).first().click();
   await expect.poll(async () => (await listedIds(page)).length).toBe(seeded.length + 1);
-  expect(await listedIds(page)).toEqual(expect.arrayContaining(seeded));
+  const ids = await listedIds(page);
+  const copies = ids.filter((id) => !seeded.includes(id));
+  expect(copies).toHaveLength(1);
+  // The copy is added next to every sample, none replaced.
+  expect(ids).toEqual([...seeded, ...copies].sort());
   await open(page, 'code');
   const imported = await native(page);
   imported.id = 'fixture-import';
@@ -649,8 +654,8 @@ test('slow initial storage load gates import and duplication without dropping ne
     buffer: Buffer.from(JSON.stringify(imported)),
   });
   await expect(page.locator('[data-artifact-id="fixture-import"]')).toBeVisible();
-  await expect(page.locator('.host-artifacts article')).toHaveCount(seeded.length + 2);
-  expect(await listedIds(page)).toEqual(expect.arrayContaining([...seeded, 'fixture-import']));
+  // The import keeps every earlier row, the copy included.
+  await expect.poll(() => listedIds(page)).toEqual([...seeded, ...copies, 'fixture-import'].sort());
 });
 
 test('replaced access adapter cannot be overwritten by an old read ignoring abort', async ({
