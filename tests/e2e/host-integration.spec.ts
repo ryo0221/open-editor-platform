@@ -69,7 +69,9 @@ const kernelIds = ['reference-cad', 'reference-bim'];
 // Whether the served build has a kernel, read from the build output rather than the list: the
 // build empties dist/artifact-host and emits the kernel there only when it had one
 // (scripts/dev/cad-kernel.mjs), the same condition that adds the two samples.
-const builtWithKernel = existsSync('dist/artifact-host/cad-kernel/kernel.js');
+const builtWithKernel = existsSync(
+  new URL('../../dist/artifact-host/cad-kernel/kernel.js', import.meta.url),
+);
 const listedIds = (page: Page) =>
   page
     .locator('.host-artifacts article')
@@ -636,8 +638,11 @@ test('slow initial storage load gates import and duplication without dropping ne
   const seeded = await expectSamplesOnly(page, false);
   await page.getByRole('button', { name: '複製', exact: true }).first().click();
   await expect.poll(async () => (await listedIds(page)).length).toBe(seeded.length + 1);
-  const copies = (await listedIds(page)).filter((id) => !seeded.includes(id));
+  const ids = await listedIds(page);
+  const copies = ids.filter((id) => !seeded.includes(id));
   expect(copies).toHaveLength(1);
+  // The copy is added next to every sample, none replaced.
+  expect(ids).toEqual([...seeded, ...copies].sort());
   await open(page, 'code');
   const imported = await native(page);
   imported.id = 'fixture-import';
