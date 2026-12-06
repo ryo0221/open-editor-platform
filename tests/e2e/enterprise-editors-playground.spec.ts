@@ -202,6 +202,40 @@ test('inserts and removes a process task with its route links in one edit each',
   await expect(hours).toHaveText('未入力');
 });
 
+test('hands an inserted process task to AI and shows who does it on the diagram', async ({
+  page,
+}, info) => {
+  await page.goto('/');
+  await create(page, 'business-process');
+  await page.getByRole('combobox', { name: '表示する案', exact: true }).selectOption('to-be');
+  await page.getByText('業務フローの構造を編集', { exact: true }).click();
+  await page
+    .getByRole('combobox', { name: '挿入先の接続', exact: true })
+    .selectOption('to-be-enter');
+  await page.getByRole('textbox', { name: '挿入する作業名', exact: true }).fill('AI が読み取る');
+  await page.getByRole('button', { name: '作業を挿入', exact: true }).click();
+  const inserted = page.getByRole('button', { name: 'Select node AI が読み取る', exact: true });
+  await expect(inserted).toContainText('人 ・');
+  const actor = page.getByRole('combobox', { name: '担い手', exact: true });
+  await expect(actor).toHaveValue('human');
+  await actor.selectOption('ai');
+  await expect(inserted).toContainText('AI ・');
+  await expect(inserted).toContainText('人の作業 0分');
+  // AI alone takes no people's minutes, so the saved hours are calculable again
+  await expect(page.getByTestId('process-saved-hours')).toHaveText('50 人時');
+  await page.screenshot({ path: info.outputPath('process-task-actor.png') });
+  const { draft } = await nativeArtifact(page);
+  assertProcessContent(draft.content);
+  const task = draft.content.variants
+    .find((variant) => variant.id === 'to-be')!
+    .nodes.find((node) => node.title === 'AI が読み取る')!;
+  expect(task.activity!.resources.map((resource) => resource.kind)).toEqual(['ai']);
+  await actor.selectOption('mixed');
+  await expect(inserted).toContainText('人＋AI ・');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(inserted).toContainText('AI ・');
+});
+
 test('allocates an optional process path and saves its deterministic comparison', async ({
   page,
 }, info) => {
