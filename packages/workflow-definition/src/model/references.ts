@@ -67,8 +67,9 @@ function outline(owner: OwdElementRef, entries: OwdJson, path: (string | number)
   });
 }
 /**
- * A phase's `per: { item, from }` (one work unit per item of a deliverable). Both halves are
- * needed, so removing either removes `per` (the phase goes back to one unit).
+ * A phase's `per: { item, from }` (one work unit per item of a deliverable), read in format 1 and 2
+ * as OWD's check reads it. Renames follow it. Deleting what it names is refused by the commands
+ * (it would change the work units); for any other `null` edit both halves go together.
  */
 function per(owner: OwdElementRef, record: OwdRecord, edit: Edit) {
   const value = record.per;

@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   owdAcceptanceKinds,
   owdElements,
@@ -115,6 +115,83 @@ function Table({
     </section>
   );
 }
+/** Fields of a format 2 condition that its kind does not allow (OWD approval-policy contract §3). */
+function strayFields(record: OwdRecord, kind: string) {
+  const out: string[] = [];
+  if (record.approvers !== undefined && kind !== 'confirmation' && kind !== 'approval')
+    out.push('approvers');
+  if (record.performers !== undefined && kind !== 'completion') out.push('performers');
+  return out;
+}
+const fieldLabels: Record<string, string> = { approvers: '確かめる役割', performers: '行う役割' };
+/**
+ * The kind of a format 2 condition. The kind fixes the checker (verification is AI, the others
+ * 人), so they change together. A change that would leave a role list the new kind does not have
+ * asks first and then removes it in the same edit; nothing is removed silently. A kind this Editor
+ * does not know stays shown, so reading never changes it.
+ */
+function KindField({ record }: { record: OwdRecord }) {
+  const { readOnly, edit } = useWorkflow();
+  const [pending, setPending] = useState<{ kind: string; drop: string[] }>(),
+    [error, setError] = useState<string>();
+  const id = record.id as string,
+    kind = str(record.kind);
+  const known = (k: string) => (owdAcceptanceKinds as readonly string[]).includes(k);
+  const change = (next: string, drop: string[]) => {
+    setPending(undefined);
+    setError(
+      edit([
+        {
+          type: 'set-fields',
+          kind: 'acceptance',
+          id,
+          fields: {
+            kind: next,
+            ...(known(next) ? { checkedBy: next === 'verification' ? 'AI' : '人' } : {}),
+            ...Object.fromEntries(drop.map((f) => [f, null])),
+          },
+        },
+      ]),
+    );
+  };
+  return (
+    <>
+      <SelectField
+        label={`Kind of ${id}`}
+        value={kind}
+        choices={
+          kind && !known(kind) ? [...kindChoices, { value: kind, label: kind }] : kindChoices
+        }
+        readOnly={readOnly}
+        onChange={(next) => {
+          if (!next || next === kind) return;
+          const drop = strayFields(record, next).filter(
+            (f) => !strayFields(record, kind).includes(f),
+          );
+          if (drop.length) setPending({ kind: next, drop });
+          else change(next, []);
+        }}
+      />
+      {pending && (
+        <div className="ep-wd-confirm" role="group" aria-label={`Confirm kind of ${id}`}>
+          {kindChoices.find((c) => c.value === pending.kind)?.label} には
+          {pending.drop.map((f) => fieldLabels[f]).join('・')}がありません。外して変えますか。
+          <button type="button" onClick={() => change(pending.kind, pending.drop)}>
+            外して変える
+          </button>
+          <button type="button" onClick={() => setPending(undefined)}>
+            やめる
+          </button>
+        </div>
+      )}
+      {error && (
+        <p className="ep-wd-error" role="alert">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
 /** The lists tab (design §5): phases, sections, deliverables, acceptance and roles as tables. */
 export function WorkflowLists() {
   const { definition, readOnly, edit, selected } = useWorkflow();
@@ -223,35 +300,7 @@ export function WorkflowLists() {
               {text('acceptance', r, 'text', 'Text')}
               {v2 && (
                 <td>
-                  <SelectField
-                    label={`Kind of ${String(r.id)}`}
-                    value={kind}
-                    // A kind this Editor does not know stays shown, so it is not changed by reading.
-                    choices={
-                      kind && !(owdAcceptanceKinds as readonly string[]).includes(kind)
-                        ? [...kindChoices, { value: kind, label: kind }]
-                        : kindChoices
-                    }
-                    readOnly={readOnly}
-                    onChange={(v) =>
-                      v &&
-                      // The kind fixes the checker (verification is AI, the others 人), so they
-                      // change together, as OWD check requires.
-                      void edit([
-                        {
-                          type: 'set-fields',
-                          kind: 'acceptance',
-                          id: r.id as string,
-                          fields: {
-                            kind: v,
-                            ...((owdAcceptanceKinds as readonly string[]).includes(v)
-                              ? { checkedBy: v === 'verification' ? 'AI' : '人' }
-                              : {}),
-                          },
-                        },
-                      ])
-                    }
-                  />
+                  <KindField record={r} />
                 </td>
               )}
               <td>
@@ -282,7 +331,11 @@ export function WorkflowLists() {
                   label={`Approver roles of ${String(r.id)}`}
                   values={roles}
                   choices={choicesOf(definition, 'role')}
-                  readOnly={readOnly}
+                  // Format 2: only confirmation and approval have approvers. A list left on another
+                  // kind stays editable so that it can be removed.
+                  readOnly={
+                    readOnly || (v2 && kind !== 'confirmation' && kind !== 'approval' && !approvers)
+                  }
                   onChange={(v) =>
                     void set(
                       'acceptance',
@@ -313,7 +366,8 @@ export function WorkflowLists() {
                     label={`Performer roles of ${String(r.id)}`}
                     values={ids(performers?.roles)}
                     choices={choicesOf(definition, 'role')}
-                    readOnly={readOnly}
+                    // Only completion has performers; a list left on another kind can be removed.
+                    readOnly={readOnly || (kind !== 'completion' && !performers)}
                     onChange={(v) =>
                       void set(
                         'acceptance',

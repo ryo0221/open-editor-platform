@@ -147,6 +147,16 @@ function remove(definition: OwdDefinition, ref: OwdElementRef, cascade: boolean)
         `${name(ref)} is a condition of separation ${separations.join(', ')}; change the separation first`,
       );
   }
+  // A phase's `per` is its work-unit contract (one unit per item of a deliverable). Removing the
+  // item kind or deliverable it repeats over would turn many units into one, so it is refused, also
+  // with cascade; `per` has to change first.
+  const repeaters = owdReferrers(definition, ref).filter(
+    (r) => r.owner.kind === 'phase' && r.path[0] === 'per',
+  );
+  if (repeaters.length)
+    throw new Error(
+      `${name(ref)} is repeated over by ${[...new Set(repeaters.map((r) => name(r.owner)))].join(', ')} (per); change per first`,
+    );
   // Order and membership lists follow a removed phase or section without a confirmation.
   const free = ref.kind === 'phase' || ref.kind === 'section';
   const referrers = owdReferrers(definition, ref).filter(

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { canonicalJson, clone } from '@editor-platform/artifact-core';
 import { check as checkV2 } from '../../fixtures/owd-820172b/src/check.mjs';
 import { fixture, owdCheck, owdFixtures, sampleDefinition } from './fixtures';
+import { formatTwoSample as formatTwo } from './format2-sample';
 import {
   applyWorkflowDefinitionIntents as apply,
   isOwdDefinition,
@@ -13,114 +14,6 @@ import {
 } from './index';
 
 const owdCheckV2 = (d: unknown) => checkV2(clone(d));
-/**
- * A small format 2 definition (the OWD approval-contract sample, ryo0221/open-workflow-definitions
- * test/approval-contract.test.mjs): verification + completion, then a confirmation and two
- * approvals with two separations of duties.
- */
-function formatTwo(): OwdDefinition {
-  return clone<unknown>({
-    format: 2,
-    id: 'approval-sample',
-    version: '1.0.0',
-    title: '見本',
-    purpose: '検証',
-    phases: [
-      {
-        id: 'make',
-        name: '作る',
-        purpose: '作る',
-        after: [],
-        deliverables: ['draft'],
-        acceptance: ['make.verified', 'make.done'],
-      },
-      {
-        id: 'decide',
-        name: '決める',
-        purpose: '決める',
-        after: ['make'],
-        deliverables: ['decision'],
-        acceptance: ['decide.checked', 'decide.finance', 'decide.legal'],
-      },
-    ],
-    deliverables: [
-      {
-        id: 'draft',
-        name: '下書き',
-        form: '文書',
-        outline: [{ heading: '本文', describe: '内容' }],
-      },
-      {
-        id: 'decision',
-        name: '判断',
-        form: '文書',
-        outline: [{ heading: '判断', describe: '内容' }],
-      },
-    ],
-    roles: [
-      { id: 'maker', name: '担当' },
-      { id: 'owner', name: '責任者' },
-      { id: 'finance', name: '財務' },
-      { id: 'legal', name: '法務' },
-    ],
-    acceptance: [
-      {
-        id: 'make.verified',
-        kind: 'verification',
-        checkedBy: 'AI',
-        target: 'draft',
-        text: '形が合っている',
-      },
-      {
-        id: 'make.done',
-        kind: 'completion',
-        checkedBy: '人',
-        target: 'draft',
-        text: '担当者が終えた',
-        performers: { roles: ['maker'] },
-      },
-      {
-        id: 'decide.checked',
-        kind: 'confirmation',
-        checkedBy: '人',
-        target: 'decision',
-        text: '確かめた',
-        approvers: { roles: ['owner'] },
-      },
-      {
-        id: 'decide.finance',
-        kind: 'approval',
-        checkedBy: '人',
-        target: 'decision',
-        text: '財務の承認',
-        approvers: { roles: ['finance'] },
-      },
-      {
-        id: 'decide.legal',
-        kind: 'approval',
-        checkedBy: '人',
-        target: 'decision',
-        text: '法務の承認',
-        approvers: { roles: ['legal'] },
-      },
-    ],
-    separations: [
-      {
-        id: 'decide.independent',
-        type: 'distinct-persons',
-        conditions: ['decide.finance', 'decide.legal'],
-        applies: 'when-policy',
-        text: '財務と法務を別人に',
-      },
-      {
-        id: 'decide.not-maker',
-        type: 'not-performer',
-        conditions: ['decide.checked'],
-        applies: 'always',
-      },
-    ],
-  }) as OwdDefinition;
-}
 const acceptance = (d: OwdDefinition, id: string) => d.acceptance.find((a) => a.id === id)!;
 
 describe('OWD format 2 (#164)', () => {
@@ -191,7 +84,7 @@ describe('OWD format 2 (#164)', () => {
     ).toBe(true);
   });
 
-  it('follows a deliverable or item ID change into a phase per, and drops per with it', () => {
+  it('follows a deliverable or item ID change into a phase per, and refuses deleting them', () => {
     const d = formatTwo();
     d.items = [{ id: 'part', name: '部分', idForm: 'P-{nn}' }];
     d.deliverables[0].outline = [{ heading: '本文', describe: '内容', item: 'part' }];
@@ -201,11 +94,64 @@ describe('OWD format 2 (#164)', () => {
       { type: 'rename-id', kind: 'item', id: 'part', to: 'piece' },
     ]);
     expect(renamed.phases[1].per).toEqual({ item: 'piece', from: 'draft-doc' });
-    expect(() => apply(d, [{ type: 'delete', kind: 'item', id: 'part' }])).toThrow(
-      /used by .*phase decide/,
+    // per is the work-unit contract: deleting what it repeats over is refused, also with cascade.
+    for (const [kind, id] of [
+      ['item', 'part'],
+      ['deliverable', 'draft'],
+    ] as const)
+      for (const cascade of [false, true])
+        expect(() => apply(d, [{ type: 'delete', kind, id, cascade }])).toThrow(
+          /repeated over by phase decide \(per\)/,
+        );
+    // The same holds for a format 1 definition (OWD reads per in both formats).
+    const one = { ...clone(d), format: 1 } as OwdDefinition;
+    expect(() => apply(one, [{ type: 'delete', kind: 'item', id: 'part', cascade: true }])).toThrow(
+      /per/,
     );
-    const dropped = apply(d, [{ type: 'delete', kind: 'item', id: 'part', cascade: true }]);
-    expect(dropped.phases[1]).not.toHaveProperty('per');
+    expect(
+      apply(one, [{ type: 'rename-id', kind: 'item', id: 'part', to: 'piece' }]).phases[1].per,
+    ).toEqual({ item: 'piece', from: 'draft' });
+  });
+
+  it('refuses a kind or field change that makes a condition disagree with its kind', () => {
+    const set = (id: string, fields: Record<string, unknown>) =>
+      apply(formatTwo(), [{ type: 'set-fields', kind: 'acceptance', id, fields } as never]);
+    // approvers stay only on confirmation/approval, performers only on completion.
+    expect(() => set('decide.finance', { kind: 'verification', checkedBy: 'AI' })).toThrow(
+      /approvers belong to confirmation or approval/,
+    );
+    expect(() => set('make.done', { kind: 'confirmation' })).toThrow(
+      /performers belong to completion/,
+    );
+    expect(() => set('decide.checked', { performers: { roles: ['maker'] } })).toThrow(
+      /performers belong to completion/,
+    );
+    // The checker follows the kind, also when the flow view's inspector changes it alone.
+    expect(() => set('make.verified', { checkedBy: '人' })).toThrow(/checked by AI/);
+    // A condition a separation names stays a confirmation or approval.
+    expect(() => set('decide.legal', { kind: 'completion', approvers: null })).toThrow(
+      /separation decide.independent needs confirmation or approval/,
+    );
+    // Explicitly removing the stray field in the same edit is allowed.
+    const d = set('make.done', { kind: 'confirmation', performers: null });
+    expect(acceptance(d, 'make.done')).not.toHaveProperty('performers');
+    expect(owdCheckV2(d)).toEqual(['役割 maker: どの達成条件でも使われていない']);
+  });
+
+  it('opens a draft that already disagrees and lets the stray field be removed', () => {
+    const d = formatTwo();
+    acceptance(d, 'make.verified').approvers = { roles: ['owner'] };
+    expect(isOwdDefinition(d)).toBe(true);
+    expect(structureDiagnostics(d)).toMatchObject([
+      { code: 'kind-field', target: { kind: 'acceptance', id: 'make.verified' } },
+    ]);
+    // Other edits still work; the problem stays until it is fixed.
+    const titled = apply(d, [{ type: 'set-definition', fields: { title: '別' } }]);
+    expect(acceptance(titled, 'make.verified').approvers).toEqual({ roles: ['owner'] });
+    const fixed = apply(d, [
+      { type: 'set-fields', kind: 'acceptance', id: 'make.verified', fields: { approvers: null } },
+    ]);
+    expect(structureDiagnostics(fixed)).toEqual([]);
   });
 
   it('does not guard deletes with separations in a format 1 draft', () => {
