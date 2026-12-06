@@ -280,6 +280,9 @@ function Info() {
   );
   return (
     <section className="ep-wd-info" aria-label="Definition information">
+      <p className="ep-wd-format" data-format={String(definition.format)}>
+        形式 format {String(definition.format)}
+      </p>
       <label>定義の ID {field('id', 'Definition ID')}</label>
       <label>版 {field('version', 'Version')}</label>
       <label>題 {field('title', 'Title')}</label>
@@ -298,12 +301,16 @@ function Info() {
         />
         規則に無い組の引用を違反にする（strictCites）
       </label>
-      {(['gates', 'placements'] as const).map((key) =>
+      {(['separations', 'gates', 'placements'] as const).map((key) =>
         definition[key] === undefined ? null : (
           <details key={key}>
             <summary>
-              {key === 'gates' ? '既定のゲート' : '置き場所の形'}（読むだけ。この Editor
-              では編集しません）
+              {key === 'separations'
+                ? '職務分離'
+                : key === 'gates'
+                  ? '既定のゲート'
+                  : '置き場所の形'}
+              （読むだけ。この Editor では編集しません）
             </summary>
             <pre>{JSON.stringify(definition[key], null, 2)}</pre>
           </details>

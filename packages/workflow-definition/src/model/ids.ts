@@ -59,7 +59,14 @@ export const findOwdElement = (definition: OwdDefinition, ref: OwdElementRef) =>
 /** Whether an ID is already taken in the namespace of `kind`. */
 export function owdIdTaken(definition: OwdDefinition, kind: OwdElementKind, id: string) {
   const space = owdNamespace(kind);
-  return owdElementKinds.some(
-    (k) => owdNamespace(k) === space && owdElements(definition, k).some((e) => e.id === id),
+  return (
+    owdElementKinds.some(
+      (k) => owdNamespace(k) === space && owdElements(definition, k).some((e) => e.id === id),
+    ) ||
+    // Format 2 separations share the element namespace (OWD check).
+    (space === 'element' &&
+      definition.format === 2 &&
+      Array.isArray(definition.separations) &&
+      definition.separations.some((s) => (s as OwdRecord | null)?.id === id))
   );
 }
