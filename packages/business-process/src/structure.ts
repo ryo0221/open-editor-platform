@@ -129,9 +129,16 @@ export function taskActor(activity: Activity | undefined): TaskActor | 'other' {
 }
 
 const zero = { state: 'estimated', decimal: '0' } as const;
-const unassignedPerson = (): Activity['resources'][number] => ({
+/** A resource ID not taken by any resource kept on the task (duplicate IDs are invalid content). */
+function freeId(base: string, taken: readonly Activity['resources'][number][]) {
+  const ids = new Set(taken.map((resource) => resource.resourceId));
+  let id = base;
+  for (let n = 2; ids.has(id); n++) id = `${base}-${n}`;
+  return id;
+}
+const unassignedPerson = (resourceId = 'unassigned'): Activity['resources'][number] => ({
   kind: 'human',
-  resourceId: 'unassigned',
+  resourceId,
   activeMinutes: { state: 'unknown' },
   hourlyRate: { state: 'unknown' },
   count: 1,
@@ -140,9 +147,9 @@ const unassignedPerson = (): Activity['resources'][number] => ({
  * The AI added when a task is handed to AI. Its own minutes and rate are 0 so the comparison stays
  * calculable: what AI costs is entered as the task's variable cost or the operating cost.
  */
-const assistant = (): Activity['resources'][number] => ({
+const assistant = (resourceId = 'ai'): Activity['resources'][number] => ({
   kind: 'ai',
-  resourceId: 'ai',
+  resourceId,
   activeMinutes: { ...zero },
   hourlyRate: { ...zero },
   count: 1,
@@ -156,8 +163,10 @@ export function withTaskActor(activity: Activity, actor: TaskActor): Activity {
   const people = activity.resources.filter((resource) => resource.kind === 'human');
   const ai = activity.resources.filter((resource) => resource.kind === 'ai');
   const others = activity.resources.filter((resource) => resource.kind === 'equipment');
-  const keepPeople = people.length ? people : [unassignedPerson()];
-  const keepAi = ai.length ? ai : [assistant()];
+  const keepPeople = people.length
+    ? people
+    : [unassignedPerson(freeId('unassigned', [...ai, ...others]))];
+  const keepAi = ai.length ? ai : [assistant(freeId('ai', [...people, ...others]))];
   const resources =
     actor === 'human'
       ? [...keepPeople, ...others]

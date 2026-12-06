@@ -198,3 +198,23 @@ test('changes who does a task between people, AI and both, keeping the compariso
   ]).apply(content);
   expect(() => evaluateComparison(next, next.comparisons[0].id)).not.toThrow();
 });
+
+test('adds the other actor under a resource ID not already on the task', () => {
+  const content = expenseProcessExample();
+  const task = content.variants[1].nodes.find((node) => node.kind === 'task' && node.activity)!;
+  const person = {
+    ...task.activity!.resources.find((resource) => resource.kind === 'human')!,
+    resourceId: 'ai',
+  };
+  const both = withTaskActor({ ...task.activity!, resources: [person] }, 'mixed');
+  expect(both.resources.map((resource) => [resource.kind, resource.resourceId])).toEqual([
+    ['human', 'ai'],
+    ['ai', 'ai-2'],
+  ]);
+  const machine = { ...person, kind: 'equipment' as const, resourceId: 'unassigned' };
+  const human = withTaskActor({ ...task.activity!, resources: [machine] }, 'human');
+  expect(human.resources.map((resource) => resource.resourceId)).toEqual([
+    'unassigned-2',
+    'unassigned',
+  ]);
+});
