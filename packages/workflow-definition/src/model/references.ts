@@ -66,6 +66,26 @@ function outline(owner: OwdElementRef, entries: OwdJson, path: (string | number)
     outline(owner, entry.children, [...at, 'children'], edit);
   });
 }
+/**
+ * A phase's `per: { item, from }` (one work unit per item of a deliverable). Both halves are
+ * needed, so removing either removes `per` (the phase goes back to one unit).
+ */
+function per(owner: OwdElementRef, record: OwdRecord, edit: Edit) {
+  const value = record.per;
+  if (!isRecord(value)) return;
+  let drop = false;
+  for (const [key, kind] of [
+    ['from', 'deliverable'],
+    ['item', 'item'],
+  ] as const) {
+    const id = value[key];
+    if (typeof id !== 'string' || id === '') continue;
+    const next = edit({ owner, path: ['per', key], target: { kind, id } });
+    if (next === null) drop = true;
+    else if (next !== undefined) value[key] = next;
+  }
+  if (drop) delete record.per;
+}
 /** A graph view names item kinds in lists; the other views in one field each. */
 const viewLists = ['nodes', 'edges', 'sections'];
 /**
@@ -122,6 +142,7 @@ export function walkOwdReferences(definition: OwdDefinition, edit: Edit) {
     list(owner, r, ['after'], 'phase', edit);
     list(owner, r, ['deliverables'], 'deliverable', edit);
     list(owner, r, ['acceptance'], 'acceptance', edit);
+    per(owner, r, edit);
   });
   each('section', (owner, r) => list(owner, r, ['phases'], 'phase', edit));
   each('deliverable', (owner, r) => {
@@ -225,10 +246,11 @@ export function walkOwdGateReferences(
     if (changed) placement.paths = next;
   }
 }
-/** The IDs of the format 2 separations whose `conditions` name the acceptance `id`. */
+/** The IDs of the separations (format 2 only) whose `conditions` name the acceptance `id`. */
 export function owdSeparationsOf(definition: OwdDefinition, id: string): string[] {
   const separations = definition.separations;
-  if (!Array.isArray(separations)) return [];
+  // In format 1 `separations` is an unknown field the Editor only keeps; it guards nothing.
+  if (definition.format !== 2 || !Array.isArray(separations)) return [];
   return separations
     .filter(
       (s): s is OwdRecord =>

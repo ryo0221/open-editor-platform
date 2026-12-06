@@ -191,6 +191,31 @@ describe('OWD format 2 (#164)', () => {
     ).toBe(true);
   });
 
+  it('follows a deliverable or item ID change into a phase per, and drops per with it', () => {
+    const d = formatTwo();
+    d.items = [{ id: 'part', name: '部分', idForm: 'P-{nn}' }];
+    d.deliverables[0].outline = [{ heading: '本文', describe: '内容', item: 'part' }];
+    d.phases[1].per = { item: 'part', from: 'draft' };
+    const renamed = apply(d, [
+      { type: 'rename-id', kind: 'deliverable', id: 'draft', to: 'draft-doc' },
+      { type: 'rename-id', kind: 'item', id: 'part', to: 'piece' },
+    ]);
+    expect(renamed.phases[1].per).toEqual({ item: 'piece', from: 'draft-doc' });
+    expect(() => apply(d, [{ type: 'delete', kind: 'item', id: 'part' }])).toThrow(
+      /used by .*phase decide/,
+    );
+    const dropped = apply(d, [{ type: 'delete', kind: 'item', id: 'part', cascade: true }]);
+    expect(dropped.phases[1]).not.toHaveProperty('per');
+  });
+
+  it('does not guard deletes with separations in a format 1 draft', () => {
+    const d = sampleDefinition();
+    const id = d.acceptance[0].id;
+    d.separations = [{ id: 'x', type: 'not-performer', conditions: [id] }];
+    const next = apply(d, [{ type: 'delete', kind: 'acceptance', id, cascade: true }]);
+    expect(next.acceptance.some((a) => a.id === id)).toBe(false);
+  });
+
   it('removes a deleted role from performers with cascade, as from approvers', () => {
     expect(() => apply(formatTwo(), [{ type: 'delete', kind: 'role', id: 'maker' }])).toThrow(
       /is used by acceptance make.done/,
