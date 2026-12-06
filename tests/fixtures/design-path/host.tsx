@@ -47,7 +47,8 @@ function Host() {
       make(createArtifact('design', 'Independent path', createDesign())),
     ),
     [plain] = useState(() => {
-      const text = sessionStorage.getItem('plain-native');
+      const text =
+        (window as { plainNative?: string }).plainNative ?? sessionStorage.getItem('plain-native');
       if (!text) return undefined;
       const value: unknown = JSON.parse(text);
       if (!isDesignWithPaths(value)) throw Error('Invalid plain fixture');

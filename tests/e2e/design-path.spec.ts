@@ -10,6 +10,7 @@ import {
 } from '@editor-platform/editor-host';
 import {
   createDesign,
+  designPathLimits,
   insertDesignPath,
   presetDesignPath,
   insertElement,
@@ -727,8 +728,9 @@ test('Playground saves a design path record past the Host 64 MiB limit and keeps
 test('plain EditorSession: a paste exceeding the aggregate anchor limit preserves content and Undo', async ({
   page,
 }) => {
+  // Fill the whole Design up to its aggregate anchor limit with full 4,096-point paths.
   let initial = createDesign();
-  for (let n = 0; n < 4; n++) {
+  for (let n = 0; n < designPathLimits.totalAnchors / 4096; n++) {
     const path = presetDesignPath('line'),
       sub = path.subpaths[0];
     sub.anchors = Array.from({ length: 4096 }, (_, i) => ({
@@ -750,7 +752,8 @@ test('plain EditorSession: a paste exceeding the aggregate anchor limit preserve
     };
   }
   await page.addInitScript(
-    (value) => sessionStorage.setItem('plain-native', value),
+    // The filled Design (about 16 MB) is over sessionStorage's quota; hand it over on window.
+    (value) => Object.assign(window, { plainNative: value }),
     JSON.stringify(initial),
   );
   await independent(page);
