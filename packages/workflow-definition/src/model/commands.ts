@@ -10,7 +10,12 @@ import {
   type OwdElementKind,
   type OwdElementRef,
 } from './ids';
-import { owdReferrers, walkOwdGateReferences, walkOwdReferences } from './references';
+import {
+  owdReferrers,
+  owdSeparationsOf,
+  walkOwdGateReferences,
+  walkOwdReferences,
+} from './references';
 import { newDiagnostic, structureDiagnostics } from './diagnostics';
 import { readOwdDefinition } from './read';
 import { type OwdDefinition, type OwdJson, type OwdRecord } from './types';
@@ -67,6 +72,16 @@ const editable: Record<OwdElementKind, Record<string, 'required' | 'optional'>> 
   // Rules change with `set-rule`, so their target sets stay one unit.
   rule: {},
 };
+/** Format 2 adds the acceptance `kind` and `performers` (format 1 keeps refusing them). */
+const editableIn = (definition: OwdDefinition, kind: OwdElementKind) =>
+  kind === 'acceptance' && definition.format === 2
+    ? { ...editable.acceptance, kind: 'required' as const, performers: 'optional' as const }
+    : editable[kind];
+/** A new format 2 acceptance is a person's confirmation, matching the seed's `checkedBy` 人. */
+const seedIn = (definition: OwdDefinition, kind: OwdElementKind): OwdRecord =>
+  kind === 'acceptance' && definition.format === 2
+    ? { ...seeds.acceptance, kind: 'confirmation' }
+    : seeds[kind];
 const definitionFields: Record<string, 'required' | 'optional'> = {
   id: 'required',
   version: 'required',
@@ -123,6 +138,15 @@ function remove(definition: OwdDefinition, ref: OwdElementRef, cascade: boolean)
   const list = listOf(definition, ref.kind),
     at = list.findIndex((e) => e.id === ref.id);
   if (at < 0) throw new Error(`${name(ref)} does not exist`);
+  // A separation of duties is never weakened by a delete: removing one of its conditions would
+  // silently drop or narrow the rule, so the separation has to change first (also with cascade).
+  if (ref.kind === 'acceptance') {
+    const separations = owdSeparationsOf(definition, ref.id);
+    if (separations.length)
+      throw new Error(
+        `${name(ref)} is a condition of separation ${separations.join(', ')}; change the separation first`,
+      );
+  }
   // Order and membership lists follow a removed phase or section without a confirmation.
   const free = ref.kind === 'phase' || ref.kind === 'section';
   const referrers = owdReferrers(definition, ref).filter(
@@ -188,13 +212,13 @@ function applyIntent(definition: OwdDefinition, intent: WorkflowDefinitionIntent
       if (owdIdTaken(definition, ref.kind, ref.id))
         throw new Error(`The ID ${ref.id} is already used (${owdNamespace(ref.kind)} IDs)`);
       // A rule's fields name its type, so given fields replace the whole seed.
-      const seed = ref.kind === 'rule' && plain(intent.fields) ? {} : seeds[ref.kind];
+      const seed = ref.kind === 'rule' && plain(intent.fields) ? {} : seedIn(definition, ref.kind);
       const record: OwdRecord = { id: ref.id, ...clone(seed) };
       if (intent.fields !== undefined) {
         const allowed =
           ref.kind === 'rule'
             ? Object.fromEntries(ruleFields.map((k) => [k, 'optional' as const]))
-            : editable[ref.kind];
+            : editableIn(definition, ref.kind);
         if (plain(intent.fields) && Object.keys(intent.fields).length)
           setFields(record, intent.fields, allowed, name(ref));
       }
@@ -203,7 +227,12 @@ function applyIntent(definition: OwdDefinition, intent: WorkflowDefinitionIntent
       return;
     }
     case 'set-fields':
-      setFields(element(definition, ref), intent.fields, editable[ref.kind], name(ref));
+      setFields(
+        element(definition, ref),
+        intent.fields,
+        editableIn(definition, ref.kind),
+        name(ref),
+      );
       return;
     case 'delete':
       remove(definition, ref, intent.cascade === true);

@@ -1,5 +1,5 @@
 /**
- * The open-workflow-definitions (OWD) format 1 JSON, as this package reads and writes it. Only the
+ * The open-workflow-definitions (OWD) format 1 and 2 JSON, as this package reads and writes it. Only the
  * fields the Editor edits are typed; every other field (gates, placements, views, fields a later
  * format adds) is kept as it is, because edits clone the whole definition and change named fields.
  */
@@ -47,9 +47,27 @@ export interface OwdAcceptance extends OwdRecord {
   text: string;
   checkedBy: '人' | 'AI';
   target: string;
+  // Format 2 adds `kind` (one of owdAcceptanceKinds; OWD approval-policy contract §3) and, for
+  // `completion` only, `performers: { roles }`. They are kept as untyped fields like the rest.
+}
+export const owdAcceptanceKinds = [
+  'verification',
+  'completion',
+  'confirmation',
+  'approval',
+] as const;
+export type OwdAcceptanceKind = (typeof owdAcceptanceKinds)[number];
+/**
+ * Format 2 separation of duties. The Editor shows and keeps them; it changes `conditions` only to
+ * follow an acceptance ID change.
+ */
+export interface OwdSeparation extends OwdRecord {
+  id: string;
+  type: string;
+  conditions: string[];
 }
 export interface OwdDefinition extends OwdRecord {
-  format: 1;
+  format: 1 | 2;
   id: string;
   version: string;
   title: string;

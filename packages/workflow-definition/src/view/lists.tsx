@@ -1,11 +1,24 @@
 import { type ReactNode } from 'react';
-import { owdElements, type OwdElementKind, type OwdJson, type OwdRecord } from '../model';
+import {
+  owdAcceptanceKinds,
+  owdElements,
+  type OwdElementKind,
+  type OwdJson,
+  type OwdRecord,
+} from '../model';
 import { choicesOf, diagnosticsOf, kindLabels, sameRef, useWorkflow } from './context';
 import { IdList, SelectField, TextField } from './fields';
 import { ElementActions } from './element-actions';
 import { OutlineEditor } from './outline';
 
 const str = (v: OwdJson | undefined) => (typeof v === 'string' ? v : '');
+/** Format 2 acceptance kinds (OWD approval-policy contract §3) and the checker each implies. */
+const kindChoices = [
+  { value: 'verification', label: '検証（AI）' },
+  { value: 'completion', label: '完了' },
+  { value: 'confirmation', label: '確認' },
+  { value: 'approval', label: '承認' },
+];
 const ids = (v: OwdJson | undefined) =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
 
@@ -105,6 +118,7 @@ function Table({
 /** The lists tab (design §5): phases, sections, deliverables, acceptance and roles as tables. */
 export function WorkflowLists() {
   const { definition, readOnly, edit, selected } = useWorkflow();
+  const v2 = definition.format === 2;
   const set = (kind: OwdElementKind, id: string, field: string, value: OwdJson) =>
     edit([{ type: 'set-fields', kind, id, fields: { [field]: value } }]);
   const text = (
@@ -189,13 +203,57 @@ export function WorkflowLists() {
       {deliverable && <OutlineEditor deliverable={deliverable} />}
       <Table
         kind="acceptance"
-        columns={['条件', '確かめる', '確かめる成果物', '規則', '確かめる役割', '人数']}
+        columns={[
+          '条件',
+          ...(v2 ? ['種類'] : []),
+          '確かめる',
+          '確かめる成果物',
+          '規則',
+          '確かめる役割',
+          '人数',
+          ...(v2 ? ['行う役割'] : []),
+        ]}
         cells={(r) => {
           const approvers = (r.approvers ?? undefined) as OwdRecord | undefined;
           const roles = ids(approvers?.roles);
+          const performers = (r.performers ?? undefined) as OwdRecord | undefined;
+          const kind = str(r.kind);
           return (
             <>
               {text('acceptance', r, 'text', 'Text')}
+              {v2 && (
+                <td>
+                  <SelectField
+                    label={`Kind of ${String(r.id)}`}
+                    value={kind}
+                    // A kind this Editor does not know stays shown, so it is not changed by reading.
+                    choices={
+                      kind && !(owdAcceptanceKinds as readonly string[]).includes(kind)
+                        ? [...kindChoices, { value: kind, label: kind }]
+                        : kindChoices
+                    }
+                    readOnly={readOnly}
+                    onChange={(v) =>
+                      v &&
+                      // The kind fixes the checker (verification is AI, the others 人), so they
+                      // change together, as OWD check requires.
+                      void edit([
+                        {
+                          type: 'set-fields',
+                          kind: 'acceptance',
+                          id: r.id as string,
+                          fields: {
+                            kind: v,
+                            ...((owdAcceptanceKinds as readonly string[]).includes(v)
+                              ? { checkedBy: v === 'verification' ? 'AI' : '人' }
+                              : {}),
+                          },
+                        },
+                      ])
+                    }
+                  />
+                </td>
+              )}
               <td>
                 <SelectField
                   label={`Checked by of ${String(r.id)}`}
@@ -204,7 +262,8 @@ export function WorkflowLists() {
                     { value: '人', label: '人' },
                     { value: 'AI', label: 'AI' },
                   ]}
-                  readOnly={readOnly}
+                  // In format 2 the kind decides who checks; it is changed through the kind.
+                  readOnly={readOnly || (v2 && !!kind)}
                   onChange={(v) => v && set('acceptance', r.id as string, 'checkedBy', v)}
                 />
               </td>
@@ -248,6 +307,24 @@ export function WorkflowLists() {
                   }}
                 />
               </td>
+              {v2 && (
+                <td>
+                  <IdList
+                    label={`Performer roles of ${String(r.id)}`}
+                    values={ids(performers?.roles)}
+                    choices={choicesOf(definition, 'role')}
+                    readOnly={readOnly}
+                    onChange={(v) =>
+                      void set(
+                        'acceptance',
+                        r.id as string,
+                        'performers',
+                        v.length ? { ...(performers ?? {}), roles: v } : null,
+                      )
+                    }
+                  />
+                </td>
+              )}
             </>
           );
         }}

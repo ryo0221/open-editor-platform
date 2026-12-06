@@ -133,6 +133,7 @@ export function walkOwdReferences(definition: OwdDefinition, edit: Edit) {
     single(owner, r, 'target', 'deliverable', edit);
     list(owner, r, ['rules'], 'rule', edit);
     list(owner, r, ['approvers', 'roles'], 'role', edit);
+    list(owner, r, ['performers', 'roles'], 'role', edit);
   });
   each('item', (owner, r) => single(owner, r, 'parent', 'item', edit));
   each('rule', (owner, r) => {
@@ -154,7 +155,9 @@ export const owdReferrers = (definition: OwdDefinition, target: OwdElementRef) =
   );
 /**
  * References from the parts the Editor shows read only: `gates[].phases`,
- * `placements[].gates[].phases` and the deliverable keys of `placements[].paths`. A rename or a
+ * `placements[].gates[].phases`, the deliverable keys of `placements[].paths` and the acceptance
+ * of format 2 `separations[].conditions` (a delete of a named condition is refused before this
+ * runs, so here a separation only follows a rename). A rename or a
  * delete follows them so that it never leaves them dangling. `edit` works as in
  * {@link walkOwdReferences}; a gate left with no phases is removed (an empty list would widen it to
  * every phase), and a removed path key goes with its path.
@@ -186,6 +189,20 @@ export function walkOwdGateReferences(
     if (kept.length !== values.length) holder[key] = kept;
   };
   gates(definition as OwdRecord, 'gates');
+  const separations = definition.separations;
+  if (Array.isArray(separations))
+    for (const separation of separations) {
+      if (!isRecord(separation) || !Array.isArray(separation.conditions)) continue;
+      const before = separation.conditions,
+        after: OwdJson[] = [];
+      for (const id of before) {
+        const next =
+          typeof id === 'string' && id !== '' ? edit({ kind: 'acceptance', id }) : undefined;
+        if (next !== null) after.push(next ?? id);
+      }
+      if (after.length !== before.length || after.some((v, i) => v !== before[i]))
+        separation.conditions = after;
+    }
   const placements = definition.placements;
   if (!Array.isArray(placements)) return;
   for (const placement of placements) {
@@ -207,4 +224,15 @@ export function walkOwdGateReferences(
     // Rebuilt in the same key order, so a rename does not move the entry.
     if (changed) placement.paths = next;
   }
+}
+/** The IDs of the format 2 separations whose `conditions` name the acceptance `id`. */
+export function owdSeparationsOf(definition: OwdDefinition, id: string): string[] {
+  const separations = definition.separations;
+  if (!Array.isArray(separations)) return [];
+  return separations
+    .filter(
+      (s): s is OwdRecord =>
+        isRecord(s) && Array.isArray(s.conditions) && s.conditions.includes(id),
+    )
+    .map((s) => String(s.id));
 }
