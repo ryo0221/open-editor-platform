@@ -10,6 +10,7 @@ import {
 } from '@editor-platform/editor-host';
 import {
   createDesign,
+  designPathLimits,
   insertDesignPath,
   presetDesignPath,
   insertElement,
@@ -727,30 +728,57 @@ test('Playground saves a design path record past the Host 64 MiB limit and keeps
 test('plain EditorSession: a paste exceeding the aggregate anchor limit preserves content and Undo', async ({
   page,
 }) => {
-  let initial = createDesign();
-  for (let n = 0; n < 4; n++) {
+  // Path 1 is a 2-point line; the other paths are long enough that one copy of Path 1 still fits
+  // and a second only crosses the anchor limit. Segments (one fewer per path) and bytes stay inside
+  // their limits, so only the anchor limit can refuse the second paste.
+  const { totalAnchors, totalSegments } = designPathLimits;
+  const line = (n: number, length: number) => {
     const path = presetDesignPath('line'),
       sub = path.subpaths[0];
-    sub.anchors = Array.from({ length: 4096 }, (_, i) => ({
+    sub.anchors = Array.from({ length }, (_, i) => ({
       id: `a${n}-${i}`,
       x: i / 40,
       y: n * 50,
-      mode: 'corner',
+      mode: 'corner' as const,
     }));
     sub.segments = sub.anchors.slice(1).map((a, i) => ({
       id: `s${n}-${i}`,
-      type: 'line',
+      type: 'line' as const,
       from: sub.anchors[i].id,
       to: a.id,
     }));
-    initial = insertDesignPath(path).apply(initial);
-    initial = {
-      ...initial,
-      elements: initial.elements.map((e, i) => ({ ...e, name: `Path ${i + 1}` })),
-    };
-  }
+    return path;
+  };
+  const long = totalAnchors / 4096;
+  const lengths = [2, ...Array.from({ length: long }, () => 4096)];
+  lengths[long] -= 4; // room for exactly one copy of Path 1
+  let initial = createDesign();
+  lengths.forEach((length, n) => {
+    initial = insertDesignPath(line(n, length)).apply(initial);
+  });
+  initial = {
+    ...initial,
+    elements: initial.elements.map((e, i) => ({ ...e, name: `Path ${i + 1}` })),
+  };
+  const count = (design: DesignContent) => {
+    let anchors = 0,
+      segments = 0;
+    for (const e of design.elements)
+      for (const sub of e.path?.subpaths ?? []) {
+        anchors += sub.anchors.length;
+        segments += sub.segments.length;
+      }
+    return { anchors, segments };
+  };
+  expect(count(initial)).toEqual({
+    anchors: totalAnchors - 2,
+    segments: totalAnchors - 2 - lengths.length,
+  });
+  // After the refused second paste the segments would still be under their own limit.
+  expect(totalAnchors - 2 - lengths.length + 2).toBeLessThan(totalSegments);
   await page.addInitScript(
-    (value) => sessionStorage.setItem('plain-native', value),
+    // The filled Design (about 16 MB) is over sessionStorage's quota; hand it over on window.
+    (value) => Object.assign(window, { plainNative: value }),
     JSON.stringify(initial),
   );
   await independent(page);
@@ -758,10 +786,25 @@ test('plain EditorSession: a paste exceeding the aggregate anchor limit preserve
   const stage = page.getByRole('application', { name: 'Design canvas', exact: true });
   await stage.focus();
   await page.keyboard.press('Control+c');
+  // A copy that lands exactly on the limit is accepted.
+  await page.keyboard.press('Control+v');
+  await expect(page.getByTestId('revision')).toHaveText('1');
+  const filled = await content(page);
+  expect(count(filled)).toEqual({
+    anchors: totalAnchors,
+    segments: totalAnchors - lengths.length - 1,
+  });
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  // One more copy crosses only the anchor limit and is refused without a change.
+  await stage.focus();
   await page.keyboard.press('Control+v');
   await expect(page.getByRole('alert')).toContainText(/path|limit|storage/i);
+  expect(await content(page)).toEqual(filled);
+  expect(await page.getByTestId('revision').textContent()).toBe('1');
+  // Undo still reaches the content before the accepted paste.
+  await page.getByRole('button', { name: '元に戻す', exact: true }).click();
+  await expect(page.getByTestId('revision')).not.toHaveText('1');
   expect(await content(page)).toEqual(initial);
-  expect(await page.getByTestId('revision').textContent()).toBe('0');
 });
 
 test('coordinate drafts keep their point owner when another handle is selected or dragged', async ({

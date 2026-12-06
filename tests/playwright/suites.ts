@@ -964,7 +964,11 @@ export const suites: Record<string, () => Suite> = {
     outputDir: '/tmp/geo-inspector-evidence/results',
     use: {
       baseURL: 'http://127.0.0.1:4199',
-      launchOptions: chromiumLaunchOptions({ ignoreDefaultArgs: ['--disable-back-forward-cache'] }),
+      launchOptions: chromiumLaunchOptions({
+        // The headless shell refuses BFCache (BackForwardCacheDisabledForDelegate); new headless keeps it.
+        channel: 'chromium',
+        ignoreDefaultArgs: ['--disable-back-forward-cache'],
+      }),
     },
     projects: [
       { name: 'desktop', use: { viewport: { width: 1280, height: 900 } } },

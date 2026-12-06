@@ -151,6 +151,8 @@ test('ES24/25 ordinary Editor publishes exact work rows once and opens them as a
     tasks: [{ id: 'assemble', name: '組立工程', lineId: 'line-bolt', ruleId: 'work-rule' }],
     dependencies: [],
   };
+  // The Schedule opens on the current week; keep "now" in the planned week so the lane shows it.
+  await page.clock.install({ time: new Date('2026-10-30T09:00:00') });
   await page.goto('/');
   await page
     .locator('input[type=file]')

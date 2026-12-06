@@ -33,6 +33,10 @@ test('novel workspace edits the same chapter: selection, text and Undo survive s
   page.on('pageerror', (error) => errors.push(error.message));
   await page.getByRole('button', { name: 'Chapter 2', exact: true }).click();
   await page.getByRole('button', { name: 'Go to scene-night' }).click();
+  // Go to places the caret after the block is selected; read the address once it carries the caret.
+  await expect(page.getByLabel('Selection', { exact: true })).toContainText(
+    '"elementId":"scene-night","region"',
+  );
   const selection = await page.getByLabel('Selection', { exact: true }).textContent();
   const text = await page.getByLabel('Current text').textContent();
   await page.getByRole('button', { name: '小説ワークスペース', exact: true }).click();
@@ -277,7 +281,8 @@ test('vertical manuscript keeps addresses, sets 1–2 digits upright and undoes 
   const upright = page.locator(`${morning} .ep-tcy`);
   await expect(upright).toHaveText('1');
   await expect(upright).toHaveCSS('text-combine-upright', 'all');
-  // Lines run top to bottom: the next character sits below, not to the right.
+  // Lines run top to bottom: the next character sits below, not to the right. Chromium gives the
+  // first glyph of the line a zero-height box, so compare the second and third.
   const [a, b] = await page.locator(morning).evaluate((element) => {
     const text =
       element.firstChild!.nodeType === 3
@@ -290,7 +295,7 @@ test('vertical manuscript keeps addresses, sets 1–2 digits upright and undoes 
       const r = range.getBoundingClientRect();
       return { x: r.x, y: r.y };
     };
-    return [box(0), box(1)];
+    return [box(1), box(2)];
   });
   expect(Math.abs(a.x - b.x)).toBeLessThan(2);
   expect(b.y).toBeGreaterThan(a.y);
