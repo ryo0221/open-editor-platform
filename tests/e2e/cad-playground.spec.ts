@@ -254,8 +254,10 @@ test('unsupported CAD content and capabilities are refused', async ({ page }) =>
     await expect(page.getByLabel('Artifact name')).not.toHaveValue('Future CAD');
     await page.getByRole('button', { name: 'Dismiss error', exact: true }).click();
   }
+  // CAD opens collaboratively since the shared engineering editors (see
+  // docs/editor-collaboration-coverage.md); comments on CAD stay refused.
   await page.getByRole('button', { name: 'More artifact actions', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Open collaboratively' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Open collaboratively' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Comments \(/ })).toBeDisabled();
   await page.keyboard.press('Escape');
 });
@@ -1569,6 +1571,8 @@ for (const [name, build, count] of builderModels)
     page,
   }) => {
     test.skip(test.info().project.name !== 'desktop', 'desktop flow');
+    // The bridge evaluates twice (import, then the deck height): about 50 s on 4 cores.
+    test.setTimeout(150_000);
     await page.goto('/');
     await create(page, 'cad');
     await ready(page);
