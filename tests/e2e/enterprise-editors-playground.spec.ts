@@ -267,9 +267,19 @@ test('a task moved to the AI lane is done by AI without choosing it again', asyn
   await expect(page.getByTestId('process-saved-hours')).toHaveText(/^50 人時/);
   // 人の作業を AI のレーンへ動かしても、決めてある担い手は変わらない
   await page.getByRole('combobox', { name: '作業を選択', exact: true }).selectOption('to-be-check');
+  // 前後の空白だけの直しは変更なしとして欄を戻し、そのあとの構造の編集を止めない
+  const before = await elapsed.inputValue();
+  await elapsed.fill(` ${before} `);
   await page
-    .getByRole('combobox', { name: '選択した要素の担当レーン', exact: true })
-    .selectOption({ label: 'AI' });
+    .getByRole('form', { name: '作業の時間' })
+    .getByRole('button', { name: '反映', exact: true })
+    .click();
+  await expect(elapsed).toHaveValue(before);
+  const lane = page.getByRole('combobox', { name: '選択した要素の担当レーン', exact: true });
+  await lane.selectOption({ label: 'AI' });
+  await expect(lane).toHaveValue(
+    (await lane.locator('option', { hasText: /^AI$/ }).getAttribute('value')) ?? '',
+  );
   await expect(actor).toHaveValue('human');
 });
 

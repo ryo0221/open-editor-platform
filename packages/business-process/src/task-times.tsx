@@ -76,7 +76,14 @@ export function TaskTimes({
           .map(([id, value]) => [id, value.trim()] as const)
           .filter(([id, value]) => value !== base[id]),
       );
-      if (!Object.keys(changed).length) return () => true;
+      // 前後の空白だけの直しは変更なし：欄を元の値に戻して、入力中の印も消す（残すと構造の編集が断られ続ける：Codex on #169）
+      if (!Object.keys(changed).length)
+        return () => {
+          pending.current = { base, basis, text: base, composing: false };
+          setText(base);
+          latest.current.inputs?.changed();
+          return true;
+        };
       if (latest.current.readOnly) throw new Error('読み取り専用です。');
       if (!same(latest.current.values, base) || latest.current.basis !== basis)
         throw new Error('編集中に値または根拠が変わりました。Escで取り消して再入力してください。');

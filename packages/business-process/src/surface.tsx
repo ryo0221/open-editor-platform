@@ -213,9 +213,9 @@ export function BusinessProcessSurface({
     };
     const updated = {
       ...activity,
-      ...('' in changed ? { elapsedMinutes: amount(changed['']) } : {}),
+      ...(Object.hasOwn(changed, '') ? { elapsedMinutes: amount(changed['']) } : {}),
       resources: activity.resources.map((resource) =>
-        resource.kind === 'human' && resource.resourceId in changed
+        resource.kind === 'human' && Object.hasOwn(changed, resource.resourceId)
           ? { ...resource, activeMinutes: amount(changed[resource.resourceId]) }
           : resource,
       ),
