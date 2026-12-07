@@ -1,11 +1,31 @@
-import { type ReactNode } from 'react';
-import { owdElements, type OwdElementKind, type OwdJson, type OwdRecord } from '../model';
+import { useState, type ReactNode } from 'react';
+import {
+  owdAcceptanceKinds,
+  owdElements,
+  owdPhaseWork,
+  type OwdElementKind,
+  type OwdJson,
+  type OwdRecord,
+} from '../model';
 import { choicesOf, diagnosticsOf, kindLabels, sameRef, useWorkflow } from './context';
 import { IdList, SelectField, TextField } from './fields';
 import { ElementActions } from './element-actions';
 import { OutlineEditor } from './outline';
 
 const str = (v: OwdJson | undefined) => (typeof v === 'string' ? v : '');
+/** Format 2 acceptance kinds (OWD approval-policy contract §3) and the checker each implies. */
+const kindChoices = [
+  { value: 'verification', label: '検証（AI）' },
+  { value: 'completion', label: '完了' },
+  { value: 'confirmation', label: '確認' },
+  { value: 'approval', label: '承認' },
+];
+/** Format 2 phase work place (OWD #47); empty = unclassified (the field is left out). */
+const workChoices = [
+  { value: '', label: '未分類' },
+  { value: 'host', label: 'Host の中（host）' },
+  { value: 'external', label: 'Host の外を含む（external）' },
+];
 const ids = (v: OwdJson | undefined) =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
 
@@ -102,9 +122,87 @@ function Table({
     </section>
   );
 }
+/** Fields of a format 2 condition that its kind does not allow (OWD approval-policy contract §3). */
+function strayFields(record: OwdRecord, kind: string) {
+  const out: string[] = [];
+  if (record.approvers !== undefined && kind !== 'confirmation' && kind !== 'approval')
+    out.push('approvers');
+  if (record.performers !== undefined && kind !== 'completion') out.push('performers');
+  return out;
+}
+const fieldLabels: Record<string, string> = { approvers: '確かめる役割', performers: '行う役割' };
+/**
+ * The kind of a format 2 condition. The kind fixes the checker (verification is AI, the others
+ * 人), so they change together. A change that would leave a role list the new kind does not have
+ * asks first and then removes it in the same edit; nothing is removed silently. A kind this Editor
+ * does not know stays shown, so reading never changes it.
+ */
+function KindField({ record }: { record: OwdRecord }) {
+  const { readOnly, edit } = useWorkflow();
+  const [pending, setPending] = useState<{ kind: string; drop: string[] }>(),
+    [error, setError] = useState<string>();
+  const id = record.id as string,
+    kind = str(record.kind);
+  const known = (k: string) => (owdAcceptanceKinds as readonly string[]).includes(k);
+  const change = (next: string, drop: string[]) => {
+    setPending(undefined);
+    setError(
+      edit([
+        {
+          type: 'set-fields',
+          kind: 'acceptance',
+          id,
+          fields: {
+            kind: next,
+            ...(known(next) ? { checkedBy: next === 'verification' ? 'AI' : '人' } : {}),
+            ...Object.fromEntries(drop.map((f) => [f, null])),
+          },
+        },
+      ]),
+    );
+  };
+  return (
+    <>
+      <SelectField
+        label={`Kind of ${id}`}
+        value={kind}
+        choices={
+          kind && !known(kind) ? [...kindChoices, { value: kind, label: kind }] : kindChoices
+        }
+        readOnly={readOnly}
+        onChange={(next) => {
+          if (!next || next === kind) return;
+          const drop = strayFields(record, next).filter(
+            (f) => !strayFields(record, kind).includes(f),
+          );
+          if (drop.length) setPending({ kind: next, drop });
+          else change(next, []);
+        }}
+      />
+      {pending && (
+        <div className="ep-wd-confirm" role="group" aria-label={`Confirm kind of ${id}`}>
+          {kindChoices.find((c) => c.value === pending.kind)?.label} には
+          {pending.drop.map((f) => fieldLabels[f]).join('・')}がありません。外して変えますか。
+          <button type="button" onClick={() => change(pending.kind, pending.drop)}>
+            外して変える
+          </button>
+          <button type="button" onClick={() => setPending(undefined)}>
+            やめる
+          </button>
+        </div>
+      )}
+      {error && (
+        <p className="ep-wd-error" role="alert">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
 /** The lists tab (design §5): phases, sections, deliverables, acceptance and roles as tables. */
 export function WorkflowLists() {
   const { definition, readOnly, edit, selected } = useWorkflow();
+  const v2 = definition.format === 2;
   const set = (kind: OwdElementKind, id: string, field: string, value: OwdJson) =>
     edit([{ type: 'set-fields', kind, id, fields: { [field]: value } }]);
   const text = (
@@ -151,7 +249,15 @@ export function WorkflowLists() {
     <div className="ep-wd-lists">
       <Table
         kind="phase"
-        columns={['名前', '目的', '先に終える工程', '成果物', '終える条件', 'アイコン']}
+        columns={[
+          '名前',
+          '目的',
+          '先に終える工程',
+          '成果物',
+          '終える条件',
+          ...(v2 ? ['仕事の場'] : []),
+          'アイコン',
+        ]}
         cells={(r) => (
           <>
             {text('phase', r, 'name', 'Name')}
@@ -159,6 +265,24 @@ export function WorkflowLists() {
             {list('phase', r, 'after', 'After', 'phase')}
             {list('phase', r, 'deliverables', 'Deliverables', 'deliverable')}
             {list('phase', r, 'acceptance', 'Acceptance', 'acceptance')}
+            {v2 && (
+              <td>
+                <SelectField
+                  label={`Work of ${String(r.id)}`}
+                  value={str(r.work)}
+                  // A value this Editor does not know stays shown, so reading never changes it.
+                  choices={[
+                    ...workChoices,
+                    ...(typeof r.work === 'string' &&
+                    !(owdPhaseWork as readonly string[]).includes(r.work)
+                      ? [{ value: r.work, label: r.work }]
+                      : []),
+                  ]}
+                  readOnly={readOnly}
+                  onChange={(v) => void set('phase', r.id as string, 'work', v || null)}
+                />
+              </td>
+            )}
             {text('phase', r, 'icon', 'Icon', true)}
           </>
         )}
@@ -189,13 +313,30 @@ export function WorkflowLists() {
       {deliverable && <OutlineEditor deliverable={deliverable} />}
       <Table
         kind="acceptance"
-        columns={['条件', '確かめる', '確かめる成果物', '規則', '確かめる役割', '人数']}
+        columns={[
+          '条件',
+          ...(v2 ? ['種類'] : []),
+          '確かめる',
+          '確かめる成果物',
+          '規則',
+          '確かめる役割',
+          '人数',
+          ...(v2 ? ['行う役割'] : []),
+        ]}
         cells={(r) => {
           const approvers = (r.approvers ?? undefined) as OwdRecord | undefined;
           const roles = ids(approvers?.roles);
+          const performers = (r.performers ?? undefined) as OwdRecord | undefined;
+          const kind = str(r.kind);
+          const strayApprovers = v2 && kind !== 'confirmation' && kind !== 'approval';
           return (
             <>
               {text('acceptance', r, 'text', 'Text')}
+              {v2 && (
+                <td>
+                  <KindField record={r} />
+                </td>
+              )}
               <td>
                 <SelectField
                   label={`Checked by of ${String(r.id)}`}
@@ -204,7 +345,8 @@ export function WorkflowLists() {
                     { value: '人', label: '人' },
                     { value: 'AI', label: 'AI' },
                   ]}
-                  readOnly={readOnly}
+                  // In format 2 the kind decides who checks; it is changed through the kind.
+                  readOnly={readOnly || (v2 && !!kind)}
                   onChange={(v) => v && set('acceptance', r.id as string, 'checkedBy', v)}
                 />
               </td>
@@ -223,7 +365,10 @@ export function WorkflowLists() {
                   label={`Approver roles of ${String(r.id)}`}
                   values={roles}
                   choices={choicesOf(definition, 'role')}
-                  readOnly={readOnly}
+                  // Format 2: only confirmation and approval have approvers. A list left on another
+                  // kind can only be removed (repair), never added to.
+                  readOnly={readOnly || (strayApprovers && !approvers)}
+                  removeOnly={strayApprovers}
                   onChange={(v) =>
                     void set(
                       'acceptance',
@@ -238,7 +383,7 @@ export function WorkflowLists() {
                 <TextField
                   label={`Approver count of ${String(r.id)}`}
                   value={approvers?.count === undefined ? '' : String(approvers.count)}
-                  readOnly={readOnly || !approvers}
+                  readOnly={readOnly || !approvers || strayApprovers}
                   onCommit={(v) => {
                     const next: OwdRecord = { ...(approvers ?? { roles: [] }) };
                     if (v === '') delete next.count;
@@ -248,6 +393,26 @@ export function WorkflowLists() {
                   }}
                 />
               </td>
+              {v2 && (
+                <td>
+                  <IdList
+                    label={`Performer roles of ${String(r.id)}`}
+                    values={ids(performers?.roles)}
+                    choices={choicesOf(definition, 'role')}
+                    // Only completion has performers; a list left on another kind can be removed.
+                    readOnly={readOnly || (kind !== 'completion' && !performers)}
+                    removeOnly={kind !== 'completion'}
+                    onChange={(v) =>
+                      void set(
+                        'acceptance',
+                        r.id as string,
+                        'performers',
+                        v.length ? { ...(performers ?? {}), roles: v } : null,
+                      )
+                    }
+                  />
+                </td>
+              )}
             </>
           );
         }}

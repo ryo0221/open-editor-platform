@@ -22,7 +22,7 @@ import {
   type OwdDefinition,
   type WorkflowDefinitionCheck,
 } from '@editor-platform/workflow-definition/model';
-import { check as owdCheck } from '../../../packages/workflow-definition/fixtures/owd-446706b/src/check.mjs';
+import { check as owdCheck } from '../../../packages/workflow-definition/fixtures/owd-2b837f5/src/check.mjs';
 import '@editor-platform/structured-graph/styles.css';
 import { sampleDefinition, sampleMindmap, sampleProposal } from './sample';
 import './host.css';
@@ -36,7 +36,7 @@ interface Record {
   source: OwdDefinition;
   sidecar?: { value?: PresentationSidecar };
 }
-/** The reference check: the pinned OWD copy, injected as a real Host would inject its own. */
+/** The reference check: the pinned OWD copy (format 1 and 2), injected as a real Host would inject its own. */
 const check: WorkflowDefinitionCheck = (definition) => owdCheck(definition);
 
 export function WorkflowDefinitionHost() {

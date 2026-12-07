@@ -7,7 +7,7 @@ import {
   type OwdElementRef,
 } from './ids';
 import { owdReferences } from './references';
-import { type OwdDefinition, type OwdRecord } from './types';
+import { owdAcceptanceKinds, type OwdDefinition, type OwdRecord } from './types';
 
 export interface WorkflowDefinitionDiagnostic {
   /** The element it is about; absent for the definition as a whole. */
@@ -255,6 +255,77 @@ export function structureDiagnostics(definition: OwdDefinition): WorkflowDefinit
           message: `rules ${had} and ${String(rule.id)} both allow citing ${rule.from} → ${String(to)} (one rule per pair)`,
         });
     }
+  }
+  // Format 2 kinds (OWD approval-policy contract §3): an edit may not make a condition disagree
+  // with its kind. Existing disagreements open and stay (with these diagnostics) and can be fixed
+  // by removing the field; an unknown kind is left to the OWD check.
+  if (definition.format === 2) {
+    const named = new Map<string, string[]>();
+    const separationList = Array.isArray(definition.separations) ? definition.separations : [];
+    for (const s of separationList) {
+      const record = s as OwdRecord | null;
+      if (!record || !Array.isArray(record.conditions)) continue;
+      for (const c of record.conditions)
+        if (typeof c === 'string') named.set(c, [...(named.get(c) ?? []), String(record.id)]);
+    }
+    for (const element of owdElements(definition, 'acceptance')) {
+      const kind = element.kind,
+        target = { kind: 'acceptance' as const, id: String(element.id) };
+      if (!(owdAcceptanceKinds as readonly unknown[]).includes(kind)) continue;
+      const checker = kind === 'verification' ? 'AI' : '人';
+      if (element.checkedBy !== checker)
+        push({
+          target,
+          path: ['checkedBy'],
+          code: 'kind-checker',
+          args: { kind: String(kind), checkedBy: checker },
+          message: `acceptance ${target.id}: kind ${String(kind)} is checked by ${checker}`,
+        });
+      const decided = kind === 'confirmation' || kind === 'approval';
+      if (element.approvers !== undefined && !decided)
+        push({
+          target,
+          path: ['approvers'],
+          code: 'kind-field',
+          args: { kind: String(kind), field: 'approvers' },
+          message: `acceptance ${target.id}: approvers belong to confirmation or approval, not ${String(kind)}`,
+        });
+      if (element.performers !== undefined && kind !== 'completion')
+        push({
+          target,
+          path: ['performers'],
+          code: 'kind-field',
+          args: { kind: String(kind), field: 'performers' },
+          message: `acceptance ${target.id}: performers belong to completion, not ${String(kind)}`,
+        });
+      for (const separation of named.get(target.id) ?? [])
+        if (!decided)
+          push({
+            target,
+            path: ['kind'],
+            code: 'separation-kind',
+            args: { kind: String(kind), separation },
+            message: `acceptance ${target.id}: separation ${separation} needs confirmation or approval, not ${String(kind)}`,
+          });
+    }
+  }
+  // Format 2 separation IDs share the element namespace (OWD check: 職務分離の id が重なっている).
+  const separations = definition.format === 2 ? definition.separations : undefined;
+  if (Array.isArray(separations)) {
+    const space = seen.get('element') ?? new Set<string>();
+    seen.set('element', space);
+    separations.forEach((separation, index) => {
+      const id = (separation as OwdRecord | null)?.id;
+      if (typeof id !== 'string') return;
+      if (space.has(id))
+        push({
+          path: ['separations', index, 'id'],
+          code: 'duplicate-id',
+          args: { id },
+          message: `separation ${id}: the ID is already used`,
+        });
+      space.add(id);
+    });
   }
   return out;
 }

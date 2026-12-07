@@ -67,7 +67,7 @@ describe('editing keeps what it does not touch', () => {
     const next = apply(d, [{ type: 'set-definition', fields: { title: '別の題' } }]);
     expect(next.future).toEqual({ kept: true });
     expect(next.phases[0].extra).toBe('kept');
-    expect(() => readOwdDefinition({ ...d, format: 2 })).toThrow(/format is not 1/);
+    expect(() => readOwdDefinition({ ...d, format: 3 })).toThrow(/format is not 1 or 2/);
     expect(() => readOwdDefinition({ ...d, phases: [{ id: 'x', after: 'research' }] })).toThrow(
       /after has the wrong type/,
     );

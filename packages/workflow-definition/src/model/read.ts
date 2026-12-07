@@ -33,8 +33,11 @@ function isJson(value: unknown, depth = 0, seen = new Set<object>()): boolean {
   return ok && (!Array.isArray(value) || Object.keys(value).length === value.length);
 }
 const strings = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === 'string');
+/** The OWD formats this Editor opens. Format 2 adds acceptance `kind`/`performers` and `separations`. */
+export const owdFormats = [1, 2] as const;
+const roleSet = (v: unknown) => plain(v) && strings(v.roles);
 /**
- * Why a value cannot be opened as an OWD format 1 definition, or undefined when it can. This is
+ * Why a value cannot be opened as an OWD format 1 or 2 definition, or undefined when it can. This is
  * only what the Editor needs to project and edit it: element lists of records with string IDs and
  * reference fields of the right JSON type. Incomplete or inconsistent content (empty names, missing
  * references, cycles) opens and is reported by the diagnostics instead.
@@ -43,7 +46,8 @@ export function owdDefinitionProblem(value: unknown): string | undefined {
   if (!isJson(value) || !plain(value)) return 'not JSON data within the size limits';
   if (new TextEncoder().encode(JSON.stringify(value)).length > owdDefinitionLimits.bytes)
     return 'larger than 4 MB';
-  if (value.format !== 1) return 'format is not 1';
+  if (value.format !== 1 && value.format !== 2) return 'format is not 1 or 2';
+  const v2 = value.format === 2;
   for (const key of ['id', 'version', 'title', 'purpose'])
     if (typeof value[key] !== 'string') return `${key} is not a string`;
   for (const kind of owdElementKinds) {
@@ -60,7 +64,11 @@ export function owdDefinitionProblem(value: unknown): string | undefined {
           : `${at}.${field} has the wrong type`;
       const problem =
         kind === 'phase'
-          ? (need('after', strings) ?? need('deliverables', strings) ?? need('acceptance', strings))
+          ? (need('after', strings) ??
+            need('deliverables', strings) ??
+            need('acceptance', strings) ??
+            // Format 2 work place (OWD #47); an unknown value opens and `check` reports it.
+            (v2 ? need('work', (v) => typeof v === 'string', true) : undefined))
           : kind === 'section'
             ? need('phases', strings)
             : kind === 'deliverable'
@@ -68,7 +76,13 @@ export function owdDefinitionProblem(value: unknown): string | undefined {
               : kind === 'acceptance'
                 ? (need('target', (v) => typeof v === 'string') ??
                   need('rules', strings, true) ??
-                  need('approvers', (v) => plain(v) && strings(v.roles), true))
+                  need('approvers', roleSet, true) ??
+                  // Format 2 fields. An unknown kind still opens and is reported by `check`; in
+                  // format 1 they are not read here either, and `check` reports them.
+                  (v2
+                    ? (need('kind', (v) => typeof v === 'string', true) ??
+                      need('performers', roleSet, true))
+                    : undefined))
                 : kind === 'item'
                   ? need('parent', (v) => typeof v === 'string', true)
                   : kind === 'rule'
@@ -80,13 +94,20 @@ export function owdDefinitionProblem(value: unknown): string | undefined {
       if (problem) return problem;
     }
   }
+  if (v2 && value.separations !== undefined) {
+    if (!Array.isArray(value.separations)) return 'separations is not a list';
+    for (const [i, s] of value.separations.entries()) {
+      if (!plain(s) || typeof s.id !== 'string') return `separations[${i}] has no string id`;
+      if (!strings(s.conditions)) return `separations[${i}].conditions has the wrong type`;
+    }
+  }
   return undefined;
 }
 export const isOwdDefinition = (value: unknown): value is OwdDefinition =>
   owdDefinitionProblem(value) === undefined;
-/** Throws the reason when a value cannot be opened as an OWD format 1 definition. */
+/** Throws the reason when a value cannot be opened as an OWD format 1 or 2 definition. */
 export function readOwdDefinition(value: unknown): OwdDefinition {
   const problem = owdDefinitionProblem(value);
-  if (problem) throw new Error(`Not a readable workflow definition (format 1): ${problem}`);
+  if (problem) throw new Error(`Not a readable workflow definition (format 1 or 2): ${problem}`);
   return value as OwdDefinition;
 }
