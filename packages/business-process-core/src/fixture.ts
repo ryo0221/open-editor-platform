@@ -10,13 +10,13 @@ function variant(id: string, title: string, minutes: string): ProcessVariant {
   return {
     id,
     title,
-    lanes: [{ id: `${id}-accounting`, title: 'Accounting' }],
+    lanes: [{ id: `${id}-accounting`, title: '経理' }],
     nodes: [
-      { id: `${id}-start`, lineageId: 'start', title: 'Start', kind: 'start' },
+      { id: `${id}-start`, lineageId: 'start', title: '開始', kind: 'start' },
       {
         id: `${id}-check`,
         lineageId: 'receipt-check',
-        title: 'Check receipts',
+        title: '領収書を確認する',
         kind: 'task',
         laneId: `${id}-accounting`,
         activity: {
@@ -34,7 +34,7 @@ function variant(id: string, title: string, minutes: string): ProcessVariant {
           ],
         },
       },
-      { id: `${id}-end`, lineageId: 'end', title: 'End', kind: 'end' },
+      { id: `${id}-end`, lineageId: 'end', title: '終了', kind: 'end' },
     ],
     edges: [
       { id: `${id}-enter`, from: `${id}-start`, to: `${id}-check`, kind: 'normal' },

@@ -20,6 +20,8 @@ const metricLabels: Record<ProcessBindingMetricId, string> = {
 type Adoptions = Awaited<ReturnType<typeof inspectProcessAdoptions>>;
 
 /** Explicitly adopt one saved process value into the same month of the finance plan. */
+const currencyLabel = (code: string) => (code === 'JPY' ? '円' : code);
+
 export function ProcessAdoption({ host, content }: { host: SurfaceHost; content: FinanceContent }) {
   const [sourceId, setSource] = useState('');
   const [versionId, setVersion] = useState('');
@@ -147,7 +149,7 @@ export function ProcessAdoption({ host, content }: { host: SurfaceHost; content:
       {adoptions.length > 0 && (
         <div className="business-finance-overflow" tabIndex={0} aria-label="採用済みの値">
           <table>
-            <caption>採用済みの値（{content.money.currency}）</caption>
+            <caption>採用済みの値（{currencyLabel(content.money.currency)}）</caption>
             <thead>
               <tr>
                 <th scope="col">対象月</th>
@@ -310,7 +312,7 @@ export function ProcessAdoption({ host, content }: { host: SurfaceHost; content:
       {preview && (
         <p role="status" data-testid="process-adoption-preview">
           {metricLabels[preview.processBinding.selector.metricId]} {preview.decimal}{' '}
-          {content.money.currency}
+          {currencyLabel(content.money.currency)}
           {preview.state === 'estimated' ? '（推定）' : ''} · 版{' '}
           {preview.processBinding.pin.revision} · {preview.processBinding.selector.periodKey}
         </p>

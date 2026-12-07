@@ -3,6 +3,8 @@ import { assertProcessContent } from '@editor-platform/business-process-core';
 import { processInvestmentForecast } from '../../app/process-investment';
 import type { SurfaceHost } from '../surface-host';
 
+const currencyLabel = (code: string) => (code === 'JPY' ? '円' : code);
+
 export function ProcessInvestment({ host, currency }: { host: SurfaceHost; currency: string }) {
   const [sourceId, setSource] = useState('');
   const [versionId, setVersion] = useState('');
@@ -212,7 +214,7 @@ export function ProcessInvestment({ host, currency }: { host: SurfaceHost; curre
             aria-label="改善効果と費用の月別内訳"
           >
             <table>
-              <caption>改善効果と費用の月別内訳（{currency}）</caption>
+              <caption>改善効果と費用の月別内訳（{currencyLabel(currency)}）</caption>
               <thead>
                 <tr>
                   <th scope="col">月</th>

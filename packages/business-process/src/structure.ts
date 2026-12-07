@@ -176,6 +176,61 @@ export function withTaskActor(activity: Activity, actor: TaskActor): Activity {
   return { ...activity, resources };
 }
 
+/** A task as added and not yet given anyone: one unassigned person with no minutes or rate. */
+function untouched(activity: Activity | undefined) {
+  const only = activity?.resources.length === 1 ? activity.resources[0] : undefined;
+  return (
+    only?.kind === 'human' &&
+    only.resourceId.startsWith('unassigned') &&
+    only.activeMinutes.state === 'unknown' &&
+    only.hourlyRate.state === 'unknown'
+  );
+}
+
+/**
+ * Who a lane's tasks are done by, read from the lane: the one actor every other task in it has, or,
+ * for a lane with no other task, AI when the lane is named for AI. Undecided otherwise.
+ */
+export function laneActor(
+  variant: ProcessVariant,
+  laneId: string,
+  except?: string,
+): TaskActor | undefined {
+  const actors = new Set(
+    variant.nodes
+      .filter(
+        (node) =>
+          node.kind === 'task' &&
+          node.laneId === laneId &&
+          node.id !== except &&
+          !untouched(node.activity),
+      )
+      .map((node) => taskActor(node.activity)),
+  );
+  if (actors.size === 1) {
+    const [only] = actors;
+    return only === 'other' ? undefined : only;
+  }
+  if (actors.size > 1) return undefined;
+  const title = variant.lanes.find((lane) => lane.id === laneId)?.title ?? '';
+  return /(^|[^A-Za-z])AI([^A-Za-z]|$)/.test(title.normalize('NFKC')) ? 'ai' : undefined;
+}
+
+/**
+ * Put a task in a lane. A task nobody has been given yet takes the lane's actor, so a task moved to
+ * the AI lane reads as AI without a second choice; a task someone was already given keeps them.
+ */
+export function withLane(variant: ProcessVariant, node: ProcessNode, laneId: string): ProcessNode {
+  const moved: ProcessNode = { ...node };
+  if (laneId) moved.laneId = laneId;
+  else delete moved.laneId;
+  if (moved.kind !== 'task' || !laneId || !untouched(moved.activity)) return moved;
+  const actor = laneActor(variant, laneId, node.id);
+  return actor && actor !== 'human'
+    ? { ...moved, activity: withTaskActor(moved.activity!, actor) }
+    : moved;
+}
+
 function newTask(id: string, title: string, laneId?: string): ProcessNode {
   return {
     id,
@@ -204,7 +259,8 @@ export function insertTask(variant: ProcessVariant, edgeId: string, id: string, 
   const edge = variant.edges.find((item) => item.id === edgeId && item.kind === 'normal');
   if (!edge) throw new Error('通常の接続を選んでください。');
   const target = variant.nodes.findIndex((item) => item.id === edge.to);
-  const task = newTask(id, title, variant.nodes[target]?.laneId);
+  const laneId = variant.nodes[target]?.laneId;
+  const task = laneId ? withLane(variant, newTask(id, title), laneId) : newTask(id, title);
   const from: ProcessEdge = { ...edge, id: `${id}-in`, to: id };
   const to: ProcessEdge = { ...edge, id: `${id}-out`, from: id };
   return {

@@ -13,7 +13,9 @@ import {
   insertTask,
   reconnectEdge,
   removeTask,
+  laneActor,
   taskActor,
+  withLane,
   withTaskActor,
   workloadAllocation,
 } from './structure';
@@ -217,4 +219,59 @@ test('adds the other actor under a resource ID not already on the task', () => {
     'unassigned-2',
     'unassigned',
   ]);
+});
+
+test('a task nobody was given yet takes the actor of the lane it is put in; a chosen one keeps it', () => {
+  const content = expenseProcessExample();
+  const base = content.variants[1];
+  const lanes = [...base.lanes, { id: 'ai-lane', title: 'AI' }, { id: 'staff', title: '申請者' }];
+  const variant: ProcessVariant = { ...base, lanes };
+  const inserted = insertTask(variant, variant.edges[0].id, 'read', 'AI が読み取る');
+  const task = inserted.nodes.find((node) => node.id === 'read')!;
+  // A lane named for AI with no other task reads as AI; the applicant lane decides nothing
+  expect(laneActor(inserted, 'ai-lane', 'read')).toBe('ai');
+  expect(laneActor(inserted, 'staff', 'read')).toBeUndefined();
+  const moved = withLane(inserted, task, 'ai-lane');
+  expect(moved.laneId).toBe('ai-lane');
+  expect(taskActor(moved.activity)).toBe('ai');
+  // Once a task is in the lane, the lane's tasks decide, whatever its name
+  const withAi = {
+    ...inserted,
+    nodes: inserted.nodes.map((node) => (node.id === 'read' ? moved : node)),
+  };
+  expect(
+    laneActor(
+      {
+        ...withAi,
+        lanes: lanes.map((l) => (l.id === 'ai-lane' ? { ...l, title: '読み取り' } : l)),
+      },
+      'ai-lane',
+    ),
+  ).toBe('ai');
+  // The existing accounting lane's task is a person's, so a new task there stays a person's
+  expect(taskActor(withLane(inserted, task, base.lanes[0].id).activity)).toBe('human');
+  // A task whose minutes were entered keeps its people when moved
+  const given = {
+    ...task,
+    activity: {
+      ...task.activity!,
+      resources: task.activity!.resources.map((r) => ({
+        ...r,
+        activeMinutes: { state: 'estimated' as const, decimal: '3' },
+      })),
+    },
+  };
+  expect(taskActor(withLane(inserted, given, 'ai-lane').activity)).toBe('human');
+  // Inserting straight into a lane named for AI starts as AI
+  const intoAi = {
+    ...withAi,
+    nodes: withAi.nodes.map((node) => (node.id === 'read' ? { ...node, laneId: 'ai-lane' } : node)),
+  };
+  const after = insertTask(
+    intoAi,
+    intoAi.edges.find((edge) => edge.to === 'read')!.id,
+    'next',
+    '次の作業',
+  );
+  expect(taskActor(after.nodes.find((node) => node.id === 'next')!.activity)).toBe('ai');
 });

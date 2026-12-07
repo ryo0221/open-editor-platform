@@ -11,6 +11,7 @@ import {
 } from '@editor-platform/business-process-core';
 import { EditorInputs } from '@editor-platform/editor-core';
 import { BufferedNumber } from '@editor-platform/editor-ui/buffered-number';
+import { TaskTimes } from './task-times';
 import { GraphSurface } from '@editor-platform/structured-graph';
 import {
   processGraphProfile,
@@ -33,6 +34,7 @@ import {
   taskLinks,
   taskActor,
   withTaskActor,
+  withLane,
   type TaskActor,
 } from './structure';
 import { RouteAllocation } from './route-controls';
@@ -68,6 +70,9 @@ function personHours(minutes: Metric) {
   return display({ ...minutes, decimal: formatDecimal(hours) }, ' 人時', true);
 }
 
+/** The currency as written on screen: 円 for JPY (the editor speaks Japanese), the code otherwise. */
+const currencyLabel = (code: string) => (code === 'JPY' ? '円' : code);
+
 export function BusinessProcessSurface({
   content,
   readOnly,
@@ -78,7 +83,6 @@ export function BusinessProcessSurface({
   const [comparisonId, setComparison] = useState('');
   const [variantId, setVariant] = useState('');
   const [selectedId, setSelected] = useState('');
-  const [resourceId, setResource] = useState('');
   const [insertionEdgeId, setInsertionEdge] = useState('');
   const [insertionTitle, setInsertionTitle] = useState('');
   const [sourceRouteId, setSourceRoute] = useState('');
@@ -102,9 +106,8 @@ export function BusinessProcessSurface({
   const selected = variant?.nodes.find((node) => node.id === selectedId);
   const task = selected?.kind === 'task' ? selected : undefined;
   const activity = task?.activity;
+  const amountText = (amount: Amount) => (amount.state === 'unknown' ? '' : amount.decimal);
   const people = activity?.resources.filter((resource) => resource.kind === 'human') ?? [];
-  const person = people.find((resource) => resource.resourceId === resourceId);
-  const minutes = person?.activeMinutes ?? activity?.elapsedMinutes;
   const normalEdges = variant?.edges.filter((edge) => edge.kind === 'normal') ?? [];
   const insertionEdge = normalEdges.find((edge) => edge.id === insertionEdgeId) ?? normalEdges[0];
   const workload =
@@ -164,7 +167,6 @@ export function BusinessProcessSurface({
       const apply = prepareEdit(edits());
       if (!apply()) throw new Error('構造の変更を反映できません。');
       setSelected(selection);
-      setResource('');
       if (selection) select?.(selection);
       setError('');
       return true;
@@ -176,7 +178,6 @@ export function BusinessProcessSurface({
   function pick(id: string) {
     leaveField(() => {
       setSelected(id);
-      setResource('');
       select?.(id);
     });
   }
@@ -203,19 +204,22 @@ export function BusinessProcessSurface({
       },
     ]);
   }
-  function updateTime(value: string) {
+  function updateTimes(changed: Record<string, string>) {
     if (!variant || !task || !activity) throw new Error('作業を選択してください。');
-    const amount: Amount = value ? { state: 'estimated', decimal: value } : { state: 'unknown' };
-    const updated = person
-      ? {
-          ...activity,
-          resources: activity.resources.map((resource) =>
-            resource.resourceId === person.resourceId
-              ? { ...resource, activeMinutes: amount }
-              : resource,
-          ),
-        }
-      : { ...activity, elapsedMinutes: amount };
+    const amount = (value: string): Amount => {
+      if (value && !/^(0|[1-9][0-9]*)(\.[0-9]+)?$/.test(value))
+        throw new Error('分数は 0 以上の数で入力してください。');
+      return value ? { state: 'estimated', decimal: value } : { state: 'unknown' };
+    };
+    const updated = {
+      ...activity,
+      ...('' in changed ? { elapsedMinutes: amount(changed['']) } : {}),
+      resources: activity.resources.map((resource) =>
+        resource.kind === 'human' && resource.resourceId in changed
+          ? { ...resource, activeMinutes: amount(changed[resource.resourceId]) }
+          : resource,
+      ),
+    };
     return prepareEdit([
       {
         type: 'putVariant',
@@ -641,9 +645,7 @@ export function BusinessProcessSurface({
               disabled={readOnly}
               onChange={(event) => {
                 const laneId = event.currentTarget.value;
-                const assign = { ...selected };
-                if (laneId) assign.laneId = laneId;
-                else delete assign.laneId;
+                const assign = withLane(variant, selected, laneId);
                 changeStructure(
                   () => [
                     {
@@ -700,41 +702,30 @@ export function BusinessProcessSurface({
             </select>
           </label>
         )}
-        {task && activity && minutes ? (
+        {task && activity ? (
           <>
-            {people.length > 0 && (
-              <label>
-                編集する時間
-                <select
-                  value={person?.resourceId ?? ''}
-                  onChange={(event) => {
-                    const id = event.currentTarget.value;
-                    leaveField(() => setResource(id));
-                  }}
-                >
-                  <option value="">作業の経過時間</option>
-                  {people.map((resource) => (
-                    <option key={resource.resourceId} value={resource.resourceId}>
-                      人の実作業時間（{resource.resourceId}・{resource.count}人）
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <BufferedNumber
-              key={JSON.stringify([task.id, person?.resourceId])}
-              label={person ? '人の実作業分' : '作業の経過分'}
-              value={minutes.state === 'unknown' ? '' : minutes.decimal}
-              basis={canonicalJson(person ?? minutes)}
+            <TaskTimes
+              key={task.id}
+              fields={[
+                { id: '', label: '作業の経過分', value: amountText(activity.elapsedMinutes) },
+                ...people.map((resource) => ({
+                  id: resource.resourceId,
+                  label:
+                    people.length > 1
+                      ? `人の実作業分（${resource.resourceId}・${resource.count}人）`
+                      : '人の実作業分',
+                  value: amountText(resource.activeMinutes),
+                })),
+              ]}
+              basis={canonicalJson(activity)}
               inputs={fieldInputs}
               readOnly={readOnly}
               onError={setError}
-              prepare={updateTime}
+              prepare={updateTimes}
             />
             <p className="business-process-time-note">
-              {person
-                ? '1件・1人あたりの分数です。削減工数の計算に使います。変更値は推定として保存します。'
-                : '1件あたりの作業の経過分です。変更値は推定として保存します。'}
+              経過分は 1件あたり、人の実作業分は
+              1件・1人あたりの分数です（人の実作業分は削減工数の計算に使います）。変更値は推定として保存します。
             </p>
           </>
         ) : (
@@ -776,7 +767,7 @@ export function BusinessProcessSurface({
                 <dd data-testid="process-avoidable-cost">
                   {display(
                     metrics.find((m) => m.metricId === 'avoidable-labor-cost'),
-                    ` ${content.money.currency}`,
+                    ` ${currencyLabel(content.money.currency)}`,
                   )}
                 </dd>
               </div>
@@ -800,7 +791,7 @@ export function BusinessProcessSurface({
               <>
                 <p>
                   確認済みの回避単価 {comparison.inputs.avoidance.hourlyRate}{' '}
-                  {content.money.currency}/人時、回避率{' '}
+                  {currencyLabel(content.money.currency)}/人時、回避率{' '}
                   {formatDecimal(multiply(decimal(comparison.inputs.avoidance.share), hundred))}%
                 </p>
                 <p>
@@ -815,11 +806,15 @@ export function BusinessProcessSurface({
                 追加運用費{' '}
                 {display(
                   comparison.inputs.additionalOperatingCost,
-                  ` ${content.money.currency}`,
+                  ` ${currencyLabel(content.money.currency)}`,
                   true,
                 )}
                 、 初期投資{' '}
-                {display(comparison.inputs.initialInvestment, ` ${content.money.currency}`, true)}
+                {display(
+                  comparison.inputs.initialInvestment,
+                  ` ${currencyLabel(content.money.currency)}`,
+                  true,
+                )}
               </p>
             )}
           </details>
