@@ -109,6 +109,9 @@ const inputStates: Record<InputValue['state'], string> = {
 };
 
 /** A calculated decimal with thousands separators; the digits themselves are unchanged. */
+/** The currency as written on screen: 円 for JPY (the editor speaks Japanese), the code otherwise. */
+export const currencyLabel = (code: string) => (code === 'JPY' ? '円' : code);
+
 export function groupDecimal(decimal: string) {
   const match = /^(-?)(\d+)(\.\d+)?$/.exec(decimal);
   if (!match) return decimal;
@@ -129,8 +132,8 @@ function displayUnit(unit: string, money: FinanceContent['money']) {
   if (unit === 'count') return '件';
   if (unit === 'hour') return '時間';
   if (unit === 'minute') return '分';
-  if (unit === currency) return money.currency;
-  if (unit === `${currency}/count`) return `${money.currency}/件`;
+  if (unit === currency) return currencyLabel(money.currency);
+  if (unit === `${currency}/count`) return `${currencyLabel(money.currency)}/件`;
   return unit;
 }
 
@@ -567,7 +570,7 @@ export function BusinessFinanceSurface({
               <div>
                 <dt>{summary.periodKey} 営業利益</dt>
                 <dd data-testid="finance-profit">
-                  {amount(summary.operatingProfit)} {content.money.currency}
+                  {amount(summary.operatingProfit)} {currencyLabel(content.money.currency)}
                 </dd>
               </div>
               {breakEven && (
@@ -581,7 +584,7 @@ export function BusinessFinanceSurface({
               <div>
                 <dt>{summary.periodKey} 資金残高</dt>
                 <dd data-testid="finance-cash">
-                  {amount(summary.closingCash)} {content.money.currency}
+                  {amount(summary.closingCash)} {currencyLabel(content.money.currency)}
                 </dd>
               </div>
             </dl>
@@ -602,7 +605,8 @@ export function BusinessFinanceSurface({
                   >
                     <table>
                       <caption>
-                        {summary.periodKey} のシナリオ比較（{content.money.currency}）
+                        {summary.periodKey} のシナリオ比較（{currencyLabel(content.money.currency)}
+                        ）
                       </caption>
                       <thead>
                         <tr>
@@ -683,7 +687,7 @@ export function BusinessFinanceSurface({
               <table>
                 <caption>
                   {grain === 'month' ? '月次' : grain === 'quarter' ? '四半期' : '年次'}
-                  損益と資金繰り（{content.money.currency}）
+                  損益と資金繰り（{currencyLabel(content.money.currency)}）
                 </caption>
                 <thead>
                   <tr>
@@ -715,7 +719,11 @@ export function BusinessFinanceSurface({
                 </tbody>
               </table>
             </div>
-            <FinanceTrend rows={months} currency={content.money.currency} format={amount} />
+            <FinanceTrend
+              rows={months}
+              currency={currencyLabel(content.money.currency)}
+              format={amount}
+            />
             <FinanceFormula
               key={content.id}
               formulas={content.formulas}
@@ -733,7 +741,7 @@ export function BusinessFinanceSurface({
                   {result.data.unpaid.map((item) => (
                     <li key={item.key}>
                       {item.periodKey} {item.direction === 'in' ? '入金' : '出金'}{' '}
-                      {amount(item.amount)} {content.money.currency}
+                      {amount(item.amount)} {currencyLabel(content.money.currency)}
                     </li>
                   ))}
                 </ul>

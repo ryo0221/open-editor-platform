@@ -14,6 +14,9 @@ import {
   type Value,
 } from '@editor-platform/business-finance-core';
 
+/** The currency as written on screen: 円 for JPY (the editor speaks Japanese), the code otherwise. */
+const currencyLabel = (code: string) => (code === 'JPY' ? '円' : code);
+
 export function Sensitivity({
   content,
   scenarioId,
@@ -147,8 +150,8 @@ export function Sensitivity({
           </label>
           <p aria-live="polite">
             試算値 {values[selected].decimal} {unit} · 営業利益 {format(trial.operatingProfit)}{' '}
-            {content.money.currency} · 月末資金残高 {format(trial.closingCash)}{' '}
-            {content.money.currency}
+            {currencyLabel(content.money.currency)} · 月末資金残高 {format(trial.closingCash)}{' '}
+            {currencyLabel(content.money.currency)}
           </p>
           <button
             type="button"
@@ -160,7 +163,7 @@ export function Sensitivity({
           <div className="business-finance-overflow" tabIndex={0} aria-label="感度分析の表">
             <table>
               <caption>
-                {month} の感度分析（{content.money.currency}）
+                {month} の感度分析（{currencyLabel(content.money.currency)}）
               </caption>
               <thead>
                 <tr>
