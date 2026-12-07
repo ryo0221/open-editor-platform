@@ -475,6 +475,15 @@ export function placementIdentity(doc: CadDocument, options: EvaluateOptions = {
  * The floor keeps tiny bodies above the kernel's confusion tolerance.
  */
 export const meshDeflection = Object.freeze({ relative: 0.001, minMm: 0.001 });
+/**
+ * The coarser meshes a render's finer mesh passes through, as multiples of its deflection and
+ * angle, coarsest first. Each step scales the one before alike (half the angle, the deflection
+ * over √2), so the triangles' growth from one step to the next estimates the next step's.
+ */
+export const renderMeshSteps = Object.freeze([
+  Object.freeze({ deflection: 2, angle: 4 }),
+  Object.freeze({ deflection: Math.SQRT2, angle: 2 }),
+]);
 /** R2b-4: the coarse display mesh, 1% of the bounding-box diagonal and 1 rad (LOD). */
 /**
  * R3c-2a: the bounds of an analysis surface's chordal deflection: at least 1e-5 of the body's
@@ -5186,18 +5195,51 @@ export async function evaluateCad(
     base: { faces: number; edges: number },
     origin: [number, number, number],
     deflectionMm: number,
+    /** A render's finer mesh: the triangles this body may still add within the output limit. */
+    triangleBudget?: number,
   ): CadMesh {
     const shape = body.shape;
     const curvature: { face: unknown; tri: OcModule; offset: number }[] = [];
-    own(
-      new oc.BRepMesh_IncrementalMesh_2(
-        shape,
-        deflectionMm,
-        false,
-        options.angularDeflectionRad ?? 0.5,
-        false,
-      ),
-    );
+    const angle = options.angularDeflectionRad ?? 0.5;
+    /** Triangles of the body's faces as they are triangulated now. */
+    const triangulated = () => {
+      let n = 0;
+      for (let face = 1; face <= body.faces.Size(); face++) {
+        const topoFace = own(oc.TopoDS.Face_1(own(body.faces.FindKey(face))));
+        const handle = own(
+          oc.BRep_Tool.Triangulation(topoFace, own(new oc.TopLoc_Location_1()), 0),
+        );
+        if (!handle.IsNull()) n += handle.get().NbTriangles();
+      }
+      return n;
+    };
+    // A render's finer mesh is reached in steps, each finer than the last (renderMeshSteps), and
+    // a body whose next mesh would pass the output limit is refused before it is made: the next
+    // step's triangles estimated by the growth from the step before (the steps scale alike).
+    // Meshed at once, a whole car's skin took over 1 GB of the kernel's 2 GB memory (20,493 →
+    // 176,553 triangles over the coarser steps, then 710 → 1,768 MB for the finest) before the
+    // limit refused it, and the next shape ran out of memory and crashed the page (CR7e).
+    if (triangleBudget !== undefined) {
+      let before = 0;
+      for (const step of renderMeshSteps) {
+        own(
+          new oc.BRepMesh_IncrementalMesh_2(
+            shape,
+            deflectionMm * step.deflection,
+            false,
+            angle * step.angle,
+            false,
+          ),
+        );
+        const now = triangulated();
+        if (now > triangleBudget || (before > 0 && (now * now) / before > triangleBudget))
+          throw new CadKernelError('output-limit', bodyId);
+        before = now;
+      }
+    }
+    own(new oc.BRepMesh_IncrementalMesh_2(shape, deflectionMm, false, angle, false));
+    if (triangleBudget !== undefined && triangulated() > triangleBudget)
+      throw new CadKernelError('output-limit', bodyId);
     const positions: number[] = [];
     const indices: number[] = [];
     const faceIds: number[] = [];
@@ -6921,6 +6963,9 @@ export async function evaluateCad(
         { ...base },
         [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2],
         deflections.get(body.id)!,
+        options.renderMesh
+          ? outputLimits.triangles - meshes.reduce((n, x) => n + x.indices.length / 3, 0)
+          : undefined,
       );
       base.faces += m.topology.faces.length;
       base.edges += m.topology.edges.length;

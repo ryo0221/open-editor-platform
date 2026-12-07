@@ -132,7 +132,13 @@ import {
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { evaluateGeometry } from '@editor-platform/geometry-kernel-occt';
 import { checkClosedMesh, stepReport, writeStl } from './formats';
-import { CadEvaluationCancelled, evaluateCad, FeatureCache, PlacementCache } from './evaluator';
+import {
+  CadEvaluationCancelled,
+  evaluateCad,
+  FeatureCache,
+  PlacementCache,
+  renderMeshSteps,
+} from './evaluator';
 import { optimalBounds } from './bounds';
 import { cadOutputLimits, cadRenderOutputLimits } from './protocol';
 import { createKernelHost, kernelLoadMarks, loadVerifiedBuild } from './host';
@@ -7095,6 +7101,49 @@ describe.skipIf(!dist)('OCCT kernel host with the development build', () => {
     // For a render it is refused as output-limit, so the render keeps the display meshes.
     const render = await evaluateCad(oc, doc, hash, { ...quality, renderMesh: true });
     expect(render.evaluation).toMatchObject({ status: 'error', code: 'output-limit' });
+  }, 120_000);
+
+  it("refuses a render's finer mesh at the first coarser step past the limit, and meshes the same as at once below it (CR7e)", async () => {
+    const meshed: number[] = [];
+    const real = oc.BRepMesh_IncrementalMesh_2;
+    oc.BRepMesh_IncrementalMesh_2 = function (...args: unknown[]) {
+      meshed.push(args[3] as number);
+      return new real(...args);
+    };
+    try {
+      const triangles = (meshes: { indices: ArrayLike<number> }[]) =>
+        meshes.reduce((n, m) => n + m.indices.length / 3, 0);
+      // Far past the render limit at its finest: refused at a coarser step, never meshed finest.
+      const big = pinned(sphere('render-step-ball', 55, 0));
+      const past = { relativeDeflection: 0.0000001, angularDeflectionRad: 0.02 };
+      const refused = await evaluateCad(oc, big, cadContentHash(big), {
+        ...past,
+        renderMesh: true,
+      });
+      expect(refused.evaluation).toMatchObject({ status: 'error', code: 'output-limit' });
+      expect(meshed.length).toBeGreaterThan(0);
+      expect(meshed).not.toContain(past.angularDeflectionRad);
+      // Below it: the steps end at the same mesh as meshing at the finest at once.
+      const small = pinned(sphere('render-step-small', 40, 0));
+      const quality = { relativeDeflection: 0.0002, angularDeflectionRad: 0.1 };
+      meshed.length = 0;
+      const stepped = await evaluateCad(oc, small, cadContentHash(small), {
+        ...quality,
+        renderMesh: true,
+      });
+      expect(meshed).toEqual([
+        ...renderMeshSteps.map((s) => quality.angularDeflectionRad * s.angle),
+        quality.angularDeflectionRad,
+      ]);
+      const once = await evaluateCad(oc, small, cadContentHash(small), quality);
+      expect(stepped.evaluation.status).toBe('ok');
+      expect(triangles(stepped.meshes)).toBeLessThan(cadRenderOutputLimits.triangles);
+      expect(stepped.meshes.map((m) => [m.positions, m.indices])).toEqual(
+        once.meshes.map((m) => [m.positions, m.indices]),
+      );
+    } finally {
+      oc.BRepMesh_IncrementalMesh_2 = real;
+    }
   }, 120_000);
 
   // PD1 (docs/cad/product-design.md, PD1): F150's targets on the kernel's evaluation and display
