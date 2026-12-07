@@ -57,19 +57,19 @@ workspacesは`private: true`でTypeScript sourceを公開entrypointから渡し�
 
 ## コードの見取り図
 
-| 場所                                                                                                                          | 読む目的                                                            |
-| ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| [`packages/artifact-core/src/index.ts`](../packages/artifact-core/src/index.ts)                                               | Draft/version、canonical hash、storage adapter                      |
-| [`packages/editor-core/src/index.ts`](../packages/editor-core/src/index.ts)                                                   | Command、transaction、local Undo、selection、proposal、typed events |
-| [`packages/editor-ui/src/index.tsx`](../packages/editor-ui/src/index.tsx)                                                     | `EditorLayoutProps`、panel/focus、toolbarなどの共通UI               |
-| [`packages/slide/src/model.ts`](../packages/slide/src/model.ts) / [`view.tsx`](../packages/slide/src/view.tsx)                | 独立したmodel/commandsとSurfaceの実例                               |
-| [`apps/playground/src/model.ts`](../apps/playground/src/model.ts) / [`App.tsx`](../apps/playground/src/App.tsx)               | Hostのkind一覧、factory、入力検証、保存・import/exportの接続        |
-| [`apps/playground/src/embed.tsx`](../apps/playground/src/embed.tsx)                                                           | public packageだけを使う独立Host                                    |
-| [`packages/collaboration-core/src/contracts.ts`](../packages/collaboration-core/src/contracts.ts)                             | Serializable operation、codec、authorityの契約                      |
+| 場所                                                                                                                      | 読む目的                                                            |
+| ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| [`packages/artifact-core/src/index.ts`](../packages/artifact-core/src/index.ts)                                           | Draft/version、canonical hash、storage adapter                      |
+| [`packages/editor-core/src/index.ts`](../packages/editor-core/src/index.ts)                                               | Command、transaction、local Undo、selection、proposal、typed events |
+| [`packages/editor-ui/src/index.tsx`](../packages/editor-ui/src/index.tsx)                                                 | `EditorLayoutProps`、panel/focus、toolbarなどの共通UI               |
+| [`packages/slide/src/model.ts`](../packages/slide/src/model.ts) / [`view.tsx`](../packages/slide/src/view.tsx)            | 独立したmodel/commandsとSurfaceの実例                               |
+| [`apps/playground/src/model.ts`](../apps/playground/src/model.ts) / [`App.tsx`](../apps/playground/src/App.tsx)           | Hostのkind一覧、factory、入力検証、保存・import/exportの接続        |
+| [`apps/playground/src/embed.tsx`](../apps/playground/src/embed.tsx)                                                       | public packageだけを使う独立Host                                    |
+| [`packages/collaboration-core/src/contracts.ts`](../packages/collaboration-core/src/contracts.ts)                         | Serializable operation、codec、authorityの契約                      |
 | [`packages/collaboration-office/src/editor-transactions.ts`](../packages/collaboration-office/src/editor-transactions.ts) | 通常Editor commandとshared operationの接続                          |
-| [`packages/templates/src/types.ts`](../packages/templates/src/types.ts)                                                       | Templateのdomain、native content、入力契約                          |
-| [`packages/reuse-core/src/contracts.ts`](../packages/reuse-core/src/contracts.ts)                                             | 再利用定義、exact version、依存関係、上限                           |
-| [`tests/e2e/fixtures.ts`](../tests/e2e/fixtures.ts)                                                                           | browser errorを失敗にする共通fixture                                |
+| [`packages/templates/src/types.ts`](../packages/templates/src/types.ts)                                                   | Templateのdomain、native content、入力契約                          |
+| [`packages/reuse-core/src/contracts.ts`](../packages/reuse-core/src/contracts.ts)                                         | 再利用定義、exact version、依存関係、上限                           |
+| [`tests/e2e/fixtures.ts`](../tests/e2e/fixtures.ts)                                                                       | browser errorを失敗にする共通fixture                                |
 
 実装例を読む際は、モデルの構造や対応範囲までそのままコピーしないでください。既存Editorにはそのドメイン固有の制約があります。
 
@@ -171,7 +171,7 @@ npm run test:e2e:compare -- work/e2e/branch.json work/e2e/main.json
 npm run test:e2e:nightly -- 2 --setup --previous work/e2e/nightly/failures-2.txt
 ```
 
-`--setup`は新しいcloneで、CAD kernel（`--source`付き）、Netgenのメッシャー（`work/fem-mesher`、共有ファイルの`kernels/fem-mesher-<hash>`か`FEM_MESHER_SOURCE`からコピー）、CalculiX（`ccx`がなければ`apt-get install calculix-ccx`）、Officeの固定フォント、FontTools 4.61.1、グループ2のビルドを用意します。結果は`work/e2e/nightly/summary-<group>.md`と失敗一覧`failures-<group>.txt`です。前の晩の一覧を`--previous`で渡すと、増えた失敗と直った失敗（今回通ったものだけ）を分けて書きます。メッシャーが固定のビルドでないとき、`ccx`がないときはsummaryの先頭に書きます（メッシャーがないとブラウザで解析を走らせるテストはRun studyを押せず時間切れになり、`ccx`がないとHostで解くテストは飛ばされるか失敗します）。準備・段階・テストのどれかが失敗すると終了コードは1です。各段階は100分で打ち切り、残ったサーバーを止めてから次へ進みます。`tests/e2e`の外にspecがあるスイートを足したときは`packageSuites`に加えます（`npm run test:tooling`が検査します）。
+`--setup`は新しいcloneで、CAD kernel（`--source`付き）、Netgenのメッシャー（`work/fem-mesher`、共有ファイルの`kernels/fem-mesher-<hash>`か`FEM_MESHER_SOURCE`からコピー）、CalculiX（`ccx`がなければ`apt-get install calculix-ccx`）、日本語の縦書き用のNoto CJK（`Noto Serif CJK JP`がなければ`apt-get install fonts-noto-cjk`、ほかのフォントでは縦書きの字の枠の高さが0になります）、Officeの固定フォント、FontTools 4.61.1、グループ2のビルド、グループ1のmainのViteビルド（`pr52-*`・`audit-mobile`が`dist/assets`を読む）と空間索引のWasm（`rustup`でRust 1.90.0とwasm32を入れて`npm run spatial:build`、`spatial-wasm`のspecが使う）を用意します。結果は`work/e2e/nightly/summary-<group>.md`と失敗一覧`failures-<group>.txt`です。前の晩の一覧を`--previous`で渡すと、増えた失敗と直った失敗（今回通ったものだけ）を分けて書きます。メッシャーが固定のビルドでないとき、`ccx`がないときはsummaryの先頭に書きます（メッシャーがないとブラウザで解析を走らせるテストはRun studyを押せず時間切れになり、`ccx`がないとHostで解くテストは飛ばされるか失敗します）。準備・段階・テストのどれかが失敗すると終了コードは1です。各段階は100分で打ち切り、残ったサーバーを止めてから次へ進みます。`tests/e2e`の外にspecがあるスイートを足したときは`packageSuites`に加えます（`npm run test:tooling`が検査します）。
 
 文書だけの変更では、記載したAPI・コマンド・リンク、format、公開snapshotへの収録と残留チェックを確認します。実施していないunit/browser検証を文書変更の結果として再掲しません。PRを作成したことや自動CIが存在することも検証の実施を意味しません。
 

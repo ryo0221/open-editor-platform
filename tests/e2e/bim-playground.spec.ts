@@ -1142,6 +1142,9 @@ test('F37: an office building is placed, saved, reloaded, round-tripped, written
   await inspector(page)
     .getByRole('button', { name: `Add ${cadName}`, exact: true })
     .click();
+  // The part type is added once the CAD version is read; placing before that is refused
+  // (type-missing:part).
+  await expect(inspector(page).getByRole('heading', { name: 'Part types' })).toBeVisible();
   await page.getByRole('button', { name: 'Plan', exact: true }).click();
   await page.getByRole('button', { name: 'Part', exact: true }).click();
   const box = (await page.getByTestId('bim-viewport').boundingBox())!;

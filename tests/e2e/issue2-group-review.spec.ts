@@ -272,6 +272,12 @@ for (const kind of ['slide', 'design', 'whiteboard'] as const)
           exact: true,
         })
         .click();
+      // Slide PDF opens its export window (pagination) first.
+      if (format === 'PDF')
+        await page
+          .getByRole('dialog', { name: 'Slide export' })
+          .getByRole('button', { name: 'Export file', exact: true })
+          .click();
       const download = await pending,
         path = info.outputPath(`${kind}-groups.${format.toLowerCase()}`);
       await download.saveAs(path);

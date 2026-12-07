@@ -119,8 +119,9 @@ test('ordinary native: keyboard selection, cascade preview Cancel, deletion Undo
   await page.getByRole('button', { name: 'Undo', exact: true }).first().click();
   expect((await nativeArtifact(page)).draft.content).toEqual(original);
   await page.getByRole('button', { name: 'More artifact actions', exact: true }).click();
+  // Graph joined shared drafts (92611c4); templates and comments stay unsupported.
   await expect(page.getByRole('button', { name: 'Open collaboratively', exact: true })).toHaveCount(
-    0,
+    1,
   );
   await expect(
     page.getByRole('button', { name: 'テンプレートとして保存', exact: true }),

@@ -6,17 +6,23 @@ import { calculateRun, retainData, type AnalysisDocument } from '@editor-platfor
 import { analysisFixture } from '../../packages/analysis-core/src/fixtures';
 async function load(page: Page, document: AnalysisDocument) {
   await page.goto('/');
-  await page
-    .locator('input[type=file]')
-    .first()
-    .setInputFiles({
-      name: 'analysis.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(
-        JSON.stringify({ ...createArtifact('analysis', '探索の回帰', document), annotations: [] }),
-      ),
-    });
+  // The Playground reopens the last artifact; its Surface can hold file inputs of its own, so
+  // import through the Library's control.
+  const input = page.getByLabel('Import artifact', { exact: true });
+  const library = page.getByRole('button', { name: 'Toggle library', exact: true });
+  await expect(input.or(library).first()).toBeVisible();
+  if (!(await input.isVisible())) await library.click();
+  await input.setInputFiles({
+    name: 'analysis.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({ ...createArtifact('analysis', '探索の回帰', document), annotations: [] }),
+    ),
+  });
   await expect(page.getByLabel('タイトル', { exact: true })).toHaveValue(document.title);
+  await expect
+    .poll(async () => ((await nativeArtifact(page)).draft.content as AnalysisDocument).steps.length)
+    .toBe(document.steps.length);
 }
 const button = (page: Page, name: string) =>
   page

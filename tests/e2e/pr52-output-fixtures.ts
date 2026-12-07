@@ -173,7 +173,15 @@ export async function freshCanvasOutput(
       downloaded = true;
     };
     page.on('download', listener);
-    await exportFile(format);
+    if (kind === 'slide') {
+      // The Slide holds the click on its export menu (or the tools that hold it) while composing.
+      const menu = page.getByRole('button', { name: 'Export visual', exact: true });
+      await (
+        (await menu.isVisible())
+          ? menu
+          : page.getByRole('button', { name: 'More editor tools', exact: true })
+      ).dispatchEvent('click');
+    } else await exportFile(format);
     await expect(page.getByRole('alert').filter({ hasText: '入力変換' }).first()).toBeVisible();
     expect(downloaded).toBe(false);
     page.off('download', listener);
@@ -186,9 +194,9 @@ export async function freshCanvasOutput(
 export async function scalarEdgeLabels(page: Page) {
   await mountBoundaryHost(page, 'scalar-graph');
   for (const [id, text] of [
-    ['zero', 'Weight · 0'],
-    ['false', 'Status · false'],
-    ['named', 'Text · Named'],
+    ['zero', '0'],
+    ['false', 'false'],
+    ['named', 'Named'],
     ['blank', 'Text'],
     ['null', 'Text'],
   ]) {

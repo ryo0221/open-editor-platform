@@ -240,6 +240,8 @@ test('lay out the site, dig the pit day by day, check the boundary, reload (ST-5
   page,
 }) => {
   test.skip(test.info().project.name !== 'desktop', 'desktop flow');
+  // About 35–50 s alone; under the nightly load it passed the 45 s default at the final reload.
+  test.setTimeout(120_000);
   await page.goto('/');
   await create(page, 'bim');
   await bimReady(page);

@@ -1,7 +1,18 @@
 import { useRef, type HTMLAttributes } from 'react';
 import type { EditorInputs } from '@editor-platform/editor-core';
 
-export function useSlideInputGuard(inputs: EditorInputs | undefined) {
+/** What the Slide shows when it refuses a click or shortcut during IME composition. */
+export const slideComposingMessage = '入力変換を確定してから操作してください。';
+
+/**
+ * Holds clicks and keys outside text fields while an IME composition is open, so a toolbar,
+ * navigator or shortcut cannot act on half-entered text. A refused click or shortcut calls
+ * `onBlocked` so the Surface can say why nothing happened.
+ */
+export function useSlideInputGuard(
+  inputs: EditorInputs | undefined,
+  onBlocked?: (message: string) => void,
+) {
   const composing = useRef(false);
   const composingAtPress = useRef(false);
   const isComposing = () => composing.current || !!inputs?.getSnapshot().composing;
@@ -28,6 +39,7 @@ export function useSlideInputGuard(inputs: EditorInputs | undefined) {
       ) {
         event.preventDefault();
         event.stopPropagation();
+        onBlocked?.(slideComposingMessage);
       }
     },
     onKeyDownCapture: (event) => {
@@ -40,6 +52,12 @@ export function useSlideInputGuard(inputs: EditorInputs | undefined) {
           event.preventDefault();
         }
         event.stopPropagation();
+        // A shortcut (Ctrl/⌘ + key such as Save) is refused with the reason; plain keys belong
+        // to the composition itself.
+        if ((event.ctrlKey || event.metaKey) && !['Control', 'Meta'].includes(event.key)) {
+          event.preventDefault();
+          onBlocked?.(slideComposingMessage);
+        }
       }
     },
     onSubmitCapture: (event) => {

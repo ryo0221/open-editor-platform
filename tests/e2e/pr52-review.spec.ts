@@ -191,7 +191,12 @@ test('PR #52 definition schema and connection JSON errors remain independent at 
   const changed = await independentSource<GraphDefinitionSource>(page);
   expect(changed.profile.edges.related.schema.note).toEqual({ type: 'string', required: true });
   await page.getByRole('button', { name: 'Host Undo', exact: true }).click();
-  expect(await independentSource(page)).toEqual(original);
+  // The editing session opened the stored schema-2 Profile upgraded to schema 3 (same content),
+  // so Undo returns that upgraded form.
+  expect(await independentSource(page)).toEqual({
+    ...original,
+    profile: { ...original.profile, schemaVersion: 3 },
+  });
 });
 
 test('PR #40 added Definition relationships keep canonical IDs through native commit, reload and Undo', async ({

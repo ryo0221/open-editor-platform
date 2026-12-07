@@ -127,3 +127,9 @@
   padding: 0;
   border-bottom: 0;
 }
+/* In the toolbar row the switch keeps one line; wrapped, it spilled over the canvas and panels. */
+.ep-toolbar .manga-workspace-switch {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
