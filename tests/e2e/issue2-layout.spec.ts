@@ -9,7 +9,11 @@ for (const width of [1280, 1440])
     for (const kind of ['slide', 'design', 'whiteboard', 'document', 'data', 'review', 'file']) {
       await create(page, kind);
       const viewport = page.getByTestId('editor-viewport');
-      expect((await viewport.boundingBox())!.y).toBeLessThanOrEqual(112);
+      // The Playground's Design shows its drawing-tool row (作画ツール) above the toolbar at
+      // these widths; the panel space is measured below it.
+      const ink = page.locator('.design-ink-tools');
+      const inkHeight = (await ink.isVisible()) ? (await ink.boundingBox())!.height : 0;
+      expect((await viewport.boundingBox())!.y).toBeLessThanOrEqual(112 + inkHeight);
       expect((await viewport.boundingBox())!.height).toBeGreaterThan(600);
       const before = (await nativeArtifact(page)).draft.content;
       const toggles = page.locator('.ep-toolbar').getByRole('button', { name: /^Toggle / });

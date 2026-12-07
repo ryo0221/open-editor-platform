@@ -30,7 +30,13 @@ export async function slideLayoutBoundary(page: Page) {
   await input.press('Control+End');
   await page.keyboard.type(' retained');
   await input.dispatchEvent('compositionstart');
-  await add();
+  // While composing, the Slide holds the click on the layout menu (or, on a narrow screen, on
+  // the tools that hold it) and says why.
+  const opener = (await menu.isVisible())
+    ? menu
+    : page.getByRole('button', { name: 'More editor tools', exact: true });
+  await opener.dispatchEvent('click');
+  await expect(opener).toHaveAttribute('aria-expanded', 'false');
   await expect(input).toHaveText('Original retained');
   await expect(page.getByLabel('Current page')).toHaveValue('1');
   await expect(page.locator('.surface-error')).toContainText('入力変換');

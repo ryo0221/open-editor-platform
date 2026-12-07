@@ -383,7 +383,6 @@ function SlideSurfaceEditor({
     [resolver, sharedReferences],
   );
   const inputs = useContext(EditorInputsContext);
-  const inputGuard = useSlideInputGuard(inputs);
   const overlays = useSlideOverlays();
   const [documentOpening, setDocumentOpening] = useState<{
     opener?: HTMLButtonElement | null;
@@ -396,6 +395,7 @@ function SlideSurfaceEditor({
     [error, setError] = useState(''),
     tools = useSlideTools(),
     navigator = useNavigatorState();
+  const inputGuard = useSlideInputGuard(inputs, setError);
   useFocusAddress(focusAddress, content.slides, setActiveId, setSelected);
   const clipboard = useRef<SlideObject[]>([]);
   const slide = content.slides.find((s) => s.id === activeId) ?? content.slides[0],

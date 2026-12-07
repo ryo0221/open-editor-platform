@@ -47,7 +47,8 @@ import { mergeBimParts } from './character/parts';
 import { ReferenceResolver } from '@editor-platform/artifact-references';
 import { nativeReferenceAdapters } from '@editor-platform/reference-adapters';
 import { artifactReferenceItems, captureArtifactReferences } from './artifact-references';
-import { browserDataCitationRenderer, decodeCitedImage } from './citations/browser-renderer';
+// The citation renderer (resvg-wasm, Office fonts) loads on first use, not with the Playground.
+const citationRenderer = () => import('./citations/browser-renderer');
 import { indexedDbCitationStores } from './citations/data-source';
 import { playgroundCitations } from './citations/playground-citations';
 import type { PrivateVideoEntry } from './private-video/catalog';
@@ -308,9 +309,10 @@ export default function App({
           const { sessionId, sequence } = session.revision;
           return { content: () => session.content, revision: `${sessionId}:${sequence}` };
         },
-        renderer: () => browserDataCitationRenderer(),
+        renderer: () => citationRenderer().then((m) => m.browserDataCitationRenderer()),
         stores: () => indexedDbCitationStores(),
-        decodeImage: decodeCitedImage,
+        decodeImage: (src, signal) =>
+          citationRenderer().then((m) => m.decodeCitedImage(src, signal)),
       }),
     [],
   );

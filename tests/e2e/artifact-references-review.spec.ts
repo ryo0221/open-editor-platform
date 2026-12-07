@@ -785,7 +785,7 @@ for (const [kind, action] of [
       .poll(() => page.evaluate(() => window.referenceReview.subscriptions()))
       .toEqual([0, 1]);
     await page.evaluate(() => window.referenceReview.release());
-    await expect(page.getByText(/取得中に参照接続が変わりました/)).toBeVisible();
+    await expect(page.getByText(/(取得|書き出し)中に参照接続が変わりました/)).toBeVisible();
     expect(downloads).toEqual([]);
     expect(await page.evaluate(() => window.referenceReview.source())).toEqual(before);
     if (action === 'Print preview')

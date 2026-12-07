@@ -140,6 +140,8 @@ export async function editorToolbarAction(page: Page, name: string, preserveInpu
     if (preserveInput) await target.evaluate((e) => (e as HTMLButtonElement).click());
     else await target.click();
   };
+  // Wait for the toolbar to render (the action or the overflow menu) before choosing a route.
+  await expect(button.or(menu).first()).toBeVisible();
   if (!(await button.isVisible())) await click(menu);
   await click(button);
   if (

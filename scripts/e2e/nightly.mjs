@@ -55,6 +55,9 @@ export const skippedSuites = {
   'react-ui-scale-output': 'needs the work/complete24 workload, not in a fresh clone',
 };
 
+/** The toolchain scripts/build-spatial-wasm.mjs builds with (`cargo +<version>`). */
+const spatialToolchain = '1.90.0';
+
 /** Vite builds a preview server serves; package previews build their own config. */
 const productionBuilds = [
   [],
@@ -72,7 +75,9 @@ const productionBuilds = [
 /**
  * The steps of each group. A step is one Playwright run: a suite plus arguments.
  * @param {string} root repository root
- * @returns {Record<string, {builds: boolean, steps: {name: string, suite: string, args: string[]}[]}>}
+ * `builds` is true for every production build, 'main' for the main Vite build only.
+ * `spatial` builds the optional spatial-index Wasm the spatial-wasm specs serve.
+ * @returns {Record<string, {builds: boolean | 'main', spatial?: boolean, steps: {name: string, suite: string, args: string[]}[]}>}
  */
 export function nightlyGroups(root) {
   const plan = planRun([], classifySpecs(root), workspaceGraph(root), { all: true });
@@ -83,7 +88,9 @@ export function nightlyGroups(root) {
   }));
   return {
     1: {
-      builds: false,
+      // pr52 fixtures read dist/assets; spatial-wasm specs serve work/spatial-wasm/spatial.wasm.
+      builds: 'main',
+      spatial: true,
       steps: [
         { name: 'office', suite: 'office', args: [] },
         { name: 'engineering', suite: 'engineering', args: [] },
@@ -220,6 +227,21 @@ function installCalculix() {
   }
 }
 
+/**
+ * Installs Noto CJK when Japanese falls back to another font (best effort, as root). The Editors
+ * name Noto Serif/Sans CJK JP; the fallback (WenQuanYi) has no vertical metrics, so vertical
+ * writing stacks the glyphs with zero-height boxes and ruby counts as hidden.
+ */
+function installCjkFonts() {
+  const has = spawnSync('fc-list', [':family=Noto Serif CJK JP'], { encoding: 'utf8' });
+  if (has.status !== 0 || has.stdout.trim()) return;
+  const apt = (args) => sh('apt-get', args, { stdio: 'ignore' });
+  if (apt(['install', '-y', '--no-install-recommends', 'fonts-noto-cjk'])) {
+    apt(['update', '-qq']);
+    apt(['install', '-y', '--no-install-recommends', 'fonts-noto-cjk']);
+  }
+}
+
 /** Prepares a fresh clone; returns the first failing command's status, or 0. */
 function setup(root, group, kernel, mesher) {
   const at = { cwd: root };
@@ -229,13 +251,33 @@ function setup(root, group, kernel, mesher) {
     steps.push(() => sh('node', ['scripts/cad-kernel/fetch.mjs', kernel, '--source'], at));
   steps.push(() => (fetchMesher(mesher), 0));
   steps.push(() => (installCalculix(), 0));
+  steps.push(() => (installCjkFonts(), 0));
   // Office specs and the production builds use the pinned Office fonts (no fallback font).
   steps.push(() =>
     sh('node', ['scripts/check-office-fonts.mjs'], { ...at, stdio: 'ignore' })
       ? sh('node', ['scripts/fetch-office-fonts.mjs'], at)
       : 0,
   );
-  if (group.builds) {
+  if (group.spatial && !existsSync(join(root, 'work/spatial-wasm/spatial.wasm'))) {
+    // The crate pins its toolchain (rust-toolchain.toml); rustup fetches it with the Wasm target.
+    steps.push(() =>
+      sh('rustup', [
+        'toolchain',
+        'install',
+        spatialToolchain,
+        '--profile',
+        'minimal',
+        '--target',
+        'wasm32-unknown-unknown',
+      ]),
+    );
+    steps.push(() => sh('node', ['scripts/build-spatial-wasm.mjs'], at));
+  }
+  if (group.builds === 'main') {
+    const env = { ...process.env, CAD_OCCT_DIST: kernel };
+    steps.push(() => sh('npx', ['vite', 'build'], { ...at, env }));
+  }
+  if (group.builds === true) {
     // animation-2d builds its font fixture with the FontTools the Office evidence pins.
     steps.push(() => sh('python3', ['-m', 'pip', 'install', '--quiet', 'fonttools==4.61.1']));
     const env = { ...process.env, CAD_OCCT_DIST: kernel };
@@ -317,6 +359,8 @@ function main(argv) {
         cwd: root,
         env: {
           ...process.env,
+          // Without a UTF-8 locale Chromium drops files whose path is not ASCII (setInputFiles).
+          LANG: process.env.LANG || 'C.UTF-8',
           E2E_SUITE: step.suite,
           CAD_OCCT_DIST: kernel,
           // Empty when unusable: the dev server refuses a dist that is not the pinned build.

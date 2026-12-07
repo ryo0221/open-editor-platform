@@ -33,6 +33,8 @@ async function addLane(page: Page, mode: 'Pin this version' | 'Follow new versio
 test('creates, times and undoes events, keeping the event zone separate from the display zone (ST-24)', async ({
   page,
 }) => {
+  // New event lands on today when the shown week holds it; keep "today" inside 2026-10-26's week.
+  await page.clock.setFixedTime(new Date('2026-10-26T09:00:00+09:00'));
   await page.goto(host);
   await expect(page.getByText('No events yet. Use New event to add one.')).toBeVisible();
   await newEvent(page, 'Design review');

@@ -1,5 +1,6 @@
 import type { SourceRef } from '@editor-platform/animation-core';
 import {
+  assertReferenceItems,
   validEmbeddedReference,
   validReferenceItems,
   validLiveReference,
@@ -894,6 +895,9 @@ export function isDeck(value: unknown): value is SlideContent {
 
 /** The Host additionally checks the serialized artifact, including its retained versions. */
 export function validateSlideEdit(candidate: SlideContent): SlideContent {
+  // An edit that only goes over the reference budget (64 references, 4 MiB) says so by name.
+  if (Array.isArray(candidate?.slides) && candidate.slides.every((s) => Array.isArray(s?.objects)))
+    assertReferenceItems(candidate.slides.flatMap((s) => s.objects));
   inspectSlideDeck(candidate);
   const json = JSON.stringify(candidate);
   if (
