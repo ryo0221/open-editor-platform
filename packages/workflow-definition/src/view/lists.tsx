@@ -328,6 +328,7 @@ export function WorkflowLists() {
           const roles = ids(approvers?.roles);
           const performers = (r.performers ?? undefined) as OwdRecord | undefined;
           const kind = str(r.kind);
+          const strayApprovers = v2 && kind !== 'confirmation' && kind !== 'approval';
           return (
             <>
               {text('acceptance', r, 'text', 'Text')}
@@ -365,10 +366,9 @@ export function WorkflowLists() {
                   values={roles}
                   choices={choicesOf(definition, 'role')}
                   // Format 2: only confirmation and approval have approvers. A list left on another
-                  // kind stays editable so that it can be removed.
-                  readOnly={
-                    readOnly || (v2 && kind !== 'confirmation' && kind !== 'approval' && !approvers)
-                  }
+                  // kind can only be removed (repair), never added to.
+                  readOnly={readOnly || (strayApprovers && !approvers)}
+                  removeOnly={strayApprovers}
                   onChange={(v) =>
                     void set(
                       'acceptance',
@@ -383,7 +383,7 @@ export function WorkflowLists() {
                 <TextField
                   label={`Approver count of ${String(r.id)}`}
                   value={approvers?.count === undefined ? '' : String(approvers.count)}
-                  readOnly={readOnly || !approvers}
+                  readOnly={readOnly || !approvers || strayApprovers}
                   onCommit={(v) => {
                     const next: OwdRecord = { ...(approvers ?? { roles: [] }) };
                     if (v === '') delete next.count;
@@ -401,6 +401,7 @@ export function WorkflowLists() {
                     choices={choicesOf(definition, 'role')}
                     // Only completion has performers; a list left on another kind can be removed.
                     readOnly={readOnly || (kind !== 'completion' && !performers)}
+                    removeOnly={kind !== 'completion'}
                     onChange={(v) =>
                       void set(
                         'acceptance',

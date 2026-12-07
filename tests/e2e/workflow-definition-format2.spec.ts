@@ -149,3 +149,20 @@ test('#164 format 2: an unknown kind opens, is reported and is not rewritten', a
     phases: json.phases,
   });
 });
+
+test('#164 format 2: a role list the kind does not have can only be removed', async ({ page }) => {
+  await openWorkflowHost(page);
+  const stray = formatTwoSample() as unknown as Json;
+  condition(stray, 'make.verified').approvers = { roles: ['owner'] };
+  await importJson(page, stray);
+  await workflowTab(page, '一覧');
+  const list = page.getByRole('group', { name: 'Approver roles of make.verified', exact: true });
+  await expect(list).toContainText('owner');
+  await expect(
+    page.getByLabel('Add to Approver roles of make.verified', { exact: true }),
+  ).toHaveCount(0);
+  await page
+    .getByRole('button', { name: 'Remove owner from Approver roles of make.verified', exact: true })
+    .click();
+  expect(condition(await current(page), 'make.verified')).not.toHaveProperty('approvers');
+});

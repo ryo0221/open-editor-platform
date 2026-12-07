@@ -57,6 +57,8 @@ export function IdList(props: {
   values: readonly string[];
   choices: readonly Choice[];
   readOnly: boolean;
+  /** Entries can only be removed (a list the element should not have, kept for repair). */
+  removeOnly?: boolean;
   onChange: (values: string[]) => void;
 }) {
   const known = new Map(props.choices.map((c) => [c.value, c.label]));
@@ -77,7 +79,7 @@ export function IdList(props: {
           )}
         </span>
       ))}
-      {!props.readOnly && free.length > 0 && (
+      {!props.readOnly && !props.removeOnly && free.length > 0 && (
         <select
           aria-label={`Add to ${props.label}`}
           value=""
