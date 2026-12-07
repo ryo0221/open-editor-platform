@@ -64,7 +64,11 @@ export function owdDefinitionProblem(value: unknown): string | undefined {
           : `${at}.${field} has the wrong type`;
       const problem =
         kind === 'phase'
-          ? (need('after', strings) ?? need('deliverables', strings) ?? need('acceptance', strings))
+          ? (need('after', strings) ??
+            need('deliverables', strings) ??
+            need('acceptance', strings) ??
+            // Format 2 work place (OWD #47); an unknown value opens and `check` reports it.
+            (v2 ? need('work', (v) => typeof v === 'string', true) : undefined))
           : kind === 'section'
             ? need('phases', strings)
             : kind === 'deliverable'

@@ -109,6 +109,14 @@
                 "description": "その項目を持つ上流の工程の成果物"
               }
             }
+          },
+          "work": {
+            "type": "string",
+            "enum": [
+              "host",
+              "external"
+            ],
+            "description": "format 2：この工程の仕事が、Host の中で証跡を取れる行為だけで終わるか（host）、Host の外の行為（試行の実施・現地での作業・外部の道具での作業など）を含むか（external）。書かなければ未分類。職務分離 not-performer の作業者の集合を Host が確定できるかに使う（docs/approval-policy-contract.md §5.1）"
           }
         }
       }

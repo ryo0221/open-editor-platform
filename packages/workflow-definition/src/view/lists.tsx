@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import {
   owdAcceptanceKinds,
   owdElements,
+  owdPhaseWork,
   type OwdElementKind,
   type OwdJson,
   type OwdRecord,
@@ -18,6 +19,12 @@ const kindChoices = [
   { value: 'completion', label: '完了' },
   { value: 'confirmation', label: '確認' },
   { value: 'approval', label: '承認' },
+];
+/** Format 2 phase work place (OWD #47); empty = unclassified (the field is left out). */
+const workChoices = [
+  { value: '', label: '未分類' },
+  { value: 'host', label: 'Host の中（host）' },
+  { value: 'external', label: 'Host の外を含む（external）' },
 ];
 const ids = (v: OwdJson | undefined) =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
@@ -242,7 +249,15 @@ export function WorkflowLists() {
     <div className="ep-wd-lists">
       <Table
         kind="phase"
-        columns={['名前', '目的', '先に終える工程', '成果物', '終える条件', 'アイコン']}
+        columns={[
+          '名前',
+          '目的',
+          '先に終える工程',
+          '成果物',
+          '終える条件',
+          ...(v2 ? ['仕事の場'] : []),
+          'アイコン',
+        ]}
         cells={(r) => (
           <>
             {text('phase', r, 'name', 'Name')}
@@ -250,6 +265,24 @@ export function WorkflowLists() {
             {list('phase', r, 'after', 'After', 'phase')}
             {list('phase', r, 'deliverables', 'Deliverables', 'deliverable')}
             {list('phase', r, 'acceptance', 'Acceptance', 'acceptance')}
+            {v2 && (
+              <td>
+                <SelectField
+                  label={`Work of ${String(r.id)}`}
+                  value={str(r.work)}
+                  // A value this Editor does not know stays shown, so reading never changes it.
+                  choices={[
+                    ...workChoices,
+                    ...(typeof r.work === 'string' &&
+                    !(owdPhaseWork as readonly string[]).includes(r.work)
+                      ? [{ value: r.work, label: r.work }]
+                      : []),
+                  ]}
+                  readOnly={readOnly}
+                  onChange={(v) => void set('phase', r.id as string, 'work', v || null)}
+                />
+              </td>
+            )}
             {text('phase', r, 'icon', 'Icon', true)}
           </>
         )}

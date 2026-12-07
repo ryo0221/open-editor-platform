@@ -72,11 +72,19 @@ const editable: Record<OwdElementKind, Record<string, 'required' | 'optional'>> 
   // Rules change with `set-rule`, so their target sets stay one unit.
   rule: {},
 };
-/** Format 2 adds the acceptance `kind` and `performers` (format 1 keeps refusing them). */
+/**
+ * Format 2 adds the acceptance `kind` and `performers` and the phase `work` (format 1 keeps
+ * refusing them).
+ */
 const editableIn = (definition: OwdDefinition, kind: OwdElementKind) =>
-  kind === 'acceptance' && definition.format === 2
-    ? { ...editable.acceptance, kind: 'required' as const, performers: 'optional' as const }
-    : editable[kind];
+  definition.format !== 2
+    ? editable[kind]
+    : kind === 'acceptance'
+      ? { ...editable.acceptance, kind: 'required' as const, performers: 'optional' as const }
+      : kind === 'phase'
+        ? // Where the phase's work happens (OWD #47): host or external; absent = unclassified.
+          { ...editable.phase, work: 'optional' as const }
+        : editable[kind];
 /** A new format 2 acceptance is a person's confirmation, matching the seed's `checkedBy` 人. */
 const seedIn = (definition: OwdDefinition, kind: OwdElementKind): OwdRecord =>
   kind === 'acceptance' && definition.format === 2

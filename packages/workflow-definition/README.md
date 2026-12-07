@@ -36,6 +36,7 @@ separations too); item kinds, rules and roles each have their own.
 | a change that makes a condition disagree with its kind (checker, approvers, performers, a separation needing confirmation/approval) | —                                                                                        | refused as a structure problem; the lists ask first and remove the stray field in the same edit; existing disagreements open and can be fixed |
 | deleting an acceptance a separation names                                                                                           | as before                                                                                | refused, also with cascade (change the separation first)                                                                                      |
 | phase `per: { item, from }`                                                                                                         | followed by renames; deleting the item kind or deliverable is refused, also with cascade | same                                                                                                                                          |
+| phase `work` (`host`, `external`; absent = unclassified, OWD #47)                                                                   | unknown field: kept, never read or rewritten (OWD check reports it)                      | read; a 仕事の場 select in the lists (未分類 removes the field); an unknown value is shown as is                                              |
 | unknown `kind`                                                                                                                      | —                                                                                        | opens, shown as is, reported by the OWD check, never rewritten                                                                                |
 
 - `owdVisibleNodes`, `OWD_NO_FILTER`, `OWD_PHASES_ONLY`: the flow view's filter (kinds, a phase and
@@ -76,7 +77,7 @@ changes tab, read only, with or without `commitWithPresentation`, and the pinned
 
 ## Tests
 
-`fixtures/owd-820172b` (format 2 check, used by the reference Host and the format 2 tests) and
+`fixtures/owd-2b837f5` (format 2 check, used by the reference Host and the format 2 tests) and
 `fixtures/owd-446706b` are test-only copies of OWD at a pinned commit (MIT): schema, `check.mjs`,
 the generated validator and four published definitions. OEP does not depend on OWD at run time;
 the reference Host imports the copy only to show a Host-injected check.

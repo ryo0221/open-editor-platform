@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures';
 import { type Page } from '@playwright/test';
 import { hostJson, openWorkflowHost, workflowTab } from './workflow-definition-fixtures';
-import { check } from '../../packages/workflow-definition/fixtures/owd-820172b/src/check.mjs';
+import { check } from '../../packages/workflow-definition/fixtures/owd-2b837f5/src/check.mjs';
 import { formatTwoSample } from '../../packages/workflow-definition/src/model/format2-sample';
 
 type Json = Record<string, unknown> & {
@@ -35,6 +35,7 @@ test('#164 format 2: import, lists/flow/separations, kind edit with Undo, Save, 
   await workflowTab(page, '一覧');
   await expect(page.getByRole('columnheader', { name: '種類', exact: true })).toHaveCount(0);
   await expect(page.getByRole('columnheader', { name: '行う役割', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('columnheader', { name: '仕事の場', exact: true })).toHaveCount(0);
 
   const sample = formatTwoSample() as unknown as Json;
   expect(check(sample)).toEqual([]);
@@ -66,7 +67,18 @@ test('#164 format 2: import, lists/flow/separations, kind edit with Undo, Save, 
   await expect(page.getByLabel('Add to Approver roles of make.done', { exact: true })).toHaveCount(
     0,
   );
+  // Phase work place (OWD #47): shown, changed to unclassified and back, one Undo record each.
+  await expect(page.getByLabel('Work of make', { exact: true })).toHaveValue('host');
+  await expect(page.getByLabel('Work of decide', { exact: true })).toHaveValue('external');
   await page.screenshot({ path: info.outputPath('format2-lists.png'), fullPage: true });
+  await page.getByLabel('Work of decide', { exact: true }).selectOption('');
+  let worked = await current(page);
+  expect((worked.phases as Record<string, unknown>[])[1]).not.toHaveProperty('work');
+  expect({ ...worked, phases: sample.phases }).toEqual(sample);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(page.getByLabel('Work of decide', { exact: true })).toHaveValue('external');
+  worked = await current(page);
+  expect(worked).toEqual(sample);
 
   // Opening and an unrelated edit keep every format 2 field as it was.
   const before = await current(page);

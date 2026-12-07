@@ -22,7 +22,7 @@ import {
   type OwdDefinition,
   type WorkflowDefinitionCheck,
 } from '@editor-platform/workflow-definition/model';
-import { check as owdCheck } from '../../../packages/workflow-definition/fixtures/owd-820172b/src/check.mjs';
+import { check as owdCheck } from '../../../packages/workflow-definition/fixtures/owd-2b837f5/src/check.mjs';
 import '@editor-platform/structured-graph/styles.css';
 import { sampleDefinition, sampleMindmap, sampleProposal } from './sample';
 import './host.css';

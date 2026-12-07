@@ -50,6 +50,8 @@ export interface OwdAcceptance extends OwdRecord {
   // Format 2 adds `kind` (one of owdAcceptanceKinds; OWD approval-policy contract §3) and, for
   // `completion` only, `performers: { roles }`. They are kept as untyped fields like the rest.
 }
+/** Format 2 phase `work` (OWD #47): where the phase's work happens; absent = unclassified. */
+export const owdPhaseWork = ['host', 'external'] as const;
 export const owdAcceptanceKinds = [
   'verification',
   'completion',

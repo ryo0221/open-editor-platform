@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canonicalJson, clone } from '@editor-platform/artifact-core';
-import { check as checkV2 } from '../../fixtures/owd-820172b/src/check.mjs';
+import { check as checkV2 } from '../../fixtures/owd-2b837f5/src/check.mjs';
 import { fixture, owdCheck, owdFixtures, sampleDefinition } from './fixtures';
 import { formatTwoSample as formatTwo } from './format2-sample';
 import {
@@ -173,6 +173,36 @@ describe('OWD format 2 (#164)', () => {
     expect(renamed.acceptance[0].performers).toEqual({ roles: ['opaque-role'] });
     const deleted = apply(d, [{ type: 'delete', kind: 'role', id: 'opaque-role' }]);
     expect(deleted.acceptance[0].performers).toEqual({ roles: ['opaque-role'] });
+  });
+
+  it('keeps, edits and checks the phase work place (OWD #47)', () => {
+    const d = formatTwo();
+    expect(d.phases.map((p) => p.work)).toEqual(['host', 'external']);
+    // Kept through other edits, changed and cleared (unclassified) through set-fields.
+    expect(apply(d, [{ type: 'set-definition', fields: { title: '別' } }]).phases[1].work).toBe(
+      'external',
+    );
+    const set = (work: string | null) =>
+      apply(d, [{ type: 'set-fields', kind: 'phase', id: 'make', fields: { work } }]);
+    expect(set('external').phases[0].work).toBe('external');
+    expect(set(null).phases[0]).not.toHaveProperty('work');
+    expect(owdCheckV2(set(null))).toEqual([]);
+    // An unknown value opens and the OWD check reports it; a non-string does not open.
+    const odd = formatTwo();
+    odd.phases[0].work = 'remote';
+    expect(isOwdDefinition(odd)).toBe(true);
+    expect(owdCheckV2(odd).join('\n')).toMatch(/work/);
+    odd.phases[0].work = 3;
+    expect(owdDefinitionProblem(odd)).toMatch(/phases\[0\]\.work/);
+    // Format 1 cannot set it, and the OWD check reports one written there.
+    const one = sampleDefinition();
+    expect(() =>
+      apply(one, [
+        { type: 'set-fields', kind: 'phase', id: one.phases[0].id, fields: { work: 'host' } },
+      ]),
+    ).toThrow(/work cannot be set here/);
+    one.phases[0].work = 'host';
+    expect(owdCheckV2(one).join('\n')).toMatch(/work は format 2 の欄/);
   });
 
   it('removes a deleted role from performers with cascade, as from approvers', () => {

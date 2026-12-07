@@ -10,6 +10,8 @@ const CHECKERS = ['人', 'AI'];
 const KINDS = ['verification', 'completion', 'confirmation', 'approval'];
 const SEPARATIONS = ['distinct-persons', 'not-performer'];
 const APPLIES = ['always', 'when-policy'];
+// 工程の仕事の場（§5.1）：host = Host の中で証跡を取れる行為だけ、external = Host の外の行為を含む。書かなければ未分類
+const WORK = ['host', 'external'];
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const kindsOf = (secs) => (secs ?? []).flatMap((s) => [...(s.item ? [s.item] : []), ...kindsOf(s.children)]);
@@ -192,7 +194,9 @@ function checkSemantics(def) {
   if (!v2) {
     for (const a of acceptance) for (const k of ['kind', 'performers']) need(a[k] === undefined, `達成条件 ${a.id}: ${k} は format 2 の欄`);
     need(def.separations === undefined, 'separations は format 2 の欄');
+    for (const p of phases) need(p.work === undefined, `工程 ${p.id}: work は format 2 の欄`);
   } else {
+    for (const p of phases) need(p.work === undefined || WORK.includes(p.work), `工程 ${p.id}: work は ${WORK.join('・')} のどれか（書かなければ未分類）`);
     for (const a of acceptance) {
       need(KINDS.includes(a.kind), `達成条件 ${a.id}: kind は ${KINDS.join('・')} のどれか`);
       if (KINDS.includes(a.kind)) need(a.checkedBy === (a.kind === 'verification' ? 'AI' : '人'), `達成条件 ${a.id}: kind ${a.kind} の checkedBy は ${a.kind === 'verification' ? 'AI' : '人'}`);

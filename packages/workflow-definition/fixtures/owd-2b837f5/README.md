@@ -1,8 +1,8 @@
-# open-workflow-definitions fixture (820172b)
+# open-workflow-definitions fixture (2b837f5)
 
 Test-only copy of [open-workflow-definitions](https://github.com/ryo0221/open-workflow-definitions)
-at commit `820172bddf83d6ecb155f1820744ece29452d2b6` (MIT, see `LICENSE`), the first pinned commit whose check reads format 2
-(acceptance `kind`/`performers`, `roles`, `separations`; OWD #35, #39–#41):
+at commit `2b837f5c2326dba519745d5faddf8f44e8db3f7f` (MIT, see `LICENSE`), the first pinned commit whose check reads format 2
+(acceptance `kind`/`performers`, `roles`, `separations`; OWD #35, #39–#41; phase `work`, OWD #47):
 
 - `schema/definition.schema.json` — the format 1 and 2 schema
 - `src/check.mjs`, `src/check.d.ts` — the definition check (`check.d.mts` is the same declaration, added here so TypeScript reads the `.mjs` import)

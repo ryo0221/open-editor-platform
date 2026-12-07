@@ -21,6 +21,7 @@ export function formatTwoSample(): OwdDefinition {
         after: [],
         deliverables: ['draft'],
         acceptance: ['make.verified', 'make.done'],
+        work: 'host',
       },
       {
         id: 'decide',
@@ -29,6 +30,7 @@ export function formatTwoSample(): OwdDefinition {
         after: ['make'],
         deliverables: ['decision'],
         acceptance: ['decide.checked', 'decide.finance', 'decide.legal'],
+        work: 'external',
       },
     ],
     deliverables: [
