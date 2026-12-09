@@ -6,6 +6,8 @@ import {
   type GraphProjection,
 } from '@editor-platform/structured-graph';
 import {
+  gateSummaries,
+  GATE_TIMING_LABEL,
   owdElementKey,
   owdElementKinds,
   owdElements,
@@ -316,7 +318,29 @@ function Info() {
           </details>
         ),
       )}
+      <GateTimings />
     </section>
+  );
+}
+/** Each default gate and when it runs (OWD `gate.when`). Read only, like the gates themselves. */
+function GateTimings() {
+  const { definition } = useWorkflow();
+  const gates = gateSummaries(definition);
+  if (!gates.length) return null;
+  // Placement gates count too: a definition may give gates only through placements[].gates
+  return (
+    <details>
+      <summary>ゲートの流す時点（読むだけ）</summary>
+      <ul className="ep-wd-gate-timings" aria-label="Gate timings">
+        {gates.map((g, i) => (
+          <li key={i} data-timing={g.timing}>
+            {g.placement ? `${g.placement}：` : ''}
+            {g.name}：流す時点 {GATE_TIMING_LABEL[g.timing]}
+            {g.raw ? ` ${g.raw}` : ''}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 function Diagnostics() {

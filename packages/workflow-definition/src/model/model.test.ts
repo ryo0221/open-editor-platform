@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { canonicalJson, clone } from '@editor-platform/artifact-core';
 import { fixture, owdCheck, owdFixtures, sampleDefinition } from './fixtures';
 import {
+  gateSummaries,
   applyWorkflowDefinitionIntents as apply,
   mapCheckResults,
   readOwdDefinition,
@@ -262,6 +263,42 @@ describe('add, delete, rename and move', () => {
     expect(text).not.toMatch(new RegExp(`"${path}"`));
     // No gate is left with an empty phase list, which would widen it to every phase.
     expect(text).not.toMatch(/"phases":\[\]/);
+  });
+  it('keeps when a gate runs (OWD gate.when) through renames and deletes', () => {
+    const d = fixture('editor-development');
+    const phases = (d.phases as { id: string }[]).map((p) => p.id);
+    const [first, second, third] = phases;
+    d.gates = [
+      { name: '二つの工程', run: 'a', phases: [first, second], when: 'integration' },
+      { name: '一つの工程', run: 'b', phases: [first], when: 'work' },
+      { name: '工程を書かない', run: 'c', when: 'work' },
+      { name: '時点を書かない', run: 'd', phases: [third] },
+    ];
+    const timings = (x: OwdDefinition) =>
+      gateSummaries(x)
+        .filter((g) => g.placement === '')
+        .map((g) => [g.name, g.timing]);
+    const renamed = apply(d, [
+      { type: 'rename-id', kind: 'phase', id: first, to: 'renamed-phase' },
+    ]);
+    expect(timings(renamed)).toEqual([
+      ['二つの工程', 'integration'],
+      ['一つの工程', 'work'],
+      ['工程を書かない', 'work'],
+      ['時点を書かない', 'both'],
+    ]);
+    // Deleting a phase drops it from the gates; a gate left with no phase goes, and the rest keep their timing.
+    const removed = apply(d, [{ type: 'delete', kind: 'phase', id: first, cascade: true }]);
+    expect(removed.gates).toEqual([
+      { name: '二つの工程', run: 'a', phases: [second], when: 'integration' },
+      { name: '工程を書かない', run: 'c', when: 'work' },
+      { name: '時点を書かない', run: 'd', phases: [third] },
+    ]);
+    expect(timings(removed)).toEqual([
+      ['二つの工程', 'integration'],
+      ['工程を書かない', 'work'],
+      ['時点を書かない', 'both'],
+    ]);
   });
   it('follows item kinds named by deliverable views through rename and delete', () => {
     const d = fixture('editor-development');

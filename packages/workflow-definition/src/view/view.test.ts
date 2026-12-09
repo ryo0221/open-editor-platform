@@ -65,6 +65,29 @@ describe('the workflow definition Surface', () => {
     expect(html).toContain('sample-plan');
     expect(html).toContain('npm run lint');
   });
+  it('says in words when each read-only gate runs (OWD gate.when; omitted means both)', () => {
+    const d = sampleDefinition();
+    d.gates = [
+      { name: '関連', run: 'a' },
+      { name: '全体', run: 'b', when: 'integration' },
+      { name: '下書き', run: 'c', when: 'work' },
+      { name: '配備', run: 'd', when: 'deploy' },
+    ];
+    const html = render('info', { definition: d });
+    expect(html).toMatch(/data-timing="both"[^>]*>関連：流す時点 作業中と取り込み時</);
+    expect(html).toMatch(/data-timing="integration"[^>]*>全体：流す時点 取り込み時だけ</);
+    expect(html).toMatch(/data-timing="work"[^>]*>下書き：流す時点 作業中だけ</);
+    expect(html).toContain('配備：流す時点 不明な値 &quot;deploy&quot;');
+    // Gates given only through placements show their timings too (no top-level gates).
+    const placed = sampleDefinition();
+    delete placed.gates;
+    placed.placements = [
+      { id: 'repo', name: 'リポジトリ', gates: [{ name: '全体', run: 'b', when: 'integration' }] },
+    ];
+    expect(render('info', { definition: placed })).toMatch(
+      /data-timing="integration"[^>]*>repo：全体：流す時点 取り込み時だけ</,
+    );
+  });
   it('shows changes from the baseline', () => {
     const baseline = sampleDefinition();
     const d = clone(baseline);
