@@ -9,3 +9,4 @@ export * from './graph-adapter';
 export * from './diff';
 export * from './mindmap';
 export * from './filter';
+export * from './gates';

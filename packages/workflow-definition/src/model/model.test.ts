@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { canonicalJson, clone } from '@editor-platform/artifact-core';
 import { fixture, owdCheck, owdFixtures, sampleDefinition } from './fixtures';
 import {
+  gateSummaries,
   applyWorkflowDefinitionIntents as apply,
   mapCheckResults,
   readOwdDefinition,
@@ -262,6 +263,25 @@ describe('add, delete, rename and move', () => {
     expect(text).not.toMatch(new RegExp(`"${path}"`));
     // No gate is left with an empty phase list, which would widen it to every phase.
     expect(text).not.toMatch(/"phases":\[\]/);
+  });
+  it('keeps when a gate runs (OWD gate.when) through renames and deletes', () => {
+    const d = fixture('editor-development');
+    const gates = d.gates as { phases?: string[]; when?: string }[];
+    const gated = gates.find((g) => g.phases?.length)!;
+    const other = gated.phases![0];
+    gated.when = 'integration';
+    gates.push({ name: '作業中だけ', run: 'x', when: 'work' } as never);
+    const renamed = apply(d, [
+      { type: 'rename-id', kind: 'phase', id: other, to: 'renamed-phase' },
+    ]);
+    expect((renamed.gates as { when?: string }[]).map((g) => g.when)).toEqual(
+      gates.map((g) => g.when),
+    );
+    expect(
+      gateSummaries(renamed)
+        .filter((g) => g.placement === '')
+        .map((g) => g.timing),
+    ).toEqual(gates.map((g) => g.when ?? 'both'));
   });
   it('follows item kinds named by deliverable views through rename and delete', () => {
     const d = fixture('editor-development');
