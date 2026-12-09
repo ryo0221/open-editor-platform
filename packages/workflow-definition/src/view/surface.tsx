@@ -314,11 +314,11 @@ function Info() {
                   : '置き場所の形'}
               （読むだけ。この Editor では編集しません）
             </summary>
-            {key === 'gates' ? <GateTimings /> : null}
             <pre>{JSON.stringify(definition[key], null, 2)}</pre>
           </details>
         ),
       )}
+      <GateTimings />
     </section>
   );
 }
@@ -327,16 +327,20 @@ function GateTimings() {
   const { definition } = useWorkflow();
   const gates = gateSummaries(definition);
   if (!gates.length) return null;
+  // Placement gates count too: a definition may give gates only through placements[].gates
   return (
-    <ul className="ep-wd-gate-timings" aria-label="Gate timings">
-      {gates.map((g, i) => (
-        <li key={i} data-timing={g.timing}>
-          {g.placement ? `${g.placement}：` : ''}
-          {g.name}：流す時点 {GATE_TIMING_LABEL[g.timing]}
-          {g.raw ? ` ${g.raw}` : ''}
-        </li>
-      ))}
-    </ul>
+    <details>
+      <summary>ゲートの流す時点（読むだけ）</summary>
+      <ul className="ep-wd-gate-timings" aria-label="Gate timings">
+        {gates.map((g, i) => (
+          <li key={i} data-timing={g.timing}>
+            {g.placement ? `${g.placement}：` : ''}
+            {g.name}：流す時点 {GATE_TIMING_LABEL[g.timing]}
+            {g.raw ? ` ${g.raw}` : ''}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 function Diagnostics() {
