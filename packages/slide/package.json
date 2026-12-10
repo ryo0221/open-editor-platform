@@ -22,6 +22,7 @@
     "@editor-platform/editor-ui": "*",
     "@editor-platform/office-export-ui": "*",
     "@editor-platform/artifact-references": "*",
+    "@editor-platform/extension-contract": "*",
     "@editor-platform/animation-core": "*",
     "@editor-platform/animation-player": "*",
     "@editor-platform/animation": "*",
