@@ -294,6 +294,9 @@ test('restores the editor playhead before drawing a changed source with oversize
       JSON.stringify(createArtifact('animation', 'Restored lightweight frame', source)),
     ),
   });
+  // The empty start document already draws tick 0, so wait for the imported layers first: setting the
+  // playhead before the import lands lets the import reset it to 0 (seen on a loaded nightly machine).
+  await expect(page.locator('[data-layer-id="instance-0"]')).toBeVisible();
   await expect(page.locator('.a2-stage svg')).toHaveAttribute('data-tick', '0');
   await page.getByLabel('Animation playhead', { exact: true }).fill('480000');
   await expect(page.locator('.a2-stage svg')).toHaveAttribute('data-tick', '480000');

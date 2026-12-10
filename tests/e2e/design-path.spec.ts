@@ -15,6 +15,8 @@ import {
   presetDesignPath,
   insertElement,
   patchDesign,
+  layoutDesign,
+  assertDesignContent,
 } from '@editor-platform/design/model';
 import { build } from 'esbuild';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -752,10 +754,16 @@ test('plain EditorSession: a paste exceeding the aggregate anchor limit preserve
   const long = totalAnchors / 4096;
   const lengths = [2, ...Array.from({ length: long }, () => 4096)];
   lengths[long] -= 4; // room for exactly one copy of Path 1
-  let initial = createDesign();
-  lengths.forEach((length, n) => {
-    initial = insertDesignPath(line(n, length)).apply(initial);
+  // Insert each path into an empty Design and join the elements once: inserting one by one lays out
+  // and validates the whole growing Design every time (about 27 s of setup, close to the 60 s test
+  // limit on a loaded machine). The joined Design is laid out and validated once, as one insert would.
+  const empty = createDesign();
+  const inserted = lengths.map((length, n) => insertDesignPath(line(n, length)).apply(empty));
+  let initial = layoutDesign({
+    ...inserted[0],
+    elements: inserted.flatMap((d) => d.elements.slice(empty.elements.length)),
   });
+  assertDesignContent(initial);
   initial = {
     ...initial,
     elements: initial.elements.map((e, i) => ({ ...e, name: `Path ${i + 1}` })),
