@@ -133,6 +133,10 @@ for (const [host, url] of HOSTS) {
     }) => {
       await startEditing(page, url);
       await page.getByRole('tab', { name: '構成の提示順' }).click();
+      // Read the manuscript regions only once the composition list is drawn: a read right after
+      // the tab click can see a half-drawn panel (nightly group 2, 2026-12-10, independent Host).
+      await expect(page.locator('#tl-panel [data-occurrence]')).toHaveCount(6);
+      await expect(page.locator('#tl-panel .tl-regions')).toHaveCount(6);
       const regions = await page.locator('#tl-panel .tl-regions').allTextContents();
       // TL02 with the form: SC-003 from episode 8 to episode 6.
       await moveWithForm(page, 'OC-005', '60', '第6話');
