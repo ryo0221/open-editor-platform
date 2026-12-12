@@ -143,6 +143,55 @@ describe('the workflow definition Surface', () => {
     };
     expect(render('lists', { proposal: stale })).toContain('適用できません');
   });
+  it('shows a gate proposal with its full commands, phases and how it checks less before it can be applied (Codex on #176)', () => {
+    const d = sampleDefinition();
+    d.gates = [{ name: 'unit', run: 'npm test -- --coverage', limitSeconds: 60 }];
+    const proposal: WorkflowDefinitionProposal = {
+      label: 'ゲートを直す',
+      intents: [
+        {
+          type: 'set-gate',
+          name: 'unit',
+          gate: { name: 'unit', run: 'npm test', limitSeconds: 600 },
+        },
+        {
+          type: 'add-gate',
+          gate: { name: '測定', run: 'bash tools/measure.sh', phases: [d.phases[0].id] },
+        },
+      ],
+    };
+    const html = render('lists', { definition: d, proposal });
+    expect(html).toContain('ゲートの変更');
+    expect(html).toContain('確かめが弱くなります');
+    expect(html).toContain('<code>npm test -- --coverage</code>');
+    expect(html).toContain('<code>npm test</code>');
+    expect(html).toContain('<code>bash tools/measure.sh</code>');
+    expect(html).toContain('コマンドが変わる、時間の上限が上がる');
+    expect(html).toContain(`すべての工程 → すべての工程`);
+    // Every side's whole record is shown, for an added gate too (so its when and limit are visible).
+    expect(html).toContain('後の記録');
+    const added = render('lists', {
+      definition: d,
+      proposal: {
+        label: 'x',
+        intents: [
+          { type: 'add-gate', gate: { name: 'w', run: 'true', when: 'work', limitSeconds: 5 } },
+        ],
+      },
+    });
+    expect(added).toContain('&quot;when&quot;:&quot;work&quot;');
+    expect(added).toContain('&quot;limitSeconds&quot;:5');
+    expect(html).toContain(`— → ${d.phases[0].id}`);
+    // A proposal that does not touch gates shows no gate section.
+    const plain = render('lists', {
+      definition: d,
+      proposal: {
+        label: 'x',
+        intents: [{ type: 'add', kind: 'role', id: 'owner', fields: { name: '責任者' } }],
+      },
+    });
+    expect(plain).not.toContain('ゲートの変更');
+  });
   it('shows a malformed outline entry as broken and offers to remove it', () => {
     const d = sampleDefinition();
     const deliverable = d.deliverables[0];
