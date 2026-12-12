@@ -548,12 +548,13 @@ export function WorkflowDefinitionSurface({
     diagnostics,
     mindmap,
     notify: setNotice,
-    edit: (intents: WorkflowDefinitionIntent[]) => {
+    edit: (intents: WorkflowDefinitionIntent[], expect?: OwdDefinition, base?: OwdDefinition) => {
       const latest = binding.options.read();
       try {
         const command = workflowDefinitionCommand(intents, {
-          base: latest.content,
+          base: base ?? latest.content,
           readOnly: latest.readOnly,
+          ...(expect ? { expect } : {}),
         });
         const { commitWithPresentation, getPresentation, setPresentation } = binding.options;
         // A changed ID takes its saved place and frame along, in the same Undo record when the

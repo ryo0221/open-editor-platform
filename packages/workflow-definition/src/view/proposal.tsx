@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { canonicalJson } from '@editor-platform/artifact-core';
 import {
   applyWorkflowDefinitionIntents,
@@ -22,6 +22,18 @@ export interface WorkflowDefinitionProposal {
    * edit made in between is never overwritten.
    */
   base?: OwdDefinition;
+  /**
+   * The checked result, when the proposal was prepared from declared operations
+   * (`definition.intents`, docs/agent-operations-design.md §2.5). The panel shows the change to
+   * this result without running the intents again, and applying must give exactly it.
+   */
+  result?: OwdDefinition;
+  /**
+   * The Host's check right before adoption (for a prepared proposal, `recheckPrepared`): given the
+   * definition as it is now, it gives the result adoption must produce, or throws why the proposal
+   * no longer holds. The panel applies only when that result is `result`.
+   */
+  recheck?: (current: OwdDefinition) => Promise<OwdDefinition>;
 }
 const words = { added: '追加', removed: '削除', changed: '変更', moved: '移動' };
 const looseWords: Record<GateLoosening, string> = {
@@ -119,6 +131,11 @@ export function ProposalPanel({
 }) {
   const { definition, readOnly, edit } = useWorkflow();
   const [failed, setFailed] = useState<string>();
+  // A pending check belongs to one proposal: rejecting, replacing or closing it voids the check.
+  const live = useRef<WorkflowDefinitionProposal | undefined>(proposal);
+  live.current = proposal;
+  useEffect(() => () => void (live.current = undefined), []);
+  const [checking, setChecking] = useState<WorkflowDefinitionProposal>();
   // The base is pinned per proposal: a new proposal object takes the definition it arrives on.
   const [pinned, setPinned] = useState(() => ({ proposal, base: proposal.base ?? definition }));
   if (pinned.proposal !== proposal) setPinned({ proposal, base: proposal.base ?? definition });
@@ -129,7 +146,7 @@ export function ProposalPanel({
   if (stale) refused = '提案のあとに定義が変わりました。新しい定義で提案を作り直してください';
   else
     try {
-      const next = applyWorkflowDefinitionIntents(definition, proposal.intents);
+      const next = proposal.result ?? applyWorkflowDefinitionIntents(definition, proposal.intents);
       preview = workflowDefinitionDiff(definition, next);
       gates = workflowDefinitionGateChanges(definition, next);
     } catch (e) {
@@ -155,17 +172,42 @@ export function ProposalPanel({
       {!refused && <GateChanges changes={gates} />}
       <button
         type="button"
-        disabled={readOnly || !!refused}
+        disabled={readOnly || !!refused || checking === proposal}
         onClick={() => {
-          if (stale) return;
-          const reason = edit(proposal.intents);
-          setFailed(reason);
-          if (!reason) resolve('applied');
+          if (stale || checking === proposal) return;
+          // The command runs only on the pinned base, so an edit made meanwhile is never taken as
+          // the proposal's source (workflowDefinitionCommand checks it when it applies).
+          const adopt = () => {
+            const reason = edit(proposal.intents, proposal.result, base);
+            setFailed(reason);
+            if (!reason) resolve('applied');
+          };
+          if (!proposal.recheck) return adopt();
+          setFailed(undefined);
+          setChecking(proposal);
+          proposal
+            .recheck(base)
+            .then((again) => {
+              if (live.current !== proposal) return;
+              if (proposal.result && canonicalJson(again) !== canonicalJson(proposal.result))
+                throw new Error('再検証の結果が、見せた結果と違います');
+              adopt();
+            })
+            .catch((e: unknown) => {
+              if (live.current === proposal) setFailed(e instanceof Error ? e.message : String(e));
+            })
+            .finally(() => setChecking((c) => (c === proposal ? undefined : c)));
         }}
       >
         提案を適用
       </button>
-      <button type="button" onClick={() => resolve('rejected')}>
+      <button
+        type="button"
+        onClick={() => {
+          live.current = undefined;
+          resolve('rejected');
+        }}
+      >
         提案を断る
       </button>
       {failed && (

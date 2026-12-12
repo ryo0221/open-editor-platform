@@ -30,6 +30,7 @@ export async function hostJson(page: Page) {
     deliverables: { id: string }[];
     acceptance: { id: string; target: string }[];
     sections: { id: string; phases: string[] }[];
+    gates?: { name: string }[];
   };
 }
 export const noPageOverflow = (page: Page) =>

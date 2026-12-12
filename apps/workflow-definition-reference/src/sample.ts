@@ -2,7 +2,10 @@
 import { deepFreeze } from '@editor-platform/artifact-core';
 import { type MindmapContent } from '@editor-platform/mindmap-core';
 import { type WorkflowDefinitionProposal } from '@editor-platform/workflow-definition';
-import { type OwdDefinition } from '@editor-platform/workflow-definition/model';
+import {
+  type OwdDefinition,
+  type WorkflowDefinitionIntent,
+} from '@editor-platform/workflow-definition/model';
 
 export const sampleDefinition = deepFreeze({
   format: 1,
@@ -136,3 +139,11 @@ export const sampleProposal: WorkflowDefinitionProposal = {
     },
   ],
 };
+
+/** What an outside tool proposes through `definition.intents`: a gate, shown before adoption. */
+export const agentIntents: WorkflowDefinitionIntent[] = [
+  {
+    type: 'add-gate',
+    gate: { name: 'typecheck', run: 'npm run typecheck', phases: ['plan'], limitSeconds: 120 },
+  },
+];

@@ -153,10 +153,12 @@ function TextChange({ change }: { change: SemanticChange }) {
 function ChangeItem({ change }: { change: SemanticChange }) {
   const box = (v: unknown) => v as Box;
   return (
-    <li data-element-id={change.elementId} data-kind={change.kind}>
+    <li data-element-id={change.elementId} data-kind={change.kind} data-units={change.units}>
       <strong>{change.elementLabel || change.elementId || 'Artifact'}</strong>{' '}
-      <code>{change.elementId}</code> · {change.kind} · {change.propertyLabel ?? change.property}
-      {change.units ? ` (${change.units})` : ''}
+      <code>{change.elementId}</code> · {change.kind} ·{' '}
+      <span className="proposal-place">{change.propertyLabel ?? change.property}</span>
+      {/* A shared structural diff cannot know units; say so instead of showing bare numbers. */}
+      {change.units === 'unknown' ? ' · units unknown' : change.units ? ` (${change.units})` : ''}
       <div>
         {change.kind === 'text' && change.range ? (
           <TextChange change={change} />
@@ -264,6 +266,14 @@ export function ProposalDialog({
         Preview only. Applying creates one undoable transaction. Based on version{' '}
         {review.base.versionId ?? 'none'}.
       </p>
+      {proposal.prepared && (
+        <p className="muted" aria-label="Prepared operations">
+          Prepared by declared operations (
+          {proposal.prepared.operations.map((o) => `${o.id}@${o.version}`).join(', ')}). Checked
+          result <code>{proposal.prepared.resultHash.slice(0, 12)}</code>; applying must give this
+          result.
+        </p>
+      )}
       {review.status === 'refused' && (
         <p role="alert" data-reason={review.reason}>
           Cannot apply: {review.message}
