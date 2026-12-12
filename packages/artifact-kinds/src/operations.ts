@@ -94,7 +94,11 @@ export function kindOperationProblems(operations: KindOperations<unknown>): stri
   const { declarations, adapter } = operations;
   if (!adapter || typeof adapter.checkInput !== 'function' || typeof adapter.command !== 'function')
     return ['operations adapter must have checkInput and command'];
-  const problems = operationDeclarationProblems({ version: OPERATIONS_ADDON, declarations });
+  // A kind may offer content.patch alone (no operations of its own).
+  const patchOnly = declarations.length === 0 && (operations.patch?.writable.length ?? 0) > 0;
+  const problems = patchOnly
+    ? []
+    : operationDeclarationProblems({ version: OPERATIONS_ADDON, declarations });
   if (declarations.some((d) => d.id === CONTENT_PATCH.id))
     problems.push(`${CONTENT_PATCH.id} is shared by every kind and cannot be declared`);
   const writable = operations.patch?.writable;
@@ -251,7 +255,7 @@ export function contentPatchProblems(input: unknown): string[] {
         out.push(`${at}: data URLs are not accepted`);
     }
     if (op.op === 'test') tested.add(op.path as string);
-    const changed = op.op === 'move' ? [op.from as string, op.path as string] : [op.path as string];
+    const changed = op.op === 'move' ? [op.from as string] : [op.path as string];
     for (const place of op.op === 'add' || op.op === 'copy' ? [] : changed)
       if (op.op !== 'test' && !testedCovers(tested, place))
         out.push(`${at}: ${String(op.op)} ${place} needs a test of its old value first`);
@@ -278,11 +282,13 @@ export function applyContentPatch<C>(content: C, input: { ops: PatchOp[] }): C {
     }
   };
   for (const op of input.ops) {
-    // `add` and `copy` onto an existing object member replace it: they need a test too.
+    // `add`, `copy` and `move` onto an existing object member replace it: they need a test too.
+    // A new member, an array insertion or `-` needs none.
     const keys = pointer(op.path);
     const last = keys[keys.length - 1];
     if (
-      (op.op === 'add' || op.op === 'copy') &&
+      (op.op === 'add' || op.op === 'copy' || op.op === 'move') &&
+      op.path !== op.from &&
       exists(op.path) &&
       !testedCovers(tested, op.path)
     ) {
@@ -363,17 +369,33 @@ export function writableAt(writable: readonly string[], path: string): boolean {
 }
 /** Every JSON Pointer whose value differs between two JSON values (objects by key, arrays by index). */
 export function changedPlaces(before: unknown, after: unknown, path = ''): string[] {
+  return placesBetween(before, after, path);
+}
+const ABSENT = Symbol('absent');
+function placesBetween(before: unknown, after: unknown, path: string): string[] {
+  // A missing member and a null one are different places (canonical JSON would call both null).
+  if (before === ABSENT || after === ABSENT) return before === after ? [] : [path];
   if (canonicalJson(before) === canonicalJson(after)) return [];
   const escape = (k: string) => k.replace(/~/g, '~0').replace(/\//g, '~1');
   if (Array.isArray(before) && Array.isArray(after)) {
     const n = Math.max(before.length, after.length);
     return Array.from({ length: n }, (_, i) =>
-      changedPlaces(before[i], after[i], `${path}/${i}`),
+      placesBetween(
+        i < before.length ? before[i] : ABSENT,
+        i < after.length ? after[i] : ABSENT,
+        `${path}/${i}`,
+      ),
     ).flat();
   }
   if (plain(before) && plain(after)) {
     const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].sort();
-    return keys.flatMap((k) => changedPlaces(before[k], after[k], `${path}/${escape(k)}`));
+    return keys.flatMap((k) =>
+      placesBetween(
+        Object.hasOwn(before, k) ? before[k] : ABSENT,
+        Object.hasOwn(after, k) ? after[k] : ABSENT,
+        `${path}/${escape(k)}`,
+      ),
+    );
   }
   return [path];
 }

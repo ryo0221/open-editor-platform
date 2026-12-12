@@ -4,6 +4,7 @@ import type { ProposalDiffAdapter } from '@editor-platform/editor-core';
 import { createKindRegistry, defineKind, registerKind, type KindDefinition } from './index';
 import {
   CONTENT_PATCH,
+  applyContentPatch,
   changedPlaces,
   contentPatchProblems,
   operationConformanceProblems,
@@ -143,6 +144,9 @@ describe('agent-operations-design K1・K2・K5（O1）', () => {
     expect(writableAt(['/notes/*/text'], '/notes/3/id')).toBe(false);
     expect(writableAt(['/meta/**'], '/meta/a/b')).toBe(true);
     expect(changedPlaces({ a: [1, 2], b: 1 }, { a: [1, 3, 4], b: 1 })).toEqual(['/a/1', '/a/2']);
+    // A removed or added null is a change, not "null both times"
+    expect(changedPlaces({ t: 'a', p: null }, { t: 'b' })).toEqual(['/p', '/t']);
+    expect(changedPlaces([1], [1, null])).toEqual(['/1']);
   });
 
   it('K5 a declared operation is checked by schema and package, applied to a frozen copy and bound to a record', async () => {
@@ -231,6 +235,49 @@ describe('agent-operations-design K1・K2・K5（O1）', () => {
       },
     );
     expect(refused).toMatchObject({ reason: 'not-writable', message: 'no new shapes' });
+  });
+
+  it('a kind may offer content.patch alone; move needs a test of the destination only when it overwrites', () => {
+    const only = registerKind({
+      ...board,
+      kind: 'patch-only',
+      operations: { ...board.operations!, declarations: [] },
+    });
+    expect(
+      createKindRegistry([only])
+        .operationsOf('patch-only')
+        .map((d) => d.id),
+    ).toEqual(['content.patch']);
+    expect(
+      contentPatchProblems({
+        ops: [
+          { op: 'test', path: '/a', value: '1' },
+          { op: 'move', from: '/a', path: '/b' },
+        ],
+      }),
+    ).toEqual([]);
+    expect(
+      applyContentPatch(
+        { a: 1 },
+        {
+          ops: [
+            { op: 'test', path: '/a', value: '1' },
+            { op: 'move', from: '/a', path: '/b' },
+          ],
+        },
+      ),
+    ).toEqual({ b: 1 });
+    expect(() =>
+      applyContentPatch(
+        { a: 1, b: 2 },
+        {
+          ops: [
+            { op: 'test', path: '/a', value: '1' },
+            { op: 'move', from: '/a', path: '/b' },
+          ],
+        },
+      ),
+    ).toThrow(/not tested/);
   });
 
   it('P2 content.patch states the old value of every place it changes, including add onto an existing member', async () => {
