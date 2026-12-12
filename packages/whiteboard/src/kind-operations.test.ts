@@ -67,4 +67,30 @@ describe('agent-operations-design O3a Whiteboard operations', () => {
       await prepare([op('node.add', { id: 'n', kind: 'image', text: 'x', x: 0, y: 0 })]),
     ).toMatchObject({ reason: 'invalid-input' });
   });
+
+  it('keeps the board rules: locked or hidden nodes refuse, frames are not offered', async () => {
+    const locked: WhiteboardContent = {
+      ...base,
+      nodes: base.nodes.map((n) => ({ ...n, locked: true })),
+    };
+    const run = async (operation: OperationRequest) =>
+      prepareOperations(
+        kind,
+        { content: locked, base: { artifactId: 'w', contentHash: await contentHash(locked) } },
+        { id: 'p', summary: '', platform: 'oep@test', operations: [operation] },
+        reviewDiffOf(kind),
+      );
+    for (const operation of [
+      op('node.move', { node: 'idea', dx: 1, dy: 1 }),
+      op('node.set-text', { node: 'idea', text: 'x' }),
+      op('node.delete', { node: 'idea' }),
+    ])
+      expect(await run(operation)).toMatchObject({ status: 'refused' });
+    expect(
+      await prepare([op('node.add', { id: 'f', kind: 'frame', text: '', x: 0, y: 0 })]),
+    ).toMatchObject({ reason: 'invalid-input' });
+    const ok = await prepare([op('node.set-text', { node: 'idea', text: 'Changed' })]);
+    if (ok.status !== 'ready') throw ok;
+    expect((ok.result as WhiteboardContent).nodes[0].text).toBe('Changed');
+  });
 });

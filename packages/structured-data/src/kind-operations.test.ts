@@ -71,4 +71,32 @@ describe('agent-operations-design O3a Structured Data operations', () => {
       await prepare([op('column.add', { id: 'name', name: 'Again', type: 'text' })]),
     ).toMatchObject({ reason: 'invalid-input' });
   });
+
+  it('deletes like the Editor: incoming relations are cleared, required relations refuse', async () => {
+    const linked = (required: boolean): StructuredData => ({
+      schemaVersion: 2,
+      columns: [
+        { id: 'name', name: 'Task', type: 'text' },
+        { id: 'after', name: 'After', type: 'relation', required },
+      ],
+      rows: [
+        { id: 'r1', values: { name: 'Design', after: null } },
+        { id: 'r2', values: { name: 'Build', after: 'r1' } },
+      ],
+    });
+    const ready = await prepare([op('record.delete', { record: 'r1' })], linked(false));
+    if (ready.status !== 'ready') throw ready;
+    expect((ready.result as StructuredData).rows).toEqual([
+      { id: 'r2', values: { name: 'Build', after: null } },
+    ]);
+    expect(await prepare([op('record.delete', { record: 'r1' })], linked(true))).toMatchObject({
+      status: 'refused',
+    });
+    expect(
+      await prepare(
+        [op('record.set-field', { record: 'r1', field: 'after', text: 'missing' })],
+        linked(false),
+      ),
+    ).toMatchObject({ status: 'refused' });
+  });
 });

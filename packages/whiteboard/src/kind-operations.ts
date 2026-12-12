@@ -5,10 +5,10 @@ import type {
 } from '@editor-platform/artifact-kinds/operations';
 import { command, withCommandReads, type EditorCommand } from '@editor-platform/editor-core';
 import {
-  deleteNodes,
+  arrangeBoard,
   makeWhiteboardNode,
+  patchNodes,
   transformNodes,
-  updateNode,
   type WhiteboardContent,
   type WhiteboardNodeKind,
 } from './model';
@@ -21,7 +21,8 @@ import { whiteboardProposalDiff } from './proposal-diff';
  */
 const str = (maxLength: number) => ({ type: 'string' as const, maxLength });
 const num = { type: 'number' as const, minimum: -1_000_000, maximum: 1_000_000 };
-const NODE_KINDS: WhiteboardNodeKind[] = ['sticky', 'rectangle', 'ellipse', 'text', 'frame'];
+// Frames are not part of the current schema (version 3 uses sections), so they are not offered.
+const NODE_KINDS: WhiteboardNodeKind[] = ['sticky', 'rectangle', 'ellipse', 'text'];
 const declare = (
   id: string,
   title: string,
@@ -52,6 +53,14 @@ type Input = {
 };
 const reading = (cmd: EditorCommand<WhiteboardContent>, ids: string[]) =>
   withCommandReads(cmd, { content: ids });
+/** The board's own lock/hide rule (as patchNodes and arrangeBoard apply it) before a move. */
+const editable = (ids: string[], cmd: EditorCommand<WhiteboardContent>) => ({
+  ...cmd,
+  apply: (d: WhiteboardContent) => {
+    patchNodes(ids, {}).apply(d);
+    return cmd.apply(d);
+  },
+});
 const taken = (d: WhiteboardContent, id: string) =>
   d.nodes.some((n) => n.id === id) || d.connectors.some((c) => c.id === id);
 
@@ -92,13 +101,14 @@ export const whiteboardOperations: KindOperations<WhiteboardContent> = {
             return { ...d, nodes: [...d.nodes, node] };
           });
         case 'node.move':
-          return reading(transformNodes([v.node!], { dx: v.dx!, dy: v.dy!, dw: 0, dh: 0 }), [
-            v.node!,
-          ]);
+          return reading(
+            editable([v.node!], transformNodes([v.node!], { dx: v.dx!, dy: v.dy!, dw: 0, dh: 0 })),
+            [v.node!],
+          );
         case 'node.set-text':
-          return reading(updateNode(v.node!, { text: v.text! }), [v.node!]);
+          return reading(patchNodes([v.node!], { text: v.text! }), [v.node!]);
         case 'node.delete':
-          return reading(deleteNodes([v.node!]), [v.node!]);
+          return reading(arrangeBoard([v.node!], 'delete'), [v.node!]);
         case 'edge.add':
           return reading(
             command('whiteboard.connect', 'Connect nodes', (d: WhiteboardContent) => {

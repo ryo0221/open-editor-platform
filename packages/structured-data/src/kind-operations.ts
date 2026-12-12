@@ -5,13 +5,14 @@ import {
   columnTypes,
   makeRow,
   parseCell,
-  removeRow,
   setCell,
   validateData,
   type ColumnType,
   type StructuredData,
 } from './model';
 import { dataProposalDiff } from './proposal-diff';
+import { guardDataCommand } from './session';
+import { deleteRows } from './views';
 
 /**
  * Structured Data operations (docs/agent-operations-design.md K3, O3a): the table's own commands
@@ -66,6 +67,29 @@ function setField(d: StructuredData, input: Input): EditorCommand<StructuredData
   );
 }
 
+function dataCommand(
+  operation: string,
+  v: Input,
+  content: StructuredData,
+): EditorCommand<StructuredData> {
+  switch (operation) {
+    case 'record.add':
+      return command('data.insert-row', 'Add record', (d: StructuredData) => {
+        if (d.rows.some((r) => r.id === v.id)) throw new Error(`record ${v.id} exists`);
+        return { ...d, rows: [...d.rows, makeRow(d, v.id)] };
+      });
+    case 'record.set-field':
+      return setField(content, v);
+    case 'record.delete':
+      // Like the Editor: incoming relations to the deleted record are cleared.
+      return reading(deleteRows([v.record]), [v.record]);
+    case 'column.add':
+      return addColumn({ id: v.id, name: v.name, type: v.type as ColumnType });
+    default:
+      throw new Error(`unknown operation ${operation}`);
+  }
+}
+
 export const dataOperations: KindOperations<StructuredData> = {
   declarations: [
     declare('record.add', 'Add a record', schema({ id: ID })),
@@ -96,24 +120,10 @@ export const dataOperations: KindOperations<StructuredData> = {
         return [`field ${v.id} exists`];
       return [];
     },
-    command: (operation, input, content) => {
-      const v = input as Input;
-      switch (operation) {
-        case 'record.add':
-          return command('data.insert-row', 'Add record', (d: StructuredData) => {
-            if (d.rows.some((r) => r.id === v.id)) throw new Error(`record ${v.id} exists`);
-            return { ...d, rows: [...d.rows, makeRow(d, v.id)] };
-          });
-        case 'record.set-field':
-          return setField(content, v);
-        case 'record.delete':
-          return reading(removeRow(v.record), [v.record]);
-        case 'column.add':
-          return addColumn({ id: v.id, name: v.name, type: v.type as ColumnType });
-        default:
-          throw new Error(`unknown operation ${operation}`);
-      }
-    },
+    // The table's own guard (references, required relations, column and row rules) runs on every
+    // operation, so a prepared result is one the Editor would also accept.
+    command: (operation, input, content) =>
+      guardDataCommand(dataCommand(operation, input as Input, content)),
   },
   review: dataProposalDiff,
   conformance: {
