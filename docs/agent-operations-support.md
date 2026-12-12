@@ -1,7 +1,7 @@
 # Agent operations: every kind
 
 Written by `apps/playground/src/kinds/operations-coverage.test.ts` from the kind registry; do not edit by hand.
-Design: [agent-operations-design.md](agent-operations-design.md). 9 of 31 kinds declare operations.
+Design: [agent-operations-design.md](agent-operations-design.md). 12 of 31 kinds declare operations.
 Every kind that declares operations runs the shared conformance check (the 6 rules of §2.5) on its own samples with the diff Hosts review it with; a rule a kind is exempt from is not run and is shown as exempt, not as passed. `content.patch` is offered only where a kind names writable places.
 A kind without operations is **NOT RUN**, never counted as passing.
 
@@ -9,9 +9,9 @@ A kind without operations is **NOT RUN**, never counted as passing.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | estimate | office | — | — | — | NOT RUN (no operations yet) | — | O3c |
 | analysis | office | — | — | — | NOT RUN (no operations yet) | — | O3c |
-| business-process | office | — | — | — | NOT RUN (no operations yet) | — | O3c |
-| business-finance | office | — | — | — | NOT RUN (no operations yet) | — | O3c |
-| kpi-tree | office | — | — | — | NOT RUN (no operations yet) | — | O3c |
+| business-process | office | `process.edits@1.0.0` | not offered | business-process | PASS 5/6 run, rule 2 (outside refused) exempt: 業務プロセス offers no content.patch; every change goes through its edit batch | yes | declared |
+| business-finance | office | `finance.edits@1.0.0` | not offered | business-finance | PASS 5/6 run, rule 2 (outside refused) exempt: 事業収支 offers no content.patch; every change goes through its edit batch | yes | declared |
+| kpi-tree | office | `kpi.edits@1.0.0` | not offered | kpi-tree | PASS 5/6 run, rule 2 (outside refused) exempt: KPIツリー offers no content.patch; every change goes through its edit batch | yes | declared |
 | animation | office | — | — | — | NOT RUN (no operations yet) | — | O4 |
 | fiction-map | office | — | — | — | NOT RUN (no operations yet) | — | O3c |
 | geo | office | — | — | — | NOT RUN (no operations yet) | — | O4 |

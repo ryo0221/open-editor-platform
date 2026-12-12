@@ -1,4 +1,5 @@
 import { defineKind } from '@editor-platform/artifact-kinds';
+import { kpiOperations } from './kind-operations';
 import { assertKpiContent, type KpiContent } from '@editor-platform/kpi-tree-core';
 import { createKpiSample } from './sample';
 
@@ -13,6 +14,7 @@ export const kpiTreeKind = defineKind<KpiContent>({
     name: `青葉オフィスサービスの事業計画 ${count}`,
     content: createKpiSample(),
   }),
+  operations: kpiOperations,
   validate(content): content is KpiContent {
     try {
       assertKpiContent(content);
