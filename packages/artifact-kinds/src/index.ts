@@ -2,6 +2,10 @@
 // stored content is checked. No React and no Editor package: a Host pairs a definition with its
 // own Surface (see docs/kind-registry-design.md, 「種類の定義」).
 
+import { deepFreeze } from '@editor-platform/artifact-core';
+import type { OperationDeclaration } from '@editor-platform/extension-contract';
+import { declarationsOf, kindOperationProblems, type KindOperations } from './operations';
+
 export type KindArea = 'office' | 'engineering';
 
 /** Data kept on the record next to `content` (the same names as the Hosts' stored record). */
@@ -33,6 +37,12 @@ export interface KindDefinition<C> {
   create(count: number, options?: unknown): KindInitial<C>;
   /** Whether stored content is this kind's content. */
   validate(content: unknown): content is C;
+  /**
+   * Operations external tools may propose (docs/agent-operations-design.md K1): the same
+   * declarations and package code as the `operations@0-draft` add-on. Headless code only.
+   * Without it the kind still accepts the shared `content.patch`.
+   */
+  operations?: KindOperations<C>;
 }
 
 /** A definition whose content type is erased so that kinds can share one list. */
@@ -45,6 +55,8 @@ export interface RegisteredKind {
   readonly creatable: boolean;
   create(count: number, options?: unknown): KindInitial<unknown>;
   validate(content: unknown): boolean;
+  /** The kind's operations, when it declares any (frozen declarations). */
+  readonly operations?: KindOperations<unknown>;
 }
 
 /** A typed definition; the type is kept until a Host pairs it with a Surface or registers it. */
@@ -55,6 +67,11 @@ export function defineKind<C>(definition: KindDefinition<C>): KindDefinition<C> 
 /** Erase the content type for a shared list. `C` cannot be recovered afterwards. */
 export function registerKind<C>(definition: KindDefinition<C>): RegisteredKind {
   const { kind, area, label, icon, description, creatable } = definition;
+  const operations = definition.operations as KindOperations<unknown> | undefined;
+  if (operations) {
+    const problems = kindOperationProblems(operations);
+    if (problems.length) throw new Error(`Kind ${kind} operations: ${problems[0]}`);
+  }
   return Object.freeze({
     kind,
     area,
@@ -64,6 +81,23 @@ export function registerKind<C>(definition: KindDefinition<C>): RegisteredKind {
     creatable,
     create: (count: number, options?: unknown) => definition.create(count, options),
     validate: (content: unknown) => definition.validate(content),
+    ...(operations
+      ? {
+          operations: Object.freeze({
+            // Copies frozen all the way down: nothing a caller holds can change what the kind declares
+            declarations: deepFreeze(
+              operations.declarations.map(
+                (d) => JSON.parse(JSON.stringify(d)) as OperationDeclaration,
+              ),
+            ),
+            adapter: operations.adapter,
+            ...(operations.patch
+              ? { patch: deepFreeze({ writable: [...operations.patch.writable] }) }
+              : {}),
+            ...(operations.checkChange ? { checkChange: operations.checkChange } : {}),
+          }),
+        }
+      : {}),
   });
 }
 
@@ -76,6 +110,8 @@ export interface KindRegistry {
   creatable(): readonly RegisteredKind[];
   /** Whether `content` is valid for `kind`; unknown kinds are never valid. */
   validate(kind: string, content: unknown): boolean;
+  /** Operations external tools may propose for `kind` (its own, then the shared ones); empty for an unknown kind. */
+  operationsOf(kind: string): readonly OperationDeclaration[];
 }
 
 /** One list of kinds. Registering a kind name twice is an error at start-up. */
@@ -92,6 +128,10 @@ export function createKindRegistry(kinds: readonly RegisteredKind[]): KindRegist
     all: () => all,
     creatable: () => creatable,
     validate: (kind, content) => byName.get(kind)?.validate(content) ?? false,
+    operationsOf: (kind) => {
+      const entry = byName.get(kind);
+      return entry ? declarationsOf(entry.operations) : Object.freeze([]);
+    },
   };
 }
 
