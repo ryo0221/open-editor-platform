@@ -94,7 +94,7 @@ describe('agent-operations-design O3a Whiteboard operations', () => {
     expect((ok.result as WhiteboardContent).nodes[0].text).toBe('Changed');
   });
 
-  it('moves like the Surface: Section membership follows the node, nested selections move once', async () => {
+  it('adds and moves like the Surface: Section membership follows the node, nested selections move once', async () => {
     const node = base.nodes[0];
     const sectioned: WhiteboardContent = {
       ...base,
@@ -127,6 +127,19 @@ describe('agent-operations-design O3a Whiteboard operations', () => {
     );
     if (ready.status !== 'ready') throw ready;
     expect((ready.result as WhiteboardContent).nodes[0].sectionId).toBe('s2');
+    const added = await prepareOperations(
+      kind,
+      { content: sectioned, base: { artifactId: 'w', contentHash: await contentHash(sectioned) } },
+      {
+        id: 'p',
+        summary: '',
+        platform: 'oep@test',
+        operations: [op('node.add', { id: 'in-b', kind: 'sticky', text: 'B', x: 2100, y: 100 })],
+      },
+      reviewDiffOf(kind),
+    );
+    if (added.status !== 'ready') throw added;
+    expect((added.result as WhiteboardContent).nodes.at(-1)?.sectionId).toBe('s2');
 
     const sticky = (id: string, groupId?: string) => ({ ...node, id, groupId });
     const nested: WhiteboardContent = {

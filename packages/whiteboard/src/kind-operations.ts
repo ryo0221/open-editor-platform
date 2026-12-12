@@ -17,7 +17,7 @@ import {
   type WhiteboardNodeKind,
 } from './model';
 import { whiteboardProposalDiff } from './proposal-diff';
-import { transformBoardCommand } from './sections';
+import { sectionAt, transformBoardCommand } from './sections';
 
 /**
  * Whiteboard operations (docs/agent-operations-design.md K3, O3a): the board's own commands for
@@ -103,6 +103,8 @@ export const whiteboardOperations: KindOperations<WhiteboardContent> = {
               text: v.text!,
               bounds: { ...made.bounds, x: v.x!, y: v.y! },
             };
+            // Like Surface insertion: the Section at the final bounds holds the node.
+            node.sectionId = sectionAt(d, node.bounds)?.id;
             return { ...d, nodes: [...d.nodes, node] };
           });
         case 'node.move':
