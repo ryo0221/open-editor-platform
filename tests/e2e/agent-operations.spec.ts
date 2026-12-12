@@ -3,7 +3,12 @@ import { createDesign, insertElement, type DesignContent } from '@editor-platfor
 import { createRelationGraph, type GraphDocument } from '@editor-platform/structured-graph/model';
 import type { Page } from '@playwright/test';
 import { test, expect, nativeArtifact, save } from './fixtures';
-import { hostJson, openWorkflowHost } from './workflow-definition-fixtures';
+import {
+  addElement,
+  hostJson,
+  openWorkflowHost,
+  workflowTab,
+} from './workflow-definition-fixtures';
 
 // docs/agent-operations-design.md O2: the External proposal demo goes through the kind's declared
 // operations. The review shows the checked result (shared structural diff when the kind has no
@@ -108,4 +113,31 @@ test('Workflow Definition: an agent gate proposal applies only as the checked re
   expect(((await hostJson(page)).gates ?? []).map((g) => g.name)).toContain('typecheck');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   expect((await hostJson(page)).gates ?? []).toEqual(gates);
+});
+
+test('Workflow Definition: a pending recheck never adopts after reject or a later edit', async ({
+  page,
+}) => {
+  await openWorkflowHost(page);
+  const before = await hostJson(page);
+  const proposal = page.getByRole('region', { name: 'Proposal' });
+  await page.getByLabel('Hold recheck').check();
+  // Rejected while the check is pending: the check's end adopts nothing.
+  await page.getByRole('button', { name: 'Agent proposal', exact: true }).click();
+  await proposal.getByRole('button', { name: '提案を適用' }).click();
+  await expect(proposal.getByRole('button', { name: '提案を適用' })).toBeDisabled();
+  await proposal.getByRole('button', { name: '提案を断る' }).click();
+  await page.getByRole('button', { name: 'Release recheck', exact: true }).click();
+  await expect(page.getByLabel('Host status')).toHaveText('Proposal rejected');
+  expect((await hostJson(page)).gates ?? []).toEqual(before.gates ?? []);
+  // The definition is edited while the check is pending: the proposal's base no longer holds.
+  await page.getByRole('button', { name: 'Agent proposal', exact: true }).click();
+  await proposal.getByRole('button', { name: '提案を適用' }).click();
+  await workflowTab(page, '一覧');
+  await addElement(page, '達成条件', 'agent.race', '途中の変更');
+  await page.getByRole('button', { name: 'Release recheck', exact: true }).click();
+  await expect(proposal.getByRole('alert').first()).toBeVisible();
+  const after = await hostJson(page);
+  expect(after.acceptance.map((a) => a.id)).toContain('agent.race');
+  expect(after.gates ?? []).toEqual(before.gates ?? []);
 });

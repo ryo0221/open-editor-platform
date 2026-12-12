@@ -69,7 +69,9 @@ export function WorkflowDefinitionHost() {
     [mindmapStatus, setMindmapStatus] = useState(''),
     [mindmapRefuses, setMindmapRefuses] = useState(false),
     [proposal, setProposal] = useState<WorkflowDefinitionProposal>(),
-    [prepared, setPrepared] = useState<PreparedRecord>();
+    [prepared, setPrepared] = useState<PreparedRecord>(),
+    [holdRecheck, setHoldRecheck] = useState(false),
+    held = useRef<() => void>(undefined);
   const mindmapNow = useRef(mindmap),
     mindmapPast = useRef<MindmapContent[]>([]);
   mindmapNow.current = mindmap;
@@ -233,6 +235,8 @@ export function WorkflowDefinitionHost() {
       result: result.result,
       // Right before adoption: the record still holds for the definition as it is now.
       recheck: async (now) => {
+        // A test switch: keep the check pending until "Release recheck" (reject/edit meanwhile).
+        if (holdRecheck) await new Promise<void>((go) => (held.current = go));
         const checked = await recheckPrepared(
           workflowDefinitionKind,
           record,
@@ -307,6 +311,17 @@ export function WorkflowDefinitionHost() {
         </button>
         <button type="button" onClick={() => void prepareAgentProposal()}>
           Agent proposal
+        </button>
+        <label>
+          <input
+            type="checkbox"
+            checked={holdRecheck}
+            onChange={(e) => setHoldRecheck(e.target.checked)}
+          />{' '}
+          Hold recheck
+        </label>
+        <button type="button" onClick={() => held.current?.()}>
+          Release recheck
         </button>
         <label>
           <input

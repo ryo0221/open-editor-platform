@@ -548,11 +548,11 @@ export function WorkflowDefinitionSurface({
     diagnostics,
     mindmap,
     notify: setNotice,
-    edit: (intents: WorkflowDefinitionIntent[], expect?: OwdDefinition) => {
+    edit: (intents: WorkflowDefinitionIntent[], expect?: OwdDefinition, base?: OwdDefinition) => {
       const latest = binding.options.read();
       try {
         const command = workflowDefinitionCommand(intents, {
-          base: latest.content,
+          base: base ?? latest.content,
           readOnly: latest.readOnly,
           ...(expect ? { expect } : {}),
         });
