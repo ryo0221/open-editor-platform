@@ -500,8 +500,55 @@ describe('agent-operations-design K1・K2・K5（O1）', () => {
     expect(() => ok.command.apply({ ...content, title: '別の版' })).toThrow(/prepared from/);
     // Re-running the random operation gives another result: the old proposal is not adopted
     expect(
-      await recheckPrepared(random, ok.record, { content, base: await baseOf(content) }, PLATFORM),
+      await recheckPrepared(
+        random,
+        ok.record,
+        { content, base: await baseOf(content) },
+        PLATFORM,
+        diff,
+      ),
     ).toMatchObject({ ok: false, reason: 'result-changed' });
+  });
+
+  it('P1 recheck before adoption runs the same checks as preparing, with the same diff adapter', async () => {
+    const kind = registry.get('board') as PrepareKind<Board>;
+    const reads = {
+      ...kind,
+      operations: {
+        ...kind.operations!,
+        adapter: {
+          ...kind.operations!.adapter,
+          command: (id: string, input: unknown, c: Board) => ({
+            ...kind.operations!.adapter.command(id, input, c),
+            reads: { content: ['n1'] },
+          }),
+        },
+      },
+    } as PrepareKind<Board>;
+    const current = { content, base: await baseOf(content) };
+    const ok = await prepareOperations(
+      reads,
+      current,
+      { id: 'p', summary: '', platform: PLATFORM, operations: [note('n2')] },
+      boardDiff,
+    );
+    if (ok.status !== 'ready') throw new Error(ok.message);
+    expect(ok.record.reviewDomain).toBe('board');
+    expect(await recheckPrepared(reads, ok.record, current, PLATFORM, boardDiff)).toMatchObject({
+      ok: true,
+    });
+    // Without the adapter (or with another domain) the read checks would not be the same
+    expect(await recheckPrepared(reads, ok.record, current, PLATFORM)).toMatchObject({
+      ok: false,
+      reason: 'contract-changed',
+    });
+    // The adapter's read check runs again: an ID it no longer finds stops adoption
+    const lost: ProposalDiffAdapter<Board> = { ...boardDiff, has: (_c, id) => id !== 'n1' };
+    expect(await recheckPrepared(reads, ok.record, current, PLATFORM, lost)).toMatchObject({
+      ok: false,
+      reason: 'result-changed',
+      message: 'operation 0 reads missing n1',
+    });
   });
 
   it('P2 the record binds the places content.patch may write, and the shared conformance check covers all six rules', async () => {

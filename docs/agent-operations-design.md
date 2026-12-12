@@ -115,7 +115,7 @@ prepareOperations(kind, { content, base: { artifactId, versionId?, contentHash, 
   | { status: 'ready'; command; result; record: PreparedRecord;
       review: { status: 'diff' | 'no-diff-adapter'; review } }  // 準備の成功と、差分が出せたかを分けて返す（P2）
   | { status: 'refused'; reason; message; index }                 // 何件目でなぜ断ったか
-recheckPrepared(kind, record, { content, base }, platform):        // 採る前に照らし直す
+recheckPrepared(kind, record, { content, base }, platform, diff?):  // 採る前に、準備と同じ確かめ（同じ差分の adapter）で照らし直す
 matchesPrepared(record, content): Promise<boolean>                // 採用・保存の中身が resultHash と同じか
   | { ok: true } | { ok: false; reason: 'tampered' | 'contract-changed' | 'stale-source' | 'result-changed' }
 operationConformanceProblems(kind, sample, operations): string[]   // 各種類の試験が呼ぶ共通の確かめ
@@ -126,7 +126,7 @@ operationConformanceProblems(kind, sample, operations): string[]   // 各種類�
 - **結び付け（P1）**：`ready` の `record`（`PreparedRecord`）に、操作の約束の版 `agent-operations@1`・OEP の版（`platform`）・種類・
   操作の契約の hash（`operationsContract`：全部の宣言の ID・版・入力の形と、`content.patch` の書き換えてよい場所。`adapter`・`checkChange` のコードの同一性は OEP の版で固定する）・元（成果物 ID・版 ID・中身の hash）・操作の並び（ID・版・入力）・結果の hash を入れ、全体の hash（`digest`）を付ける。
   `base.contentHash` が渡した中身と合わなければ `stale-value` で断る。採る前に `recheckPrepared` で、記録が書き換えられていないか、
-  OEP・宣言が変わっていないか、元が変わっていないか、同じ操作で同じ結果になるかを照らし直す。Host はこの記録を、採用・保存・ゲートの結果まで 1 つの操作の記録として持つ（PaoBub AE-12・AE-13）。
+  OEP・宣言が変わっていないか、元が変わっていないか、同じ操作で同じ結果になるかを照らし直す。照らし直しは準備と同じ確かめ（各ステップが読む ID を含む）を、記録の `reviewDomain` と同じ差分の adapter で行い、違う adapter・adapter 無しなら `contract-changed` で止める。Host はこの記録を、採用・保存・ゲートの結果まで 1 つの操作の記録として持つ（PaoBub AE-12・AE-13）。
   OEP が用意するのは `matchesPrepared` までで、PaoBub の実際の採用・保存の経路で必ず呼ばれることは Host 側の実装と試験で保証する（AE-6）。
 - Host の版の照らし方：OEP の `applyHostProposal` が照らすのは Editor の版（`reads.target` の `artifactId`・`versionId` と Editor の `baseVersionId`）だけ。
   PaoBub の作業ブランチの commit やファイルの hash は OEP では照らさない。Host は `base.contentHash`（今のファイルの中身の hash）と `recheckPrepared`、

@@ -427,6 +427,11 @@ export interface PreparedRecord {
   operationsContract: string;
   base: Readonly<{ artifactId: string; versionId: string | null; contentHash: string }>;
   operations: readonly Readonly<OperationRequest>[];
+  /**
+   * The domain diff adapter the result was reviewed and its reads checked with (null without one).
+   * Recheck must use the same one, so the same read checks hold before adoption.
+   */
+  reviewDomain: string | null;
   resultHash: string;
   /** Hash of everything above. */
   digest: string;
@@ -647,6 +652,7 @@ export async function prepareOperations<C>(
     platform: request.platform,
     kind: kind.kind,
     operationsContract: await operationsContractOf(operations),
+    reviewDomain: diff?.domain ?? null,
     base,
     operations: requested,
     resultHash: await hashOf(working),
@@ -674,6 +680,7 @@ export async function recheckPrepared<C>(
   record: PreparedRecord,
   current: { content: C; base: PrepareBase },
   platform: string,
+  diff?: ProposalDiffAdapter<C>,
 ): Promise<
   | { ok: true; result: C }
   | {
@@ -711,12 +718,19 @@ export async function recheckPrepared<C>(
     current.base.contentHash !== record.base.contentHash
   )
     return { ok: false, reason: 'stale-source', message: 'the source changed after the proposal' };
-  const again = await prepareOperations(kind, current, {
-    id: 'recheck',
-    summary: '',
-    operations: record.operations,
-    platform,
-  });
+  if ((diff?.domain ?? null) !== record.reviewDomain)
+    return {
+      ok: false,
+      reason: 'contract-changed',
+      message: `prepared with diff ${record.reviewDomain ?? 'none'}, rechecked with ${diff?.domain ?? 'none'}`,
+    };
+  // The same checks as preparing, with the same diff adapter (reads of every step included).
+  const again = await prepareOperations(
+    kind,
+    current,
+    { id: 'recheck', summary: '', operations: record.operations, platform },
+    diff,
+  );
   if (again.status !== 'ready' || again.record.resultHash !== record.resultHash)
     return {
       ok: false,
@@ -807,7 +821,12 @@ export async function operationConformanceProblems<C>(
         patch: { writable: [...(kind.operations?.patch?.writable ?? []), '/conformance-changed'] },
       },
     } as PrepareKind<C>;
-    const recheck = await recheckPrepared(changed, one.record, { content, base }, platform);
+    const same = await recheckPrepared(kind, one.record, { content, base }, platform, diff);
+    if (!same.ok || !(await matchesPrepared(one.record, same.result)))
+      out.push(
+        `the recheck before adoption did not hold: ${same.ok ? 'result differs' : same.message}`,
+      );
+    const recheck = await recheckPrepared(changed, one.record, { content, base }, platform, diff);
     if (recheck.ok || recheck.reason !== 'contract-changed')
       out.push('a changed operation contract did not stop the old proposal');
   }
