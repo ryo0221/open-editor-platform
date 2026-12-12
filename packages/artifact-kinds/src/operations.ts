@@ -1,12 +1,11 @@
 // Operations on an Artifact kind for external tools (docs/agent-operations-design.md, stage O1).
-// Built-in kinds declare operations in the same shape as the `operations@0-draft` add-on; every
-// kind also accepts the shared `content.patch`. A Host server checks a list of operations here,
+// Built-in kinds declare operations in the same shape as the `operations@0-draft` add-on; a kind
+// that says where it may be patched also accepts the shared `content.patch`. A Host server checks a list of operations here,
 // applies them to a copy and gets the result and a review. Nothing here saves, adopts or runs AI.
 import { canonicalJson, contentHash, deepFreeze } from '@editor-platform/artifact-core';
 import {
-  previewProposedCommands,
+  EditorSession,
   reviewProposedCommands,
-  transaction,
   type EditorCommand,
   type ProposalDiffAdapter,
   type ProposalReview,
@@ -420,8 +419,11 @@ export interface PreparedRecord {
   /** The Host's name for the platform build it ran (for example the vendored commit). */
   platform: string;
   kind: string;
-  /** Hash of the kind's operation declarations, so a changed contract is noticed. */
-  declarations: string;
+  /**
+   * Hash of the kind's operation contract: every declaration (ID, version, input schema) and the
+   * places content.patch may write. Package code (adapter, checkChange) is fixed by `platform`.
+   */
+  operationsContract: string;
   base: Readonly<{ artifactId: string; versionId: string | null; contentHash: string }>;
   operations: readonly Readonly<OperationRequest>[];
   resultHash: string;
@@ -445,8 +447,44 @@ export type PrepareResult<C> =
 export type PrepareRefusalReason = PrepareRefusal;
 const hashOf = async (value: unknown) => contentHash(value);
 
+/** Hash of a kind's operation contract (declarations and content.patch places). */
+export async function operationsContractOf(
+  operations: KindOperations<unknown> | undefined,
+): Promise<string> {
+  return hashOf({
+    declarations: declarationsOf(operations),
+    patchWritable: operations?.patch?.writable ?? [],
+  });
+}
+
+/** Whether content (being adopted or saved) is the result the record was prepared for. */
+export async function matchesPrepared(record: PreparedRecord, content: unknown): Promise<boolean> {
+  return (await hashOf(content)) === record.resultHash;
+}
+
 /**
- * Check a list of operations against a kind, apply them to a frozen copy as one transaction and
+ * The one command every later step uses: it gives the checked result and nothing else, and only
+ * on the source it was prepared from. Package code never runs again after the checks, so the
+ * checked result, the record's resultHash, the reviewed diff and the adopted content are the same.
+ */
+function verifiedCommand<C>(label: string, source: C, result: C): EditorCommand<C> {
+  const sourceJson = canonicalJson(source);
+  const resultJson = JSON.stringify(result);
+  return {
+    type: 'external-operations',
+    label,
+    reads: { content: ['*'], geometry: [] },
+    readonlyInput: true,
+    apply: (content: C) => {
+      if (canonicalJson(content) !== sourceJson)
+        throw new Error('the content is not the version the proposal was prepared from');
+      return JSON.parse(resultJson) as C;
+    },
+  };
+}
+
+/**
+ * Check a list of operations against a kind, apply them to a frozen copy once and
  * review the result. Inputs are checked against the declaration (data) before package code runs.
  * The Host's content is never changed: package code only sees frozen values.
  */
@@ -481,7 +519,6 @@ export async function prepareOperations<C>(
     return refuse('too-many', `at most ${PREPARE_LIMITS.operations} operations`);
   const operations = kind.operations as KindOperations<unknown> | undefined;
   const declarations = declarationsOf(operations);
-  const commands: EditorCommand<C>[] = [];
   const requested: OperationRequest[] = [];
   let working = source;
   for (let i = 0; i < list.length; i++) {
@@ -536,29 +573,26 @@ export async function prepareOperations<C>(
     }
     const limits = operations?.checkChange?.(working as never, next as never) ?? [];
     if (limits.length) return refuse('not-writable', limits[0], i);
-    commands.push(command);
     working = next;
   }
-  const command = transaction<C>(request.summary || 'External operations', commands);
+  // Each operation ran once on a frozen copy and was checked; from here on only that result is used.
+  const command = verifiedCommand<C>(request.summary || 'External operations', source, working);
   const proposal: ProposedCommands<C> = {
     id: request.id,
     summary: request.summary,
     commands: [command],
     ...(current.base.revision === undefined ? {} : { baseLocalRevision: current.base.revision }),
   };
-  let preview;
-  try {
-    preview = previewProposedCommands(source, proposal);
-  } catch (e) {
-    return refuse('command-failed', (e as Error)?.message ?? String(e));
-  }
-  // The transaction replays the same commands: its result must be the one checked step by step.
-  if (canonicalJson(preview.content) !== canonicalJson(working))
-    return refuse('command-failed', 'the operations do not give the same result when replayed');
   // Without a diff adapter nothing else notices a proposal that changes nothing.
   if (canonicalJson(working) === canonicalJson(source))
     return refuse('no-change', 'the operations do not change the content');
   const reviewed = reviewProposedCommands({ content: source, base: current.base }, proposal, diff);
+  // The diff is made from the same command, so it shows exactly the checked result.
+  if (
+    reviewed.status === 'ready' &&
+    canonicalJson(reviewed.preview.content) !== canonicalJson(working)
+  )
+    return refuse('command-failed', 'the reviewed result differs from the checked one');
   if (reviewed.status === 'refused' && reviewed.reason !== 'unsupported-domain')
     return refuse(
       reviewed.reason === 'no-change' ? 'no-change' : 'command-failed',
@@ -574,7 +608,7 @@ export async function prepareOperations<C>(
     contract: OPERATIONS_CONTRACT,
     platform: request.platform,
     kind: kind.kind,
-    declarations: await hashOf(declarations),
+    operationsContract: await operationsContractOf(operations),
     base,
     operations: requested,
     resultHash: await hashOf(working),
@@ -625,13 +659,13 @@ export async function recheckPrepared<C>(
       message: 'the kind, contract or platform changed',
     };
   if (
-    (await hashOf(declarationsOf(kind.operations as KindOperations<unknown> | undefined))) !==
-    record.declarations
+    (await operationsContractOf(kind.operations as KindOperations<unknown> | undefined)) !==
+    record.operationsContract
   )
     return {
       ok: false,
       reason: 'contract-changed',
-      message: 'the kind declares different operations now',
+      message: 'the kind declares different operations or patch places now',
     };
   if (
     current.base.artifactId !== record.base.artifactId ||
@@ -655,14 +689,21 @@ export async function recheckPrepared<C>(
 }
 
 /**
- * Shared conformance check every kind's tests call with sample operations (O3–O4): the Host's
- * content is not changed, the same request gives the same record twice, and a request whose last
- * operation is refused leaves no result. Returns problems (empty when the kind conforms).
+ * Shared conformance check every kind's tests call with sample operations (O2–O4). Returns problems
+ * (empty when the kind conforms):
+ * 1. preparing never changes the Host's content;
+ * 2. `outside` (operations that change a place the kind does not open) is refused as not-writable;
+ * 3. a refused last operation leaves no result;
+ * 4. the checked result, the record's resultHash, the reviewed proposal and the adopted content
+ *    are the same, and the same request gives the same record;
+ * 5. after the operation contract changes, the old proposal is not adopted;
+ * 6. one Undo returns to the source.
  */
 export async function operationConformanceProblems<C>(
   kind: PrepareKind<C>,
   content: C,
   operations: readonly OperationRequest[],
+  options: { outside?: readonly OperationRequest[] } = {},
 ): Promise<string[]> {
   const out: string[] = [];
   const before = canonicalJson(content);
@@ -671,18 +712,52 @@ export async function operationConformanceProblems<C>(
     versionId: 'v1',
     contentHash: await contentHash(content),
   };
-  const request = {
-    id: 'conformance',
-    summary: 'conformance',
-    operations,
-    platform: 'conformance',
-  };
+  const platform = 'conformance';
+  const request = { id: 'conformance', summary: 'conformance', operations, platform };
   const one = await prepareOperations(kind, { content, base }, request);
   const two = await prepareOperations(kind, { content, base }, request);
   if (canonicalJson(content) !== before) out.push('preparing changed the source content');
   if (one.status !== 'ready') out.push(`the sample was refused: ${one.message}`);
-  else if (two.status !== 'ready' || two.record.digest !== one.record.digest)
-    out.push('the same request gave a different record');
+  else {
+    if (two.status !== 'ready' || two.record.digest !== one.record.digest)
+      out.push('the same request gave a different record');
+    const adopted = one.command.apply(clone(content) as C);
+    if (
+      !(await matchesPrepared(one.record, one.result)) ||
+      !(await matchesPrepared(one.record, adopted))
+    )
+      out.push('the checked result, the record and the adopted content differ');
+    const reviewed = one.review.review;
+    if (
+      reviewed.status === 'ready' &&
+      !(await matchesPrepared(one.record, reviewed.preview.content))
+    )
+      out.push('the reviewed diff does not show the checked result');
+    const session = new EditorSession(content);
+    session.execute(one.command);
+    session.undo();
+    if (canonicalJson(session.content) !== before)
+      out.push('one Undo does not return to the source');
+    const changed = {
+      ...kind,
+      operations: {
+        ...kind.operations!,
+        patch: { writable: [...(kind.operations?.patch?.writable ?? []), '/conformance-changed'] },
+      },
+    } as PrepareKind<C>;
+    const recheck = await recheckPrepared(changed, one.record, { content, base }, platform);
+    if (recheck.ok || recheck.reason !== 'contract-changed')
+      out.push('a changed operation contract did not stop the old proposal');
+  }
+  if (options.outside?.length) {
+    const outside = await prepareOperations(
+      kind,
+      { content, base },
+      { ...request, operations: options.outside },
+    );
+    if (outside.status !== 'refused' || outside.reason !== 'not-writable')
+      out.push('a change outside the writable places was not refused');
+  }
   const failing = await prepareOperations(
     kind,
     { content, base },

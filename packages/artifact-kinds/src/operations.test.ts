@@ -7,6 +7,7 @@ import {
   applyContentPatch,
   changedPlaces,
   contentPatchProblems,
+  matchesPrepared,
   operationConformanceProblems,
   prepareOperations,
   recheckPrepared,
@@ -409,6 +410,88 @@ describe('agent-operations-design K1・K2・K5（O1）', () => {
       ok: false,
       reason: 'tampered',
     });
+  });
+
+  it('P1 package code runs once: the checked result, record, reviewed diff and adopted content are the same', async () => {
+    let calls = 0;
+    // A non-deterministic operation (a new random text each time it runs)
+    const random = {
+      ...registry.get('board')!,
+      operations: {
+        ...board.operations!,
+        adapter: {
+          checkInput: () => [],
+          command: () => ({
+            type: 'r',
+            label: 'random',
+            apply: (c: Board) => ({
+              ...c,
+              notes: [...c.notes, { id: `r${++calls}`, text: String(Math.random()) }],
+            }),
+          }),
+        },
+      },
+    } as unknown as PrepareKind<Board>;
+    const diff: ProposalDiffAdapter<Board> = {
+      domain: 'board',
+      has: () => true,
+      diff: (_before, after) => ({
+        changes: [
+          {
+            domain: 'board',
+            kind: 'added' as const,
+            elementId: after.notes[after.notes.length - 1].id,
+            property: 'text',
+            after: after.notes[after.notes.length - 1].text,
+          },
+        ],
+        view: [],
+        fallback: [],
+      }),
+    };
+    const ok = await prepareOperations(
+      random,
+      { content, base: await baseOf(content) },
+      { id: 'p', summary: '', platform: PLATFORM, operations: [note('n9')] },
+      diff,
+    );
+    if (ok.status !== 'ready') throw new Error(ok.message);
+    expect(calls).toBe(1);
+    expect(ok.review.status).toBe('diff');
+    if (ok.review.review.status !== 'ready') throw new Error('no diff');
+    const adopted = ok.command.apply(JSON.parse(JSON.stringify(content)) as Board);
+    expect(calls).toBe(1);
+    expect(await matchesPrepared(ok.record, ok.result)).toBe(true);
+    expect(await matchesPrepared(ok.record, ok.review.review.preview.content)).toBe(true);
+    expect(await matchesPrepared(ok.record, adopted)).toBe(true);
+    expect(await matchesPrepared(ok.record, content)).toBe(false);
+    // The command only applies to the version it was prepared from
+    expect(() => ok.command.apply({ ...content, title: '別の版' })).toThrow(/prepared from/);
+    // Re-running the random operation gives another result: the old proposal is not adopted
+    expect(
+      await recheckPrepared(random, ok.record, { content, base: await baseOf(content) }, PLATFORM),
+    ).toMatchObject({ ok: false, reason: 'result-changed' });
+  });
+
+  it('P2 the record binds the places content.patch may write, and the shared conformance check covers all six rules', async () => {
+    const kind = registry.get('board') as PrepareKind<Board>;
+    const ok = await run('board', [note('n2')]);
+    if (ok.status !== 'ready') throw new Error(ok.message);
+    const wider = {
+      ...kind,
+      operations: { ...kind.operations!, patch: { writable: ['/title', '/notes/**'] } },
+    } as PrepareKind<Board>;
+    expect(
+      await recheckPrepared(wider, ok.record, { content, base: await baseOf(content) }, PLATFORM),
+    ).toMatchObject({ ok: false, reason: 'contract-changed' });
+    const outside = [patch([{ op: 'add', path: '/notes/-', value: '{"id":"x","text":"x"}' }])];
+    expect(await operationConformanceProblems(kind, content, [note('n2')], { outside })).toEqual(
+      [],
+    );
+    // A kind that let the outside change through would fail the check
+    expect(await operationConformanceProblems(wider, content, [note('n2')], { outside })).toContain(
+      'a change outside the writable places was not refused',
+    );
   });
 
   it('P2 with a diff adapter the review is a diff; a proposal that changes nothing is refused', async () => {
