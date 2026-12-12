@@ -9,6 +9,7 @@ import {
   reviewProposedCommands,
   transactionCommands,
   type EditorCommand,
+  type ElementAddress,
   type ProposalDiffAdapter,
   type ProposalReview,
   type ProposalReviewBase,
@@ -62,12 +63,14 @@ export interface KindConformance<C> {
   /** Operations that change a place the kind does not open, or why none can. */
   outside: ConformanceSample<readonly OperationRequest[]>;
   /**
-   * An example request for a Host's demo on any content of the kind (the selected IDs first), or
-   * undefined when the content has nothing to change. It must be deterministic.
+   * An example request for a Host's demo on any content of the kind (the selected IDs first, with
+   * the selection's addresses for kinds that read a text range), or undefined when the content has
+   * nothing to change. It must be deterministic.
    */
   example?(
     content: C,
     selected: readonly string[],
+    selection?: readonly ElementAddress[],
   ): { summary: string; operations: OperationRequest[] } | undefined;
 }
 

@@ -1,7 +1,7 @@
 # Agent operations: every kind
 
 Written by `apps/playground/src/kinds/operations-coverage.test.ts` from the kind registry; do not edit by hand.
-Design: [agent-operations-design.md](agent-operations-design.md). 6 of 31 kinds declare operations.
+Design: [agent-operations-design.md](agent-operations-design.md). 9 of 31 kinds declare operations.
 Every kind that declares operations runs the shared conformance check (the 6 rules of §2.5) on its own samples with the diff Hosts review it with; a rule a kind is exempt from is not run and is shown as exempt, not as passed. `content.patch` is offered only where a kind names writable places.
 A kind without operations is **NOT RUN**, never counted as passing.
 
@@ -17,15 +17,15 @@ A kind without operations is **NOT RUN**, never counted as passing.
 | geo | office | — | — | — | NOT RUN (no operations yet) | — | O4 |
 | structured-graph | office | `graph.intents@1.0.0` | not offered | structure | PASS 5/6 run, rule 2 (outside refused) exempt: Structured Graph offers no content.patch; every change goes through Graph intents | yes | declared |
 | react-ui | office | — | — | — | NOT RUN (no operations yet) | — | O3c (content.patch and text.replace only) |
-| document | office | — | — | — | NOT RUN (no operations yet) | — | O3b |
+| document | office | `text.replace@1.0.0`, `block.insert@1.0.0`, `block.delete@1.0.0`, `block.move@1.0.0` | not offered | document | PASS 5/6 run, rule 2 (outside refused) exempt: Document offers no content.patch; every change goes through the engine operations | yes | declared |
 | data | office | `record.add@1.0.0`, `record.set-field@1.0.0`, `record.delete@1.0.0`, `column.add@1.0.0` | not offered | data | PASS 5/6 run, rule 2 (outside refused) exempt: Structured Data offers no content.patch; every change goes through its operations | yes | declared |
 | review | office | — | — | — | NOT RUN (no operations yet) | — | O3c (content.patch and text.replace only) |
 | file | office | — | — | — | NOT RUN (no operations yet) | — | O3c (decide: file bytes are not JSON content) |
 | whiteboard | office | `node.add@1.0.0`, `node.move@1.0.0`, `node.set-text@1.0.0`, `node.delete@1.0.0`, `edge.add@1.0.0` | not offered | whiteboard | PASS 5/6 run, rule 2 (outside refused) exempt: Whiteboard offers no content.patch; every change goes through its operations | yes | declared |
 | mindmap | office | `edit-branch@1.1.0` | not offered | structure | PASS 5/6 run, rule 2 (outside refused) exempt: Mind Map offers no content.patch; every change goes through edit-branch | yes | declared |
 | design | office | `design.intents@1.0.0` | not offered | design | PASS 5/6 run, rule 2 (outside refused) exempt: Design offers no content.patch; every change goes through Design intents | yes | declared |
-| slide | office | — | — | — | NOT RUN (no operations yet) | — | O3b |
-| schedule | office | — | — | — | NOT RUN (no operations yet) | — | O3b |
+| slide | office | `slide.add@1.0.0`, `slide.set-title@1.0.0`, `object.add@1.0.0`, `object.set-text@1.0.0`, `object.move@1.0.0`, `object.delete@1.0.0` | not offered | structure | PASS 5/6 run, rule 2 (outside refused) exempt: Slide Deck offers no content.patch; every change goes through its operations | yes | declared |
+| schedule | office | `event.add@1.0.0`, `event.move@1.0.0`, `event.set-text@1.0.0`, `event.delete@1.0.0` | not offered | schedule | PASS 5/6 run, rule 2 (outside refused) exempt: Schedule offers no content.patch; every change goes through its event operations | yes | declared |
 | cad | engineering | — | — | — | NOT RUN (no operations yet) | — | O4 |
 | bim | engineering | — | — | — | NOT RUN (no operations yet) | — | O4 |
 | character | engineering | — | — | — | NOT RUN (no operations yet) | — | O4 |

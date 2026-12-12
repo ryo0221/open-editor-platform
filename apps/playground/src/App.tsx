@@ -1624,7 +1624,9 @@ export default function App({
   }
   function requestProposal() {
     if (!active) return;
-    if (active.kind === 'slide') return requestSlideDocumentProposal('append');
+    // A deck with a saved Document to build from shows that flow; otherwise the deck's operations.
+    if (active.kind === 'slide' && slideDocumentOptions.length)
+      return requestSlideDocumentProposal('append');
     const fail = (e: unknown) => setError((e as Error).message);
     try {
       if (!active.draft.baseVersionId)

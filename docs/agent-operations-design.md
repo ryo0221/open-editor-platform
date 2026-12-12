@@ -178,6 +178,7 @@ operationConformanceProblems(kind, sample, operations): string[]   // 各種類�
 - 操作を宣言した種類は `conformance`（見本の内容・見本の操作・外側の見本か免除の理由）を必ず持つ。持たない種類は `registerKind` が断る。`kindConformanceProblems(kind)` が 6 つの約束を見本で回す。
 - Playground の `External proposal demo` は種類によらず同じ道（`conformance.example` で案を作り、`reviewDiffOf` で差分を出す）。
 - 全種類の対応表は `docs/agent-operations-support.md`。Playground の試験が kindRegistry の全種類から作り、手で書かない。操作の無い種類は「NOT RUN」と予定の段を書き、免除した約束は「exempt」と理由を書く。Skip・未実施を成功と数えない。
+- O3b：Document は全ての変更を engine（ProseMirror）の局所編集の確かめに通す（`text.replace`・`block.insert`・`block.delete`・`block.move`）。Slide Deck はページと図形の操作で、鍵・非表示の規則を守る。Slide の差分の adapter はまだ無いので構造の差分。Schedule は予定の追加・移動・名前・削除（時刻は Schedule の帯の壁時計）。`example` は選択の住所（文字の範囲）も受け取れる。Slide の demo は、元にする保存済みの文書があるときだけ文書からページを作る流れを見せる。
 - Mind Map の `edit-branch` は、`link`（object か null）が宣言の型で表せないので、代理の宣言からは外す。
 
 各段で、その段の種類の Playground の `External proposal demo` から、宣言した操作の案を作って採れることを E2E で確かめる。
