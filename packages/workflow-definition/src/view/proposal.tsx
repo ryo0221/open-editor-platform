@@ -76,11 +76,20 @@ function GateChanges({ changes }: { changes: GateChange[] }) {
               <dd>
                 {phasesText(c.phasesBefore)} → {phasesText(c.phasesAfter)}
               </dd>
-              {c.change === 'changed' && (
+              {/* The whole record on each side, for additions and removals too (when, limitSeconds and any other field). */}
+              {c.before !== undefined && (
                 <>
-                  <dt>前と後</dt>
+                  <dt>前の記録</dt>
                   <dd>
-                    <code>{JSON.stringify(c.before)}</code> → <code>{JSON.stringify(c.after)}</code>
+                    <code>{JSON.stringify(c.before)}</code>
+                  </dd>
+                </>
+              )}
+              {c.after !== undefined && (
+                <>
+                  <dt>後の記録</dt>
+                  <dd>
+                    <code>{JSON.stringify(c.after)}</code>
                   </dd>
                 </>
               )}

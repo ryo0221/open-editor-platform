@@ -168,6 +168,19 @@ describe('the workflow definition Surface', () => {
     expect(html).toContain('<code>bash tools/measure.sh</code>');
     expect(html).toContain('コマンドが変わる、時間の上限が上がる');
     expect(html).toContain(`すべての工程 → すべての工程`);
+    // Every side's whole record is shown, for an added gate too (so its when and limit are visible).
+    expect(html).toContain('後の記録');
+    const added = render('lists', {
+      definition: d,
+      proposal: {
+        label: 'x',
+        intents: [
+          { type: 'add-gate', gate: { name: 'w', run: 'true', when: 'work', limitSeconds: 5 } },
+        ],
+      },
+    });
+    expect(added).toContain('&quot;when&quot;:&quot;work&quot;');
+    expect(added).toContain('&quot;limitSeconds&quot;:5');
     expect(html).toContain(`— → ${d.phases[0].id}`);
     // A proposal that does not touch gates shows no gate section.
     const plain = render('lists', {
