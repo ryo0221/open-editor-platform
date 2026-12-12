@@ -2,6 +2,7 @@
 // stored content is checked. No React and no Editor package: a Host pairs a definition with its
 // own Surface (see docs/kind-registry-design.md, 「種類の定義」).
 
+import { deepFreeze } from '@editor-platform/artifact-core';
 import type { OperationDeclaration } from '@editor-platform/extension-contract';
 import { declarationsOf, kindOperationProblems, type KindOperations } from './operations';
 
@@ -83,12 +84,17 @@ export function registerKind<C>(definition: KindDefinition<C>): RegisteredKind {
     ...(operations
       ? {
           operations: Object.freeze({
-            declarations: Object.freeze(
+            // Copies frozen all the way down: nothing a caller holds can change what the kind declares
+            declarations: deepFreeze(
               operations.declarations.map(
                 (d) => JSON.parse(JSON.stringify(d)) as OperationDeclaration,
               ),
             ),
             adapter: operations.adapter,
+            ...(operations.patch
+              ? { patch: deepFreeze({ writable: [...operations.patch.writable] }) }
+              : {}),
+            ...(operations.checkChange ? { checkChange: operations.checkChange } : {}),
           }),
         }
       : {}),

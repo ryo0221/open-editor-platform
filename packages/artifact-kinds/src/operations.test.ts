@@ -1,16 +1,23 @@
 import { describe, expect, it } from 'vitest';
+import { contentHash } from '@editor-platform/artifact-core';
 import type { ProposalDiffAdapter } from '@editor-platform/editor-core';
-import { createKindRegistry, defineKind, registerKind } from './index';
+import { createKindRegistry, defineKind, registerKind, type KindDefinition } from './index';
 import {
   CONTENT_PATCH,
+  changedPlaces,
   contentPatchProblems,
+  operationConformanceProblems,
   prepareOperations,
+  recheckPrepared,
+  writableAt,
   type OperationRequest,
+  type PrepareKind,
 } from './operations';
 
 interface Board {
   title: string;
   notes: { id: string; text: string }[];
+  shapes?: { id: string; size: number }[];
 }
 const isBoard = (v: unknown): v is Board =>
   !!v &&
@@ -19,6 +26,20 @@ const isBoard = (v: unknown): v is Board =>
   Array.isArray((v as Board).notes) &&
   (v as Board).notes.every((n) => !!n && typeof n.id === 'string' && typeof n.text === 'string');
 
+const addNote = {
+  id: 'note.add',
+  version: '1.0.0',
+  title: 'Add a note',
+  inputSchema: {
+    type: 'object' as const,
+    additionalProperties: false as const,
+    required: ['id', 'text'],
+    properties: {
+      id: { type: 'string' as const, maxLength: 64 },
+      text: { type: 'string' as const, maxLength: 2000 },
+    },
+  },
+};
 const board = defineKind<Board>({
   kind: 'board',
   area: 'office',
@@ -29,22 +50,7 @@ const board = defineKind<Board>({
   create: () => ({ name: 'Board', content: { title: '', notes: [] } }),
   validate: isBoard,
   operations: {
-    declarations: [
-      {
-        id: 'note.add',
-        version: '1.0.0',
-        title: 'Add a note',
-        inputSchema: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['id', 'text'],
-          properties: {
-            id: { type: 'string', maxLength: 64 },
-            text: { type: 'string', maxLength: 2000 },
-          },
-        },
-      },
-    ],
+    declarations: [addNote],
     adapter: {
       checkInput: (_op, input, content) =>
         content.notes.some((n) => n.id === (input as { id: string }).id)
@@ -59,162 +65,295 @@ const board = defineKind<Board>({
         }),
       }),
     },
+    // content.patch may change titles and note texts, and the size of an existing shape only
+    patch: { writable: ['/title', '/notes/*/text', '/shapes/*/size'] },
+    // No new shapes by any operation (like "no new geometry" for CAD)
+    checkChange: (before, after) =>
+      (after.shapes ?? []).length > (before.shapes ?? []).length ? ['no new shapes'] : [],
   },
 });
-const plainKind = defineKind<Board>({ ...board, kind: 'plain', operations: undefined });
-const registry = createKindRegistry([registerKind(board), registerKind(plainKind)]);
-const content: Board = { title: '計画', notes: [{ id: 'n1', text: '最初' }] };
-const current = { content, base: { artifactId: 'a1', versionId: 'v1' } };
-const run = (kind: string, operations: OperationRequest[], diff?: ProposalDiffAdapter<Board>) =>
+const noPatch = defineKind<Board>({
+  ...board,
+  kind: 'nopatch',
+  operations: { declarations: [addNote], adapter: board.operations!.adapter },
+});
+const registry = createKindRegistry([registerKind(board), registerKind(noPatch)]);
+const content: Board = {
+  title: '計画',
+  notes: [{ id: 'n1', text: '最初' }],
+  shapes: [{ id: 's1', size: 10 }],
+};
+const PLATFORM = 'oep@test';
+const baseOf = async (c: Board) => ({
+  artifactId: 'a1',
+  versionId: 'v1',
+  contentHash: await contentHash(c),
+});
+const run = async (
+  kind: string,
+  operations: OperationRequest[],
+  diff?: ProposalDiffAdapter<Board>,
+) =>
   prepareOperations(
-    registry.get(kind) as never,
-    current,
-    { id: 'p1', summary: '直す', operations },
-    diff as never,
+    registry.get(kind) as PrepareKind<Board> | undefined,
+    { content, base: await baseOf(content) },
+    { id: 'p1', summary: '直す', operations, platform: PLATFORM },
+    diff,
   );
 const patch = (ops: unknown[]): OperationRequest => ({
   id: 'content.patch',
   version: '1.0.0',
   input: { ops },
 });
+const note = (id: string, text = 'x'): OperationRequest => ({
+  id: 'note.add',
+  version: '1.0.0',
+  input: { id, text },
+});
 
-describe('agent-operations-design K1・K2・K5', () => {
-  it('K1 a kind lists its own operations and then the shared content.patch; an unknown kind lists none', () => {
+describe('agent-operations-design K1・K2・K5（O1）', () => {
+  it('K1 a kind lists its own operations; content.patch only when it says where patches may write', () => {
     expect(registry.operationsOf('board').map((d) => d.id)).toEqual(['note.add', 'content.patch']);
-    expect(registry.operationsOf('plain').map((d) => d.id)).toEqual(['content.patch']);
+    expect(registry.operationsOf('nopatch').map((d) => d.id)).toEqual(['note.add']);
     expect(registry.operationsOf('nothing')).toEqual([]);
-    expect(Object.isFrozen(registry.get('board')!.operations!.declarations)).toBe(true);
   });
 
-  it('K1 declarations get the same checks as an Extension manifest, and content.patch cannot be redeclared', () => {
-    expect(() =>
-      registerKind({
-        ...board,
-        operations: {
-          ...board.operations!,
-          declarations: [{ ...board.operations!.declarations[0], id: 'Bad Id' }],
-        },
-      }),
-    ).toThrow(/invalid id/);
-    expect(() =>
-      registerKind({
-        ...board,
-        operations: { ...board.operations!, declarations: [CONTENT_PATCH] },
-      }),
-    ).toThrow(/shared by every kind/);
+  it('K1 declarations are checked like an Extension manifest and frozen all the way down', () => {
+    const bad = (operations: KindDefinition<Board>['operations']) => () =>
+      registerKind({ ...board, operations });
+    expect(bad({ ...board.operations!, declarations: [{ ...addNote, id: 'Bad Id' }] })).toThrow(
+      /invalid id/,
+    );
+    expect(bad({ ...board.operations!, declarations: [CONTENT_PATCH] })).toThrow(
+      /shared by every kind/,
+    );
+    expect(bad({ ...board.operations!, patch: { writable: ['title'] } })).toThrow(
+      /invalid pattern/,
+    );
+    const listed = registry.operationsOf('board');
+    expect(Object.isFrozen(listed[0].inputSchema)).toBe(true);
+    expect(() => {
+      (listed[0] as { title: string }).title = 'changed';
+    }).toThrow();
+    expect(registry.get('board')!.operations!.declarations[0].title).toBe('Add a note');
   });
 
-  it('K5 a declared operation is checked by its schema and the package, applied to a copy, and reviewed', () => {
-    const ok = run('board', [
-      { id: 'note.add', version: '1.0.0', input: { id: 'n2', text: '次' } },
-    ]);
+  it('K2 writable patterns: * is one segment, /** any depth; changed places are found by comparing', () => {
+    expect(writableAt(['/notes/*/text'], '/notes/3/text')).toBe(true);
+    expect(writableAt(['/notes/*/text'], '/notes/3/id')).toBe(false);
+    expect(writableAt(['/meta/**'], '/meta/a/b')).toBe(true);
+    expect(changedPlaces({ a: [1, 2], b: 1 }, { a: [1, 3, 4], b: 1 })).toEqual(['/a/1', '/a/2']);
+  });
+
+  it('K5 a declared operation is checked by schema and package, applied to a frozen copy and bound to a record', async () => {
+    const ok = await run('board', [note('n2', '次')]);
     expect(ok.status).toBe('ready');
     if (ok.status !== 'ready') return;
     expect(ok.result.notes.map((n) => n.id)).toEqual(['n1', 'n2']);
-    expect(content.notes).toHaveLength(1); // the current content is not changed
-    // Without a domain diff adapter the review still carries the before/after (K4 comes in O2)
-    expect(ok.review.status).toBe('refused');
-    expect(
-      run('board', [{ id: 'note.add', version: '1.0.0', input: { id: 'n1', text: 'x' } }]),
-    ).toMatchObject({
+    expect(content.notes).toHaveLength(1);
+    expect(ok.record).toMatchObject({
+      schemaVersion: 1,
+      contract: 'agent-operations@1',
+      platform: PLATFORM,
+      kind: 'board',
+      base: { artifactId: 'a1', versionId: 'v1', contentHash: await contentHash(content) },
+      operations: [{ id: 'note.add', version: '1.0.0', input: { id: 'n2', text: '次' } }],
+      resultHash: await contentHash(ok.result),
+    });
+    // Without a domain diff adapter the proposal is still ready; the review says so
+    expect(ok.review.status).toBe('no-diff-adapter');
+    expect(await run('board', [note('n1')])).toMatchObject({
       status: 'refused',
       reason: 'invalid-input',
       message: 'note id is taken',
       index: 0,
     });
+    expect(await run('board', [{ ...note('n3'), version: '2.0.0' }])).toMatchObject({
+      reason: 'invalid-input',
+    });
     expect(
-      run('board', [{ id: 'note.add', version: '2.0.0', input: { id: 'n3', text: 'x' } }]),
+      await run('nopatch', [patch([{ op: 'test', path: '/title', value: '"計画"' }])]),
     ).toMatchObject({ reason: 'invalid-input' });
-    expect(
-      run('board', [
-        { id: 'note.add', version: '1.0.0', input: { id: 'n3', text: 'x', extra: 1 } },
-      ]),
-    ).toMatchObject({ reason: 'invalid-input' });
-    expect(
-      run('plain', [{ id: 'note.add', version: '1.0.0', input: { id: 'n3', text: 'x' } }]),
-    ).toMatchObject({ reason: 'invalid-input' });
-    expect(run('nothing', [patch([])])).toMatchObject({ reason: 'unknown-kind' });
+    expect(await run('nothing', [note('n3')])).toMatchObject({ reason: 'unknown-kind' });
   });
 
-  it('K2 content.patch works on every kind, but each changed place must first test its old value', () => {
-    const ok = run('plain', [
+  it('P1 content.patch cannot change places the kind does not open, and the kind limits every operation', async () => {
+    const ok = await run('board', [
       patch([
         { op: 'test', path: '/notes/0/text', value: '"最初"' },
         { op: 'replace', path: '/notes/0/text', value: '"直した"' },
-        { op: 'add', path: '/notes/-', value: '{"id":"n2","text":"足した"}' },
+        { op: 'test', path: '/shapes/0/size', value: '10' },
+        { op: 'replace', path: '/shapes/0/size', value: '12' },
       ]),
     ]);
     expect(ok.status).toBe('ready');
-    if (ok.status === 'ready')
-      expect(ok.result.notes.map((n) => n.text)).toEqual(['直した', '足した']);
+    // A new note (a whole object) is outside the writable places
+    expect(
+      await run('board', [
+        patch([{ op: 'add', path: '/notes/-', value: '{"id":"n2","text":"t"}' }]),
+      ]),
+    ).toMatchObject({
+      reason: 'not-writable',
+      message: 'content.patch may not change /notes/1 in board',
+    });
+    expect(
+      await run('board', [
+        patch([
+          { op: 'test', path: '/notes/0/id', value: '"n1"' },
+          { op: 'replace', path: '/notes/0/id', value: '"n9"' },
+        ]),
+      ]),
+    ).toMatchObject({ reason: 'not-writable' });
+    // checkChange applies to declared operations too
+    const shapeKind = {
+      ...registry.get('board')!,
+      operations: {
+        ...board.operations!,
+        declarations: [{ ...addNote, id: 'shape.add' }],
+        adapter: {
+          checkInput: () => [],
+          command: () => ({
+            type: 'shape.add',
+            label: 'Add shape',
+            apply: (c: Board) => ({ ...c, shapes: [...(c.shapes ?? []), { id: 's2', size: 1 }] }),
+          }),
+        },
+      },
+    } as unknown as PrepareKind<Board>;
+    const refused = await prepareOperations(
+      shapeKind,
+      { content, base: await baseOf(content) },
+      {
+        id: 'p',
+        summary: '',
+        platform: PLATFORM,
+        operations: [{ id: 'shape.add', version: '1.0.0', input: { id: 's2', text: 'x' } }],
+      },
+    );
+    expect(refused).toMatchObject({ reason: 'not-writable', message: 'no new shapes' });
+  });
+
+  it('P2 content.patch states the old value of every place it changes, including add onto an existing member', async () => {
     expect(
       contentPatchProblems({ ops: [{ op: 'replace', path: '/title', value: '"x"' }] }),
     ).toEqual(['ops[0]: replace /title needs a test of its old value first']);
-    expect(
-      contentPatchProblems({
-        ops: [
-          { op: 'test', path: '/notes/0', value: '{}' },
-          { op: 'move', from: '/notes/0', path: '/notes/1' },
-        ],
-      })[0],
-    ).toMatch(/move \/notes\/1 needs a test/);
     expect(
       contentPatchProblems({
         ops: [{ op: 'add', path: '/x', value: '"data:image/png;base64,AAAA"' }],
       })[0],
     ).toMatch(/data URLs/);
     expect(
-      contentPatchProblems({ ops: [{ op: 'add', path: '/x', value: 'not json' }] })[0],
-    ).toMatch(/not JSON text/);
-  });
-
-  it('K2 a changed old value, a missing place or an invalid result is refused with its reason and position', () => {
+      await run('board', [patch([{ op: 'add', path: '/title', value: '"上書き"' }])]),
+    ).toMatchObject({ reason: 'stale-value' });
     expect(
-      run('board', [
+      await run('board', [
         patch([
           { op: 'test', path: '/title', value: '"別"' },
           { op: 'replace', path: '/title', value: '"x"' },
         ]),
       ]),
-    ).toMatchObject({
-      status: 'refused',
-      reason: 'stale-value',
-      index: 0,
-    });
+    ).toMatchObject({ reason: 'stale-value', index: 0 });
     expect(
-      run('board', [
-        patch([
-          { op: 'test', path: '/nope', value: '1' },
-          { op: 'remove', path: '/nope' },
-        ]),
-      ]),
-    ).toMatchObject({ reason: 'missing-target' });
-    expect(
-      run('board', [
+      await run('board', [
         patch([
           { op: 'test', path: '/title', value: '"計画"' },
           { op: 'replace', path: '/title', value: '3' },
         ]),
       ]),
-    ).toMatchObject({
-      reason: 'invalid-content',
-      index: 0,
-    });
-    expect(run('board', [patch([{ op: 'add', path: '/__proto__', value: '{}' }])])).toMatchObject({
-      reason: 'missing-target',
-    });
-    // The second operation fails after the first: nothing is kept
-    const two = run('board', [
-      { id: 'note.add', version: '1.0.0', input: { id: 'n2', text: '次' } },
-      patch([
-        { op: 'test', path: '/notes/1', value: '{"id":"n2","text":"違う"}' },
-        { op: 'remove', path: '/notes/1' },
-      ]),
-    ]);
-    expect(two).toMatchObject({ reason: 'stale-value', index: 1 });
+    ).toMatchObject({ reason: 'invalid-content' });
+    expect(
+      await run('board', [patch([{ op: 'add', path: '/__proto__', value: '{}' }])]),
+    ).toMatchObject({ reason: 'missing-target' });
   });
 
-  it('K5 all operations become one transaction; with a diff adapter the review is ready', () => {
+  it('P1 the Host content is never changed: package code sees frozen values, and a mutating adapter is refused', async () => {
+    const mutating = {
+      ...registry.get('board')!,
+      operations: {
+        ...board.operations!,
+        adapter: {
+          checkInput: () => [],
+          command: () => ({
+            type: 'm',
+            label: 'mutate',
+            apply: (c: Board) => {
+              c.notes.push({ id: 'bad', text: '' });
+              return c;
+            },
+          }),
+        },
+      },
+    } as unknown as PrepareKind<Board>;
+    const before = JSON.stringify(content);
+    const r = await prepareOperations(
+      mutating,
+      { content, base: await baseOf(content) },
+      { id: 'p', summary: '', platform: PLATFORM, operations: [note('n9')] },
+    );
+    expect(r).toMatchObject({ status: 'refused', reason: 'command-failed', index: 0 });
+    expect(JSON.stringify(content)).toBe(before);
+    // A later refusal keeps nothing
+    expect(
+      await run('board', [
+        note('n2'),
+        patch([
+          { op: 'test', path: '/notes/1/text', value: '"違う"' },
+          { op: 'replace', path: '/notes/1/text', value: '"y"' },
+        ]),
+      ]),
+    ).toMatchObject({ reason: 'stale-value', index: 1 });
+    // The shared conformance check every kind's tests call
+    expect(
+      await operationConformanceProblems(registry.get('board') as PrepareKind<Board>, content, [
+        note('n2'),
+      ]),
+    ).toEqual([]);
+    const problems = await operationConformanceProblems(mutating, content, [note('n2')]);
+    expect(problems[0]).toMatch(/^the sample was refused/);
+    expect(problems).not.toContain('preparing changed the source content');
+  });
+
+  it('P1 the base hash must match the content, and recheck before adoption finds changed sources, contracts and tampering', async () => {
+    const kind = registry.get('board') as PrepareKind<Board>;
+    const wrong = await prepareOperations(
+      kind,
+      { content, base: { artifactId: 'a1', contentHash: 'x' } },
+      { id: 'p', summary: '', platform: PLATFORM, operations: [note('n2')] },
+    );
+    expect(wrong).toMatchObject({ reason: 'stale-value' });
+    const ok = await run('board', [note('n2')]);
+    if (ok.status !== 'ready') throw new Error(ok.message);
+    const current = { content, base: await baseOf(content) };
+    expect(await recheckPrepared(kind, ok.record, current, PLATFORM)).toMatchObject({ ok: true });
+    const edited: Board = { ...content, title: '変えた' };
+    expect(
+      await recheckPrepared(
+        kind,
+        ok.record,
+        { content: edited, base: await baseOf(edited) },
+        PLATFORM,
+      ),
+    ).toMatchObject({ ok: false, reason: 'stale-source' });
+    expect(await recheckPrepared(kind, ok.record, current, 'oep@other')).toMatchObject({
+      ok: false,
+      reason: 'contract-changed',
+    });
+    const changedKind = {
+      ...kind,
+      operations: { ...kind.operations!, declarations: [{ ...addNote, version: '1.1.0' }] },
+    } as PrepareKind<Board>;
+    expect(await recheckPrepared(changedKind, ok.record, current, PLATFORM)).toMatchObject({
+      ok: false,
+      reason: 'contract-changed',
+    });
+    const forged = { ...ok.record, resultHash: 'forged' };
+    expect(await recheckPrepared(kind, forged, current, PLATFORM)).toMatchObject({
+      ok: false,
+      reason: 'tampered',
+    });
+  });
+
+  it('P2 with a diff adapter the review is a diff; a proposal that changes nothing is refused', async () => {
     const diff: ProposalDiffAdapter<Board> = {
       domain: 'board',
       has: (c, id) => c.notes.some((n) => n.id === id),
@@ -232,26 +371,17 @@ describe('agent-operations-design K1・K2・K5', () => {
         fallback: [],
       }),
     };
-    const ok = run(
-      'board',
-      [
-        { id: 'note.add', version: '1.0.0', input: { id: 'n2', text: '次' } },
-        { id: 'note.add', version: '1.0.0', input: { id: 'n3', text: 'その次' } },
-      ],
-      diff,
-    );
-    expect(ok.status).toBe('ready');
-    if (ok.status !== 'ready') return;
+    const ok = await run('board', [note('n2', '次'), note('n3', 'その次')], diff);
+    if (ok.status !== 'ready') throw new Error(ok.message);
     expect(ok.command.apply(content).notes.map((n) => n.id)).toEqual(['n1', 'n2', 'n3']);
-    expect(ok.review.status).toBe('ready');
+    expect(ok.review.status).toBe('diff');
     expect(
-      run(
+      await run('board', [patch([{ op: 'test', path: '/title', value: '"計画"' }])]),
+    ).toMatchObject({ reason: 'no-change' });
+    expect(
+      await run(
         'board',
-        Array.from({ length: 101 }, (_, i) => ({
-          id: 'note.add',
-          version: '1.0.0',
-          input: { id: `m${i}`, text: 'x' },
-        })),
+        Array.from({ length: 101 }, (_, i) => note(`m${i}`)),
       ),
     ).toMatchObject({ reason: 'too-many' });
   });

@@ -1,6 +1,6 @@
 # 外の AI からの Editor の操作：全 Editor に共通の操作の約束
 
-設計の版 1、2026-12-12 JST。元の main は `69daf37d`。段 O1 は、この設計と同じ PR で `packages/artifact-kinds/src/operations.ts` に入れた。
+設計の版 2（Ryo 2026-12-12 の見直しを反映）、2026-12-12 JST。元の main は `69daf37d`。段 O1 は、この設計と同じ PR で `packages/artifact-kinds/src/operations.ts` に入れた。
 PaoBub の外の操作役（AI の代理、PaoBub #730）から、OEP の全 Editor の中身を「操作の案」として扱えるようにする。
 Editor ごとに専用の口（PaoBub の MCP の道具・Editor ごとの JSON の形）を作らず、今ある `operations@0-draft` の約束を
 組み込みの Editor にも広げて、ひとつの形にそろえる（Ryo 2026-12-12「全Editorを進めて、なるべく共通化して」）。
@@ -41,35 +41,41 @@ OEP は今までどおり、AI を動かさない・prompt を作らない・権
 
 ### 2.1 組み込みの Editor も同じ宣言を持つ（K1）
 
-`KindDefinition` に、任意の `operations` を足す。形は `operations@0-draft` の Extension とまったく同じにする。
+`KindDefinition` に、任意の `operations` を足す。宣言と package のコードは `operations@0-draft` の Extension とまったく同じ形。
 
 ```ts
-interface KindDefinition<C> {
-  // …今までの欄
-  /** operations@0-draft と同じ宣言と package のコード。無ければ共通の操作（§2.2）だけ */
-  operations?: { declarations: readonly OperationDeclaration[]; adapter: OperationsAdapter<C> };
+interface KindOperations<C> {
+  declarations: readonly OperationDeclaration[]; // operations@0-draft と同じ
+  adapter: OperationsAdapter<C>; // checkInput・command（headless）
+  /** content.patch で書き換えてよい場所（JSON Pointer。* は 1 段、末尾の /** は下の全部）。無ければ content.patch を出さない */
+  patch?: { writable: readonly string[] };
+  /** 種類ごとの制限。どの操作（content.patch も）の前後にも呼ぶ。理由を返せば断る */
+  checkChange?(before: C, after: C): string[];
 }
 ```
 
-- 宣言は `operationDeclarationProblems` で登録の時に確かめる（数・大きさ・形の上限も Extension と同じ）。
-- `registerKind` は宣言を凍結して `RegisteredKind.operations` に出す。`KindRegistry.operationsOf(kind)` で、
-  その種類で使える操作の宣言（共通の操作を含む）を 1 か所で読める。Host が手で一覧を持たない。
+- 宣言は `operationDeclarationProblems` で登録の時に確かめる（数・大きさ・形の上限も Extension と同じ）。`content.patch` を自分で宣言し直すのは断る。
+- `registerKind` は宣言・書き換えてよい場所の写しを**下まで凍結**して出す。登録した後に、呼んだ側が持つ値を変えても宣言は変わらない。
+- `KindRegistry.operationsOf(kind)` で、その種類で使える操作の宣言（共通の操作を含む）を 1 か所で読める。Host が手で一覧を持たない。
 - `./kind` は今までどおり React を読まない。`adapter` も headless（Node で動く）でなければならない。
 
-### 2.2 全 Editor に共通の操作（K2）
+### 2.2 共通の操作 `content.patch`：種類が開いた場所だけ（K2）
 
-どの種類にも、宣言を書かずに次の 2 つが使える。`artifact-kinds` の headless の module に置く。
+| ID              | 版      | 入力                                                                                                                      | 何をするか                                                                        |
+| --------------- | ------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `content.patch` | `1.0.0` | `ops`：JSON Patch（RFC 6902、`value` は JSON の文字列）の `test`・`add`・`remove`・`replace`・`move`・`copy`、最大 200 件 | native の中身の JSON を直に変える。種類が `patch.writable` を宣言したときだけ出る |
+| `text.replace`  | `1.0.0` | `selector`・`before`・`after`                                                                                             | 今の `editor-host` のもの。`native.text` を持つ種類だけ                           |
 
-| ID              | 版      | 入力                                                                                                                      | 何をするか                                                                                                                                                                         |
-| --------------- | ------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `content.patch` | `1.0.0` | `ops`：JSON Patch（RFC 6902、`value` は JSON の文字列）の `test`・`add`・`remove`・`replace`・`move`・`copy`、最大 200 件 | native の中身の JSON を直に変える。**変える場所ごとに `test` で元の値を言うこと**（`remove`・`replace`・`move` の元。無ければ断る）。適用の後に `kind.validate` を通らなければ断る |
-| `text.replace`  | `1.0.0` | `selector`・`before`・`after`                                                                                             | 今の `editor-host` のもの。`native.text` を持つ種類だけ                                                                                                                            |
+`content.patch` は「種類の制限の外から中身を書き換える裏口」にしない（Ryo 見直し P1）。次をすべて通らなければ断る。
 
-- `content.patch` は、意味の操作が無い種類でも、AI が案を出せるようにする最後の手段。意味の操作（§2.3）がある種類では、
-  Host が意味の操作を先に勧める（MCP の道具の説明と、案の一覧で「中身の直の書き換え」と分けて出す）。
-- 上限：入力は今の `OPERATION_LIMITS.inputBytes`（20 KiB）。大きな中身（画像・メッシュ・CAD の形状）を入れる操作は、
-  `content.patch` では受けない（`add`・`replace` の値は 16 KiB まで、バイナリの欄・`src` の data URL は断る）。
-- `test` が合わないとき（元の値が変わった）は `stale-value`、適用できないパスは `missing-target`、validate を通らなければ `invalid-content` で断る。
+1. **書き換えてよい場所**：前後を比べて変わった場所（JSON Pointer）が、全部 `patch.writable` の中にあること（`not-writable`）。
+   たとえば Whiteboard が `/nodes/*/text` だけを開けば、`content.patch` で図形を増やしたり消したりはできない。
+2. **種類ごとの制限**：`checkChange(before, after)`（`not-writable`）。宣言した意味の操作にも同じものを通す。
+3. **中身の確かめ**：`kind.validate`（`invalid-content`）。
+4. **元の値**（P2）：`remove`・`replace`・`move` の元、`copy`・`add` で既にある欄を上書きする先は、先に同じ場所（かその上）を `test` で言うこと。
+   無ければ入力の形で断り、`test` が今の値と合わなければ `stale-value`。`__proto__` などの名前と data URL の値は断る。
+
+意味の操作（§2.3）がある種類では、Host は意味の操作を先に勧める（MCP の道具の説明と、案の一覧で「中身の直の書き換え」と分けて出す）。
 
 ### 2.3 Editor ごとの意味の操作（K3）
 
@@ -99,26 +105,36 @@ interface KindDefinition<C> {
 `status: 'ready'`、`changes` の各要素は `property` に JSON Pointer、`units` は `unknown` とし、domain の adapter があればそちらを使う。
 Geo・CAD は座標系・単位を言えないので、数の欄は `units: 'unknown'` と明示し、人に「単位を確かめて」と出す。
 
-### 2.5 Host が使う口（K5）
+### 2.5 Host が使う口（K5）と、案と採用の結び付け
 
 `@editor-platform/artifact-kinds/operations`（headless）に、Host の server が 1 本で使える関数を置く。
 
 ```ts
-prepareOperations(registry, kind, content, operations: { id; version; input }[], base):
-  | { status: 'ready'; command: EditorCommand<C>; result: C; review: ProposalReview }   // 写しに適用した結果と差分
-  | { status: 'refused'; reason; message; index }                                       // 何件目でなぜ断ったか
+prepareOperations(kind, { content, base: { artifactId, versionId?, contentHash, revision? } },
+                  { id, summary, operations: { id; version; input }[], platform }, diffAdapter?):
+  | { status: 'ready'; command; result; record: PreparedRecord;
+      review: { status: 'diff' | 'no-diff-adapter'; review } }  // 準備の成功と、差分が出せたかを分けて返す（P2）
+  | { status: 'refused'; reason; message; index }                 // 何件目でなぜ断ったか
+recheckPrepared(kind, record, { content, base }, platform):        // 採る前に照らし直す
+  | { ok: true } | { ok: false; reason: 'tampered' | 'contract-changed' | 'stale-source' | 'result-changed' }
+operationConformanceProblems(kind, sample, operations): string[]   // 各種類の試験が呼ぶ共通の確かめ
 ```
 
-- 1 つの案に入る操作は最大 100 件。全部を 1 つの `transaction` にする（採ると 1 回の Undo）。
-- 入力の確かめ（宣言）→ `checkInput` → `command` → 写しに適用 → `kind.validate` → 差分、の順。途中で 1 件でも断れば案にしない。
-- 版：`base` に Host の版（PaoBub なら作業ブランチの commit とファイルの hash）を入れ、`ProposedCommands.reads.target` に写す。
-  採るときは今の `applyHostProposal` が照らし直す。
+- **元を変えない（P1）**：Host の中身は下まで凍結した写しにして package のコードに渡す。入力も凍結する。
+  package のコードが中身を書き換えようとすれば `command-failed` で断る。途中の 1 件で断れば、案は何も残らない（全部か無しか）。
+- **結び付け（P1）**：`ready` の `record`（`PreparedRecord`）に、操作の約束の版 `agent-operations@1`・OEP の版（`platform`）・種類・
+  宣言の hash・元（成果物 ID・版 ID・中身の hash）・操作の並び（ID・版・入力）・結果の hash を入れ、全体の hash（`digest`）を付ける。
+  `base.contentHash` が渡した中身と合わなければ `stale-value` で断る。採る前に `recheckPrepared` で、記録が書き換えられていないか、
+  OEP・宣言が変わっていないか、元が変わっていないか、同じ操作で同じ結果になるかを照らし直す。Host はこの記録を、採用・保存・ゲートの結果まで 1 つの操作の記録として持つ（PaoBub AE-12・AE-13）。
+- 1 つの案に入る操作は最大 100 件。全部を 1 つの `transaction` にする（採ると 1 回の Undo）。何も変えない案は `no-change` で断る。
+- 順：入力の確かめ（宣言）→ `checkInput` → `command` → 凍結した写しに適用 → `kind.validate` → 書き換えてよい場所 → `checkChange` → 全体をもう一度流して同じ結果か → 差分。
+- 共通の確かめ `operationConformanceProblems`：元が変わらないこと、同じ入力で同じ記録になること、最後の 1 件で断れば全体が断られること。O2 以降、操作を宣言する種類はすべて自分の試験でこれを呼ぶ。
 
 ## 3. 段
 
 | 段  | 中身                                                                                                                                                                 | 目安                |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| O1  | K1（`KindDefinition.operations`・`operationsOf`）、K2（`content.patch`）、K5（`prepareOperations`）、試験                                                            | 1 PR                |
+| O1  | K1（`KindDefinition.operations`・`operationsOf`）、K2（`content.patch`）、K5（`prepareOperations`・`recheckPrepared`・共通の確かめ）、試験                           | 1 PR                |
 | O2  | K4（構造の差分）と、Design・Structured Graph・Workflow Definition の指示を `*.intents` に（Workflow Definition は `./kind` が無いので、headless の `./kind` も足す） | 1 PR                |
 | O3  | 事務の種類（document・structured-data・whiteboard・mindmap・slide・schedule ほか 6）の意味の操作                                                                     | 種類 3〜4 ずつ 3 PR |
 | O4  | 技術の種類（cad・bim ほか 11）のパラメータの操作                                                                                                                     | 2〜3 PR             |
@@ -129,22 +145,34 @@ prepareOperations(registry, kind, content, operations: { id; version; input }[],
 ## 4. Host（PaoBub）側に求めること
 
 PaoBub 側の作り（代理の操作の種類・案の置き場・MCP の道具・Editor の画面で採る口）は PaoBub のリファクタリングの後に作る。
-要件は PaoBub の `docs/design/agent-editor-operations-requirements.md`（リファクタリングの Project への入力）に書く。OEP 側が約束すること：
+要件は PaoBub の `docs/design/agent-editor-operations-requirements.md`（AE-1〜AE-14、リファクタリングの Project への入力）に書く。
+Editor が増えても PaoBub のコード・MCP の道具・案の管理の仕組みが増えない形にする。OEP 側が約束すること：
 
-- 種類ごとに使える操作は `operationsOf(kind)` だけから読める（PaoBub に手の一覧を置かない）。
+- 種類ごとに使える操作は `operationsOf(kind)` だけから読める（PaoBub に手の一覧を置かない）。Editor は PaoBub 専用のコードを持たない。
 - 案の確かめは、PaoBub の server（Node）で `prepareOperations` を 1 回呼べば済む。ブラウザも Editor の画面も要らない。
-- 採るのは今の `ArtifactEditor.propose`・`acceptProposal`。PaoBub の保存の口は、採った結果と保存する中身が同じかを照らす（#892 の構造化提案と同じ）。
+- 採る前に `recheckPrepared`。採るのは今の `ArtifactEditor.propose`・`acceptProposal`。PaoBub の保存の口は、採った結果の hash と記録の `resultHash` が同じかを照らす（#892 の構造化提案と同じ）。
 
-## 5. 範囲の外
+## 5. 範囲の外と、将来の拡張
 
-- AI を動かすこと、prompt、モデルの選択、承認の規則（Host のもの）。
-- 新しい形状を描く・画像やメッシュを入れる操作（CAD・BIM・画像）。必要になったら、参照する素材を Host が渡す形で別に決める。
-- 書き出し（PDF・PPTX・動画）と下見の画像。`export-core` を headless にする話は別の段。
-- Editor をまたぐ 1 つの案（文書と表を同時に変える）。1 つの案は 1 つの成果物。
+範囲の外（OEP が持たない）：AI を動かすこと、prompt、モデルの選択、承認の規則（Host のもの）。
 
-## 6. 決めたこと（Ryo 2026-12-12「進めて」の範囲で、推奨どおりに置いた）
+将来の拡張として残すもの（今の段では作らない。作るときも同じ操作の約束・記録・採用の流れに載せる）：
+
+- 形状を新しく作る操作（CAD・BIM のスケッチや押し出し）。
+- 素材（画像・メッシュ・テクスチャ）を足す操作。素材は Host が参照として渡す。
+- 書き出し（PDF・PPTX・動画）と下見の画像。`export-core` を headless にする話と合わせる。
+- 複数の成果物をまたぐ 1 つの案（文書と表を同時に変える）。今は 1 つの案は 1 つの成果物。
+- 外の AI が直に編集する形（PaoBub AE-14）。そのときも同じ操作の約束・作業ブランチ・確かめを通す。
+
+## 6. 決めたこと（Ryo 2026-12-12「進めて」の範囲で推奨どおりに置き、同日の見直しで D2 を直した）
 
 - D1：組み込みの Editor も `operations@0-draft` と同じ宣言の形（新しい形を作らない）。
-- D2：全種類に `content.patch` を開く。ただし元の値の `test` を必須にし、`kind.validate` を通す。意味の操作があれば、そちらを勧める。
+- D2：`content.patch` は、種類が書き換えてよい場所を宣言したときだけ開く。種類ごとの制限（`checkChange`）・元の値の `test`・`kind.validate` を必ず通す。意味の操作があれば、そちらを勧める。
 - D3：差分の adapter が無い種類も、構造の差分で人が読める形にする（「JSON の写しだけ」をやめる）。
 - D4：技術の種類は、パラメータの変更・複製・削除まで。形状を描く操作は持たない。
+
+## 7. 全 Editor が終わったときの対応表
+
+O5 で、種類ごとに次の 5 つの対応を一覧にする（`operationsOf` と各種類の試験から作り、手で書かない）：
+操作の宣言（意味の操作の数・`content.patch` の書き換えてよい場所）／入力の確かめ（宣言・`checkInput`・`checkChange`）／
+差分（domain の adapter か構造の差分か）／採用（`acceptProposal` で採れるか）／Undo（1 回で戻るか）。
