@@ -3,16 +3,21 @@ import type {
   OperationRequest,
   OperationSchema,
 } from '@editor-platform/artifact-kinds/operations';
-import { command, withCommandReads, type EditorCommand } from '@editor-platform/editor-core';
+import {
+  command,
+  selectedRoots,
+  withCommandReads,
+  type EditorCommand,
+} from '@editor-platform/editor-core';
 import {
   arrangeBoard,
   makeWhiteboardNode,
   patchNodes,
-  transformNodes,
   type WhiteboardContent,
   type WhiteboardNodeKind,
 } from './model';
 import { whiteboardProposalDiff } from './proposal-diff';
+import { transformBoardCommand } from './sections';
 
 /**
  * Whiteboard operations (docs/agent-operations-design.md K3, O3a): the board's own commands for
@@ -102,7 +107,10 @@ export const whiteboardOperations: KindOperations<WhiteboardContent> = {
           });
         case 'node.move':
           return reading(
-            editable([v.node!], transformNodes([v.node!], { dx: v.dx!, dy: v.dy!, dw: 0, dh: 0 })),
+            editable(
+              [v.node!],
+              transformBoardCommand([v.node!], { dx: v.dx!, dy: v.dy!, dw: 0, dh: 0 }),
+            ),
             [v.node!],
           );
         case 'node.set-text':
@@ -146,10 +154,12 @@ export const whiteboardOperations: KindOperations<WhiteboardContent> = {
       exempt: 'Whiteboard offers no content.patch; every change goes through its operations',
     },
     example: (d, selected) => {
-      // Selected roots only: moving a group or frame already moves what it holds.
-      const ids = d.nodes
-        .filter((n) => selected.includes(n.id) && !(n.groupId && selected.includes(n.groupId)))
-        .map((n) => n.id);
+      // Selected roots only (full ancestry, as the Surface moves them): moving a group already
+      // moves everything it holds.
+      const ids = selectedRoots(
+        d.nodes.map((n) => ({ ...n, parentId: n.groupId })),
+        selected.filter((id) => d.nodes.some((n) => n.id === id)),
+      ).map((n) => n.id);
       const nodes = ids.length ? ids : d.nodes.slice(0, 1).map((n) => n.id);
       if (!nodes.length) return undefined;
       return {

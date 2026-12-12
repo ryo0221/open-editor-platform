@@ -9,7 +9,7 @@ import {
   type PrepareKind,
 } from '@editor-platform/artifact-kinds/operations';
 import { whiteboardKind } from '@editor-platform/whiteboard/kind';
-import type { WhiteboardContent } from '@editor-platform/whiteboard/model';
+import { makeWhiteboardNode, type WhiteboardContent } from '@editor-platform/whiteboard/model';
 import { whiteboardProposalDiff } from '@editor-platform/whiteboard/proposal-diff';
 
 const kind = whiteboardKind as unknown as PrepareKind<WhiteboardContent>;
@@ -92,5 +92,52 @@ describe('agent-operations-design O3a Whiteboard operations', () => {
     const ok = await prepare([op('node.set-text', { node: 'idea', text: 'Changed' })]);
     if (ok.status !== 'ready') throw ok;
     expect((ok.result as WhiteboardContent).nodes[0].text).toBe('Changed');
+  });
+
+  it('moves like the Surface: Section membership follows the node, nested selections move once', async () => {
+    const node = base.nodes[0];
+    const sectioned: WhiteboardContent = {
+      ...base,
+      sections: [
+        {
+          id: 's1',
+          title: 'A',
+          background: '#fff',
+          bounds: { x: 0, y: 0, width: 600, height: 600 },
+        },
+        {
+          id: 's2',
+          title: 'B',
+          background: '#fff',
+          bounds: { x: 2000, y: 0, width: 600, height: 600 },
+        },
+      ],
+      nodes: [{ ...node, sectionId: 's1', bounds: { ...node.bounds, x: 100, y: 100 } }],
+    };
+    const ready = await prepareOperations(
+      kind,
+      { content: sectioned, base: { artifactId: 'w', contentHash: await contentHash(sectioned) } },
+      {
+        id: 'p',
+        summary: '',
+        platform: 'oep@test',
+        operations: [op('node.move', { node: node.id, dx: 2000, dy: 0 })],
+      },
+      reviewDiffOf(kind),
+    );
+    if (ready.status !== 'ready') throw ready;
+    expect((ready.result as WhiteboardContent).nodes[0].sectionId).toBe('s2');
+
+    const sticky = (id: string, groupId?: string) => ({ ...node, id, groupId });
+    const nested: WhiteboardContent = {
+      ...base,
+      nodes: [
+        { ...makeWhiteboardNode('group'), id: 'outer' },
+        { ...makeWhiteboardNode('group'), id: 'inner', groupId: 'outer' },
+        sticky('leaf', 'inner'),
+      ],
+    };
+    const example = whiteboardKind.operations!.conformance!.example!(nested, ['outer', 'leaf']);
+    expect(example?.operations.map((o) => o.input)).toEqual([{ node: 'outer', dx: 80, dy: 40 }]);
   });
 });
