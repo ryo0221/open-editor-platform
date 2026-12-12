@@ -171,6 +171,8 @@ import {
   type LocalProposal,
 } from './app/local-proposal';
 import { mockProposal, proposalSupported } from './app/proposal-runtime';
+import { operationDemoSupported, prepareDemoProposal } from './app/operation-proposal';
+import type { PreparedRecord } from '@editor-platform/artifact-kinds/operations';
 import { CompareView, HistoryView, compareVersions } from './app/version-views';
 import { editedDraft, openStoredRecord, storage } from './app/records';
 import { deliverComment as deliverCommentTo, type CommentAttempt } from './app/comment-delivery';
@@ -1623,24 +1625,28 @@ export default function App({
   function requestProposal() {
     if (!active) return;
     if (active.kind === 'slide') return requestSlideDocumentProposal('append');
+    const fail = (e: unknown) => setError((e as Error).message);
     try {
       if (!active.draft.baseVersionId)
         throw new Error('Save a version before requesting an external proposal');
-      const liveRevision = sessions.current.get(active.id)!.revision;
-      reviewProposal(
-        mockProposal(
-          {
-            artifact: { artifactId: active.id, versionId: active.draft.baseVersionId },
-            liveRevision,
-            selection,
-            operation: 'external-demo',
-            input: null,
-          },
-          active.draft.content,
-        ),
-      );
+      const local = sessions.current.get(active.id)!;
+      const request = {
+        artifact: { artifactId: active.id, versionId: active.draft.baseVersionId },
+        liveRevision: local.revision,
+        selection,
+        operation: 'external-demo',
+        input: null,
+      };
+      if (operationDemoSupported(local.content)) {
+        // Declared operations: prepared and checked once, then reviewed and adopted as is.
+        void prepareDemoProposal(active.kind, local.content, request)
+          .then((made) => made && reviewProposal(made.value, made.prepared))
+          .catch(fail);
+        return;
+      }
+      reviewProposal(mockProposal(request, active.draft.content));
     } catch (e) {
-      setError((e as Error).message);
+      fail(e);
     }
   }
   function rejectProposal() {
@@ -1654,7 +1660,7 @@ export default function App({
     });
   }
   /** Opens Host-built commands in the same review dialog; nothing is applied until accepted. */
-  function reviewProposal(value: ProposedCommands<Content>) {
+  function reviewProposal(value: ProposedCommands<Content>, prepared?: PreparedRecord) {
     if (!active) return;
     try {
       if (sharedSession) throw new Error('Use the shared proposal review while collaborating.');
@@ -1672,6 +1678,7 @@ export default function App({
           },
         },
         value,
+        prepared,
       );
       rejectProposal();
       setProposal(pendingReview);

@@ -86,6 +86,16 @@ describe('agent-operations-design K4 structural diff', () => {
     expect(diff.has({ l: [{ id: 'y' }] }, 'y')).toBe(true);
     expect(diff.has({ l: [{ id: 'y' }] }, 'z')).toBe(false);
   });
+  it("tells the root ('') from the empty-string key ('/') in keys and labels", () => {
+    const root = diff.diff(1, 2).changes;
+    expect(root).toEqual([
+      expect.objectContaining({ property: '', propertyLabel: 'before (root), after (root)' }),
+    ]);
+    const emptyKey = diff.diff({ '': 1 }, { '': 2 }).changes;
+    expect(emptyKey).toEqual([
+      expect.objectContaining({ property: '/', propertyLabel: 'before /, after /' }),
+    ]);
+  });
   it('lets reviewProposedCommands give a ready review for any kind', () => {
     const review = reviewProposedCommands(
       { content: { n: 'a' }, base: { artifactId: 'a' } },

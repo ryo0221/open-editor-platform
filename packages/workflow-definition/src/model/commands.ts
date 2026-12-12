@@ -393,11 +393,21 @@ export function applyWorkflowDefinitionIntents(
  */
 export function workflowDefinitionCommand(
   intents: readonly WorkflowDefinitionIntent[],
-  options: { label?: string; readOnly?: boolean; base?: OwdDefinition } = {},
+  options: {
+    label?: string;
+    readOnly?: boolean;
+    base?: OwdDefinition;
+    /**
+     * The checked result a person reviewed (an operation prepared from outside). The edit is
+     * refused unless it gives exactly this definition, so what is adopted is what was shown.
+     */
+    expect?: OwdDefinition;
+  } = {},
 ): EditorCommand<OwdDefinition> {
   if (options.readOnly) throw new Error('The workflow definition is read only');
   const frozen = clone(intents) as WorkflowDefinitionIntent[];
   const base = options.base && canonicalJson(options.base);
+  const expected = options.expect && canonicalJson(options.expect);
   if (options.base) applyWorkflowDefinitionIntents(options.base, frozen);
   return command<OwdDefinition>(
     'workflow-definition.edit',
@@ -405,7 +415,10 @@ export function workflowDefinitionCommand(
     (current) => {
       if (base !== undefined && canonicalJson(current) !== base)
         throw new Error('The workflow definition changed; review the edit again');
-      return applyWorkflowDefinitionIntents(current, frozen);
+      const next = applyWorkflowDefinitionIntents(current, frozen);
+      if (expected !== undefined && canonicalJson(next) !== expected)
+        throw new Error('The edit does not give the reviewed result; review the proposal again');
+      return next;
     },
   );
 }

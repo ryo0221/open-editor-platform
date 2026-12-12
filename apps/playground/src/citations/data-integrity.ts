@@ -13,10 +13,12 @@ export const DATA_PROJECTOR_PACKAGES = Object.freeze([
   'artifact-references',
   'calculation-core',
   'canvas-ui',
+  'collaboration-core',
   'editor-core',
   'editor-host',
   'editor-ui',
   'extension-contract',
+  'extension-runtime',
   'property-input',
   'reuse-core',
   'spatial-index',
@@ -25,7 +27,7 @@ export const DATA_PROJECTOR_PACKAGES = Object.freeze([
 ]);
 const sources = import.meta.glob<string>(
   [
-    '../../../../packages/{artifact-core,artifact-kinds,artifact-references,calculation-core,canvas-ui,editor-core,editor-host,editor-ui,extension-contract,property-input,reuse-core,spatial-index,structured-data,time-axis}/src/**/*.{ts,tsx}',
+    '../../../../packages/{artifact-core,artifact-kinds,artifact-references,calculation-core,canvas-ui,collaboration-core,editor-core,editor-host,editor-ui,extension-contract,extension-runtime,property-input,reuse-core,spatial-index,structured-data,time-axis}/src/**/*.{ts,tsx}',
     '!**/*.test.{ts,tsx}',
     '!**/testing/**',
   ],

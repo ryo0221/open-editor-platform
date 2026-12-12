@@ -18,6 +18,7 @@ import {
   type ProposalReviewBase,
   type ProposedCommands,
 } from '@editor-platform/editor-core';
+import { matchesPrepared, type PreparedRecord } from '@editor-platform/artifact-kinds/operations';
 import { isDeck } from '@editor-platform/slide/model';
 import { heldCitationsIn } from '../citations/playground-citations';
 import { validContent, type Content } from '../model';
@@ -27,6 +28,8 @@ type Draft = { content: Content; base: ProposalReviewBase; kind: string };
 export interface LocalProposal {
   value: ProposedCommands<Content>;
   review: ProposalReview<Content>;
+  /** Set when declared operations made the proposal: what adoption must still match. */
+  prepared?: PreparedRecord;
 }
 
 export function rejectLocalProposal(
@@ -151,9 +154,13 @@ function citationAdapter(draft: Draft): ProposalDiffAdapter<Content> | undefined
   };
 }
 
-export function reviewLocalProposal(draft: Draft, value: ProposedCommands<Content>): LocalProposal {
+export function reviewLocalProposal(
+  draft: Draft,
+  value: ProposedCommands<Content>,
+  prepared?: PreparedRecord,
+): LocalProposal {
   const review = reviewProposedCommands(draft, value, citationAdapter(draft));
-  return { value, review };
+  return { value, review, ...(prepared ? { prepared } : {}) };
 }
 
 export async function applyLocalProposal(
@@ -162,9 +169,12 @@ export async function applyLocalProposal(
   connection: LiveReferenceConnection,
   execute: (command: EditorCommand<Content>) => boolean,
 ): Promise<boolean> {
-  const { review, value } = proposal;
+  const { review, value, prepared } = proposal;
   if (review.status !== 'ready') throw new Error(review.message);
   const { base, preview } = review;
+  // The reviewed result is the checked result the record names (agent-operations-design §2.5).
+  if (prepared && !(await matchesPrepared(prepared, preview.content)))
+    throw new Error('The reviewed result is not the prepared result. Request a new proposal.');
   function assertCurrent() {
     const current = readEditableDraft();
     if (
@@ -209,7 +219,7 @@ export async function applyLocalProposal(
     transactionId: newId('transaction'),
     proposalId: value.id,
   });
-  if (review.domain === 'document' || review.domain === 'slide') {
+  if (prepared || review.domain === 'document' || review.domain === 'slide') {
     const apply = command.apply;
     command.apply = (content) => {
       const after = apply(content);

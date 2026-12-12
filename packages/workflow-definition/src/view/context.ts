@@ -24,7 +24,8 @@ export interface WorkflowViewContext {
   definition: OwdDefinition;
   readOnly: boolean;
   /** Applies a batch as one Host command; returns the reason when it is refused. */
-  edit: (intents: WorkflowDefinitionIntent[]) => string | undefined;
+  /** `expect`: the reviewed result the edit must give exactly (a prepared proposal). */
+  edit: (intents: WorkflowDefinitionIntent[], expect?: OwdDefinition) => string | undefined;
   selected?: OwdElementRef;
   select: (ref: OwdElementRef | undefined) => void;
   diagnostics: WorkflowDefinitionDiagnostic[];

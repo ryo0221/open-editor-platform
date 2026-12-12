@@ -109,6 +109,13 @@ interface KindOperations<C> {
 変わった場所は、前後で同じ名前の `property`（`id` で対応づけた要素は `[<id の JSON>]` と書く。例 `/items/["y"]/w`）と、`propertyLabel` に変更前と変更後の JSON Pointer（例 `before /items/1/w, after /items/0/w`）を出す。違う要素の変化が同じ名前になることはない。
 数を含む変化には、足した・消したオブジェクトや配列の中の数も含めて `units: 'unknown'` を付ける（構造からは単位や座標系を保証できない）。
 domain の adapter がある種類はそちらを使い、構造の差分は使わない。
+変更前と変更後の位置は、JSON Pointer の空文字（全体）を `(root)` と書き、空文字のキーを指す `/` と見分ける。
+`id` を持たない並び（Workflow Definition の `gates` など）は位置で対応づける。人に見せる意味の表示は、その Editor の今ある表示（Workflow Definition の「ゲートの変更」など）が受け持つ。
+
+O2b で Structured Graph（`graph.intents`、保存された図が名指す Profile で確かめる）と Workflow Definition（`definition.intents`、headless の `@editor-platform/workflow-definition/kind`）が加わった。
+どちらも domain の adapter を持たないので、共通の試験と採用は構造の差分で行う。
+Playground の External proposal demo は、操作を宣言した種類（Design・Structured Graph）では `prepareOperations` を通し、確かめた結果を見せ、採用の直前に `matchesPrepared` で同じ結果かを確かめる。
+Workflow Definition の見本の Host（`workflow-definition-host.html` の Agent proposal）は、確かめた結果を提案欄に `result` として渡す。提案欄は指示を作り直さずにその結果を見せ、適用はその結果と完全に同じときだけ通る（`workflowDefinitionCommand` の `expect`）。
 Geo・CAD は座標系・単位を言えないので、数の欄は `units: 'unknown'` と明示し、人に「単位を確かめて」と出す。
 
 ### 2.5 Host が使う口（K5）と、案と採用の結び付け

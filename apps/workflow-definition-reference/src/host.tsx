@@ -2,7 +2,13 @@
 // presentation sidecar and one Undo history, in memory only.
 import { StrictMode, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { canonicalJson, clone } from '@editor-platform/artifact-core';
+import { canonicalJson, clone, contentHash } from '@editor-platform/artifact-core';
+import {
+  matchesPrepared,
+  prepareOperations,
+  structuralDiff,
+  type PreparedRecord,
+} from '@editor-platform/artifact-kinds/operations';
 import { type EditorCommand } from '@editor-platform/editor-core';
 import { GraphBinding, type PresentationSidecar } from '@editor-platform/structured-graph/model';
 import { MindmapSurface } from '@editor-platform/mindmap';
@@ -22,9 +28,10 @@ import {
   type OwdDefinition,
   type WorkflowDefinitionCheck,
 } from '@editor-platform/workflow-definition/model';
+import { workflowDefinitionKind } from '@editor-platform/workflow-definition/kind';
 import { check as owdCheck } from '../../../packages/workflow-definition/fixtures/owd-2b837f5/src/check.mjs';
 import '@editor-platform/structured-graph/styles.css';
-import { sampleDefinition, sampleMindmap, sampleProposal } from './sample';
+import { agentIntents, sampleDefinition, sampleMindmap, sampleProposal } from './sample';
 import './host.css';
 
 interface State {
@@ -58,7 +65,8 @@ export function WorkflowDefinitionHost() {
   const [mindmap, setMindmap] = useState<MindmapContent>(clone(sampleMindmap)),
     [mindmapStatus, setMindmapStatus] = useState(''),
     [mindmapRefuses, setMindmapRefuses] = useState(false),
-    [proposal, setProposal] = useState<WorkflowDefinitionProposal>();
+    [proposal, setProposal] = useState<WorkflowDefinitionProposal>(),
+    [prepared, setPrepared] = useState<PreparedRecord>();
   const mindmapNow = useRef(mindmap),
     mindmapPast = useRef<MindmapContent[]>([]);
   mindmapNow.current = mindmap;
@@ -184,6 +192,45 @@ export function WorkflowDefinitionHost() {
       setStatus(`Import refused: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
+
+  /**
+   * An outside tool's request through the declared `definition.intents` operation
+   * (docs/agent-operations-design.md O2): prepared and checked once; the panel shows and applies
+   * that checked result only.
+   */
+  async function prepareAgentProposal() {
+    const definition = current.current.source;
+    const result = await prepareOperations(
+      workflowDefinitionKind,
+      {
+        content: definition,
+        base: { artifactId: 'reference-definition', contentHash: await contentHash(definition) },
+      },
+      {
+        id: `agent-${revision}`,
+        summary: 'Add a type check gate',
+        operations: [
+          {
+            id: 'definition.intents',
+            version: '1.0.0',
+            input: { intents: JSON.stringify(agentIntents) },
+          },
+        ],
+        platform: 'oep-workflow-definition-reference@0',
+      },
+      structuralDiff(),
+    );
+    if (result.status === 'refused') return setStatus(`Refused: ${result.message}`);
+    setPrepared(result.record);
+    setProposal({
+      label: 'ゲートを足す（外部の道具）',
+      intents: agentIntents,
+      base: definition,
+      result: result.result,
+    });
+    setStatus(`Prepared ${result.record.resultHash.slice(0, 12)}`);
+  }
+
   return (
     <main className="wd-host">
       <h1>Workflow definition reference Host</h1>
@@ -227,8 +274,17 @@ export function WorkflowDefinitionHost() {
           <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />{' '}
           OWD check
         </label>
-        <button type="button" onClick={() => setProposal(sampleProposal)}>
+        <button
+          type="button"
+          onClick={() => {
+            setPrepared(undefined);
+            setProposal(sampleProposal);
+          }}
+        >
           Propose
+        </button>
+        <button type="button" onClick={() => void prepareAgentProposal()}>
+          Agent proposal
         </button>
         <label>
           <input
@@ -270,8 +326,15 @@ export function WorkflowDefinitionHost() {
         mindmap={connection}
         proposal={proposal}
         onProposal={(decision) => {
+          const record = prepared;
           setProposal(undefined);
-          setStatus(decision === 'applied' ? 'Proposal applied' : 'Proposal rejected');
+          setPrepared(undefined);
+          if (decision !== 'applied') return setStatus('Proposal rejected');
+          if (!record) return setStatus('Proposal applied');
+          // Adoption check: the saved definition is the checked result the record names.
+          void matchesPrepared(record, current.current.source).then((same) =>
+            setStatus(same ? 'Proposal applied · matches the prepared result' : 'Mismatch'),
+          );
         }}
       />
       <section aria-label="Mind Map" className="wd-host-mindmap">

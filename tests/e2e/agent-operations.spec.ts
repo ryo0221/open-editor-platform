@@ -1,0 +1,111 @@
+import { createArtifact } from '@editor-platform/artifact-core';
+import { createDesign, insertElement, type DesignContent } from '@editor-platform/design/model';
+import { createRelationGraph, type GraphDocument } from '@editor-platform/structured-graph/model';
+import type { Page } from '@playwright/test';
+import { test, expect, nativeArtifact, save } from './fixtures';
+import { hostJson, openWorkflowHost } from './workflow-definition-fixtures';
+
+// docs/agent-operations-design.md O2: the External proposal demo goes through the kind's declared
+// operations. The review shows the checked result (shared structural diff when the kind has no
+// domain diff), applying gives exactly that result, and one Undo returns to the source.
+async function open(page: Page, kind: string, name: string, content: unknown) {
+  await page.goto('/');
+  await page.getByLabel('Import artifact', { exact: true }).setInputFiles({
+    name: `${name}.json`,
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({ ...createArtifact(kind, name, content as never), annotations: [] }),
+    ),
+  });
+  await expect(page.getByLabel('Artifact name')).toHaveValue(name);
+  await save(page, 1);
+}
+async function propose(page: Page) {
+  await page.getByRole('button', { name: 'More artifact actions', exact: true }).click();
+  await page.getByRole('button', { name: 'External proposal demo', exact: true }).click();
+  return page.getByRole('dialog', { name: 'External proposal preview' });
+}
+const changes = (page: Page) =>
+  page
+    .getByRole('region', { name: 'Proposed changes' })
+    .locator('li')
+    .evaluateAll((items) =>
+      items.map((li) => [
+        li.getAttribute('data-element-id'),
+        li.getAttribute('data-kind'),
+        li.getAttribute('data-units'),
+        li.querySelector('.proposal-place')?.textContent,
+      ]),
+    );
+
+test('Graph: the structural diff shows before/after places and unknown units, then one Undo', async ({
+  page,
+}, info) => {
+  const graph = createRelationGraph();
+  await open(page, 'structured-graph', 'Agent graph', graph);
+  const dialog = await propose(page);
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(dialog.getByLabel('Prepared operations')).toContainText('graph.intents@1.0.0');
+  expect(await changes(page)).toEqual([
+    ['agent-node-1', 'added', 'unknown', 'after /nodes/2'],
+    [graph.id, 'added', 'unknown', 'after /presentation/nodes/agent-node-1'],
+  ]);
+  await expect(dialog.locator('li[data-units="unknown"]').first()).toContainText('units unknown');
+  await page.screenshot({ path: info.outputPath('graph-agent-proposal.png') });
+  await dialog.getByRole('button', { name: 'Apply proposal', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const applied = (await nativeArtifact(page)).draft.content as GraphDocument;
+  expect(applied.nodes.map((n) => n.id)).toEqual([...graph.nodes.map((n) => n.id), 'agent-node-1']);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(((await nativeArtifact(page)).draft.content as GraphDocument).nodes).toEqual(graph.nodes);
+});
+
+test('Design: declared operations are reviewed with the Design diff and applied as checked', async ({
+  page,
+}, info) => {
+  const design = insertElement('rectangle', { id: 'box' }).apply(createDesign()) as DesignContent;
+  await open(page, 'design', 'Agent design', design);
+  const dialog = await propose(page);
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(dialog.getByLabel('Prepared operations')).toContainText('design.intents@1.0.0');
+  // The Design domain diff shows the move in design px; the name has no Design field view, so it
+  // is listed as JSON (never hidden).
+  expect(await changes(page)).toEqual([
+    ['creative-design:[null,null,"box"]', 'move', 'design-px', 'bounds'],
+  ]);
+  await expect(dialog.getByRole('group', { name: 'JSON without a semantic diff' })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('design-agent-proposal.png') });
+  await dialog.getByRole('button', { name: 'Apply proposal', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const applied = (await nativeArtifact(page)).draft.content as DesignContent;
+  const before = design.elements[0];
+  expect(applied.elements[0]).toMatchObject({
+    bounds: { ...before.bounds, x: before.bounds.x + 40 },
+    name: `${before.name} (agent)`,
+  });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(((await nativeArtifact(page)).draft.content as DesignContent).elements).toEqual(
+    design.elements,
+  );
+});
+
+test('Workflow Definition: an agent gate proposal applies only as the checked result', async ({
+  page,
+}, info) => {
+  await openWorkflowHost(page);
+  const gates = (await hostJson(page)).gates ?? [];
+  await page.getByRole('button', { name: 'Agent proposal', exact: true }).click();
+  await expect(page.getByLabel('Host status')).toContainText('Prepared ');
+  const proposal = page.getByRole('region', { name: 'Proposal' });
+  await expect(proposal).toContainText('typecheck');
+  // Nothing enters the definition until a person applies it.
+  expect((await hostJson(page)).gates ?? []).toEqual(gates);
+  await page.screenshot({ path: info.outputPath('workflow-definition-agent-proposal.png') });
+  await proposal.getByRole('button', { name: '提案を適用' }).click();
+  await expect(page.getByLabel('Host status')).toHaveText(
+    'Proposal applied · matches the prepared result',
+  );
+  expect(((await hostJson(page)).gates ?? []).map((g) => g.name)).toContain('typecheck');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect((await hostJson(page)).gates ?? []).toEqual(gates);
+});
