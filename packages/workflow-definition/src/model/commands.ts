@@ -4,6 +4,7 @@ import {
   findOwdElement,
   isOwdElementKind,
   owdCollections,
+  owdElements,
   owdIdTaken,
   owdNamespace,
   validOwdId,
@@ -46,7 +47,16 @@ export type WorkflowDefinitionIntent =
    * `min` for cites; `of`, `by`, `exempt` for covered. A rule's target sets are edited as a whole,
    * never split per pair (design §5).
    */
-  | { type: 'set-rule'; id: string; rule: OwdRecord };
+  | { type: 'set-rule'; id: string; rule: OwdRecord }
+  /**
+   * Gates (read only in the Editor views) can be changed only as proposals that a Host shows with
+   * {@link workflowDefinitionGateChanges} before a person adopts them. A gate is named by `name`
+   * within the definition's own `gates` (no `placement`) or a placement's `gates`.
+   */
+  | { type: 'add-gate'; placement?: string; gate: OwdRecord; index?: number }
+  /** Replaces the whole gate record (its `name` may change). */
+  | { type: 'set-gate'; placement?: string; name: string; gate: OwdRecord }
+  | { type: 'delete-gate'; placement?: string; name: string };
 
 /** Which fields `set-fields` may change, and whether `null` (remove) is allowed. */
 const editable: Record<OwdElementKind, Record<string, 'required' | 'optional'>> = {
@@ -205,8 +215,85 @@ function rename(definition: OwdDefinition, ref: OwdElementRef, to: unknown) {
   );
   found.id = to;
 }
+const gateWhen = ['work', 'integration', 'both'];
+/** The gate list an intent names, created on demand for an add. */
+function gateList(definition: OwdDefinition, placement: unknown, create: boolean): OwdRecord[] {
+  let holder: OwdRecord = definition as OwdRecord;
+  if (placement !== undefined) {
+    if (typeof placement !== 'string' || !placement) throw new Error('gate: invalid placement');
+    const placements = Array.isArray(definition.placements) ? definition.placements : [];
+    const found = placements.find((p) => plain(p) && p.id === placement);
+    if (!plain(found)) throw new Error(`placement ${placement} does not exist`);
+    holder = found;
+  }
+  if (!Array.isArray(holder.gates)) {
+    if (!create) throw new Error('gate: there are no gates here');
+    holder.gates = [];
+  }
+  return holder.gates as OwdRecord[];
+}
+const where = (placement: unknown) =>
+  placement === undefined ? 'the definition' : `placement ${String(placement)}`;
+/**
+ * A gate record as data: a non-empty `name` and `run`, a positive whole `limitSeconds`, `phases`
+ * naming phases of the definition (an empty list would widen the gate to every phase, so it is
+ * refused) and a known `when`. Other fields are kept as written; the Host checks them.
+ */
+function checkedGate(definition: OwdDefinition, gate: unknown): OwdRecord {
+  if (!plain(gate)) throw new Error('gate: a gate record is required');
+  if (typeof gate.name !== 'string' || !gate.name.trim()) throw new Error('gate: name is required');
+  if (typeof gate.run !== 'string' || !gate.run.trim())
+    throw new Error(`gate ${gate.name}: run is required`);
+  if (
+    gate.limitSeconds !== undefined &&
+    (!Number.isSafeInteger(gate.limitSeconds) || (gate.limitSeconds as number) <= 0)
+  )
+    throw new Error(`gate ${gate.name}: limitSeconds must be a positive whole number`);
+  if (gate.when !== undefined && !gateWhen.includes(gate.when as string))
+    throw new Error(`gate ${gate.name}: when must be work, integration or both`);
+  if (gate.phases !== undefined) {
+    if (!Array.isArray(gate.phases) || !gate.phases.length)
+      throw new Error(
+        `gate ${gate.name}: phases must name at least one phase (leave it out for every phase)`,
+      );
+    const phases = new Set(owdElements(definition, 'phase').map((p) => p.id));
+    for (const id of gate.phases)
+      if (typeof id !== 'string' || !phases.has(id))
+        throw new Error(`gate ${gate.name}: phase ${String(id)} does not exist`);
+  }
+  return clone(gate as OwdJson) as OwdRecord;
+}
+function applyGateIntent(
+  definition: OwdDefinition,
+  intent: Extract<WorkflowDefinitionIntent, { type: 'add-gate' | 'set-gate' | 'delete-gate' }>,
+) {
+  const list = gateList(definition, intent.placement, intent.type === 'add-gate');
+  const at = (n: unknown) => {
+    const i = list.findIndex((g) => plain(g) && g.name === n);
+    if (i < 0) throw new Error(`gate ${String(n)} does not exist in ${where(intent.placement)}`);
+    return i;
+  };
+  const taken = (n: unknown, except = -1) => {
+    if (list.some((g, i) => i !== except && plain(g) && g.name === n))
+      throw new Error(`gate ${String(n)} already exists in ${where(intent.placement)}`);
+  };
+  if (intent.type === 'add-gate') {
+    const gate = checkedGate(definition, intent.gate);
+    taken(gate.name);
+    list.splice(indexIn(intent.index, list.length), 0, gate);
+  } else if (intent.type === 'set-gate') {
+    const i = at(intent.name);
+    const gate = checkedGate(definition, intent.gate);
+    taken(gate.name, i);
+    list[i] = gate;
+  } else list.splice(at(intent.name), 1);
+}
 function applyIntent(definition: OwdDefinition, intent: WorkflowDefinitionIntent) {
   if (!plain(intent)) throw new Error('Invalid workflow definition intent');
+  if (intent.type === 'add-gate' || intent.type === 'set-gate' || intent.type === 'delete-gate') {
+    applyGateIntent(definition, intent);
+    return;
+  }
   if (intent.type === 'set-definition') {
     setFields(definition, intent.fields, definitionFields, 'definition');
     return;
