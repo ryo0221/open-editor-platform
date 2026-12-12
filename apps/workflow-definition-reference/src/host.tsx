@@ -6,6 +6,7 @@ import { canonicalJson, clone, contentHash } from '@editor-platform/artifact-cor
 import {
   matchesPrepared,
   prepareOperations,
+  recheckPrepared,
   structuralDiff,
   type PreparedRecord,
 } from '@editor-platform/artifact-kinds/operations';
@@ -45,6 +46,8 @@ interface Record {
 }
 /** The reference check: the pinned OWD copy (format 1 and 2), injected as a real Host would inject its own. */
 const check: WorkflowDefinitionCheck = (definition) => owdCheck(definition);
+
+const AGENT_PLATFORM = 'oep-workflow-definition-reference@0';
 
 export function WorkflowDefinitionHost() {
   const [state, setState] = useState<State>({ source: clone(sampleDefinition) });
@@ -216,17 +219,36 @@ export function WorkflowDefinitionHost() {
             input: { intents: JSON.stringify(agentIntents) },
           },
         ],
-        platform: 'oep-workflow-definition-reference@0',
+        platform: AGENT_PLATFORM,
       },
       structuralDiff(),
     );
     if (result.status === 'refused') return setStatus(`Refused: ${result.message}`);
-    setPrepared(result.record);
+    const record = result.record;
+    setPrepared(record);
     setProposal({
       label: 'ゲートを足す（外部の道具）',
       intents: agentIntents,
       base: definition,
       result: result.result,
+      // Right before adoption: the record still holds for the definition as it is now.
+      recheck: async (now) => {
+        const checked = await recheckPrepared(
+          workflowDefinitionKind,
+          record,
+          {
+            content: now,
+            base: { artifactId: 'reference-definition', contentHash: await contentHash(now) },
+          },
+          AGENT_PLATFORM,
+          structuralDiff(),
+        );
+        if (!checked.ok) {
+          setStatus(`Recheck refused: ${checked.reason}`);
+          throw new Error(`提案はもう成り立ちません（${checked.reason}）：${checked.message}`);
+        }
+        return checked.result;
+      },
     });
     setStatus(`Prepared ${result.record.resultHash.slice(0, 12)}`);
   }

@@ -1,6 +1,7 @@
 import { contentHash, newId } from '@editor-platform/artifact-core';
 import {
   prepareOperations,
+  recheckPrepared,
   structuralDiff,
   type OperationRequest,
   type PrepareKind,
@@ -119,4 +120,34 @@ export async function prepareDemoProposal(
       commands: [result.command],
     },
   };
+}
+
+/**
+ * Right before adoption (agent-operations-design §2.5): the record still holds for the draft as
+ * it is now (same source, kind contract and platform, same result), with the same diff adapter
+ * it was prepared with. Returns the result adoption must give.
+ */
+export async function recheckDemoProposal(
+  kindName: string,
+  record: PreparedRecord,
+  current: { content: Content; artifactId: string; versionId?: string },
+): Promise<Content> {
+  const kind = kindRegistry.get(kindName) as unknown as PrepareKind<Content> | undefined;
+  const checked = await recheckPrepared(
+    kind,
+    record,
+    {
+      content: current.content,
+      base: {
+        artifactId: current.artifactId,
+        versionId: current.versionId,
+        contentHash: await contentHash(current.content),
+      },
+    },
+    PLAYGROUND_PLATFORM,
+    operationDiff(current.content),
+  );
+  if (!checked.ok)
+    throw new Error(`The proposal no longer holds (${checked.reason}): ${checked.message}`);
+  return checked.result;
 }

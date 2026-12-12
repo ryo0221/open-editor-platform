@@ -23,6 +23,7 @@ import { isDeck } from '@editor-platform/slide/model';
 import { heldCitationsIn } from '../citations/playground-citations';
 import { validContent, type Content } from '../model';
 import { proposalAdapter } from './proposal-runtime';
+import { recheckDemoProposal } from './operation-proposal';
 
 type Draft = { content: Content; base: ProposalReviewBase; kind: string };
 export interface LocalProposal {
@@ -172,9 +173,22 @@ export async function applyLocalProposal(
   const { review, value, prepared } = proposal;
   if (review.status !== 'ready') throw new Error(review.message);
   const { base, preview } = review;
-  // The reviewed result is the checked result the record names (agent-operations-design §2.5).
-  if (prepared && !(await matchesPrepared(prepared, preview.content)))
-    throw new Error('The reviewed result is not the prepared result. Request a new proposal.');
+  // The reviewed result is the checked result the record names, and the record still holds for
+  // the draft as it is now (recheckPrepared, agent-operations-design §2.5).
+  if (prepared) {
+    if (!(await matchesPrepared(prepared, preview.content)))
+      throw new Error('The reviewed result is not the prepared result. Request a new proposal.');
+    const current = readEditableDraft();
+    const rechecked = await recheckDemoProposal(current.kind, prepared, {
+      content: current.content,
+      artifactId: current.base.artifactId,
+      versionId: current.base.versionId,
+    });
+    if (!(await matchesPrepared(prepared, rechecked)))
+      throw new Error(
+        'The rechecked result differs from the reviewed one. Request a new proposal.',
+      );
+  }
   function assertCurrent() {
     const current = readEditableDraft();
     if (

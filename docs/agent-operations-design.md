@@ -114,8 +114,9 @@ domain の adapter がある種類はそちらを使い、構造の差分は使�
 
 O2b で Structured Graph（`graph.intents`、保存された図が名指す Profile で確かめる）と Workflow Definition（`definition.intents`、headless の `@editor-platform/workflow-definition/kind`）が加わった。
 どちらも domain の adapter を持たないので、共通の試験と採用は構造の差分で行う。
-Playground の External proposal demo は、操作を宣言した種類（Design・Structured Graph）では `prepareOperations` を通し、確かめた結果を見せ、採用の直前に `matchesPrepared` で同じ結果かを確かめる。
-Workflow Definition の見本の Host（`workflow-definition-host.html` の Agent proposal）は、確かめた結果を提案欄に `result` として渡す。提案欄は指示を作り直さずにその結果を見せ、適用はその結果と完全に同じときだけ通る（`workflowDefinitionCommand` の `expect`）。
+Playground の External proposal demo は、操作を宣言した種類（Design・Structured Graph）では `prepareOperations` を通し、確かめた結果を見せ、採用の直前に `recheckPrepared`（準備と同じ種類・platform・差分の adapter で、今の下書きに対して）と `matchesPrepared` で同じ結果かを確かめる。
+Workflow Definition の見本の Host（`workflow-definition-host.html` の Agent proposal）は、確かめた結果を提案欄に `result` として渡す。提案欄は指示を作り直さずにその結果を見せ、適用は、Host が渡す `recheck`（見本では `recheckPrepared`）を今の定義で通し、その結果と完全に同じときだけ通る（`workflowDefinitionCommand` の `expect`）。
+実際の経路はどちらも、宣言（`operationsOf`）→ 準備と確かめ（`prepareOperations`）→ 確かめた結果の差分 → 採用前の再検証（`recheckPrepared`）→ 採用と照合（`matchesPrepared`）→ 既存の履歴で Undo、の順に通る。
 Geo・CAD は座標系・単位を言えないので、数の欄は `units: 'unknown'` と明示し、人に「単位を確かめて」と出す。
 
 ### 2.5 Host が使う口（K5）と、案と採用の結び付け

@@ -28,6 +28,12 @@ export interface WorkflowDefinitionProposal {
    * this result without running the intents again, and applying must give exactly it.
    */
   result?: OwdDefinition;
+  /**
+   * The Host's check right before adoption (for a prepared proposal, `recheckPrepared`): given the
+   * definition as it is now, it gives the result adoption must produce, or throws why the proposal
+   * no longer holds. The panel applies only when that result is `result`.
+   */
+  recheck?: (current: OwdDefinition) => Promise<OwdDefinition>;
 }
 const words = { added: '追加', removed: '削除', changed: '変更', moved: '移動' };
 const looseWords: Record<GateLoosening, string> = {
@@ -164,9 +170,21 @@ export function ProposalPanel({
         disabled={readOnly || !!refused}
         onClick={() => {
           if (stale) return;
-          const reason = edit(proposal.intents, proposal.result);
-          setFailed(reason);
-          if (!reason) resolve('applied');
+          const adopt = () => {
+            const reason = edit(proposal.intents, proposal.result);
+            setFailed(reason);
+            if (!reason) resolve('applied');
+          };
+          if (!proposal.recheck) return adopt();
+          setFailed(undefined);
+          proposal
+            .recheck(definition)
+            .then((again) => {
+              if (proposal.result && canonicalJson(again) !== canonicalJson(proposal.result))
+                throw new Error('再検証の結果が、見せた結果と違います');
+              adopt();
+            })
+            .catch((e: unknown) => setFailed(e instanceof Error ? e.message : String(e)));
         }}
       >
         提案を適用
