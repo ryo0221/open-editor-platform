@@ -144,4 +144,45 @@ describe('workflowDefinitionGateChanges', () => {
     });
     expect(workflowDefinitionGateChanges(d, d)).toEqual([]);
   });
+  it('shows the definition gates a placement stops running when it gets a list of its own (Codex on #176)', () => {
+    const { d } = base();
+    d.placements = [{ id: 'web' }, { id: 'api', gates: [] }];
+    const own = { name: 'extra', run: 'npm run extra' };
+    const after = {
+      ...d,
+      placements: [
+        { id: 'web', gates: [own] },
+        { id: 'api', gates: [] },
+      ],
+    };
+    const changes = workflowDefinitionGateChanges(d, after as OwdDefinition);
+    expect(
+      changes.map((c) => [c.placement, c.name, c.change, c.loosened, !!c.inheritedBefore]),
+    ).toEqual([
+      ['web', 'extra', 'added', [], false],
+      ['web', 'lint', 'removed', ['removed'], true],
+      ['web', 'unit', 'removed', ['removed'], true],
+    ]);
+    // a placement that keeps running the definition's gates changes with them, shown once for the definition
+    const rootOnly = { ...d, gates: [...(d.gates as unknown[]), { name: 'more', run: 'true' }] };
+    expect(
+      workflowDefinitionGateChanges(d, rootOnly as OwdDefinition).map((c) => [c.placement, c.name]),
+    ).toEqual([['', 'more']]);
+    // dropping the own list brings the definition's gates back: shown as added to that placement
+    const back = { ...after, placements: [{ id: 'web' }, { id: 'api' }] };
+    expect(
+      workflowDefinitionGateChanges(after as OwdDefinition, back as OwdDefinition).map((c) => [
+        c.placement,
+        c.name,
+        c.change,
+        !!c.inheritedAfter,
+      ]),
+    ).toEqual([
+      ['web', 'lint', 'added', true],
+      ['web', 'unit', 'added', true],
+      ['api', 'lint', 'added', true],
+      ['api', 'unit', 'added', true],
+      ['web', 'extra', 'removed', false],
+    ]);
+  });
 });

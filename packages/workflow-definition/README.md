@@ -16,8 +16,9 @@ JSON definition that a Host owns. It adds no artifact kind. The design is
   placement's) for headless proposals only; the Editor views keep gates read only.
 - `workflowDefinitionGateChanges`: each gate change of a proposal with the full command, the record
   before and after, the phases it affects and how it checks less (`removed`, `phases-narrowed`,
-  `timing-narrowed`, `command-changed`, `fields-removed`, `limit-raised`). A Host shows these and
-  runs no changed gate until a person adopts the proposal.
+  `timing-narrowed`, `command-changed`, `fields-removed`, `limit-raised`). Placements compare the
+  gates they run: giving a placement its own list shows the definition's gates it stops running
+  (`inheritedBefore`). A Host shows these and runs no changed gate until a person adopts the proposal.
 - `structureDiagnostics`, `cycleDiagnostics`, `mapCheckResults`, `workflowDefinitionDiagnostics`:
   this Editor's checks and the Host's injected OWD `check`, mapped to elements by leading word and
   ID or JSON Pointer. Without a check the diagnostics say that the Host does not check.

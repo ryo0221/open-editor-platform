@@ -83,20 +83,41 @@ export interface GateChange {
   /** phases the change affects: where it ran before and where it runs after */
   phasesBefore?: GatePhases;
   phasesAfter?: GatePhases;
+  /**
+   * A placement without its own `gates` runs the definition's gates; one with its own list runs only
+   * that list. `inheritedBefore` / `inheritedAfter` mark a side where the placement ran the
+   * definition's gate (so adding a placement's first gate shows the definition's gates it displaces).
+   */
+  inheritedBefore?: true;
+  inheritedAfter?: true;
   loosened: GateLoosening[];
 }
 
+type GateRecord = { placement: string; gate: Record<string, unknown>; inherited?: true };
+/** The gates each place runs: the definition's own, and per placement its own list or else the definition's. */
 const gateRecords = (definition: OwdDefinition) => {
-  const out: { placement: string; gate: Record<string, unknown> }[] = [];
-  const of = (placement: string, gates: unknown) => {
+  const out: GateRecord[] = [];
+  const of = (placement: string, gates: unknown, inherited?: true) => {
     for (const g of Array.isArray(gates) ? gates : [])
-      if (isRecord(g)) out.push({ placement, gate: g });
+      if (isRecord(g)) out.push({ placement, gate: g, ...(inherited ? { inherited } : {}) });
   };
   of('', definition.gates);
   for (const p of Array.isArray(definition.placements) ? definition.placements : [])
-    if (isRecord(p)) of(typeof p.id === 'string' ? p.id : '', p.gates);
+    if (isRecord(p) && typeof p.id === 'string' && p.id)
+      if (Array.isArray(p.gates)) of(p.id, p.gates);
+      else of(p.id, definition.gates, true);
   return out;
 };
+/** Whether the placement runs the definition's gates (has no list of its own, even an empty one). */
+const inheritsOn = (definition: OwdDefinition, placement: string) =>
+  !(Array.isArray(definition.placements) ? definition.placements : []).some(
+    (p) => isRecord(p) && p.id === placement && Array.isArray(p.gates),
+  );
+/** The inheritance marks of a change (left out when the placement ran its own gates on that side). */
+const inheritedOf = (before?: GateRecord, after?: GateRecord) => ({
+  ...(before?.inherited ? { inheritedBefore: true as const } : {}),
+  ...(after?.inherited ? { inheritedAfter: true as const } : {}),
+});
 const phasesOf = (g: Record<string, unknown>): GatePhases =>
   Array.isArray(g.phases) && g.phases.length
     ? g.phases.filter((x): x is string => typeof x === 'string')
@@ -150,9 +171,12 @@ export function workflowDefinitionGateChanges(
   const was = new Map(a.map((x) => [key(x), x])),
     now = new Map(b.map((x) => [key(x), x]));
   const out: GateChange[] = [];
+  // A placement that runs the definition's gates on both sides changes with them: the definition's own entry shows it once
+  const both = (x?: GateRecord, y?: GateRecord) => !!x?.inherited && !!y?.inherited;
   for (const x of b) {
     const old = was.get(key(x));
     const name = String(x.gate.name ?? '');
+    if (both(old, x) || (!old && x.inherited && inheritsOn(before, x.placement))) continue;
     if (!old)
       out.push({
         placement: x.placement,
@@ -161,6 +185,7 @@ export function workflowDefinitionGateChanges(
         after: x.gate,
         runAfter: String(x.gate.run ?? ''),
         phasesAfter: phasesOf(x.gate),
+        ...inheritedOf(undefined, x),
         loosened: [],
       });
     else if (!same(old.gate, x.gate))
@@ -174,11 +199,12 @@ export function workflowDefinitionGateChanges(
         runAfter: String(x.gate.run ?? ''),
         phasesBefore: phasesOf(old.gate),
         phasesAfter: phasesOf(x.gate),
+        ...inheritedOf(old, x),
         loosened: loosening(old.gate, x.gate),
       });
   }
   for (const x of a)
-    if (!now.has(key(x)))
+    if (!now.has(key(x)) && !(x.inherited && inheritsOn(after, x.placement)))
       out.push({
         placement: x.placement,
         name: String(x.gate.name ?? ''),
@@ -186,6 +212,7 @@ export function workflowDefinitionGateChanges(
         before: x.gate,
         runBefore: String(x.gate.run ?? ''),
         phasesBefore: phasesOf(x.gate),
+        ...inheritedOf(x),
         loosened: ['removed'],
       });
   return out;
