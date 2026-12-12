@@ -173,8 +173,13 @@ for (const kind of ['whiteboard', 'data'] as const) {
       mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify(record)),
     });
-    if (kind === 'data')
-      await page.getByLabel('Data projection', { exact: true }).selectOption('Chart');
+    if (kind === 'data') {
+      // The import replaces the record asynchronously; a projection chosen before it lands is lost.
+      await expect(page.getByRole('columnheader', { name: /日本語の合計/ })).toBeVisible();
+      const projection = page.getByLabel('Data projection', { exact: true });
+      await projection.selectOption('Chart');
+      await expect(projection).toHaveValue(/chart/i);
+    }
     await page
       .getByRole('button', {
         name: kind === 'data' ? 'Export data' : 'Export whiteboard',
