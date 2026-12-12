@@ -16,9 +16,6 @@ import { kindRegistry } from '../model';
  * (`npx vitest run apps/playground/src/kinds/operations-coverage.test.ts -u` after a change).
  */
 const planned: Record<string, string> = {
-  document: 'O3b',
-  slide: 'O3b',
-  schedule: 'O3b',
   estimate: 'O3c',
   analysis: 'O3c',
   'business-process': 'O3c',

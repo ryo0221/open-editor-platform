@@ -1,5 +1,8 @@
 import { createArtifact } from '@editor-platform/artifact-core';
 import { createDesign, insertElement, type DesignContent } from '@editor-platform/design/model';
+import { documentKind } from '@editor-platform/document/kind';
+import { scheduleKind } from '@editor-platform/schedule/kind';
+import { slideKind } from '@editor-platform/slide/kind';
 import { createMindmap, type MindmapContent } from '@editor-platform/mindmap-core';
 import { createRelationGraph, type GraphDocument } from '@editor-platform/structured-graph/model';
 import type { Page } from '@playwright/test';
@@ -115,6 +118,52 @@ test('Mind Map: edit-branch is reviewed with the shared structural diff, then on
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   expect(((await nativeArtifact(page)).draft.content as MindmapContent).nodes).toEqual(map.nodes);
 });
+
+// O3b: Document, Slide Deck and Schedule go through their declared operations the same way.
+for (const [label, kind, content, operation, check] of [
+  [
+    'Document',
+    'document',
+    documentKind.operations!.conformance!.content(),
+    'text.replace@1.0.0',
+    (c: unknown) => (c as { blocks: { text: string }[] }).blocks[0].text === 'PLAN',
+  ],
+  [
+    'Slide Deck',
+    'slide',
+    slideKind.operations!.conformance!.content(),
+    'object.move@1.0.0',
+    (c: unknown) =>
+      (c as { slides: { objects: { bounds: { x: number } }[] }[] }).slides[0].objects[0].bounds
+        .x === 105,
+  ],
+  [
+    'Schedule',
+    'schedule',
+    scheduleKind(() => 'Asia/Tokyo').operations!.conformance!.content(),
+    'event.move@1.0.0',
+    (c: unknown) =>
+      (c as { events: { time: { startLocal: string } }[] }).events[0].time.startLocal ===
+      '2026-12-15T10:00',
+  ],
+] as const) {
+  test(`${label}: declared operations are prepared, applied as checked, then one Undo`, async ({
+    page,
+  }, info) => {
+    await open(page, kind, `Agent ${label}`, content);
+    const dialog = await propose(page);
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
+    await expect(dialog.getByLabel('Prepared operations')).toContainText(operation);
+    expect((await changes(page)).length).toBeGreaterThan(0);
+    await page.screenshot({ path: info.outputPath(`${kind}-agent-proposal.png`) });
+    await dialog.getByRole('button', { name: 'Apply proposal', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(check((await nativeArtifact(page)).draft.content)).toBe(true);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect((await nativeArtifact(page)).draft.content).toEqual(content);
+  });
+}
 
 test('Workflow Definition: an agent gate proposal applies only as the checked result', async ({
   page,

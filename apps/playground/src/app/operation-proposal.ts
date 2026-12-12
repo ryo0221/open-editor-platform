@@ -46,6 +46,7 @@ export async function prepareDemoProposal(
   const demo = conformance?.example?.(
     content,
     request.selection?.addresses.map((a) => a.elementId) ?? [],
+    request.selection?.addresses ?? [],
   );
   if (!kind || !demo) return undefined;
   const id = newId('proposal');
