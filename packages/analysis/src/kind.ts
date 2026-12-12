@@ -1,3 +1,4 @@
+import { analysisOperations } from './kind-operations';
 import { defineKind } from '@editor-platform/artifact-kinds';
 import { createAnalysis, isAnalysis, type AnalysisDocument } from '@editor-platform/analysis-core';
 
@@ -11,4 +12,5 @@ export const analysisKind = defineKind<AnalysisDocument>({
   creatable: true,
   create: (count) => ({ name: `計算・分析ノート ${count}`, content: createAnalysis() }),
   validate: isAnalysis,
+  operations: analysisOperations,
 });

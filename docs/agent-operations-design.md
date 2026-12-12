@@ -180,6 +180,7 @@ operationConformanceProblems(kind, sample, operations): string[]   // 各種類�
 - 全種類の対応表は `docs/agent-operations-support.md`。Playground の試験が kindRegistry の全種類から作り、手で書かない。操作の無い種類は「NOT RUN」と予定の段を書き、免除した約束は「exempt」と理由を書く。Skip・未実施を成功と数えない。
 - O3b：Document は全ての変更を engine（ProseMirror）の局所編集の確かめに通す（`text.replace`・`block.insert`・`block.delete`・`block.move`）。Slide Deck はページと図形の操作で、鍵・非表示の規則を守る。Slide の差分の adapter はまだ無いので構造の差分。Schedule は予定の追加・移動・名前・削除（時刻は Schedule の帯の壁時計）。`example` は選択の住所（文字の範囲）も受け取れる。Slide の demo は、元にする保存済みの文書があるときだけ文書からページを作る流れを見せる。
 - O3c-1：自分の model に「編集のまとめ」（`prepare…Edit(snapshot, edits)`）がある種類（業務プロセス・事業収支・KPIツリー）は、共通の `editBatchOperations` で 1 つの操作（`process.edits`・`finance.edits`・`kpi.edits`、まとめは JSON の文字）にする。edit 一つずつの確かめは model がする。差分は、種類が自分の要素の一覧を渡すだけの共通の `entriesDiff`（Playground にあった業務プロセス・事業収支の差分をここへ移した）。
+- O3c-2：React UI（`reactUiCommand`）も同じ `editBatchOperations` で `ui.edits` にする。置けるのは Host が文書に登録した部品だけ。Fiction Map は model の変更の口（`prepareFictionMapChange`）を `map.change` 1 つにする。見積・積算と計算・分析ノートは model が文書を丸ごと置き換える作りなので、自分の操作は持たず、共通の `content.patch` だけを、書いてよい場所を絞って開く（共通の `patchOnlyOperations`）。通貨・端数・計算記録・取り込んだ元 Data・実行結果は閉じたまま。見積では、既存の数量・単価の出どころ（品質・元 Data）は変えられず、測った値・元のある単価は上書き（理由つき）でしか変えられず、新しい数量・単価は手入力で元なしにする（`checkChange`）。Code Review（比べる文は元から読む版で、エージェントは注釈で意見を書く）と File Viewer（中身は取り込んだバイト列で、JSON ではない）は、わざと操作を持たず、その理由を対応表に書く。
 - Mind Map の `edit-branch` は、`link`（object か null）が宣言の型で表せないので、代理の宣言からは外す。
 
 各段で、その段の種類の Playground の `External proposal demo` から、宣言した操作の案を作って採れることを E2E で確かめる。

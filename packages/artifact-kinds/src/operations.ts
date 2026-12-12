@@ -977,3 +977,41 @@ export const editBatchRequest = (id: string, edits: unknown[]): OperationRequest
   version: '1.0.0',
   input: { edits: JSON.stringify(edits) },
 });
+
+/**
+ * Declarations and adapter for a kind that offers only the shared `content.patch`: its model
+ * replaces the whole document after its own validation, so there is no smaller command to wrap.
+ * `writable` names the places an agent may change; `checkChange` holds the model's own rules.
+ */
+export function patchOnlyOperations<C>(
+  writable: readonly string[],
+  checkChange: (before: C, after: C) => readonly string[],
+): Pick<KindOperations<C>, 'declarations' | 'adapter' | 'patch' | 'checkChange'> {
+  const none = 'the kind declares no operations of its own; use content.patch';
+  return {
+    declarations: [],
+    adapter: {
+      checkInput: () => [none],
+      command: () => {
+        throw new Error(none);
+      },
+    },
+    patch: { writable },
+    checkChange,
+  };
+}
+/** A `content.patch` request that replaces each place after testing its old value. */
+export function replaceRequest(
+  changes: readonly { path: string; before: unknown; after: unknown }[],
+): OperationRequest {
+  return {
+    id: CONTENT_PATCH.id,
+    version: CONTENT_PATCH.version,
+    input: {
+      ops: changes.flatMap((c) => [
+        { op: 'test', path: c.path, value: JSON.stringify(c.before) },
+        { op: 'replace', path: c.path, value: JSON.stringify(c.after) },
+      ]),
+    },
+  };
+}

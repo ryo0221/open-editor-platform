@@ -1,3 +1,4 @@
+import { fictionMapOperations } from './kind-operations';
 import { defineKind } from '@editor-platform/artifact-kinds';
 import { createFictionMap, validateFictionMap, type FictionMapContent } from './model';
 
@@ -11,4 +12,5 @@ export const fictionMapKind = defineKind<FictionMapContent>({
   creatable: true,
   create: (count) => ({ name: `Fiction Map ${count}`, content: createFictionMap() }),
   validate: (content): content is FictionMapContent => validateFictionMap(content).ok,
+  operations: fictionMapOperations,
 });

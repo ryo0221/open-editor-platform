@@ -1,3 +1,4 @@
+import { estimateOperations } from './kind-operations';
 import { defineKind } from '@editor-platform/artifact-kinds';
 import { createEstimate, isEstimate, type EstimateDocument } from '@editor-platform/estimate-core';
 
@@ -11,4 +12,5 @@ export const estimateKind = defineKind<EstimateDocument>({
   creatable: true,
   create: (count) => ({ name: `見積・積算 ${count}`, content: createEstimate() }),
   validate: isEstimate,
+  operations: estimateOperations,
 });
