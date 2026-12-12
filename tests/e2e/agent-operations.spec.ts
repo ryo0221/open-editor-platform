@@ -1,6 +1,9 @@
 import { createArtifact } from '@editor-platform/artifact-core';
 import { createDesign, insertElement, type DesignContent } from '@editor-platform/design/model';
+import { businessFinanceKind } from '@editor-platform/business-finance/kind';
+import { businessProcessKind } from '@editor-platform/business-process/kind';
 import { documentKind } from '@editor-platform/document/kind';
+import { kpiTreeKind } from '@editor-platform/kpi-tree/kind';
 import { scheduleKind } from '@editor-platform/schedule/kind';
 import { slideKind } from '@editor-platform/slide/kind';
 import { createMindmap, type MindmapContent } from '@editor-platform/mindmap-core';
@@ -119,7 +122,7 @@ test('Mind Map: edit-branch is reviewed with the shared structural diff, then on
   expect(((await nativeArtifact(page)).draft.content as MindmapContent).nodes).toEqual(map.nodes);
 });
 
-// O3b: Document, Slide Deck and Schedule go through their declared operations the same way.
+// O3b/O3c: Document, Slide Deck, Schedule and the model edit batches go through their declared operations the same way.
 for (const [label, kind, content, operation, check] of [
   [
     'Document',
@@ -145,6 +148,30 @@ for (const [label, kind, content, operation, check] of [
     (c: unknown) =>
       (c as { events: { time: { startLocal: string } }[] }).events[0].time.startLocal ===
       '2026-12-15T10:00',
+  ],
+  [
+    '業務プロセス',
+    'business-process',
+    businessProcessKind.operations!.conformance!.content(),
+    'process.edits@1.0.0',
+    (c: unknown) =>
+      JSON.stringify(c) !== JSON.stringify(businessProcessKind.operations!.conformance!.content()),
+  ],
+  [
+    '事業収支',
+    'business-finance',
+    businessFinanceKind.operations!.conformance!.content(),
+    'finance.edits@1.0.0',
+    (c: unknown) =>
+      JSON.stringify(c) !== JSON.stringify(businessFinanceKind.operations!.conformance!.content()),
+  ],
+  [
+    'KPIツリー',
+    'kpi-tree',
+    kpiTreeKind.operations!.conformance!.content(),
+    'kpi.edits@1.0.0',
+    (c: unknown) =>
+      JSON.stringify(c) !== JSON.stringify(kpiTreeKind.operations!.conformance!.content()),
   ],
 ] as const) {
   test(`${label}: declared operations are prepared, applied as checked, then one Undo`, async ({

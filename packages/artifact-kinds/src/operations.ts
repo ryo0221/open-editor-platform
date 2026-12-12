@@ -927,3 +927,53 @@ export async function kindConformanceProblems<C>(kind: PrepareKind<C>): Promise<
 
 export { OPERATION_LIMITS };
 export { STRUCTURAL_DOMAIN, structuralDiff } from './structural-diff';
+export { diffEntry, entriesDiff, type DiffEntry } from './entries-diff';
+
+/**
+ * Declarations and adapter for a kind whose own model already takes a batch of JSON edits (its
+ * `prepare…Edit(snapshot, edits)`): one operation `<id>` with the batch as JSON text. The kind's
+ * own command checks every edit; this only parses and bounds the batch.
+ */
+export function editBatchOperations<C>(
+  id: string,
+  title: string,
+  prepare: (content: C, edits: unknown[]) => EditorCommand<C>,
+  maxEdits = 64,
+): Pick<KindOperations<C>, 'declarations' | 'adapter'> {
+  const editsOf = (input: unknown) => JSON.parse((input as { edits: string }).edits) as unknown;
+  return {
+    declarations: [
+      {
+        id,
+        version: '1.0.0',
+        title,
+        inputSchema: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['edits'],
+          properties: { edits: { type: 'string', maxLength: 20_000 } },
+        },
+      },
+    ],
+    adapter: {
+      checkInput: (_op, input) => {
+        let edits: unknown;
+        try {
+          edits = editsOf(input);
+        } catch {
+          return ['edits is not JSON'];
+        }
+        if (!Array.isArray(edits) || !edits.length || edits.length > maxEdits)
+          return [`edits must be a list of 1 to ${maxEdits} edits`];
+        return [];
+      },
+      command: (_op, input, content) => prepare(content as C, editsOf(input) as unknown[]),
+    },
+  };
+}
+/** A request for an `editBatchOperations` operation. */
+export const editBatchRequest = (id: string, edits: unknown[]): OperationRequest => ({
+  id,
+  version: '1.0.0',
+  input: { edits: JSON.stringify(edits) },
+});

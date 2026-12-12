@@ -18,9 +18,6 @@ import { kindRegistry } from '../model';
 const planned: Record<string, string> = {
   estimate: 'O3c',
   analysis: 'O3c',
-  'business-process': 'O3c',
-  'business-finance': 'O3c',
-  'kpi-tree': 'O3c',
   'fiction-map': 'O3c',
   'react-ui': 'O3c (content.patch and text.replace only)',
   review: 'O3c (content.patch and text.replace only)',

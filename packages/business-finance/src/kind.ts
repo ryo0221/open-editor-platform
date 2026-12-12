@@ -1,4 +1,5 @@
 import { defineKind } from '@editor-platform/artifact-kinds';
+import { financeOperations } from './kind-operations';
 import {
   assertFinanceContent,
   subscriptionFinanceExample,
@@ -16,6 +17,7 @@ export const businessFinanceKind = defineKind<FinanceContent>({
     name: `サブスク事業の収支計画 ${count}`,
     content: subscriptionFinanceExample(),
   }),
+  operations: financeOperations,
   validate(content): content is FinanceContent {
     try {
       assertFinanceContent(content);
