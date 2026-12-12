@@ -127,6 +127,7 @@ operationConformanceProblems(kind, sample, operations): string[]   // 各種類�
   操作の契約の hash（`operationsContract`：全部の宣言の ID・版・入力の形と、`content.patch` の書き換えてよい場所。`adapter`・`checkChange` のコードの同一性は OEP の版で固定する）・元（成果物 ID・版 ID・中身の hash）・操作の並び（ID・版・入力）・結果の hash を入れ、全体の hash（`digest`）を付ける。
   `base.contentHash` が渡した中身と合わなければ `stale-value` で断る。採る前に `recheckPrepared` で、記録が書き換えられていないか、
   OEP・宣言が変わっていないか、元が変わっていないか、同じ操作で同じ結果になるかを照らし直す。Host はこの記録を、採用・保存・ゲートの結果まで 1 つの操作の記録として持つ（PaoBub AE-12・AE-13）。
+  OEP が用意するのは `matchesPrepared` までで、PaoBub の実際の採用・保存の経路で必ず呼ばれることは Host 側の実装と試験で保証する（AE-6）。
 - Host の版の照らし方：OEP の `applyHostProposal` が照らすのは Editor の版（`reads.target` の `artifactId`・`versionId` と Editor の `baseVersionId`）だけ。
   PaoBub の作業ブランチの commit やファイルの hash は OEP では照らさない。Host は `base.contentHash`（今のファイルの中身の hash）と `recheckPrepared`、
   自分の commit の確かめで照らす。Editor の `versionId` に何を入れるかは Host が決める（PaoBub AE-6・AE-13）。
@@ -134,7 +135,9 @@ operationConformanceProblems(kind, sample, operations): string[]   // 各種類�
 - **検証した結果だけを使う（Ryo 見直し 2 回目 P1）**：package のコードは準備の時に 1 回だけ動かす。順は、入力の確かめ（宣言）→ `checkInput` → `command` → 凍結した写しに適用 → `kind.validate` → 書き換えてよい場所 → `checkChange`。
   確かめた後は、確かめた前後だけを使う 1 つのコマンド（元が同じ時だけ、確かめた結果を返す）を作り、差分（今の `reviewProposedCommands` と domain の adapter、別の差分の仕組みは作らない）・`resultHash`・採用は全部これを使う。
   非決定的な操作があっても、制限を確かめた結果・記録・人が見る差分・採用する結果は同じになる。採用と保存の時は `matchesPrepared(record, content)`（中身の hash が `resultHash` と同じか）を必ず確かめる。
-- 共通の確かめ `operationConformanceProblems(kind, sample, operations, { outside })`。O1 で入れ、O2 以降、操作を宣言する種類はすべて自分の試験でこれを呼ぶ（必須の 6 項目）：
+- 共通の確かめ `operationConformanceProblems(kind, sample, operations, { outside, diff })`。O1 で入れ、O2 以降、操作を宣言する種類はすべて自分の試験でこれを呼ぶ（必須の 6 項目）。
+  `outside`（書き換えてよい場所の外を変える操作の見本）と `diff`（その種類の domain の差分の adapter）は**必須**。渡せないときは `{ exempt: '理由' }` で理由を書く（空の見本・空の理由は不合格）。
+  `diff` を渡すと、差分が実際に出ること・差分の preview が確かめた結果と同じことまで確かめる。各コマンドが読む ID は、その adapter の `has` で 1 件ずつ確かめる（今の提案の差分と同じ確かめ）：
 
   | 確かめること                                                     | 必須 |
   | ---------------------------------------------------------------- | ---- |

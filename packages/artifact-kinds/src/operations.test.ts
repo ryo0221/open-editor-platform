@@ -86,11 +86,36 @@ const content: Board = {
   shapes: [{ id: 's1', size: 10 }],
 };
 const PLATFORM = 'oep@test';
+// The board's domain diff (notes added or changed) and a sample outside its writable places
+const boardDiff: ProposalDiffAdapter<Board> = {
+  domain: 'board',
+  has: (c, id) => c.notes.some((n) => n.id === id),
+  diff: (before, after) => ({
+    changes: after.notes
+      .filter((n) => before.notes.find((b) => b.id === n.id)?.text !== n.text)
+      .map((n) => ({
+        domain: 'board',
+        kind: 'added' as const,
+        elementId: n.id,
+        property: 'text',
+        after: n.text,
+      })),
+    view: [],
+    fallback: [],
+  }),
+};
 const baseOf = async (c: Board) => ({
   artifactId: 'a1',
   versionId: 'v1',
   contentHash: await contentHash(c),
 });
+const OUTSIDE = [
+  {
+    id: 'content.patch',
+    version: '1.0.0',
+    input: { ops: [{ op: 'add', path: '/notes/-', value: '{"id":"x","text":"x"}' }] },
+  },
+];
 const run = async (
   kind: string,
   operations: OperationRequest[],
@@ -363,11 +388,17 @@ describe('agent-operations-design K1・K2・K5（O1）', () => {
     ).toMatchObject({ reason: 'stale-value', index: 1 });
     // The shared conformance check every kind's tests call
     expect(
-      await operationConformanceProblems(registry.get('board') as PrepareKind<Board>, content, [
-        note('n2'),
-      ]),
+      await operationConformanceProblems(
+        registry.get('board') as PrepareKind<Board>,
+        content,
+        [note('n2')],
+        { outside: OUTSIDE, diff: boardDiff },
+      ),
     ).toEqual([]);
-    const problems = await operationConformanceProblems(mutating, content, [note('n2')]);
+    const problems = await operationConformanceProblems(mutating, content, [note('n2')], {
+      outside: OUTSIDE,
+      diff: boardDiff,
+    });
     expect(problems[0]).toMatch(/^the sample was refused/);
     expect(problems).not.toContain('preparing changed the source content');
   });
@@ -484,14 +515,51 @@ describe('agent-operations-design K1・K2・K5（O1）', () => {
     expect(
       await recheckPrepared(wider, ok.record, { content, base: await baseOf(content) }, PLATFORM),
     ).toMatchObject({ ok: false, reason: 'contract-changed' });
-    const outside = [patch([{ op: 'add', path: '/notes/-', value: '{"id":"x","text":"x"}' }])];
-    expect(await operationConformanceProblems(kind, content, [note('n2')], { outside })).toEqual(
-      [],
-    );
+    const samples = { outside: OUTSIDE, diff: boardDiff };
+    expect(await operationConformanceProblems(kind, content, [note('n2')], samples)).toEqual([]);
     // A kind that let the outside change through would fail the check
-    expect(await operationConformanceProblems(wider, content, [note('n2')], { outside })).toContain(
+    expect(await operationConformanceProblems(wider, content, [note('n2')], samples)).toContain(
       'a change outside the writable places was not refused',
     );
+    // Both samples are required; leaving one out needs a stated reason
+    expect(
+      await operationConformanceProblems(kind, content, [note('n2')], {
+        outside: [],
+        diff: { exempt: '' },
+      }),
+    ).toEqual([
+      'no outside sample and no reason it is exempt',
+      'no diff adapter and no reason it is exempt',
+    ]);
+    expect(
+      await operationConformanceProblems(kind, content, [note('n2')], {
+        outside: OUTSIDE,
+        diff: { exempt: 'board has no domain diff yet (O2 adds the structural diff)' },
+      }),
+    ).toEqual([]);
+    // A diff adapter that cannot review the sample is reported
+    const blind: ProposalDiffAdapter<Board> = { ...boardDiff, has: () => false };
+    const reads = {
+      ...kind,
+      operations: {
+        ...kind.operations!,
+        adapter: {
+          ...kind.operations!.adapter,
+          command: (id: string, input: unknown, c: Board) => ({
+            ...kind.operations!.adapter.command(id, input, c),
+            reads: { content: ['n1'] },
+          }),
+        },
+      },
+    } as PrepareKind<Board>;
+    expect(
+      (
+        await operationConformanceProblems(reads, content, [note('n2')], {
+          outside: OUTSIDE,
+          diff: blind,
+        })
+      )[0],
+    ).toMatch(/^the sample was refused|^the domain diff did not review/);
   });
 
   it('P2 with a diff adapter the review is a diff; a proposal that changes nothing is refused', async () => {

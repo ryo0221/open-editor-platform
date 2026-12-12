@@ -549,6 +549,12 @@ export async function prepareOperations<C>(
         if (checked.length) return refuse('invalid-input', checked[0], i);
         command = adapter.command(r.id, input, working);
       }
+      // The IDs the command reads must exist where it runs (the review's check, per step, since
+      // the review itself only sees the one checked command).
+      const reads = [...(command.reads?.geometry ?? []), ...(command.reads?.content ?? [])];
+      const missing = diff ? reads.filter((id) => id !== '*' && !diff.has(working, id)) : [];
+      if (missing.length)
+        return refuse('missing-target', `operation ${i} reads missing ${missing.join(', ')}`, i);
       next = deepFreeze(command.apply(working));
     } catch (e) {
       if (e instanceof PatchError) return refuse(e.reason, e.message, i);
@@ -698,14 +704,34 @@ export async function recheckPrepared<C>(
  *    are the same, and the same request gives the same record;
  * 5. after the operation contract changes, the old proposal is not adopted;
  * 6. one Undo returns to the source.
+ * Both samples are required: a kind passes `outside` operations and its domain `diff` adapter, or
+ * says in `{ exempt: reason }` why it has none (for example, no place outside is reachable by its
+ * operations, or the kind has no domain diff yet). An empty sample or reason is a problem.
  */
+export type ConformanceSample<T> = T | { exempt: string };
+const exemptOf = (v: unknown): string | undefined =>
+  v && typeof v === 'object' && !Array.isArray(v) && 'exempt' in v
+    ? String((v as { exempt: unknown }).exempt)
+    : undefined;
 export async function operationConformanceProblems<C>(
   kind: PrepareKind<C>,
   content: C,
   operations: readonly OperationRequest[],
-  options: { outside?: readonly OperationRequest[] } = {},
+  samples: {
+    outside: ConformanceSample<readonly OperationRequest[]>;
+    diff: ConformanceSample<ProposalDiffAdapter<C>>;
+  },
 ): Promise<string[]> {
   const out: string[] = [];
+  const outsideExempt = exemptOf(samples.outside);
+  const diffExempt = exemptOf(samples.diff);
+  const outside =
+    outsideExempt === undefined ? (samples.outside as readonly OperationRequest[]) : [];
+  const diff = diffExempt === undefined ? (samples.diff as ProposalDiffAdapter<C>) : undefined;
+  if (outsideExempt !== undefined ? !outsideExempt.trim() : !outside.length)
+    out.push('no outside sample and no reason it is exempt');
+  if (diffExempt !== undefined ? !diffExempt.trim() : !diff)
+    out.push('no diff adapter and no reason it is exempt');
   const before = canonicalJson(content);
   const base = {
     artifactId: 'conformance',
@@ -714,8 +740,8 @@ export async function operationConformanceProblems<C>(
   };
   const platform = 'conformance';
   const request = { id: 'conformance', summary: 'conformance', operations, platform };
-  const one = await prepareOperations(kind, { content, base }, request);
-  const two = await prepareOperations(kind, { content, base }, request);
+  const one = await prepareOperations(kind, { content, base }, request, diff);
+  const two = await prepareOperations(kind, { content, base }, request, diff);
   if (canonicalJson(content) !== before) out.push('preparing changed the source content');
   if (one.status !== 'ready') out.push(`the sample was refused: ${one.message}`);
   else {
@@ -728,6 +754,10 @@ export async function operationConformanceProblems<C>(
     )
       out.push('the checked result, the record and the adopted content differ');
     const reviewed = one.review.review;
+    if (diff && one.review.status !== 'diff')
+      out.push(
+        `the domain diff did not review the sample: ${reviewed.status === 'refused' ? reviewed.message : ''}`,
+      );
     if (
       reviewed.status === 'ready' &&
       !(await matchesPrepared(one.record, reviewed.preview.content))
@@ -749,13 +779,14 @@ export async function operationConformanceProblems<C>(
     if (recheck.ok || recheck.reason !== 'contract-changed')
       out.push('a changed operation contract did not stop the old proposal');
   }
-  if (options.outside?.length) {
-    const outside = await prepareOperations(
+  if (outside.length) {
+    const refused = await prepareOperations(
       kind,
       { content, base },
-      { ...request, operations: options.outside },
+      { ...request, operations: outside },
+      diff,
     );
-    if (outside.status !== 'refused' || outside.reason !== 'not-writable')
+    if (refused.status !== 'refused' || refused.reason !== 'not-writable')
       out.push('a change outside the writable places was not refused');
   }
   const failing = await prepareOperations(
