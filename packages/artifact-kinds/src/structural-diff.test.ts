@@ -64,6 +64,10 @@ describe('agent-operations-design K4 structural diff', () => {
         after: ['b', 'a'],
       },
     ]);
+    // IDs are compared one by one (no joined string)
+    expect(
+      diff.diff({ l: [{ id: 'a' }, { id: 'a\na' }] }, { l: [{ id: 'a\na' }, { id: 'a' }] }).changes,
+    ).toHaveLength(1);
     // A member set to null is a change, not "absent both times"
     expect(diff.diff({ p: null }, {}).changes).toHaveLength(1);
     expect(diff.has(before, 'y')).toBe(true);

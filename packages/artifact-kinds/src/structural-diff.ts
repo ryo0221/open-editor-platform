@@ -54,8 +54,8 @@ function compare(
         compare(at < 0 ? ABSENT : before[at], after[i], `${path}/${i}`, id, out);
       }
       const kept = afterIds.filter((id) => beforeIds.includes(id));
-      if (kept.join('\n') !== beforeIds.filter((id) => afterIds.includes(id)).join('\n'))
-        change('order', beforeIds, afterIds);
+      const keptBefore = beforeIds.filter((id) => afterIds.includes(id));
+      if (kept.some((id, i) => id !== keptBefore[i])) change('order', beforeIds, afterIds);
       return;
     }
     const n = Math.max(before.length, after.length);
