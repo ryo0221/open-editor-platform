@@ -31,7 +31,22 @@ const collections = [
 
 function kpiEntries(content: KpiContent): DiffEntry[] {
   return [
-    { id: '', label: 'KPIツリー', properties: { calendar: content.calendar } },
+    {
+      id: '',
+      label: 'KPIツリー',
+      properties: {
+        calendar: content.calendar,
+        // Order matters (the first scenario is the one shown first), so it is reviewed too.
+        order: Object.fromEntries(
+          collections.map((collection) => [
+            collection,
+            (content[collection] as Array<Record<string, unknown>>).map((item) =>
+              String(collection === 'coverages' ? item.key : item.id),
+            ),
+          ]),
+        ),
+      },
+    },
     ...collections.flatMap((collection) =>
       (content[collection] as Array<Record<string, unknown>>).map((item) => {
         const id = String(collection === 'coverages' ? item.key : item.id);

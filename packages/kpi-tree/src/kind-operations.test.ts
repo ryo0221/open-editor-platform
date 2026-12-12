@@ -53,4 +53,19 @@ describe('agent-operations-design O3c KPIツリー operations', () => {
       status: 'refused',
     });
   });
+
+  it('reviews a collection reorder (remove and put back) as an order change', async () => {
+    const link = base.displayLinks[0];
+    if (!link || base.displayLinks.length < 2) throw new Error('sample needs two display links');
+    const ready = await prepare([
+      editBatchRequest('kpi.edits', [
+        { type: 'remove', collection: 'displayLinks', id: link.id },
+        { type: 'put', collection: 'displayLinks', item: link },
+      ]),
+    ]);
+    if (ready.status !== 'ready' || ready.review.review.status !== 'ready') throw ready;
+    expect(ready.review.review.changes).toEqual([
+      expect.objectContaining({ elementId: '', property: 'order', kind: 'property' }),
+    ]);
+  });
 });
