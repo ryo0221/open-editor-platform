@@ -16,6 +16,7 @@
 | React UI・DesignのReact出力を使う       | [React UI組み込み](react-ui-integration.md)・[移植手順](react-ui-portability.md)・[Design連携](design-react-contract.md)                                                                              |
 | 外部の参照元を読む（Geo・Data・GitHub） | 読取契約・ADR 016                                                                                                                                                                                     |
 | 外部の提案をdomainの差分で確かめる      | [提案のdomain別の差分](proposal-review.md)                                                                                                                                                            |
+| 外のAIから全Editorを操作する（設計）    | [全Editorに共通の操作の約束](agent-operations-design.md)                                                                                                                                              |
 | Graph・Designの機能を組み込む           | [Graph契約](structured-graph-contract.md)・[Graph表示設計](graph-reading-design.md)・[Design headless操作](design-headless-contract.md)・[prototype](design-prototype-contract.md)                    |
 | Animation・Geoを使う                    | [Animation 2D](animation/production-2d-design.md)・[Geoガイド](geo-guide.md)                                                                                                                          |
 
