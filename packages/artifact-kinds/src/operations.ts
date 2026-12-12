@@ -246,16 +246,23 @@ export function contentPatchProblems(input: unknown): string[] {
       }
       if (new TextEncoder().encode(op.value).length > PREPARE_LIMITS.valueBytes)
         out.push(`${at}: value is too large`);
-      if (JSON.stringify(value).match(/"data:[^"]*;base64,/i))
+      // Binary data may not be written; a test may still state an existing data URL.
+      if (op.op !== 'test' && JSON.stringify(value).match(/"data:[^"]*;base64,/i))
         out.push(`${at}: data URLs are not accepted`);
     }
     if (op.op === 'test') tested.add(op.path as string);
     const changed = op.op === 'move' ? [op.from as string, op.path as string] : [op.path as string];
     for (const place of op.op === 'add' || op.op === 'copy' ? [] : changed)
-      if (op.op !== 'test' && !tested.has(place))
+      if (op.op !== 'test' && !testedCovers(tested, place))
         out.push(`${at}: ${String(op.op)} ${place} needs a test of its old value first`);
   });
   return out;
+}
+
+/** Whether a test of this place, or of a place above it, came earlier. */
+function testedCovers(tested: ReadonlySet<string>, place: string): boolean {
+  for (const t of tested) if (t === place || t === '' || place.startsWith(`${t}/`)) return true;
+  return false;
 }
 
 /** Apply `content.patch` to a copy (throws PatchError). */
@@ -274,7 +281,11 @@ export function applyContentPatch<C>(content: C, input: { ops: PatchOp[] }): C {
     // `add` and `copy` onto an existing object member replace it: they need a test too.
     const keys = pointer(op.path);
     const last = keys[keys.length - 1];
-    if ((op.op === 'add' || op.op === 'copy') && exists(op.path) && !tested.has(op.path)) {
+    if (
+      (op.op === 'add' || op.op === 'copy') &&
+      exists(op.path) &&
+      !testedCovers(tested, op.path)
+    ) {
       let parent: Json | undefined;
       try {
         parent = keys.length ? parentOf(doc, keys, op.path) : undefined;

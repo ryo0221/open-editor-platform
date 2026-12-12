@@ -242,6 +242,17 @@ describe('agent-operations-design K1・K2・K5（O1）', () => {
         ops: [{ op: 'add', path: '/x', value: '"data:image/png;base64,AAAA"' }],
       })[0],
     ).toMatch(/data URLs/);
+    // A test may state an existing data URL (to remove an image), and a test of the place above covers it
+    expect(
+      contentPatchProblems({
+        ops: [
+          { op: 'test', path: '/img', value: '"data:image/png;base64,AA=="' },
+          { op: 'remove', path: '/img' },
+          { op: 'test', path: '/notes/0', value: '{"id":"n1","text":"最初"}' },
+          { op: 'replace', path: '/notes/0/text', value: '"x"' },
+        ],
+      }),
+    ).toEqual([]);
     expect(
       await run('board', [patch([{ op: 'add', path: '/title', value: '"上書き"' }])]),
     ).toMatchObject({ reason: 'stale-value' });

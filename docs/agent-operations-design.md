@@ -126,6 +126,9 @@ operationConformanceProblems(kind, sample, operations): string[]   // 各種類�
   宣言の hash・元（成果物 ID・版 ID・中身の hash）・操作の並び（ID・版・入力）・結果の hash を入れ、全体の hash（`digest`）を付ける。
   `base.contentHash` が渡した中身と合わなければ `stale-value` で断る。採る前に `recheckPrepared` で、記録が書き換えられていないか、
   OEP・宣言が変わっていないか、元が変わっていないか、同じ操作で同じ結果になるかを照らし直す。Host はこの記録を、採用・保存・ゲートの結果まで 1 つの操作の記録として持つ（PaoBub AE-12・AE-13）。
+- Host の版の照らし方：OEP の `applyHostProposal` が照らすのは Editor の版（`reads.target` の `artifactId`・`versionId` と Editor の `baseVersionId`）だけ。
+  PaoBub の作業ブランチの commit やファイルの hash は OEP では照らさない。Host は `base.contentHash`（今のファイルの中身の hash）と `recheckPrepared`、
+  自分の commit の確かめで照らす。Editor の `versionId` に何を入れるかは Host が決める（PaoBub AE-6・AE-13）。
 - 1 つの案に入る操作は最大 100 件。全部を 1 つの `transaction` にする（採ると 1 回の Undo）。何も変えない案は `no-change` で断る。
 - 順：入力の確かめ（宣言）→ `checkInput` → `command` → 凍結した写しに適用 → `kind.validate` → 書き換えてよい場所 → `checkChange` → 全体をもう一度流して同じ結果か → 差分。
 - 共通の確かめ `operationConformanceProblems`：元が変わらないこと、同じ入力で同じ記録になること、最後の 1 件で断れば全体が断られること。O2 以降、操作を宣言する種類はすべて自分の試験でこれを呼ぶ。
