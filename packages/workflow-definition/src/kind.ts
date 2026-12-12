@@ -28,6 +28,39 @@ const intentTypes = new Set<string>([
   'set-gate',
   'delete-gate',
 ] satisfies WorkflowDefinitionIntent['type'][]);
+const intentsRequest = (list: WorkflowDefinitionIntent[]) => ({
+  id: DEFINITION_INTENTS,
+  version: '1.0.0',
+  input: { intents: JSON.stringify(list) },
+});
+const blank = (count: number) =>
+  ({
+    format: 1,
+    id: `definition-${count}`,
+    version: '0.1.0',
+    title: `Workflow Definition ${count}`,
+    purpose: '',
+    phases: [],
+    deliverables: [],
+    acceptance: [],
+  }) as unknown as OwdDefinition;
+/** Propose a gate (with a free name) on the first phase, as an outside tool would. */
+function example(content: OwdDefinition) {
+  const gates = ((content as { gates?: { name?: string }[] }).gates ?? []).map((g) => g.name);
+  let n = 1;
+  while (gates.includes(`agent-check-${n}`)) n++;
+  const phase = (content.phases as { id: string }[] | undefined)?.[0]?.id;
+  const gate = {
+    name: `agent-check-${n}`,
+    run: 'npm test',
+    limitSeconds: 120,
+    ...(phase ? { phases: [phase] } : {}),
+  };
+  return {
+    summary: `Add the gate ${gate.name}.`,
+    operations: [intentsRequest([{ type: 'add-gate', gate }])],
+  };
+}
 function intentsOf(input: unknown): unknown {
   return JSON.parse((input as { intents: string }).intents) as unknown;
 }
@@ -72,6 +105,26 @@ export const workflowDefinitionOperations: KindOperations<OwdDefinition> = {
     command: (_id, input) =>
       workflowDefinitionCommand(intentsOf(input) as WorkflowDefinitionIntent[]),
   },
+  // No domain diff adapter: Hosts review with the shared structural diff (reviewDiffOf); the
+  // Editor's proposal panel shows the gate changes of the same checked result.
+  conformance: {
+    content: () => blank(1),
+    operations: [
+      intentsRequest([
+        {
+          type: 'add',
+          kind: 'phase',
+          id: 'draft',
+          fields: { name: '下書き', purpose: '書く', after: [], deliverables: [], acceptance: [] },
+        },
+        { type: 'add-gate', gate: { name: 'check', run: 'npm test', phases: ['draft'] } },
+      ]),
+    ],
+    outside: {
+      exempt: 'Workflow Definition offers no content.patch; every change goes through intents',
+    },
+    example,
+  },
 };
 
 /**
@@ -86,19 +139,7 @@ export const workflowDefinitionKind = defineKind<OwdDefinition>({
   icon: '⇢',
   description: 'Edit phases, deliverables, acceptance and gates of a workflow definition',
   creatable: false,
-  create: (count) => ({
-    name: `Workflow Definition ${count}`,
-    content: {
-      format: 1,
-      id: `definition-${count}`,
-      version: '0.1.0',
-      title: `Workflow Definition ${count}`,
-      purpose: '',
-      phases: [],
-      deliverables: [],
-      acceptance: [],
-    } as unknown as OwdDefinition,
-  }),
+  create: (count) => ({ name: `Workflow Definition ${count}`, content: blank(count) }),
   validate: isOwdDefinition,
   operations: workflowDefinitionOperations,
 });

@@ -23,7 +23,7 @@ import { isDeck } from '@editor-platform/slide/model';
 import { heldCitationsIn } from '../citations/playground-citations';
 import { validContent, type Content } from '../model';
 import { proposalAdapter } from './proposal-runtime';
-import { recheckDemoProposal } from './operation-proposal';
+import { operationDiff, recheckDemoProposal } from './operation-proposal';
 
 type Draft = { content: Content; base: ProposalReviewBase; kind: string };
 export interface LocalProposal {
@@ -116,7 +116,8 @@ function citationSummary(reference: LiveReference | undefined) {
 }
 
 function citationAdapter(draft: Draft): ProposalDiffAdapter<Content> | undefined {
-  const native = proposalAdapter(draft.content);
+  // A kind that declares operations is reviewed with its review diff, the one it was prepared with.
+  const native = proposalAdapter(draft.content) ?? operationDiff(draft.kind);
   if (draft.kind !== 'document' && draft.kind !== 'slide') return native;
   return {
     domain: draft.kind,

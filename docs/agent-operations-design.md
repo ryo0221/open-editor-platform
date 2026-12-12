@@ -164,13 +164,21 @@ operationConformanceProblems(kind, sample, operations): string[]   // 各種類�
 
 ## 3. 段
 
-| 段  | 中身                                                                                                                                                                                              | 目安                |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| O1  | K1（`KindDefinition.operations`・`operationsOf`）、K2（`content.patch`）、K5（`prepareOperations`・`recheckPrepared`・共通の確かめ）、試験                                                        | 1 PR                |
-| O2  | O2a：K4（構造の差分の adapter）と `design.intents`。O2b：Structured Graph・Workflow Definition の指示を `*.intents` に（Workflow Definition は `./kind` が無いので、headless の `./kind` も足す） | 2 PR                |
-| O3  | 事務の種類（document・structured-data・whiteboard・mindmap・slide・schedule ほか 6）の意味の操作                                                                                                  | 種類 3〜4 ずつ 3 PR |
-| O4  | 技術の種類（cad・bim ほか 11）のパラメータの操作                                                                                                                                                  | 2〜3 PR             |
-| O5  | 種類ごとの宣言の一覧と、PaoBub への版上げ（PaoBub 側の段の前提）                                                                                                                                  | 1 PR                |
+| 段  | 中身                                                                                                                                                                                                                                                   | 目安    |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| O1  | K1（`KindDefinition.operations`・`operationsOf`）、K2（`content.patch`）、K5（`prepareOperations`・`recheckPrepared`・共通の確かめ）、試験                                                                                                             | 1 PR    |
+| O2  | O2a：K4（構造の差分の adapter）と `design.intents`。O2b：Structured Graph・Workflow Definition の指示を `*.intents` に（Workflow Definition は `./kind` が無いので、headless の `./kind` も足す）                                                      | 2 PR    |
+| O3  | 事務の種類の意味の操作。O3a：structured-data・whiteboard・mindmap と、適合試験を必須にする仕組み・対応表。O3b：document・slide・schedule。O3c：estimate・analysis・business-process・business-finance・kpi-tree・fiction-map と react-ui・review・file | 3 PR    |
+| O4  | 技術の種類（cad・bim ほか 11）のパラメータの操作                                                                                                                                                                                                       | 2〜3 PR |
+| O5  | 種類ごとの宣言の一覧と、PaoBub への版上げ（PaoBub 側の段の前提）                                                                                                                                                                                       | 1 PR    |
+
+### 3.1 O3 からの約束（Ryo 2026-12-12 13:11Z）
+
+- 各 Editor が足すのは意味の操作（宣言・`checkInput`・`command`）と、自分の差分の adapter（`review`、無ければ構造の差分）と、適合の見本（`conformance`）だけ。準備・確かめ・差分・採用前の再検証・採用結果の照合・Undo は共通の `prepareOperations`・`recheckPrepared`・`matchesPrepared`・`reviewDiffOf` を使い、Editor ごとに作り直さない。
+- 操作を宣言した種類は `conformance`（見本の内容・見本の操作・外側の見本か免除の理由）を必ず持つ。持たない種類は `registerKind` が断る。`kindConformanceProblems(kind)` が 6 つの約束を見本で回す。
+- Playground の `External proposal demo` は種類によらず同じ道（`conformance.example` で案を作り、`reviewDiffOf` で差分を出す）。
+- 全種類の対応表は `docs/agent-operations-support.md`。Playground の試験が kindRegistry の全種類から作り、手で書かない。操作の無い種類は「NOT RUN」と予定の段を書き、免除した約束は「exempt」と理由を書く。Skip・未実施を成功と数えない。
+- Mind Map の `edit-branch` は、`link`（object か null）が宣言の型で表せないので、代理の宣言からは外す。
 
 各段で、その段の種類の Playground の `External proposal demo` から、宣言した操作の案を作って採れることを E2E で確かめる。
 

@@ -15,3 +15,6 @@ scripts/tests/e2e-stage1-selection.json
 
 # A pinned, unmodified copy of open-workflow-definitions (packages/workflow-definition/fixtures/owd-446706b/README.md).
 packages/workflow-definition/fixtures/
+
+# Written by apps/playground/src/kinds/operations-coverage.test.ts
+docs/agent-operations-support.md

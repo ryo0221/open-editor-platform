@@ -3,6 +3,8 @@ import { contentHash } from '@editor-platform/artifact-core';
 import { createKindRegistry, registerKind } from '@editor-platform/artifact-kinds';
 import {
   operationConformanceProblems,
+  kindConformanceProblems,
+  reviewDiffOf,
   prepareOperations,
   structuralDiff,
   type PrepareKind,
@@ -46,15 +48,17 @@ describe('agent-operations-design O2 definition.intents', () => {
     expect(workflowDefinitionKind.validate(workflowDefinitionKind.create(1).content)).toBe(true);
   });
 
-  it('passes the shared conformance check with the shared structural diff', async () => {
+  it('passes the shared conformance check on its own samples and the structural diff', async () => {
+    expect(reviewDiffOf(kind).domain).toBe('structure');
+    expect(await kindConformanceProblems(kind)).toEqual([]);
+    // The demo example is a valid request on the sample definition too
     expect(
-      await operationConformanceProblems(kind, base, sample, {
-        outside: {
-          exempt:
-            'Workflow Definition offers no content.patch; every change goes through definition intents',
-        },
-        diff: structuralDiff(),
-      }),
+      await operationConformanceProblems(
+        kind,
+        base,
+        workflowDefinitionKind.operations!.conformance!.example!(base, [])!.operations,
+        { outside: { exempt: 'no content.patch' }, diff: structuralDiff() },
+      ),
     ).toEqual([]);
   });
 
