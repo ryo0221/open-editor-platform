@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { contentHash } from '@editor-platform/artifact-core';
 import { createKindRegistry, registerKind } from '@editor-platform/artifact-kinds';
 import {
-  operationConformanceProblems,
+  kindConformanceProblems,
+  reviewDiffOf,
   prepareOperations,
   type PrepareKind,
 } from '@editor-platform/artifact-kinds/operations';
@@ -17,28 +18,15 @@ const op = (intents: unknown[]) => ({
   version: '1.0.0',
   input: { intents: JSON.stringify(intents) },
 });
-const sample = [
-  op([
-    { type: 'insert', elementType: 'text', options: { id: 'title' } },
-    { type: 'update', id: 'box', patch: { name: 'Box' } },
-  ]),
-];
-
 describe('agent-operations-design O2 design.intents', () => {
   it('lists the declared operation and no content.patch', () => {
     const registry = createKindRegistry([registerKind(designKind)]);
     expect(registry.operationsOf('design').map((d) => d.id)).toEqual(['design.intents']);
   });
 
-  it('passes the shared conformance check with the Design domain diff', async () => {
-    expect(
-      await operationConformanceProblems(kind, base, sample, {
-        outside: {
-          exempt: 'Design offers no content.patch; every change goes through Design intents',
-        },
-        diff: designCreativeProposalDiff,
-      }),
-    ).toEqual([]);
+  it('passes the shared conformance check on its own samples and the Design domain diff', async () => {
+    expect(reviewDiffOf(kind)).toBe(designCreativeProposalDiff);
+    expect(await kindConformanceProblems(kind)).toEqual([]);
   });
 
   it('refuses intents that would get random IDs, and Design rule failures, before any change', async () => {

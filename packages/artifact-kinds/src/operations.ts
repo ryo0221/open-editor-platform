@@ -3,6 +3,7 @@
 // that says where it may be patched also accepts the shared `content.patch`. A Host server checks a list of operations here,
 // applies them to a copy and gets the result and a review. Nothing here saves, adopts or runs AI.
 import { canonicalJson, contentHash, deepFreeze } from '@editor-platform/artifact-core';
+import { structuralDiff } from './structural-diff';
 import {
   EditorSession,
   reviewProposedCommands,
@@ -18,6 +19,7 @@ import {
   type OperationDeclaration,
   type OperationsAdapter,
 } from '@editor-platform/extension-contract';
+export type { OperationSchema } from '@editor-platform/extension-contract';
 import {
   OPERATION_LIMITS,
   operationDeclarationProblems,
@@ -38,6 +40,35 @@ export interface KindOperations<C> {
    * rules that `validate` cannot express, such as "no new geometry". Problems refuse the proposal.
    */
   checkChange?(before: C, after: C): readonly string[];
+  /**
+   * The kind's own review diff (its domain adapter). Without it every Host reviews the kind's
+   * proposals with the shared structural diff ({@link reviewDiffOf}); no Editor writes its own.
+   */
+  review?: ProposalDiffAdapter<C>;
+  /**
+   * Required with any operation: the samples every Host and CI run through the shared conformance
+   * check ({@link kindConformanceProblems}), so no kind can declare operations without passing it.
+   */
+  conformance?: KindConformance<C>;
+}
+/** A kind's conformance samples (docs/agent-operations-design.md §2.5, §7). */
+export interface KindConformance<C> {
+  /** A fresh sample content (a new object each call). */
+  content(): C;
+  /** Operations that change the sample: the checks run them. */
+  operations?: readonly OperationRequest[];
+  /** Or made from the sample content (for kinds whose vocabulary comes from the Host). */
+  operationsFor?(content: C): readonly OperationRequest[];
+  /** Operations that change a place the kind does not open, or why none can. */
+  outside: ConformanceSample<readonly OperationRequest[]>;
+  /**
+   * An example request for a Host's demo on any content of the kind (the selected IDs first), or
+   * undefined when the content has nothing to change. It must be deterministic.
+   */
+  example?(
+    content: C,
+    selected: readonly string[],
+  ): { summary: string; operations: OperationRequest[] } | undefined;
 }
 
 /** Version of this operations contract; a Host records it with every prepared proposal. */
@@ -121,6 +152,22 @@ export function kindOperationProblems(operations: KindOperations<unknown>): stri
   }
   if (operations.checkChange !== undefined && typeof operations.checkChange !== 'function')
     problems.push('checkChange must be a function');
+  const c = operations.conformance;
+  if (
+    !c ||
+    typeof c.content !== 'function' ||
+    !(
+      typeof c.operationsFor === 'function' ||
+      (Array.isArray(c.operations) && c.operations.length)
+    ) ||
+    (c.example !== undefined && typeof c.example !== 'function')
+  )
+    problems.push('conformance samples (content, operations, outside) are required');
+  if (
+    operations.review !== undefined &&
+    (typeof operations.review?.diff !== 'function' || typeof operations.review?.has !== 'function')
+  )
+    problems.push('review must be a diff adapter');
   return problems;
 }
 
@@ -852,6 +899,27 @@ export async function operationConformanceProblems<C>(
     out.push('a refused last operation did not refuse the whole request');
   if (canonicalJson(content) !== before) out.push('a refused request changed the source content');
   return out;
+}
+
+/** The diff every Host reviews a kind's proposals with: its own, else the shared structural diff. */
+export function reviewDiffOf<C>(kind: PrepareKind<C> | undefined): ProposalDiffAdapter<C> {
+  return (kind?.operations?.review as ProposalDiffAdapter<C> | undefined) ?? structuralDiff<C>();
+}
+
+/**
+ * The shared conformance check run on the kind's own samples and review diff. Every kind that
+ * declares operations runs this (each package's test and the Hosts' coverage test).
+ */
+export async function kindConformanceProblems<C>(kind: PrepareKind<C>): Promise<string[]> {
+  const samples = kind.operations?.conformance as KindConformance<C> | undefined;
+  if (!samples) return ['the kind has no conformance samples'];
+  const content = samples.content();
+  const operations = samples.operationsFor?.(content) ?? samples.operations ?? [];
+  if (!operations.length) return ['the conformance sample has no operations'];
+  return operationConformanceProblems(kind, content, operations, {
+    outside: samples.outside,
+    diff: reviewDiffOf(kind),
+  });
 }
 
 export { OPERATION_LIMITS };

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { contentHash } from '@editor-platform/artifact-core';
 import { createKindRegistry, registerKind } from '@editor-platform/artifact-kinds';
 import {
-  operationConformanceProblems,
+  kindConformanceProblems,
+  reviewDiffOf,
   prepareOperations,
   structuralDiff,
   type PrepareKind,
@@ -43,16 +44,9 @@ describe('agent-operations-design O2 graph.intents', () => {
     expect(registry.operationsOf('structured-graph').map((d) => d.id)).toEqual(['graph.intents']);
   });
 
-  it('passes the shared conformance check with the shared structural diff', async () => {
-    expect(
-      await operationConformanceProblems(kind, base, sample, {
-        outside: {
-          exempt:
-            'Structured Graph offers no content.patch; every change goes through Graph intents',
-        },
-        diff: structuralDiff(),
-      }),
-    ).toEqual([]);
+  it('passes the shared conformance check on its own samples and the structural diff', async () => {
+    expect(reviewDiffOf(kind).domain).toBe('structure');
+    expect(await kindConformanceProblems(kind)).toEqual([]);
   });
 
   it('shows the change at stable places, with units unknown for numbers', async () => {

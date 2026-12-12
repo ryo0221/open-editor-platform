@@ -1637,7 +1637,7 @@ export default function App({
         operation: 'external-demo',
         input: null,
       };
-      if (operationDemoSupported(local.content)) {
+      if (operationDemoSupported(active.kind)) {
         // Declared operations: prepared and checked once, then reviewed and adopted as is.
         void prepareDemoProposal(active.kind, local.content, request)
           .then((made) => made && reviewProposal(made.value, made.prepared))
@@ -2077,7 +2077,10 @@ export default function App({
                         selection={selection}
                         toolbar={extensions.toolbar}
                         externalProposal={
-                          !shared && (proposalSupported(content) || slideDocumentOptions.length > 0)
+                          !shared &&
+                          (proposalSupported(content) ||
+                            operationDemoSupported(active?.kind) ||
+                            slideDocumentOptions.length > 0)
                             ? requestProposal
                             : undefined
                         }

@@ -83,6 +83,7 @@
     "@editor-platform/templates": "*",
     "@editor-platform/video-core": "*",
     "@editor-platform/whiteboard": "*",
+    "@editor-platform/workflow-definition": "*",
     "@noble/hashes": "1.8.0",
     "@resvg/resvg-wasm": "2.6.2",
     "lucide-react": "1.51.0",

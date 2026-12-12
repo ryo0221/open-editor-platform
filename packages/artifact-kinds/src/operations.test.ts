@@ -9,6 +9,8 @@ import {
   contentPatchProblems,
   matchesPrepared,
   operationConformanceProblems,
+  kindConformanceProblems,
+  reviewDiffOf,
   prepareOperations,
   recheckPrepared,
   writableAt,
@@ -72,12 +74,31 @@ const board = defineKind<Board>({
     // No new shapes by any operation (like "no new geometry" for CAD)
     checkChange: (before, after) =>
       (after.shapes ?? []).length > (before.shapes ?? []).length ? ['no new shapes'] : [],
+    conformance: {
+      content: () => ({
+        title: '計画',
+        notes: [{ id: 'n1', text: '最初' }],
+        shapes: [{ id: 's1', size: 10 }],
+      }),
+      operations: [{ id: 'note.add', version: '1.0.0', input: { id: 'n2', text: 'x' } }],
+      outside: [
+        {
+          id: 'content.patch',
+          version: '1.0.0',
+          input: { ops: [{ op: 'add', path: '/notes/-', value: '{"id":"x","text":"x"}' }] },
+        },
+      ],
+    },
   },
 });
 const noPatch = defineKind<Board>({
   ...board,
   kind: 'nopatch',
-  operations: { declarations: [addNote], adapter: board.operations!.adapter },
+  operations: {
+    declarations: [addNote],
+    adapter: board.operations!.adapter,
+    conformance: board.operations!.conformance,
+  },
 });
 const registry = createKindRegistry([registerKind(board), registerKind(noPatch)]);
 const content: Board = {
@@ -635,6 +656,34 @@ describe('agent-operations-design K1・K2・K5（O1）', () => {
         })
       )[0],
     ).toMatch(/^the sample was refused|^the domain diff did not review/);
+  });
+
+  it('O3 declaring operations needs conformance samples; Hosts review with the kind diff or the structural diff', async () => {
+    const { conformance: _c, ...without } = board.operations!;
+    expect(() => registerKind({ ...board, kind: 'bare', operations: without })).toThrow(
+      'conformance samples (content, operations, outside) are required',
+    );
+    const kind = registry.get('board') as PrepareKind<Board>;
+    // No review diff declared: the shared structural diff
+    expect(reviewDiffOf(kind).domain).toBe('structure');
+    expect(await kindConformanceProblems(kind)).toEqual([]);
+    const withReview = registerKind({
+      ...board,
+      kind: 'reviewed',
+      operations: { ...board.operations!, review: boardDiff },
+    }) as PrepareKind<Board>;
+    expect(reviewDiffOf(withReview)).toBe(boardDiff);
+    expect(await kindConformanceProblems(withReview)).toEqual([]);
+    // A sample the kind refuses fails the check
+    const broken = registerKind({
+      ...board,
+      kind: 'broken',
+      operations: {
+        ...board.operations!,
+        conformance: { ...board.operations!.conformance!, operations: [note('n1')] },
+      },
+    }) as PrepareKind<Board>;
+    expect((await kindConformanceProblems(broken))[0]).toMatch(/^the sample was refused/);
   });
 
   it('P2 with a diff adapter the review is a diff; a proposal that changes nothing is refused', async () => {

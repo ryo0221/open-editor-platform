@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { contentHash } from '@editor-platform/artifact-core';
+import { createKindRegistry, registerKind } from '@editor-platform/artifact-kinds';
+import {
+  kindConformanceProblems,
+  prepareOperations,
+  reviewDiffOf,
+  type OperationRequest,
+  type PrepareKind,
+} from '@editor-platform/artifact-kinds/operations';
+import { whiteboardKind } from '@editor-platform/whiteboard/kind';
+import type { WhiteboardContent } from '@editor-platform/whiteboard/model';
+import { whiteboardProposalDiff } from '@editor-platform/whiteboard/proposal-diff';
+
+const kind = whiteboardKind as unknown as PrepareKind<WhiteboardContent>;
+const base = whiteboardKind.operations!.conformance!.content();
+const op = (id: string, input: Record<string, unknown>): OperationRequest => ({
+  id,
+  version: '1.0.0',
+  input,
+});
+const prepare = async (operations: OperationRequest[]) =>
+  prepareOperations(
+    kind,
+    { content: base, base: { artifactId: 'w', contentHash: await contentHash(base) } },
+    { id: 'p', summary: '', platform: 'oep@test', operations },
+    reviewDiffOf(kind),
+  );
+
+describe('agent-operations-design O3a Whiteboard operations', () => {
+  it('declares node and connector operations and reviews with the Whiteboard diff', () => {
+    const registry = createKindRegistry([registerKind(whiteboardKind)]);
+    expect(registry.operationsOf('whiteboard').map((d) => d.id)).toEqual([
+      'node.add',
+      'node.move',
+      'node.set-text',
+      'node.delete',
+      'edge.add',
+    ]);
+    expect(reviewDiffOf(kind)).toBe(whiteboardProposalDiff);
+  });
+
+  it('passes the shared conformance check on its own samples', async () => {
+    expect(await kindConformanceProblems(kind)).toEqual([]);
+  });
+
+  it('shows a move in board px', async () => {
+    const ready = await prepare([op('node.move', { node: 'idea', dx: 80, dy: 40 })]);
+    if (ready.status !== 'ready' || ready.review.review.status !== 'ready') throw ready;
+    expect(ready.review.review.changes).toEqual([
+      expect.objectContaining({ elementId: 'idea', kind: 'move', units: 'board-px' }),
+    ]);
+  });
+
+  it('refuses taken IDs, missing nodes, self connections and unknown node kinds', async () => {
+    expect(
+      await prepare([op('node.add', { id: 'idea', kind: 'sticky', text: 'x', x: 0, y: 0 })]),
+    ).toMatchObject({ reason: 'invalid-input' });
+    expect(await prepare([op('node.set-text', { node: 'nope', text: 'x' })])).toMatchObject({
+      status: 'refused',
+      index: 0,
+    });
+    expect(await prepare([op('edge.add', { id: 'e', from: 'idea', to: 'idea' })])).toMatchObject({
+      status: 'refused',
+    });
+    expect(
+      await prepare([op('node.add', { id: 'n', kind: 'image', text: 'x', x: 0, y: 0 })]),
+    ).toMatchObject({ reason: 'invalid-input' });
+  });
+});

@@ -1,8 +1,10 @@
 import { defineKind } from '@editor-platform/artifact-kinds';
 import type { KindOperations } from '@editor-platform/artifact-kinds/operations';
+import { designCreativeProposalDiff } from './creative-proposal-diff';
 import {
   createDesign,
   designIntentCommand,
+  insertElement,
   isDesignWithPaths,
   parseDesignIntents,
   type DesignContent,
@@ -15,6 +17,11 @@ import {
  * again (recheck before adoption) gives the same result.
  */
 const DESIGN_INTENTS = 'design.intents';
+const intentsRequest = (list: unknown[]) => ({
+  id: DESIGN_INTENTS,
+  version: '1.0.0',
+  input: { intents: JSON.stringify(list) },
+});
 function intentsOf(input: unknown): unknown {
   return JSON.parse((input as { intents: string }).intents) as unknown;
 }
@@ -61,6 +68,31 @@ export const designOperations: KindOperations<DesignContent> = {
       return [];
     },
     command: (_id, input) => designIntentCommand(intentsOf(input)),
+  },
+  review: designCreativeProposalDiff,
+  conformance: {
+    content: () => insertElement('rectangle', { id: 'box' }).apply(createDesign()),
+    operations: [
+      intentsRequest([
+        { type: 'insert', elementType: 'text', options: { id: 'title' } },
+        { type: 'update', id: 'box', patch: { name: 'Box' } },
+      ]),
+    ],
+    outside: { exempt: 'Design offers no content.patch; every change goes through Design intents' },
+    // Move the selected (or first) element 40 px right and rename it.
+    example: (content, selected) => {
+      const target = content.elements.find((e) => selected.includes(e.id)) ?? content.elements[0];
+      if (!target) return undefined;
+      return {
+        summary: `Move ${target.name} 40 px right and rename it.`,
+        operations: [
+          intentsRequest([
+            { type: 'transform', ids: [target.id], delta: { dx: 40, dy: 0, dw: 0, dh: 0 } },
+            { type: 'update', id: target.id, patch: { name: `${target.name} (agent)` } },
+          ]),
+        ],
+      };
+    },
   },
 };
 

@@ -1,5 +1,6 @@
 import { createArtifact } from '@editor-platform/artifact-core';
 import { createDesign, insertElement, type DesignContent } from '@editor-platform/design/model';
+import { createMindmap, type MindmapContent } from '@editor-platform/mindmap-core';
 import { createRelationGraph, type GraphDocument } from '@editor-platform/structured-graph/model';
 import type { Page } from '@playwright/test';
 import { test, expect, nativeArtifact, save } from './fixtures';
@@ -92,6 +93,27 @@ test('Design: declared operations are reviewed with the Design diff and applied 
   expect(((await nativeArtifact(page)).draft.content as DesignContent).elements).toEqual(
     design.elements,
   );
+});
+
+test('Mind Map: edit-branch is reviewed with the shared structural diff, then one Undo', async ({
+  page,
+}, info) => {
+  const map = createMindmap('Plan');
+  await open(page, 'mindmap', 'Agent map', map);
+  const dialog = await propose(page);
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(dialog.getByLabel('Prepared operations')).toContainText('edit-branch@1.1.0');
+  const listed = await changes(page);
+  expect(listed.length).toBeGreaterThan(0);
+  expect(listed.every(([, kind]) => kind === 'added' || kind === 'changed')).toBe(true);
+  await page.screenshot({ path: info.outputPath('mindmap-agent-proposal.png') });
+  await dialog.getByRole('button', { name: 'Apply proposal', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const applied = (await nativeArtifact(page)).draft.content as MindmapContent;
+  const added = Object.values(applied.nodes).filter((n) => !map.nodes[n.id]);
+  expect(added.map((n) => n.text)).toEqual(['Next idea']);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(((await nativeArtifact(page)).draft.content as MindmapContent).nodes).toEqual(map.nodes);
 });
 
 test('Workflow Definition: an agent gate proposal applies only as the checked result', async ({

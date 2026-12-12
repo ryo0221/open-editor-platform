@@ -86,6 +86,8 @@ test('Data proposal shows the same record change from Grid, Kanban and Timeline'
     await page.getByLabel('Data projection', { exact: true }).selectOption(projection);
     const dialog = await propose(page);
     await expect(dialog.getByRole('alert')).toHaveCount(0);
+    // O3a: the demo goes through the kind's declared operations (shared prepare/recheck).
+    await expect(dialog.getByLabel('Prepared operations')).toContainText('record.set-field@1.0.0');
     // The projection is private view state: no display-settings change is proposed.
     await expect(dialog.getByRole('region', { name: 'Display settings changes' })).toHaveCount(0);
     seen.push(await changes(page));
@@ -130,6 +132,7 @@ test('Whiteboard proposal previews a move in board pixels before it is applied',
   await page.getByRole('button', { name: 'Layer Risks', exact: true }).click();
   const dialog = await propose(page);
   await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(dialog.getByLabel('Prepared operations')).toContainText('node.move@1.0.0');
   expect(await changes(page)).toEqual([
     [
       'note-risks',
@@ -151,4 +154,9 @@ test('Whiteboard proposal previews a move in board pixels before it is applied',
   const moved = (await nativeArtifact(page)).draft.content as WhiteboardContent;
   expect(moved.nodes[0].bounds).toEqual({ x: 200, y: 160, width: 180, height: 120 });
   expect(moved.nodes[1]).toEqual(board.nodes[1]);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(((await nativeArtifact(page)).draft.content as WhiteboardContent).nodes).toEqual(
+    board.nodes,
+  );
 });

@@ -1,4 +1,5 @@
 import { defineKind } from '@editor-platform/artifact-kinds';
+import { dataOperations } from './kind-operations';
 import { createData, type StructuredData } from './model';
 import { assertDataReadable } from './session';
 
@@ -20,4 +21,5 @@ export const dataKind = defineKind<StructuredData>({
   creatable: true,
   create: (count) => ({ name: `Structured Data ${count}`, content: createData() }),
   validate: isReadableData,
+  operations: dataOperations,
 });
