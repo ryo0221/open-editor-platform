@@ -740,6 +740,9 @@ test('refuses edits in read-only mode and works without Host calendar ports', as
 test('anchors Playground comments to moved events, jumps to their week and guards read-only (ST-24)', async ({
   page,
 }) => {
+  // New events land on today. On a Saturday or Sunday the moved event sits in the week's last
+  // columns under the Comments inspector, so keep "today" on a Wednesday.
+  await page.clock.setFixedTime(new Date('2026-10-28T09:00:00Z'));
   await page.goto('/');
   await create(page, 'schedule');
   await newEvent(page, 'Alpha');
