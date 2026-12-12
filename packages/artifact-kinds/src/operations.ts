@@ -855,3 +855,4 @@ export async function operationConformanceProblems<C>(
 }
 
 export { OPERATION_LIMITS };
+export { STRUCTURAL_DOMAIN, structuralDiff } from './structural-diff';
