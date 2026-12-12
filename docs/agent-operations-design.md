@@ -105,7 +105,9 @@ interface KindOperations<C> {
 
 `reviewProposedCommands` 自体は変えない（adapter が無いときの `unsupported-domain` も今のまま）。代わりに、domain の差分が無い種類のための
 **構造の差分の adapter** `structuralDiff()`（`@editor-platform/artifact-kinds/operations`、domain `structure`）を、今ある `ProposalDiffAdapter` の形で用意する。
-JSON Pointer ごとの前後の値を出し、配列の要素は全部が別々の `id` を持てばそれで対応づける（足した・消した・並びの変化）。`has` は中身のどこかに同じ `id` があるか。
+配列の要素は全部が別々の `id` を持てばそれで対応づける（足した・消した・並びの変化）。`has` は中身のどこかに同じ `id` があるか。
+変わった場所は、前後で同じ名前の `property`（`id` で対応づけた要素は `[<id の JSON>]` と書く。例 `/items/["y"]/w`）と、`propertyLabel` に変更前と変更後の JSON Pointer（例 `before /items/1/w, after /items/0/w`）を出す。違う要素の変化が同じ名前になることはない。
+数を含む変化には、足した・消したオブジェクトや配列の中の数も含めて `units: 'unknown'` を付ける（構造からは単位や座標系を保証できない）。
 domain の adapter がある種類はそちらを使い、構造の差分は使わない。
 Geo・CAD は座標系・単位を言えないので、数の欄は `units: 'unknown'` と明示し、人に「単位を確かめて」と出す。
 

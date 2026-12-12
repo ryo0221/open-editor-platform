@@ -4,19 +4,19 @@ import { structuralDiff } from './operations';
 
 describe('agent-operations-design K4 structural diff', () => {
   const diff = structuralDiff<unknown>();
-  it('matches members by id, names changes by JSON Pointer and marks numbers as unknown units', () => {
+  it('matches members by id; each change has one key and its pointers before and after', () => {
     const before = {
       title: 'a',
       items: [
-        { id: 'x', w: 1 },
-        { id: 'y', w: 2 },
+        { id: 'x', w: 'p' },
+        { id: 'y', w: 'q' },
       ],
     };
     const after = {
       title: 'b',
       items: [
-        { id: 'y', w: 3 },
-        { id: 'z', w: 4 },
+        { id: 'y', w: 'r' },
+        { id: 'z', w: 's' },
       ],
     };
     expect(diff.diff(before, after).changes).toEqual([
@@ -24,59 +24,72 @@ describe('agent-operations-design K4 structural diff', () => {
         domain: 'structure',
         kind: 'removed',
         elementId: 'x',
-        property: '/items/0',
-        before: { id: 'x', w: 1 },
+        property: '/items/["x"]',
+        propertyLabel: 'before /items/0',
+        before: { id: 'x', w: 'p' },
       },
       {
         domain: 'structure',
         kind: 'property',
         elementId: 'y',
-        property: '/items/0/w',
-        before: 2,
-        after: 3,
-        units: 'unknown',
+        property: '/items/["y"]/w',
+        propertyLabel: 'before /items/1/w, after /items/0/w',
+        before: 'q',
+        after: 'r',
       },
       {
         domain: 'structure',
         kind: 'added',
         elementId: 'z',
-        property: '/items/1',
-        after: { id: 'z', w: 4 },
+        property: '/items/["z"]',
+        propertyLabel: 'after /items/1',
+        after: { id: 'z', w: 's' },
       },
       {
         domain: 'structure',
         kind: 'property',
         elementId: '',
         property: '/title',
+        propertyLabel: 'before /title, after /title',
         before: 'a',
         after: 'b',
       },
     ]);
+    // A removed member and a changed member that end up at the same index keep different keys
+    const keys = diff.diff(before, after).changes.map((c) => c.property);
+    expect(new Set(keys).size).toBe(keys.length);
+    // An id with "/" or "~" stays one segment
+    expect(
+      diff.diff({ l: [{ id: 'a/b', v: 1 }] }, { l: [{ id: 'a/b', v: 2 }] }).changes[0].property,
+    ).toBe('/l/["a~1b"]/v');
+  });
+  it('marks every change holding a number, also inside added or removed values, as unknown units', () => {
+    const changes = diff.diff(
+      { parts: [{ id: 'a', size: { w: 1 } }] },
+      { parts: [{ id: 'b', at: [0, 2] }], scale: 2, name: 'n' },
+    ).changes;
+    expect(changes.map((c) => [c.kind, c.property, c.units])).toEqual([
+      ['added', '/name', undefined],
+      ['removed', '/parts/["a"]', 'unknown'],
+      ['added', '/parts/["b"]', 'unknown'],
+      ['added', '/scale', 'unknown'],
+    ]);
+  });
+  it('orders, nulls, ids with newlines and has()', () => {
     expect(
       diff.diff({ l: [{ id: 'a' }, { id: 'b' }] }, { l: [{ id: 'b' }, { id: 'a' }] }).changes,
-    ).toEqual([
-      {
-        domain: 'structure',
-        kind: 'order',
-        elementId: '',
-        property: '/l',
-        before: ['a', 'b'],
-        after: ['b', 'a'],
-      },
-    ]);
-    // IDs are compared one by one (no joined string)
+    ).toMatchObject([{ kind: 'order', property: '/l', before: ['a', 'b'], after: ['b', 'a'] }]);
     expect(
       diff.diff({ l: [{ id: 'a' }, { id: 'a\na' }] }, { l: [{ id: 'a\na' }, { id: 'a' }] }).changes,
     ).toHaveLength(1);
-    // A member set to null is a change, not "absent both times"
     expect(diff.diff({ p: null }, {}).changes).toHaveLength(1);
-    expect(diff.has(before, 'y')).toBe(true);
-    expect(diff.has(before, 'z')).toBe(false);
+    expect(diff.has({ l: [{ id: 'y' }] }, 'y')).toBe(true);
+    expect(diff.has({ l: [{ id: 'y' }] }, 'z')).toBe(false);
   });
   it('lets reviewProposedCommands give a ready review for any kind', () => {
     const review = reviewProposedCommands(
-      { content: { n: 1 }, base: { artifactId: 'a' } },
-      { id: 'p', summary: 's', commands: [{ type: 't', label: 't', apply: () => ({ n: 2 }) }] },
+      { content: { n: 'a' }, base: { artifactId: 'a' } },
+      { id: 'p', summary: 's', commands: [{ type: 't', label: 't', apply: () => ({ n: 'b' }) }] },
       diff,
     );
     expect(review).toMatchObject({ status: 'ready', domain: 'structure' });

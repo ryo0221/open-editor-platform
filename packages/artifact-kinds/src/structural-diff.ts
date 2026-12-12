@@ -1,7 +1,9 @@
 // The structural diff (docs/agent-operations-design.md K4): a ProposalDiffAdapter for kinds that
-// have no domain diff yet. It compares the native JSON, matches array members by a stable `id`
-// field when every member has a distinct one, and names each change by its JSON Pointer. Numbers
-// carry `units: 'unknown'`: the structure cannot say what unit or coordinate system they are in.
+// have no domain diff yet. It compares the native JSON and matches array members by a stable `id`
+// field when every member has a distinct one. `property` names each change by a path that is the
+// same in before and after (members matched by id appear as `[<id as JSON>]`), and
+// `propertyLabel` gives the JSON Pointers of the place before and after. Any change holding a
+// number carries `units: 'unknown'`: the structure cannot say what unit or coordinate system it is.
 import { canonicalJson } from '@editor-platform/artifact-core';
 import type { ProposalDiffAdapter, SemanticChange } from '@editor-platform/editor-core';
 
@@ -18,24 +20,57 @@ function idsOf(list: readonly unknown[]): string[] | undefined {
   return new Set(ids).size === ids.length ? (ids as string[]) : undefined;
 }
 const ABSENT = Symbol('absent');
+/** Whether a value holds a number anywhere inside it. */
+function holdsNumber(value: unknown): boolean {
+  if (typeof value === 'number') return true;
+  if (Array.isArray(value)) return value.some(holdsNumber);
+  return plain(value) && Object.values(value).some(holdsNumber);
+}
+/**
+ * Where a change is. `key` is the same in before and after: an array member matched by `id` is
+ * named by that id (`[<id as JSON>]`), so two changes never share a key. `before` and `after` are
+ * the JSON Pointers of the place in each content (absent on the side where it does not exist).
+ */
+interface Place {
+  key: string;
+  before?: string;
+  after?: string;
+}
+const into = (place: Place, segment: string, beforeAt?: string, afterAt?: string): Place => ({
+  key: `${place.key}/${segment}`,
+  ...(place.before !== undefined && beforeAt !== undefined
+    ? { before: `${place.before}/${beforeAt}` }
+    : {}),
+  ...(place.after !== undefined && afterAt !== undefined
+    ? { after: `${place.after}/${afterAt}` }
+    : {}),
+});
 
 function compare(
   before: Json | typeof ABSENT,
   after: Json | typeof ABSENT,
-  path: string,
+  place: Place,
   element: string,
   out: SemanticChange[],
 ) {
   const change = (kind: SemanticChange['kind'], b: unknown, a: unknown, id = element) => {
-    const number = typeof b === 'number' || typeof a === 'number';
+    const at = [
+      ...(place.before !== undefined && b !== ABSENT ? [`before ${place.before || '/'}`] : []),
+      ...(place.after !== undefined && a !== ABSENT ? [`after ${place.after || '/'}`] : []),
+    ];
     out.push({
       domain: STRUCTURAL_DOMAIN,
       kind,
       elementId: id,
-      property: path,
+      property: place.key,
+      propertyLabel: at.join(', '),
       ...(b === ABSENT ? {} : { before: b }),
       ...(a === ABSENT ? {} : { after: a }),
-      ...(number ? { units: 'unknown' } : {}),
+      // The structure cannot say what unit or coordinate system a number (also inside an added
+      // or removed object) is in.
+      ...(holdsNumber(b === ABSENT ? undefined : b) || holdsNumber(a === ABSENT ? undefined : a)
+        ? { units: 'unknown' }
+        : {}),
     });
   };
   if (before === ABSENT || after === ABSENT) {
@@ -47,11 +82,19 @@ function compare(
     const beforeIds = idsOf(before);
     const afterIds = idsOf(after);
     if (beforeIds && afterIds) {
+      const seg = (id: string) => escape(`[${JSON.stringify(id)}]`);
       for (const [i, id] of beforeIds.entries())
-        if (!afterIds.includes(id)) compare(before[i], ABSENT, `${path}/${i}`, id, out);
+        if (!afterIds.includes(id))
+          compare(before[i], ABSENT, into(place, seg(id), String(i)), id, out);
       for (const [i, id] of afterIds.entries()) {
         const at = beforeIds.indexOf(id);
-        compare(at < 0 ? ABSENT : before[at], after[i], `${path}/${i}`, id, out);
+        compare(
+          at < 0 ? ABSENT : before[at],
+          after[i],
+          into(place, seg(id), at < 0 ? undefined : String(at), String(i)),
+          id,
+          out,
+        );
       }
       const kept = afterIds.filter((id) => beforeIds.includes(id));
       const keptBefore = beforeIds.filter((id) => afterIds.includes(id));
@@ -63,7 +106,7 @@ function compare(
       compare(
         i < before.length ? before[i] : ABSENT,
         i < after.length ? after[i] : ABSENT,
-        `${path}/${i}`,
+        into(place, String(i), String(i), String(i)),
         element,
         out,
       );
@@ -76,7 +119,7 @@ function compare(
       compare(
         Object.hasOwn(before, k) ? before[k] : ABSENT,
         Object.hasOwn(after, k) ? after[k] : ABSENT,
-        `${path}/${escape(k)}`,
+        into(place, escape(k), escape(k), escape(k)),
         id,
         out,
       );
@@ -98,7 +141,7 @@ export function structuralDiff<C>(): ProposalDiffAdapter<C> {
     has: (content, id) => hasId(content, id),
     diff: (before, after) => {
       const changes: SemanticChange[] = [];
-      compare(before, after, '', '', changes);
+      compare(before, after, { key: '', before: '', after: '' }, '', changes);
       return { changes, view: [], fallback: [] };
     },
   };
