@@ -79,6 +79,9 @@ interface KindOperations<C> {
 
 ### 2.3 Editor ごとの意味の操作（K3）
 
+指示の並び（`*.intents`）は、宣言の入力の形が欄ごとに 1 つの型しか書けないので、`{ intents: string }`（JSON の文字列）で受け、package の parse で確かめる。
+採る前に同じ操作をもう一度準備して照らし直すので、操作は決定的でなければならない。新しい要素・部品の ID を自動で作る指示（Design の `insert` で `options.id` が無いもの、`create-component` で `componentId` が無いもの）は入力の確かめで断る。
+
 各 package が、自分の model の言葉で操作を宣言する。1 package 16 件まで（今の上限）。名前は `<対象>.<動詞>`。
 今ある JSON の指示（Design・Structured Graph・Workflow Definition）は、指示の並びをそのまま入力にする操作
 （`design.intents`・`graph.intents`・`definition.intents`）として載せ、形を作り直さない。
@@ -100,9 +103,10 @@ interface KindOperations<C> {
 
 ### 2.4 全 Editor に差分を出す（K4）
 
-`reviewProposedCommands` で adapter が無いときに `unsupported-domain` で JSON の写しだけを返すのをやめ、
-共通の**構造の差分**（JSON Pointer ごとの前後の値。配列の要素は安定 ID の欄があればそれで対応づける）を返す。
-`status: 'ready'`、`changes` の各要素は `property` に JSON Pointer、`units` は `unknown` とし、domain の adapter があればそちらを使う。
+`reviewProposedCommands` 自体は変えない（adapter が無いときの `unsupported-domain` も今のまま）。代わりに、domain の差分が無い種類のための
+**構造の差分の adapter** `structuralDiff()`（`@editor-platform/artifact-kinds/operations`、domain `structure`）を、今ある `ProposalDiffAdapter` の形で用意する。
+JSON Pointer ごとの前後の値を出し、配列の要素は全部が別々の `id` を持てばそれで対応づける（足した・消した・並びの変化）。`has` は中身のどこかに同じ `id` があるか。
+domain の adapter がある種類はそちらを使い、構造の差分は使わない。
 Geo・CAD は座標系・単位を言えないので、数の欄は `units: 'unknown'` と明示し、人に「単位を確かめて」と出す。
 
 ### 2.5 Host が使う口（K5）と、案と採用の結び付け
@@ -150,13 +154,13 @@ operationConformanceProblems(kind, sample, operations): string[]   // 各種類�
 
 ## 3. 段
 
-| 段  | 中身                                                                                                                                                                 | 目安                |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| O1  | K1（`KindDefinition.operations`・`operationsOf`）、K2（`content.patch`）、K5（`prepareOperations`・`recheckPrepared`・共通の確かめ）、試験                           | 1 PR                |
-| O2  | K4（構造の差分）と、Design・Structured Graph・Workflow Definition の指示を `*.intents` に（Workflow Definition は `./kind` が無いので、headless の `./kind` も足す） | 1 PR                |
-| O3  | 事務の種類（document・structured-data・whiteboard・mindmap・slide・schedule ほか 6）の意味の操作                                                                     | 種類 3〜4 ずつ 3 PR |
-| O4  | 技術の種類（cad・bim ほか 11）のパラメータの操作                                                                                                                     | 2〜3 PR             |
-| O5  | 種類ごとの宣言の一覧と、PaoBub への版上げ（PaoBub 側の段の前提）                                                                                                     | 1 PR                |
+| 段  | 中身                                                                                                                                                                                              | 目安                |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| O1  | K1（`KindDefinition.operations`・`operationsOf`）、K2（`content.patch`）、K5（`prepareOperations`・`recheckPrepared`・共通の確かめ）、試験                                                        | 1 PR                |
+| O2  | O2a：K4（構造の差分の adapter）と `design.intents`。O2b：Structured Graph・Workflow Definition の指示を `*.intents` に（Workflow Definition は `./kind` が無いので、headless の `./kind` も足す） | 2 PR                |
+| O3  | 事務の種類（document・structured-data・whiteboard・mindmap・slide・schedule ほか 6）の意味の操作                                                                                                  | 種類 3〜4 ずつ 3 PR |
+| O4  | 技術の種類（cad・bim ほか 11）のパラメータの操作                                                                                                                                                  | 2〜3 PR             |
+| O5  | 種類ごとの宣言の一覧と、PaoBub への版上げ（PaoBub 側の段の前提）                                                                                                                                  | 1 PR                |
 
 各段で、その段の種類の Playground の `External proposal demo` から、宣言した操作の案を作って採れることを E2E で確かめる。
 

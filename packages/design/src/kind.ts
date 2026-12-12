@@ -1,5 +1,68 @@
 import { defineKind } from '@editor-platform/artifact-kinds';
-import { createDesign, isDesignWithPaths, type DesignContent } from './model';
+import type { KindOperations } from '@editor-platform/artifact-kinds/operations';
+import {
+  createDesign,
+  designIntentCommand,
+  isDesignWithPaths,
+  parseDesignIntents,
+  type DesignContent,
+} from './model';
+
+/**
+ * `design.intents` (docs/agent-operations-design.md K3, O2): the existing Design intent batch as
+ * one declared operation. The batch is JSON text (the declaration schema has one type per field).
+ * Inserted elements and created components must name their IDs, so preparing the same request
+ * again (recheck before adoption) gives the same result.
+ */
+const DESIGN_INTENTS = 'design.intents';
+function intentsOf(input: unknown): unknown {
+  return JSON.parse((input as { intents: string }).intents) as unknown;
+}
+function unnamed(value: unknown): string | undefined {
+  const list = Array.isArray(value) ? value : [];
+  for (const [i, raw] of list.entries()) {
+    const intent = raw as { type?: unknown; options?: { id?: unknown }; componentId?: unknown };
+    if ((intent.type === 'insert' || intent.type === 'insert-instance') && !intent.options?.id)
+      return `intent ${i} (${String(intent.type)}) needs options.id`;
+    if (intent.type === 'create-component' && !intent.componentId)
+      return `intent ${i} (create-component) needs componentId`;
+  }
+  return undefined;
+}
+export const designOperations: KindOperations<DesignContent> = {
+  declarations: [
+    {
+      id: DESIGN_INTENTS,
+      version: '1.0.0',
+      title: 'Apply Design intents',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['intents'],
+        properties: { intents: { type: 'string', maxLength: 16000 } },
+      },
+    },
+  ],
+  adapter: {
+    checkInput: (_id, input) => {
+      let value: unknown;
+      try {
+        value = intentsOf(input);
+      } catch {
+        return ['intents is not JSON text'];
+      }
+      const missing = unnamed(value);
+      if (missing) return [missing];
+      try {
+        parseDesignIntents(value);
+      } catch (e) {
+        return [(e as Error)?.message ?? String(e)];
+      }
+      return [];
+    },
+    command: (_id, input) => designIntentCommand(intentsOf(input)),
+  },
+};
 
 /** The Design kind (docs/kind-registry-design.md). */
 export const designKind = defineKind<DesignContent>({
@@ -11,4 +74,5 @@ export const designKind = defineKind<DesignContent>({
   creatable: true,
   create: (count) => ({ name: `Design ${count}`, content: createDesign() }),
   validate: isDesignWithPaths,
+  operations: designOperations,
 });
