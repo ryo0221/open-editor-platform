@@ -3,6 +3,10 @@ import { canonicalJson } from '@editor-platform/artifact-core';
 import {
   applyWorkflowDefinitionIntents,
   workflowDefinitionDiff,
+  workflowDefinitionGateChanges,
+  type GateChange,
+  type GateLoosening,
+  type GatePhases,
   type OwdDefinition,
   type WorkflowDefinitionIntent,
 } from '../model';
@@ -20,6 +24,79 @@ export interface WorkflowDefinitionProposal {
   base?: OwdDefinition;
 }
 const words = { added: '追加', removed: '削除', changed: '変更', moved: '移動' };
+const looseWords: Record<GateLoosening, string> = {
+  removed: 'ゲートが無くなる',
+  'phases-narrowed': '流す工程が減る',
+  'timing-narrowed': '流す時が減る',
+  'command-changed': 'コマンドが変わる',
+  'fields-removed': '欄が無くなる',
+  'limit-raised': '時間の上限が上がる',
+};
+const phasesText = (p?: GatePhases) =>
+  p === undefined ? '—' : p === 'all' ? 'すべての工程' : p.join('、');
+/**
+ * A gate runs a command, so its change is shown in full before it can be applied (Codex on #176):
+ * the command before and after, the phases, and every way the change checks less.
+ */
+function GateChanges({ changes }: { changes: GateChange[] }) {
+  if (!changes.length) return null;
+  const loose = changes.some((c) => c.loosened.length);
+  return (
+    <section aria-label="Gate changes">
+      <h4>ゲートの変更</h4>
+      {loose && (
+        <p role="alert" className="ep-wd-error">
+          確かめが弱くなります
+        </p>
+      )}
+      <ul>
+        {changes.map((c, i) => (
+          <li key={i} aria-label={`ゲート ${c.name}`}>
+            {words[c.change]} ゲート {c.name}
+            {c.placement ? `（${c.placement}）` : ''}
+            {c.inheritedBefore ? '（定義のゲート）' : ''}
+            <dl>
+              {c.runBefore !== undefined && (
+                <>
+                  <dt>前のコマンド</dt>
+                  <dd>
+                    <code>{c.runBefore}</code>
+                  </dd>
+                </>
+              )}
+              {c.runAfter !== undefined && (
+                <>
+                  <dt>後のコマンド</dt>
+                  <dd>
+                    <code>{c.runAfter}</code>
+                  </dd>
+                </>
+              )}
+              <dt>工程</dt>
+              <dd>
+                {phasesText(c.phasesBefore)} → {phasesText(c.phasesAfter)}
+              </dd>
+              {c.change === 'changed' && (
+                <>
+                  <dt>前と後</dt>
+                  <dd>
+                    <code>{JSON.stringify(c.before)}</code> → <code>{JSON.stringify(c.after)}</code>
+                  </dd>
+                </>
+              )}
+              {c.loosened.length > 0 && (
+                <>
+                  <dt>弱くなる</dt>
+                  <dd>{c.loosened.map((l) => looseWords[l]).join('、')}</dd>
+                </>
+              )}
+            </dl>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 /**
  * Preview, apply or reject (design §7): nothing enters the definition until the person applies
  * it, and then as one command through the same intents as the views.
@@ -39,13 +116,13 @@ export function ProposalPanel({
   const base = pinned.proposal === proposal ? pinned.base : (proposal.base ?? definition);
   const stale = canonicalJson(base) !== canonicalJson(definition);
   let preview: ReturnType<typeof workflowDefinitionDiff> | undefined, refused: string | undefined;
+  let gates: GateChange[] = [];
   if (stale) refused = '提案のあとに定義が変わりました。新しい定義で提案を作り直してください';
   else
     try {
-      preview = workflowDefinitionDiff(
-        definition,
-        applyWorkflowDefinitionIntents(definition, proposal.intents),
-      );
+      const next = applyWorkflowDefinitionIntents(definition, proposal.intents);
+      preview = workflowDefinitionDiff(definition, next);
+      gates = workflowDefinitionGateChanges(definition, next);
     } catch (e) {
       refused = e instanceof Error ? e.message : String(e);
     }
@@ -66,6 +143,7 @@ export function ProposalPanel({
           ))}
         </ul>
       )}
+      {!refused && <GateChanges changes={gates} />}
       <button
         type="button"
         disabled={readOnly || !!refused}
