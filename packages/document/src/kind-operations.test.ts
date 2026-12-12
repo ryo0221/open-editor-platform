@@ -9,7 +9,7 @@ import {
   type PrepareKind,
 } from '@editor-platform/artifact-kinds/operations';
 import { documentKind } from '@editor-platform/document/kind';
-import type { DocumentContent } from '@editor-platform/document/model';
+import { importMarkdown, type DocumentContent } from '@editor-platform/document/model';
 import { documentProposalDiff } from '@editor-platform/document/proposal-diff';
 
 const kind = documentKind as unknown as PrepareKind<DocumentContent>;
@@ -104,6 +104,35 @@ describe('agent-operations-design O3b Document operations', () => {
     ]);
     expect(example(base, [])?.operations).toEqual([
       op('text.replace', { segment: 'title', start: 0, end: 4, expected: 'Plan', text: 'PLAN' }),
+    ]);
+  });
+
+  it('refuses IDs used anywhere in the engine document, and keeps formatting runs in the example', async () => {
+    const imported = importMarkdown('# Plan\n\n- One\n- Two');
+    const listed: DocumentContent = {
+      ...imported,
+      blocks: imported.blocks.map((b, n) =>
+        n === 0 ? { ...b, id: 'title', rich: [{ text: 'Pl', bold: true }, { text: 'an' }] } : b,
+      ),
+    };
+    const nested = [
+      ...(await import('@editor-platform/document/text')).documentText(listed).segments,
+    ].map((s) => s.id);
+    expect(nested.filter((id) => !listed.blocks.some((b) => b.id === id)).length).toBe(2);
+    for (const id of nested.filter((id) => id !== 'title'))
+      expect(
+        await prepare([op('block.insert', { id, type: 'paragraph', text: 'x' })], listed),
+      ).toMatchObject({ reason: 'invalid-input' });
+    const example = documentKind.operations!.conformance!.example!(listed, ['title']);
+    expect(example?.operations).toEqual([
+      op('text.replace', { segment: 'title', start: 2, end: 4, expected: 'an', text: 'AN' }),
+      op('text.replace', { segment: 'title', start: 0, end: 2, expected: 'Pl', text: 'PL' }),
+    ]);
+    const ready = await prepare(example!.operations, listed);
+    if (ready.status !== 'ready') throw ready;
+    expect((ready.result as DocumentContent).blocks[0].rich).toEqual([
+      { text: 'PL', bold: true },
+      { text: 'AN' },
     ]);
   });
 });

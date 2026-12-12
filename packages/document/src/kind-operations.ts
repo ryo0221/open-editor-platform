@@ -7,11 +7,11 @@ import { newId } from '@editor-platform/artifact-core';
 import { withCommandReads, type EditorCommand } from '@editor-platform/editor-core';
 import { Fragment } from 'prosemirror-model';
 import { Transform } from 'prosemirror-transform';
-import { contentToNode, documentSchema } from './engine';
+import { contentToNode, documentSchema, documentTextOffset } from './engine';
 import { localDocumentCommand } from './local-engine-command';
 import type { DocumentContent } from './model';
 import { documentProposalDiff } from './proposal-diff';
-import { documentText, documentTextEditCommand } from './text-access';
+import { documentText, documentTextEditCommand, documentTextblocks } from './text-access';
 
 /**
  * Document operations (docs/agent-operations-design.md K3, O3b). Every change goes through the
@@ -60,6 +60,25 @@ const topLevel = (d: DocumentContent, id: string) => {
   if (index < 0) throw new Error(`no block ${id}`);
   return index;
 };
+/** Every engine node ID (top-level blocks, list and table-cell paragraphs, inline IDs). */
+function engineIds(d: DocumentContent) {
+  const ids = new Set<string>();
+  contentToNode(d).descendants((node) => {
+    if (node.attrs.id != null) ids.add(String(node.attrs.id));
+    return true;
+  });
+  return ids;
+}
+/** Plain-text ranges of the formatting runs (text nodes) of one text element. */
+function textRuns(d: DocumentContent, segment: string) {
+  const block = documentTextblocks(contentToNode(d)).find((b) => b.id === segment);
+  const runs: { start: number; text: string }[] = [];
+  block?.node.forEach((child, pos) => {
+    if (child.isText)
+      runs.push({ start: documentTextOffset(block.node, pos), text: child.text ?? '' });
+  });
+  return runs;
+}
 /** Position of the top-level block at `index` (or the end) in the engine document. */
 function blockPos(doc: ReturnType<typeof contentToNode>, index: number) {
   let pos = 0;
@@ -99,7 +118,7 @@ function documentCommand(
         [v.segment!],
       );
     case 'block.insert': {
-      if (d.blocks.some((b) => b.id === v.id)) throw new Error(`block ${v.id} exists`);
+      if (engineIds(d).has(v.id!)) throw new Error(`${v.id} exists`);
       const index = v.after ? topLevel(d, v.after) + 1 : 0;
       const node =
         v.type === 'heading'
@@ -174,8 +193,7 @@ export const documentOperations: KindOperations<DocumentContent> = {
   adapter: {
     checkInput: (operation, input, content) => {
       const v = input as Input;
-      if (operation === 'block.insert' && content.blocks.some((b) => b.id === v.id))
-        return [`block ${v.id} exists`];
+      if (operation === 'block.insert' && engineIds(content).has(v.id!)) return [`${v.id} exists`];
       if (operation === 'block.move' && !v.delta) return ['nothing to move'];
       if (operation === 'text.replace' && v.start! > v.end!) return ['start is after end'];
       return [];
@@ -205,21 +223,38 @@ export const documentOperations: KindOperations<DocumentContent> = {
         (s) => selected.includes(s.id) || selected.includes(s.blockId),
       );
       const chosen = segments.length ? segments : text.segments.filter((s) => s.end > s.start);
+      // One replacement per formatting run, so each run keeps its own marks; from the end, so a
+      // case change that alters a length never moves a later offset.
       const operations = chosen.slice(0, segments.length ? undefined : 1).flatMap((s) => {
         const own = text.text.slice(s.start, s.end);
         const region = selection?.find((a) => a.elementId === s.id)?.region;
         const [start, end] =
           region?.type === 'text' &&
-          region.end! > region.start! &&
-          region.end! <= own.length &&
+          region.end > region.start &&
+          region.end <= own.length &&
           segments.length === 1
-            ? [region.start!, region.end!]
+            ? [region.start, region.end]
             : [0, own.length];
-        const expected = own.slice(start, end);
-        const upper = expected.toUpperCase();
-        return upper === expected
-          ? []
-          : [op('text.replace', { segment: s.id, start, end, expected, text: upper })];
+        return textRuns(d, s.id)
+          .flatMap((run) => {
+            const from = Math.max(start, run.start),
+              to = Math.min(end, run.start + run.text.length);
+            if (from >= to) return [];
+            const expected = own.slice(from, to),
+              upper = expected.toUpperCase();
+            return upper === expected
+              ? []
+              : [
+                  op('text.replace', {
+                    segment: s.id,
+                    start: from,
+                    end: to,
+                    expected,
+                    text: upper,
+                  }),
+                ];
+          })
+          .reverse();
       });
       if (!operations.length) return undefined;
       return { summary: 'Convert selected block text to uppercase.', operations };
