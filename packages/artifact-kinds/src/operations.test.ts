@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { contentHash } from '@editor-platform/artifact-core';
-import type { ProposalDiffAdapter } from '@editor-platform/editor-core';
+import { transaction, type ProposalDiffAdapter } from '@editor-platform/editor-core';
 import { createKindRegistry, defineKind, registerKind, type KindDefinition } from './index';
 import {
   CONTENT_PATCH,
@@ -552,6 +552,34 @@ describe('agent-operations-design K1・K2・K5（O1）', () => {
         },
       },
     } as PrepareKind<Board>;
+    // A transaction that creates a note and then reads it is checked step by step
+    const createThenEdit = {
+      ...kind,
+      operations: {
+        ...kind.operations!,
+        adapter: {
+          ...kind.operations!.adapter,
+          command: (id: string, input: unknown, c: Board) =>
+            transaction<Board>('add then edit', [
+              kind.operations!.adapter.command(id, input, c),
+              {
+                type: 'edit',
+                label: 'edit',
+                reads: { content: [(input as { id: string }).id] },
+                apply: (b: Board) => ({
+                  ...b,
+                  notes: b.notes.map((n) =>
+                    n.id === (input as { id: string }).id ? { ...n, text: `${n.text}!` } : n,
+                  ),
+                }),
+              },
+            ]),
+        },
+      },
+    } as PrepareKind<Board>;
+    expect(
+      await operationConformanceProblems(createThenEdit, content, [note('n2')], samples),
+    ).toEqual([]);
     expect(
       (
         await operationConformanceProblems(reads, content, [note('n2')], {

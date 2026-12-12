@@ -6,6 +6,7 @@ import { canonicalJson, contentHash, deepFreeze } from '@editor-platform/artifac
 import {
   EditorSession,
   reviewProposedCommands,
+  transactionCommands,
   type EditorCommand,
   type ProposalDiffAdapter,
   type ProposalReview,
@@ -447,6 +448,33 @@ export type PrepareResult<C> =
 export type PrepareRefusalReason = PrepareRefusal;
 const hashOf = async (value: unknown) => contentHash(value);
 
+/**
+ * Apply one command; with a diff adapter, check what each step reads first. A transaction's steps
+ * run in order on private copies, exactly as `transaction` runs them. A plain command gets the
+ * frozen state, so package code that changes its input is refused.
+ */
+function applyCheckingReads<C>(
+  command: EditorCommand<C>,
+  state: C,
+  diff: ProposalDiffAdapter<C> | undefined,
+  frozen = true,
+): { result: C } | { missing: string[] } {
+  const children = diff ? transactionCommands(command) : undefined;
+  if (children) {
+    let next = clone(state) as C;
+    for (const child of children) {
+      const ran = applyCheckingReads(child, next, diff, false);
+      if ('missing' in ran) return ran;
+      next = clone(ran.result) as C;
+    }
+    return { result: next };
+  }
+  const reads = [...(command.reads?.geometry ?? []), ...(command.reads?.content ?? [])];
+  const missing = diff ? reads.filter((id) => id !== '*' && !diff.has(state, id)) : [];
+  if (missing.length) return { missing };
+  return { result: command.apply(frozen ? state : (clone(state) as C)) };
+}
+
 /** Hash of a kind's operation contract (declarations and content.patch places). */
 export async function operationsContractOf(
   operations: KindOperations<unknown> | undefined,
@@ -549,13 +577,17 @@ export async function prepareOperations<C>(
         if (checked.length) return refuse('invalid-input', checked[0], i);
         command = adapter.command(r.id, input, working);
       }
-      // The IDs the command reads must exist where it runs (the review's check, per step, since
-      // the review itself only sees the one checked command).
-      const reads = [...(command.reads?.geometry ?? []), ...(command.reads?.content ?? [])];
-      const missing = diff ? reads.filter((id) => id !== '*' && !diff.has(working, id)) : [];
-      if (missing.length)
-        return refuse('missing-target', `operation ${i} reads missing ${missing.join(', ')}`, i);
-      next = deepFreeze(command.apply(working));
+      // The IDs each step reads must exist where it runs (the review's check, done here since the
+      // review only sees the one checked command). A transaction is run step by step, as the
+      // review's own check does, so create-then-edit is valid; package code still runs once.
+      const ran = applyCheckingReads(command, working, diff);
+      if ('missing' in ran)
+        return refuse(
+          'missing-target',
+          `operation ${i} reads missing ${ran.missing.join(', ')}`,
+          i,
+        );
+      next = deepFreeze(ran.result);
     } catch (e) {
       if (e instanceof PatchError) return refuse(e.reason, e.message, i);
       return refuse('command-failed', (e as Error)?.message ?? String(e), i);
