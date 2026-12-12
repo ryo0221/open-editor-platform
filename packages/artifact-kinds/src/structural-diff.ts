@@ -55,8 +55,12 @@ function compare(
 ) {
   const change = (kind: SemanticChange['kind'], b: unknown, a: unknown, id = element) => {
     const at = [
-      ...(place.before !== undefined && b !== ABSENT ? [`before ${place.before || '/'}`] : []),
-      ...(place.after !== undefined && a !== ABSENT ? [`after ${place.after || '/'}`] : []),
+      ...(place.before !== undefined && b !== ABSENT
+        ? [`before ${place.before === '' ? '(root)' : place.before}`]
+        : []),
+      ...(place.after !== undefined && a !== ABSENT
+        ? [`after ${place.after === '' ? '(root)' : place.after}`]
+        : []),
     ];
     out.push({
       domain: STRUCTURAL_DOMAIN,

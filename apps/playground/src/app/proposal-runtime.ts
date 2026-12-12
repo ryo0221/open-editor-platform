@@ -19,8 +19,12 @@ import {
 import { isWhiteboard, transformNodes, whiteboardProposalDiff } from '@editor-platform/whiteboard';
 import { mockExternalRuntime, type Content } from '../model';
 import { enterpriseProposalAdapter, mockEnterpriseEdit } from './enterprise-proposal';
+import { operationDiff } from './operation-proposal';
 
-/** Domains whose proposals the Playground reviews as semantic changes. */
+/**
+ * Domains whose proposals the Playground reviews as semantic changes. Kinds whose demo goes
+ * through declared operations are reviewed with the same adapter they were prepared with.
+ */
 export function proposalAdapter(content: Content): ProposalDiffAdapter<Content> | undefined {
   const adapter = isDocument(content)
     ? documentProposalDiff
@@ -28,7 +32,7 @@ export function proposalAdapter(content: Content): ProposalDiffAdapter<Content> 
       ? dataProposalDiff
       : isWhiteboard(content)
         ? whiteboardProposalDiff
-        : enterpriseProposalAdapter(content);
+        : (enterpriseProposalAdapter(content) ?? operationDiff(content));
   return adapter as ProposalDiffAdapter<Content> | undefined;
 }
 export const proposalSupported = (content: Content | undefined) =>

@@ -5,6 +5,7 @@
   "type": "module",
   "dependencies": {
     "@editor-platform/artifact-core": "*",
+    "@editor-platform/artifact-kinds": "*",
     "@editor-platform/editor-core": "*",
     "@editor-platform/mindmap": "*",
     "@editor-platform/mindmap-core": "*",
