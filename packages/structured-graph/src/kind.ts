@@ -135,4 +135,14 @@ export const structuredGraphKind = (host: StructuredGraphKindHost) =>
       }
     },
     operations: structuredGraphOperations(host),
+    hostInputs: [
+      {
+        name: 'host',
+        type: 'StructuredGraphKindHost',
+        required: true,
+        description:
+          "The Host's graph templates (`create`) and Profile resolver (`profileFor`): which stored graphs are valid and how operations are checked",
+        affects: ['create', 'validate', 'operations', 'samples'],
+      },
+    ],
   });

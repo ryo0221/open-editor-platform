@@ -1,0 +1,2223 @@
+{
+  "format": "oep.agent-operations-catalog@1",
+  "contract": "agent-operations@1",
+  "sharedOperations": [
+    {
+      "id": "content.patch",
+      "version": "1.0.0"
+    }
+  ],
+  "limits": {
+    "operations": 100,
+    "patchOps": 200,
+    "valueBytes": 16384
+  },
+  "kinds": [
+    {
+      "kind": "estimate",
+      "area": "office",
+      "label": "見積・積算",
+      "status": "declared",
+      "operationsContract": "49f7a74fc847b4730a158c09b1c68d58eec750c15d87b5f3d33682f02103fa7d",
+      "operations": [],
+      "contentPatch": {
+        "writable": [
+          "/title",
+          "/description",
+          "/quantities/**",
+          "/rates/**",
+          "/lines/**",
+          "/adjustments/**",
+          "/scenarios/**"
+        ]
+      },
+      "reviewDiff": "structure",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "pass",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        }
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "見積・積算: declared operations are prepared, applied as checked, then one Undo"
+      }
+    },
+    {
+      "kind": "analysis",
+      "area": "office",
+      "label": "計算・分析ノート",
+      "status": "declared",
+      "operationsContract": "640845400546a2efc03a959bf4b4ee377415b0290c015b8ebd17d85bf25a5ea0",
+      "operations": [],
+      "contentPatch": {
+        "writable": [
+          "/title",
+          "/blocks/**",
+          "/parameters/**",
+          "/steps/**",
+          "/scenarios/**",
+          "/outputs/**"
+        ]
+      },
+      "reviewDiff": "structure",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "pass",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        }
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "計算・分析ノート: declared operations are prepared, applied as checked, then one Undo"
+      }
+    },
+    {
+      "kind": "business-process",
+      "area": "office",
+      "label": "業務プロセス",
+      "status": "declared",
+      "operationsContract": "bf047bfcca55d3f0b7d16aa2f6142c4885bb2113b07abfff11de4dd45d8c2054",
+      "operations": [
+        {
+          "id": "process.edits",
+          "version": "1.0.0",
+          "title": "Edit the business process (the model's edit batch as JSON)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edits"
+            ],
+            "properties": {
+              "edits": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "business-process",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "exempt",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        },
+        "outsideExempt": "業務プロセス offers no content.patch; every change goes through its edit batch"
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "業務プロセス: declared operations are prepared, applied as checked, then one Undo"
+      }
+    },
+    {
+      "kind": "business-finance",
+      "area": "office",
+      "label": "事業収支シミュレーション",
+      "status": "declared",
+      "operationsContract": "1b5a36d49e548ee4f0a2917bef33d21787f98ae30f4ebe5988e919370b6ef6be",
+      "operations": [
+        {
+          "id": "finance.edits",
+          "version": "1.0.0",
+          "title": "Edit the business finance model (the model's edit batch as JSON)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edits"
+            ],
+            "properties": {
+              "edits": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "business-finance",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "exempt",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        },
+        "outsideExempt": "事業収支 offers no content.patch; every change goes through its edit batch"
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "事業収支: declared operations are prepared, applied as checked, then one Undo"
+      }
+    },
+    {
+      "kind": "kpi-tree",
+      "area": "office",
+      "label": "KPIツリー",
+      "status": "declared",
+      "operationsContract": "3cf1a6df0bf8382c83a73197b649fc29d5be46d90209c556ea7af270f2ed63b2",
+      "operations": [
+        {
+          "id": "kpi.edits",
+          "version": "1.0.0",
+          "title": "Edit the KPI tree (the model's put/remove batch as JSON)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edits"
+            ],
+            "properties": {
+              "edits": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "kpi-tree",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "exempt",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        },
+        "outsideExempt": "KPIツリー offers no content.patch; every change goes through its edit batch"
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "KPIツリー: declared operations are prepared, applied as checked, then one Undo"
+      }
+    },
+    {
+      "kind": "animation",
+      "area": "office",
+      "label": "Animation",
+      "status": "declared",
+      "operationsContract": "56efdea859c5869f609de261780d5650ffaebc73b053764f158e30b743acbfc8",
+      "operations": [
+        {
+          "id": "animation.edits",
+          "version": "1.0.0",
+          "title": "Change, reorder, retime or remove existing layers, tracks and keys (the model's data-only actions as JSON)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edits"
+            ],
+            "properties": {
+              "edits": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "structure",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "pass",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        }
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "Animation: declared operations are prepared, applied as checked, then one Undo"
+      }
+    },
+    {
+      "kind": "fiction-map",
+      "area": "office",
+      "label": "Fiction Map",
+      "status": "declared",
+      "operationsContract": "2af71e0eb4417a83bf2b4b07d3203b0db361f7b7a4788e723d1f4dba50629a3d",
+      "operations": [
+        {
+          "id": "map.change",
+          "version": "1.0.0",
+          "title": "Change the map (JSON text of { create, update, delete, featureOrder, layers, namedViews, coordinateSpace, precision })",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "structure",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "exempt",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        },
+        "outsideExempt": "Fiction Map offers no content.patch; every change goes through map.change"
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "Fiction Map: declared operations are prepared, applied as checked, then one Undo"
+      }
+    },
+    {
+      "kind": "geo",
+      "area": "office",
+      "label": "Geo",
+      "status": "declared",
+      "operationsContract": "49c9806f5e575e8c03a472597a0b7c7961d0afe7cd6a9b2ae9c0b3e64d3d8a12",
+      "operations": [
+        {
+          "id": "geo.edits",
+          "version": "1.0.0",
+          "title": "Change attribute values or geometry of hand-drawn features, or delete them (the model's typed actions as JSON)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edits"
+            ],
+            "properties": {
+              "edits": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "structure",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "pass",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        }
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "Geo: declared operations are prepared, applied as checked, then one Undo"
+      }
+    },
+    {
+      "kind": "structured-graph",
+      "area": "office",
+      "label": "Structured Graph",
+      "status": "declared",
+      "operationsContract": "1783d3d5fef88c1bca69d22d86c28ec88f858b849e3aace970696c5ceadbaa4b",
+      "operations": [
+        {
+          "id": "graph.intents",
+          "version": "1.0.0",
+          "title": "Apply Graph intents",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "intents"
+            ],
+            "properties": {
+              "intents": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "structure",
+      "hostInputs": [
+        {
+          "name": "host",
+          "type": "StructuredGraphKindHost",
+          "required": true,
+          "description": "The Host's graph templates (`create`) and Profile resolver (`profileFor`): which stored graphs are valid and how operations are checked",
+          "affects": [
+            "create",
+            "validate",
+            "operations",
+            "samples"
+          ]
+        }
+      ],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "exempt",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        },
+        "outsideExempt": "Structured Graph offers no content.patch; every change goes through Graph intents"
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "Graph: the structural diff shows before/after places and unknown units, then one Undo"
+      }
+    },
+    {
+      "kind": "react-ui",
+      "area": "office",
+      "label": "React UI",
+      "status": "declared",
+      "operationsContract": "62866b1f2c8185be5bf24234d68492e1e01548c12c0bd3416dcfdeb8fc188320",
+      "operations": [
+        {
+          "id": "ui.edits",
+          "version": "1.0.0",
+          "title": "Edit the React composition (the model's edit batch as JSON)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edits"
+            ],
+            "properties": {
+              "edits": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "structure",
+      "hostInputs": [
+        {
+          "name": "starter",
+          "type": "() => ReactUiDocument",
+          "required": true,
+          "description": "The Host's starter document with its registered components: new documents and the conformance sample",
+          "affects": [
+            "create",
+            "samples"
+          ]
+        }
+      ],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "exempt",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        },
+        "outsideExempt": "React UI offers no content.patch; every change goes through its edit batch"
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "React UI: the edit batch on the Host starter is prepared, applied as checked, then one Undo"
+      }
+    },
+    {
+      "kind": "document",
+      "area": "office",
+      "label": "Document",
+      "status": "declared",
+      "operationsContract": "99890c83d61da684c1e693c644906705119b149a69e89f92f4deaae59b2c7f39",
+      "operations": [
+        {
+          "id": "text.replace",
+          "version": "1.0.0",
+          "title": "Replace text in one text element (offsets in its plain text, with the text read there)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "segment",
+              "start",
+              "end",
+              "expected",
+              "text"
+            ],
+            "properties": {
+              "segment": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "start": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000
+              },
+              "end": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000
+              },
+              "expected": {
+                "type": "string",
+                "maxLength": 20000
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        },
+        {
+          "id": "block.insert",
+          "version": "1.0.0",
+          "title": "Insert a paragraph or heading after a block (or first)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "text"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "after": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "type": {
+                "type": "string",
+                "maxLength": 16,
+                "enum": [
+                  "paragraph",
+                  "heading"
+                ]
+              },
+              "level": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        },
+        {
+          "id": "block.delete",
+          "version": "1.0.0",
+          "title": "Delete a block",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "block"
+            ],
+            "properties": {
+              "block": {
+                "type": "string",
+                "maxLength": 128
+              }
+            }
+          }
+        },
+        {
+          "id": "block.move",
+          "version": "1.0.0",
+          "title": "Move a block up or down",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "block",
+              "delta"
+            ],
+            "properties": {
+              "block": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "delta": {
+                "type": "integer",
+                "minimum": -1000,
+                "maximum": 1000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "document",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "exempt",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        },
+        "outsideExempt": "Document offers no content.patch; every change goes through the engine operations"
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "Document: declared operations are prepared, applied as checked, then one Undo"
+      }
+    },
+    {
+      "kind": "data",
+      "area": "office",
+      "label": "Structured Data",
+      "status": "declared",
+      "operationsContract": "03c52b29dbdf932988de0437690e46843c4f417b4133e7ecec9ca4ff4aaddb4b",
+      "operations": [
+        {
+          "id": "record.add",
+          "version": "1.0.0",
+          "title": "Add a record",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 64
+              }
+            }
+          }
+        },
+        {
+          "id": "record.set-field",
+          "version": "1.0.0",
+          "title": "Set a field of a record (typed as on screen)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "record",
+              "field",
+              "text"
+            ],
+            "properties": {
+              "record": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "field": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 4000
+              }
+            }
+          }
+        },
+        {
+          "id": "record.delete",
+          "version": "1.0.0",
+          "title": "Delete a record",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "record"
+            ],
+            "properties": {
+              "record": {
+                "type": "string",
+                "maxLength": 64
+              }
+            }
+          }
+        },
+        {
+          "id": "column.add",
+          "version": "1.0.0",
+          "title": "Add a field",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name",
+              "type"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "type": {
+                "type": "string",
+                "maxLength": 16,
+                "enum": [
+                  "text",
+                  "number",
+                  "boolean",
+                  "date",
+                  "select",
+                  "relation"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "data",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "exempt",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        },
+        "outsideExempt": "Structured Data offers no content.patch; every change goes through its operations"
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/proposal-review.spec.ts",
+        "test": "Data proposal shows the same record change from Grid, Kanban and Timeline"
+      }
+    },
+    {
+      "kind": "review",
+      "area": "office",
+      "label": "Code Review",
+      "status": "without-operations",
+      "reason": "none by design: the compared texts are revisions read from their sources; an agent comments through annotations",
+      "hostInputs": []
+    },
+    {
+      "kind": "file",
+      "area": "office",
+      "label": "File Viewer",
+      "status": "without-operations",
+      "reason": "none by design: the bytes are an upload (images, PDF, text with its original bytes), not JSON content an agent could patch",
+      "hostInputs": []
+    },
+    {
+      "kind": "whiteboard",
+      "area": "office",
+      "label": "Whiteboard",
+      "status": "declared",
+      "operationsContract": "003922c7fc007d17e7c5aec10c669f74429beaf74ec9d81f45232a48a8cd02bd",
+      "operations": [
+        {
+          "id": "node.add",
+          "version": "1.0.0",
+          "title": "Add a node",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "kind",
+              "text",
+              "x",
+              "y"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 16,
+                "enum": [
+                  "sticky",
+                  "rectangle",
+                  "ellipse",
+                  "text"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "x": {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              },
+              "y": {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              }
+            }
+          }
+        },
+        {
+          "id": "node.move",
+          "version": "1.0.0",
+          "title": "Move a node (board px)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "node",
+              "dx",
+              "dy"
+            ],
+            "properties": {
+              "node": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "dx": {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              },
+              "dy": {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              }
+            }
+          }
+        },
+        {
+          "id": "node.set-text",
+          "version": "1.0.0",
+          "title": "Set the text of a node",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "node",
+              "text"
+            ],
+            "properties": {
+              "node": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 4000
+              }
+            }
+          }
+        },
+        {
+          "id": "node.delete",
+          "version": "1.0.0",
+          "title": "Delete a node and its connectors",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "node"
+            ],
+            "properties": {
+              "node": {
+                "type": "string",
+                "maxLength": 64
+              }
+            }
+          }
+        },
+        {
+          "id": "edge.add",
+          "version": "1.0.0",
+          "title": "Connect two nodes",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "from",
+              "to"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "from": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "to": {
+                "type": "string",
+                "maxLength": 64
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "whiteboard",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "exempt",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        },
+        "outsideExempt": "Whiteboard offers no content.patch; every change goes through its operations"
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/proposal-review.spec.ts",
+        "test": "Whiteboard proposal previews a move in board pixels before it is applied"
+      }
+    },
+    {
+      "kind": "mindmap",
+      "area": "office",
+      "label": "Mind Map",
+      "status": "declared",
+      "operationsContract": "ea294758fe2bd353beefd418ed40f88b33d28e258dd594a8808b6521f7cbdab7",
+      "operations": [
+        {
+          "id": "edit-branch",
+          "version": "1.1.0",
+          "title": "枝の操作",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "before": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "maxLength": 10,
+                      "enum": [
+                        "add",
+                        "rename",
+                        "reorder",
+                        "move",
+                        "delete",
+                        "collapse",
+                        "color",
+                        "marks",
+                        "note",
+                        "layout"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "maxLength": 34
+                    },
+                    "parentId": {
+                      "type": "string",
+                      "maxLength": 34
+                    },
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 200
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "side": {
+                      "type": "string",
+                      "maxLength": 5,
+                      "enum": [
+                        "left",
+                        "right"
+                      ]
+                    },
+                    "collapsed": {
+                      "type": "boolean"
+                    },
+                    "marks": {
+                      "type": "array",
+                      "maxItems": 4,
+                      "items": {
+                        "type": "string",
+                        "maxLength": 8,
+                        "enum": [
+                          "question",
+                          "idea",
+                          "decision",
+                          "risk",
+                          "todo",
+                          "done",
+                          "star"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "maxItems": 100
+              }
+            },
+            "required": [
+              "steps"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "structure",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "exempt",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        },
+        "outsideExempt": "Mind Map offers no content.patch; every change goes through edit-branch"
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "Mind Map: edit-branch is reviewed with the shared structural diff, then one Undo"
+      }
+    },
+    {
+      "kind": "design",
+      "area": "office",
+      "label": "Design",
+      "status": "declared",
+      "operationsContract": "86cc679960cb0787afb89ed6451f788f7b3a848cd938dd825ed275736dc03feb",
+      "operations": [
+        {
+          "id": "design.intents",
+          "version": "1.0.0",
+          "title": "Apply Design intents",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "intents"
+            ],
+            "properties": {
+              "intents": {
+                "type": "string",
+                "maxLength": 16000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "design",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "exempt",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        },
+        "outsideExempt": "Design offers no content.patch; every change goes through Design intents"
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "Design: declared operations are reviewed with the Design diff and applied as checked"
+      }
+    },
+    {
+      "kind": "slide",
+      "area": "office",
+      "label": "Slide Deck",
+      "status": "declared",
+      "operationsContract": "0d920f5d55132140aacf8fe981f3742d00e106350fc7abc84b88b19a301e95b8",
+      "operations": [
+        {
+          "id": "slide.add",
+          "version": "1.0.0",
+          "title": "Add an empty slide at the end",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 500
+              }
+            }
+          }
+        },
+        {
+          "id": "slide.set-title",
+          "version": "1.0.0",
+          "title": "Rename a slide",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "slide",
+              "title"
+            ],
+            "properties": {
+              "slide": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 500
+              }
+            }
+          }
+        },
+        {
+          "id": "object.add",
+          "version": "1.0.0",
+          "title": "Add a text box or shape to a slide",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "slide",
+              "id",
+              "type",
+              "text",
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "properties": {
+              "slide": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "id": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "type": {
+                "type": "string",
+                "maxLength": 8,
+                "enum": [
+                  "text",
+                  "shape"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 20000
+              },
+              "x": {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000
+              },
+              "y": {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000
+              },
+              "width": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "height": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 100000
+              }
+            }
+          }
+        },
+        {
+          "id": "object.set-text",
+          "version": "1.0.0",
+          "title": "Set the text of an object",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "slide",
+              "object",
+              "text"
+            ],
+            "properties": {
+              "slide": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "object": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        },
+        {
+          "id": "object.move",
+          "version": "1.0.0",
+          "title": "Move an object (slide px)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "slide",
+              "object",
+              "dx",
+              "dy"
+            ],
+            "properties": {
+              "slide": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "object": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "dx": {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000
+              },
+              "dy": {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000
+              }
+            }
+          }
+        },
+        {
+          "id": "object.delete",
+          "version": "1.0.0",
+          "title": "Delete an object",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "slide",
+              "object"
+            ],
+            "properties": {
+              "slide": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "object": {
+                "type": "string",
+                "maxLength": 128
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "structure",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "exempt",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        },
+        "outsideExempt": "Slide Deck offers no content.patch; every change goes through its operations"
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "Slide Deck: declared operations are prepared, applied as checked, then one Undo"
+      }
+    },
+    {
+      "kind": "schedule",
+      "area": "office",
+      "label": "Schedule",
+      "status": "declared",
+      "operationsContract": "5d9924c5a3f90367c87a892cc298700678cb4b817536623b3f1f7f5c6edb2779",
+      "operations": [
+        {
+          "id": "event.add",
+          "version": "1.0.0",
+          "title": "Add an event (wall times in the Schedule zone, or dates when all-day)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "title",
+              "start",
+              "end"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 2048
+              },
+              "start": {
+                "type": "string",
+                "maxLength": 16
+              },
+              "end": {
+                "type": "string",
+                "maxLength": 16
+              },
+              "allDay": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        {
+          "id": "event.move",
+          "version": "1.0.0",
+          "title": "Move an event by days and minutes (wall time)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "days",
+              "minutes"
+            ],
+            "properties": {
+              "event": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "days": {
+                "type": "integer",
+                "minimum": -3660,
+                "maximum": 3660
+              },
+              "minutes": {
+                "type": "integer",
+                "minimum": -1440,
+                "maximum": 1440
+              }
+            }
+          }
+        },
+        {
+          "id": "event.set-text",
+          "version": "1.0.0",
+          "title": "Rename an event or change its notes",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "event"
+            ],
+            "properties": {
+              "event": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 2048
+              },
+              "notes": {
+                "type": "string",
+                "maxLength": 16384
+              }
+            }
+          }
+        },
+        {
+          "id": "event.delete",
+          "version": "1.0.0",
+          "title": "Delete an event",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "event"
+            ],
+            "properties": {
+              "event": {
+                "type": "string",
+                "maxLength": 128
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "schedule",
+      "hostInputs": [
+        {
+          "name": "timeZone",
+          "type": "() => string",
+          "required": true,
+          "description": "The Host's time zone (IANA name) a new schedule starts in",
+          "affects": [
+            "create"
+          ]
+        }
+      ],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "exempt",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        },
+        "outsideExempt": "Schedule offers no content.patch; every change goes through its event operations"
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "Schedule: declared operations are prepared, applied as checked, then one Undo"
+      }
+    },
+    {
+      "kind": "cad",
+      "area": "engineering",
+      "label": "3D CAD",
+      "status": "declared",
+      "operationsContract": "37a5f56b7f0a509743dadf7ea703a3b275ee004a2ecaa609374f1250ba68214e",
+      "operations": [
+        {
+          "id": "cad.edits",
+          "version": "1.0.0",
+          "title": "Change existing CAD parameters, features and bodies (the model's typed operations as JSON)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edits"
+            ],
+            "properties": {
+              "edits": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "structure",
+      "hostInputs": [
+        {
+          "name": "kernel",
+          "type": "Pick<CadKernelProfile, 'id' | 'buildHash'>",
+          "required": true,
+          "description": "The Host's CAD kernel build (id and build hash): new parts name it, and so does the conformance sample",
+          "affects": [
+            "create",
+            "samples"
+          ]
+        }
+      ],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "pass",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        }
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/cad-playground.spec.ts",
+        "test": "agent operations: a CAD parameter change is prepared, applied as checked, then one Undo",
+        "requires": "CAD_OCCT_DIST"
+      }
+    },
+    {
+      "kind": "bim",
+      "area": "engineering",
+      "label": "Building",
+      "status": "declared",
+      "operationsContract": "fd5efb56d1a9525b0f456c3f5add43101d9a503a50e8b9ddd4d6dfe89b77563e",
+      "operations": [
+        {
+          "id": "bim.edits",
+          "version": "1.0.0",
+          "title": "Change or delete existing building entities (the model's typed operations as JSON)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edits"
+            ],
+            "properties": {
+              "edits": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "structure",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "pass",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        }
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "Building: declared operations are prepared, applied as checked, then one Undo"
+      }
+    },
+    {
+      "kind": "character",
+      "area": "engineering",
+      "label": "Character",
+      "status": "declared",
+      "operationsContract": "0989d738c2bf9e907bd819dd2c88f7de027f84acbf3f48b47a05c3e0aa57003a",
+      "operations": [
+        {
+          "id": "character.edits",
+          "version": "1.0.0",
+          "title": "Change existing character parts, props and animation (the model's typed operations as JSON)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edits"
+            ],
+            "properties": {
+              "edits": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "structure",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "pass",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        }
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "Character: a part rename is prepared, applied as checked, then one Undo"
+      }
+    },
+    {
+      "kind": "simulation",
+      "area": "engineering",
+      "label": "Structural analysis",
+      "status": "declared",
+      "operationsContract": "4320987f94e2f2a684d604514f88ffabd75641e4f8b36ff2db0c8a49ebfc35ed",
+      "operations": [
+        {
+          "id": "simulation.edits",
+          "version": "1.0.0",
+          "title": "Change or remove existing simulation setup (the model's typed operations as JSON)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edits"
+            ],
+            "properties": {
+              "edits": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "structure",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "pass",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        }
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "notRun": "a new simulation has no load and needs a saved CAD source; covered by the headless rules only"
+      }
+    },
+    {
+      "kind": "construction",
+      "area": "engineering",
+      "label": "Construction schedule",
+      "status": "declared",
+      "operationsContract": "e8e643b3550afa1d4ac00fab4d601e031b6a6a5133ae4e275f5c448b48036f38",
+      "operations": [
+        {
+          "id": "construction.edits",
+          "version": "1.0.0",
+          "title": "Change the schedule and existing site items (the model's typed operations as JSON)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edits"
+            ],
+            "properties": {
+              "edits": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "structure",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "pass",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        }
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/construction-playground.spec.ts",
+        "test": "agent operations: a task duration change is prepared, applied as checked, then one Undo",
+        "requires": "CAD_OCCT_DIST"
+      }
+    },
+    {
+      "kind": "pcb",
+      "area": "engineering",
+      "label": "Circuit board",
+      "status": "declared",
+      "operationsContract": "968d63028e918199cd0cb5f52c57f529c073add97a081e5dba146f3419d13b6d",
+      "operations": [
+        {
+          "id": "pcb.edits",
+          "version": "1.0.0",
+          "title": "Change or delete existing board entities (the model's typed operations as JSON)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edits"
+            ],
+            "properties": {
+              "edits": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "structure",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "pass",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        }
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "Circuit board: declared operations are prepared, applied as checked, then one Undo"
+      }
+    },
+    {
+      "kind": "schematic",
+      "area": "engineering",
+      "label": "Schematic",
+      "status": "declared",
+      "operationsContract": "3951aa3cd4ba720f82bef57458d1d596b9ff7984b210493c777232b1b31d9d2b",
+      "operations": [
+        {
+          "id": "schematic.edits",
+          "version": "1.0.0",
+          "title": "Change, move or delete existing schematic items (the model's typed operations as JSON)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edits"
+            ],
+            "properties": {
+              "edits": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "structure",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "pass",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        }
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "Schematic: declared operations are prepared, applied as checked, then one Undo"
+      }
+    },
+    {
+      "kind": "ladder",
+      "area": "engineering",
+      "label": "Ladder",
+      "status": "declared",
+      "operationsContract": "0e06b1e5a1376b06358a56441d56c6a3f9a1da389ea40902e133dd5293963229",
+      "operations": [
+        {
+          "id": "ladder.edits",
+          "version": "1.0.0",
+          "title": "Change the program, or change, move or delete existing rungs and variables (the model's typed operations as JSON)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edits"
+            ],
+            "properties": {
+              "edits": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "structure",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "pass",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        }
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "Ladder: declared operations are prepared, applied as checked, then one Undo"
+      }
+    },
+    {
+      "kind": "cosim",
+      "area": "engineering",
+      "label": "Co-simulation",
+      "status": "declared",
+      "operationsContract": "eb81d5a650aa539b2c8025e4692fbaec29f23d9f0c361045ff1236bdfefb728a",
+      "operations": [],
+      "contentPatch": {
+        "writable": [
+          "/name",
+          "/bindings/**"
+        ]
+      },
+      "reviewDiff": "structure",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "pass",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        }
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "Co-simulation: declared operations are prepared, applied as checked, then one Undo"
+      }
+    },
+    {
+      "kind": "drawing",
+      "area": "engineering",
+      "label": "Drawing",
+      "status": "declared",
+      "operationsContract": "dca6a7824907e34e2258a20c5dd4fbbdb6e6acdb934251b229b094b2ece3cb55",
+      "operations": [
+        {
+          "id": "drawing.edits",
+          "version": "1.0.0",
+          "title": "Change, move or delete existing sheets, views and annotations (typed drawing edits as JSON)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edits"
+            ],
+            "properties": {
+              "edits": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "structure",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "pass",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        }
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "Drawing: declared operations are prepared, applied as checked, then one Undo"
+      }
+    },
+    {
+      "kind": "factory",
+      "area": "engineering",
+      "label": "Factory",
+      "status": "declared",
+      "operationsContract": "f9b7e385a9d6d9d06d5c83eb8496b633412aef89111878ef47d56ae330620e21",
+      "operations": [
+        {
+          "id": "factory.edits",
+          "version": "1.0.0",
+          "title": "Change or remove existing factory items and the run (the model's typed operations as JSON)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edits"
+            ],
+            "properties": {
+              "edits": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "structure",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "pass",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        }
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "Factory: declared operations are prepared, applied as checked, then one Undo"
+      }
+    },
+    {
+      "kind": "workflow-definition",
+      "area": "office",
+      "label": "Workflow Definition",
+      "status": "declared",
+      "operationsContract": "94a31ec2dd938149a9bcbc0560de6bd3b1532d87a4f160ed10c63592a0f4c317",
+      "operations": [
+        {
+          "id": "definition.intents",
+          "version": "1.0.0",
+          "title": "Apply Workflow Definition intents",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "intents"
+            ],
+            "properties": {
+              "intents": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "structure",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "exempt",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        },
+        "outsideExempt": "Workflow Definition offers no content.patch; every change goes through intents"
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "Workflow Definition: an agent gate proposal applies only as the checked result"
+      }
+    }
+  ]
+}

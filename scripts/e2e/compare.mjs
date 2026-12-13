@@ -9,21 +9,28 @@ import { fileURLToPath } from 'node:url';
 //
 //   node scripts/e2e/compare.mjs work/e2e/branch.json work/e2e/main.json
 
-/** Final status of every test in a Playwright JSON report, keyed by project, file and title. */
-export function testStatuses(report) {
-  const statuses = new Map();
+export const testKey = (project, file, title) => [project, file, title].join(' › ');
+
+/** The same identities for a Playwright --list report and a run. Keep duplicates for validation. */
+export function testEntries(report) {
+  const entries = [];
   const visit = (suite, titles) => {
     const path = suite.title && !suite.title.endsWith('.ts') ? [...titles, suite.title] : titles;
     for (const spec of suite.specs ?? [])
       for (const test of spec.tests ?? [])
-        statuses.set(
-          [test.projectName, spec.file, ...path, spec.title].join(' › '),
-          test.status, // expected | unexpected | flaky | skipped
-        );
+        entries.push({
+          key: testKey(test.projectName, spec.file, [...path, spec.title].join(' › ')),
+          test,
+        });
     for (const child of suite.suites ?? []) visit(child, path);
   };
   for (const suite of report.suites ?? []) visit(suite, []);
-  return statuses;
+  return entries;
+}
+
+/** Final status of every test in a Playwright JSON report, keyed by project, file and title. */
+export function testStatuses(report) {
+  return new Map(testEntries(report).map(({ key, test }) => [key, test.status]));
 }
 
 /** Run-level errors of a Playwright JSON report (global setup, web servers, config). */

@@ -14,6 +14,8 @@ import {
   matchesPrepared,
   operationConformanceProblems,
   kindConformanceProblems,
+  kindConformanceReport,
+  operationConformanceReport,
   reviewDiffOf,
   prepareOperations,
   recheckPrepared,
@@ -21,6 +23,18 @@ import {
   type OperationRequest,
   type PrepareKind,
 } from './operations';
+
+const RULES = [
+  'prepared',
+  'source-unchanged',
+  'outside-refused',
+  'atomic',
+  'identical',
+  'diff',
+  'recheck',
+  'contract-change',
+  'undo',
+] as const;
 
 interface Board {
   title: string;
@@ -741,6 +755,42 @@ describe('agent-operations-design K1・K2・K5（O1）', () => {
     ).toMatch(/^the sample was refused|^the domain diff did not review/);
   });
 
+  it('O5a atomic requires a refusal after the sample ran, never a preflight rejection', async () => {
+    const kind = registry.get('board') as PrepareKind<Board>;
+    const limited = {
+      ...kind,
+      operations: {
+        ...kind.operations!,
+        checkRequest: (list: readonly OperationRequest[]) =>
+          list.length > 1 ? ['only one operation'] : [],
+      },
+    };
+    const blocked = await kindConformanceReport(limited);
+    expect(blocked?.rules).toMatchObject({ prepared: 'pass', atomic: 'not-run' });
+    expect(blocked?.problems).toContain('atomic: the final command did not run');
+
+    // The first command must actually reach the next step in the failing proposal.
+    let verifying = false;
+    let changed = false;
+    const report = await kindConformanceReport({
+      ...kind,
+      operations: {
+        ...kind.operations!,
+        checkRequest: (list) => {
+          verifying = list.length === 2;
+          return [];
+        },
+        checkChange: (before, after) => {
+          if (verifying && after.notes.length === before.notes.length + 1) changed = true;
+          return [];
+        },
+      },
+    });
+    expect(changed).toBe(true);
+    expect(report?.rules.atomic).toBe('pass');
+    expect(report?.problems).toEqual([]);
+  });
+
   it('O3 declaring operations needs conformance samples; Hosts review with the kind diff or the structural diff', async () => {
     const { conformance: _c, ...without } = board.operations!;
     expect(() => registerKind({ ...board, kind: 'bare', operations: without })).toThrow(
@@ -767,6 +817,55 @@ describe('agent-operations-design K1・K2・K5（O1）', () => {
       },
     }) as PrepareKind<Board>;
     expect((await kindConformanceProblems(broken))[0]).toMatch(/^the sample was refused/);
+    // The report says rule by rule what ran: a refused sample runs nothing after preparing
+    const good = await kindConformanceReport(withReview);
+    expect(good?.rules).toEqual(Object.fromEntries(RULES.map((r) => [r, 'pass'])));
+    const bad = await kindConformanceReport(broken);
+    expect(bad?.rules.prepared).toBe('fail');
+    // Only rules that do not need the prepared sample ran; nothing after preparing counts as passed
+    expect(
+      Object.entries(bad!.rules)
+        .filter(([, v]) => v === 'pass')
+        .map(([k]) => k),
+    ).toEqual(['source-unchanged', 'outside-refused']);
+    expect(bad?.rules).toMatchObject({
+      atomic: 'not-run',
+      identical: 'not-run',
+      recheck: 'not-run',
+      undo: 'not-run',
+    });
+    // A sample that builds no operations from its content is a failure, never a pass
+    const empty = registerKind({
+      ...board,
+      kind: 'empty',
+      operations: {
+        ...board.operations!,
+        conformance: { ...board.operations!.conformance!, operationsFor: () => [] },
+      },
+    }) as PrepareKind<Board>;
+    const none = await kindConformanceReport(empty);
+    expect(none?.problems).toEqual(['the conformance sample has no operations']);
+    expect(none?.rules).toMatchObject({ prepared: 'fail', undo: 'not-run', identical: 'not-run' });
+    // A stated exemption is shown as exempt, not as passed
+    const exempt = await operationConformanceReport(
+      withReview,
+      board.operations!.conformance!.content(),
+      [note('n2')],
+      {
+        outside: { exempt: 'no content.patch' },
+        diff: boardDiff,
+      },
+    );
+    expect(exempt.rules['outside-refused']).toBe('exempt');
+    expect(exempt.outsideExempt).toBe('no content.patch');
+    // A kind with no samples has no report
+    const { conformance: _, ...withoutSamples } = board.operations!;
+    expect(
+      await kindConformanceReport({
+        ...withReview,
+        operations: withoutSamples,
+      } as PrepareKind<Board>),
+    ).toBeUndefined();
   });
 
   it('P2 with a diff adapter the review is a diff; a proposal that changes nothing is refused', async () => {
