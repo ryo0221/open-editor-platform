@@ -1,4 +1,4 @@
-import { setup, finish, lookup } from './product-store.mjs';
+import { setup } from './schema.mjs';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { build } from 'esbuild';
 import { randomBytes, createHash } from 'node:crypto';
@@ -7,6 +7,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+test('the store exposes no unguarded SQL operations', async () => {
+  const { metafile } = await build({
+    entryPoints: ['product-store.mjs'],
+    format: 'esm',
+    metafile: true,
+    write: false,
+  });
+  assert.deepEqual(Object.values(metafile.outputs)[0].exports, ['ProductStore']);
+});
 test('local Worker contracts', async (t) => {
   const bundle = await build({
     bundle: true,
@@ -37,11 +46,11 @@ test('local Worker contracts', async (t) => {
     }),
     resourcePersistencePath,
   };
-  let mf, ns, id, db;
+  let mf, ns, db;
   async function start() {
     mf = new Miniflare(options);
     ns = await mf.getDurableObjectNamespace('AUTH', 'edge');
-    id = ns.idFromName('local');
+
     db = await mf.getD1Database('DB', 'edge');
   }
   t.after(async () => {
@@ -52,10 +61,11 @@ test('local Worker contracts', async (t) => {
     }
   });
   await start();
-  async function call(action, args = {}, status = 200) {
-    const r = await ns
-      .get(id)
-      .fetch('https://test.invalid/', { method: 'POST', body: JSON.stringify({ action, args }) });
+  async function call(action, args = {}, status = 200, subject = 'synthetic', route = subject) {
+    const r = await ns.get(ns.idFromName(route)).fetch('https://test.invalid/', {
+      method: 'POST',
+      body: JSON.stringify({ action, args, subject }),
+    });
     assert.equal(r.status, status);
     return r.json();
   }
@@ -65,10 +75,10 @@ test('local Worker contracts', async (t) => {
     db.prepare("INSERT INTO entitlement VALUES ('synthetic','oep',1,1)"),
     db.prepare("INSERT INTO artifact VALUES ('c','synthetic','oep',1)"),
   ]);
-  const grant = async () => {
+  const grant = async (subject = 'synthetic') => {
     const verifier = randomBytes(32).toString('base64url');
     const challenge = createHash('sha256').update(verifier).digest('base64url');
-    return { ...(await call('issue', { challenge })), verifier };
+    return { ...(await call('issue', { challenge }, 200, subject)), verifier };
   };
   await t.test(
     'same code redeemed concurrently grants at most one token; replay invalidates it',
@@ -112,10 +122,14 @@ test('local Worker contracts', async (t) => {
     expiresAt: Math.floor(Date.now() / 1000) + 300,
   };
   const usage = { cpuUs: 1000, wallMs: 5, peakKiB: 100, ok: true };
-  const record = (changes, measured = usage) =>
-    changes.subject === 'synthetic'
-      ? call('finish', { job: { ...job, ...changes }, measurement: measured })
-      : finish(db, { ...job, ...changes }, measured);
+  const lookup = (job) => call('lookup', { job }, 200, job.subject);
+  const record = (changes, measurement = usage) =>
+    call(
+      'finish',
+      { job: { ...job, ...changes }, measurement },
+      200,
+      changes.subject ?? job.subject,
+    );
   const run = async (changes, measured) => (await record(changes, measured)).result;
   const count = (table) => db.prepare('SELECT count(*) AS n FROM ' + table).first('n');
   await t.test(
@@ -146,7 +160,7 @@ test('local Worker contracts', async (t) => {
   );
   const candidate = { productEpoch: 3 };
   await t.test('D1 parallel commits and authenticated replay', async () => {
-    const retry = (changes = {}) => lookup(db, { ...job, ...candidate, ...changes });
+    const retry = (changes = {}) => lookup({ ...job, ...candidate, ...changes });
     assert.deepEqual(await retry(), { result: 'ready' });
     const results = await Promise.all(
       ['aa', 'bb'].map((attempt) => record({ ...candidate, attempt })),
@@ -206,7 +220,7 @@ test('local Worker contracts', async (t) => {
       assert.deepEqual(await record(pending), { result: 'duplicate', version: 3 });
       assert.equal(await count('usage'), before + 1);
       assert.equal(await count('outcome'), before + 1);
-      assert.deepEqual(await lookup(db, { ...job, ...candidate }), {
+      assert.deepEqual(await lookup({ ...job, ...candidate }), {
         result: 'duplicate',
         version: 2,
       });
@@ -323,6 +337,30 @@ test('local Worker contracts', async (t) => {
     },
   );
 
+  await t.test('a different issuer cannot dispatch a cached job', async () => {
+    const work = {
+      job: {
+        ...job,
+        identityEpoch: 2,
+        productEpoch: 3,
+        base: 5,
+        request: 'forged',
+        attempt: 'forged',
+      },
+      measurement: usage,
+    };
+    const before = await count('usage');
+    await assert.rejects(call('revoke', {}, 200, 'user', 'other'), /wrong issuer/);
+    for (const action of ['lookup', 'finish']) {
+      await assert.rejects(call(action, work, 200, 'user', 'other'), /wrong issuer/);
+    }
+    assert.equal(await count('usage'), before);
+  });
+  const second = 'independent-user';
+  await db.batch([
+    db.prepare('INSERT INTO identity VALUES (?,1)').bind(second),
+    db.prepare("INSERT INTO entitlement VALUES (?,'oep',1,1)").bind(second),
+  ]);
   for (const cause of ['replay', 'revoke']) {
     await t.test(
       cause + ' survives D1 failure and blocks cached authority until recovery',
@@ -346,6 +384,21 @@ test('local Worker contracts', async (t) => {
             .bind(principal.delegation)
             .first('active');
         assert.deepEqual(await call('lookup', work), { result: 'ready' });
+        const other = (action, args) => call(action, args, 200, second);
+        const { token: otherToken } = await other('exchange', await grant(second));
+        const otherPrincipal = await other('principal', { token: otherToken });
+        assert.equal(otherPrincipal.subject, second);
+        const otherId = 'second-' + cause;
+        await db.batch([
+          db
+            .prepare("INSERT INTO access_grant VALUES (?,?,'oep',1)")
+            .bind(otherPrincipal.delegation, second),
+          db.prepare("INSERT INTO artifact VALUES (?,?,'oep',1)").bind(otherId, second),
+        ]);
+        const independent = {
+          job: { ...work.job, ...otherPrincipal, id: otherId, attempt: otherId },
+          measurement: usage,
+        };
         const before = await count('receipt');
         const measured = await count('usage');
         const pending = { error: 'revocation-pending' };
@@ -369,15 +422,19 @@ test('local Worker contracts', async (t) => {
           assert.deepEqual(await call('finish', work, 503), pending);
           assert.equal(await count('receipt'), before);
           assert.equal(await count('usage'), measured);
+          assert.ok(await other('valid', { token: otherToken }));
+          assert.deepEqual(await other('lookup', independent), { result: 'ready' });
+          assert.deepEqual(await other('finish', independent), { result: 'saved', version: 2 });
+          assert.deepEqual(await call('lookup', work, 503), pending);
         } finally {
           await db.prepare('DROP TRIGGER offline').run();
         }
         // The first request after repair is the late commit, not a token check.
         assert.deepEqual(await call('finish', work), { result: 'refused' });
-        assert.equal(await count('usage'), measured + 1);
+        assert.equal(await count('usage'), measured + 2);
         assert.equal(await active(), 0);
         assert.equal(await call('valid', { token }), false);
-        assert.equal(await count('receipt'), before);
+        assert.equal(await count('receipt'), before + 1);
         assert.equal(
           await db.prepare('SELECT head FROM artifact WHERE id=?').bind(cause).first('head'),
           1,
