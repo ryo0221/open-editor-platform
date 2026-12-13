@@ -119,7 +119,7 @@ export const server = new OAuthAuthorizationServer({
   issuer,
   resources: [resource],
   clientIdMetadataDocumentEnabled: false,
-  scopesSupported: ['oep:read', 'oep:prepare'],
+  scopesSupported: ['oep:read', 'oep:prepare', 'oep:create'],
   accessTokenTTL: 300,
   refreshTokenTTL: 0,
   async tokenExchangeCallback({ env, grantType, grantId, clientId, userId, props }) {

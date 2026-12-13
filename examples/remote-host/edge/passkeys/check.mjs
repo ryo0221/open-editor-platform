@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chromium } from 'playwright-core';
+import { virtualBrowser } from './virtual.mjs';
 import { randomBytes, createHash } from 'node:crypto';
-import process from 'node:process';
 import { harness } from '../harness.mjs';
 import { setup } from '../schema.mjs';
 import { ceremonies, install, origin } from './ceremony.mjs';
@@ -25,60 +24,7 @@ test('local passkey lifecycle and authority at save', async (t) => {
   const account = ceremonies(db, settings);
   const session = randomBytes(20).toString('hex');
   const start = (action, input) => account.begin(subject, session, action, input);
-  const browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
-    args: [
-      '--disable-background-networking',
-      '--disable-quic',
-      '--host-resolver-rules=MAP * ~NOTFOUND',
-      '--no-proxy-server',
-    ],
-  });
-  t.after(() => browser.close());
-  const context = await browser.newContext({ serviceWorkers: 'block', offline: true });
-  await context.route('**/*', (route) =>
-    [origin + '/', 'https://sub.auth.oep.test/'].includes(route.request().url())
-      ? route.fulfill({
-          status: 200,
-          contentType: 'text/html',
-          body: '<!doctype html><title>Local test</title>',
-        })
-      : route.abort(),
-  );
-  const page = await context.newPage();
-  page.setDefaultTimeout(8000);
-  await page.goto(origin);
-  const cdp = await context.newCDPSession(page);
-  await cdp.send('WebAuthn.enable');
-  const attach = async (transport = 'internal') =>
-    (
-      await cdp.send('WebAuthn.addVirtualAuthenticator', {
-        options: {
-          protocol: 'ctap2',
-          transport,
-          hasResidentKey: true,
-          hasUserVerification: true,
-          isUserVerified: true,
-          automaticPresenceSimulation: true,
-        },
-      })
-    ).authenticatorId;
-  const activate = (authenticatorId, enabled) =>
-    cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled });
-  async function sign({ options, registration }) {
-    return page.evaluate(
-      async ({ options, registration }) => {
-        const c = globalThis.PublicKeyCredential;
-        const api = globalThis.navigator.credentials;
-        return (
-          registration
-            ? await api.create({ publicKey: c.parseCreationOptionsFromJSON(options) })
-            : await api.get({ publicKey: c.parseRequestOptionsFromJSON(options) })
-        ).toJSON();
-      },
-      { options, registration },
-    );
-  }
+  const { page, cdp, attach, activate, sign } = await virtualBrowser(t);
   const complete = async (request, response) =>
     account.complete(
       subject,

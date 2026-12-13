@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test check.mjs refresh-check.mjs",
-    "test:mcp": "npm --prefix .. run build && node --test mcp-check.mjs"
+    "test:mcp": "npm --prefix .. run build && node --test mcp-check.mjs",
+    "test:write": "npm --prefix .. run build && node --test write-check.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-oauth-provider": "1.4.2",
