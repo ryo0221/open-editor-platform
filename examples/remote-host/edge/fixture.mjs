@@ -1,4 +1,5 @@
 // Exclusively for the local Miniflare test. Synthetic consent, no public routes.
+import { OAuthAuthorizationServer } from '@cloudflare/workers-oauth-provider';
 import { ProductStore } from './product-store.mjs';
 import { generations } from './token-policy.mjs';
 import { server, issuer, resource, unavailable } from './oauth-storage.mjs';
@@ -73,6 +74,35 @@ export class TestIssuer extends ProductStore {
             },
           });
           return { clientId, delegation, code: new URL(auth.redirectTo).searchParams.get('code') };
+        }
+        if (action === 'seedRefresh') {
+          // Test only: simulate a grant issued under a different provider default.
+          // Only redeem codes here. Refreshes always use the actual issuer below.
+          const seed = new OAuthAuthorizationServer({
+            issuer,
+            resources: [resource],
+            clientIdMetadataDocumentEnabled: false,
+            scopesSupported: ['oep:read', 'oep:prepare'],
+            accessTokenTTL: 300,
+            refreshTokenTTL: 3600,
+          });
+          const res = await seed.fetch(
+            new Request(issuer + '/oauth/token', {
+              method: 'POST',
+              body: new URLSearchParams({
+                client_id: args.clientId,
+                grant_type: 'authorization_code',
+                code: args.code,
+                code_verifier: args.verifier,
+                redirect_uri: callback,
+                resource,
+              }),
+            }),
+            env,
+            this.ctx,
+          );
+          const { access_token: token, refresh_token: refresh } = await res.json();
+          return { token, refresh };
         }
         if (action === 'exchange' || action === 'refresh') {
           const fields =

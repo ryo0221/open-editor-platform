@@ -39,6 +39,21 @@ test('local public OAuth client', async (t) => {
     assert.ok(pair.token && !pair.refresh);
     assert.equal((await call('principal', pair)).productEpoch, 7);
   });
+  await t.test('an existing refresh token cannot replace offline consent', async () => {
+    const seed = async (offline) => {
+      const code = await issue(offline);
+      const pair = await call('seedRefresh', code);
+      assert.ok(pair.token && pair.refresh);
+      const principal = await call('principal', { token: pair.token });
+      assert.equal(principal.offline, offline);
+      return { ...pair, clientId: code.clientId };
+    };
+    const permitted = await seed(true);
+    const denied = await seed(false);
+    refused(await call('refresh', { ...denied, offline: true }));
+    assert.equal(await call('valid', { token: denied.token }), false);
+    await rotate(permitted);
+  });
   await t.test(
     'concurrent rotation issues one successor then revokes the whole grant',
     async () => {
