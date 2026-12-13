@@ -101,4 +101,16 @@ describe('agent-operations-design O4 Animation operations', () => {
       (ready.result as AnimationContent2).compositions[0].layers.find((l) => l.id === 'box')!.name,
     ).toBe('Box (agent)');
   });
+
+  it('checks each edit after the ones before it: a removed track cannot come back as new', async () => {
+    const track = (base as AnimationContent2).compositions[0].tracks[0];
+    expect(
+      await prepare([
+        editBatchRequest('animation.edits', [
+          { type: 'track.remove', compositionId: 'root', id: track.id },
+          { type: 'track.put', compositionId: 'root', track: { ...track, property: 'y' } },
+        ]),
+      ]),
+    ).toMatchObject({ status: 'refused', reason: 'not-writable' });
+  });
 });

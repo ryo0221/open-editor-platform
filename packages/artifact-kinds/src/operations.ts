@@ -996,7 +996,8 @@ export function typedEditOperations<C, Op extends { type: string }>(options: {
   types: readonly Op['type'][];
   apply: (content: C, op: Op) => C;
   /**
-   * The kind's own problem with one open edit, against the content it applies to (for example
+   * The kind's own problem with one open edit, against the content it applies to (the content after
+   * the batch's earlier edits; for example
    * the model's shape check, or a lock the ordinary editor keeps).
    */
   check?: (edit: Op & Record<string, unknown>, content: C) => string | undefined;
@@ -1005,11 +1006,23 @@ export function typedEditOperations<C, Op extends { type: string }>(options: {
     options.id,
     options.title,
     (content, edits) => {
+      // Each edit is checked against the content it applies to (after the edits before it), so a
+      // batch cannot remove an item and then "replace" it as a new one (Codex on #188).
+      let current: C | undefined = content;
       (edits as (Op & Record<string, unknown>)[]).forEach((edit, i) => {
         const problem = !options.types.includes(edit.type)
           ? `${options.id} does not open ${edit.type}; open: ${options.types.join(', ')}`
-          : options.check?.(edit, content);
+          : current === undefined
+            ? undefined
+            : options.check?.(edit, current);
         if (problem) throw new PatchError('not-writable', `edits[${i}]: ${problem}`);
+        if (current === undefined) return;
+        try {
+          current = options.apply(current, edit);
+        } catch {
+          // The model refuses this edit; the command fails with the model's own reason.
+          current = undefined;
+        }
       });
       return editorCommand<C>(options.id, options.label, (content) =>
         (edits as Op[]).reduce(options.apply, content),
