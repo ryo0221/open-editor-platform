@@ -38,7 +38,8 @@ function decision(job) {
       JOIN artifact a ON a.owner=i.id AND a.product=e.product
       JOIN access_grant g ON g.subject=i.id AND g.product=e.product
       LEFT JOIN receipt r ON r.subject=i.id AND r.product=e.product AND r.request=?
-      WHERE g.active=1 AND g.id=? AND unixepoch()<? AND i.id=? AND i.epoch=?
+      WHERE NOT EXISTS (SELECT 1 FROM identity_hold WHERE subject=i.id)
+        AND g.active=1 AND g.id=? AND unixepoch()<? AND i.id=? AND i.epoch=?
         AND e.product=? AND e.epoch=? AND e.enabled=1 AND a.id=?`,
     args: [
       digest,

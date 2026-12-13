@@ -1,10 +1,7 @@
 import { setup } from './schema.mjs';
-import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { harness } from './harness.mjs';
 import { build } from 'esbuild';
 import { randomBytes, createHash } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 test('the store exposes no unguarded SQL operations', async () => {
@@ -17,58 +14,9 @@ test('the store exposes no unguarded SQL operations', async () => {
   assert.deepEqual(Object.values(metafile.outputs)[0].exports, ['ProductStore']);
 });
 test('local Worker contracts', async (t) => {
-  const bundle = await build({
-    bundle: true,
-    format: 'esm',
-    platform: 'browser',
-    entryPoints: ['fixture.mjs'],
-    write: false,
-    external: ['cloudflare:workers'],
-  });
-  const resourcePersistencePath = await mkdtemp(join(tmpdir(), 'oep-issuer-'));
-  const options = {
-    ...convertV4MiniflareOptions({
-      host: '127.0.0.1',
-      workers: [
-        {
-          name: 'edge',
-          modules: true,
-          script: bundle.outputFiles[0].text,
-          compatibilityDate: '2026-10-01',
-          compatibilityFlags: ['global_fetch_strictly_public'],
-          outboundService: () => {
-            throw Error('no outbound requests');
-          },
-          durableObjects: { AUTH: { className: 'TestIssuer', useSQLite: true } },
-          d1Databases: ['DB'],
-        },
-      ],
-    }),
-    resourcePersistencePath,
-  };
-  let mf, ns, db;
-  async function start() {
-    mf = new Miniflare(options);
-    ns = await mf.getDurableObjectNamespace('AUTH', 'edge');
-
-    db = await mf.getD1Database('DB', 'edge');
-  }
-  t.after(async () => {
-    try {
-      await mf?.dispose();
-    } finally {
-      await rm(resourcePersistencePath, { recursive: true, force: true });
-    }
-  });
-  await start();
-  async function call(action, args = {}, status = 200, subject = 'synthetic', route = subject) {
-    const r = await ns.get(ns.idFromName(route)).fetch('https://test.invalid/', {
-      method: 'POST',
-      body: JSON.stringify({ action, args, subject }),
-    });
-    assert.equal(r.status, status);
-    return r.json();
-  }
+  const local = await harness(t);
+  const { call } = local;
+  let db = local.db;
   await setup(db);
   await db.batch([
     db.prepare("INSERT INTO identity VALUES ('synthetic',1)"),
@@ -78,7 +26,7 @@ test('local Worker contracts', async (t) => {
   const grant = async (subject = 'synthetic') => {
     const verifier = randomBytes(32).toString('base64url');
     const challenge = createHash('sha256').update(verifier).digest('base64url');
-    return { ...(await call('issue', { challenge }, 200, subject)), verifier };
+    return { ...(await call('issue', { challenge, loginEpoch: 1 }, 200, subject)), verifier };
   };
   await t.test(
     'same code redeemed concurrently grants at most one token; replay invalidates it',
@@ -413,8 +361,8 @@ test('local Worker contracts', async (t) => {
             pending,
           );
           if (cause === 'replay') {
-            await mf.dispose();
-            await start();
+            await local.start();
+            db = local.db;
           }
           assert.equal(await active(), 1);
           assert.deepEqual(await call('principal', { token }, 503), pending);

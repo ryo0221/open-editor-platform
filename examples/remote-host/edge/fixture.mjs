@@ -32,7 +32,22 @@ export class TestIssuer extends ProductStore {
       subject,
       async (env, ctx) => {
         const api = server.getOAuthApi(env);
+        const epoch = () =>
+          this.env.DB.prepare(
+            'SELECT epoch FROM identity WHERE id=? AND NOT EXISTS (SELECT 1 FROM identity_hold WHERE subject=identity.id)',
+          )
+            .bind(subject)
+            .first('epoch');
+        const current = async (token) => {
+          const auth = await server.validateToken(resource, token, env);
+          return auth && auth.userId === subject && auth.props.identityEpoch === (await epoch())
+            ? auth
+            : null;
+        };
         if (action === 'issue') {
+          // This internal driver simulates prior login and consent.
+          const identityEpoch = await epoch();
+          if (!identityEpoch || identityEpoch !== args.loginEpoch) return null;
           const { clientId } = await api.createClient({
             redirectUris: [callback],
             clientName: 'test',
@@ -55,7 +70,7 @@ export class TestIssuer extends ProductStore {
             userId: subject,
             scope: ['oep:read', 'oep:prepare'],
             metadata: { delegation },
-            props: { identityEpoch: 1, productEpoch: 1, delegation },
+            props: { identityEpoch, productEpoch: 1, delegation },
           });
           return { clientId, code: new URL(auth.redirectTo).searchParams.get('code') };
         }
@@ -76,14 +91,16 @@ export class TestIssuer extends ProductStore {
             ctx,
           );
           const { access_token, error } = await res.json();
+          if (access_token && !(await current(access_token)))
+            return { status: 400, error: 'invalid_grant', paused };
           return { status: res.status, token: access_token, error, paused };
         }
-        if (action === 'principal') {
-          const auth = await server.validateToken(resource, args.token, env);
-          if (!auth || auth.userId !== subject || !auth.scope.includes('oep:prepare')) return null;
+        if (action === 'principal' || action === 'valid') {
+          const auth = await current(args.token);
+          if (action === 'valid') return !!auth;
+          if (!auth?.scope.includes('oep:prepare')) return null;
           return { ...auth.props, subject: auth.userId, product: 'oep', expiresAt: auth.expiresAt };
         }
-        if (action === 'valid') return !!(await server.validateToken(resource, args.token, env));
         if (action === 'revoke') {
           const { items } = await api.listUserGrants(subject);
           for (const g of items) await api.revokeGrant(g.id, subject);

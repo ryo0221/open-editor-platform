@@ -1,0 +1,269 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { chromium } from 'playwright-core';
+import { randomBytes, createHash } from 'node:crypto';
+import process from 'node:process';
+import { harness } from '../harness.mjs';
+import { setup } from '../schema.mjs';
+import { ceremonies, install, origin } from './ceremony.mjs';
+
+test('local passkey lifecycle and authority at save', async (t) => {
+  const { db, call } = await harness(t);
+  await setup(db);
+  await install(db);
+  const subject = 'synthetic';
+  let now = Date.now();
+  const separate = Symbol('separate identity proof');
+  const approval = Symbol('approval');
+  const waitMs = 24 * 60 * 60_000;
+  const account = ceremonies(db, {
+    now: () => now,
+    waitMs,
+    verifySeparateProof: (user, proof) => user === subject && proof === separate,
+    approve: (user, id, proof) => user === subject && proof === approval,
+  });
+  const session = randomBytes(20).toString('hex');
+  const start = (action, input) => account.begin(subject, session, action, input);
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
+    args: ['--disable-background-networking'],
+  });
+  t.after(() => browser.close());
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  await context.route('**/*', (route) =>
+    [origin + '/', 'https://sub.auth.oep.test/'].includes(route.request().url())
+      ? route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: '<!doctype html><title>Local test</title>',
+        })
+      : route.abort(),
+  );
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  await page.goto(origin);
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('WebAuthn.enable');
+  const attach = async (transport = 'internal') =>
+    (
+      await cdp.send('WebAuthn.addVirtualAuthenticator', {
+        options: {
+          protocol: 'ctap2',
+          transport,
+          hasResidentKey: true,
+          hasUserVerification: true,
+          isUserVerified: true,
+          automaticPresenceSimulation: true,
+        },
+      })
+    ).authenticatorId;
+  const activate = (authenticatorId, enabled) =>
+    cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled });
+  async function sign({ options, registration }) {
+    return page.evaluate(
+      async ({ options, registration }) => {
+        const c = globalThis.PublicKeyCredential;
+        const api = globalThis.navigator.credentials;
+        return (
+          registration
+            ? await api.create({ publicKey: c.parseCreationOptionsFromJSON(options) })
+            : await api.get({ publicKey: c.parseRequestOptionsFromJSON(options) })
+        ).toJSON();
+      },
+      { options, registration },
+    );
+  }
+  const complete = async (request, response) =>
+    account.complete(
+      subject,
+      session,
+      request.options.challenge,
+      response ?? (await sign(request)),
+    );
+  const login = async () => complete(await start('login'));
+  const prepare = async (loginEpoch) => {
+    const verifier = randomBytes(32).toString('base64url');
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const code = await call('issue', { challenge, loginEpoch });
+    return code ? { ...code, verifier } : null;
+  };
+  const issue = async (loginEpoch) => {
+    const code = await prepare(loginEpoch);
+    if (!code) return null;
+    const { token } = await call('exchange', code);
+    const principal = await call('principal', { token });
+    assert.equal(principal.identityEpoch, loginEpoch);
+    await db
+      .prepare('INSERT INTO access_grant VALUES (?,?,?,1)')
+      .bind(principal.delegation, subject, 'oep')
+      .run();
+    return { token, principal };
+  };
+  const save = async (principal, name) =>
+    call('finish', {
+      job: {
+        ...principal,
+        id: 'page',
+        base: 1,
+        request: name,
+        attempt: name,
+        digest: 'draft',
+        operations: 1,
+      },
+      measurement: { cpuUs: 10, wallMs: 1, peakKiB: 40, ok: true },
+    });
+  const old = await attach();
+  const invitation = await account.invite(subject);
+  await assert.rejects(start('register', 'invalid'), /not authorized/);
+  const first = await complete(await start('register', invitation));
+  await assert.rejects(start('register', invitation), /not authorized/);
+  assert.equal(await db.prepare('SELECT count(*) AS n FROM entitlement').first('n'), 0);
+  await db.batch([
+    db.prepare("INSERT INTO entitlement VALUES (?,'oep',1,1)").bind(subject),
+    db.prepare("INSERT INTO artifact VALUES ('page',?,'oep',1)").bind(subject),
+  ]);
+  await t.test('bound and single use assertions', async () => {
+    const auth = await start('login');
+    const response = await sign(auth);
+    await assert.rejects(
+      account.complete(subject, 'wrong', auth.options.challenge, response),
+      /not authorized/,
+    );
+    await assert.rejects(
+      account.complete('other', session, auth.options.challenge, response),
+      /not authorized/,
+    );
+    const duplicate = await Promise.allSettled([
+      complete(auth, response),
+      complete(auth, response),
+    ]);
+    assert.equal(duplicate.filter((r) => r.status === 'fulfilled').length, 1);
+    const otherOrigin = await start('login');
+    await page.goto('https://sub.auth.oep.test/');
+    const signedElsewhere = await sign(otherOrigin);
+    await page.goto(origin);
+    await assert.rejects(complete(otherOrigin, signedElsewhere), /origin/i);
+    const wrong = await start('login');
+    const tampered = await sign(wrong);
+    tampered.response.userHandle = 'other';
+    await assert.rejects(complete(wrong, tampered), /not authorized/);
+    const expired = await start('login');
+    const late = await sign(expired);
+    now += 5 * 60_000;
+    await assert.rejects(complete(expired, late), /not authorized/);
+  });
+  await t.test(
+    'credential ownership is unique and failed registration commits nothing',
+    async () => {
+      await account.invite('other');
+      await assert.rejects(
+        db
+          .prepare(
+            "UPDATE accounts SET action='register',revision=revision+1,data=? WHERE subject='other'",
+          )
+          .bind(JSON.stringify({ keys: [{ id: first.id }] }))
+          .run(),
+        /UNIQUE/,
+      );
+      assert.equal(
+        await db.prepare("SELECT revision FROM accounts WHERE subject='other'").first('revision'),
+        0,
+      );
+      assert.equal(
+        await db
+          .prepare('SELECT subject FROM credential_owner WHERE id=?')
+          .bind(first.id)
+          .first('subject'),
+        subject,
+      );
+    },
+  );
+  const initial = await issue((await login()).epoch);
+  await assert.rejects(start('revoke', first.id), /not authorized/);
+  const add = await complete(await start('add'));
+  await activate(old, false);
+  const second = await attach('usb');
+  const key = await complete(add);
+  assert.notEqual(key.id, first.id);
+  await t.test('two competing revocations cannot remove the last key', async () => {
+    const keepSecond = await start('revoke', first.id);
+    const a = await sign(keepSecond);
+    await activate(second, false);
+    await activate(old, true);
+    const keepFirst = await start('revoke', key.id);
+    const b = await sign(keepFirst);
+    const results = await Promise.allSettled([complete(keepSecond, a), complete(keepFirst, b)]);
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+    const keepOld = results[1].status === 'fulfilled';
+    await activate(old, keepOld);
+    await activate(second, !keepOld);
+    const next = await start('login');
+    assert.deepEqual(
+      next.options.allowCredentials.map((k) => k.id),
+      [keepOld ? first.id : key.id],
+    );
+    await complete(next);
+    assert.equal(await call('valid', { token: initial.token }), false);
+    assert.equal(await issue(1), null);
+    assert.deepEqual(await save(initial.principal, 'old'), { result: 'refused' });
+  });
+  const current = await issue((await login()).epoch);
+  const codeBeforeFreeze = await prepare(current.principal.identityEpoch);
+  const stale = await complete(await start('add'));
+  await activate(old, false);
+  await activate(second, false);
+  await attach('usb');
+  const delayed = await sign(stale);
+  await t.test(
+    'recovery requires separate proof, wait, approval and fresh registration',
+    async () => {
+      await assert.rejects(account.freeze(subject, first.recovery, null), /not authorized/);
+      const id = await account.freeze(subject, first.recovery, separate);
+      await assert.rejects(account.freeze(subject, first.recovery, separate), /not authorized/);
+      await assert.rejects(complete(stale, delayed), /not authorized/);
+      await assert.rejects(start('login'), /not authorized/);
+      assert.equal(await call('valid', { token: current.token }), false);
+      assert.equal(await issue(current.principal.identityEpoch), null);
+      const refused = await call('exchange', codeBeforeFreeze);
+      assert.equal(refused.status, 400);
+      assert.equal(refused.error, 'invalid_grant');
+      assert.equal(refused.token, undefined);
+      assert.equal(await issue(current.principal.identityEpoch + 1), null);
+      assert.deepEqual(
+        await save(
+          { ...current.principal, identityEpoch: current.principal.identityEpoch + 1 },
+          'held',
+        ),
+        { result: 'refused' },
+      );
+      assert.deepEqual(await save(current.principal, 'frozen'), { result: 'refused' });
+      await assert.rejects(account.replacement(subject, id, approval), /not authorized/);
+      now += waitMs;
+      await assert.rejects(account.replacement(subject, id, null), /not authorized/);
+      const expired = await account.replacement(subject, id, approval);
+      now += 5 * 60_000;
+      await assert.rejects(start('recover', expired), /not authorized/);
+      const ticket = await account.replacement(subject, id, approval);
+      await assert.rejects(start('login'), /not authorized/);
+      const replaced = await complete(await start('recover', ticket));
+      assert.notEqual(replaced.recovery, first.recovery);
+      await assert.rejects(start('recover', ticket), /not authorized/);
+      await assert.rejects(account.freeze(subject, first.recovery, separate), /not authorized/);
+      assert.equal(await call('valid', { token: current.token }), false);
+      assert.deepEqual(await save(current.principal, 'recovered'), { result: 'refused' });
+      const next = await start('login');
+      assert.deepEqual(
+        next.options.allowCredentials.map((k) => k.id),
+        [replaced.id],
+      );
+      const authorized = await issue((await complete(next)).epoch);
+      assert.deepEqual(await save(authorized.principal, 'new'), { result: 'saved', version: 2 });
+      const cancelId = await account.freeze(subject, replaced.recovery, separate);
+      await account.cancel(subject, cancelId, separate);
+      now += waitMs;
+      await assert.rejects(account.replacement(subject, cancelId, approval), /not authorized/);
+      await login();
+      assert.equal(await call('valid', { token: authorized.token }), false);
+    },
+  );
+});
