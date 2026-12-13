@@ -1,6 +1,6 @@
 # Remote MCP と本人確認画面をローカルで試す
 
-[O5c の設計](../../docs/agent-operations-design.md) に沿った単一プロセスの検証用 Host。TLS で 127.0.0.1 にだけ bind する。外部サービスへの接続用にこのサーバーを公開しない。
+[O5c の計画](../../docs/agent-operations-design.md)と[認証・保存・実行の設計](../../docs/remote-host-design.md) に沿った単一プロセスの検証用 Host。TLS で 127.0.0.1 にだけ bind する。外部サービスへの接続用にこのサーバーを公開しない。
 
 ## 依存と試験
 
