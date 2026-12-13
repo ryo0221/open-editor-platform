@@ -16,7 +16,7 @@ import {
  * estimate after `assertEstimate` (`replaceEstimate`), so an agent writes through the shared
  * `content.patch` into the recipe only. Currency, rounding, calculations (immutable runs) and
  * retained sources stay closed. Quality and source of an existing quantity or rate are kept: a
- * measured or sourced value changes only through its override (with a reason), and a new
+ * measured or sourced value (and a measured unit) changes only through its override (with a reason), and a new
  * quantity or rate is manual, without a source.
  */
 export const ESTIMATE_WRITABLE = [
@@ -35,12 +35,7 @@ export function estimateChangeProblems(
   before: EstimateDocument,
   after: EstimateDocument,
 ): string[] {
-  try {
-    assertEstimate(after);
-    assertRateSources(after.rates, after.retainedSources);
-  } catch (error) {
-    return [`estimate: ${error instanceof Error ? error.message : String(error)}`];
-  }
+  // Provenance first, so a forged source is named as such rather than as invalid content.
   const problems: string[] = [];
   const quantities = new Map(before.quantities.map((q) => [q.id, q]));
   for (const q of after.quantities) {
@@ -50,8 +45,10 @@ export function estimateChangeProblems(
         problems.push(`quantity ${q.id}: a new quantity is manual, without a source`);
     } else if (old.quality !== q.quality || !same(old.source, q.source))
       problems.push(`quantity ${q.id}: its quality and source are kept`);
-    else if (old.quality !== 'manual' && old.value !== q.value)
-      problems.push(`quantity ${q.id}: a measured value changes only through its override`);
+    else if (old.quality !== 'manual' && (old.value !== q.value || old.unit !== q.unit))
+      problems.push(
+        `quantity ${q.id}: a measured value and its unit change only through its override`,
+      );
   }
   const rates = new Map(before.rates.map((r) => [r.id, r]));
   for (const r of after.rates) {
@@ -62,7 +59,14 @@ export function estimateChangeProblems(
     else if (old.source && old.unitPrice !== r.unitPrice)
       problems.push(`rate ${r.id}: a sourced price changes only through its override`);
   }
-  return problems;
+  if (problems.length) return problems;
+  try {
+    assertEstimate(after);
+    assertRateSources(after.rates, after.retainedSources);
+  } catch (error) {
+    return [`estimate: ${error instanceof Error ? error.message : String(error)}`];
+  }
+  return [];
 }
 
 /** A small manual estimate (two parts, two prices, two lines). */

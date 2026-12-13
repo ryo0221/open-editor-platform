@@ -7,6 +7,7 @@ import {
   reactUiCommand,
   type ReactUiDocument,
   type ReactUiEdit,
+  type ReactUiNode,
 } from '@editor-platform/react-ui-core';
 
 /**
@@ -17,21 +18,37 @@ import {
  */
 const UI_EDITS = 'ui.edits';
 
-/** Add (or remove) "(agent)" at the end of the first text prop of the selected (or first) node. */
+/**
+ * Add (or remove) "(agent)" at the end of the first free-text prop of the selected (or first)
+ * node: a prop its registered component declares as a string, not bound, that can hold the result.
+ */
+const mark = ' (agent)';
+const toggled = (text: string) => (text.endsWith(mark) ? text.slice(0, -mark.length) : text + mark);
 function example(content: ReactUiDocument, selected: readonly string[]) {
+  const sameRef = (a: ReactUiNode['component'], b: ReactUiNode['component']) =>
+    a.registryId === b.registryId && a.componentId === b.componentId && a.version === b.version;
   const withText = content.nodes
-    .map((node) => ({
-      node,
-      prop: Object.keys(node.props)
+    .map((node) => {
+      const component = content.components.find((c) => sameRef(c.ref, node.component));
+      const prop = Object.keys(node.props)
         .sort()
-        .find((key) => typeof node.props[key] === 'string' && !node.bindings[key]),
-    }))
-    .filter((x): x is { node: ReactUiDocument['nodes'][number]; prop: string } => !!x.prop);
+        .find((key) => {
+          const value = node.props[key],
+            schema = component?.props[key]?.schema;
+          return (
+            typeof value === 'string' &&
+            !node.bindings[key] &&
+            schema?.type === 'string' &&
+            (schema.maxLength === undefined || toggled(value).length <= schema.maxLength)
+          );
+        });
+      return { node, prop };
+    })
+    .filter((x): x is { node: ReactUiNode; prop: string } => !!x.prop);
   const pick = withText.find((x) => selected.includes(x.node.id)) ?? withText[0];
   if (!pick) return undefined;
   const before = pick.node.props[pick.prop] as string;
-  const mark = ' (agent)';
-  const value = before.endsWith(mark) ? before.slice(0, -mark.length) : before + mark;
+  const value = toggled(before);
   const edit: ReactUiEdit = { type: 'set-prop', nodeId: pick.node.id, prop: pick.prop, value };
   return {
     summary: `${pick.node.id} の ${pick.prop} を書き換える`,

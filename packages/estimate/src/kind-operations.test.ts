@@ -11,6 +11,7 @@ import {
 } from '@editor-platform/artifact-kinds/operations';
 import type { EstimateDocument } from '@editor-platform/estimate-core';
 import { estimateKind } from '@editor-platform/estimate/kind';
+import { estimateChangeProblems } from './kind-operations';
 
 const kind = estimateKind as unknown as PrepareKind<EstimateDocument>;
 const base = estimateKind.operations!.conformance!.content();
@@ -66,6 +67,30 @@ describe('agent-operations-design O3c 見積・積算 operations', () => {
         },
       ]),
     ).toMatchObject({ status: 'refused' });
+    // A measured quantity keeps its value and unit (the source check compares the unit).
+    const measured = structuredClone(base);
+    Object.assign(measured.quantities[0], {
+      quality: 'cad',
+      source: {
+        snapshotKey: 'cad',
+        identity: 'part',
+        metric: 'count',
+        scope: 'whole',
+        coverage: ['part'],
+        extractionBasis: 'body',
+      },
+    });
+    const edited = (change: (q: EstimateDocument['quantities'][number]) => void) => {
+      const after = structuredClone(measured);
+      change(after.quantities[0]);
+      return estimateChangeProblems(measured, after);
+    };
+    expect(edited((q) => (q.unit = 'pair'))).toEqual([
+      'quantity panel: a measured value and its unit change only through its override',
+    ]);
+    expect(edited((q) => (q.value = '2'))).toHaveLength(1);
+    // Other fields of a measured quantity stay editable (only the model's validation remains).
+    expect(edited((q) => (q.name = '板'))).toEqual([expect.stringMatching(/^estimate: /)]);
     // The model's own validation still applies (an unknown rate on a line).
     expect(
       await prepare([

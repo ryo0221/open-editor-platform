@@ -35,6 +35,19 @@ describe('agent-operations-design O3c React UI operations', () => {
       (n, i) => JSON.stringify(n) !== JSON.stringify(base.nodes[i]),
     );
     expect(changed).toHaveLength(1);
+    // Every node's example writes a prop its component declares as free text, so each prepares.
+    for (const node of base.nodes) {
+      const own = reactUiDefinition.operations!.conformance!.example!(base, [node.id]);
+      const result = await prepare(own!.operations);
+      expect(result.status, node.id).toBe('ready');
+    }
+    // A node whose only string-valued props are enums gets no enum change.
+    const enums = structuredClone(base);
+    for (const component of enums.components)
+      for (const field of Object.values(component.props))
+        if (field.schema.type === 'string')
+          Object.assign(field, { schema: { type: 'enum', values: ['x'] } });
+    expect(reactUiDefinition.operations!.conformance!.example!(enums, [])).toBeUndefined();
     expect(
       await prepare([
         editBatchRequest('ui.edits', [
