@@ -51,9 +51,40 @@ async function delegations(api, subject) {
   } while (cursor);
   return ids;
 }
+// One durable hand-off per issuer. Nothing can enqueue another batch until
+// the previous one has been acknowledged. Never store tokens or codes here.
+const pendingKey = 'oep:pending-revocations';
+export const unavailable = Symbol('revocation-pending');
 export class Authorization extends DurableObject {
+  async #flush() {
+    const pending = await this.ctx.storage.get(pendingKey);
+    if (!pending) return true;
+    const { subject, removed } = pending;
+    try {
+      await this.env.DB.batch(
+        removed.map((id) =>
+          this.env.DB.prepare(
+            "INSERT INTO access_grant VALUES (?,?,'oep',0) ON CONFLICT(id) DO UPDATE SET active=0",
+          ).bind(id, subject),
+        ),
+      );
+    } catch {
+      return false;
+    }
+    // Retrying after an interrupted acknowledgement can only disable grants.
+    await this.ctx.storage.delete(pendingKey);
+    return true;
+  }
+  async guarded(operation) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      if (!(await this.#flush())) return unavailable;
+      const result = await operation();
+      return (await this.#flush()) ? result : unavailable;
+    });
+  }
+
   async transact(subject, fn, afterRead) {
-    return this.ctx.blockConcurrencyWhile(() =>
+    return this.guarded(() =>
       this.ctx.storage.transaction(async (tx) => {
         const api = server.getOAuthApi({ OAUTH_KV: providerStorage(tx) });
         const before = await delegations(api, subject);
@@ -64,17 +95,10 @@ export class Authorization extends DurableObject {
         );
         for (const task of pending) await task;
         const after = await delegations(api, subject);
-        // Idempotent and deny-only. Even if the DO transaction retries, a
-        // delegation that has been invalidated must never become active again.
+        // Commit the issuer-side revocation and its pending D1 work together.
+        // A D1 failure must not resurrect a token by rolling this back.
         const removed = [...before].filter((id) => !after.has(id));
-        if (removed.length)
-          await this.env.DB.batch(
-            removed.map((id) =>
-              this.env.DB.prepare(
-                "INSERT INTO access_grant VALUES (?,?,'oep',0) ON CONFLICT(id) DO UPDATE SET active=0",
-              ).bind(id, subject),
-            ),
-          );
+        if (removed.length) await tx.put(pendingKey, { subject, removed });
         return result;
       }),
     );
