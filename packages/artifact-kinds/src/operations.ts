@@ -8,7 +8,7 @@ import {
   EditorSession,
   reviewProposedCommands,
   transactionCommands,
-  command as editorCommand,
+  immutableCommand as immutableEditorCommand,
   type EditorCommand,
   type ElementAddress,
   type ProposalDiffAdapter,
@@ -1006,27 +1006,30 @@ export function typedEditOperations<C, Op extends { type: string }>(options: {
     options.id,
     options.title,
     (content, edits) => {
-      // Each edit is checked against the content it applies to (after the edits before it), so a
-      // batch cannot remove an item and then "replace" it as a new one (Codex on #188).
-      let current: C | undefined = content;
+      // Each edit is checked against the content it applies to (after the edits before it) and
+      // applied once; a batch cannot remove an item and then "replace" it as a new one (Codex on
+      // #188). If the model refuses an edit, the whole proposal is refused. The command gives the
+      // result computed here and nothing else, and only on the content it was computed from, so
+      // package code runs once per edit (Ryo on #188).
+      let current = content;
       (edits as (Op & Record<string, unknown>)[]).forEach((edit, i) => {
         const problem = !options.types.includes(edit.type)
           ? `${options.id} does not open ${edit.type}; open: ${options.types.join(', ')}`
-          : current === undefined
-            ? undefined
-            : options.check?.(edit, current);
+          : options.check?.(edit, current);
         if (problem) throw new PatchError('not-writable', `edits[${i}]: ${problem}`);
-        if (current === undefined) return;
         try {
           current = options.apply(current, edit);
-        } catch {
-          // The model refuses this edit; the command fails with the model's own reason.
-          current = undefined;
+        } catch (error) {
+          throw new Error(`edits[${i}]: ${error instanceof Error ? error.message : String(error)}`);
         }
       });
-      return editorCommand<C>(options.id, options.label, (content) =>
-        (edits as Op[]).reduce(options.apply, content),
-      );
+      const sourceJson = canonicalJson(content);
+      const resultJson = JSON.stringify(current);
+      return immutableEditorCommand<C>(options.id, options.label, (given) => {
+        if (given !== content && canonicalJson(given) !== sourceJson)
+          throw new Error(`${options.id}: the content is not the one the edits were checked on`);
+        return JSON.parse(resultJson) as C;
+      });
     },
     {
       checkEdit: (edit) =>
