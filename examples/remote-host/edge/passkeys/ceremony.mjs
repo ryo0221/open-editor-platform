@@ -39,7 +39,10 @@ export async function install(db) {
   );
 }
 
-export function ceremonies(db, { now = Date.now, verifySeparateProof, approve, waitMs }) {
+export function ceremonies(
+  db,
+  { now = Date.now, verifySeparateProof, approve, waitMs, beforeSave },
+) {
   requireState(Number.isSafeInteger(waitMs) && waitMs > 0);
   const pending = new Map();
   async function read(subject) {
@@ -54,6 +57,8 @@ export function ceremonies(db, { now = Date.now, verifySeparateProof, approve, w
   }
   async function save(account, action) {
     const { subject, revision, state, epoch } = account;
+    // Test-only interleaving after verification, before the conditional D1 write.
+    if (beforeSave) await beforeSave(action);
     const result = await db
       .prepare(
         `UPDATE accounts SET revision=revision+1,action=?,data=?

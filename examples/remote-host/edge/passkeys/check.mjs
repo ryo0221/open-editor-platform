@@ -16,20 +16,26 @@ test('local passkey lifecycle and authority at save', async (t) => {
   const separate = Symbol('separate identity proof');
   const approval = Symbol('approval');
   const waitMs = 24 * 60 * 60_000;
-  const account = ceremonies(db, {
+  const settings = {
     now: () => now,
     waitMs,
     verifySeparateProof: (user, proof) => user === subject && proof === separate,
     approve: (user, id, proof) => user === subject && proof === approval,
-  });
+  };
+  const account = ceremonies(db, settings);
   const session = randomBytes(20).toString('hex');
   const start = (action, input) => account.begin(subject, session, action, input);
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
-    args: ['--disable-background-networking'],
+    args: [
+      '--disable-background-networking',
+      '--disable-quic',
+      '--host-resolver-rules=MAP * ~NOTFOUND',
+      '--no-proxy-server',
+    ],
   });
   t.after(() => browser.close());
-  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const context = await browser.newContext({ serviceWorkers: 'block', offline: true });
   await context.route('**/*', (route) =>
     [origin + '/', 'https://sub.auth.oep.test/'].includes(route.request().url())
       ? route.fulfill({
@@ -112,6 +118,67 @@ test('local passkey lifecycle and authority at save', async (t) => {
       },
       measurement: { cpuUs: 10, wallMs: 1, peakKiB: 40, ok: true },
     });
+  await t.test(
+    'a stale login cannot overwrite a concurrent key addition at the same epoch',
+    async (t) => {
+      const user = 'same-epoch';
+      const a = await attach('usb');
+      t.after(() => cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId: a }));
+      const finish = async (request) =>
+        account.complete(user, session, request.options.challenge, await sign(request));
+      const invite = await account.invite(user);
+      const first = await finish(await account.begin(user, session, 'register', invite));
+      const add = await finish(await account.begin(user, session, 'add'));
+
+      const snapshot = () =>
+        db
+          .prepare(
+            'SELECT revision,epoch,data FROM accounts JOIN identity ON subject=id WHERE subject=?',
+          )
+          .bind(user)
+          .first();
+      const before = await snapshot();
+      let added, committed;
+      // Both devices verify against the same revision. Finish registration
+      // while the other device still holds the pre-registration login snapshot.
+      const device = ceremonies(db, {
+        ...settings,
+        beforeSave: async (action) => {
+          assert.equal(action, 'login');
+          added = await finish(add);
+          committed = await snapshot();
+        },
+      });
+      const otherSession = randomBytes(20).toString('hex');
+      const login = await device.begin(user, otherSession, 'login');
+      const assertion = await sign(login);
+      await activate(a, false);
+      const b = await attach('usb');
+      t.after(() => cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId: b }));
+      await assert.rejects(
+        device.complete(user, otherSession, login.options.challenge, assertion),
+        /not authorized/,
+      );
+      assert.ok(committed, 'the competing addition must have committed');
+      assert.equal(committed.epoch, before.epoch);
+      assert.equal(committed.revision, before.revision + 1);
+
+      // Even without the SQL condition, RETURNING can reject *after* a bad write.
+      const after = await snapshot();
+      const ids = JSON.parse(after.data)
+        .keys.map((key) => key.id)
+        .sort();
+      const owners = await db
+        .prepare('SELECT id FROM credential_owner WHERE subject=?')
+        .bind(user)
+        .all();
+      assert.deepEqual(ids, owners.results.map((row) => row.id).sort());
+      assert.deepEqual(ids, [first.id, added.id].sort());
+      assert.deepEqual(after, committed);
+      const retry = await account.begin(user, session, 'login');
+      assert.deepEqual(await finish(retry), { subject: user, epoch: before.epoch });
+    },
+  );
   const old = await attach();
   const invitation = await account.invite(subject);
   await assert.rejects(start('register', 'invalid'), /not authorized/);
