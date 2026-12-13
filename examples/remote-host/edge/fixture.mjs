@@ -1,10 +1,29 @@
-// Exclusively for the in-memory Miniflare test. Synthetic consent, no public routes.
-import { Authorization, server, issuer, resource } from './oauth-storage.mjs';
+// Exclusively for the local Miniflare test. Synthetic consent, no public routes.
+import { finish, lookup } from './product-store.mjs';
+import { Authorization, server, issuer, resource, unavailable } from './oauth-storage.mjs';
 const { Request, Response, URL, URLSearchParams } = globalThis;
 const callback = 'https://client.example/return';
+function reply(data) {
+  return data === unavailable
+    ? Response.json({ error: 'revocation-pending' }, { status: 503 })
+    : Response.json(data);
+}
 export class TestIssuer extends Authorization {
   async fetch(request) {
     const { action, args } = await request.json();
+    // Test harness only. An in-flight job can already hold an old principal.
+    // Serialize both lookup and final save with revocation, even after restart.
+    if (action === 'finish' || action === 'lookup') {
+      if (args.job.subject !== 'synthetic' || args.job.product !== 'oep')
+        throw Error('wrong issuer');
+      return reply(
+        await this.guarded(() =>
+          action === 'finish'
+            ? finish(this.env.DB, args.job, args.measurement)
+            : lookup(this.env.DB, args.job),
+        ),
+      );
+    }
     let paused = false;
     const pause = async (key) => {
       if (!paused && key.startsWith('grant:')) {
@@ -77,7 +96,7 @@ export class TestIssuer extends Authorization {
       },
       action === 'exchange' && args.pause ? pause : undefined,
     );
-    return Response.json(data);
+    return reply(data);
   }
 }
 export default {
