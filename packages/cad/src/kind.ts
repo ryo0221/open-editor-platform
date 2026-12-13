@@ -1,3 +1,4 @@
+import { cadOperations } from './kind-operations';
 import { defineKind } from '@editor-platform/artifact-kinds';
 import {
   emptyCad,
@@ -17,4 +18,5 @@ export const cadKind = (kernel: Pick<CadKernelProfile, 'id' | 'buildHash'>) =>
     creatable: true,
     create: (count) => ({ name: `3D CAD ${count}`, content: emptyCad(kernel) }),
     validate: isCadDocument,
+    operations: cadOperations(kernel),
   });

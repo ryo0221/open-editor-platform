@@ -1,7 +1,7 @@
 # Agent operations: every kind
 
 Written by `apps/playground/src/kinds/operations-coverage.test.ts` from the kind registry; do not edit by hand.
-Design: [agent-operations-design.md](agent-operations-design.md). 16 of 31 kinds declare operations.
+Design: [agent-operations-design.md](agent-operations-design.md). 20 of 31 kinds declare operations.
 Every kind that declares operations runs the shared conformance check (the 6 rules of §2.5) on its own samples with the diff Hosts review it with; a rule a kind is exempt from is not run and is shown as exempt, not as passed. `content.patch` is offered only where a kind names writable places.
 A kind without operations is **NOT RUN**, never counted as passing.
 
@@ -26,13 +26,13 @@ A kind without operations is **NOT RUN**, never counted as passing.
 | design | office | `design.intents@1.0.0` | not offered | design | PASS 5/6 run, rule 2 (outside refused) exempt: Design offers no content.patch; every change goes through Design intents | yes | declared |
 | slide | office | `slide.add@1.0.0`, `slide.set-title@1.0.0`, `object.add@1.0.0`, `object.set-text@1.0.0`, `object.move@1.0.0`, `object.delete@1.0.0` | not offered | structure | PASS 5/6 run, rule 2 (outside refused) exempt: Slide Deck offers no content.patch; every change goes through its operations | yes | declared |
 | schedule | office | `event.add@1.0.0`, `event.move@1.0.0`, `event.set-text@1.0.0`, `event.delete@1.0.0` | not offered | schedule | PASS 5/6 run, rule 2 (outside refused) exempt: Schedule offers no content.patch; every change goes through its event operations | yes | declared |
-| cad | engineering | — | — | — | NOT RUN (no operations yet) | — | O4 |
-| bim | engineering | — | — | — | NOT RUN (no operations yet) | — | O4 |
+| cad | engineering | `cad.edits@1.0.0` | not offered | structure | PASS 6/6 run | yes | declared |
+| bim | engineering | `bim.edits@1.0.0` | not offered | structure | PASS 6/6 run | yes | declared |
 | character | engineering | — | — | — | NOT RUN (no operations yet) | — | O4 |
 | simulation | engineering | — | — | — | NOT RUN (no operations yet) | — | O4 |
 | construction | engineering | — | — | — | NOT RUN (no operations yet) | — | O4 |
-| pcb | engineering | — | — | — | NOT RUN (no operations yet) | — | O4 |
-| schematic | engineering | — | — | — | NOT RUN (no operations yet) | — | O4 |
+| pcb | engineering | `pcb.edits@1.0.0` | not offered | structure | PASS 6/6 run | yes | declared |
+| schematic | engineering | `schematic.edits@1.0.0` | not offered | structure | PASS 6/6 run | yes | declared |
 | ladder | engineering | — | — | — | NOT RUN (no operations yet) | — | O4 |
 | cosim | engineering | — | — | — | NOT RUN (no operations yet) | — | O4 |
 | drawing | engineering | — | — | — | NOT RUN (no operations yet) | — | O4 |

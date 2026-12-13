@@ -5799,3 +5799,41 @@ test('#15 a drawing laid under the front view is kept, drawn and checked for dev
   await expect(underlays).toHaveAttribute('data-decoded', '0');
   await expect(underlays).toHaveAttribute('data-results', '0');
 });
+
+// O4 (docs/agent-operations-design.md): an agent's CAD parameter change goes through the shared
+// prepare/check/diff, is applied as the checked result and re-evaluated, then one Undo restores it.
+test('agent operations: a CAD parameter change is prepared, applied as checked, then one Undo', async ({
+  page,
+}, info) => {
+  test.skip(test.info().project.name !== 'desktop', 'desktop flow');
+  await page.goto('/');
+  await create(page, 'cad');
+  await ready(page);
+  const empty = await nativeArtifact(page);
+  const kernelProfile = (empty.draft.content as CadDocument).kernelProfile;
+  const content = { ...f02Plate(), kernelProfile };
+  await importJson(page, 'agent-plate.json', {
+    ...empty,
+    name: 'Agent plate',
+    draft: { ...empty.draft, content },
+  });
+  await expect(page.getByLabel('Artifact name')).toHaveValue('Agent plate');
+  await ready(page);
+  await save(page, 1);
+  await page.getByRole('button', { name: 'More artifact actions', exact: true }).click();
+  await page.getByRole('button', { name: 'External proposal demo', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'External proposal preview' });
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(dialog.getByLabel('Prepared operations')).toContainText('cad.edits@1.0.0');
+  await expect(dialog.getByRole('region', { name: 'Proposed changes' })).toContainText('80');
+  await page.screenshot({ path: info.outputPath('cad-agent-proposal.png') });
+  await dialog.getByRole('button', { name: 'Apply proposal', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await ready(page);
+  const applied = (await nativeArtifact(page)).draft.content as CadDocument;
+  expect(applied.parameters.find((p) => p.id === 'W')!.value).toBe(81);
+  await page.keyboard.press('Escape');
+  await page.getByTitle('Undo · Ctrl/⌘ Z', { exact: true }).click();
+  await ready(page);
+  expect((await nativeArtifact(page)).draft.content).toEqual(JSON.parse(JSON.stringify(content)));
+});

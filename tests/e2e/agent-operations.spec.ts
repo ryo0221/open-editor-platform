@@ -4,6 +4,9 @@ import { businessFinanceKind } from '@editor-platform/business-finance/kind';
 import { businessProcessKind } from '@editor-platform/business-process/kind';
 import { documentKind } from '@editor-platform/document/kind';
 import { kpiTreeKind } from '@editor-platform/kpi-tree/kind';
+import { bimKind } from '@editor-platform/bim/kind';
+import { pcbKind } from '@editor-platform/pcb/kind';
+import { schematicKind } from '@editor-platform/schematic/kind';
 import { analysisKind } from '@editor-platform/analysis/kind';
 import { estimateKind } from '@editor-platform/estimate/kind';
 import { fictionMapKind } from '@editor-platform/fiction-map/kind';
@@ -125,7 +128,7 @@ test('Mind Map: edit-branch is reviewed with the shared structural diff, then on
   expect(((await nativeArtifact(page)).draft.content as MindmapContent).nodes).toEqual(map.nodes);
 });
 
-// O3b/O3c: Document, Slide Deck, Schedule and the model edit batches go through their declared operations the same way.
+// O3b/O3c/O4: Document, Slide Deck, Schedule and the model edit batches go through their declared operations the same way.
 for (const [label, kind, content, operation, check] of [
   [
     'Document',
@@ -199,6 +202,30 @@ for (const [label, kind, content, operation, check] of [
     'map.change@1.0.0',
     (c: unknown) => (c as { features: { name: string }[] }).features[0].name === '港 (agent)',
   ],
+  [
+    'Building',
+    'bim',
+    bimKind.operations!.conformance!.content(),
+    'bim.edits@1.0.0',
+    (c: unknown) =>
+      JSON.stringify(c) !== JSON.stringify(bimKind.operations!.conformance!.content()),
+  ],
+  [
+    'Circuit board',
+    'pcb',
+    pcbKind.operations!.conformance!.content(),
+    'pcb.edits@1.0.0',
+    (c: unknown) =>
+      JSON.stringify(c) !== JSON.stringify(pcbKind.operations!.conformance!.content()),
+  ],
+  [
+    'Schematic',
+    'schematic',
+    schematicKind.operations!.conformance!.content(),
+    'schematic.edits@1.0.0',
+    (c: unknown) =>
+      JSON.stringify(c) !== JSON.stringify(schematicKind.operations!.conformance!.content()),
+  ],
 ] as const) {
   test(`${label}: declared operations are prepared, applied as checked, then one Undo`, async ({
     page,
@@ -214,7 +241,7 @@ for (const [label, kind, content, operation, check] of [
     expect(check((await nativeArtifact(page)).draft.content)).toBe(true);
     await page.keyboard.press('Escape');
     await page.getByTitle('Undo · Ctrl/⌘ Z', { exact: true }).click();
-    expect((await nativeArtifact(page)).draft.content).toEqual(content);
+    expect((await nativeArtifact(page)).draft.content).toEqual(JSON.parse(JSON.stringify(content)));
   });
 }
 

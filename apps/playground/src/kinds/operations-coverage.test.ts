@@ -24,13 +24,9 @@ const withoutOperations: Record<string, string> = {
 const planned: Record<string, string> = {
   geo: 'O4',
   animation: 'O4',
-  cad: 'O4',
-  bim: 'O4',
   character: 'O4',
   simulation: 'O4',
   construction: 'O4',
-  pcb: 'O4',
-  schematic: 'O4',
   ladder: 'O4',
   cosim: 'O4',
   drawing: 'O4',

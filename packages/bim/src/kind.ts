@@ -1,3 +1,4 @@
+import { bimOperations } from './kind-operations';
 import { defineKind } from '@editor-platform/artifact-kinds';
 import { bimStarter, isBimDocument, type BimDocument } from '@editor-platform/bim-core';
 
@@ -11,4 +12,5 @@ export const bimKind = defineKind<BimDocument>({
   creatable: true,
   create: (count) => ({ name: `Building ${count}`, content: bimStarter() }),
   validate: isBimDocument,
+  operations: bimOperations,
 });
