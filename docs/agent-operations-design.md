@@ -33,6 +33,7 @@ OEP は今までどおり、AI を動かさない・prompt を作らない・権
 ```
 外の AI ──(JSON の操作の並び)──▶ Host（PaoBub）
    Host: 宣言（データ）で入力の形を確かめる   … operationInputProblems（package のコードを動かさない）
+   Host: 全件の検査が通ったら入力の写しを凍結し、案全体の制限を checkRequest で確かめる
    Host: 種類の操作で checkInput → command    … package のコード（headless）
    Host: 写しに適用 → kind.validate → 差分     … reviewProposedCommands + adapter（無ければ構造の差分）
    Host: 案として残す（保存しない）
@@ -136,9 +137,10 @@ operationConformanceProblems(kind, sample, operations): string[]   // 各種類�
 ```
 
 - **元を変えない（P1）**：Host の中身は下まで凍結した写しにして package のコードに渡す。入力も凍結する。
-  package のコードが中身を書き換えようとすれば `command-failed` で断る。途中の 1 件で断れば、案は何も残らない（全部か無しか）。
+  操作の並びをすべて宣言と照らし、いずれかの入力が不正なら package を呼ばずに断る。案全体の検査（`checkRequest`）・各操作の実行・記録には同じ凍結した写しを使う。案全体の制限を超えたら最初の操作を実行する前に `invalid-input` で断る。
+  package のコードが中身や入力を書き換えようとすれば `command-failed` で断る。途中の 1 件で断れば、案は何も残らない（全部か無しか）。
 - **結び付け（P1）**：`ready` の `record`（`PreparedRecord`）に、操作の約束の版 `agent-operations@1`・OEP の版（`platform`）・種類・
-  操作の契約の hash（`operationsContract`：全部の宣言の ID・版・入力の形と、`content.patch` の書き換えてよい場所。`adapter`・`checkChange` のコードの同一性は OEP の版で固定する）・元（成果物 ID・版 ID・中身の hash）・操作の並び（ID・版・入力）・結果の hash を入れ、全体の hash（`digest`）を付ける。
+  操作の契約の hash（`operationsContract`：全部の宣言の ID・版・入力の形と、`content.patch` の書き換えてよい場所。`adapter`・`checkRequest`・`checkChange` のコードの同一性は OEP の版で固定する）・元（成果物 ID・版 ID・中身の hash）・操作の並び（ID・版・入力）・結果の hash を入れ、全体の hash（`digest`）を付ける。
   `base.contentHash` が渡した中身と合わなければ `stale-value` で断る。採る前に `recheckPrepared` で、記録が書き換えられていないか、
   OEP・宣言が変わっていないか、元が変わっていないか、同じ操作で同じ結果になるかを照らし直す。照らし直しは準備と同じ確かめ（各ステップが読む ID を含む）を、記録の `reviewDomain` と同じ差分の adapter で行い、違う adapter・adapter 無しなら `contract-changed` で止める。Host はこの記録を、採用・保存・ゲートの結果まで 1 つの操作の記録として持つ（PaoBub AE-12・AE-13）。
   OEP が用意するのは `matchesPrepared` までで、PaoBub の実際の採用・保存の経路で必ず呼ばれることは Host 側の実装と試験で保証する（AE-6）。
@@ -146,7 +148,7 @@ operationConformanceProblems(kind, sample, operations): string[]   // 各種類�
   PaoBub の作業ブランチの commit やファイルの hash は OEP では照らさない。Host は `base.contentHash`（今のファイルの中身の hash）と `recheckPrepared`、
   自分の commit の確かめで照らす。Editor の `versionId` に何を入れるかは Host が決める（PaoBub AE-6・AE-13）。
 - 1 つの案に入る操作は最大 100 件。全部を 1 つのコマンドにする（採ると 1 回の Undo）。何も変えない案は `no-change` で断る。
-- **検証した結果だけを使う（Ryo 見直し 2 回目 P1）**：package のコードは準備の時に 1 回だけ動かす。順は、入力の確かめ（宣言）→ `checkInput` → `command` → 凍結した写しに適用 → `kind.validate` → 書き換えてよい場所 → `checkChange`。
+- **検証した結果だけを使う（Ryo 見直し 2 回目 P1）**：package のコードは準備の時に 1 回だけ動かす。順は、全件の入力の確かめ（宣言）→ `checkRequest` → 各操作の `checkInput` → `command` → 凍結した写しに適用 → `kind.validate` → 書き換えてよい場所 → `checkChange`。
   確かめた後は、確かめた前後だけを使う 1 つのコマンド（元が同じ時だけ、確かめた結果を返す）を作り、差分（今の `reviewProposedCommands` と domain の adapter、別の差分の仕組みは作らない）・`resultHash`・採用は全部これを使う。
   非決定的な操作があっても、制限を確かめた結果・記録・人が見る差分・採用する結果は同じになる。採用と保存の時は `matchesPrepared(record, content)`（中身の hash が `resultHash` と同じか）を必ず確かめる。
 - 共通の確かめ `operationConformanceProblems(kind, sample, operations, { outside, diff })`。O1 で入れ、O2 以降、操作を宣言する種類はすべて自分の試験でこれを呼ぶ（必須の 6 項目）。

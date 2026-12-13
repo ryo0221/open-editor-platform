@@ -611,11 +611,7 @@ export async function prepareOperations<C>(
     return refuse('too-many', `at most ${PREPARE_LIMITS.operations} operations`);
   const operations = kind.operations as KindOperations<unknown> | undefined;
   const declarations = declarationsOf(operations);
-  // Limits on the whole proposal hold however its operations are split.
-  const whole = operations?.checkRequest?.(list) ?? [];
-  if (whole.length) return refuse('invalid-input', whole[0]);
   const requested: OperationRequest[] = [];
-  let working = source;
   for (let i = 0; i < list.length; i++) {
     const r = list[i];
     const problems = plain(r)
@@ -627,6 +623,19 @@ export async function prepareOperations<C>(
     // Package code gets a frozen copy of the input too, and the record keeps that copy.
     const input = deepFreeze(clone(r.input));
     requested.push(deepFreeze({ id: r.id, version: r.version, input }));
+  }
+  // Only validated, frozen inputs reach package code. Execute and record the same snapshot.
+  Object.freeze(requested);
+  try {
+    const whole = operations?.checkRequest?.(requested) ?? [];
+    if (whole.length) return refuse('invalid-input', whole[0]);
+  } catch (e) {
+    return refuse('command-failed', e instanceof Error ? e.message : String(e));
+  }
+  let working = source;
+  for (let i = 0; i < requested.length; i++) {
+    const r = requested[i];
+    const input = r.input;
     let command: EditorCommand<C>;
     let next: C;
     try {
