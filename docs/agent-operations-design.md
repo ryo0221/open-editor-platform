@@ -170,7 +170,7 @@ operationConformanceProblems(kind, sample, operations): string[]   // 各種類�
 | O2  | O2a：K4（構造の差分の adapter）と `design.intents`。O2b：Structured Graph・Workflow Definition の指示を `*.intents` に（Workflow Definition は `./kind` が無いので、headless の `./kind` も足す）                                                      | 2 PR    |
 | O3  | 事務の種類の意味の操作。O3a：structured-data・whiteboard・mindmap と、適合試験を必須にする仕組み・対応表。O3b：document・slide・schedule。O3c：estimate・analysis・business-process・business-finance・kpi-tree・fiction-map と react-ui・review・file | 3 PR    |
 | O4  | 技術の種類（cad・bim ほか 11）のパラメータの操作                                                                                                                                                                                                       | 2〜3 PR |
-| O5  | O5a：共通の宣言一覧と PaoBub への版上げ。O5b：外部 Host 向け headless SDK。O5c：独立 Host・MCP・埋め込みの参照実装。O5d：公開前検証と互換性・配布の準備。                                                                                                                          | 4 段（PR は分割可） |
+| O5  | O5a：共通の宣言一覧と PaoBub への版上げ。O5b：外部 Host 向け headless SDK。O5c：Remote MCP・独立 Host・チャット製品との接続（埋め込みは後段）。O5d：公開前検証と互換性・配布の準備。                                                                                                                          | 4 段（PR は分割可） |
 
 ### 3.1 O3 からの約束（Ryo 2026-12-12 13:11Z）
 
@@ -239,8 +239,23 @@ O5b〜O5d は O5a の共通契約に依存し、独立に進められる単位�
 | --- | --- | --- |
 | O5a：宣言一覧と PaoBub 連携 | §7 の対応表、機械可読な操作カタログ、固定版・導入差分 | O4c の受入、全 31 種類の登録と 29 種類の操作契約の照合、対象外 2 種類と免除・未実施の理由、PaoBub への版上げに必要な情報が揃う |
 | O5b：外部 Host 向け headless SDK | 公開 API、型・操作宣言の schema、配布単位、依存関係とビルド手順、互換性方針 | 独立した Node Host が公開 entrypoint だけで操作を発見し、準備・差分・再検証・結果照合できる。PaoBub・Playground・React UI に依存しない |
-| O5c：外部接続の見本 | 最小 headless Host、汎用 MCP Server の参照実装、既存の埋め込み Host の操作提案例、導入ガイド | いずれも O5b の同じ契約を利用し、操作の一覧を手で持たない。外部 Host で準備から採用・保存・Undo までの経路（画面を持たない Host の履歴を含む）と拒否経路を検証する |
+| O5c：非エンジニア向け外部接続 | Remote MCP、最小 reference Host、ChatGPT・Claude・Copilot Studio の接続実証、Web Editor・埋め込みの導入ガイド | いずれも O5b の同じ契約を利用し、操作の一覧を手で持たない。外部 Host で準備から採用・保存・Undo までの経路（画面を持たない Host の履歴を含む）と拒否経路を検証する |
 | O5d：公開準備 | パッケージの配布候補、適合試験、公開文書・制限一覧、リリース候補の検査記録 | clean な外部 consumer への導入と検査を再現できる。配布候補の依存・版・ライセンス・来歴・セキュリティを確認し、公開可否を判断できる記録が揃う |
+
+#### 非エンジニア向けの先行提供：Remote MCP を最初の利用経路にする（2026-12-13）
+
+外部提供の最初の利用者は、開発者だけでなく普段 ChatGPT・Claude・Microsoft 365 Copilot を使う人とする。O5b は O5c に必要な公開 entrypoint と headless の依存境界を先に整える段とし、汎用 npm パッケージの正式公開、独自 AI チャット、CLI の整備を先行提供の前提にしない。O5c を次の順で進める（O5a の PaoBub 向け固定版とは独立）。
+
+| 順 | 成果物・検証 |
+| --- | --- |
+| O5c-1 | HTTPS の Remote MCP（Streamable HTTP を基本）と最小の reference Host。共通の操作カタログ、成果物の作成・一覧・参照、案の準備・差分・状態参照、認可された人による採用・保存・履歴、Web Editor への導線。サポート済みの作成テンプレートと操作だけを開く。 |
+| O5c-2 | ChatGPT の custom MCP plugin と Claude の remote custom connector で、エンジニア向けのローカル環境なしに実際の会話から操作する。次に Microsoft 365 Copilot の Copilot Studio agent を介した接続を検証する（一般消費者向け Copilot が任意 MCP を直接登録できるとは仮定しない）。 |
+| O5c-3 | MCP Apps 対応 Host では軽量な差分・プレビュー・確認 UI を共通の UI resource として検証する。重い Editor と未対応 Host は同一成果物の Web Editor を開く。既存の埋め込み見本と CLI はこの共通経路の後に整える。 |
+
+- 非エンジニアの利用の受入条件は、接続・サインインから、自然言語で案を作り、差分を読み、本人が採用または拒否し、同じ成果物を Web Editor で開いて編集・再参照・Undo できること。少なくとも文書・スライド・業務系・技術系の代表例を通し、各 Host の利用条件・実行結果・非対応機能を個別に記録する。任意の CAD 形状の生成や未対応の書き出しを保証しない。
+- 最小 reference Host は OEP の core から分離する。OAuth 等のクライアント別認証互換性、成果物単位の認可、利用者間の隔離、保存・固定版・監査、短命なアクセス用リンク、再試行時の冪等性、上限・タイムアウトを設計・検査する。モデルからの tool call や MCP の確認ダイアログだけを本人の正式採用と見なさない。ファイル入出力の可否は Host ごとに確認し、必要なら Web Editor のアップロード・ダウンロード経路を利用する。PaoBub の組織・工程・承認機能を複製しない。
+- O5d はこの reference Host と Remote MCP の限定実証・公開準備を優先し、npm 配布準備は並行または後段にできる。公開ディレクトリへの申請（ChatGPT plugin directory、Claude connector directory、Microsoft の適切な配布経路）はそれぞれの審査・管理者設定・利用資格・運用条件を確認し、正式な申請・公開は別途判断とする。URL の登録による実証と一般利用者への公開を区別する。
+- 接続仕様の参照先（2026-12-13）：[ChatGPT custom MCP](https://developers.openai.com/api/docs/guides/custom-mcp-server)、[MCP Apps UI](https://developers.openai.com/plugins/build/app-quickstart)、[Claude remote MCP](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)、[Copilot Studio MCP](https://learn.microsoft.com/microsoft-copilot-studio/mcp-add-existing-server-to-agent)。実装時に最新の仕様・認証・配布要件を確認する。
 
 #### 共通契約と公開 API
 
