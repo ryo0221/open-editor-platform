@@ -108,12 +108,8 @@ export function fileAccess(path) {
   return authorize;
 }
 
-async function readJson(req) {
-  check(
-    /^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? ''),
-    'json-required',
-    415,
-  );
+export async function readJson(req, contentType) {
+  check(/^application\/json(?:\s*;|$)/i.test(contentType ?? ''), 'json-required', 415);
   const chunks = [];
   let size = 0;
   for await (const piece of req) {
@@ -140,12 +136,16 @@ async function readJson(req) {
   }
 }
 const failure = (e) => (e instanceof Failure ? e : new Failure('request-failed', 500));
-async function mcp(req, res, body, call, context) {
+export function toolServer(call, context, readOnly) {
   const server = new McpServer({ name: 'oep-reference', version: '0.1.0' });
   for (const [name, [description, schema]] of Object.entries(tools)) {
+    if (readOnly && !readOnly.has(name)) continue;
     server.registerTool(
       name,
-      { description, inputSchema: z.strictObject(schema) },
+      {
+        description: readOnly && name === 'read' ? 'Read a fixed version.' : description,
+        inputSchema: z.strictObject(schema),
+      },
       async (args) => {
         try {
           const data = bounded(await call(context, name, args));
@@ -165,6 +165,10 @@ async function mcp(req, res, body, call, context) {
       },
     );
   }
+  return server;
+}
+async function mcp(req, res, body, call, context) {
+  const server = toolServer(call, context);
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -220,7 +224,7 @@ export async function start({ dbPath, secret, authorize, key, cert, port = 0, pu
         check(token, 'unauthorized', 401);
         authorize(role, token);
         const context = { role, token, signal: cancel.signal };
-        const body = await readJson(req);
+        const body = await readJson(req, req.headers['content-type']);
         if (agent) return await mcp(req, res, body, call, context);
         const parsed = z.strictObject(web[action]).safeParse(body);
         check(parsed.success, 'invalid-input');
