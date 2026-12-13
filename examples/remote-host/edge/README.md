@@ -1,5 +1,7 @@
 # ローカル Worker の認可・利用権の競合試験
 
+[配備用の3つの入口と設定検査](staging/README.md) は別のビルドで扱う。
+
 [Remote Host の設計](../../../docs/remote-host-design.md) の一部を workerd、SQLite-backed Durable Objects、D1 のローカルエミュレーターで試す。テストの内部だけで起動する。外向き要求は拒否し、既定の HTTP 入口は全て 404 を返す。認証済みの合成人物と同意を前提にしたテスト用 issuer を配備しない。
 
 このディレクトリで Node 24 を使い、ルートの依存から独立して実行する。

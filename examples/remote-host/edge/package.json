@@ -5,6 +5,8 @@
   "scripts": {
     "test": "node --test check.mjs refresh-check.mjs",
     "test:mcp": "npm --prefix .. run build && node --test mcp-check.mjs",
+    "build:staging": "npm --prefix .. run build && node staging/build.mjs",
+    "test:staging": "npm run build:staging && node --test staging/check.mjs staging/bindings-check.mjs",
     "test:write": "npm --prefix .. run build && node --test write-check.mjs"
   },
   "devDependencies": {

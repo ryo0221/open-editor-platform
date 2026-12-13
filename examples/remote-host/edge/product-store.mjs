@@ -1,4 +1,4 @@
-// Minimal D1 contract fixture. The caller supplies verified subjects, fixed
+// D1 adapter. The caller supplies verified subjects, fixed
 // request hashes and measured resources. It cannot select the billing class.
 import { Authorization } from './oauth-storage.mjs';
 
