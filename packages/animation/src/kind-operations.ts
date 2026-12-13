@@ -6,6 +6,7 @@ import {
 } from '@editor-platform/artifact-kinds/operations';
 import type { AnimationContentV1 } from '@editor-platform/animation-core';
 import {
+  animationLayerLocked2,
   applyAnimationActions2,
   createAnimation2,
   createAnimationLayer2,
@@ -72,7 +73,8 @@ export function animationSample(): AnimationContent2 {
 function example(content: AnimationContent, selected: readonly string[]) {
   if (content.schemaVersion !== 2) return undefined;
   const layers = content.compositions.flatMap((c) =>
-    c.layers.filter((l) => !l.locked).map((layer) => ({ c, layer })),
+    // A layer under a locked group is locked too (the model's own inherited check).
+    c.layers.filter((l) => !animationLayerLocked2(c, l.id)).map((layer) => ({ c, layer })),
   );
   const hit = layers.find(({ layer }) => selected.includes(layer.id)) ?? layers[0];
   if (!hit) return undefined;

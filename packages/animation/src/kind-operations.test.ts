@@ -8,7 +8,7 @@ import {
   type OperationRequest,
   type PrepareKind,
 } from '@editor-platform/artifact-kinds/operations';
-import type { AnimationContent2 } from '@editor-platform/animation-core/v2';
+import { createAnimationLayer2, type AnimationContent2 } from '@editor-platform/animation-core/v2';
 import { animationKind } from '@editor-platform/animation/kind';
 
 const kind = animationKind as unknown as PrepareKind<AnimationContent2>;
@@ -87,5 +87,18 @@ describe('agent-operations-design O4 Animation operations', () => {
       tick: 264000,
       value: 500,
     });
+  });
+
+  it('leaves layers under a locked group out of the example', async () => {
+    const content = structuredClone(base) as AnimationContent2;
+    const root = content.compositions[0];
+    root.layers.unshift({ ...createAnimationLayer2('group', 'g', root.duration), locked: true });
+    root.layers.push({ ...createAnimationLayer2('rect', 'child', root.duration), parentId: 'g' });
+    const example = animationKind.operations!.conformance!.example!(content, ['child']);
+    const ready = await prepare(example!.operations, content);
+    if (ready.status !== 'ready') throw ready;
+    expect(
+      (ready.result as AnimationContent2).compositions[0].layers.find((l) => l.id === 'box')!.name,
+    ).toBe('Box (agent)');
   });
 });
