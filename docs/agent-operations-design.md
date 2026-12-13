@@ -164,13 +164,13 @@ operationConformanceProblems(kind, sample, operations): string[]   // 各種類�
 
 ## 3. 段
 
-| 段  | 中身                                                                                                                                                                                                                                                   | 目安    |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
-| O1  | K1（`KindDefinition.operations`・`operationsOf`）、K2（`content.patch`）、K5（`prepareOperations`・`recheckPrepared`・共通の確かめ）、試験                                                                                                             | 1 PR    |
-| O2  | O2a：K4（構造の差分の adapter）と `design.intents`。O2b：Structured Graph・Workflow Definition の指示を `*.intents` に（Workflow Definition は `./kind` が無いので、headless の `./kind` も足す）                                                      | 2 PR    |
-| O3  | 事務の種類の意味の操作。O3a：structured-data・whiteboard・mindmap と、適合試験を必須にする仕組み・対応表。O3b：document・slide・schedule。O3c：estimate・analysis・business-process・business-finance・kpi-tree・fiction-map と react-ui・review・file | 3 PR    |
-| O4  | 技術の種類（cad・bim ほか 11）のパラメータの操作                                                                                                                                                                                                       | 2〜3 PR |
-| O5  | O5a：共通の宣言一覧と PaoBub への版上げ。O5b：外部 Host 向け headless SDK。O5c：Remote MCP・独立 Host・チャット製品との接続（埋め込みは後段）。O5d：公開前検証と互換性・配布の準備。                                                                                                                          | 4 段（PR は分割可） |
+| 段  | 中身                                                                                                                                                                                                                                                   | 目安                |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------- |
+| O1  | K1（`KindDefinition.operations`・`operationsOf`）、K2（`content.patch`）、K5（`prepareOperations`・`recheckPrepared`・共通の確かめ）、試験                                                                                                             | 1 PR                |
+| O2  | O2a：K4（構造の差分の adapter）と `design.intents`。O2b：Structured Graph・Workflow Definition の指示を `*.intents` に（Workflow Definition は `./kind` が無いので、headless の `./kind` も足す）                                                      | 2 PR                |
+| O3  | 事務の種類の意味の操作。O3a：structured-data・whiteboard・mindmap と、適合試験を必須にする仕組み・対応表。O3b：document・slide・schedule。O3c：estimate・analysis・business-process・business-finance・kpi-tree・fiction-map と react-ui・review・file | 3 PR                |
+| O4  | 技術の 14 種類のパラメータ等の操作（O4a・O4b・O4c）                                                                                                                                                                                                    | 3 PR                |
+| O5  | O5a：共通の宣言一覧と PaoBub への版上げ。O5b：外部 Host 向け headless SDK。O5c：Remote MCP・独立 Host・チャット製品との接続（埋め込みは後段）。O5d：公開前検証と互換性・配布の準備。                                                                   | 4 段（PR は分割可） |
 
 ### 3.1 O3 からの約束（Ryo 2026-12-12 13:11Z）
 
@@ -222,12 +222,13 @@ O5 で、種類ごとに次の 5 つの対応を一覧にする（`operationsOf`
 操作の宣言（意味の操作の数・`content.patch` の書き換えてよい場所）／入力の確かめ（宣言・`checkInput`・`checkChange`）／
 差分（domain の adapter か構造の差分か）／採用（`acceptProposal` で採れるか）／Undo（1 回で戻るか）。
 
+O5a では生成済みの `docs/agent-operations-support.md` に採用と Undo の列を追加し、kind ごとの E2E・headless 採用試験・単体適合試験の実行記録から生成する。各列は実際の検査経路、対象版、成功・失敗・単体のみ・NOT RUN・対象外（理由）を区別する。Simulation の Playground demo は現時点で NOT RUN であり、単体の成功から UI 採用・Undo の実証済みとはしない。対応表と機械可読カタログは同じ登録情報・検査結果を使う。
 
 ### 7.1 O5 の拡張：PaoBub 以外の Host にも開く（2026-12-13）
 
 OEP を PaoBub 専用の操作基盤にしない。PaoBub は共通契約を使う代表的な Host の一つとし、
 他の製品・AI agent・独立したアプリからも同じ Editor の宣言と検証を使えるようにする。
-O4c の受入後の対応範囲は 31 種類中 29 種類（Review と File は理由付きで操作なし）。
+O4c の受入後の対応範囲は、Playground の registry の外で登録される Workflow Definition を含む 31 種類中 29 種類（Review と File は理由付きで操作なし）。
 これは宣言された操作の対応範囲であり、各 Editor の全編集機能を AI に開くことではない。
 
 O5a と外部公開準備を分ける。O5a の固定版を PaoBub に渡すために O5b〜O5d の完了や公開を待たない。
@@ -235,22 +236,22 @@ PaoBub 側の実装時期は従来どおり §4 と PaoBub 側のリファクタ
 O5b〜O5d は O5a の共通契約に依存し、独立に進められる単位は並行する。
 操作処理を SDK・MCP・埋め込み用に作り直さず、既存 package の公開の口を正本とする。
 
-| 段 | 成果物 | 受入の条件 |
-| --- | --- | --- |
-| O5a：宣言一覧と PaoBub 連携 | §7 の対応表、機械可読な操作カタログ、固定版・導入差分 | O4c の受入、全 31 種類の登録と 29 種類の操作契約の照合、対象外 2 種類と免除・未実施の理由、PaoBub への版上げに必要な情報が揃う |
-| O5b：外部 Host 向け headless SDK | 公開 API、型・操作宣言の schema、配布単位、依存関係とビルド手順、互換性方針 | 独立した Node Host が公開 entrypoint だけで操作を発見し、準備・差分・再検証・結果照合できる。PaoBub・Playground・React UI に依存しない |
-| O5c：非エンジニア向け外部接続 | Remote MCP、最小 reference Host、ChatGPT・Claude・Copilot Studio の接続実証、Web Editor・埋め込みの導入ガイド | いずれも O5b の同じ契約を利用し、操作の一覧を手で持たない。外部 Host で準備から採用・保存・Undo までの経路（画面を持たない Host の履歴を含む）と拒否経路を検証する |
-| O5d：公開準備 | パッケージの配布候補、適合試験、公開文書・制限一覧、リリース候補の検査記録 | clean な外部 consumer への導入と検査を再現できる。配布候補の依存・版・ライセンス・来歴・セキュリティを確認し、公開可否を判断できる記録が揃う |
+| 段                               | 成果物                                                                                                                   | 受入の条件                                                                                                                                                                                                         |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| O5a：宣言一覧と PaoBub 連携      | §7 の対応表、機械可読な操作カタログ、固定版・導入差分                                                                    | O4c の受入、Workflow Definition を含む全 31 種類と 29 種類の操作契約の照合、Host 入力の要否、採用・Undo の検査結果の自動生成、対象外・免除・未実施の理由、PaoBub への版上げに必要な情報が揃う                      |
+| O5b：外部 Host 向け headless SDK | 公開 API、registry の共通組み立て口と Host 入力の契約、型・操作宣言の schema、配布単位、依存関係とビルド手順、互換性方針 | 独立した Node Host が公開 entrypoint と必要な Host 入力だけで registry を組み立て、操作を発見し、準備・差分・再検証・結果照合できる。PaoBub・Playground・React UI に依存しない。入力不足時は明示的に利用不可とする |
+| O5c：非エンジニア向け外部接続    | Remote MCP、最小 reference Host、ChatGPT・Claude・Copilot Studio の接続実証、Web Editor・埋め込みの導入ガイド            | いずれも O5b の同じ契約を利用し、操作の一覧を手で持たない。外部 Host で準備から採用・保存・Undo までの経路（画面を持たない Host の履歴を含む）と拒否経路を検証する                                                 |
+| O5d：公開準備                    | パッケージの配布候補、適合試験、公開文書・制限一覧、リリース候補の検査記録                                               | clean な外部 consumer への導入と検査を再現できる。配布候補の依存・版・ライセンス・来歴・セキュリティ、実行隔離と資源上限の実測・負例を確認し、公開可否を判断できる記録が揃う                                       |
 
 #### 非エンジニア向けの先行提供：Remote MCP を最初の利用経路にする（2026-12-13）
 
 外部提供の最初の利用者は、開発者だけでなく普段 ChatGPT・Claude・Microsoft 365 Copilot を使う人とする。O5b は O5c に必要な公開 entrypoint と headless の依存境界を先に整える段とし、汎用 npm パッケージの正式公開、独自 AI チャット、CLI の整備を先行提供の前提にしない。O5c を次の順で進める（O5a の PaoBub 向け固定版とは独立）。
 
-| 順 | 成果物・検証 |
-| --- | --- |
-| O5c-1 | HTTPS の Remote MCP（Streamable HTTP を基本）と最小の reference Host。共通の操作カタログ、成果物の作成・一覧・参照、案の準備・差分・状態参照、認可された人による採用・保存・履歴、Web Editor への導線。サポート済みの作成テンプレートと操作だけを開く。 |
+| 順    | 成果物・検証                                                                                                                                                                                                                                                                    |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| O5c-1 | HTTPS の Remote MCP（Streamable HTTP を基本）と最小の reference Host。共通の操作カタログ、成果物の作成・一覧・参照、案の準備・差分・状態参照、認可された人による採用・保存・履歴、Web Editor への導線。サポート済みの作成テンプレートと操作だけを開く。                         |
 | O5c-2 | ChatGPT の custom MCP plugin と Claude の remote custom connector で、エンジニア向けのローカル環境なしに実際の会話から操作する。次に Microsoft 365 Copilot の Copilot Studio agent を介した接続を検証する（一般消費者向け Copilot が任意 MCP を直接登録できるとは仮定しない）。 |
-| O5c-3 | MCP Apps 対応 Host では軽量な差分・プレビュー・確認 UI を共通の UI resource として検証する。重い Editor と未対応 Host は同一成果物の Web Editor を開く。既存の埋め込み見本と CLI はこの共通経路の後に整える。 |
+| O5c-3 | MCP Apps 対応 Host では軽量な差分・プレビュー・確認 UI を共通の UI resource として検証する。重い Editor と未対応 Host は同一成果物の Web Editor を開く。既存の埋め込み見本と CLI はこの共通経路の後に整える。                                                                   |
 
 - 非エンジニアの利用の受入条件は、接続・サインインから、自然言語で案を作り、差分を読み、本人が採用または拒否し、同じ成果物を Web Editor で開いて編集・再参照・Undo できること。少なくとも文書・スライド・業務系・技術系の代表例を通し、各 Host の利用条件・実行結果・非対応機能を個別に記録する。任意の CAD 形状の生成や未対応の書き出しを保証しない。
 - 最小 reference Host は OEP の core から分離する。OAuth 等のクライアント別認証互換性、成果物単位の認可、利用者間の隔離、保存・固定版・監査、短命なアクセス用リンク、再試行時の冪等性、上限・タイムアウトを設計・検査する。モデルからの tool call や MCP の確認ダイアログだけを本人の正式採用と見なさない。ファイル入出力の可否は Host ごとに確認し、必要なら Web Editor のアップロード・ダウンロード経路を利用する。PaoBub の組織・工程・承認機能を複製しない。
@@ -259,12 +260,20 @@ O5b〜O5d は O5a の共通契約に依存し、独立に進められる単位�
 
 #### 共通契約と公開 API
 
+- O5b で公開の registry 組み立て口（または同じ正本から生成する公開 factory の一覧と組み立て手順）を定める。現行の `cadKind(kernel)`、`scheduleKind(timeZone)`、Structured Graph の `host.profileFor/create`、Playground の外で登録する Workflow Definition を出発点に、全 kind の Host 入力を棚卸しする。O5a のカタログに、入力なしで動く kind、必要な kernel・時間帯・profile・参照解決等の入力の型と必須性、利用不可の理由を記録する。外部 Host が Playground の登録一覧を複製することは禁止する。
+- Host 入力は信頼された Host の設定から注入する。AI の引数で kernel の実装や任意の module・profile resolver を選ばせない。CAD kernel の配布・初期化・版、Schedule の時間帯、Graph profile の ID・版／digest と resolver の契約など、準備と再検証の結果に影響する入力を固定し、その識別情報を準備記録に結び付ける（秘密そのものは記録しない）。既存の `PreparedRecord`・platform の結び付けで足りない場合だけ共通契約を拡張し、入力が変わった場合は古い案を拒否する。依存不足を暗黙の既定値や別の kernel に置き換えない。外部 consumer 試験では依存の揃う場合・欠ける場合・変更された場合を通す。
+
 - `operationsOf`、`prepareOperations`、`reviewDiffOf`、`recheckPrepared`、`matchesPrepared`、`kindConformanceProblems` を起点に、既存公開 entrypoint を調べる。必要な場合だけ薄い公開 facade を設ける。外の Host が内部ソースや Playground の registry を import する前提を置かない。
 - カタログは同じ registry・宣言・適合試験から生成する。kind、操作 ID・版、入力の形、意味の操作と直接 patch の区別、書ける場所、差分の種類、対応・対象外・免除の理由、契約・platform の版を明示する。配布候補と文書の一致を試験する。
 - Headless の配布に必要な依存の閉包・公開 entrypoint・型・Node の対応範囲を確認し、実際に独立した consumer に導入して試す。現行の private workspace をそのまま npm に公開できるとは仮定しない。パッケージ名・配布先・版の付け方は既存の公開方針を調査して決める。
 - API・宣言 schema・native content の互換性と破壊的変更の扱い、廃止予告、固定版への復帰を文書化する。準備した案を別の版や契約で無条件に採ることは禁止する。
+- 操作の入力 schema、許可する操作型、書込み可能な場所、`checkInput`・`checkChange`・検証規則、結果の意味に外部から見える変更があれば、その操作の版を必ず上げる。SemVer を用い、互換性を壊す変更（従来通った入力を拒否する・意味や出力の契約が変わる等）は major、後方互換の追加は minor、契約を変えない修正は patch とする。実装コード・kernel 等の変更は platform／Host 入力の識別子にも反映する。宣言 hash が変わった場合は、版番号の付け忘れがあっても `recheckPrepared` が旧記録を拒否する。版の規則と拒否を自動試験する。
 
 #### 外部 Host・MCP・埋め込みの境界
+
+- `PreparedRecord`、元の固定版、準備した結果・差分、採否と保存の記録は Host が権限付きの永続 store に置く。MCP Server は stateless とし、必要な状態は Host が提供する store を通して扱う。案 ID の所有者・成果物・版・契約・Host 入力を照合し、別利用者からの参照を断る。MCP プロセスやクライアントが持つ写しだけを根拠に採用しない。採用時は Host が現在の版と権限・本人の承認を再確認し、隔離環境で `recheckPrepared` を実行してから、競合を防ぐ条件付き更新の中で `matchesPrepared` による結果照合と保存を行う。再送・期限切れ・中断・競合時は部分的な採用を残さない。
+- サーバーで信頼できない入力を処理する `prepareOperations` と `recheckPrepared` は、HTTP/MCP の処理本体から隔離した実行プロセス／sandbox で行う。worker thread や JS heap 上限だけに頼らず、native/WASM の使用量も含む OS レベルのメモリ・CPU・wall-clock 上限を強制する。任意のネットワーク・Host の秘密・他利用者のデータ・ファイルへのアクセスを既定で閉じ、必要な固定入力だけを渡す。上限超過や取消時は実行と子プロセスを終了し、不完全な結果・準備記録を採用可能にしない。
+- O5c-1 の初期検証用の資源予算案は通常の prepare/recheck 1 回あたり wall-clock 10 秒・総メモリ 512 MiB、CAD 等の重い kind は明示的な別枠で 30 秒・1 GiB とする。これは公開値の確定ではなく、実測に基づいて kind ごとの CPU 時間・入力/出力・同時実行数・利用者別割当・待ち行列の上限とともに決定する。未設定の上限や無制限への fallback は認めない。O5c-1 で設定と適用を試験し、O5d で計測と過負荷試験を記録する。拒否は `resource-limit`（時間・メモリ・CPU・並列枠等の区別）または取消・実行失敗として構造化し、再試行条件を返す。名称は既存の拒否型を調べて確定する。
 
 - OEP は AI の実行、prompt、認証、権限、承認の規則、永続化・組織管理を持たない。Host は元の成果物・版・現在の中身・実行者の権限を確かめ、採用・保存時の同一性と履歴を保証する。検証済みの案を権限や承認の代わりにしない。
 - MCP は宣言の発見、Host が許した成果物の参照、操作案の準備・差分・状態参照の共通の口を持つ参照実装とする。Editor 別の道具を列挙して実装しない。採用は Host の承認・採用経路を通し、MCP を直接書込みの裏口にしない。任意の file path・コード実行を公開せず、入力・応答の予算と拒否理由を明示する。
@@ -273,5 +282,6 @@ O5b〜O5d は O5a の共通契約に依存し、独立に進められる単位�
 #### 検証・公開の条件
 
 - O3 以降の 6 項目の適合試験を保持する。外部 consumer からも全対象 kind の登録と宣言を確認し、代表的な事務・技術系 Editor と Workflow Definition を使う正常系、版・内容の不一致、記録改変、未知の操作・版、書込み範囲外、権限拒否、途中失敗、採用結果の不一致、Undo の負例を検査する。Review と File は操作を提供しないことを確かめる。skip・未実施・免除は成功に数えない。
+- O5d のセキュリティ検査は、巨大入力・無限実行・native/WASM のメモリ超過・同時要求・取消・プロセス異常終了、別利用者へのデータアクセス、準備記録の改変・再送・失効を負例に含める。上限が実際に強制され、他の利用者や MCP 本体が影響を受けず、未検証の案が残らず、次の正常要求が成功することを確認する。
 - 実装の追加に合わせて関連単体・適合・外部 consumer の E2E と必要な既存ゲートを流し、対象 SHA・実行環境・結果・残課題を記録する。同じ保証を二重に実装・検査しない。
 - O5d は正式な公開の準備までとする。[OSS Preview の公開条件](release/OSS-PREVIEW-GATE.md)、[開発とリリース](../DEVELOPMENT.md)、[商用 OEM の公開条件](release/COMMERCIAL-OEM-GATE.md) と [商用β方針](../BETA-COMMERCIAL-POLICY.md) を維持する。AGPLv3 の公開ソースと別契約による商用 OEM を区別し、第三者権利・再許諾範囲も確認する。正式な npm 配布・β/GA 宣言・商用契約の開始は別途受入・判断を要し、この計画の受入だけでは行わない。
