@@ -1,0 +1,263 @@
+import { Buffer } from 'node:buffer';
+import { randomUUID } from 'node:crypto';
+import { createHeadless, contentHash, matchesPrepared } from '../../work/remote-host/sdk/index.js';
+import { check, isolated } from './isolation.mjs';
+
+// The Host enables default creation only for templates verified in its consumer tests.
+const templates = ['document', 'slide', 'schedule', 'estimate', 'ladder'];
+const source = ({ artifactId, versionId, contentHash, content }) => ({
+  base: { artifactId, versionId, contentHash },
+  content,
+});
+const metadata = ({
+  artifactId,
+  versionId,
+  parentVersionId,
+  contentHash,
+  createdAt,
+  createdBy,
+  reason,
+}) => ({ artifactId, versionId, parentVersionId, contentHash, createdAt, createdBy, reason });
+export function bounded(data) {
+  check(Buffer.byteLength(JSON.stringify(data)) <= 256 * 1024, 'resource-limit:output', 413);
+  return data;
+}
+export async function createHost({ store, authorize, origin, inputs, now = Date.now }) {
+  const sdk = await createHeadless(inputs);
+  const kinds = templates.filter((kind) => sdk.operationsOf(kind).length);
+  const describe = (kind) => {
+    check(kinds.includes(kind), 'unsupported-template');
+    return { kind, operations: sdk.operationsOf(kind), writable: sdk.writableOf(kind) };
+  };
+  function link(owner, id, proposalId) {
+    const until = now() + 300_000;
+    const body = Buffer.from(JSON.stringify([id, proposalId, until])).toString('base64url');
+    return origin + '/review#' + body + '.' + store.sign('link', owner, body);
+  }
+  function scope(user, id) {
+    check(user.scope === '*' || user.scope.includes(id), 'not-found', 404);
+  }
+  function head(user, id) {
+    scope(user, id);
+    const row = store.get(user.owner, 'head', id);
+    check(row, 'not-found', 404);
+    return row;
+  }
+  function version(owner, id, versionId) {
+    const v = store.get(owner, 'version', versionId);
+    check(v?.artifactId === id, 'not-found', 404);
+    return v;
+  }
+  function proposal(owner, id, pid) {
+    const p = store.get(owner, 'proposal', pid);
+    check(p?.id === id, 'not-found', 404);
+    return p;
+  }
+  function state(p, h) {
+    if (p.status !== 'pending') return p.status;
+    if (p.base !== h.versionId) return 'stale';
+    if (now() >= p.expires) return 'expired';
+    if (!authorize.active((g) => store.sign('grant', g) === p.grant)) return 'revoked';
+    return 'pending';
+  }
+  function publish(owner, kind, v) {
+    store.put(owner, 'version', v.versionId, v);
+    store.put(owner, 'head', v.artifactId, { kind, ...metadata(v) });
+  }
+  // Each request uses the credential again at the commit boundary, including retries.
+  return async function call(context, action, args) {
+    const { role, token, signal } = context;
+    const user = authorize(role, token);
+    const { owner } = user;
+    const actor = role + '/' + user.id;
+    const fresh = () => {
+      check(!signal?.aborted, 'cancelled', 409);
+      check(store.sign(authorize(role, token)) === store.sign(user), 'access-changed', 403);
+    };
+    const run = async (job) => {
+      const reply = await isolated(owner, { ...job, inputs, actor }, signal);
+      fresh();
+      return reply;
+    };
+    if (action === 'catalog') return { kinds, ...(args.kind ? describe(args.kind) : {}) };
+    if (action === 'list') {
+      const offset = args.offset ?? 0;
+      const page = store.page(owner, 'head', offset, user.scope);
+      return { items: page.slice(0, 20), next: page.length === 21 ? offset + 20 : null };
+    }
+    let { artifactId: id, proposalId: pid } = args;
+    const human = role === 'human';
+    if (['view', 'accept', 'reject', 'undo'].includes(action)) {
+      check(human, 'human-only', 403);
+      const [body, signature] = args.ticket.split('.');
+      check(signature === store.sign('link', owner, body), 'invalid-link', 403);
+      const [target, proposalKey, until] = JSON.parse(
+        Buffer.from(body, 'base64url').toString('utf8'),
+      );
+      check(now() < until, 'expired-link', 403);
+      id = target;
+      pid = proposalKey;
+    }
+    const h = action === 'create' ? null : head(user, id);
+    const current = h && version(owner, id, h.versionId);
+    if (action === 'read') {
+      const v = args.versionId ? version(owner, id, args.versionId) : current;
+      return bounded({ kind: h.kind, version: v, editor: link(owner, id, null) });
+    }
+    if (action === 'history') {
+      const items = [];
+      let v = args.versionId ? version(owner, id, args.versionId) : current;
+      while (v && items.length < 20) {
+        items.push(metadata(v));
+        v = v.parentVersionId ? version(owner, id, v.parentVersionId) : null;
+      }
+      return { items, next: v?.versionId ?? null };
+    }
+    if (action === 'status' || action === 'view') {
+      const p = pid ? proposal(owner, id, pid) : null;
+      const review = p
+        ? {
+            proposalId: pid,
+            status: state(p, h),
+            author: p.actor,
+            summary: p.summary,
+            base: p.base,
+            expires: p.expires,
+            diff: p.prepared.diff,
+            decision: p.decision,
+          }
+        : null;
+      if (action === 'status') return bounded({ ...review, editor: link(owner, id, pid) });
+      const undoVersion =
+        h.reason === 'accept' && (!p || p.decision?.versionId === h.versionId)
+          ? h.parentVersionId
+          : undefined;
+      return bounded({
+        head: h,
+        content: current.content,
+        review,
+        undoVersion,
+        preview: p?.prepared.result,
+        ...describe(h.kind),
+        proof: store.sign('review', actor, args.ticket, h, p),
+      });
+    }
+    const { requestId } = args;
+    check(requestId, 'missing-request-id');
+    const retry = store.sign('request', actor, requestId);
+    const fingerprint = store.sign('input', action, args);
+    function previous() {
+      const receipt = store.get(owner, 'receipt', retry);
+      if (!receipt) return;
+      check(receipt.fingerprint === fingerprint, 'request-conflict', 409);
+      scope(user, receipt.response.artifactId);
+      return receipt.response;
+    }
+    function commit(fn) {
+      return store.atomic(() => {
+        fresh();
+        const prior = previous();
+        if (prior) return prior;
+        if (h) check(head(user, id).versionId === h.versionId, 'stale-source', 409);
+        const response = bounded(fn());
+        store.put(owner, 'receipt', retry, { fingerprint, response });
+        return response;
+      });
+    }
+    if (action === 'create') check(user.create && user.scope === '*', 'forbidden', 403);
+    const prior = previous();
+    if (prior) return prior;
+    if (action === 'create') {
+      describe(args.kind);
+      const { version: v } = await run({ task: 'create', kind: args.kind });
+      bounded({ v });
+      return commit(() => {
+        publish(owner, args.kind, v);
+        return { artifactId: v.artifactId, versionId: v.versionId, contentHash: v.contentHash };
+      });
+    }
+    check(args.versionId === h.versionId, 'stale-source', 409);
+    const job = { kind: h.kind, current: source(current) };
+    if (action === 'prepare') {
+      const key = randomUUID();
+      const { prepared } = await run({
+        ...job,
+        task: 'prepare',
+        proposal: { id: key, summary: args.summary, operations: args.operations },
+      });
+      // The full source, result, diff and declarations must fit together in the human view.
+      bounded({
+        prepared,
+        content: current.content,
+        description: describe(h.kind),
+        reserve: ' '.repeat(8192),
+      });
+      return commit(() => {
+        store.put(owner, 'proposal', key, {
+          id,
+          actor,
+          grant: store.sign('grant', user),
+          base: h.versionId,
+          summary: args.summary,
+          prepared,
+          status: 'pending',
+          expires: now() + 900_000,
+        });
+        return { artifactId: id, proposalId: key, versionId: h.versionId };
+      });
+    }
+    check(human && ['undo', 'accept', 'reject'].includes(action), 'human-only', 403);
+    const p = pid ? proposal(owner, id, pid) : null;
+    check(args.proof === store.sign('review', actor, args.ticket, h, p), 'review-required', 409);
+    let v;
+    if (action === 'undo') {
+      check(
+        h.reason === 'accept' && h.parentVersionId && (!p || p.decision?.versionId === h.versionId),
+        'no-undo',
+        409,
+      );
+      const parent = version(owner, id, h.parentVersionId);
+      ({ version: v } = await run({ ...job, task: 'undo', parent }));
+      check(v.contentHash === parent.contentHash, 'invalid-history', 409);
+    } else {
+      check(p && state(p, h) === 'pending', 'not-pending', 409);
+      if (action === 'accept') {
+        ({ version: v } = await run({ ...job, task: 'accept', prepared: p.prepared }));
+        check(await matchesPrepared(p.prepared.record, v.content), 'result-changed', 409);
+      }
+    }
+    if (v)
+      check(
+        v.artifactId === id &&
+          v.parentVersionId === h.versionId &&
+          (await contentHash(v.content)) === v.contentHash,
+        'result-changed',
+        409,
+      );
+    return commit(() => {
+      const [body] = args.ticket.split('.');
+      check(
+        now() < JSON.parse(Buffer.from(body, 'base64url').toString('utf8'))[2],
+        'expired-link',
+        403,
+      );
+      if (action !== 'undo') {
+        const latest = proposal(owner, id, pid);
+        check(
+          state(latest, h) === 'pending' &&
+            args.proof === store.sign('review', actor, args.ticket, h, latest),
+          'not-pending',
+          409,
+        );
+        if (v) check(v.contentHash === latest.prepared.record.resultHash, 'result-changed', 409);
+        store.put(owner, 'proposal', pid, {
+          ...p,
+          status: v ? 'accepted' : 'rejected',
+          decision: { actor, at: now(), versionId: v?.versionId },
+        });
+      }
+      if (v) publish(owner, h.kind, v);
+      return { artifactId: id, versionId: v?.versionId ?? h.versionId, action };
+    });
+  };
+}
