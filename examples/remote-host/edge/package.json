@@ -1,0 +1,14 @@
+{
+  "private": true,
+  "name": "oep-edge-contract-tests",
+  "type": "module",
+  "scripts": {
+    "test": "node --test check.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-oauth-provider": "1.4.2",
+    "esbuild": "0.25.12",
+    "miniflare": "5.20261208.1",
+    "prettier": "3.6.2"
+  }
+}
