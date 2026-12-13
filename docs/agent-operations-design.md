@@ -227,9 +227,13 @@ O5 で、種類ごとに次の 5 つの対応を一覧にする（`operationsOf`
 操作の宣言（意味の操作の数・`content.patch` の書き換えてよい場所）／入力の確かめ（宣言・`checkInput`・`checkChange`）／
 差分（domain の adapter か構造の差分か）／採用（`acceptProposal` で採れるか）／Undo（1 回で戻るか）。
 
-O5a では生成済みの `docs/agent-operations-support.md` に採用と Undo の列を追加し、kind ごとの E2E・headless 採用試験・単体適合試験の実行記録から生成する。各列は実際の検査経路、対象版、成功・失敗・単体のみ・NOT RUN・対象外（理由）を区別する。Simulation の Playground demo は現時点で NOT RUN であり、単体の成功から UI 採用・Undo の実証済みとはしない。対応表と機械可読カタログは同じ登録情報・検査結果を使う。
+O5a では `apps/playground/src/kinds/operations-coverage.test.ts` が同じ登録情報と 1 回の適合試験から、対応表 `docs/agent-operations-support.md` と機械可読カタログ `docs/agent-operations-catalog.json`（`oep.agent-operations-catalog@1`）を生成する。
 
-O5a の実装：`apps/playground/src/kinds/operations-coverage.test.ts` が 1 回の実行で `docs/agent-operations-support.md` と `docs/agent-operations-catalog.json`（`oep.agent-operations-catalog@1`）を書く。共通適合試験は `operationConformanceReport` / `kindConformanceReport` で規則ごとに pass・fail・not-run・exempt を返し、採用（headless）は `identical` と `recheck`、Undo（headless）は `undo` の結果をそのまま使う。準備が拒否された見本では、準備後の規則は not-run とし成功に数えない。Host 入力は `KindDefinition.hostInputs`（名前・型・必須か・影響先 create/validate/operations/samples）で宣言し、カタログに載せる。画面 E2E の列は kind ごとの spec と試験名を示し、生成時にその試験名が spec にあることを検査する。E2E の成否は単体の生成では得られないため表には書かず、各 PR の検証記録に残す（E2E の JSON 結果から列を作るのは PaoBub への版上げ時に要否を決める）。
+- Host 入力は `KindDefinition.hostInputs` に名前・型・必須か・影響先（create / validate / operations / samples）を宣言する。
+- `operationConformanceReport` と `kindConformanceReport` は規則ごとに pass・fail・not-run・exempt を返す。採用（headless）は `identical` と `recheck`、Undo（headless）は `undo` の結果を使う。未実施と免除は成功に含めない。
+- `atomic` は種類の試験用の写しにだけ、入力の宣言を満たし実行時に失敗する操作を足す。見本の操作をすべて実行した後の内容が準備済みの結果と一致し、その次の操作で案全体を拒否し、元の内容を変えず、部分的な結果や記録を返さないことを確かめる。準備や入力検査で止まって最後の操作に届かない場合は not-run とし、生成検査を通さない。
+- 画面 E2E の参照は Playwright の `--list --reporter=json` で対象 spec をまとめて列挙し、`scripts/e2e/compare.mjs` と同じ project・spec・完全な試験名（グループを含む）で照合する。登録が 0 件・複数件、または静的にスキップや失敗を予定する試験なら生成を止める。CAD と Construction は実行条件 `CAD_OCCT_DIST` を明記し、未設定が唯一のスキップ理由なら登録の照合だけを認める。Simulation の画面は理由付きで NOT RUN とする。
+- 列挙は画面の採用・Undo の成功を証明しない。実行結果は対象 commit・実行範囲とともに各 PR の検証記録に残す。固定版の受け入れ時はその版の試験結果と参照を照合し、未実施を成功に数えない。
 
 ### 7.1 O5 の拡張：PaoBub 以外の Host にも開く（2026-12-13）
 

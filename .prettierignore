@@ -18,3 +18,4 @@ packages/workflow-definition/fixtures/
 
 # Written by apps/playground/src/kinds/operations-coverage.test.ts
 docs/agent-operations-support.md
+docs/agent-operations-catalog.json

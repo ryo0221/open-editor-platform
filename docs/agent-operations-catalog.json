@@ -51,8 +51,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "見積・積算"
+        "test": "見積・積算: declared operations are prepared, applied as checked, then one Undo"
       }
     },
     {
@@ -92,8 +93,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "計算・分析ノート"
+        "test": "計算・分析ノート: declared operations are prepared, applied as checked, then one Undo"
       }
     },
     {
@@ -144,8 +146,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "業務プロセス"
+        "test": "業務プロセス: declared operations are prepared, applied as checked, then one Undo"
       }
     },
     {
@@ -196,8 +199,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "事業収支"
+        "test": "事業収支: declared operations are prepared, applied as checked, then one Undo"
       }
     },
     {
@@ -248,8 +252,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "KPIツリー"
+        "test": "KPIツリー: declared operations are prepared, applied as checked, then one Undo"
       }
     },
     {
@@ -299,8 +304,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "Animation"
+        "test": "Animation: declared operations are prepared, applied as checked, then one Undo"
       }
     },
     {
@@ -351,8 +357,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "Fiction Map"
+        "test": "Fiction Map: declared operations are prepared, applied as checked, then one Undo"
       }
     },
     {
@@ -402,8 +409,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "Geo"
+        "test": "Geo: declared operations are prepared, applied as checked, then one Undo"
       }
     },
     {
@@ -467,8 +475,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "Graph: the structural diff shows"
+        "test": "Graph: the structural diff shows before/after places and unknown units, then one Undo"
       }
     },
     {
@@ -530,8 +539,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "React UI: the edit batch on the Host starter"
+        "test": "React UI: the edit batch on the Host starter is prepared, applied as checked, then one Undo"
       }
     },
     {
@@ -687,8 +697,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "Document"
+        "test": "Document: declared operations are prepared, applied as checked, then one Undo"
       }
     },
     {
@@ -821,8 +832,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/proposal-review.spec.ts",
-        "test": "Data proposal shows the same record change"
+        "test": "Data proposal shows the same record change from Grid, Kanban and Timeline"
       }
     },
     {
@@ -1016,8 +1028,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/proposal-review.spec.ts",
-        "test": "Whiteboard proposal previews a move"
+        "test": "Whiteboard proposal previews a move in board pixels before it is applied"
       }
     },
     {
@@ -1143,8 +1156,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "Mind Map: edit-branch is reviewed"
+        "test": "Mind Map: edit-branch is reviewed with the shared structural diff, then one Undo"
       }
     },
     {
@@ -1195,8 +1209,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "Design: declared operations are reviewed"
+        "test": "Design: declared operations are reviewed with the Design diff and applied as checked"
       }
     },
     {
@@ -1422,8 +1437,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "Slide Deck"
+        "test": "Slide Deck: declared operations are prepared, applied as checked, then one Undo"
       }
     },
     {
@@ -1576,8 +1592,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "Schedule"
+        "test": "Schedule: declared operations are prepared, applied as checked, then one Undo"
       }
     },
     {
@@ -1638,8 +1655,10 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/cad-playground.spec.ts",
-        "test": "agent operations: a CAD parameter change"
+        "test": "agent operations: a CAD parameter change is prepared, applied as checked, then one Undo",
+        "requires": "CAD_OCCT_DIST"
       }
     },
     {
@@ -1689,8 +1708,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "Building"
+        "test": "Building: declared operations are prepared, applied as checked, then one Undo"
       }
     },
     {
@@ -1740,8 +1760,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "Character: a part rename is prepared"
+        "test": "Character: a part rename is prepared, applied as checked, then one Undo"
       }
     },
     {
@@ -1841,8 +1862,10 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/construction-playground.spec.ts",
-        "test": "agent operations: a task duration change"
+        "test": "agent operations: a task duration change is prepared, applied as checked, then one Undo",
+        "requires": "CAD_OCCT_DIST"
       }
     },
     {
@@ -1892,8 +1915,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "Circuit board"
+        "test": "Circuit board: declared operations are prepared, applied as checked, then one Undo"
       }
     },
     {
@@ -1943,8 +1967,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "Schematic"
+        "test": "Schematic: declared operations are prepared, applied as checked, then one Undo"
       }
     },
     {
@@ -1994,8 +2019,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "Ladder"
+        "test": "Ladder: declared operations are prepared, applied as checked, then one Undo"
       }
     },
     {
@@ -2031,8 +2057,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "Co-simulation"
+        "test": "Co-simulation: declared operations are prepared, applied as checked, then one Undo"
       }
     },
     {
@@ -2082,8 +2109,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "Drawing"
+        "test": "Drawing: declared operations are prepared, applied as checked, then one Undo"
       }
     },
     {
@@ -2133,8 +2161,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "Factory"
+        "test": "Factory: declared operations are prepared, applied as checked, then one Undo"
       }
     },
     {
@@ -2185,8 +2214,9 @@
         "undo": "pass"
       },
       "ui": {
+        "project": "desktop",
         "spec": "tests/e2e/agent-operations.spec.ts",
-        "test": "Workflow Definition: an agent gate proposal"
+        "test": "Workflow Definition: an agent gate proposal applies only as the checked result"
       }
     }
   ]

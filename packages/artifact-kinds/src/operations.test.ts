@@ -755,6 +755,42 @@ describe('agent-operations-design K1・K2・K5（O1）', () => {
     ).toMatch(/^the sample was refused|^the domain diff did not review/);
   });
 
+  it('O5a atomic requires a refusal after the sample ran, never a preflight rejection', async () => {
+    const kind = registry.get('board') as PrepareKind<Board>;
+    const limited = {
+      ...kind,
+      operations: {
+        ...kind.operations!,
+        checkRequest: (list: readonly OperationRequest[]) =>
+          list.length > 1 ? ['only one operation'] : [],
+      },
+    };
+    const blocked = await kindConformanceReport(limited);
+    expect(blocked?.rules).toMatchObject({ prepared: 'pass', atomic: 'not-run' });
+    expect(blocked?.problems).toContain('atomic: the final command did not run');
+
+    // The first command must actually reach the next step in the failing proposal.
+    let verifying = false;
+    let changed = false;
+    const report = await kindConformanceReport({
+      ...kind,
+      operations: {
+        ...kind.operations!,
+        checkRequest: (list) => {
+          verifying = list.length === 2;
+          return [];
+        },
+        checkChange: (before, after) => {
+          if (verifying && after.notes.length === before.notes.length + 1) changed = true;
+          return [];
+        },
+      },
+    });
+    expect(changed).toBe(true);
+    expect(report?.rules.atomic).toBe('pass');
+    expect(report?.problems).toEqual([]);
+  });
+
   it('O3 declaring operations needs conformance samples; Hosts review with the kind diff or the structural diff', async () => {
     const { conformance: _c, ...without } = board.operations!;
     expect(() => registerKind({ ...board, kind: 'bare', operations: without })).toThrow(
@@ -791,8 +827,13 @@ describe('agent-operations-design K1・K2・K5（O1）', () => {
       Object.entries(bad!.rules)
         .filter(([, v]) => v === 'pass')
         .map(([k]) => k),
-    ).toEqual(['source-unchanged', 'outside-refused', 'atomic']);
-    expect(bad?.rules).toMatchObject({ identical: 'not-run', recheck: 'not-run', undo: 'not-run' });
+    ).toEqual(['source-unchanged', 'outside-refused']);
+    expect(bad?.rules).toMatchObject({
+      atomic: 'not-run',
+      identical: 'not-run',
+      recheck: 'not-run',
+      undo: 'not-run',
+    });
     // A sample that builds no operations from its content is a failure, never a pass
     const empty = registerKind({
       ...board,

@@ -855,6 +855,44 @@ export interface ConformanceReport {
   readonly outsideExempt?: string;
   readonly diffExempt?: string;
 }
+/**
+ * Append a declared, schema-valid command only on a private copy of the kind. An undeclared
+ * operation would stop at the declaration check, before even the first edit had run.
+ */
+function withFinalRefusal<C>(kind: PrepareKind<C>, onApply: (working: C) => void) {
+  const ops = kind.operations!;
+  let id = 'conformance.refuse';
+  while (ops.declarations.some((d) => d.id === id)) id += 'x';
+  const last: OperationRequest = { id, version: '1.0.0', input: {} };
+  const declaration: OperationDeclaration = {
+    id,
+    version: last.version,
+    title: 'Refuse after the sample',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  };
+  const adapter: OperationsAdapter<C> = {
+    checkInput: (op, input, c) => (op === id ? [] : ops.adapter.checkInput(op, input, c)),
+    command: (op, input, c) =>
+      op !== id
+        ? ops.adapter.command(op, input, c)
+        : {
+            type: id,
+            label: declaration.title,
+            apply(working) {
+              onApply(working);
+              throw new Error('intentional conformance refusal');
+            },
+          },
+  };
+  return {
+    probe: {
+      ...kind,
+      operations: { ...ops, declarations: [...ops.declarations, declaration], adapter },
+    },
+    last,
+  };
+}
+
 export async function operationConformanceReport<C>(
   kind: PrepareKind<C>,
   content: C,
@@ -944,25 +982,42 @@ export async function operationConformanceReport<C>(
     if (refused.status !== 'refused' || refused.reason !== 'not-writable')
       fail('outside-refused', 'a change outside the writable places was not refused');
   }
-  const failing = await prepareOperations(
-    kind,
-    { content, base },
-    {
-      ...request,
-      operations: [...operations, { id: 'undeclared.operation', version: '0.0.0', input: {} }],
-    },
-  );
-  if (failing.status !== 'refused' || failing.index !== operations.length)
-    fail('atomic', 'a refused last operation did not refuse the whole request');
+  const ran = one.status === 'ready';
+  let attemptedFinal = false;
+  if (one.status === 'ready') {
+    const { probe, last } = withFinalRefusal(kind, (working) => {
+      attemptedFinal = true;
+      if (!sameJson(working, one.result))
+        fail('atomic', 'the final command did not see the checked sample result');
+    });
+    const rejected = await prepareOperations(
+      probe,
+      { content, base },
+      { ...request, operations: [...operations, last] },
+      diff,
+    );
+    if (!attemptedFinal) out.push('atomic: the final command did not run');
+    else if (
+      rejected.status !== 'refused' ||
+      rejected.reason !== 'command-failed' ||
+      rejected.index !== operations.length ||
+      'result' in rejected ||
+      'record' in rejected ||
+      'command' in rejected ||
+      'review' in rejected ||
+      canonicalJson(content) !== before
+    )
+      fail('atomic', 'a refused last operation did not refuse the whole request');
+  }
   if (canonicalJson(content) !== before)
     fail('source-unchanged', 'a refused request changed the source content');
-  const ran = one.status === 'ready';
   const status = (rule: ConformanceRule, exempt?: string): ConformanceRuleStatus =>
     failed.has(rule)
       ? 'fail'
       : exempt !== undefined
         ? 'exempt'
-        : !ran && !['prepared', 'source-unchanged', 'outside-refused', 'atomic'].includes(rule)
+        : (rule === 'atomic' && !attemptedFinal) ||
+            (!ran && !['prepared', 'source-unchanged', 'outside-refused'].includes(rule))
           ? 'not-run'
           : 'pass';
   const rules = Object.freeze({
