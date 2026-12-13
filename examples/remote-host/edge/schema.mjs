@@ -1,5 +1,6 @@
 const schema = [
   'CREATE TABLE identity(id TEXT PRIMARY KEY, epoch INTEGER NOT NULL) STRICT',
+  'CREATE TABLE identity_hold(subject TEXT PRIMARY KEY REFERENCES identity) STRICT',
   `CREATE TABLE entitlement(
      subject TEXT REFERENCES identity, product TEXT, epoch INTEGER NOT NULL, enabled INTEGER NOT NULL,
      PRIMARY KEY(subject,product)) STRICT`,

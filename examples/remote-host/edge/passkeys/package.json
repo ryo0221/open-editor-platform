@@ -1,0 +1,12 @@
+{
+  "dependencies": {
+    "@simplewebauthn/server": "14.2.0",
+    "playwright-core": "1.63.0"
+  },
+  "name": "oep-passkey-contract-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test check.mjs"
+  }
+}
