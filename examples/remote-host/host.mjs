@@ -125,6 +125,8 @@ export async function createHost({ store, authorize, origin, inputs, now = Date.
             expires: p.expires,
             diff: p.prepared.diff,
             decision: p.decision,
+            currentVersionId: h.versionId,
+            ...(p.status === 'accepted' ? { atHead: p.decision.versionId === h.versionId } : {}),
           }
         : null;
       if (action === 'status') return bounded({ ...review, editor: link(owner, id, pid) });

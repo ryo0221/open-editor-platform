@@ -4,7 +4,7 @@
 
 ## 依存と試験
 
-Linux x86-64、Node.js 24.22、OpenSSL、util-linux の prlimit、bubblewrap（非特権の名前空間が使用可能）、Chromium を使う。依存はルートとこの見本で分離する。リポジトリのルートから実行。
+Linux x86-64、Node.js 24.22、OpenSSL、util-linux の prlimit、bubblewrap（非特権の名前空間が使用可能）、Chromium を使う。ビルドと試験はルートが管理する esbuild と @playwright/test、SDK のビルド依存を使う。Host の実行依存と認可試験用の依存はこの見本の package.json で管理する。リポジトリのルートから実行。
 
 ```sh
 npm ci --ignore-scripts
@@ -53,8 +53,8 @@ CHROMIUM_PATH=/usr/bin/chromium npm run test:browser
 
 1. catalog で作成対象を、kind を指定して操作の版と入力を取得。文書、スライド、予定表、見積、ラダーの既定テンプレートが対象。時間帯は UTC。
 2. create で空の成果物を作成。list と read で対象と版を確認。prepare に同じ artifactId、versionId、summary、operations を渡す。create と prepare は要求ごとに新しい requestId を指定し、同じ要求の再送でだけ再利用する。
-3. status に artifactId と proposalId を渡す。案は 15 分、返るリンクは 5 分有効。リンクをブラウザで開き、human キーを使って現在版・案・差分を確認する。リンクだけでは読めない。採用・拒否は人の操作。結果を status、read、history で再確認する。
-4. read から最新の保存版を開ける。画面では先頭のテキストやタイトルなどを再編集できる。予定表は予定の追加後に編集する。直前の採用を取り消すと親の内容が新しい版に保存される。完全な Editor の埋め込みは後続段階。
+3. status に artifactId と proposalId を渡す。案は 15 分、返るリンクは発行から採否の保存完了まで 5 分有効。確認中にリンクが切れたら、案の期限内に同じ ID で status を呼び直して新しいリンクで再確認する。リンクをブラウザで開き、human キーを使って現在版・案・差分を確認する。リンクだけでは読めない。採用・拒否は人の操作。結果を status、read、history で再確認する。
+4. read から最新の保存版を開ける。画面では先頭のテキストやタイトルなどを再編集できる。予定表は予定の追加後に編集する。直前の採用を取り消すと親の内容が新しい版に保存される。status は採用の履歴を残し、採用版と現在版が違うときは atHead が false になり、currentVersionId が現在版を示す。完全な Editor の埋め込みは後続段階。
 
 ## 制約
 

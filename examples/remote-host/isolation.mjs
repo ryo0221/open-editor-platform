@@ -1,3 +1,4 @@
+import { constants } from 'node:os';
 import { spawn } from 'node:child_process';
 import { URL, fileURLToPath } from 'node:url';
 import process from 'node:process';
@@ -18,7 +19,11 @@ const sdk = fileURLToPath(new URL('../../work/remote-host/sdk/index.js', import.
 const maxBytes = 1024 * 1024;
 const active = new Set();
 
-export async function isolated(owner, job, signal) {
+export function isolated(owner, job, signal) {
+  return runWorker(worker, owner, job, signal);
+}
+// Only the Host supplies the executable. Never read it from a job.
+export async function runWorker(entry, owner, job, signal) {
   check(!signal?.aborted, 'cancelled', 409);
   const input = JSON.stringify(job);
   check(Buffer.byteLength(input) <= maxBytes, 'resource-limit:input', 413);
@@ -64,7 +69,7 @@ export async function isolated(owner, job, signal) {
           process.execPath,
           '/node',
           '--ro-bind',
-          worker,
+          entry,
           '/worker.mjs',
           '--ro-bind',
           sdk,
@@ -79,8 +84,14 @@ export async function isolated(owner, job, signal) {
           '--max-old-space-size=160',
           '/worker.mjs',
         ],
-        { env: {}, stdio: ['pipe', 'pipe', 'ignore'] },
+        { env: {}, stdio: ['pipe', 'pipe', 'pipe'] },
       );
+      // Drain stderr without returning worker diagnostics or buffering an unbounded stream.
+      let diagnostics = '';
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', (text) => {
+        if (diagnostics.length < 8192) diagnostics += text.slice(0, 8192 - diagnostics.length);
+      });
       const chunks = [];
       let size = 0,
         stopped;
@@ -105,13 +116,22 @@ export async function isolated(owner, job, signal) {
       child.once('close', (code, sig) => {
         clearTimeout(timer);
         signal?.removeEventListener('abort', cancel);
-        if (stopped || code !== 0)
+        if (stopped || code !== 0) {
+          // bubblewrap can translate the child signal to a shell exit code.
+          const cpu = sig === 'SIGXCPU' || code === 128 + constants.signals.SIGXCPU;
+          // SIGABRT or SIGKILL alone cannot distinguish an allocation failure from a crash.
+          const oom =
+            /^(?:RangeError: Array buffer allocation failed|FATAL ERROR: .*out of memory|.*std::bad_alloc)/im.test(
+              diagnostics,
+            );
           return reject(
             new Failure(
-              stopped ?? (sig === 'SIGXCPU' ? 'resource-limit:cpu' : 'worker-failed'),
+              stopped ??
+                (cpu ? 'resource-limit:cpu' : oom ? 'resource-limit:memory' : 'worker-failed'),
               503,
             ),
           );
+        }
         try {
           const reply = JSON.parse(Buffer.concat(chunks).toString('utf8'));
           if (reply.error) reject(new Failure(reply.error));

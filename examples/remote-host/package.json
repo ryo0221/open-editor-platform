@@ -7,7 +7,7 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "test": "node build.mjs && node --test check.mjs oauth-check.mjs",
+    "test": "node build.mjs && node --test check.mjs oauth-check.mjs limits-check.mjs commit-check.mjs",
     "test:browser": "OEP_BROWSER=1 npm test"
   },
   "dependencies": {

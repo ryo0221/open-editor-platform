@@ -98,7 +98,12 @@ async function display() {
   el('exit').hidden = false;
   el('work').hidden = false;
   el('kind').textContent = head.kind;
-  el('title').textContent = review ? status[review.status] : '保存版の確認';
+  el('title').textContent =
+    review?.atHead === false
+      ? '採用済み（現在は別の版）'
+      : review
+        ? status[review.status]
+        : '保存版の確認';
   el('version').textContent = head.artifactId + ' / ' + head.versionId;
   el('summary').textContent = review
     ? review.author + ' · ' + review.summary + ' · 元の版 ' + review.base
