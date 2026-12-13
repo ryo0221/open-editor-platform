@@ -21,13 +21,7 @@ const withoutOperations: Record<string, string> = {
     'none by design: the compared texts are revisions read from their sources; an agent comments through annotations',
   file: 'none by design: the bytes are an upload (images, PDF, text with its original bytes), not JSON content an agent could patch',
 };
-const planned: Record<string, string> = {
-  geo: 'O4',
-  animation: 'O4',
-  ladder: 'O4',
-  cosim: 'O4',
-  drawing: 'O4',
-};
+const planned: Record<string, string> = {};
 // Kinds Hosts register outside the Playground list (the Workflow Definition reference Host).
 const others: readonly RegisteredKind[] = [registerKind(workflowDefinitionKind)];
 const kinds = [...kindRegistry.all(), ...others];

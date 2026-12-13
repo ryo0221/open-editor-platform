@@ -1,4 +1,5 @@
 import { defineKind } from '@editor-platform/artifact-kinds';
+import { drawingOperations } from './kind-operations';
 import {
   drawingStarter,
   isDrawingDocument,
@@ -15,4 +16,5 @@ export const drawingKind = defineKind<DrawingDocument>({
   creatable: true,
   create: (count) => ({ name: `Drawing ${count}`, content: drawingStarter() }),
   validate: isDrawingDocument,
+  operations: drawingOperations,
 });

@@ -8,6 +8,11 @@ import { bimKind } from '@editor-platform/bim/kind';
 import { pcbKind } from '@editor-platform/pcb/kind';
 import { schematicKind } from '@editor-platform/schematic/kind';
 import { factoryKind } from '@editor-platform/factory/kind';
+import { ladderKind } from '@editor-platform/ladder/kind';
+import { cosimKind } from '@editor-platform/cosim/kind';
+import { drawingKind } from '@editor-platform/drawing/kind';
+import { geoKind } from '@editor-platform/geo-inspector/kind';
+import { animationKind } from '@editor-platform/animation/kind';
 import { analysisKind } from '@editor-platform/analysis/kind';
 import { estimateKind } from '@editor-platform/estimate/kind';
 import { fictionMapKind } from '@editor-platform/fiction-map/kind';
@@ -234,6 +239,46 @@ for (const [label, kind, content, operation, check] of [
     'factory.edits@1.0.0',
     (c: unknown) =>
       JSON.stringify(c) !== JSON.stringify(factoryKind.operations!.conformance!.content()),
+  ],
+  [
+    'Ladder',
+    'ladder',
+    ladderKind.operations!.conformance!.content(),
+    'ladder.edits@1.0.0',
+    (c: unknown) =>
+      JSON.stringify(c) !== JSON.stringify(ladderKind.operations!.conformance!.content()),
+  ],
+  [
+    'Co-simulation',
+    'cosim',
+    cosimKind.operations!.conformance!.content(),
+    'content.patch@1.0.0',
+    (c: unknown) =>
+      JSON.stringify(c) !== JSON.stringify(cosimKind.operations!.conformance!.content()),
+  ],
+  [
+    'Drawing',
+    'drawing',
+    drawingKind.operations!.conformance!.content(),
+    'drawing.edits@1.0.0',
+    (c: unknown) =>
+      JSON.stringify(c) !== JSON.stringify(drawingKind.operations!.conformance!.content()),
+  ],
+  [
+    'Geo',
+    'geo',
+    geoKind.operations!.conformance!.content(),
+    'geo.edits@1.0.0',
+    (c: unknown) =>
+      JSON.stringify(c) !== JSON.stringify(geoKind.operations!.conformance!.content()),
+  ],
+  [
+    'Animation',
+    'animation',
+    animationKind.operations!.conformance!.content(),
+    'animation.edits@1.0.0',
+    (c: unknown) =>
+      JSON.stringify(c) !== JSON.stringify(animationKind.operations!.conformance!.content()),
   ],
 ] as const) {
   test(`${label}: declared operations are prepared, applied as checked, then one Undo`, async ({
