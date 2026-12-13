@@ -597,7 +597,10 @@ test('#44 Graph composition retains the selected buffer and stops Host Save unti
   await page.getByRole('button', { name: 'Select node Planning', exact: true }).click();
   await expect(field).toHaveValue('日本語の未確定名');
   await field.dispatchEvent('compositionend', { data: '入力' });
+  await expect(page.locator('.save-status')).not.toContainText('変換中');
   await field.press('Control+s');
+  // Host Save queues the IndexedDB write; reloading before it lands drops the saved name.
+  await expect(page.locator('.save-status')).toHaveText('Saved locally');
   await page.reload();
   await expect(
     page.getByRole('button', { name: 'Select node 日本語の未確定名', exact: true }),
