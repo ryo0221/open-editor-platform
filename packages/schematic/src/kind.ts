@@ -1,3 +1,4 @@
+import { schematicOperations } from './kind-operations';
 import { defineKind } from '@editor-platform/artifact-kinds';
 import {
   isSchematicDocument,
@@ -15,4 +16,5 @@ export const schematicKind = defineKind<SchematicDocument>({
   creatable: true,
   create: (count) => ({ name: `Schematic ${count}`, content: schematicStarter() }),
   validate: isSchematicDocument,
+  operations: schematicOperations,
 });

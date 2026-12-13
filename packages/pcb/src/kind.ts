@@ -1,3 +1,4 @@
+import { pcbOperations } from './kind-operations';
 import { defineKind } from '@editor-platform/artifact-kinds';
 import {
   f75Pi5Example,
@@ -33,4 +34,5 @@ export const pcbKind = defineKind<PcbDocument>({
     };
   },
   validate: isPcbDocument,
+  operations: pcbOperations,
 });

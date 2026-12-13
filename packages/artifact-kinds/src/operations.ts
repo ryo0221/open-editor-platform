@@ -8,6 +8,7 @@ import {
   EditorSession,
   reviewProposedCommands,
   transactionCommands,
+  command as editorCommand,
   type EditorCommand,
   type ElementAddress,
   type ProposalDiffAdapter,
@@ -938,8 +939,13 @@ export function editBatchOperations<C>(
   id: string,
   title: string,
   prepare: (content: C, edits: unknown[]) => EditorCommand<C>,
-  maxEdits = 64,
+  options: {
+    maxEdits?: number;
+    /** A problem with one edit (for example a type the kind does not open to agents). */
+    checkEdit?: (edit: unknown, content: C) => string | undefined;
+  } = {},
 ): Pick<KindOperations<C>, 'declarations' | 'adapter'> {
+  const { maxEdits = 64, checkEdit } = options;
   const editsOf = (input: unknown) => JSON.parse((input as { edits: string }).edits) as unknown;
   return {
     declarations: [
@@ -956,7 +962,7 @@ export function editBatchOperations<C>(
       },
     ],
     adapter: {
-      checkInput: (_op, input) => {
+      checkInput: (_op, input, content) => {
         let edits: unknown;
         try {
           edits = editsOf(input);
@@ -965,11 +971,56 @@ export function editBatchOperations<C>(
         }
         if (!Array.isArray(edits) || !edits.length || edits.length > maxEdits)
           return [`edits must be a list of 1 to ${maxEdits} edits`];
-        return [];
+        if (!checkEdit) return [];
+        return edits.flatMap((edit, i) => {
+          const problem = checkEdit(edit, content as C);
+          return problem ? [`edits[${i}]: ${problem}`] : [];
+        });
       },
       command: (_op, input, content) => prepare(content as C, editsOf(input) as unknown[]),
     },
   };
+}
+/**
+ * For a kind whose model applies typed operations one at a time (`apply(content, op)`, checking
+ * the result): one batch operation `<id>` that applies them in order as one command. Only the
+ * named types are open to agents (for technical kinds: changing parameters of what exists,
+ * duplicating or deleting it, not drawing new geometry; docs/agent-operations-design.md K3, O4).
+ * Any other type, or an edit `check` names, is refused as not-writable, as a place outside a
+ * kind's writable places is, so the shared conformance runs it as the `outside` sample.
+ */
+export function typedEditOperations<C, Op extends { type: string }>(options: {
+  id: string;
+  title: string;
+  label: string;
+  types: readonly Op['type'][];
+  apply: (content: C, op: Op) => C;
+  check?: (edit: Op & Record<string, unknown>) => string | undefined;
+}): Pick<KindOperations<C>, 'declarations' | 'adapter'> {
+  return editBatchOperations<C>(
+    options.id,
+    options.title,
+    (_content, edits) => {
+      (edits as (Op & Record<string, unknown>)[]).forEach((edit, i) => {
+        const problem = !options.types.includes(edit.type)
+          ? `${options.id} does not open ${edit.type}; open: ${options.types.join(', ')}`
+          : options.check?.(edit);
+        if (problem) throw new PatchError('not-writable', `edits[${i}]: ${problem}`);
+      });
+      return editorCommand<C>(options.id, options.label, (content) =>
+        (edits as Op[]).reduce(options.apply, content),
+      );
+    },
+    {
+      checkEdit: (edit) =>
+        edit &&
+        typeof edit === 'object' &&
+        !Array.isArray(edit) &&
+        typeof (edit as { type?: unknown }).type === 'string'
+          ? undefined
+          : 'must be an object with a type',
+    },
+  );
 }
 /** A request for an `editBatchOperations` operation. */
 export const editBatchRequest = (id: string, edits: unknown[]): OperationRequest => ({
