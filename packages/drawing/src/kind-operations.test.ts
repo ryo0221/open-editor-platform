@@ -4,6 +4,7 @@ import {
   editBatchRequest,
   kindConformanceProblems,
   prepareOperations,
+  recheckPrepared,
   reviewDiffOf,
   type OperationRequest,
   type PrepareKind,
@@ -75,5 +76,52 @@ describe('agent-operations-design O4 Drawing operations', () => {
     if (ready.status !== 'ready') throw ready;
     expect(ready.result.annotations[0].at).toEqual([35, 60]);
     expect(ready.result.sheets[0].title.title).toBe('地板');
+  });
+
+  it('keeps the human record through any edit: deleting a sheet that holds it is refused (Ryo on #188)', async () => {
+    expect(
+      await prepare([editBatchRequest('drawing.edits', [{ type: 'delete', ids: ['sheet-1'] }])]),
+    ).toMatchObject({ status: 'refused', reason: 'not-writable' });
+    // A sheet without a checker, approver or revisions may go.
+    const ready = await prepare([
+      editBatchRequest('drawing.edits', [{ type: 'delete', ids: ['sheet-2'] }]),
+    ]);
+    expect(ready.status).toBe('ready');
+    // Adding an approver to an empty sheet is refused too.
+    const sheet = base.sheets[1];
+    expect(
+      await prepare([
+        editBatchRequest('drawing.edits', [
+          { type: 'updateSheet', sheet: { ...sheet, title: { ...sheet.title, approvedBy: 'AI' } } },
+        ]),
+      ]),
+    ).toMatchObject({ status: 'refused', reason: 'not-writable' });
+  });
+
+  it('compares the revision table by content, not key order: a rename prepares and rechecks', async () => {
+    const sheet = base.sheets[0];
+    const reordered = sheet.revisions.map(({ by, description, date, mark, id }) => ({
+      by,
+      description,
+      date,
+      mark,
+      id,
+    }));
+    const content = { ...base, sheets: [{ ...sheet, revisions: reordered }, base.sheets[1]] };
+    const renamed = { ...content.sheets[0], name: '地板（改）', revisions: sheet.revisions };
+    const ready = await prepare(
+      [editBatchRequest('drawing.edits', [{ type: 'updateSheet', sheet: renamed }])],
+      content,
+    );
+    if (ready.status !== 'ready') throw ready;
+    const base2 = { artifactId: 'k', contentHash: await contentHash(content) };
+    const recheck = await recheckPrepared(
+      kind,
+      ready.record,
+      { content, base: base2 },
+      'oep@test',
+      reviewDiffOf(kind),
+    );
+    expect(recheck.ok).toBe(true);
   });
 });

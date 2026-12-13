@@ -1,3 +1,4 @@
+import { canonicalJson } from '@editor-platform/artifact-core';
 import {
   editBatchRequest,
   typedEditOperations,
@@ -67,19 +68,9 @@ function apply(doc: DrawingDocument, edit: DrawingAgentEdit): DrawingDocument {
 
 function check(edit: DrawingAgentEdit & Record<string, unknown>, doc: DrawingDocument) {
   switch (edit.type) {
-    case 'updateSheet': {
-      if (!record(edit.sheet) || !record(edit.sheet.title)) return 'sheet must be a sheet';
-      const before = doc.sheets.find((s) => s.id === edit.sheet.id);
-      if (!before) return `no sheet ${String(edit.sheet.id)}`;
-      if (
-        edit.sheet.title.checkedBy !== before.title.checkedBy ||
-        edit.sheet.title.approvedBy !== before.title.approvedBy
-      )
-        return 'the checker and approver in the title block stay with people';
-      if (JSON.stringify(edit.sheet.revisions) !== JSON.stringify(before.revisions))
-        return 'the revision table stays with people';
-      return undefined;
-    }
+    case 'updateSheet':
+      // The checker, approver and revision table are checked on the whole result (checkChange).
+      return record(edit.sheet) && record(edit.sheet.title) ? undefined : 'sheet must be a sheet';
     case 'updateView': {
       if (!record(edit.view)) return 'view must be a view';
       const before = doc.views.find((v) => v.id === edit.view.id);
@@ -109,6 +100,35 @@ function check(edit: DrawingAgentEdit & Record<string, unknown>, doc: DrawingDoc
   }
 }
 
+/** The human record of a sheet: who checked and approved it, and what changed in each revision. */
+const humanRecord = (sheet: DrawingSheet) =>
+  canonicalJson({
+    checkedBy: sheet.title.checkedBy,
+    approvedBy: sheet.title.approvedBy,
+    revisions: sheet.revisions,
+  });
+const hasHumanRecord = (sheet: DrawingSheet) =>
+  !!sheet.title.checkedBy || !!sheet.title.approvedBy || sheet.revisions.length > 0;
+
+/**
+ * Checked on the whole result, whatever edit got there (Ryo on #188): a sheet's checker, approver
+ * and revision table stay as they were, and a sheet that holds any of them is not deleted.
+ */
+export function drawingChangeProblems(before: DrawingDocument, after: DrawingDocument) {
+  const out: string[] = [];
+  for (const sheet of before.sheets) {
+    const next = after.sheets.find((s) => s.id === sheet.id);
+    if (!next) {
+      if (hasHumanRecord(sheet))
+        out.push(
+          `sheet ${sheet.id} holds the checker, approver or revision table; deleting it stays with people`,
+        );
+    } else if (humanRecord(next) !== humanRecord(sheet))
+      out.push(`the checker, approver and revision table of sheet ${sheet.id} stay with people`);
+  }
+  return out;
+}
+
 /** Add (or remove) "(agent)" at the end of the selected (or first) note's text. */
 function example(content: DrawingDocument, selected: readonly string[]) {
   const notes = content.annotations.filter((a) => a.kind === 'note');
@@ -133,6 +153,7 @@ export const drawingOperations: KindOperations<DrawingDocument> = {
     apply,
     check,
   }),
+  checkChange: drawingChangeProblems,
   conformance: {
     content: f136DrawingSheets,
     operationsFor: (content) => example(content, [])?.operations ?? [],

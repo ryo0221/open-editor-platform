@@ -185,6 +185,7 @@ operationConformanceProblems(kind, sample, operations): string[]   // 各種類�
 - O4b：Construction・Factory・Simulation・Character も同じ `typedEditOperations` に載せる（`construction.edits`・`factory.edits`・`simulation.edits`・`character.edits`）。`put*` の型は共通の `replaceOnly` で「既にある ID の差し替え」だけを許し、新しい物の追加は人が行う。Simulation の Playground の案作りは、新しい文書に荷重がなく CAD の元も要るため E2E では未実施（NOT RUN）とし、単体の適合試験で確かめる。
 - O4c：Ladder・Drawing・Geo・Animation も `typedEditOperations` に載せる（`ladder.edits`・`drawing.edits`・`geo.edits`・`animation.edits`）。Drawing は model に操作の型がないので、既存の純粋な編集（`updateDrawingSheet`・`moveDrawingItems` など）に型の名前を付けるだけにする。表題欄の照査者・承認者と改訂表、ビューの元の版、Geo の固定した Data から来た地物、Animation の層のロックと素材・元の参照は人が変える。Animation は版 2 の内容だけを扱う（版 1 は人が Editor で上げる）。Co-simulation は名前と結び付けだけを `content.patch` で開き、どの版の回路図とラダーを組むかは人が決める。これで 31 種類のうち 29 種類が操作を宣言し、残る Review と File は理由つきで操作を持たない。
 - `typedEditOperations` は、まとめた編集の各操作を直前の状態で検査してから 1 回だけ適用し、その結果をコマンドに結び付ける（コマンドは検査した元の中身にだけ、その結果を返す）。途中で model が拒否した操作があれば、後ろの操作は検査も適用もせず、案全体を拒否する（Ryo 2026-12-13、#188）。
+- 人だけが変える情報は、各操作の型の検査だけでなく、操作後の内容全体を `checkChange` で確かめる（Ryo 2026-12-13、#188 のレビュー）。Drawing はシートの照査者・承認者・改訂表を内容で比べて保ち、それを持つシートの削除も人に残す。Animation は元（sources）・素材（assets）・公開入力（publicInputs）を保ち、それを道連れにするレイヤーの削除も人に残す。Geo の 1 つの案は 1 つの Geo コマンドなので、model の 1 回あたりの操作上限（10）を案にも当てる。
 - Mind Map の `edit-branch` は、`link`（object か null）が宣言の型で表せないので、代理の宣言からは外す。
 
 各段で、その段の種類の Playground の `External proposal demo` から、宣言した操作の案を作って採れることを E2E で確かめる。

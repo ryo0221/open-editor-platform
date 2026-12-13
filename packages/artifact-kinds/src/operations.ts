@@ -1001,6 +1001,8 @@ export function typedEditOperations<C, Op extends { type: string }>(options: {
    * the model's shape check, or a lock the ordinary editor keeps).
    */
   check?: (edit: Op & Record<string, unknown>, content: C) => string | undefined;
+  /** The most edits in one batch (default 64); a kind whose model caps one atomic batch uses it. */
+  maxEdits?: number;
 }): Pick<KindOperations<C>, 'declarations' | 'adapter'> {
   return editBatchOperations<C>(
     options.id,
@@ -1032,6 +1034,7 @@ export function typedEditOperations<C, Op extends { type: string }>(options: {
       });
     },
     {
+      ...(options.maxEdits === undefined ? {} : { maxEdits: options.maxEdits }),
       checkEdit: (edit) =>
         edit &&
         typeof edit === 'object' &&

@@ -91,4 +91,20 @@ describe('agent-operations-design O4 Geo operations', () => {
       values: { name: '銀座' },
     });
   });
+
+  it("keeps the model's cap of actions per atomic command for one proposal (Ryo on #188)", async () => {
+    const set = (value: number) => ({
+      type: 'setAttribute',
+      layerId: 'survey',
+      featureId: 'p1',
+      fieldId: 'height',
+      value,
+    });
+    const ten = Array.from({ length: 10 }, (_, i) => set(i + 10));
+    expect((await prepare([editBatchRequest('geo.edits', ten)])).status).toBe('ready');
+    expect(await prepare([editBatchRequest('geo.edits', [...ten, set(99)])])).toMatchObject({
+      status: 'refused',
+      reason: 'invalid-input',
+    });
+  });
 });

@@ -10,6 +10,7 @@ import {
 } from '@editor-platform/artifact-kinds/operations';
 import { createAnimationLayer2, type AnimationContent2 } from '@editor-platform/animation-core/v2';
 import { animationKind } from '@editor-platform/animation/kind';
+import { animationChangeProblems } from './kind-operations';
 
 const kind = animationKind as unknown as PrepareKind<AnimationContent2>;
 const base = animationKind.operations!.conformance!.content();
@@ -112,5 +113,51 @@ describe('agent-operations-design O4 Animation operations', () => {
         ]),
       ]),
     ).toMatchObject({ status: 'refused', reason: 'not-writable' });
+  });
+
+  it('keeps public inputs, sources and assets: removing the layer they hang on is refused (Ryo on #188)', async () => {
+    const content = structuredClone(base) as AnimationContent2;
+    const root = content.compositions[0];
+    root.layers.push({ ...createAnimationLayer2('rect', 'plain', root.duration), name: 'Plain' });
+    content.publicInputs.push({
+      id: 'x',
+      name: 'Box x',
+      kind: 'number',
+      default: 80,
+      min: 0,
+      max: 640,
+      target: { compositionId: 'root', layerId: 'box', property: 'y' },
+    });
+    expect(animationKind.validate(content)).toBe(true);
+    expect(
+      await prepare(
+        [
+          editBatchRequest('animation.edits', [
+            { type: 'layer.remove', compositionId: 'root', id: 'box' },
+          ]),
+        ],
+        content,
+      ),
+    ).toMatchObject({ status: 'refused', reason: 'not-writable' });
+    // A layer nothing hangs on is still removable.
+    const ready = await prepare(
+      [
+        editBatchRequest('animation.edits', [
+          { type: 'layer.remove', compositionId: 'root', id: 'plain' },
+        ]),
+      ],
+      content,
+    );
+    expect(ready.status).toBe('ready');
+    const before = structuredClone(content);
+    for (const field of ['sources', 'assets'] as const) {
+      const after = structuredClone(content);
+      (after[field] as unknown[]) = [];
+      (before[field] as unknown[]) = [{ id: 'kept' }];
+      expect(animationChangeProblems(before, after)).toEqual([
+        `the animation's ${field} stay with people (this change would drop or alter them)`,
+      ]);
+      before[field] = content[field] as never;
+    }
   });
 });
