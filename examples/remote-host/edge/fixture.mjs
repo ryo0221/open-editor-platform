@@ -1,6 +1,6 @@
 // Exclusively for the local Miniflare test. Synthetic consent, no public routes.
-import { finish, lookup } from './product-store.mjs';
-import { Authorization, server, issuer, resource, unavailable } from './oauth-storage.mjs';
+import { ProductStore } from './product-store.mjs';
+import { server, issuer, resource, unavailable } from './oauth-storage.mjs';
 const { Request, Response, URL, URLSearchParams } = globalThis;
 const callback = 'https://client.example/return';
 function reply(data) {
@@ -8,20 +8,17 @@ function reply(data) {
     ? Response.json({ error: 'revocation-pending' }, { status: 503 })
     : Response.json(data);
 }
-export class TestIssuer extends Authorization {
+export class TestIssuer extends ProductStore {
   async fetch(request) {
-    const { action, args } = await request.json();
-    // Test harness only. An in-flight job can already hold an old principal.
-    // Serialize both lookup and final save with revocation, even after restart.
+    const { action, args, subject } = await request.json();
+    // Trusted test driver supplies the simulated verified identity. Never
+    // derive it from public request data in a deployed Host.
     if (action === 'finish' || action === 'lookup') {
-      if (args.job.subject !== 'synthetic' || args.job.product !== 'oep')
-        throw Error('wrong issuer');
+      if (args.job.subject !== subject) return new Response(null, { status: 403 });
       return reply(
-        await this.guarded(() =>
-          action === 'finish'
-            ? finish(this.env.DB, args.job, args.measurement)
-            : lookup(this.env.DB, args.job),
-        ),
+        await (action === 'finish'
+          ? this.finish(args.job, args.measurement)
+          : this.lookup(args.job)),
       );
     }
     let paused = false;
@@ -32,7 +29,7 @@ export class TestIssuer extends Authorization {
       }
     };
     const data = await this.transact(
-      'synthetic',
+      subject,
       async (env, ctx) => {
         const api = server.getOAuthApi(env);
         if (action === 'issue') {
@@ -55,7 +52,7 @@ export class TestIssuer extends Authorization {
           const delegation = globalThis.crypto.randomUUID();
           const auth = await api.completeAuthorization({
             request: req,
-            userId: 'synthetic',
+            userId: subject,
             scope: ['oep:read', 'oep:prepare'],
             metadata: { delegation },
             props: { identityEpoch: 1, productEpoch: 1, delegation },
@@ -83,13 +80,13 @@ export class TestIssuer extends Authorization {
         }
         if (action === 'principal') {
           const auth = await server.validateToken(resource, args.token, env);
-          if (!auth || !auth.scope.includes('oep:prepare')) return null;
+          if (!auth || auth.userId !== subject || !auth.scope.includes('oep:prepare')) return null;
           return { ...auth.props, subject: auth.userId, product: 'oep', expiresAt: auth.expiresAt };
         }
         if (action === 'valid') return !!(await server.validateToken(resource, args.token, env));
         if (action === 'revoke') {
-          const { items } = await api.listUserGrants('synthetic');
-          for (const g of items) await api.revokeGrant(g.id, 'synthetic');
+          const { items } = await api.listUserGrants(subject);
+          for (const g of items) await api.revokeGrant(g.id, subject);
           return items.length;
         }
         throw Error('unknown fixture');

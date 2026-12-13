@@ -36,7 +36,7 @@ function providerStorage(tx, afterRead) {
     },
   };
 }
-// The local issuer is single-subject. Use public grant metadata rather than
+// Each local issuer holds one subject. Use public grant metadata rather than
 // inferring revocation from token endpoint status or encrypted provider data.
 async function delegations(api, subject) {
   const ids = new Set();
@@ -75,7 +75,11 @@ export class Authorization extends DurableObject {
     await this.ctx.storage.delete(pendingKey);
     return true;
   }
-  async guarded(operation) {
+  async guarded(subject, operation) {
+    // A different subject must never be a way around an outstanding revocation.
+    if (!subject || !this.ctx.id.equals(this.env.AUTH.idFromName(subject)))
+      throw Error('wrong issuer');
+
     return this.ctx.blockConcurrencyWhile(async () => {
       if (!(await this.#flush())) return unavailable;
       const result = await operation();
@@ -84,7 +88,7 @@ export class Authorization extends DurableObject {
   }
 
   async transact(subject, fn, afterRead) {
-    return this.guarded(() =>
+    return this.guarded(subject, () =>
       this.ctx.storage.transaction(async (tx) => {
         const api = server.getOAuthApi({ OAUTH_KV: providerStorage(tx) });
         const before = await delegations(api, subject);

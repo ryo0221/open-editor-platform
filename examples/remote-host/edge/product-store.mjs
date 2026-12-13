@@ -1,36 +1,17 @@
 // Minimal D1 contract fixture. The caller supplies verified subjects, fixed
 // request hashes and measured resources. It cannot select the billing class.
-const schema = [
-  'CREATE TABLE identity(id TEXT PRIMARY KEY, epoch INTEGER NOT NULL) STRICT',
-  `CREATE TABLE entitlement(
-     subject TEXT REFERENCES identity, product TEXT, epoch INTEGER NOT NULL, enabled INTEGER NOT NULL,
-     PRIMARY KEY(subject,product)) STRICT`,
-  `CREATE TABLE access_grant(
-     id TEXT PRIMARY KEY, subject TEXT, product TEXT, active INTEGER NOT NULL,
-     FOREIGN KEY(subject,product) REFERENCES entitlement(subject,product)) STRICT`,
-  `CREATE TABLE artifact(
-     id TEXT PRIMARY KEY, owner TEXT REFERENCES identity, product TEXT, head INTEGER NOT NULL) STRICT`,
-  `CREATE TABLE usage(
-     attempt TEXT PRIMARY KEY, subject TEXT, product TEXT, request TEXT, digest TEXT,
-     class TEXT NOT NULL CHECK(class IN ('normal','heavy')), cpuUs INTEGER NOT NULL CHECK(cpuUs>=0),
-     wallMs INTEGER NOT NULL CHECK(wallMs>=0), peakKiB INTEGER NOT NULL CHECK(peakKiB>0),
-     ok INTEGER NOT NULL, fingerprint TEXT NOT NULL,
-     FOREIGN KEY(subject,product) REFERENCES entitlement(subject,product)) STRICT`,
-  `CREATE TABLE outcome(
-     attempt TEXT PRIMARY KEY REFERENCES usage,
-     result TEXT NOT NULL CHECK(result IN ('saved','duplicate','conflict','refused','failed'))) STRICT`,
-  `CREATE TABLE receipt(
-     subject TEXT, product TEXT, request TEXT, digest TEXT, attempt TEXT UNIQUE REFERENCES usage,
-     artifact TEXT REFERENCES artifact, version INTEGER NOT NULL,
-     PRIMARY KEY(subject,product,request), UNIQUE(artifact,version)) STRICT`,
-  `CREATE TRIGGER advance AFTER INSERT ON receipt BEGIN
-      UPDATE artifact SET head=NEW.version WHERE id=NEW.artifact AND head=NEW.version-1;
-      SELECT CASE WHEN changes()!=1 THEN RAISE(ABORT,'stale') END;
-    END`,
-];
-export async function setup(db) {
-  await db.batch(schema.map((sql) => db.prepare(sql)));
+import { Authorization } from './oauth-storage.mjs';
+
+// Only the subject's Durable Object can run the private SQL operations.
+export class ProductStore extends Authorization {
+  lookup(job) {
+    return this.guarded(job.subject, () => lookup(this.env.DB, job));
+  }
+  finish(job, measurement) {
+    return this.guarded(job.subject, () => finish(this.env.DB, job, measurement));
+  }
 }
+
 // A receipt never substitutes for current authority. Check ownership and both
 // epochs before reporting an earlier version, even for an identical retry.
 function decision(job) {
@@ -79,7 +60,7 @@ function response(row) {
   return result === 'duplicate' ? { result, version: row.version } : { result };
 }
 // Before dispatch. Only 'ready' requires work and a new attempt ID.
-export async function lookup(db, job) {
+async function lookup(db, job) {
   const { sql, args } = decision(job);
   return response(
     await db
@@ -89,7 +70,7 @@ export async function lookup(db, job) {
   );
 }
 
-export async function finish(db, job, measurement) {
+async function finish(db, job, measurement) {
   const { attempt, subject, product, request, digest, id, base, identityEpoch, productEpoch } = job;
   const { cpuUs, wallMs, peakKiB, ok } = measurement;
   if (
