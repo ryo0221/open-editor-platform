@@ -791,7 +791,7 @@ describe('agent-operations-design K1・K2・K5（O1）', () => {
       Object.entries(bad!.rules)
         .filter(([, v]) => v === 'pass')
         .map(([k]) => k),
-    ).toEqual(['source-unchanged', 'outside-refused']);
+    ).toEqual(['source-unchanged', 'outside-refused', 'atomic']);
     expect(bad?.rules).toMatchObject({ identical: 'not-run', recheck: 'not-run', undo: 'not-run' });
     // A sample that builds no operations from its content is a failure, never a pass
     const empty = registerKind({
