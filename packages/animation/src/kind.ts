@@ -1,4 +1,5 @@
 import { defineKind } from '@editor-platform/artifact-kinds';
+import { animationOperations } from './kind-operations';
 import {
   readAnimationV1,
   SCHEMA_V1,
@@ -51,4 +52,5 @@ export const animationKind = defineKind<AnimationContentV1 | AnimationContent2>(
   creatable: true,
   create: (count) => ({ name: `Animation ${count}`, content: createAnimation2() }),
   validate: isAnimationContent,
+  operations: animationOperations,
 });

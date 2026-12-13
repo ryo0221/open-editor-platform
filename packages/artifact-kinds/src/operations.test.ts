@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { contentHash } from '@editor-platform/artifact-core';
-import { transaction, type ProposalDiffAdapter } from '@editor-platform/editor-core';
+import type { OperationsAdapter } from '@editor-platform/extension-contract';
+import { EditorSession, transaction, type ProposalDiffAdapter } from '@editor-platform/editor-core';
 import { createKindRegistry, defineKind, registerKind, type KindDefinition } from './index';
 import {
   CONTENT_PATCH,
   applyContentPatch,
+  editBatchRequest,
+  replaceOnly,
+  typedEditOperations,
   changedPlaces,
   contentPatchProblems,
   matchesPrepared,
@@ -717,5 +721,132 @@ describe('agent-operations-design K1・K2・K5（O1）', () => {
         Array.from({ length: 101 }, (_, i) => note(`m${i}`)),
       ),
     ).toMatchObject({ reason: 'too-many' });
+  });
+});
+
+describe('agent-operations-design O4: typedEditOperations runs and checks each edit once', () => {
+  type Op =
+    | { type: 'rename'; id: string; text: string }
+    | { type: 'remove'; id: string }
+    | { type: 'put'; note: { id: string; text: string } }
+    | { type: 'fail' };
+  const make = () => {
+    const calls: string[] = [];
+    const checks: string[] = [];
+    const apply = (c: Board, op: Op): Board => {
+      calls.push(op.type);
+      if (op.type === 'fail') throw new Error('the model refuses');
+      if (op.type === 'remove') {
+        if (!c.notes.some((n) => n.id === op.id)) throw new Error(`no note ${op.id}`);
+        return { ...c, notes: c.notes.filter((n) => n.id !== op.id) };
+      }
+      if (op.type === 'put')
+        return {
+          ...c,
+          notes: c.notes.some((n) => n.id === op.note.id)
+            ? c.notes.map((n) => (n.id === op.note.id ? op.note : n))
+            : [...c.notes, op.note],
+        };
+      return { ...c, notes: c.notes.map((n) => (n.id === op.id ? { ...n, text: op.text } : n)) };
+    };
+    const ops = typedEditOperations<Board, Op>({
+      id: 'board.edits',
+      title: 'Edit notes',
+      label: 'Edit notes',
+      types: ['rename', 'remove', 'put', 'fail'],
+      apply,
+      check: (edit, content) => {
+        checks.push(`${edit.type}:${content.notes.map((n) => n.id).join(',')}`);
+        return replaceOnly<Board>({ put: ['note', (c) => c.notes] })(edit, content);
+      },
+    });
+    const kind = defineKind<Board>({
+      kind: 'typed-board',
+      area: 'office',
+      label: 'Typed board',
+      icon: '▦',
+      description: 'Notes',
+      creatable: true,
+      create: () => ({ name: 'Board', content: { title: '', notes: [] } }),
+      validate: isBoard,
+      operations: { ...ops, conformance: { exempt: 'unit test kind' } } as never,
+    }) as unknown as PrepareKind<Board>;
+    return { kind, calls, checks };
+  };
+  const content: Board = {
+    title: 'T',
+    notes: [
+      { id: 'a', text: 'A' },
+      { id: 'b', text: 'B' },
+    ],
+  };
+  const run = async (kind: PrepareKind<Board>, edits: unknown[]) =>
+    prepareOperations(
+      kind,
+      { content, base: { artifactId: 'x', contentHash: await contentHash(content) } },
+      {
+        id: 'p',
+        summary: '',
+        platform: 'oep@test',
+        operations: [editBatchRequest('board.edits', edits)],
+      },
+    );
+
+  it('checks and applies each edit exactly once, and adoption gives that result', async () => {
+    const { kind, calls, checks } = make();
+    const ready = await run(kind, [
+      { type: 'rename', id: 'a', text: 'A2' },
+      { type: 'remove', id: 'b' },
+    ]);
+    if (ready.status !== 'ready') throw ready;
+    expect(calls).toEqual(['rename', 'remove']);
+    // The second edit is checked on the content after the first.
+    expect(checks).toEqual(['rename:a,b', 'remove:a,b']);
+    expect(ready.result.notes).toEqual([{ id: 'a', text: 'A2' }]);
+    const session = new EditorSession(structuredClone(content));
+    session.execute(ready.command);
+    expect(session.content).toEqual(ready.result);
+    expect(calls).toEqual(['rename', 'remove']);
+    expect(await matchesPrepared(ready.record, session.content)).toBe(true);
+  });
+
+  it('checks each edit after the ones before it: remove then put of the same ID is refused', async () => {
+    const { kind, calls } = make();
+    expect(
+      await run(kind, [
+        { type: 'remove', id: 'b' },
+        { type: 'put', note: { id: 'b', text: 'new' } },
+      ]),
+    ).toMatchObject({ status: 'refused', reason: 'not-writable', index: 0 });
+    expect(calls).toEqual(['remove']);
+  });
+
+  it('refuses the whole proposal when the model refuses an edit midway, and runs nothing after it', async () => {
+    const { kind, calls, checks } = make();
+    expect(
+      await run(kind, [
+        { type: 'rename', id: 'a', text: 'A2' },
+        { type: 'fail' },
+        { type: 'remove', id: 'b' },
+      ]),
+    ).toMatchObject({ status: 'refused', reason: 'command-failed', index: 0 });
+    expect(calls).toEqual(['rename', 'fail']);
+    expect(checks).toHaveLength(2);
+    expect(content.notes.map((n) => n.text)).toEqual(['A', 'B']);
+  });
+
+  it('binds the command to the content the edits were checked on, without running the model again', () => {
+    const { kind, calls } = make();
+    const adapter = kind.operations!.adapter as OperationsAdapter<Board>;
+    const input = editBatchRequest('board.edits', [{ type: 'rename', id: 'a', text: 'A2' }]).input;
+    const command = adapter.command('board.edits', input, content);
+    expect(calls).toEqual(['rename']);
+    const same = new EditorSession<Board>(structuredClone(content));
+    same.execute(command);
+    expect(same.content.notes[0].text).toBe('A2');
+    const other = new EditorSession<Board>({ ...structuredClone(content), title: 'changed' });
+    expect(() => other.execute(command)).toThrow();
+    expect(other.content.title).toBe('changed');
+    expect(calls).toEqual(['rename']);
   });
 });

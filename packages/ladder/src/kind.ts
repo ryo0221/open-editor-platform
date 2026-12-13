@@ -1,4 +1,5 @@
 import { defineKind } from '@editor-platform/artifact-kinds';
+import { ladderOperations } from './kind-operations';
 import { isLadderDocument, ladderStarter, type LadderDocument } from '@editor-platform/ladder-core';
 
 /** The Ladder kind (docs/kind-registry-design.md). */
@@ -11,4 +12,5 @@ export const ladderKind = defineKind<LadderDocument>({
   creatable: true,
   create: (count) => ({ name: `Ladder ${count}`, content: ladderStarter() }),
   validate: isLadderDocument,
+  operations: ladderOperations,
 });
