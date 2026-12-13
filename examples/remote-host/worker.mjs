@@ -55,6 +55,8 @@ async function execute({ task, kind, inputs, current, proposal, prepared, parent
 try {
   const out = await execute(JSON.parse(readFileSync(0, 'utf8')));
   process.stdout.write(JSON.stringify(out));
-} catch {
+} catch (error) {
+  if (error instanceof RangeError && error.message === 'Array buffer allocation failed')
+    throw error;
   process.stdout.write(JSON.stringify({ error: 'invalid-input' }));
 }

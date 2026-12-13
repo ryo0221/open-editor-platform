@@ -25,7 +25,7 @@ WebAuthn は SimpleWebAuthn 等の既存 OSS で検証する。第三者の認�
 
 ## 認可と即時整合性
 
-OAuth は既存の認可サーバー OSS に委ねる。Protected Resource Metadata と認可サーバーメタデータを公開し、クライアント個別登録、HTTPS redirect URI の完全一致、Authorization Code、PKCE S256、state、resource、最小 scope を要求する。発行元、宛先、期限、失効、クライアント、権限世代を確かめ、ID token を API に受け付けない。refresh は必要時のみローテーションする。将来の OIDC では認証ライブラリで署名・issuer・audience・nonce を検証し、(iss, sub) と内部ユーザー ID の対応を使う。メール一致によるアカウント統合は禁止する。
+OAuth は既存の認可サーバー OSS に委ねる。Protected Resource Metadata と認可サーバーメタデータを公開し、クライアント個別登録、HTTPS redirect URI の完全一致、Authorization Code、PKCE S256、state、resource、最小 scope を要求する。発行元、宛先、期限、失効、クライアント、権限世代を確かめ、ID token を API に受け付けない。refresh token は必要な場合だけ発行する。公開クライアントでは使用のたびにローテーションし、再使用の検出時には認可付与全体を失効させる。将来の OIDC では認証ライブラリで署名・issuer・audience・nonce を検証し、(iss, sub) と内部ユーザー ID の対応を使う。メール一致によるアカウント統合は禁止する。
 
 | 操作                   | 確定点と拒否条件                                                                                                                                                                                               |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

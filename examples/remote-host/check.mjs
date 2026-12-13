@@ -222,7 +222,13 @@ test('O5c HTTPS reference Host', async (t) => {
       await rpc('prepare', { ...args, requestId: randomUUID() }, 'stale-source');
       const link = ticketOf(after);
       const undo = decide(link, await view(link));
-      await post('/human/undo', undo);
+      assert.equal((await rpc('status', ref)).atHead, true);
+      const undone = await post('/human/undo', undo);
+      const status = await rpc('status', ref);
+      assert.equal(status.status, 'accepted');
+      assert.equal(status.atHead, false);
+      assert.equal(status.currentVersionId, undone.versionId);
+      assert.equal(status.decision.versionId, saved.versionId);
       assert.deepEqual((await rpc('read', { artifactId })).version.content, first.content);
       assert.equal((await rpc('history', { artifactId })).items.length, 3);
       await post('/human/undo', { ...undo, requestId: randomUUID() }, human, 409);
