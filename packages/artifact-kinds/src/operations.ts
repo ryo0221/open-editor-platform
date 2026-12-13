@@ -995,16 +995,20 @@ export function typedEditOperations<C, Op extends { type: string }>(options: {
   label: string;
   types: readonly Op['type'][];
   apply: (content: C, op: Op) => C;
-  check?: (edit: Op & Record<string, unknown>) => string | undefined;
+  /**
+   * The kind's own problem with one open edit, against the content it applies to (for example
+   * the model's shape check, or a lock the ordinary editor keeps).
+   */
+  check?: (edit: Op & Record<string, unknown>, content: C) => string | undefined;
 }): Pick<KindOperations<C>, 'declarations' | 'adapter'> {
   return editBatchOperations<C>(
     options.id,
     options.title,
-    (_content, edits) => {
+    (content, edits) => {
       (edits as (Op & Record<string, unknown>)[]).forEach((edit, i) => {
         const problem = !options.types.includes(edit.type)
           ? `${options.id} does not open ${edit.type}; open: ${options.types.join(', ')}`
-          : options.check?.(edit);
+          : options.check?.(edit, content);
         if (problem) throw new PatchError('not-writable', `edits[${i}]: ${problem}`);
       });
       return editorCommand<C>(options.id, options.label, (content) =>

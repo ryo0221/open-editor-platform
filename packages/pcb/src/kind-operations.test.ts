@@ -43,6 +43,32 @@ describe('agent-operations-design O4 Circuit board operations', () => {
         status: 'refused',
         reason: 'not-writable',
       });
+    // A locked component stays where it is and is not deleted, as in the ordinary editor.
+    const locked = structuredClone(base);
+    const component = locked.components[0];
+    component.locked = true;
+    for (const edit of [
+      {
+        type: 'update',
+        collection: 'components',
+        entity: { ...component, at: [component.at[0] + 1, component.at[1]] },
+      },
+      { type: 'update', collection: 'components', entity: { ...component, locked: false } },
+      { type: 'delete', ids: [component.id] },
+    ])
+      expect(await prepare([editBatchRequest('pcb.edits', [edit])], locked)).toMatchObject({
+        status: 'refused',
+        reason: 'not-writable',
+      });
+    const renamed = await prepare(
+      [
+        editBatchRequest('pcb.edits', [
+          { type: 'update', collection: 'components', entity: { ...component, value: 'x' } },
+        ]),
+      ],
+      locked,
+    );
+    expect(renamed.status).toBe('ready');
     expect(
       await prepare([editBatchRequest('pcb.edits', [{ type: 'delete', ids: ['missing'] }])]),
     ).toMatchObject({ status: 'refused' });

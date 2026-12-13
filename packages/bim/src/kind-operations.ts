@@ -5,6 +5,8 @@ import {
 } from '@editor-platform/artifact-kinds/operations';
 import {
   applyBimOperation,
+  assertBimOperation,
+  bimCollections,
   f31BoxBuilding,
   type BimDocument,
   type BimOperation,
@@ -46,10 +48,20 @@ export const bimOperations: KindOperations<BimDocument> = {
     label: 'Agent building edit',
     types: BIM_AGENT_TYPES,
     apply: applyBimOperation,
-    check: (edit) =>
-      edit.type === 'update' && edit.assets !== undefined
+    check: (edit) => {
+      try {
+        assertBimOperation(edit);
+      } catch {
+        return (
+          'not a building operation of its declared shape (collections: ' +
+          bimCollections.join(', ') +
+          ')'
+        );
+      }
+      return edit.type === 'update' && edit.assets !== undefined
         ? 'an agent cannot add texture assets'
-        : undefined,
+        : undefined;
+    },
   }),
   conformance: {
     content: f31BoxBuilding,

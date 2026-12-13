@@ -5,7 +5,9 @@ import {
 } from '@editor-platform/artifact-kinds/operations';
 import {
   applyPcbOperation,
+  assertPcbOperation,
   f76HatBoard,
+  type PcbComponent,
   type PcbDocument,
   type PcbOperation,
 } from '@editor-platform/pcb-core';
@@ -17,6 +19,30 @@ import {
  */
 const PCB_EDITS = 'pcb.edits';
 export const PCB_AGENT_TYPES: readonly PcbOperation['type'][] = ['update', 'updateMany', 'delete'];
+
+/**
+ * The ordinary editor keeps a locked component where it is (no move, rotate, side change or
+ * delete) and changes the lock only through its own toggle; the agent path keeps the same.
+ */
+function lockProblem(edit: PcbOperation & Record<string, unknown>, content: PcbDocument) {
+  try {
+    assertPcbOperation(edit);
+  } catch {
+    return 'not a board operation of its declared shape';
+  }
+  const locked = new Map(content.components.filter((c) => c.locked).map((c) => [c.id, c]));
+  const placed = (c: PcbComponent) => JSON.stringify([c.at, c.rotationDeg, c.side, c.locked]);
+  const touched =
+    edit.type === 'delete'
+      ? edit.ids.filter((id) => locked.has(id))
+      : (edit.type === 'update' || edit.type === 'updateMany') && edit.collection === 'components'
+        ? (edit.type === 'update' ? [edit.entity] : edit.entities)
+            .map((e) => e as PcbComponent)
+            .filter((e) => locked.has(e.id) && placed(e) !== placed(locked.get(e.id)!))
+            .map((e) => e.id)
+        : [];
+  return touched.length ? `component ${touched[0]} is locked` : undefined;
+}
 
 /** Move the selected (or first) unlocked component 1 mm to the right. */
 function example(content: PcbDocument, selected: readonly string[]) {
@@ -41,6 +67,7 @@ export const pcbOperations: KindOperations<PcbDocument> = {
     label: 'Agent board edit',
     types: PCB_AGENT_TYPES,
     apply: applyPcbOperation,
+    check: lockProblem,
   }),
   conformance: {
     content: f76HatBoard,

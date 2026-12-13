@@ -43,6 +43,14 @@ describe('agent-operations-design O4 Building operations', () => {
         status: 'refused',
         reason: 'not-writable',
       });
+    // Cameras are not an open collection, even replaced by an existing ID.
+    expect(
+      await prepare([
+        editBatchRequest('bim.edits', [
+          { type: 'update', collection: 'cameras', entity: { id: 'c' } },
+        ]),
+      ]),
+    ).toMatchObject({ status: 'refused', reason: 'not-writable' });
     expect(
       await prepare([editBatchRequest('bim.edits', [{ type: 'delete', ids: ['missing'] }])]),
     ).toMatchObject({ status: 'refused' });

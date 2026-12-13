@@ -45,6 +45,16 @@ describe('agent-operations-design O4 3D CAD operations', () => {
     expect(deleted.result.bodies.some((b) => b.id === body.id)).toBe(false);
   });
 
+  it('keeps shape edits of an assembly with joints with people (poses need the kernel)', async () => {
+    const jointed = { ...base, joints: [{ id: 'j' }] } as unknown as CadDocument;
+    const refused = await prepare(
+      edits({ type: 'setParameter', parameterId: 'W', value: 90 }),
+      jointed,
+    );
+    // Refused before the model runs, whatever the (here invalid) joint says.
+    expect(refused).toMatchObject({ status: 'refused', reason: 'not-writable' });
+  });
+
   it('refuses new geometry, imports and texture assets before running anything', async () => {
     for (const op of [
       { type: 'insertFeatures', features: [] },

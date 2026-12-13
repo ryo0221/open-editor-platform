@@ -29,6 +29,15 @@ export const CAD_AGENT_TYPES: readonly CadOperation['type'][] = [
   'duplicateClosure',
 ];
 
+/** Types that can move joint children or change what joints read. */
+const SHAPE_TYPES: readonly string[] = [
+  'setParameter',
+  'updateFeature',
+  'transformBody',
+  'deleteClosure',
+  'duplicateClosure',
+];
+
 /** Add 1 mm (or 1) to the selected (or first) parameter with a literal value. */
 function example(content: CadDocument, selected: readonly string[]) {
   const literal = content.parameters.filter((p) => typeof p.value === 'number');
@@ -56,10 +65,14 @@ export const cadOperations = (
     label: 'Agent CAD edit',
     types: CAD_AGENT_TYPES,
     apply: applyCadOperation,
-    check: (edit) =>
+    check: (edit, content) =>
       edit.type === 'setAppearance' && edit.assets !== undefined
         ? 'an agent cannot add texture assets'
-        : undefined,
+        : content.joints.length && SHAPE_TYPES.includes(edit.type)
+          ? // Joint poses are solved by the Host's coordinator with the kernel, which this path
+            // does not run: an assembly with joints keeps its shape edits with people for now.
+            `${edit.type} in an assembly with joints needs the joint poses solved; not open to agents yet`
+          : undefined,
   }),
   conformance: {
     content: () => {
