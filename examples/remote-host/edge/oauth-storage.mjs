@@ -3,7 +3,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { OAuthAuthorizationServer } from '@cloudflare/workers-oauth-provider';
 
-function providerStorage(tx) {
+function providerStorage(tx, afterRead) {
   const now = Math.floor(Date.now() / 1000);
   return {
     async put(key, body, { expiration, expirationTtl } = {}) {
@@ -13,6 +13,7 @@ function providerStorage(tx) {
     async get(key, options) {
       const row = await tx.get(key);
       if (!row || (row.until !== null && row.until <= now)) return null;
+      await afterRead?.(key);
       if ((options?.type ?? options) === 'json') return JSON.parse(row.body);
       return row.body;
     },
@@ -35,16 +36,45 @@ function providerStorage(tx) {
     },
   };
 }
+// The local issuer is single-subject. Use public grant metadata rather than
+// inferring revocation from token endpoint status or encrypted provider data.
+async function delegations(api, subject) {
+  const ids = new Set();
+  let cursor;
+  do {
+    const page = await api.listUserGrants(subject, { cursor });
+    for (const { metadata } of page.items) {
+      if (!metadata?.delegation) throw Error('unbound grant');
+      ids.add(metadata.delegation);
+    }
+    cursor = page.cursor;
+  } while (cursor);
+  return ids;
+}
 export class Authorization extends DurableObject {
-  async transact(fn) {
+  async transact(subject, fn, afterRead) {
     return this.ctx.blockConcurrencyWhile(() =>
       this.ctx.storage.transaction(async (tx) => {
+        const api = server.getOAuthApi({ OAUTH_KV: providerStorage(tx) });
+        const before = await delegations(api, subject);
         const pending = [];
         const result = await fn(
-          { OAUTH_KV: providerStorage(tx) },
+          { OAUTH_KV: providerStorage(tx, afterRead) },
           { waitUntil: (job) => pending.push(job) },
         );
         for (const task of pending) await task;
+        const after = await delegations(api, subject);
+        // Idempotent and deny-only. Even if the DO transaction retries, a
+        // delegation that has been invalidated must never become active again.
+        const removed = [...before].filter((id) => !after.has(id));
+        if (removed.length)
+          await this.env.DB.batch(
+            removed.map((id) =>
+              this.env.DB.prepare(
+                "INSERT INTO access_grant VALUES (?,?,'oep',0) ON CONFLICT(id) DO UPDATE SET active=0",
+              ).bind(id, subject),
+            ),
+          );
         return result;
       }),
     );

@@ -1,4 +1,4 @@
-import { setup, finish } from './product-store.mjs';
+import { setup, finish, lookup } from './product-store.mjs';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { build } from 'esbuild';
 import { randomBytes, createHash } from 'node:crypto';
@@ -42,6 +42,13 @@ test('local Worker contracts', async (t) => {
     assert.equal(r.status, 200);
     return r.json();
   }
+  const db = await mf.getD1Database('DB', 'edge');
+  await setup(db);
+  await db.batch([
+    db.prepare("INSERT INTO identity VALUES ('synthetic',1)"),
+    db.prepare("INSERT INTO entitlement VALUES ('synthetic','oep',1,1)"),
+    db.prepare("INSERT INTO artifact VALUES ('c','synthetic','oep',1)"),
+  ]);
   const grant = async () => {
     const verifier = randomBytes(32).toString('base64url');
     const challenge = createHash('sha256').update(verifier).digest('base64url');
@@ -50,8 +57,9 @@ test('local Worker contracts', async (t) => {
   await t.test(
     'same code redeemed concurrently grants at most one token; replay invalidates it',
     async () => {
-      const auth = await grant();
+      const auth = { ...(await grant()), pause: true };
       const pair = await Promise.all([call('exchange', auth), call('exchange', auth)]);
+      assert.ok(pair.some((v) => v.paused));
       assert.deepEqual(pair.map((v) => v.status).sort(), [200, 400]);
       assert.equal(pair.find((v) => v.status === 400).error, 'invalid_grant');
       const token = pair.find((v) => v.status === 200).token;
@@ -66,8 +74,6 @@ test('local Worker contracts', async (t) => {
     assert.equal(await call('revoke'), 1);
     assert.equal(await call('valid', { token }), false);
   });
-  const db = await mf.getD1Database('DB', 'edge');
-  await setup(db);
   const seed = [
     "INSERT INTO identity VALUES ('user',1),('other',1)",
     "INSERT INTO entitlement VALUES ('user','oep',1,1),('user','separate',1,1),('other','oep',1,1)",
@@ -90,7 +96,8 @@ test('local Worker contracts', async (t) => {
     expiresAt: Math.floor(Date.now() / 1000) + 300,
   };
   const usage = { cpuUs: 1000, wallMs: 5, peakKiB: 100, ok: true };
-  const run = (changes, measured = usage) => finish(db, { ...job, ...changes }, measured);
+  const record = (changes, measured = usage) => finish(db, { ...job, ...changes }, measured);
+  const run = async (changes, measured) => (await record(changes, measured)).result;
   const count = (table) => db.prepare('SELECT count(*) AS n FROM ' + table).first('n');
   await t.test(
     'D1 revocation blocks an in-flight result even after regrant, other products retain access',
@@ -118,51 +125,90 @@ test('local Worker contracts', async (t) => {
       );
     },
   );
-  await t.test('D1 parallel commits, event uniqueness and rollback', async () => {
-    const candidate = { productEpoch: 3 };
+  const candidate = { productEpoch: 3 };
+  await t.test('D1 parallel commits and authenticated replay', async () => {
+    const retry = (changes = {}) => lookup(db, { ...job, ...candidate, ...changes });
+    assert.deepEqual(await retry(), { result: 'ready' });
     const results = await Promise.all(
-      ['aa', 'bb'].map((attempt) => run({ ...candidate, attempt })),
+      ['aa', 'bb'].map((attempt) => record({ ...candidate, attempt })),
     );
-    assert.deepEqual(results.sort(), ['refused', 'saved']);
-    await assert.rejects(run({ ...candidate, attempt: 'aa' }), /UNIQUE/);
-    assert.equal(
-      await run({ ...candidate, attempt: 'reuse', base: 2, digest: 'changed' }),
-      'refused',
+    assert.deepEqual(results.map((r) => r.result).sort(), ['duplicate', 'saved']);
+    assert.deepEqual(
+      results.map((r) => r.version),
+      [2, 2],
     );
-    assert.equal(await count('receipt'), 2);
-    assert.equal(await db.prepare("SELECT head FROM artifact WHERE id='a'").first('head'), 2);
     const before = await count('usage');
-    await assert.rejects(run({ attempt: 'invalid', operations: 101 }), /invalid operation/);
+    const duplicate = { result: 'duplicate', version: 2 };
+    assert.deepEqual(await retry(), duplicate);
+    assert.deepEqual(await retry({ digest: 'changed' }), { result: 'conflict' });
+    assert.deepEqual(await retry({ base: 2 }), { result: 'conflict' });
+    assert.deepEqual(await retry({ delegation: 'other' }), { result: 'refused' });
+    assert.deepEqual(await retry({ expiresAt: 0 }), { result: 'refused' });
+    assert.deepEqual(await record({ ...candidate, attempt: 'aa' }), duplicate);
     await assert.rejects(
-      run({ attempt: 'unknown-cost' }, { ...usage, cpuUs: null }),
-      /invalid measurement/,
-    );
-    await db
-      .prepare(
-        "CREATE TRIGGER fault BEFORE INSERT ON receipt BEGIN SELECT RAISE(ABORT,'fault'); END",
-      )
-      .run();
-    await assert.rejects(
-      run({ ...candidate, request: 'new', base: 2, attempt: 'write-failed' }),
-      /fault/,
+      record({ ...candidate, attempt: 'aa', digest: 'altered' }),
+      /attempt mismatch/,
     );
     assert.equal(await count('usage'), before);
-    await db.prepare('DROP TRIGGER fault').run();
-    assert.equal(
-      await run(
-        { ...candidate, request: 'new', base: 2, attempt: 'write-failed' },
-        { ...usage, ok: false },
-      ),
-      'failed',
-    );
+    assert.deepEqual(await record({ ...candidate, attempt: 'reuse', digest: 'changed' }), {
+      result: 'conflict',
+    });
+    assert.equal(await run({ ...candidate, request: 'another', attempt: 'stale' }), 'refused');
+    assert.equal(await count('receipt'), 2);
+    assert.equal(await db.prepare("SELECT head FROM artifact WHERE id='a'").first('head'), 2);
   });
+  await t.test(
+    'failure preserves measurement and only the identical attempt can finish it',
+    async () => {
+      const before = await count('usage');
+      await assert.rejects(run({ attempt: 'invalid', operations: 101 }), /invalid operation/);
+      await assert.rejects(
+        run({ attempt: 'unknown-cost' }, { ...usage, cpuUs: null }),
+        /invalid measurement/,
+      );
+      await db
+        .prepare(
+          "CREATE TRIGGER fault BEFORE INSERT ON receipt BEGIN SELECT RAISE(ABORT,'fault'); END",
+        )
+        .run();
+      const pending = { ...candidate, request: 'new', base: 2, attempt: 'write-failed' };
+      assert.deepEqual(await record({ ...candidate, attempt: 'aa' }), {
+        result: 'duplicate',
+        version: 2,
+      });
+      await assert.rejects(record(pending), /fault/);
+      assert.equal(await count('usage'), before + 1);
+      assert.equal(await count('outcome'), before);
+      assert.equal(await count('receipt'), 2);
+      assert.equal(await db.prepare("SELECT head FROM artifact WHERE id='a'").first('head'), 2);
+      await db.prepare('DROP TRIGGER fault').run();
+      await assert.rejects(record(pending, { ...usage, ok: false }), /attempt mismatch/);
+      assert.deepEqual(await record(pending), { result: 'saved', version: 3 });
+      assert.deepEqual(await record(pending), { result: 'duplicate', version: 3 });
+      assert.equal(await count('usage'), before + 1);
+      assert.equal(await count('outcome'), before + 1);
+      assert.deepEqual(await lookup(db, { ...job, ...candidate }), {
+        result: 'duplicate',
+        version: 2,
+      });
+      assert.equal(
+        await run(
+          { ...candidate, base: 3, request: 'error', attempt: 'failed' },
+          { ...usage, ok: false },
+        ),
+        'failed',
+      );
+    },
+  );
   await t.test(
     'identity generation invalidates outstanding work and separates usage classes',
     async () => {
+      const normal = await count('usage');
       await db.prepare("UPDATE identity SET epoch=epoch+1 WHERE id='user'").run();
+      assert.deepEqual(await record({ ...candidate, attempt: 'aa' }), { result: 'refused' });
       assert.equal(
         await run({
-          base: 2,
+          base: 3,
           productEpoch: 3,
           operations: 100,
           attempt: 'old-session',
@@ -172,7 +218,7 @@ test('local Worker contracts', async (t) => {
       );
       assert.equal(
         await run({
-          base: 2,
+          base: 3,
           identityEpoch: 2,
           productEpoch: 3,
           operations: 100,
@@ -186,20 +232,40 @@ test('local Worker contracts', async (t) => {
         .all();
       assert.deepEqual(groups.results, [
         { class: 'heavy', cpu: 2000 },
-        { class: 'normal', cpu: 8000 },
+        { class: 'normal', cpu: normal * usage.cpuUs },
       ]);
-      assert.equal(await count('receipt'), 3);
+      assert.equal(await count('receipt'), 4);
     },
   );
+
+  await t.test('different requests racing on one base cannot both advance it', async () => {
+    const result = await Promise.all(
+      ['left', 'right'].map((request) =>
+        run({ request, attempt: request, base: 4, identityEpoch: 2, productEpoch: 3 }),
+      ),
+    );
+    assert.deepEqual(result.sort(), ['refused', 'saved']);
+    assert.equal(await db.prepare("SELECT head FROM artifact WHERE id='a'").first('head'), 5);
+  });
+  await t.test('replay before D1 registration prevents delayed activation', async () => {
+    const auth = await grant();
+    const { token } = await call('exchange', auth);
+    const principal = await call('principal', { token });
+    assert.ok(principal);
+    assert.equal((await call('exchange', auth)).error, 'invalid_grant');
+    await assert.rejects(
+      db
+        .prepare('INSERT INTO access_grant VALUES (?,?,?,1)')
+        .bind(principal.delegation, principal.subject, principal.product)
+        .run(),
+      /UNIQUE/,
+    );
+    assert.equal(await run({ id: 'c', ...principal, attempt: 'late-bind' }), 'refused');
+  });
 
   await t.test(
     'token to D1 proposal: revoke while running, reject stale result and saved token',
     async () => {
-      await db.batch([
-        db.prepare("INSERT INTO identity VALUES ('synthetic',1)"),
-        db.prepare("INSERT INTO entitlement VALUES ('synthetic','oep',1,1)"),
-        db.prepare("INSERT INTO artifact VALUES ('c','synthetic','oep',1)"),
-      ]);
       const issue = async () => {
         const auth = await grant();
         const { token } = await call('exchange', auth);
@@ -209,18 +275,24 @@ test('local Worker contracts', async (t) => {
           .prepare('INSERT INTO access_grant VALUES (?,?,?,1)')
           .bind(principal.delegation, principal.subject, principal.product)
           .run();
-        return { token, principal };
+        return { token, principal, auth };
       };
       const old = await issue();
       const prepared = { id: 'c', ...old.principal };
-      // Disable the save-side grant before confirming revocation to the client.
-      await db
-        .prepare('UPDATE access_grant SET active=0 WHERE id=?')
-        .bind(prepared.delegation)
-        .run();
       assert.equal(await call('revoke'), 1);
       assert.equal(await call('principal', { token: old.token }), null);
       assert.equal(await run({ ...prepared, attempt: 'late' }), 'refused');
+      const replay = await issue();
+      assert.equal((await call('exchange', replay.auth)).error, 'invalid_grant');
+      assert.equal(await call('principal', { token: replay.token }), null);
+      assert.equal(
+        await db
+          .prepare('SELECT active FROM access_grant WHERE id=?')
+          .bind(replay.principal.delegation)
+          .first('active'),
+        0,
+      );
+      assert.equal(await run({ id: 'c', ...replay.principal, attempt: 'after-replay' }), 'refused');
       const current = await issue();
       assert.equal(await run({ ...prepared, attempt: 'still-old' }), 'refused');
       assert.equal(

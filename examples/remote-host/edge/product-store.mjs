@@ -14,8 +14,11 @@ const schema = [
      attempt TEXT PRIMARY KEY, subject TEXT, product TEXT, request TEXT, digest TEXT,
      class TEXT NOT NULL CHECK(class IN ('normal','heavy')), cpuUs INTEGER NOT NULL CHECK(cpuUs>=0),
      wallMs INTEGER NOT NULL CHECK(wallMs>=0), peakKiB INTEGER NOT NULL CHECK(peakKiB>0),
-     result TEXT NOT NULL CHECK(result IN ('saved','refused','failed')),
+     ok INTEGER NOT NULL, fingerprint TEXT NOT NULL,
      FOREIGN KEY(subject,product) REFERENCES entitlement(subject,product)) STRICT`,
+  `CREATE TABLE outcome(
+     attempt TEXT PRIMARY KEY REFERENCES usage,
+     result TEXT NOT NULL CHECK(result IN ('saved','duplicate','conflict','refused','failed'))) STRICT`,
   `CREATE TABLE receipt(
      subject TEXT, product TEXT, request TEXT, digest TEXT, attempt TEXT UNIQUE REFERENCES usage,
      artifact TEXT REFERENCES artifact, version INTEGER NOT NULL,
@@ -28,8 +31,64 @@ const schema = [
 export async function setup(db) {
   await db.batch(schema.map((sql) => db.prepare(sql)));
 }
-// One transaction records actual work even when the old authority or base is
-// no longer usable. Only a new, permitted request can advance the version.
+// A receipt never substitutes for current authority. Check ownership and both
+// epochs before reporting an earlier version, even for an identical retry.
+function decision(job) {
+  const {
+    subject,
+    product,
+    request,
+    digest,
+    id,
+    base,
+    identityEpoch,
+    productEpoch,
+    delegation,
+    expiresAt,
+  } = job;
+  return {
+    sql: `SELECT CASE
+      WHEN r.request IS NOT NULL THEN CASE
+        WHEN r.digest=? AND r.artifact=a.id AND r.version=? THEN 'duplicate'
+        ELSE 'conflict' END
+      WHEN a.head=? THEN 'ready'
+      ELSE 'refused' END AS result, r.version
+      FROM identity i JOIN entitlement e ON e.subject=i.id
+      JOIN artifact a ON a.owner=i.id AND a.product=e.product
+      JOIN access_grant g ON g.subject=i.id AND g.product=e.product
+      LEFT JOIN receipt r ON r.subject=i.id AND r.product=e.product AND r.request=?
+      WHERE g.active=1 AND g.id=? AND unixepoch()<? AND i.id=? AND i.epoch=?
+        AND e.product=? AND e.epoch=? AND e.enabled=1 AND a.id=?`,
+    args: [
+      digest,
+      base + 1,
+      base,
+      request,
+      delegation,
+      expiresAt,
+      subject,
+      identityEpoch,
+      product,
+      productEpoch,
+      id,
+    ],
+  };
+}
+function response(row) {
+  const result = row?.result ?? 'refused';
+  return result === 'duplicate' ? { result, version: row.version } : { result };
+}
+// Before dispatch. Only 'ready' requires work and a new attempt ID.
+export async function lookup(db, job) {
+  const { sql, args } = decision(job);
+  return response(
+    await db
+      .prepare(sql)
+      .bind(...args)
+      .first(),
+  );
+}
+
 export async function finish(db, job, measurement) {
   const { attempt, subject, product, request, digest, id, base, identityEpoch, productEpoch } = job;
   const { cpuUs, wallMs, peakKiB, ok } = measurement;
@@ -41,47 +100,72 @@ export async function finish(db, job, measurement) {
   if (!Number.isSafeInteger(job.operations) || job.operations < 1 || job.operations > 100)
     throw Error('invalid operation count');
   const bucket = job.operations > 10 ? 'heavy' : 'normal';
-  const rows = await db.batch([
+  const fingerprint = JSON.stringify([
+    subject,
+    product,
+    request,
+    digest,
+    id,
+    base,
+    identityEpoch,
+    productEpoch,
+    job.delegation,
+    job.expiresAt,
+    job.operations,
+    cpuUs,
+    wallMs,
+    peakKiB,
+    ok,
+  ]);
+  // Persist measured work first. An attempt without an outcome needs recovery.
+  await db
+    .prepare(
+      `INSERT INTO usage VALUES(?,?,?,?,?,?,?,?,?,?,?)
+     ON CONFLICT(attempt) DO NOTHING`,
+    )
+    .bind(
+      attempt,
+      subject,
+      product,
+      request,
+      digest,
+      bucket,
+      cpuUs,
+      wallMs,
+      peakKiB,
+      Number(ok),
+      fingerprint,
+    )
+    .run();
+  const { sql, args } = decision(job);
+  const [recorded, , outcome, current] = await db.batch([
     db
       .prepare(
-        `INSERT INTO usage(attempt,subject,product,request,digest,class,cpuUs,wallMs,peakKiB,result)
-     SELECT ?,?,?,?,?,?,?,?,?, CASE WHEN ?=0 THEN 'failed' WHEN EXISTS(
-       SELECT 1 FROM identity i JOIN entitlement e ON e.subject=i.id JOIN artifact a ON a.owner=i.id AND a.product=e.product
-       JOIN access_grant g ON g.subject=i.id AND g.product=e.product
-       WHERE g.active=1 AND g.id=? AND unixepoch()<? AND i.id=? AND i.epoch=? AND e.product=? AND e.epoch=? AND e.enabled=1 AND a.id=? AND a.head=?
-     ) AND NOT EXISTS(SELECT 1 FROM receipt WHERE subject=? AND product=? AND request=?) THEN 'saved'
-       ELSE 'refused' END`,
+        `INSERT INTO outcome
+      SELECT attempt, CASE WHEN ok=0 THEN 'failed'
+        ELSE COALESCE((SELECT CASE result WHEN 'ready' THEN 'saved' ELSE result END FROM (${sql})), 'refused') END
+      FROM usage WHERE attempt=? AND fingerprint=?
+      ON CONFLICT(attempt) DO NOTHING`,
       )
-      .bind(
-        attempt,
-        subject,
-        product,
-        request,
-        digest,
-        bucket,
-        cpuUs,
-        wallMs,
-        peakKiB,
-        Number(ok),
-        job.delegation,
-        job.expiresAt,
-        subject,
-        identityEpoch,
-        product,
-        productEpoch,
-        id,
-        base,
-        subject,
-        product,
-        request,
-      ),
+      .bind(...args, attempt, fingerprint),
     db
       .prepare(
         `INSERT INTO receipt SELECT subject,product,request,digest,attempt,?,?
-      FROM usage WHERE attempt=? AND result='saved'`,
+      FROM usage JOIN outcome USING(attempt) WHERE attempt=? AND fingerprint=? AND result='saved'
+      AND NOT EXISTS(SELECT 1 FROM receipt r WHERE r.attempt=usage.attempt)`,
       )
-      .bind(id, base + 1, attempt),
-    db.prepare('SELECT result FROM usage WHERE attempt=?').bind(attempt),
+      .bind(id, base + 1, attempt, fingerprint),
+    db
+      .prepare(
+        'SELECT result FROM usage JOIN outcome USING(attempt) WHERE attempt=? AND fingerprint=?',
+      )
+      .bind(attempt, fingerprint),
+    db.prepare(sql).bind(...args),
   ]);
-  return rows[2].results[0].result;
+  const result = outcome.results[0]?.result;
+  if (!result) throw Error('attempt mismatch');
+  if (result === 'saved' && recorded.meta.changes === 1) return { result, version: base + 1 };
+  if (result === 'saved' || result === 'duplicate' || result === 'conflict')
+    return response(current.results[0]);
+  return { result };
 }
