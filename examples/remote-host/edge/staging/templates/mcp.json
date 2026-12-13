@@ -4,18 +4,13 @@
   "main": "<bundle>/mcp.js",
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
-  "workers_dev": false,
+  "workers_dev": true,
   "preview_urls": false,
-  "routes": [
-    {
-      "pattern": "<mcp_host>",
-      "custom_domain": true
-    }
-  ],
+  "routes": [],
   "vars": {
-    "AUTH_ORIGIN": "https://<auth_host>",
-    "WEB_ORIGIN": "https://<web_host>",
-    "MCP_ORIGIN": "https://<mcp_host>"
+    "AUTH_ORIGIN": "https://<auth>.<subdomain>.workers.dev",
+    "WEB_ORIGIN": "https://<web>.<subdomain>.workers.dev",
+    "MCP_ORIGIN": "https://<mcp>.<subdomain>.workers.dev"
   },
   "durable_objects": {
     "bindings": [

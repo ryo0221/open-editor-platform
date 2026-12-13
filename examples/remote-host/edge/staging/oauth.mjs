@@ -7,7 +7,7 @@ import { scopes, URL, URLSearchParams, Request, json } from './common.mjs';
 
 // External client IDs are fixed by the operator. Per-subject internal client IDs
 // come from the provider. Never split or interpret a provider credential.
-function credential(env, subject, type, body, decode = false) {
+export function credential(env, subject, type, body, decode = false) {
   const key = Buffer.from(env.OAUTH_KEY, 'hex');
   const label = Buffer.from(JSON.stringify([env.AUTH_ORIGIN, env.MCP_ORIGIN, subject, type]));
   if (decode) {

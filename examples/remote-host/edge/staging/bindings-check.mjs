@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { render, checkConfig, deployed } from './bindings.mjs';
+import { render, checkConfig, deployed, pages } from './bindings.mjs';
 
 const roles = ['auth', 'web', 'mcp'];
 const input = {
@@ -9,16 +9,27 @@ const input = {
   database_id: randomUUID(),
   database: 'trial-db',
   prefix: 'trial-',
+  subdomain: 'sandbox',
   clients: [{ id: 'demo', redirect: 'https://client.example/callback' }],
 };
 for (const role of roles) {
   input[role] = 'trial-' + role;
-  input[role + '_host'] = role + '.example';
 }
 test('preflight closes each template, including alternate environments and cross-script bindings', async () => {
   for (const role of roles) {
     const config = await render(input, role);
+    assert.equal(config.workers_dev, true);
+    assert.equal(config.preview_urls, false);
+    assert.deepEqual(config.routes, []);
+    for (const name of roles)
+      assert.equal(
+        config.vars[name.toUpperCase() + '_ORIGIN'],
+        'https://' + input[name] + '.sandbox.workers.dev',
+      );
     for (const change of [
+      { workers_dev: false },
+      { preview_urls: true },
+      { routes: [{ pattern: 'other.example', custom_domain: true }] },
       { services: [{ binding: 'OTHER' }] },
       { env: {} },
       { kv_namespaces: [] },
@@ -34,7 +45,12 @@ test('preflight closes each template, including alternate environments and cross
   }
   for (const extra of [
     { prefix: '' },
-    { web_host: input.auth_host },
+    { web_host: 'web.other.test' },
+    { zone: 'workers.dev' },
+    { subdomain: 'trial.workers.dev' },
+    { subdomain: 'host.example' },
+    { subdomain: '' },
+    { web: input.auth },
     { database: 'other-db' },
     { web: 'other-web' },
     { auth: 'trial-web' },
@@ -48,6 +64,7 @@ test('preflight closes each template, including alternate environments and cross
 test('read-back resolves actual namespace and database, rejects missing, extra and substituted bindings', async () => {
   const space = { id: randomUUID(), class: 'Authorization', script: input.auth };
   const data = {
+    '/workers/subdomain': { subdomain: 'sandbox' },
     ['/d1/database/' + input.database_id]: { uuid: input.database_id, name: input.database },
     '/workers/durable_objects/namespaces': [space],
   };
@@ -65,6 +82,11 @@ test('read-back resolves actual namespace and database, rejects missing, extra a
         { name: 'DB', type: 'd1', id: input.database_id },
         ...['STORE_KEY', 'COOKIE_KEY', 'OAUTH_KEY'].map((name) => ({ type: 'secret_text', name })),
       );
+    data['/workers/scripts/' + input[role] + '/subdomain'] = {
+      enabled: true,
+      previews_enabled: false,
+    };
+    data['/workers/domains?service=' + input[role]] = [];
     data[key(role)] = { bindings };
   }
   const verify = () => deployed(input, async (path) => data[path]);
@@ -74,6 +96,7 @@ test('read-back resolves actual namespace and database, rejects missing, extra a
     const current = bindings.find((b) => b.name === 'AUTH');
     for (const bad of [
       { type: 'service' },
+      { environment: 'other' },
       { script_name: 'trial-unknown' },
       { namespace_id: randomUUID() },
       { class_name: 'Other' },
@@ -90,9 +113,32 @@ test('read-back resolves actual namespace and database, rejects missing, extra a
     await assert.rejects(verify());
     bindings.push(b);
   }
+  const address = data['/workers/scripts/' + input.auth + '/subdomain'];
+  address.enabled = false;
+  await assert.rejects(verify());
+  address.enabled = true;
+  address.previews_enabled = true;
+  await assert.rejects(verify());
+  address.previews_enabled = false;
+  const domains = data['/workers/domains?service=' + input.web];
+  domains.push({ hostname: 'other.example' });
+  await assert.rejects(verify());
+  domains.pop();
+  data['/workers/subdomain'].subdomain = 'other';
+  await assert.rejects(verify());
+  data['/workers/subdomain'].subdomain = 'sandbox';
   space.script = 'other';
   await assert.rejects(verify());
   space.script = input.auth;
   data['/d1/database/' + input.database_id].name = 'other';
   await assert.rejects(verify());
+});
+test('namespace lookup follows pagination and fails on an inconsistent continuation', async () => {
+  const read = async (path) => ({
+    success: true,
+    result: [path],
+    result_info: { page: path.endsWith('=2') ? 2 : 1, total_pages: 2 },
+  });
+  assert.deepEqual(await pages(read, '/namespaces'), ['/namespaces', '/namespaces?page=2']);
+  await assert.rejects(pages(() => read('/namespaces'), '/namespaces'));
 });

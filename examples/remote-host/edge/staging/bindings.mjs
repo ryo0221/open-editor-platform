@@ -14,16 +14,9 @@ const requireOk = (ok) => {
 };
 const exact = (data, keys) =>
   requireOk(isDeepStrictEqual(Object.keys(data).sort(), [...keys].sort()));
+const host = (input, role) => input[role] + '.' + input.subdomain + '.workers.dev';
 function validate(input) {
-  exact(input, [
-    'prefix',
-    'account',
-    'database',
-    'database_id',
-    'clients',
-    ...roles,
-    ...roles.map((k) => k + '_host'),
-  ]);
+  exact(input, ['prefix', 'subdomain', 'account', 'database', 'database_id', 'clients', ...roles]);
   requireOk(
     /^[a-z][a-z0-9-]+-$/.test(input.prefix) &&
       /^[a-f0-9]{32}$/.test(input.account) &&
@@ -37,11 +30,10 @@ function validate(input) {
           n.startsWith(input.prefix) && /^[a-z0-9-]+$/.test(n) && n.length > input.prefix.length,
       ),
   );
-  const hosts = roles.map((role) => input[role + '_host']);
-  requireOk(
-    new Set(hosts).size === 3 &&
-      hosts.every((h) => /^[a-z0-9.-]+\.[a-z]+$/.test(h) && new URL('https://' + h).hostname === h),
-  );
+  const dnsLabel = (value) =>
+    typeof value === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(value);
+  requireOk(dnsLabel(input.subdomain) && roles.every((role) => dnsLabel(input[role])));
+  const hosts = roles.map((role) => host(input, role));
   requireOk(
     Array.isArray(input.clients) &&
       input.clients.length &&
@@ -80,6 +72,7 @@ export async function render(input, role) {
         })
       : v,
   );
+
   checkConfig(input, role, cfg);
   return cfg;
 }
@@ -103,14 +96,12 @@ export function checkConfig(input, role, cfg) {
     roles.includes(role) &&
       cfg.name === input[role] &&
       cfg.account_id === input.account &&
-      cfg.workers_dev === false &&
+      cfg.workers_dev === true &&
       cfg.preview_urls === false,
   );
-  requireOk(
-    isDeepStrictEqual(cfg.routes, [{ pattern: input[role + '_host'], custom_domain: true }]),
-  );
+  requireOk(isDeepStrictEqual(cfg.routes, []));
   const vars = Object.fromEntries(
-    roles.map((r) => [r.toUpperCase() + '_ORIGIN', 'https://' + input[r + '_host']]),
+    roles.map((r) => [r.toUpperCase() + '_ORIGIN', 'https://' + host(input, r)]),
   );
   if (auth) vars.CLIENTS = JSON.stringify(input.clients);
   requireOk(isDeepStrictEqual(cfg.vars, vars));
@@ -141,10 +132,15 @@ export async function deployed(input, get) {
   validate(input);
   const db = await get('/d1/database/' + input.database_id);
   requireOk(db.uuid === input.database_id && db.name === input.database);
+  requireOk((await get('/workers/subdomain')).subdomain === input.subdomain);
   const spaces = await get('/workers/durable_objects/namespaces');
   const matches = spaces.filter((n) => n.script === input.auth && n.class === 'Authorization');
   requireOk(matches.length === 1 && matches[0].id);
   for (const role of roles) {
+    const address = await get('/workers/scripts/' + input[role] + '/subdomain');
+    requireOk(address.enabled === true && address.previews_enabled === false);
+    const domains = await get('/workers/domains?service=' + input[role]);
+    requireOk(Array.isArray(domains) && domains.length === 0);
     const cfg = await render(input, role);
     const expected = new Map(
       Object.entries(cfg.vars).map(([name, text]) => [name, { type: 'plain_text', text }]),
@@ -174,6 +170,32 @@ export async function deployed(input, get) {
     requireOk(!expected.size);
   }
 }
+export async function pages(get, suffix) {
+  const items = [];
+  for (let page = 1; page <= 100; page++) {
+    const body = await get(
+      page === 1 ? suffix : suffix + (suffix.includes('?') ? '&' : '?') + 'page=' + page,
+    );
+    requireOk(body.success);
+    if (!Array.isArray(body.result)) {
+      requireOk(page === 1);
+      return body.result;
+    }
+    const info = body.result_info;
+    items.push(...body.result);
+    if (!info) return items;
+    requireOk(!info.page || info.page === page);
+    if (
+      info.total_pages != null
+        ? info.total_pages <= page
+        : info.total_count != null
+          ? items.length >= info.total_count
+          : !info.per_page || body.result.length < info.per_page
+    )
+      return items;
+  }
+  throw Error('Unresolved pagination');
+}
 async function main() {
   const [, , mode, path] = process.argv;
   const file = await realpath(path);
@@ -185,16 +207,16 @@ async function main() {
   if (mode === 'post') {
     const token = process.env.CLOUDFLARE_API_TOKEN;
     requireOk(token);
-    return deployed(input, async (suffix) => {
-      const response = await globalThis.fetch(
-        'https://api.cloudflare.com/client/v4/accounts/' + input.account + suffix,
-        { headers: { Authorization: 'Bearer ' + token }, redirect: 'error' },
-      );
-      requireOk(response.ok);
-      const body = await response.json();
-      requireOk(body.success);
-      return body.result;
-    });
+    return deployed(input, (path) =>
+      pages(async (suffix) => {
+        const response = await globalThis.fetch(
+          'https://api.cloudflare.com/client/v4/accounts/' + input.account + suffix,
+          { headers: { Authorization: 'Bearer ' + token }, redirect: 'error' },
+        );
+        requireOk(response.ok);
+        return response.json();
+      }, path),
+    );
   }
   requireOk(mode === 'render' || mode === 'pre');
   for (const role of roles) {

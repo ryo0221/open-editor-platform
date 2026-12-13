@@ -15,9 +15,10 @@ export default worker('MCP', async (request, env, url) => {
       scopes_supported: scopes,
       bearer_methods_supported: ['header'],
     });
-  const bearer = request.headers.get('authorization')?.slice(7) ?? '';
-  const subject = bearer.split('.')[0];
+  // Per-request closure. Only the stream adapter parses the Authorization scheme.
+  let bearer;
   async function call(action, args) {
+    const subject = bearer.split('.')[0];
     const response = await route(env, subject, 'agent', { bearer, action, args });
     if (response.status === 401 && !action) return null;
     const data = await response.json();
@@ -28,7 +29,10 @@ export default worker('MCP', async (request, env, url) => {
     resource,
     sign: JSON.stringify,
     withWeb: true,
-    verify: () => call(null),
+    verify: ({ token }) => {
+      bearer = token;
+      return call(null);
+    },
     tools(user) {
       const allowed = new Set(['catalog', 'list', 'read', 'history', 'status']);
       if (user.create) allowed.add('create');

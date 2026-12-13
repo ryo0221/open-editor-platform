@@ -8,13 +8,14 @@ import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { virtualBrowser } from '../passkeys/virtual.mjs';
+import { identity } from './identity.mjs';
 import { invitation } from './invite.mjs';
 import { isolated } from '../../isolation.mjs';
 import { bundles } from './build.mjs';
 const { Response, Request } = globalThis;
-const auth = 'https://auth.oep.test',
-  web = 'https://review.oep.test',
-  mcp = 'https://mcp.oep.test',
+const auth = 'https://trial-auth.sandbox.workers.dev',
+  web = 'https://trial-web.sandbox.workers.dev',
+  mcp = 'https://trial-mcp.sandbox.workers.dev',
   resource = mcp + '/mcp';
 const client_id = 'registered',
   redirect_uri = 'https://client.example/return';
@@ -38,7 +39,10 @@ async function setup(t, local) {
         MCP_ORIGIN: mcp,
         ...(name === 'auth'
           ? {
-              CLIENTS: JSON.stringify([{ id: client_id, redirect: redirect_uri }]),
+              CLIENTS: JSON.stringify([
+                { id: client_id, redirect: redirect_uri },
+                { id: 'other', redirect: redirect_uri },
+              ]),
               STORE_KEY: key(),
               COOKIE_KEY: key(),
               OAUTH_KEY: key(),
@@ -86,13 +90,58 @@ async function setup(t, local) {
       headers: Object.fromEntries(response.headers),
     });
   }
-  return { db, send };
+  return { db, send, namespace: await mf.getDurableObjectNamespace('AUTH', 'auth') };
 }
 test('published bundle starts all three origins with no execution capability', async (t) => {
-  const { send } = await setup(t, false);
+  const { send, namespace } = await setup(t, false);
+  const wrong = namespace.get(namespace.idFromName(random()));
+  const result = await wrong.fetch('https://internal.invalid/', {
+    method: 'POST',
+    body: JSON.stringify({ subject: random(), action: 'limit', data: { max: 1 } }),
+  });
+  assert.equal(result.status, 401);
   assert.equal((await send(auth + '/.well-known/oauth-authorization-server')).status, 200);
   assert.equal((await send(web + '/signin')).status, 200);
+  // Exercise the actual Worker too. Allow one UTC minute rollover.
+  for (let i = 1; i <= 201; ++i) {
+    const r = await send(auth + '/oauth/token', { method: 'POST' });
+    await r.text();
+    if (r.status === 429) {
+      assert.ok(i >= 101);
+      break;
+    }
+    assert.equal(r.status, 400);
+    assert.ok(i < 201, 'token endpoint did not enforce the IP budget');
+  }
   assert.equal((await send(resource, { method: 'POST' })).status, 401);
+});
+test('redemption checks both generations before inserting a session', async (t) => {
+  const { db } = await setup(t, false);
+  const subject = random();
+  await db.batch([
+    db.prepare('INSERT INTO identity VALUES (?,2)').bind(subject),
+    db.prepare("INSERT INTO entitlement VALUES (?,'oep',2,1)").bind(subject),
+  ]);
+  for (const epoch of [
+    { identityEpoch: 1, productEpoch: 2 },
+    { identityEpoch: 2, productEpoch: 1 },
+  ]) {
+    const storage = {
+      transaction: (fn) =>
+        fn({
+          get: () => ({ ...epoch, session: 'binding', until: Date.now() + 30000 }),
+          delete: () => {},
+        }),
+    };
+    await assert.rejects(
+      identity({ ctx: { storage }, env: { DB: db } }, subject, {
+        action: 'redeem',
+        body: { binding: 'binding', code: random() },
+      }),
+      /unauthorized/,
+    );
+  }
+  assert.equal(await db.prepare('SELECT count(*) FROM web_session').first('count(*)'), 0);
 });
 for (const local of [false, true])
   test(
@@ -106,8 +155,64 @@ for (const local of [false, true])
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
       let redirect;
+      // Submit a copy through a second browser with its own cookies and valid
+      // CSRF before the original. It must not consume the first browser's flow.
+      const replayed = new Set();
+      const otherBrowser = await context
+        .browser()
+        .newContext({ offline: true, serviceWorkers: 'block' });
+      const otherPage = await otherBrowser.newPage();
+      await otherBrowser.route('**/*', async (route) => {
+        const req = route.request();
+        const response = await send(req.url(), {
+          method: req.method(),
+          headers: await req.allHeaders(),
+          body: req.postData() ?? undefined,
+        });
+        const headers = Object.fromEntries(response.headers);
+        delete headers['content-length'];
+        delete headers['content-encoding'];
+        await route.fulfill({ status: response.status, headers, body: await response.text() });
+      });
+      await otherPage.goto(auth + '/');
+      const authCSRF = await otherPage.locator('meta[name="csrf"]').getAttribute('content');
+      async function tryOther(req) {
+        if (replayed.has(req.url())) return;
+        const redeem = req.url() === web + '/redeem';
+        if (!redeem && ![auth + '/complete', auth + '/consent'].includes(req.url())) return;
+        if (redeem) {
+          const original = await req.allHeaders();
+          delete original['x-oep-csrf'];
+          const noCSRF = await send(req.url(), {
+            method: 'POST',
+            headers: original,
+            body: req.postData(),
+          });
+          assert.equal(noCSRF.status, 403);
+          await otherPage.goto(web + '/signin');
+          await otherPage.waitForURL(auth + '/signin?**');
+          await otherPage.goto(web + '/binding');
+        }
+        const status = await otherPage.evaluate(
+          async ({ url, csrf, body }) => {
+            const response = await globalThis.fetch(url, {
+              method: 'POST',
+              body,
+              headers: {
+                'content-type': 'application/json',
+                'x-oep-csrf': csrf ?? (await (await globalThis.fetch('/binding')).json()).binding,
+              },
+            });
+            return response.status;
+          },
+          { url: req.url(), csrf: redeem ? null : authCSRF, body: req.postData() },
+        );
+        assert.equal(status, 401);
+        replayed.add(req.url());
+      }
       await context.route('**/*', async (route) => {
         const req = route.request();
+        if (local) await tryOther(req);
         if (req.url().startsWith(redirect_uri + '?')) {
           redirect = new URL(req.url());
           return route.fulfill({ body: 'done', contentType: 'text/html' });
@@ -137,7 +242,9 @@ for (const local of [false, true])
         await page.goto(auth + '/');
         await page.waitForFunction(() => !!globalThis.document.getElementById('login')?.onsubmit);
         await page.fill('#code', code);
+        const completion = page.waitForResponse(auth + '/complete');
         await login(subject);
+        assert.equal((await completion).status(), 200, 'original challenge must remain usable');
         await page.waitForFunction(() =>
           globalThis.document.querySelector('#message').textContent.startsWith('登録しました'),
         );
@@ -229,7 +336,18 @@ for (const local of [false, true])
           return value;
         };
       }
-      const main = await exchange(await issue(person));
+      const originalCode = await issue(person);
+      await exchange({ ...originalCode, client_id: 'other' }, 400);
+      const main = await exchange(originalCode);
+      assert.equal(
+        (
+          await send(resource, {
+            method: 'POST',
+            headers: { Authorization: 'Broken ' + main.access_token },
+          })
+        ).status,
+        401,
+      );
       const rpc = await connect(main.access_token);
       const create = { kind: 'slide', requestId: randomUUID() };
       if (!local) {
@@ -362,6 +480,10 @@ for (const local of [false, true])
       await denied(restored.access_token);
       await db.prepare('INSERT INTO identity_hold VALUES (?)').bind(second).run();
       await denied(other.access_token);
+      assert.deepEqual(
+        [...replayed].sort(),
+        [auth + '/complete', auth + '/consent', web + '/redeem'].sort(),
+      );
       assert.deepEqual(errors, []);
     },
   );

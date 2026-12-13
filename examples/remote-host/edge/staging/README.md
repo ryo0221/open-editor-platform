@@ -35,6 +35,10 @@ npm --prefix .. run test:browser
 
 ## 設定と検査の順序
 
+試用版の入口は **workers.dev のみ**。subdomain はアカウントに割り当てられた1ラベル。3つの Worker 名からそれぞれ https://〈Worker 名〉.〈subdomain〉.workers.dev を作り、認証ホスト名をそのまま RP ID にする。別のホストを個別には指定しない。カスタムドメイン・ルート・プレビュー URL は許可しない。配備後はアカウントのサブドメインと各 Worker の公開設定、独自ドメインがないことも照合する。ホスト名の変更はパスキーの再登録を伴うので事前に決める。
+
+認証要求は送信元ごとの上限（毎分100回）に通ったものだけを全体（毎分600回）に数える。パスキーの開始はさらに本人ごとに毎分16回に制限する。
+
 1. edge で `npm run build:staging` を実行。成果物はリポジトリ直下の work/oep-workers に出る。ここからは edge/staging で操作する。
 2. リポジトリの**外**に専用の非公開ディレクトリを作る。独立に確認した許可接頭辞、既存の専用 D1 と専用ホスト、登録クライアントを次の形の JSON で置き、その絶対パスを POLICY とする。接頭辞自体を配備予定の名前から推測しない。ここには secret を入れない。
 3. `node bindings.mjs render "$POLICY"` で同じディレクトリに auth.json、mcp.json、web.json を新規生成する。テンプレートは直接配備しない。設定の変更時は新しいディレクトリで生成し直す。
@@ -51,9 +55,7 @@ npm --prefix .. run test:browser
   "auth": "<prefixed_auth>",
   "mcp": "<prefixed_mcp>",
   "web": "<prefixed_web>",
-  "auth_host": "<auth_hostname>",
-  "mcp_host": "<mcp_hostname>",
-  "web_host": "<web_hostname>",
+  "subdomain": "<workers_dev_subdomain_label>",
   "clients": [{ "id": "<public_client>", "redirect": "https://client.example/return" }]
 }
 ```

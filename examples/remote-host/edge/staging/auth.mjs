@@ -1,3 +1,4 @@
+import { admit } from './rate.mjs';
 import { createHmac } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { ProductStore } from '../product-store.mjs';
@@ -103,7 +104,7 @@ async function limit(env, label, max) {
   const name = createHmac('sha256', env.COOKIE_KEY)
     .update('rate:' + label)
     .digest('hex');
-  check((await route(env, name, 'limit', { max })).ok, 'too-many-attempts', 429);
+  return (await route(env, name, 'limit', { max })).ok;
 }
 export default worker('AUTH', async (request, env, url) => {
   requireKeys(env);
@@ -131,8 +132,9 @@ export default worker('AUTH', async (request, env, url) => {
     });
   }
   check(request.method === 'POST' && !request.headers.has('authorization'), 'unauthorized', 401);
-  await limit(env, 'global', 600);
-  await limit(env, 'ip:' + (request.headers.get('cf-connecting-ip') ?? 'local'), 100);
+  await admit(request.headers.get('cf-connecting-ip') ?? 'local', (key, max) =>
+    limit(env, key, max),
+  );
   if (path === '/oauth/token') {
     check(
       /^application\/x-www-form-urlencoded(;|$)/i.test(request.headers.get('content-type') ?? ''),
@@ -148,7 +150,8 @@ export default worker('AUTH', async (request, env, url) => {
   check(nonce && request.headers.get('x-oep-csrf') === csrf(env, nonce), 'forbidden', 403);
   check(['/begin', '/complete', '/consent'].includes(path), 'not-found', 404);
   const body = await readJson(request.body ?? [], request.headers.get('content-type'));
-  if (path === '/begin') await limit(env, 'user:' + body.subject, 16);
+  if (path === '/begin')
+    check(await limit(env, 'user:' + body.subject, 16), 'too-many-attempts', 429);
   const response = await route(env, body.subject, 'identity', {
     action: path.slice(1),
     body,
