@@ -1,3 +1,4 @@
+import { factoryOperations } from './kind-operations';
 import { defineKind } from '@editor-platform/artifact-kinds';
 import { isFactoryDocument, newFactory, type FactoryDocument } from '@editor-platform/factory-core';
 
@@ -11,4 +12,5 @@ export const factoryKind = defineKind<FactoryDocument>({
   creatable: true,
   create: (count) => ({ name: `Factory ${count}`, content: newFactory('Factory') }),
   validate: isFactoryDocument,
+  operations: factoryOperations,
 });

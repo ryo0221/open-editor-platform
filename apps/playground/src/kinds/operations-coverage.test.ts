@@ -24,13 +24,9 @@ const withoutOperations: Record<string, string> = {
 const planned: Record<string, string> = {
   geo: 'O4',
   animation: 'O4',
-  character: 'O4',
-  simulation: 'O4',
-  construction: 'O4',
   ladder: 'O4',
   cosim: 'O4',
   drawing: 'O4',
-  factory: 'O4',
 };
 // Kinds Hosts register outside the Playground list (the Workflow Definition reference Host).
 const others: readonly RegisteredKind[] = [registerKind(workflowDefinitionKind)];

@@ -1026,6 +1026,24 @@ export function typedEditOperations<C, Op extends { type: string }>(options: {
     },
   );
 }
+/**
+ * A `typedEditOperations` check for "put" operations that add or replace by ID: an agent may
+ * only replace an item that exists (`type` → the field holding the item and the list it is in).
+ */
+export function replaceOnly<C>(
+  puts: Readonly<Record<string, readonly [field: string, list: (content: C) => unknown]>>,
+): (edit: { type: string } & Record<string, unknown>, content: C) => string | undefined {
+  return (edit, content) => {
+    const put = puts[edit.type];
+    if (!put) return undefined;
+    const [field, list] = put;
+    const id = (edit[field] as { id?: unknown } | undefined)?.id;
+    const items = list(content);
+    const exists =
+      Array.isArray(items) && items.some((item) => (item as { id?: unknown })?.id === id);
+    return exists ? undefined : `${edit.type} may only replace an existing ${field}`;
+  };
+}
 /** A request for an `editBatchOperations` operation. */
 export const editBatchRequest = (id: string, edits: unknown[]): OperationRequest => ({
   id,
