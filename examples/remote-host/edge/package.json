@@ -3,7 +3,7 @@
   "name": "oep-edge-contract-tests",
   "type": "module",
   "scripts": {
-    "test": "node --test check.mjs"
+    "test": "node --test check.mjs refresh-check.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-oauth-provider": "1.4.2",

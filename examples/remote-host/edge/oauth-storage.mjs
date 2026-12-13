@@ -1,7 +1,8 @@
 // Local adapter for the OSS provider's storage API. No Workers KV binding.
 // All operations for a grant must use the same object, including validation.
 import { DurableObject } from 'cloudflare:workers';
-import { OAuthAuthorizationServer } from '@cloudflare/workers-oauth-provider';
+import { currentGrant, exchangeToken } from './token-policy.mjs';
+import { OAuthError, OAuthAuthorizationServer } from '@cloudflare/workers-oauth-provider';
 
 function providerStorage(tx, afterRead) {
   const now = Math.floor(Date.now() / 1000);
@@ -93,9 +94,13 @@ export class Authorization extends DurableObject {
         const api = server.getOAuthApi({ OAUTH_KV: providerStorage(tx) });
         const before = await delegations(api, subject);
         const pending = [];
-        const result = await fn(
-          { OAUTH_KV: providerStorage(tx, afterRead) },
-          { waitUntil: (job) => pending.push(job) },
+        const env = {
+          OAUTH_KV: providerStorage(tx, afterRead),
+          current: (auth) => currentGrant(this.env.DB, subject, auth),
+        };
+        const ctx = { waitUntil: (job) => pending.push(job) };
+        const result = await fn(env, (fields) =>
+          exchangeToken({ server, issuer, resource, subject, tx, env, ctx, api, before }, fields),
         );
         for (const task of pending) await task;
         const after = await delegations(api, subject);
@@ -116,4 +121,15 @@ export const server = new OAuthAuthorizationServer({
   clientIdMetadataDocumentEnabled: false,
   scopesSupported: ['oep:read', 'oep:prepare'],
   accessTokenTTL: 300,
+  refreshTokenTTL: 0,
+  async tokenExchangeCallback({ env, grantType, grantId, clientId, userId, props }) {
+    if (
+      !(await env.current({ userId, props })) ||
+      (grantType === 'refresh_token' && props.offline !== true)
+    )
+      throw new OAuthError('invalid_grant', { description: 'Authorization no longer valid' });
+    env.verifiedGrant({ grantId, clientId, userId, delegation: props.delegation });
+    if (grantType === 'authorization_code' && props.offline === true)
+      return { refreshTokenTTL: 3600 };
+  },
 });

@@ -23,10 +23,13 @@ test('local Worker contracts', async (t) => {
     db.prepare("INSERT INTO entitlement VALUES ('synthetic','oep',1,1)"),
     db.prepare("INSERT INTO artifact VALUES ('c','synthetic','oep',1)"),
   ]);
-  const grant = async (subject = 'synthetic') => {
+  const grant = async (subject = 'synthetic', offline = false) => {
     const verifier = randomBytes(32).toString('base64url');
     const challenge = createHash('sha256').update(verifier).digest('base64url');
-    return { ...(await call('issue', { challenge, loginEpoch: 1 }, 200, subject)), verifier };
+    return {
+      ...(await call('issue', { challenge, loginEpoch: 1, offline }, 200, subject)),
+      verifier,
+    };
   };
   await t.test(
     'same code redeemed concurrently grants at most one token; replay invalidates it',
@@ -309,12 +312,17 @@ test('local Worker contracts', async (t) => {
     db.prepare('INSERT INTO identity VALUES (?,1)').bind(second),
     db.prepare("INSERT INTO entitlement VALUES (?,'oep',1,1)").bind(second),
   ]);
-  for (const cause of ['replay', 'revoke']) {
+  for (const cause of ['replay', 'revoke', 'refresh']) {
     await t.test(
       cause + ' survives D1 failure and blocks cached authority until recovery',
       async () => {
-        const auth = await grant();
-        const { token } = await call('exchange', auth);
+        const auth = await grant('synthetic', cause === 'refresh');
+        const { token, refresh } = await call('exchange', auth);
+        if (cause === 'refresh') {
+          assert.ok(refresh);
+          auth.refresh = refresh;
+          assert.equal((await call('refresh', auth)).status, 200);
+        }
         const principal = await call('principal', { token });
         assert.ok(principal);
         await db
@@ -356,11 +364,8 @@ test('local Worker contracts', async (t) => {
           )
           .run();
         try {
-          assert.deepEqual(
-            await call(cause === 'replay' ? 'exchange' : 'revoke', auth, 503),
-            pending,
-          );
-          if (cause === 'replay') {
+          assert.deepEqual(await call(cause === 'replay' ? 'exchange' : cause, auth, 503), pending);
+          if (cause !== 'revoke') {
             await local.start();
             db = local.db;
           }

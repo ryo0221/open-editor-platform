@@ -1,5 +1,6 @@
 // Exclusively for the local Miniflare test. Synthetic consent, no public routes.
 import { ProductStore } from './product-store.mjs';
+import { generations } from './token-policy.mjs';
 import { server, issuer, resource, unavailable } from './oauth-storage.mjs';
 const { Request, Response, URL, URLSearchParams } = globalThis;
 const callback = 'https://client.example/return';
@@ -30,23 +31,15 @@ export class TestIssuer extends ProductStore {
     };
     const data = await this.transact(
       subject,
-      async (env, ctx) => {
+      async (env, exchange) => {
         const api = server.getOAuthApi(env);
-        const epoch = () =>
-          this.env.DB.prepare(
-            'SELECT epoch FROM identity WHERE id=? AND NOT EXISTS (SELECT 1 FROM identity_hold WHERE subject=identity.id)',
-          )
-            .bind(subject)
-            .first('epoch');
         const current = async (token) => {
           const auth = await server.validateToken(resource, token, env);
-          return auth && auth.userId === subject && auth.props.identityEpoch === (await epoch())
-            ? auth
-            : null;
+          return (await env.current(auth)) ? auth : null;
         };
         if (action === 'issue') {
           // This internal driver simulates prior login and consent.
-          const identityEpoch = await epoch();
+          const { identityEpoch, productEpoch } = (await generations(this.env.DB, subject)) ?? {};
           if (!identityEpoch || identityEpoch !== args.loginEpoch) return null;
           const { clientId } = await api.createClient({
             redirectUris: [callback],
@@ -70,30 +63,24 @@ export class TestIssuer extends ProductStore {
             userId: subject,
             scope: ['oep:read', 'oep:prepare'],
             metadata: { delegation },
-            props: { identityEpoch, productEpoch: 1, delegation },
+            props: { identityEpoch, productEpoch, delegation, offline: args.offline === true },
           });
           return { clientId, code: new URL(auth.redirectTo).searchParams.get('code') };
         }
-        if (action === 'exchange') {
-          const res = await server.fetch(
-            new Request(issuer + '/oauth/token', {
-              method: 'POST',
-              body: new URLSearchParams({
-                client_id: args.clientId,
-                code: args.code,
-                code_verifier: args.verifier,
-                resource,
-                grant_type: 'authorization_code',
-                redirect_uri: callback,
-              }),
-            }),
-            env,
-            ctx,
-          );
-          const { access_token, error } = await res.json();
-          if (access_token && !(await current(access_token)))
+        if (action === 'exchange' || action === 'refresh') {
+          const fields =
+            action === 'exchange'
+              ? {
+                  code: args.code,
+                  code_verifier: args.verifier,
+                  grant_type: 'authorization_code',
+                  redirect_uri: callback,
+                }
+              : { grant_type: 'refresh_token', refresh_token: args.refresh };
+          const result = await exchange({ client_id: args.clientId, ...fields });
+          if (result.token && !(await current(result.token)))
             return { status: 400, error: 'invalid_grant', paused };
-          return { status: res.status, token: access_token, error, paused };
+          return { ...result, paused };
         }
         if (action === 'principal' || action === 'valid') {
           const auth = await current(args.token);
@@ -108,7 +95,7 @@ export class TestIssuer extends ProductStore {
         }
         throw Error('unknown fixture');
       },
-      action === 'exchange' && args.pause ? pause : undefined,
+      args.pause ? pause : undefined,
     );
     return reply(data);
   }
