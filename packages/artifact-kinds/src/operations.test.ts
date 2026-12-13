@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { contentHash } from '@editor-platform/artifact-core';
 import type { OperationsAdapter } from '@editor-platform/extension-contract';
 import { EditorSession, transaction, type ProposalDiffAdapter } from '@editor-platform/editor-core';
@@ -373,6 +373,85 @@ describe('agent-operations-design K1・K2・K5（O1）', () => {
     expect(
       await run('board', [patch([{ op: 'add', path: '/__proto__', value: '{}' }])]),
     ).toMatchObject({ reason: 'missing-target' });
+  });
+
+  describe('P1 whole-proposal checks', () => {
+    const setup = (checkRequest: (list: readonly OperationRequest[]) => readonly string[]) => {
+      const adapter = board.operations!.adapter;
+      const checkInput = vi.fn(adapter.checkInput);
+      const command = vi.fn(adapter.command);
+      const kind = registerKind({
+        ...board,
+        operations: { ...board.operations!, checkRequest, adapter: { checkInput, command } },
+      }) as PrepareKind<Board>;
+      const prepare = async (operations: OperationRequest[]) =>
+        prepareOperations(
+          kind,
+          { content, base: await baseOf(content) },
+          { id: 'p', summary: '', platform: PLATFORM, operations },
+        );
+      return { prepare, checkInput, command };
+    };
+
+    it('rejects a malformed later input before calling any package hook', async () => {
+      const checkRequest = vi.fn(() => []);
+      const { prepare, checkInput, command } = setup(checkRequest);
+      for (const invalid of [
+        note('n3', 'x'.repeat(21000)),
+        patch([{ op: 'replace', path: '/title', value: '"new"' }]),
+      ]) {
+        expect(await prepare([note('n2'), invalid])).toMatchObject({
+          status: 'refused',
+          reason: 'invalid-input',
+          index: 1,
+        });
+      }
+      expect(checkRequest).not.toHaveBeenCalled();
+      expect(checkInput).not.toHaveBeenCalled();
+      expect(command).not.toHaveBeenCalled();
+    });
+
+    it('checks, executes and records one deeply frozen copy, leaving caller data mutable', async () => {
+      const ops = [note('n2')];
+      const check = vi.fn((_list: readonly OperationRequest[]) => []);
+      const { prepare, checkInput, command } = setup(check);
+      const result = await prepare(ops);
+      if (result.status !== 'ready') throw Error(result.message);
+      expect(check).toHaveBeenCalledTimes(1);
+      const [seen] = check.mock.calls[0];
+      expect(seen).not.toBe(ops);
+      expect(seen[0]).not.toBe(ops[0]);
+      expect(seen[0].input).not.toBe(ops[0].input);
+      for (const value of [seen, seen[0], seen[0].input]) expect(Object.isFrozen(value)).toBe(true);
+      for (const value of [ops, ops[0], ops[0].input]) expect(Object.isFrozen(value)).toBe(false);
+      expect(checkInput.mock.calls[0][1]).toBe(seen[0].input);
+      expect(command.mock.calls[0][1]).toBe(seen[0].input);
+      expect(result.record.operations).toBe(seen);
+    });
+
+    it('refuses a mutating check before any command and preserves the original request', async () => {
+      const ops = [note('n2')];
+      const { prepare, command } = setup((list) => {
+        (list[0].input as { text: string }).text = 'changed';
+        return [];
+      });
+      expect(await prepare(ops)).toMatchObject({ status: 'refused', reason: 'command-failed' });
+      expect(ops).toEqual([note('n2')]);
+      expect(command).not.toHaveBeenCalled();
+    });
+
+    it('stops before the first command when the whole proposal exceeds its limit', async () => {
+      const { prepare, checkInput, command } = setup((list) =>
+        list.length > 1 ? ['too many'] : [],
+      );
+      expect(await prepare([note('n2'), note('n3')])).toMatchObject({
+        status: 'refused',
+        reason: 'invalid-input',
+        message: 'too many',
+      });
+      expect(checkInput).not.toHaveBeenCalled();
+      expect(command).not.toHaveBeenCalled();
+    });
   });
 
   it('P1 the Host content is never changed: package code sees frozen values, and a mutating adapter is refused', async () => {

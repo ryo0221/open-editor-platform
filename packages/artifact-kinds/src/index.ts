@@ -95,6 +95,7 @@ export function registerKind<C>(definition: KindDefinition<C>): RegisteredKind {
               ? { patch: deepFreeze({ writable: [...operations.patch.writable] }) }
               : {}),
             ...(operations.checkChange ? { checkChange: operations.checkChange } : {}),
+            ...(operations.checkRequest ? { checkRequest: operations.checkRequest } : {}),
             ...(operations.review ? { review: operations.review } : {}),
             ...(operations.conformance ? { conformance: operations.conformance } : {}),
           }),

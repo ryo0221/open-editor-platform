@@ -1,3 +1,4 @@
+import { canonicalJson } from '@editor-platform/artifact-core';
 import {
   editBatchRequest,
   replaceOnly,
@@ -47,6 +48,21 @@ function check(action: AnimationAction2 & Record<string, unknown>, content: Anim
     if (closed) return `layer.patch may not change ${closed}`;
   }
   return existingTrack(action, content);
+}
+
+/**
+ * Checked on the whole result, whatever action got there (Ryo on #188): the pinned sources, the
+ * assets and the public inputs stay as they were. Removing a layer that was the last user of a
+ * source, an asset or a public input would drop it with the layer, so that removal stays with
+ * people too.
+ */
+export function animationChangeProblems(before: AnimationContent, after: AnimationContent) {
+  if (before.schemaVersion !== 2 || after.schemaVersion !== 2) return [];
+  const out: string[] = [];
+  for (const field of ['sources', 'assets', 'publicInputs'] as const)
+    if (canonicalJson(before[field]) !== canonicalJson(after[field]))
+      out.push(`the animation's ${field} stay with people (this change would drop or alter them)`);
+  return out;
 }
 
 const apply = (content: AnimationContent, action: AnimationAction2): AnimationContent =>
@@ -104,6 +120,7 @@ export const animationOperations: KindOperations<AnimationContent> = {
     apply,
     check,
   }),
+  checkChange: animationChangeProblems,
   conformance: {
     content: animationSample,
     operationsFor: (content) => example(content, [])?.operations ?? [],

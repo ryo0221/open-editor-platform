@@ -125,6 +125,8 @@ export const geoOperations: KindOperations<GeoDocument> = {
     types: GEO_AGENT_TYPES,
     apply,
     check,
+    // One proposal is one atomic Geo command: the model's cap on actions per batch holds for it.
+    maxEdits: GEO_BUDGETS.actions,
   }),
   conformance: {
     content: geoSample,

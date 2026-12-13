@@ -43,6 +43,12 @@ export interface KindOperations<C> {
    */
   checkChange?(before: C, after: C): readonly string[];
   /**
+   * The kind's limits on one whole proposal (all its operations together), checked before any
+   * operation runs, for example a model's cap on one atomic command. Problems refuse the proposal
+   * as invalid input.
+   */
+  checkRequest?(operations: readonly OperationRequest[]): readonly string[];
+  /**
    * The kind's own review diff (its domain adapter). Without it every Host reviews the kind's
    * proposals with the shared structural diff ({@link reviewDiffOf}); no Editor writes its own.
    */
@@ -156,6 +162,8 @@ export function kindOperationProblems(operations: KindOperations<unknown>): stri
   }
   if (operations.checkChange !== undefined && typeof operations.checkChange !== 'function')
     problems.push('checkChange must be a function');
+  if (operations.checkRequest !== undefined && typeof operations.checkRequest !== 'function')
+    problems.push('checkRequest must be a function');
   const c = operations.conformance;
   if (
     !c ||
@@ -604,7 +612,6 @@ export async function prepareOperations<C>(
   const operations = kind.operations as KindOperations<unknown> | undefined;
   const declarations = declarationsOf(operations);
   const requested: OperationRequest[] = [];
-  let working = source;
   for (let i = 0; i < list.length; i++) {
     const r = list[i];
     const problems = plain(r)
@@ -616,6 +623,19 @@ export async function prepareOperations<C>(
     // Package code gets a frozen copy of the input too, and the record keeps that copy.
     const input = deepFreeze(clone(r.input));
     requested.push(deepFreeze({ id: r.id, version: r.version, input }));
+  }
+  // Only validated, frozen inputs reach package code. Execute and record the same snapshot.
+  Object.freeze(requested);
+  try {
+    const whole = operations?.checkRequest?.(requested) ?? [];
+    if (whole.length) return refuse('invalid-input', whole[0]);
+  } catch (e) {
+    return refuse('command-failed', e instanceof Error ? e.message : String(e));
+  }
+  let working = source;
+  for (let i = 0; i < requested.length; i++) {
+    const r = requested[i];
+    const input = r.input;
     let command: EditorCommand<C>;
     let next: C;
     try {
@@ -1001,8 +1021,14 @@ export function typedEditOperations<C, Op extends { type: string }>(options: {
    * the model's shape check, or a lock the ordinary editor keeps).
    */
   check?: (edit: Op & Record<string, unknown>, content: C) => string | undefined;
-}): Pick<KindOperations<C>, 'declarations' | 'adapter'> {
-  return editBatchOperations<C>(
+  /**
+   * The most edits in one proposal, counted over all its `<id>` operations together (a kind whose
+   * model caps one atomic command uses it; one proposal is one command). Default: 64 per batch.
+   */
+  maxEdits?: number;
+}): Pick<KindOperations<C>, 'declarations' | 'adapter' | 'checkRequest'> {
+  const { maxEdits } = options;
+  const batch = editBatchOperations<C>(
     options.id,
     options.title,
     (content, edits) => {
@@ -1032,6 +1058,7 @@ export function typedEditOperations<C, Op extends { type: string }>(options: {
       });
     },
     {
+      ...(options.maxEdits === undefined ? {} : { maxEdits: options.maxEdits }),
       checkEdit: (edit) =>
         edit &&
         typeof edit === 'object' &&
@@ -1041,6 +1068,27 @@ export function typedEditOperations<C, Op extends { type: string }>(options: {
           : 'must be an object with a type',
     },
   );
+  if (maxEdits === undefined) return batch;
+  return {
+    ...batch,
+    checkRequest: (requests) => {
+      let total = 0;
+      for (const r of requests) {
+        if (!r || typeof r !== 'object' || r.id !== options.id) continue;
+        try {
+          const edits = JSON.parse((r.input as { edits: string }).edits) as unknown;
+          if (Array.isArray(edits)) total += edits.length;
+        } catch {
+          // A batch that is not JSON is refused by its own input check.
+        }
+      }
+      return total > maxEdits
+        ? [
+            `one proposal may hold at most ${maxEdits} ${options.id} edits in all; it holds ${total}`,
+          ]
+        : [];
+    },
+  };
 }
 /**
  * A `typedEditOperations` check for "put" operations that add or replace by ID: an agent may

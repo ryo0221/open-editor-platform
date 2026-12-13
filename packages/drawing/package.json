@@ -10,6 +10,7 @@
     "./kind": "./src/kind.ts"
   },
   "dependencies": {
+    "@editor-platform/artifact-core": "*",
     "@editor-platform/artifact-kinds": "*",
     "@editor-platform/drawing-core": "*",
     "@editor-platform/editor-core": "*",
