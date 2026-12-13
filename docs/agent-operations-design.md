@@ -170,7 +170,7 @@ operationConformanceProblems(kind, sample, operations): string[]   // 各種類�
 | O2  | O2a：K4（構造の差分の adapter）と `design.intents`。O2b：Structured Graph・Workflow Definition の指示を `*.intents` に（Workflow Definition は `./kind` が無いので、headless の `./kind` も足す）                                                      | 2 PR    |
 | O3  | 事務の種類の意味の操作。O3a：structured-data・whiteboard・mindmap と、適合試験を必須にする仕組み・対応表。O3b：document・slide・schedule。O3c：estimate・analysis・business-process・business-finance・kpi-tree・fiction-map と react-ui・review・file | 3 PR    |
 | O4  | 技術の種類（cad・bim ほか 11）のパラメータの操作                                                                                                                                                                                                       | 2〜3 PR |
-| O5  | 種類ごとの宣言の一覧と、PaoBub への版上げ（PaoBub 側の段の前提）                                                                                                                                                                                       | 1 PR    |
+| O5  | O5a：共通の宣言一覧と PaoBub への版上げ。O5b：外部 Host 向け headless SDK。O5c：独立 Host・MCP・埋め込みの参照実装。O5d：公開前検証と互換性・配布の準備。                                                                                                                          | 4 段（PR は分割可） |
 
 ### 3.1 O3 からの約束（Ryo 2026-12-12 13:11Z）
 
@@ -221,3 +221,42 @@ Editor が増えても PaoBub のコード・MCP の道具・案の管理の仕�
 O5 で、種類ごとに次の 5 つの対応を一覧にする（`operationsOf` と各種類の試験から作り、手で書かない）：
 操作の宣言（意味の操作の数・`content.patch` の書き換えてよい場所）／入力の確かめ（宣言・`checkInput`・`checkChange`）／
 差分（domain の adapter か構造の差分か）／採用（`acceptProposal` で採れるか）／Undo（1 回で戻るか）。
+
+
+### 7.1 O5 の拡張：PaoBub 以外の Host にも開く（2026-12-13）
+
+OEP を PaoBub 専用の操作基盤にしない。PaoBub は共通契約を使う代表的な Host の一つとし、
+他の製品・AI agent・独立したアプリからも同じ Editor の宣言と検証を使えるようにする。
+O4c の受入後の対応範囲は 31 種類中 29 種類（Review と File は理由付きで操作なし）。
+これは宣言された操作の対応範囲であり、各 Editor の全編集機能を AI に開くことではない。
+
+O5a と外部公開準備を分ける。O5a の固定版を PaoBub に渡すために O5b〜O5d の完了や公開を待たない。
+PaoBub 側の実装時期は従来どおり §4 と PaoBub 側のリファクタリング・受入条件に従う。
+O5b〜O5d は O5a の共通契約に依存し、独立に進められる単位は並行する。
+操作処理を SDK・MCP・埋め込み用に作り直さず、既存 package の公開の口を正本とする。
+
+| 段 | 成果物 | 受入の条件 |
+| --- | --- | --- |
+| O5a：宣言一覧と PaoBub 連携 | §7 の対応表、機械可読な操作カタログ、固定版・導入差分 | O4c の受入、全 31 種類の登録と 29 種類の操作契約の照合、対象外 2 種類と免除・未実施の理由、PaoBub への版上げに必要な情報が揃う |
+| O5b：外部 Host 向け headless SDK | 公開 API、型・操作宣言の schema、配布単位、依存関係とビルド手順、互換性方針 | 独立した Node Host が公開 entrypoint だけで操作を発見し、準備・差分・再検証・結果照合できる。PaoBub・Playground・React UI に依存しない |
+| O5c：外部接続の見本 | 最小 headless Host、汎用 MCP Server の参照実装、既存の埋め込み Host の操作提案例、導入ガイド | いずれも O5b の同じ契約を利用し、操作の一覧を手で持たない。外部 Host で準備から採用・保存・Undo までの経路（画面を持たない Host の履歴を含む）と拒否経路を検証する |
+| O5d：公開準備 | パッケージの配布候補、適合試験、公開文書・制限一覧、リリース候補の検査記録 | clean な外部 consumer への導入と検査を再現できる。配布候補の依存・版・ライセンス・来歴・セキュリティを確認し、公開可否を判断できる記録が揃う |
+
+#### 共通契約と公開 API
+
+- `operationsOf`、`prepareOperations`、`reviewDiffOf`、`recheckPrepared`、`matchesPrepared`、`kindConformanceProblems` を起点に、既存公開 entrypoint を調べる。必要な場合だけ薄い公開 facade を設ける。外の Host が内部ソースや Playground の registry を import する前提を置かない。
+- カタログは同じ registry・宣言・適合試験から生成する。kind、操作 ID・版、入力の形、意味の操作と直接 patch の区別、書ける場所、差分の種類、対応・対象外・免除の理由、契約・platform の版を明示する。配布候補と文書の一致を試験する。
+- Headless の配布に必要な依存の閉包・公開 entrypoint・型・Node の対応範囲を確認し、実際に独立した consumer に導入して試す。現行の private workspace をそのまま npm に公開できるとは仮定しない。パッケージ名・配布先・版の付け方は既存の公開方針を調査して決める。
+- API・宣言 schema・native content の互換性と破壊的変更の扱い、廃止予告、固定版への復帰を文書化する。準備した案を別の版や契約で無条件に採ることは禁止する。
+
+#### 外部 Host・MCP・埋め込みの境界
+
+- OEP は AI の実行、prompt、認証、権限、承認の規則、永続化・組織管理を持たない。Host は元の成果物・版・現在の中身・実行者の権限を確かめ、採用・保存時の同一性と履歴を保証する。検証済みの案を権限や承認の代わりにしない。
+- MCP は宣言の発見、Host が許した成果物の参照、操作案の準備・差分・状態参照の共通の口を持つ参照実装とする。Editor 別の道具を列挙して実装しない。採用は Host の承認・採用経路を通し、MCP を直接書込みの裏口にしない。任意の file path・コード実行を公開せず、入力・応答の予算と拒否理由を明示する。
+- 埋め込みは既存の Surface と `ArtifactEditor`・履歴を利用する。独自の保存・差分・Undo を増やさない。外部 Host が新しい Editor の登録を読み取るだけで同じ道を使えることを検証する。
+
+#### 検証・公開の条件
+
+- O3 以降の 6 項目の適合試験を保持する。外部 consumer からも全対象 kind の登録と宣言を確認し、代表的な事務・技術系 Editor と Workflow Definition を使う正常系、版・内容の不一致、記録改変、未知の操作・版、書込み範囲外、権限拒否、途中失敗、採用結果の不一致、Undo の負例を検査する。Review と File は操作を提供しないことを確かめる。skip・未実施・免除は成功に数えない。
+- 実装の追加に合わせて関連単体・適合・外部 consumer の E2E と必要な既存ゲートを流し、対象 SHA・実行環境・結果・残課題を記録する。同じ保証を二重に実装・検査しない。
+- O5d は正式な公開の準備までとする。[OSS Preview の公開条件](release/OSS-PREVIEW-GATE.md)、[開発とリリース](../DEVELOPMENT.md)、[商用 OEM の公開条件](release/COMMERCIAL-OEM-GATE.md) と [商用β方針](../BETA-COMMERCIAL-POLICY.md) を維持する。AGPLv3 の公開ソースと別契約による商用 OEM を区別し、第三者権利・再許諾範囲も確認する。正式な npm 配布・β/GA 宣言・商用契約の開始は別途受入・判断を要し、この計画の受入だけでは行わない。
