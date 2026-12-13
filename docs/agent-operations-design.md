@@ -229,6 +229,8 @@ O5 で、種類ごとに次の 5 つの対応を一覧にする（`operationsOf`
 
 O5a では生成済みの `docs/agent-operations-support.md` に採用と Undo の列を追加し、kind ごとの E2E・headless 採用試験・単体適合試験の実行記録から生成する。各列は実際の検査経路、対象版、成功・失敗・単体のみ・NOT RUN・対象外（理由）を区別する。Simulation の Playground demo は現時点で NOT RUN であり、単体の成功から UI 採用・Undo の実証済みとはしない。対応表と機械可読カタログは同じ登録情報・検査結果を使う。
 
+O5a の実装：`apps/playground/src/kinds/operations-coverage.test.ts` が 1 回の実行で `docs/agent-operations-support.md` と `docs/agent-operations-catalog.json`（`oep.agent-operations-catalog@1`）を書く。共通適合試験は `operationConformanceReport` / `kindConformanceReport` で規則ごとに pass・fail・not-run・exempt を返し、採用（headless）は `identical` と `recheck`、Undo（headless）は `undo` の結果をそのまま使う。準備が拒否された見本では、準備後の規則は not-run とし成功に数えない。Host 入力は `KindDefinition.hostInputs`（名前・型・必須か・影響先 create/validate/operations/samples）で宣言し、カタログに載せる。画面 E2E の列は kind ごとの spec と試験名を示し、生成時にその試験名が spec にあることを検査する。E2E の成否は単体の生成では得られないため表には書かず、各 PR の検証記録に残す（E2E の JSON 結果から列を作るのは PaoBub への版上げ時に要否を決める）。
+
 ### 7.1 O5 の拡張：PaoBub 以外の Host にも開く（2026-12-13）
 
 OEP を PaoBub 専用の操作基盤にしない。PaoBub は共通契約を使う代表的な Host の一つとし、

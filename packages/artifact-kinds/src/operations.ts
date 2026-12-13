@@ -830,7 +830,32 @@ const exemptOf = (v: unknown): string | undefined =>
   v && typeof v === 'object' && !Array.isArray(v) && 'exempt' in v
     ? String((v as { exempt: unknown }).exempt)
     : undefined;
-export async function operationConformanceProblems<C>(
+/**
+ * The shared conformance rules, each reported on its own (docs/agent-operations-design.md §2.5,
+ * O5a): the sample is prepared; the source never changes; outside places are refused; a refused
+ * operation refuses the whole request; the checked result, the record, the reviewed diff and the
+ * adopted content are the same; the domain diff reviews it; the recheck before adoption holds; a
+ * changed contract stops an old proposal; one Undo returns to the source.
+ */
+export type ConformanceRule =
+  | 'prepared'
+  | 'source-unchanged'
+  | 'outside-refused'
+  | 'atomic'
+  | 'identical'
+  | 'diff'
+  | 'recheck'
+  | 'contract-change'
+  | 'undo';
+/** A rule that ran and held, failed, was not run (the sample was refused), or is exempt. */
+export type ConformanceRuleStatus = 'pass' | 'fail' | 'not-run' | 'exempt';
+export interface ConformanceReport {
+  readonly problems: readonly string[];
+  readonly rules: Readonly<Record<ConformanceRule, ConformanceRuleStatus>>;
+  readonly outsideExempt?: string;
+  readonly diffExempt?: string;
+}
+export async function operationConformanceReport<C>(
   kind: PrepareKind<C>,
   content: C,
   operations: readonly OperationRequest[],
@@ -838,17 +863,22 @@ export async function operationConformanceProblems<C>(
     outside: ConformanceSample<readonly OperationRequest[]>;
     diff: ConformanceSample<ProposalDiffAdapter<C>>;
   },
-): Promise<string[]> {
+): Promise<ConformanceReport> {
   const out: string[] = [];
+  const failed = new Set<ConformanceRule>();
+  const fail = (rule: ConformanceRule, message: string) => {
+    failed.add(rule);
+    out.push(message);
+  };
   const outsideExempt = exemptOf(samples.outside);
   const diffExempt = exemptOf(samples.diff);
   const outside =
     outsideExempt === undefined ? (samples.outside as readonly OperationRequest[]) : [];
   const diff = diffExempt === undefined ? (samples.diff as ProposalDiffAdapter<C>) : undefined;
   if (outsideExempt !== undefined ? !outsideExempt.trim() : !outside.length)
-    out.push('no outside sample and no reason it is exempt');
+    fail('outside-refused', 'no outside sample and no reason it is exempt');
   if (diffExempt !== undefined ? !diffExempt.trim() : !diff)
-    out.push('no diff adapter and no reason it is exempt');
+    fail('diff', 'no diff adapter and no reason it is exempt');
   const before = canonicalJson(content);
   const base = {
     artifactId: 'conformance',
@@ -859,32 +889,34 @@ export async function operationConformanceProblems<C>(
   const request = { id: 'conformance', summary: 'conformance', operations, platform };
   const one = await prepareOperations(kind, { content, base }, request, diff);
   const two = await prepareOperations(kind, { content, base }, request, diff);
-  if (canonicalJson(content) !== before) out.push('preparing changed the source content');
-  if (one.status !== 'ready') out.push(`the sample was refused: ${one.message}`);
+  if (canonicalJson(content) !== before)
+    fail('source-unchanged', 'preparing changed the source content');
+  if (one.status !== 'ready') fail('prepared', `the sample was refused: ${one.message}`);
   else {
     if (two.status !== 'ready' || two.record.digest !== one.record.digest)
-      out.push('the same request gave a different record');
+      fail('identical', 'the same request gave a different record');
     const adopted = one.command.apply(clone(content) as C);
     if (
       !(await matchesPrepared(one.record, one.result)) ||
       !(await matchesPrepared(one.record, adopted))
     )
-      out.push('the checked result, the record and the adopted content differ');
+      fail('identical', 'the checked result, the record and the adopted content differ');
     const reviewed = one.review.review;
     if (diff && one.review.status !== 'diff')
-      out.push(
+      fail(
+        'diff',
         `the domain diff did not review the sample: ${reviewed.status === 'refused' ? reviewed.message : ''}`,
       );
     if (
       reviewed.status === 'ready' &&
       !(await matchesPrepared(one.record, reviewed.preview.content))
     )
-      out.push('the reviewed diff does not show the checked result');
+      fail('identical', 'the reviewed diff does not show the checked result');
     const session = new EditorSession(content);
     session.execute(one.command);
     session.undo();
     if (canonicalJson(session.content) !== before)
-      out.push('one Undo does not return to the source');
+      fail('undo', 'one Undo does not return to the source');
     const changed = {
       ...kind,
       operations: {
@@ -894,12 +926,13 @@ export async function operationConformanceProblems<C>(
     } as PrepareKind<C>;
     const same = await recheckPrepared(kind, one.record, { content, base }, platform, diff);
     if (!same.ok || !(await matchesPrepared(one.record, same.result)))
-      out.push(
+      fail(
+        'recheck',
         `the recheck before adoption did not hold: ${same.ok ? 'result differs' : same.message}`,
       );
     const recheck = await recheckPrepared(changed, one.record, { content, base }, platform, diff);
     if (recheck.ok || recheck.reason !== 'contract-changed')
-      out.push('a changed operation contract did not stop the old proposal');
+      fail('contract-change', 'a changed operation contract did not stop the old proposal');
   }
   if (outside.length) {
     const refused = await prepareOperations(
@@ -909,7 +942,7 @@ export async function operationConformanceProblems<C>(
       diff,
     );
     if (refused.status !== 'refused' || refused.reason !== 'not-writable')
-      out.push('a change outside the writable places was not refused');
+      fail('outside-refused', 'a change outside the writable places was not refused');
   }
   const failing = await prepareOperations(
     kind,
@@ -920,9 +953,42 @@ export async function operationConformanceProblems<C>(
     },
   );
   if (failing.status !== 'refused' || failing.index !== operations.length)
-    out.push('a refused last operation did not refuse the whole request');
-  if (canonicalJson(content) !== before) out.push('a refused request changed the source content');
-  return out;
+    fail('atomic', 'a refused last operation did not refuse the whole request');
+  if (canonicalJson(content) !== before)
+    fail('source-unchanged', 'a refused request changed the source content');
+  const ran = one.status === 'ready';
+  const status = (rule: ConformanceRule, exempt?: string): ConformanceRuleStatus =>
+    failed.has(rule)
+      ? 'fail'
+      : exempt !== undefined
+        ? 'exempt'
+        : !ran && !['prepared', 'source-unchanged', 'outside-refused', 'atomic'].includes(rule)
+          ? 'not-run'
+          : 'pass';
+  const rules = Object.freeze({
+    prepared: status('prepared'),
+    'source-unchanged': status('source-unchanged'),
+    'outside-refused': status('outside-refused', outsideExempt),
+    atomic: status('atomic'),
+    identical: status('identical'),
+    diff: status('diff', diffExempt),
+    recheck: status('recheck'),
+    'contract-change': status('contract-change'),
+    undo: status('undo'),
+  } satisfies Record<ConformanceRule, ConformanceRuleStatus>);
+  return Object.freeze({
+    problems: Object.freeze(out),
+    rules,
+    ...(outsideExempt === undefined ? {} : { outsideExempt }),
+    ...(diffExempt === undefined ? {} : { diffExempt }),
+  });
+}
+
+/** The problems of {@link operationConformanceReport} (empty when every rule that ran passed). */
+export async function operationConformanceProblems<C>(
+  ...args: Parameters<typeof operationConformanceReport<C>>
+): Promise<string[]> {
+  return [...(await operationConformanceReport(...args)).problems];
 }
 
 /** The diff every Host reviews a kind's proposals with: its own, else the shared structural diff. */
@@ -935,12 +1001,40 @@ export function reviewDiffOf<C>(kind: PrepareKind<C> | undefined): ProposalDiffA
  * declares operations runs this (each package's test and the Hosts' coverage test).
  */
 export async function kindConformanceProblems<C>(kind: PrepareKind<C>): Promise<string[]> {
+  const report = await kindConformanceReport(kind);
+  return report ? [...report.problems] : ['the kind has no conformance samples'];
+}
+
+/**
+ * The same check, rule by rule (the support table and the catalog are written from it), or
+ * undefined when the kind has no samples. A sample without operations fails `prepared`.
+ */
+export async function kindConformanceReport<C>(
+  kind: PrepareKind<C>,
+): Promise<ConformanceReport | undefined> {
   const samples = kind.operations?.conformance as KindConformance<C> | undefined;
-  if (!samples) return ['the kind has no conformance samples'];
+  if (!samples) return undefined;
   const content = samples.content();
   const operations = samples.operationsFor?.(content) ?? samples.operations ?? [];
-  if (!operations.length) return ['the conformance sample has no operations'];
-  return operationConformanceProblems(kind, content, operations, {
+  if (!operations.length) {
+    const rules = Object.fromEntries(
+      (
+        [
+          'prepared',
+          'source-unchanged',
+          'outside-refused',
+          'atomic',
+          'identical',
+          'diff',
+          'recheck',
+          'contract-change',
+          'undo',
+        ] as const
+      ).map((r) => [r, r === 'prepared' ? 'fail' : 'not-run']),
+    ) as Record<ConformanceRule, ConformanceRuleStatus>;
+    return { problems: ['the conformance sample has no operations'], rules };
+  }
+  return operationConformanceReport(kind, content, operations, {
     outside: samples.outside,
     diff: reviewDiffOf(kind),
   });

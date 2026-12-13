@@ -43,6 +43,27 @@ export interface KindDefinition<C> {
    * Without it the kind still accepts the shared `content.patch`.
    */
   operations?: KindOperations<C>;
+  /**
+   * What the Host must supply before this kind exists (docs/agent-operations-design.md §7.1, O5a):
+   * listed in the operations catalog so another Host knows what to inject. Absent: none.
+   */
+  hostInputs?: readonly KindHostInput[];
+}
+
+/** One input a Host supplies to a kind factory (a kernel build, a time zone, a resolver). */
+export interface KindHostInput {
+  /** The factory parameter. */
+  name: string;
+  /** Its TypeScript type, as the factory declares it. */
+  type: string;
+  /** Whether the factory can be built without it. */
+  required: boolean;
+  description: string;
+  /**
+   * What the input changes: new content (`create`), which stored content is valid (`validate`),
+   * how operations are checked or applied (`operations`), or the conformance samples (`samples`).
+   */
+  affects: readonly ('create' | 'validate' | 'operations' | 'samples')[];
 }
 
 /** A definition whose content type is erased so that kinds can share one list. */
@@ -57,6 +78,8 @@ export interface RegisteredKind {
   validate(content: unknown): boolean;
   /** The kind's operations, when it declares any (frozen declarations). */
   readonly operations?: KindOperations<unknown>;
+  /** The Host inputs the kind was built from (frozen copies). */
+  readonly hostInputs?: readonly KindHostInput[];
 }
 
 /** A typed definition; the type is kept until a Host pairs it with a Surface or registers it. */
@@ -81,6 +104,13 @@ export function registerKind<C>(definition: KindDefinition<C>): RegisteredKind {
     creatable,
     create: (count: number, options?: unknown) => definition.create(count, options),
     validate: (content: unknown) => definition.validate(content),
+    ...(definition.hostInputs?.length
+      ? {
+          hostInputs: deepFreeze(
+            definition.hostInputs.map((i) => JSON.parse(JSON.stringify(i)) as KindHostInput),
+          ),
+        }
+      : {}),
     ...(operations
       ? {
           operations: Object.freeze({

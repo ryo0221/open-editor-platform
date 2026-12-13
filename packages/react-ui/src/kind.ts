@@ -14,4 +14,14 @@ export const reactUiKind = (starter: () => ReactUiDocument) =>
     create: (count) => ({ name: `React UI ${count}`, content: starter() }),
     validate: isReactUiDocument,
     operations: reactUiOperations(starter),
+    hostInputs: [
+      {
+        name: 'starter',
+        type: '() => ReactUiDocument',
+        required: true,
+        description:
+          "The Host's starter document with its registered components: new documents and the conformance sample",
+        affects: ['create', 'samples'],
+      },
+    ],
   });

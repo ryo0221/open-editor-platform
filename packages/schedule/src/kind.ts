@@ -14,4 +14,13 @@ export const scheduleKind = (timeZone: () => string) =>
     create: (count) => ({ name: `Schedule ${count}`, content: createSchedule(timeZone()) }),
     validate: isSchedule,
     operations: scheduleOperations,
+    hostInputs: [
+      {
+        name: 'timeZone',
+        type: '() => string',
+        required: true,
+        description: "The Host's time zone (IANA name) a new schedule starts in",
+        affects: ['create'],
+      },
+    ],
   });

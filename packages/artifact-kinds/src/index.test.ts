@@ -56,6 +56,33 @@ describe('kind registry', () => {
     expect(registry.get('unknown')).toBeUndefined();
   });
 
+  it('keeps the Host inputs a kind declares as frozen copies for the operations catalog', () => {
+    const affects: ('create' | 'samples')[] = ['create'];
+    const inputs = [
+      {
+        name: 'timeZone',
+        type: '() => string',
+        required: true,
+        description: 'the Host time zone',
+        affects,
+      },
+    ];
+    const registered = registerKind({ ...note, hostInputs: inputs });
+    affects.push('samples');
+    inputs[0].name = 'changed';
+    expect(registered.hostInputs).toEqual([
+      {
+        name: 'timeZone',
+        type: '() => string',
+        required: true,
+        description: 'the Host time zone',
+        affects: ['create'],
+      },
+    ]);
+    expect(Object.isFrozen(registered.hostInputs![0].affects)).toBe(true);
+    expect(registerKind(note).hostInputs).toBeUndefined();
+  });
+
   it('refuses a kind registered twice', () => {
     expect(() => createKindRegistry([registerKind(note), registerKind(note)])).toThrow(
       'Kind registered twice: note',

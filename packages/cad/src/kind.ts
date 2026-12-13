@@ -19,4 +19,14 @@ export const cadKind = (kernel: Pick<CadKernelProfile, 'id' | 'buildHash'>) =>
     create: (count) => ({ name: `3D CAD ${count}`, content: emptyCad(kernel) }),
     validate: isCadDocument,
     operations: cadOperations(kernel),
+    hostInputs: [
+      {
+        name: 'kernel',
+        type: "Pick<CadKernelProfile, 'id' | 'buildHash'>",
+        required: true,
+        description:
+          "The Host's CAD kernel build (id and build hash): new parts name it, and so does the conformance sample",
+        affects: ['create', 'samples'],
+      },
+    ],
   });
