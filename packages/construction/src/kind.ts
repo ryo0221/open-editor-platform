@@ -1,3 +1,4 @@
+import { constructionOperations } from './kind-operations';
 import { defineKind } from '@editor-platform/artifact-kinds';
 import { bimContentHash, type BimDocument } from '@editor-platform/bim-core';
 import {
@@ -51,4 +52,5 @@ export const constructionKind = defineKind<ConstructionDocument>({
     return { name: doc.name, content: doc, extras: { constructionSources: [retained] } };
   },
   validate: isConstructionDocument,
+  operations: constructionOperations,
 });

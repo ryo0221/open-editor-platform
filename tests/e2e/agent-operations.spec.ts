@@ -7,6 +7,7 @@ import { kpiTreeKind } from '@editor-platform/kpi-tree/kind';
 import { bimKind } from '@editor-platform/bim/kind';
 import { pcbKind } from '@editor-platform/pcb/kind';
 import { schematicKind } from '@editor-platform/schematic/kind';
+import { factoryKind } from '@editor-platform/factory/kind';
 import { analysisKind } from '@editor-platform/analysis/kind';
 import { estimateKind } from '@editor-platform/estimate/kind';
 import { fictionMapKind } from '@editor-platform/fiction-map/kind';
@@ -15,7 +16,7 @@ import { slideKind } from '@editor-platform/slide/kind';
 import { createMindmap, type MindmapContent } from '@editor-platform/mindmap-core';
 import { createRelationGraph, type GraphDocument } from '@editor-platform/structured-graph/model';
 import type { Page } from '@playwright/test';
-import { test, expect, nativeArtifact, save } from './fixtures';
+import { create, test, expect, nativeArtifact, save } from './fixtures';
 import {
   addElement,
   hostJson,
@@ -226,6 +227,14 @@ for (const [label, kind, content, operation, check] of [
     (c: unknown) =>
       JSON.stringify(c) !== JSON.stringify(schematicKind.operations!.conformance!.content()),
   ],
+  [
+    'Factory',
+    'factory',
+    factoryKind.operations!.conformance!.content(),
+    'factory.edits@1.0.0',
+    (c: unknown) =>
+      JSON.stringify(c) !== JSON.stringify(factoryKind.operations!.conformance!.content()),
+  ],
 ] as const) {
   test(`${label}: declared operations are prepared, applied as checked, then one Undo`, async ({
     page,
@@ -260,6 +269,28 @@ test('React UI: the edit batch on the Host starter is prepared, applied as check
   await dialog.getByRole('button', { name: 'Apply proposal', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect((await nativeArtifact(page)).draft.content).not.toEqual(content);
+  await page.keyboard.press('Escape');
+  await page.getByTitle('Undo · Ctrl/⌘ Z', { exact: true }).click();
+  expect((await nativeArtifact(page)).draft.content).toEqual(content);
+});
+
+test('Character: a part rename is prepared, applied as checked, then one Undo', async ({
+  page,
+}, info) => {
+  await page.goto('/');
+  await create(page, 'character');
+  await expect(page.getByTestId('character-view-state')).toHaveText('Ready');
+  await save(page, 1);
+  const content = (await nativeArtifact(page)).draft.content;
+  const dialog = await propose(page);
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(dialog.getByLabel('Prepared operations')).toContainText('character.edits@1.0.0');
+  expect((await changes(page)).length).toBeGreaterThan(0);
+  await page.screenshot({ path: info.outputPath('character-agent-proposal.png') });
+  await dialog.getByRole('button', { name: 'Apply proposal', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const applied = (await nativeArtifact(page)).draft.content as { parts: { name: string }[] };
+  expect(applied.parts[0].name.endsWith(' (agent)')).toBe(true);
   await page.keyboard.press('Escape');
   await page.getByTitle('Undo · Ctrl/⌘ Z', { exact: true }).click();
   expect((await nativeArtifact(page)).draft.content).toEqual(content);

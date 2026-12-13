@@ -1,7 +1,7 @@
 # Agent operations: every kind
 
 Written by `apps/playground/src/kinds/operations-coverage.test.ts` from the kind registry; do not edit by hand.
-Design: [agent-operations-design.md](agent-operations-design.md). 20 of 31 kinds declare operations.
+Design: [agent-operations-design.md](agent-operations-design.md). 24 of 31 kinds declare operations.
 Every kind that declares operations runs the shared conformance check (the 6 rules of §2.5) on its own samples with the diff Hosts review it with; a rule a kind is exempt from is not run and is shown as exempt, not as passed. `content.patch` is offered only where a kind names writable places.
 A kind without operations is **NOT RUN**, never counted as passing.
 
@@ -28,13 +28,13 @@ A kind without operations is **NOT RUN**, never counted as passing.
 | schedule | office | `event.add@1.0.0`, `event.move@1.0.0`, `event.set-text@1.0.0`, `event.delete@1.0.0` | not offered | schedule | PASS 5/6 run, rule 2 (outside refused) exempt: Schedule offers no content.patch; every change goes through its event operations | yes | declared |
 | cad | engineering | `cad.edits@1.0.0` | not offered | structure | PASS 6/6 run | yes | declared |
 | bim | engineering | `bim.edits@1.0.0` | not offered | structure | PASS 6/6 run | yes | declared |
-| character | engineering | — | — | — | NOT RUN (no operations yet) | — | O4 |
-| simulation | engineering | — | — | — | NOT RUN (no operations yet) | — | O4 |
-| construction | engineering | — | — | — | NOT RUN (no operations yet) | — | O4 |
+| character | engineering | `character.edits@1.0.0` | not offered | structure | PASS 6/6 run | yes | declared |
+| simulation | engineering | `simulation.edits@1.0.0` | not offered | structure | PASS 6/6 run | yes | declared |
+| construction | engineering | `construction.edits@1.0.0` | not offered | structure | PASS 6/6 run | yes | declared |
 | pcb | engineering | `pcb.edits@1.0.0` | not offered | structure | PASS 6/6 run | yes | declared |
 | schematic | engineering | `schematic.edits@1.0.0` | not offered | structure | PASS 6/6 run | yes | declared |
 | ladder | engineering | — | — | — | NOT RUN (no operations yet) | — | O4 |
 | cosim | engineering | — | — | — | NOT RUN (no operations yet) | — | O4 |
 | drawing | engineering | — | — | — | NOT RUN (no operations yet) | — | O4 |
-| factory | engineering | — | — | — | NOT RUN (no operations yet) | — | O4 |
+| factory | engineering | `factory.edits@1.0.0` | not offered | structure | PASS 6/6 run | yes | declared |
 | workflow-definition | office | `definition.intents@1.0.0` | not offered | structure | PASS 5/6 run, rule 2 (outside refused) exempt: Workflow Definition offers no content.patch; every change goes through intents | yes | declared |

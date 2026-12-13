@@ -1227,3 +1227,47 @@ test('record the days played as an MP4 and render a path-traced still of the day
   expect([still.readUInt32BE(16), still.readUInt32BE(20)]).toEqual([320, 180]);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
 });
+
+// O4 (docs/agent-operations-design.md): an agent lengthens a task through the shared
+// prepare/check/diff; applying gives the checked result and one Undo restores it.
+test('agent operations: a task duration change is prepared, applied as checked, then one Undo', async ({
+  page,
+}, info) => {
+  test.skip(test.info().project.name !== 'desktop', 'desktop flow');
+  await page.goto('/');
+  await create(page, 'bim');
+  await bimReady(page);
+  const empty = await nativeArtifact(page);
+  await importJson(page, 'office.json', {
+    ...empty,
+    name: 'Office',
+    draft: { ...empty.draft, content: f37Office() },
+  });
+  await bimReady(page);
+  await save(page, 1);
+  await create(page, 'construction');
+  await expect(surface(page)).toBeVisible();
+  await page.getByLabel('Task CSV', { exact: true }).setInputFiles({
+    name: 'office.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(writeConstructionCsv(f85OfficeSchedule().tasks)),
+  });
+  await expect(page.getByRole('table', { name: 'Tasks' }).locator('tbody tr')).toHaveCount(28);
+  await save(page, 1);
+  const content = (await nativeArtifact(page)).draft.content as {
+    tasks: { durationDays: number }[];
+  };
+  await page.getByRole('button', { name: 'More artifact actions', exact: true }).click();
+  await page.getByRole('button', { name: 'External proposal demo', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'External proposal preview' });
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(dialog.getByLabel('Prepared operations')).toContainText('construction.edits@1.0.0');
+  await page.screenshot({ path: info.outputPath('construction-agent-proposal.png') });
+  await dialog.getByRole('button', { name: 'Apply proposal', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const applied = (await nativeArtifact(page)).draft.content as typeof content;
+  expect(applied.tasks[0].durationDays).toBe(content.tasks[0].durationDays + 1);
+  await page.keyboard.press('Escape');
+  await page.getByTitle('Undo · Ctrl/⌘ Z', { exact: true }).click();
+  expect((await nativeArtifact(page)).draft.content).toEqual(content);
+});

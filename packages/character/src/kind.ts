@@ -1,3 +1,4 @@
+import { characterOperations } from './kind-operations';
 import { defineKind } from '@editor-platform/artifact-kinds';
 import {
   blockyFigure,
@@ -59,4 +60,5 @@ export const characterKind = defineKind<CharacterDocument>({
   },
   validate: (content): content is CharacterDocument =>
     isCharacterDocument(content) && validateCharacter(content).length === 0,
+  operations: characterOperations,
 });

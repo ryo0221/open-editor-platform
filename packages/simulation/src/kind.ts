@@ -1,3 +1,4 @@
+import { simulationOperations } from './kind-operations';
 import { defineKind } from '@editor-platform/artifact-kinds';
 import { cadContentHash, type CadDocument } from '@editor-platform/cad-core';
 import {
@@ -57,4 +58,5 @@ export const simulationKind = defineKind<SimulationDocument>({
     return { name: doc.name, content: doc, extras: { simulationSources: [retained] } };
   },
   validate: isSimulationDocument,
+  operations: simulationOperations,
 });
