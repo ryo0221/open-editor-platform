@@ -43,6 +43,12 @@ export interface KindOperations<C> {
    */
   checkChange?(before: C, after: C): readonly string[];
   /**
+   * The kind's limits on one whole proposal (all its operations together), checked before any
+   * operation runs, for example a model's cap on one atomic command. Problems refuse the proposal
+   * as invalid input.
+   */
+  checkRequest?(operations: readonly OperationRequest[]): readonly string[];
+  /**
    * The kind's own review diff (its domain adapter). Without it every Host reviews the kind's
    * proposals with the shared structural diff ({@link reviewDiffOf}); no Editor writes its own.
    */
@@ -156,6 +162,8 @@ export function kindOperationProblems(operations: KindOperations<unknown>): stri
   }
   if (operations.checkChange !== undefined && typeof operations.checkChange !== 'function')
     problems.push('checkChange must be a function');
+  if (operations.checkRequest !== undefined && typeof operations.checkRequest !== 'function')
+    problems.push('checkRequest must be a function');
   const c = operations.conformance;
   if (
     !c ||
@@ -603,6 +611,9 @@ export async function prepareOperations<C>(
     return refuse('too-many', `at most ${PREPARE_LIMITS.operations} operations`);
   const operations = kind.operations as KindOperations<unknown> | undefined;
   const declarations = declarationsOf(operations);
+  // Limits on the whole proposal hold however its operations are split.
+  const whole = operations?.checkRequest?.(list) ?? [];
+  if (whole.length) return refuse('invalid-input', whole[0]);
   const requested: OperationRequest[] = [];
   let working = source;
   for (let i = 0; i < list.length; i++) {
@@ -1001,10 +1012,14 @@ export function typedEditOperations<C, Op extends { type: string }>(options: {
    * the model's shape check, or a lock the ordinary editor keeps).
    */
   check?: (edit: Op & Record<string, unknown>, content: C) => string | undefined;
-  /** The most edits in one batch (default 64); a kind whose model caps one atomic batch uses it. */
+  /**
+   * The most edits in one proposal, counted over all its `<id>` operations together (a kind whose
+   * model caps one atomic command uses it; one proposal is one command). Default: 64 per batch.
+   */
   maxEdits?: number;
-}): Pick<KindOperations<C>, 'declarations' | 'adapter'> {
-  return editBatchOperations<C>(
+}): Pick<KindOperations<C>, 'declarations' | 'adapter' | 'checkRequest'> {
+  const { maxEdits } = options;
+  const batch = editBatchOperations<C>(
     options.id,
     options.title,
     (content, edits) => {
@@ -1044,6 +1059,27 @@ export function typedEditOperations<C, Op extends { type: string }>(options: {
           : 'must be an object with a type',
     },
   );
+  if (maxEdits === undefined) return batch;
+  return {
+    ...batch,
+    checkRequest: (requests) => {
+      let total = 0;
+      for (const r of requests) {
+        if (!r || typeof r !== 'object' || r.id !== options.id) continue;
+        try {
+          const edits = JSON.parse((r.input as { edits: string }).edits) as unknown;
+          if (Array.isArray(edits)) total += edits.length;
+        } catch {
+          // A batch that is not JSON is refused by its own input check.
+        }
+      }
+      return total > maxEdits
+        ? [
+            `one proposal may hold at most ${maxEdits} ${options.id} edits in all; it holds ${total}`,
+          ]
+        : [];
+    },
+  };
 }
 /**
  * A `typedEditOperations` check for "put" operations that add or replace by ID: an agent may

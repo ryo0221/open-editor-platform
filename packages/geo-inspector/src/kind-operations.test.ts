@@ -9,6 +9,7 @@ import {
   type PrepareKind,
 } from '@editor-platform/artifact-kinds/operations';
 import type { GeoDocument } from '@editor-platform/geo-core';
+import { registerKind } from '@editor-platform/artifact-kinds';
 import { geoKind } from '@editor-platform/geo-inspector/kind';
 
 const kind = geoKind as unknown as PrepareKind<GeoDocument>;
@@ -106,5 +107,22 @@ describe('agent-operations-design O4 Geo operations', () => {
       status: 'refused',
       reason: 'invalid-input',
     });
+    // Counted over the whole proposal, however its batches are split (Ryo on #190).
+    const batches = (...sizes: number[]) =>
+      sizes.map((n, b) =>
+        editBatchRequest(
+          'geo.edits',
+          Array.from({ length: n }, (_, i) => set(b * 100 + i)),
+        ),
+      );
+    expect((await prepare(batches(5, 5))).status).toBe('ready');
+    // A Host's registered copy keeps the whole-proposal limit.
+    const registered = registerKind(geoKind) as unknown as PrepareKind<GeoDocument>;
+    expect(registered.operations!.checkRequest!(batches(6, 5))).toHaveLength(1);
+    for (const sizes of [[6, 5], [10, 1], Array.from({ length: 11 }, () => 1)])
+      expect(await prepare(batches(...sizes))).toMatchObject({
+        status: 'refused',
+        reason: 'invalid-input',
+      });
   });
 });
