@@ -258,6 +258,8 @@ O5b〜O5d は O5a の共通契約に依存し、独立に進められる単位�
 - O5d はこの reference Host と Remote MCP の限定実証・公開準備を優先し、npm 配布準備は並行または後段にできる。公開ディレクトリへの申請（ChatGPT plugin directory、Claude connector directory、Microsoft の適切な配布経路）はそれぞれの審査・管理者設定・利用資格・運用条件を確認し、正式な申請・公開は別途判断とする。URL の登録による実証と一般利用者への公開を区別する。
 - 接続仕様の参照先（2026-12-13）：[ChatGPT custom MCP](https://developers.openai.com/api/docs/guides/custom-mcp-server)、[MCP Apps UI](https://developers.openai.com/plugins/build/app-quickstart)、[Claude remote MCP](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)、[Copilot Studio MCP](https://learn.microsoft.com/microsoft-copilot-studio/mcp-add-existing-server-to-agent)。実装時に最新の仕様・認証・配布要件を確認する。
 
+- 成果物の新規作成は操作の契約の外にあり、同じ公開 registry の各 kind の `create`・対応済みテンプレート（外部 Extension は既存の `create@0-draft` の契約）を使う。Host の作成権限・入力・`kind.validate`・資源上限を確かめ、作成と保存に成功した固定版（成果物 ID・版 ID・内容 hash）を後続の操作案の元にする。作成できない kind・権限不足・作成失敗では部分的な成果物を残さない。O5c-1 の受入試験でこの経路と拒否経路を確かめる。
+
 #### 共通契約と公開 API
 
 - O5b で公開の registry 組み立て口（または同じ正本から生成する公開 factory の一覧と組み立て手順）を定める。現行の `cadKind(kernel)`、`scheduleKind(timeZone)`、Structured Graph の `host.profileFor/create`、Playground の外で登録する Workflow Definition を出発点に、全 kind の Host 入力を棚卸しする。O5a のカタログに、入力なしで動く kind、必要な kernel・時間帯・profile・参照解決等の入力の型と必須性、利用不可の理由を記録する。外部 Host が Playground の登録一覧を複製することは禁止する。
