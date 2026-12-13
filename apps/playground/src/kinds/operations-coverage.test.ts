@@ -15,13 +15,13 @@ import { kindRegistry } from '../model';
  * docs/agent-operations-support.md is written from this test, never by hand
  * (`npx vitest run apps/playground/src/kinds/operations-coverage.test.ts -u` after a change).
  */
+// Kinds that offer no operations on purpose, and why (an agent comments or uploads instead).
+const withoutOperations: Record<string, string> = {
+  review:
+    'none by design: the compared texts are revisions read from their sources; an agent comments through annotations',
+  file: 'none by design: the bytes are an upload (images, PDF, text with its original bytes), not JSON content an agent could patch',
+};
 const planned: Record<string, string> = {
-  estimate: 'O3c',
-  analysis: 'O3c',
-  'fiction-map': 'O3c',
-  'react-ui': 'O3c (content.patch and text.replace only)',
-  review: 'O3c (content.patch and text.replace only)',
-  file: 'O3c (decide: file bytes are not JSON content)',
   geo: 'O4',
   animation: 'O4',
   cad: 'O4',
@@ -50,6 +50,12 @@ describe('agent-operations-design §7: every kind and its operations', () => {
     for (const entry of kinds) {
       const kind = entry as unknown as PrepareKind<unknown>;
       const ops = entry.operations;
+      if (!ops && withoutOperations[entry.kind]) {
+        rows.push(
+          `| ${entry.kind} | ${entry.area} | — | — | — | NOT RUN (no operations) | — | ${withoutOperations[entry.kind]} |`,
+        );
+        continue;
+      }
       if (!ops) {
         if (!planned[entry.kind])
           problems.push(`${entry.kind}: no operations and no planned stage`);
@@ -72,7 +78,8 @@ describe('agent-operations-design §7: every kind and its operations', () => {
         [
           entry.kind,
           entry.area,
-          ops.declarations.map((d) => `\`${d.id}@${d.version}\``).join(', '),
+          ops.declarations.map((d) => `\`${d.id}@${d.version}\``).join(', ') ||
+            '— (content.patch only)',
           ops.patch ? ops.patch.writable.map((w) => `\`${w}\``).join(', ') : 'not offered',
           reviewDiffOf(kind).domain,
           found.length ? `FAIL (${found.length})` : `PASS ${exempt}`,
@@ -84,7 +91,10 @@ describe('agent-operations-design §7: every kind and its operations', () => {
           .concat(' |'),
       );
     }
-    for (const name of Object.keys(planned))
+    for (const name of Object.keys(withoutOperations))
+      if (kinds.some((k) => k.kind === name && k.operations))
+        problems.push(`${name}: declares operations but is listed as without operations`);
+    for (const name of [...Object.keys(planned), ...Object.keys(withoutOperations)])
       if (!kinds.some((k) => k.kind === name)) problems.push(`${name}: planned but not registered`);
     expect(problems).toEqual([]);
     const declared = kinds.filter((k) => k.operations).length;

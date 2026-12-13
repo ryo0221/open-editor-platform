@@ -1,3 +1,4 @@
+import { reactUiOperations } from './kind-operations';
 import { defineKind } from '@editor-platform/artifact-kinds';
 import { isReactUiDocument, type ReactUiDocument } from '@editor-platform/react-ui-core';
 
@@ -12,4 +13,5 @@ export const reactUiKind = (starter: () => ReactUiDocument) =>
     creatable: true,
     create: (count) => ({ name: `React UI ${count}`, content: starter() }),
     validate: isReactUiDocument,
+    operations: reactUiOperations(starter),
   });

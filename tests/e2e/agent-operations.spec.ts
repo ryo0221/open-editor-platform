@@ -4,6 +4,9 @@ import { businessFinanceKind } from '@editor-platform/business-finance/kind';
 import { businessProcessKind } from '@editor-platform/business-process/kind';
 import { documentKind } from '@editor-platform/document/kind';
 import { kpiTreeKind } from '@editor-platform/kpi-tree/kind';
+import { analysisKind } from '@editor-platform/analysis/kind';
+import { estimateKind } from '@editor-platform/estimate/kind';
+import { fictionMapKind } from '@editor-platform/fiction-map/kind';
 import { scheduleKind } from '@editor-platform/schedule/kind';
 import { slideKind } from '@editor-platform/slide/kind';
 import { createMindmap, type MindmapContent } from '@editor-platform/mindmap-core';
@@ -173,6 +176,29 @@ for (const [label, kind, content, operation, check] of [
     (c: unknown) =>
       JSON.stringify(c) !== JSON.stringify(kpiTreeKind.operations!.conformance!.content()),
   ],
+  [
+    '見積・積算',
+    'estimate',
+    estimateKind.operations!.conformance!.content(),
+    'content.patch@1.0.0',
+    (c: unknown) => (c as { quantities: { value: string }[] }).quantities[0].value === '2',
+  ],
+  [
+    '計算・分析ノート',
+    'analysis',
+    analysisKind.operations!.conformance!.content(),
+    'content.patch@1.0.0',
+    (c: unknown) =>
+      (c as { scenarios: { parameterValues: { factor: string } }[] }).scenarios[0].parameterValues
+        .factor === '2',
+  ],
+  [
+    'Fiction Map',
+    'fiction-map',
+    JSON.parse(JSON.stringify(fictionMapKind.operations!.conformance!.content())) as unknown,
+    'map.change@1.0.0',
+    (c: unknown) => (c as { features: { name: string }[] }).features[0].name === '港 (agent)',
+  ],
 ] as const) {
   test(`${label}: declared operations are prepared, applied as checked, then one Undo`, async ({
     page,
@@ -187,10 +213,30 @@ for (const [label, kind, content, operation, check] of [
     await expect(dialog).toHaveCount(0);
     expect(check((await nativeArtifact(page)).draft.content)).toBe(true);
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page.getByTitle('Undo · Ctrl/⌘ Z', { exact: true }).click();
     expect((await nativeArtifact(page)).draft.content).toEqual(content);
   });
 }
+
+test('React UI: the edit batch on the Host starter is prepared, applied as checked, then one Undo', async ({
+  page,
+}, info) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New React UI', exact: true }).click();
+  await save(page, 1);
+  const content = (await nativeArtifact(page)).draft.content;
+  const dialog = await propose(page);
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(dialog.getByLabel('Prepared operations')).toContainText('ui.edits@1.0.0');
+  expect((await changes(page)).length).toBeGreaterThan(0);
+  await page.screenshot({ path: info.outputPath('react-ui-agent-proposal.png') });
+  await dialog.getByRole('button', { name: 'Apply proposal', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect((await nativeArtifact(page)).draft.content).not.toEqual(content);
+  await page.keyboard.press('Escape');
+  await page.getByTitle('Undo · Ctrl/⌘ Z', { exact: true }).click();
+  expect((await nativeArtifact(page)).draft.content).toEqual(content);
+});
 
 test('Workflow Definition: an agent gate proposal applies only as the checked result', async ({
   page,
