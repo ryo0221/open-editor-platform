@@ -39,18 +39,19 @@ function providerStorage(tx, afterRead) {
 }
 // Each local issuer holds one subject. Use public grant metadata rather than
 // inferring revocation from token endpoint status or encrypted provider data.
-async function delegations(api, subject) {
-  const ids = new Set();
+async function grantSummaries(api, subject) {
+  const grants = new Map();
   let cursor;
   do {
     const page = await api.listUserGrants(subject, { cursor });
-    for (const { metadata } of page.items) {
-      if (!metadata?.delegation) throw Error('unbound grant');
-      ids.add(metadata.delegation);
+    for (const grant of page.items) {
+      const id = grant.metadata?.delegation;
+      if (!id || grant.userId !== subject || grants.has(id)) throw Error('unbound grant');
+      grants.set(id, grant);
     }
     cursor = page.cursor;
   } while (cursor);
-  return ids;
+  return grants;
 }
 // One durable hand-off per issuer. Nothing can enqueue another batch until
 // the previous one has been acknowledged. Never store tokens or codes here.
@@ -88,11 +89,30 @@ export class Authorization extends DurableObject {
     });
   }
 
+  // Read only under guarded(), serialized with revocation. A proposal can
+  // outlive its original bearer, but never the issuer's authorization grant.
+  async proposalDeadlines(subject) {
+    const api = server.getOAuthApi({ OAUTH_KV: providerStorage(this.ctx.storage) });
+    const deadlines = new Map();
+    for (const [id, g] of await grantSummaries(api, subject)) {
+      const until = g.expiresAt * 1000;
+      if (
+        Number.isSafeInteger(until) &&
+        until > Date.now() &&
+        g.scope.includes('oep:prepare') &&
+        g.scope.includes('oep:read') &&
+        [g.resource].flat().includes(resource)
+      )
+        deadlines.set(id, until);
+    }
+    return deadlines;
+  }
+
   async transact(subject, fn, afterRead) {
     return this.guarded(subject, () =>
       this.ctx.storage.transaction(async (tx) => {
         const api = server.getOAuthApi({ OAUTH_KV: providerStorage(tx) });
-        const before = await delegations(api, subject);
+        const before = new Set((await grantSummaries(api, subject)).keys());
         const pending = [];
         const env = {
           OAUTH_KV: providerStorage(tx, afterRead),
@@ -103,7 +123,7 @@ export class Authorization extends DurableObject {
           exchangeToken({ server, issuer, resource, subject, tx, env, ctx, api, before }, fields),
         );
         for (const task of pending) await task;
-        const after = await delegations(api, subject);
+        const after = await grantSummaries(api, subject);
         // Commit the issuer-side revocation and its pending D1 work together.
         // A D1 failure must not resurrect a token by rolling this back.
         const removed = [...before].filter((id) => !after.has(id));

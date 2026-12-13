@@ -11,6 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { harness } from './harness.mjs';
 import { setup } from './schema.mjs';
+import { signer } from '../store.mjs';
 import { combinedHost } from './combined-host.mjs';
 import { ceremonies, install } from './passkeys/ceremony.mjs';
 import { virtualBrowser } from './passkeys/virtual.mjs';
@@ -29,13 +30,22 @@ test('delegated creation, proposal and independent human review', async (t) => {
   const register = await account.begin(subject, 'registration', 'register', invite);
   await account.complete(subject, 'registration', register.options.challenge, await sign(register));
   await db.prepare("INSERT INTO entitlement VALUES (?,'oep',1,1)").bind(subject).run();
-  let intervene;
+  let intervene, afterSnapshot;
+  const secret = randomBytes(32);
   const host = combinedHost({
     db,
-    call,
+    async call(...args) {
+      const result = await call(...args);
+      if (args[0] === 'snapshot' && afterSnapshot) {
+        const once = afterSnapshot;
+        afterSnapshot = null;
+        await once();
+      }
+      return result;
+    },
     account,
     subject,
-    secret: randomBytes(32),
+    secret,
     beforePublish: async (action) => {
       const once = intervene;
       intervene = null;
@@ -76,10 +86,10 @@ test('delegated creation, proposal and independent human review', async (t) => {
     assert.equal(response.status, status, data.error);
     return data;
   };
-  const agent = async (scope = all, artifacts = []) => {
+  const agent = async (scope = all, artifacts = [], offline = false) => {
     const verifier = randomBytes(32).toString('base64url');
     const challenge = createHash('sha256').update(verifier).digest('base64url');
-    const grant = await call('issue', { loginEpoch: 1, challenge, scope, artifacts });
+    const grant = await call('issue', { loginEpoch: 1, challenge, scope, artifacts, offline });
     const { token } = await call('exchange', { ...grant, verifier });
     assert.ok(token);
     await db
@@ -349,6 +359,74 @@ test('delegated creation, proposal and independent human review', async (t) => {
       assert.equal(await count(), n + 1);
       assert.equal((await read()).version.versionId, p.decision.versionId);
       assert.equal((await rpc('status', p.ref)).status, 'revoked');
+    },
+  );
+  await t.test('logout during view suppresses content, preview and proof', async () => {
+    const other = await login();
+    const headers = { cookie: other, 'x-oep-csrf': await csrfFor(other) };
+    const args = { ticket: first.ticket };
+    const shown = await post('view', args, headers);
+    assert.ok(shown.content && shown.preview && shown.proof);
+    afterSnapshot = () => post('exit', {}, headers);
+    assert.deepEqual(await post('view', args, headers, 401), { error: 'unauthorized' });
+  });
+  await t.test(
+    'the issuer grant outlives the original bearer only with offline consent',
+    async () => {
+      const proposer = await agent(['oep:read', 'oep:prepare'], [artifactId], true);
+      const p = await prepare('期限の異なる資格', proposer.rpc);
+      const key = p.ref.proposalId;
+      // Model an older signed proposal without sleeping for a full bearer TTL.
+      // Only the recorded bearer deadline changes. The issuer grant stays live.
+      const mac = signer(secret);
+      const record = JSON.parse(
+        await db
+          .prepare("SELECT body FROM host_entry WHERE collection='proposal' AND id=?")
+          .bind(key)
+          .first('body'),
+      );
+      const { grants } = await call('snapshot');
+      assert.ok(grants.find((g) => g.id === proposer.id).expires > record.expires);
+      assert.ok(grants.find((g) => g.id === main.id).expires < record.expires);
+      record.sourceGrant.expires = Date.now() - 1000;
+      record.grant = mac('grant', record.sourceGrant);
+      const body = JSON.stringify(record);
+      await db
+        .prepare(
+          "UPDATE host_entry SET body=?,tag=? WHERE owner=? AND collection='proposal' AND id=?",
+        )
+        .bind(body, mac('entry', subject, 'proposal', key, body), subject, key)
+        .run();
+      const ticket = p.ticket;
+      const view = await post('view', { ticket });
+      assert.equal(view.review.status, 'pending');
+      const accepted = await post('accept', { ...p.decision, proof: view.proof });
+      assert.equal((await read()).version.versionId, accepted.versionId);
+    },
+  );
+  await t.test(
+    'the owner can undo a previously accepted change after revoking its proposer',
+    async () => {
+      const proposer = await agent(['oep:read', 'oep:prepare'], [artifactId]);
+      const original = await read();
+      const { ticket, decision } = await prepare('採用後に委任を取消', proposer.rpc);
+      const accepted = await post('accept', decision);
+      await disable(proposer.id);
+      await assert.rejects(proposer.client.listTools(), { code: 401 });
+      const reviewed = await post('view', { ticket });
+      assert.equal(reviewed.undoVersion, original.version.versionId);
+      const undo = {
+        ticket,
+        versionId: accepted.versionId,
+        proof: reviewed.proof,
+        requestId: randomUUID(),
+      };
+      await post('undo', { ...undo, proof: decision.proof }, {}, 409);
+      const restored = await post('undo', undo);
+      assert.deepEqual(await post('undo', undo), restored);
+      const current = await read();
+      assert.equal(current.version.parentVersionId, accepted.versionId);
+      assert.equal(current.version.contentHash, original.version.contentHash);
     },
   );
   await t.test('regrant cannot authorize a delayed decision from an earlier epoch', async () => {

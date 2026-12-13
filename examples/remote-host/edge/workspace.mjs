@@ -29,12 +29,12 @@ function stage(store, user, snapshot) {
   function live(g) {
     return (
       g.owner === owner &&
-      g.expires > Date.now() &&
       g.identityEpoch === user.identityEpoch &&
       g.productEpoch === user.productEpoch &&
       (g.role === 'agent'
-        ? g.prepare && snapshot.grants.includes(g.id)
-        : user.role === 'human' && user.id === g.id)
+        ? g.prepare &&
+          snapshot.grants.some(({ id, expires }) => id === g.id && expires > Date.now())
+        : g.expires > Date.now() && user.role === 'human' && user.id === g.id)
     );
   }
   function authorize(role) {
@@ -80,10 +80,16 @@ function stage(store, user, snapshot) {
           p.id === id &&
           (action === 'undo' ? p.decision?.versionId === args.versionId : p.key === pid),
       );
-      if (prior) reads.add('proposal:' + prior.key);
-      author = prior?.sourceGrant;
-      check(author && live(author) && sign('grant', author) === prior.grant, 'not-pending', 409);
-      until = action === 'undo' ? expires : Math.min(prior.expires, expires);
+      check(prior, 'invalid-history', 409);
+      reads.add('proposal:' + prior.key);
+      until = expires;
+      if (action === 'undo') {
+        check(prior.status === 'accepted' && (!pid || prior.key === pid), 'invalid-history', 409);
+      } else {
+        author = prior.sourceGrant;
+        check(author && live(author) && sign('grant', author) === prior.grant, 'not-pending', 409);
+        until = Math.min(prior.expires, expires);
+      }
     }
     const expected = snapshot.entries.filter((e) => reads.has(e.collection + ':' + e.id));
     const added = writes.filter(

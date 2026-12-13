@@ -1,6 +1,6 @@
 // Internal D1 adapter for the local Host only. Never expose snapshots or batches
 // to a client. The subject's DO serializes publication with issuer revocation.
-export async function snapshot(db, subject) {
+export async function snapshot(db, subject, deadlines) {
   const select = (sql) => db.prepare(sql).bind(subject);
   const [entries, grants, artifacts, clock] = await db.batch([
     select('SELECT * FROM host_entry WHERE owner=? ORDER BY rowid LIMIT 201'),
@@ -11,7 +11,9 @@ export async function snapshot(db, subject) {
   if (entries.results.length > 200) throw Error('trial storage limit');
   return {
     entries: entries.results,
-    grants: grants.results.map((g) => g.id),
+    grants: grants.results
+      .filter((g) => deadlines.has(g.id))
+      .map(({ id }) => ({ id, expires: deadlines.get(id) })),
     artifacts: artifacts.results,
     revision: clock.results[0].revision,
   };
@@ -19,7 +21,7 @@ export async function snapshot(db, subject) {
 
 // The guard is a CHECK on the audit insert itself. A false guard must abort
 // the entire batch, not merely affect zero rows and allow subsequent writes.
-export async function publish(db, subject, plan) {
+export async function publish(db, subject, plan, grantDeadline) {
   const { user, action, id, request, revision, writes, base, author, until, expected } = plan;
   const conditions = [];
   const values = [];
@@ -27,7 +29,7 @@ export async function publish(db, subject, plan) {
     conditions.push(sql);
     values.push(...args);
   };
-  function active(principal) {
+  function active(principal, expires) {
     if (principal.owner !== subject) throw Error('wrong owner');
     guard(
       `EXISTS(SELECT 1 FROM identity i JOIN entitlement e ON e.subject=i.id
@@ -37,7 +39,7 @@ export async function publish(db, subject, plan) {
       principal.identityEpoch,
       principal.productEpoch,
     );
-    guard("unixepoch('subsec')*1000<?", principal.expires);
+    guard("unixepoch('subsec')*1000<?", expires);
     if (principal.role === 'human') {
       guard(
         `EXISTS(SELECT 1 FROM web_session WHERE subject=? AND id=? AND expires>unixepoch('subsec')*1000)`,
@@ -57,10 +59,15 @@ export async function publish(db, subject, plan) {
       throw Error('not delegated');
   } else if (user.role !== 'human' || !['prepare', 'accept', 'reject', 'undo'].includes(action))
     throw Error('invalid decision');
-  active(user);
-  if (['accept', 'reject', 'undo'].includes(action)) {
-    if (!author || !Number.isSafeInteger(until)) throw Error('unbound decision');
-    active(author);
+  active(user, user.expires);
+  if (['accept', 'reject', 'undo'].includes(action) && !Number.isSafeInteger(until))
+    throw Error('unbound decision');
+  // Undo is a new owner action. A disabled proposer must not veto it.
+  if (action === 'accept' || action === 'reject') {
+    if (!author) throw Error('unbound proposal');
+    const expires = author.role === 'agent' ? grantDeadline : author.expires;
+    if (!Number.isSafeInteger(expires)) return { saved: false };
+    active(author, expires);
   }
   if (until !== undefined) guard("unixepoch('subsec')*1000<?", until);
   guard('(SELECT count(*) FROM host_event WHERE subject=?)=?', subject, revision);

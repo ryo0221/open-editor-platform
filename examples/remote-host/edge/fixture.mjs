@@ -26,11 +26,15 @@ export class TestIssuer extends ProductStore {
     }
     if (action === 'snapshot' || action === 'publish') {
       return reply(
-        await this.guarded(subject, () =>
-          action === 'snapshot'
-            ? snapshot(this.env.DB, subject)
-            : publish(this.env.DB, subject, args),
-        ),
+        await this.guarded(subject, async () => {
+          if (action === 'snapshot')
+            return snapshot(this.env.DB, subject, await this.proposalDeadlines(subject));
+          const deadline =
+            args.author?.role === 'agent'
+              ? (await this.proposalDeadlines(subject)).get(args.author.id)
+              : undefined;
+          return publish(this.env.DB, subject, args, deadline);
+        }),
       );
     }
     let paused = false;
