@@ -1,7 +1,6 @@
-import { Buffer } from 'node:buffer';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { check, Failure } from './failure.mjs';
+import { Failure } from './failure.mjs';
 import { bounded } from './host-runtime.mjs';
 export const id = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
 const artifactId = id,
@@ -38,7 +37,7 @@ const tools = {
     { kind: id, requestId },
   ],
   read: [
-    'Read a fixed version. The editor link opens the current artifact for its owner.',
+    'Read a fixed version. Show openEditor as 「Editor で開く」 (owner only, read-only, 5 min). The editor link opens the current artifact for review.',
     { artifactId, versionId: id.optional() },
   ],
   prepare: [
@@ -46,7 +45,7 @@ const tools = {
     edit,
   ],
   status: [
-    'Get a proposal diff, decision and short-lived link for separate human review.',
+    'Get a proposal diff and decision. Show openEditor as 「Editor で開く」 (read-only, 5 min) and editor for separate human review.',
     { artifactId, proposalId },
   ],
   history: [
@@ -67,33 +66,7 @@ export const web = {
   prepare: edit,
   status: { artifactId, proposalId },
 };
-export async function readJson(req, contentType) {
-  check(/^application\/json(?:\s*;|$)/i.test(contentType ?? ''), 'json-required', 415);
-  const chunks = [];
-  let size = 0;
-  for await (const piece of req) {
-    size += piece.length;
-    check(size <= 96 * 1024, 'resource-limit:input', 413);
-    chunks.push(piece);
-  }
-  try {
-    const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    // Reject deep nesting before schema validation and serialization.
-    const visit = (v, depth) => {
-      if (depth > 40) throw Error();
-      if (v && typeof v === 'object')
-        for (const [k, x] of Object.entries(v)) {
-          if (k === '__proto__' || k === 'constructor' || k === 'prototype') throw Error();
-          visit(x, depth + 1);
-        }
-    };
-    visit(data, 0);
-    check(data && typeof data === 'object' && !Array.isArray(data), 'invalid-body');
-    return data;
-  } catch {
-    throw new Failure('invalid-body');
-  }
-}
+export { readJson } from './read-json.mjs';
 export const failure = (e) => (e instanceof Failure ? e : new Failure('request-failed', 500));
 export function toolServer(call, context, allowed, withWeb = true) {
   const server = new McpServer({ name: 'oep-reference', version: '0.1.0' });

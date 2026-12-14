@@ -1,4 +1,6 @@
 import { build } from 'esbuild';
+import { gzipSync } from 'node:zlib';
+import { browserAssets } from '../../canvas/build.mjs';
 import { readFile, mkdir, writeFile, copyFile } from 'node:fs/promises';
 import { fileURLToPath, URL } from 'node:url';
 import process from 'node:process';
@@ -26,6 +28,13 @@ export async function bundles(local = false) {
       join(root, name.startsWith('review') ? '../../' : '', name),
       'utf8',
     );
+  const canvas = await browserAssets();
+  files['review.html'] = files['review.html']
+    .replace('</head>', '<link rel="stylesheet" href="/canvas.css" /></head>')
+    .replace('<div class="columns">', '<div id="canvas"></div><div class="columns" hidden>');
+  const webAssets = Object.fromEntries(
+    ['signin.html', 'signin.js', 'review.css'].map((k) => [k, files[k]]),
+  );
   const result = await build({
     absWorkingDir: root,
     entryPoints: ['auth.mjs', 'web.mjs', 'mcp.mjs'],
@@ -44,9 +53,13 @@ export async function bundles(local = false) {
           b.onResolve({ filter: /^oep:/ }, (args) => ({ path: args.path, namespace: 'contract' }));
           b.onLoad({ filter: /.*/, namespace: 'contract' }, ({ path }) => ({
             contents:
-              path === 'oep:assets'
-                ? 'export const files=' + JSON.stringify(files)
-                : 'export const catalog=' + JSON.stringify(catalog),
+              path === 'oep:web-assets'
+                ? 'export const files=' + JSON.stringify(webAssets)
+                : path === 'oep:canvas'
+                  ? 'export const canvas=' + JSON.stringify(canvas)
+                  : path === 'oep:assets'
+                    ? 'export const files=' + JSON.stringify(files)
+                    : 'export const catalog=' + JSON.stringify(catalog),
           }));
           if (local)
             b.onResolve({ filter: /^\.\/machine\.mjs$/ }, () => ({
@@ -56,6 +69,8 @@ export async function bundles(local = false) {
       },
     ],
   });
+  const web = result.outputFiles.find((f) => f.path.endsWith('/web.js'));
+  if (gzipSync(web.contents).length > 256 * 1024) throw Error('Web Worker exceeds 256 KiB gzip');
   return result.outputFiles;
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

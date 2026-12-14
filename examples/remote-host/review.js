@@ -39,7 +39,7 @@ function handle(id, action) {
     e.preventDefault();
     el('error').hidden = true;
     el('message').textContent = '';
-    const buttons = document.querySelectorAll('button');
+    const buttons = document.querySelectorAll('button:not(#canvas button)');
     for (const b of buttons) b.disabled = true;
     try {
       await action();
@@ -94,7 +94,18 @@ function field(kind, c) {
       ];
   }
 }
+let unmount;
+function unavailable() {
+  for (const id of ['decisions', 'undo', 'edit']) el(id).hidden = true;
+  el('canvas').textContent = '表示できません。新しいリンクから開き直してください。';
+}
 async function display() {
+  if (el('canvas')) {
+    unmount?.();
+    unmount = undefined;
+    for (const id of ['decisions', 'undo', 'edit']) el(id).hidden = true;
+    el('canvas').textContent = '読み込み中…';
+  }
   const data = await request('view', { ticket });
   shown = data;
   const { head, content, review, preview } = data;
@@ -112,10 +123,29 @@ async function display() {
   el('summary').textContent = review
     ? review.author + ' · ' + review.summary + ' · 元の版 ' + review.base
     : '';
-  el('before').textContent = json(content);
-  el('candidate').hidden = el('changes').hidden = !review;
-  el('after').textContent = json(preview) ?? '';
+  if (!el('canvas')) {
+    el('before').textContent = json(content);
+    el('candidate').hidden = !review;
+    el('after').textContent = json(preview) ?? '';
+  }
+  el('changes').hidden = !review;
   el('diff').textContent = json(review?.diff) ?? '';
+  if (el('canvas')) {
+    const { mount } = await import('/canvas.js');
+    el('canvas').replaceChildren();
+    // Only label the proposal's own base as the before image.
+    const compare = review && review.base === head.versionId;
+    unmount = mount(
+      el('canvas'),
+      { kind: head.kind, content, preview: compare ? preview : undefined },
+      unavailable,
+    );
+  }
+  if (data.readOnly) {
+    el('version').textContent = '閲覧専用 · ' + head.versionId;
+    for (const id of ['decisions', 'undo', 'edit']) el(id).hidden = true;
+    return;
+  }
   const pending = review?.status === 'pending';
   el('decisions').hidden = !pending;
   el('undo').hidden = !data.undoVersion;
@@ -175,3 +205,5 @@ if (csrf)
     el('error').hidden = false;
     el('error').textContent = '表示できません。本人確認とリンクの期限を確認してください。';
   });
+
+if (el('canvas')) globalThis.addEventListener('hashchange', () => location.reload());
