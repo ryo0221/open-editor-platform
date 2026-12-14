@@ -180,6 +180,7 @@ test('delegated creation, proposal and independent human review', async (t) => {
   const first = await prepare('本人が確認する変更案');
   await t.test('only a reviewed decision from the same human session may save', async () => {
     assert.equal(first.status.status, 'pending');
+    assert.equal(first.result.display.label, '版 1 への提案・承認待ち');
     assert.deepEqual((await read()).version, before.version);
     assert.deepEqual(await rpc('prepare', first.args), first.result);
     await rpc('prepare', { ...first.args, summary: '別の要求' }, true);

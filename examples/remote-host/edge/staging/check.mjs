@@ -479,6 +479,7 @@ for (const local of [false, true])
           },
         ],
       });
+      assert.equal(proposal.display.label, '版 1 への提案・承認待ち');
       const { editor, status } = await rpc('status', {
         artifactId,
         proposalId: proposal.proposalId,
