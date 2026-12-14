@@ -31,6 +31,14 @@ test('preflight closes each template, including alternate environments and cross
       );
     for (const change of [
       { workers_dev: false },
+      { observability: undefined },
+      {
+        observability: {
+          ...config.observability,
+          logs: { ...config.observability?.logs, invocation_logs: true },
+        },
+      },
+      { observability: { ...config.observability, traces: { enabled: true } } },
       { triggers: { crons: [] } },
       { containers: [] },
       { containers: [{ ...config.containers?.[0], max_instances: 2 }] },
@@ -87,7 +95,7 @@ test('read-back resolves actual namespace and database, rejects missing, extra a
   };
   const key = (role) => '/workers/scripts/' + input[role] + '/settings';
   for (const role of roles) {
-    const { vars } = await render(input, role);
+    const { vars, observability } = await render(input, role);
     const bindings = Object.entries(vars).map(([name, text]) => ({
       type: 'plain_text',
       name,
@@ -112,10 +120,29 @@ test('read-back resolves actual namespace and database, rejects missing, extra a
       previews_enabled: false,
     };
     data['/workers/domains?service=' + input[role]] = [];
-    data[key(role)] = { bindings };
+    data[key(role)] = { bindings, observability };
   }
   const verify = () => deployed(input, async (path) => data[path]);
   await verify();
+  const auth = data[key('auth')];
+  const { observability } = auth;
+  for (const change of [
+    undefined,
+    { ...observability, traces: { enabled: true } },
+    ...[
+      { enabled: false },
+      { invocation_logs: true },
+      { persist: false },
+      { head_sampling_rate: 0 },
+    ].map((override) => ({
+      ...observability,
+      logs: { ...observability.logs, ...override },
+    })),
+  ]) {
+    auth.observability = change;
+    await assert.rejects(verify());
+  }
+  auth.observability = observability;
   const schedule = data['/workers/scripts/' + input.auth + '/schedules'];
   schedule.schedules = [];
   await assert.rejects(verify());

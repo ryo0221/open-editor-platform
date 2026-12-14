@@ -113,7 +113,7 @@ export function measured(m) {
 export async function settle(storage, record, outcome) {
   const { attempt, at } = record;
   const m = outcome?.measurement;
-  const complete = outcome?.stopped === true && measured(m);
+  const complete = outcome?.stopped === true && outcome.dispatched !== false && measured(m);
   const result = complete ? (outcome.error ?? 'completed') : 'unconfirmed';
   await storage
     .transaction(async (tx) => {
@@ -122,7 +122,16 @@ export async function settle(storage, record, outcome) {
       check(row && !(await tx.get('result:' + attempt)), 'attempt-conflict', 409);
       // A failed dispatch can race a delayed claim. Remove an unclaimed row
       // in this same transaction so the delayed claim can never start it.
-      const neverStarted = row.claimed === false && outcome === undefined;
+      // After claim, only the Job itself can attest that it did not dispatch
+      // the supervisor. A missing reply or an error string alone proves nothing.
+      const neverStarted =
+        (row.claimed === false && outcome === undefined) ||
+        (row.claimed === true &&
+          outcome?.dispatched === false &&
+          outcome.stopped === true &&
+          outcome.error === 'job-not-started' &&
+          outcome.data === null &&
+          m === undefined);
       const release = complete && row.claimed;
       await tx.put('result:' + attempt, {
         attempt,
