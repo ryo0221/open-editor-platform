@@ -62,7 +62,14 @@ export function streamEndpoint({
         if (name === 'create') created = data.artifactId;
         return data;
       };
-      server = toolServer(call, {}, granted, withWeb, apps, !!negotiate);
+      server = toolServer(
+        call,
+        { displayName: reader.displayName },
+        granted,
+        withWeb,
+        apps,
+        !!negotiate,
+      );
       const transport = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,

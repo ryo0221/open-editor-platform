@@ -328,7 +328,7 @@ for (const local of [false, true])
         await page.click('form button');
       }
       async function register() {
-        const { subject, code, sql } = invitation();
+        const { subject, code, sql } = invitation("Tester's label");
         await db.batch(
           sql
             .trim()
@@ -337,6 +337,7 @@ for (const local of [false, true])
         );
         await page.goto(auth + '/');
         await page.waitForFunction(() => !!globalThis.document.getElementById('login')?.onsubmit);
+        await page.selectOption('#action', 'register');
         await page.fill('#code', code);
         const completion = page.waitForResponse(auth + '/complete');
         await login(subject);
@@ -348,6 +349,31 @@ for (const local of [false, true])
         return subject;
       }
       const person = await register();
+      if (local) {
+        await page.goto(auth + '/');
+        await login('');
+        await page.waitForFunction(() =>
+          globalThis.document.querySelector('#message').textContent.includes('最終利用'),
+        );
+        assert.equal(await page.inputValue('#subject'), person);
+        assert.match(await page.textContent('#account'), /Tester's label/);
+        await page.selectOption('#action', 'rename');
+        await page.fill('#displayName', 'New label');
+        await login('');
+        await page.waitForFunction(() =>
+          globalThis.document.querySelector('#account').textContent.endsWith('New label'),
+        );
+        await page.selectOption('#action', 'add');
+        await login('');
+        await page.waitForFunction(() =>
+          globalThis.document.querySelector('#message').textContent.includes('別の保存先'),
+        );
+        await context.clearCookies({ name: '__Host-oep-auth' });
+        await login('');
+        await page.waitForSelector('#reload');
+        assert.match(await page.textContent('#message'), /5 分/);
+        await page.click('#reload');
+      }
       async function issue(subject, offline = true, artifact) {
         const code_verifier = random(),
           state = random();
@@ -486,7 +512,8 @@ for (const local of [false, true])
       assert.equal(status, 'pending');
       await page.goto(editor);
       await page.waitForURL(auth + '/signin?**');
-      await login(person);
+      await login('');
+      await page.click('#continue');
       await page.waitForSelector('#accept');
       await page.waitForSelector('.proposal figure img');
       assert.match(await page.locator('.proposal figcaption').first().textContent(), /確認用/);

@@ -135,6 +135,41 @@ test('local passkey lifecycle and authority at save', async (t) => {
     db.prepare("INSERT INTO entitlement VALUES (?,'oep',1,1)").bind(subject),
     db.prepare("INSERT INTO artifact VALUES ('page',?,'oep',1)").bind(subject),
   ]);
+  await t.test(
+    'discoverable assertions bind the credential owner and handle before spending proof limits',
+    async () => {
+      let charged = 0;
+      const device = ceremonies(db, {
+        ...settings,
+        afterProof: async (owner, id) => {
+          assert.equal(owner, subject);
+          assert.equal(id, first.id);
+          charged++;
+        },
+      });
+      const tryLogin = async (who, alter) => {
+        const req = await device.discover(session, 'login');
+        assert.deepEqual(req.options.allowCredentials, []);
+        const response = await sign(req);
+        alter?.(response);
+        return device.complete(who, session, req.options.challenge, response);
+      };
+      await assert.rejects(tryLogin('other'));
+      await assert.rejects(
+        tryLogin(subject, (r) => {
+          r.response.userHandle = 'wrong';
+        }),
+      );
+      await assert.rejects(
+        tryLogin(subject, (r) => {
+          r.response.signature = 'AA';
+        }),
+      );
+      assert.equal(charged, 0);
+      assert.equal((await tryLogin(subject)).subject, subject);
+      assert.equal(charged, 1);
+    },
+  );
   await t.test('bound and single use assertions', async () => {
     const auth = await start('login');
     const response = await sign(auth);

@@ -12,7 +12,7 @@ import { reviewWeb } from '../review-handler.mjs';
 import { check } from '../../failure.mjs';
 import { readJson } from '../../protocol.mjs';
 import { token, verify, parameters, authorizeRequest } from './oauth.mjs';
-import { identity } from './identity.mjs';
+import { identity, displayName } from './identity.mjs';
 import { dispatch } from './product.mjs';
 import {
   sameSite,
@@ -89,7 +89,7 @@ export class Authorization extends ProductStore {
               ]),
             )
             .digest('base64url');
-          return json({ ...user, uiBinding });
+          return json({ ...user, uiBinding, displayName: await displayName(this.env.DB, subject) });
         }
         check(
           ['catalog', 'read', 'list', 'history', 'status'].includes(data.action) ||
@@ -172,17 +172,30 @@ const handler = worker('AUTH', async (request, env, url) => {
   }
   sameSite(request, issuer);
   const nonce = cookieOf(request, 'oep-auth');
-  check(nonce && request.headers.get('x-oep-csrf') === csrf(env, nonce), 'forbidden', 403);
+  check(nonce && request.headers.get('x-oep-csrf') === csrf(env, nonce), 'expired-page', 403);
+  if (path === '/touch')
+    return json({ ok: true }, 200, { 'Set-Cookie': cookie('oep-auth', nonce) });
   check(['/begin', '/complete', '/consent'].includes(path), 'not-found', 404);
   const body = await readJson(request.body ?? [], request.headers.get('content-type'));
-  if (path === '/begin')
-    check(await limit(env, 'user:' + body.subject, 16), 'too-many-attempts', 429);
-  const response = await route(env, body.subject, 'identity', {
-    action: path.slice(1),
-    body,
-    session: nonce,
-  });
-  return response;
+  const input = { action: path.slice(1), body, session: nonce };
+  // Isolate pending assertions by browser even on the ID-first fallback.
+  const page = createHmac('sha256', env.COOKIE_KEY)
+    .update('page:' + nonce)
+    .digest('hex');
+  if (path === '/begin' && body.purpose !== 'register') return route(env, page, 'identity', input);
+  if (path === '/complete' && body.response?.response?.signature) {
+    const taken = await route(env, page, 'identity', { ...input, action: 'consume' });
+    if (!taken.ok) return taken;
+    const assertion = await taken.json();
+    const subject =
+      assertion.subject ??
+      (await env.DB.prepare('SELECT subject FROM credential_owner WHERE id=?')
+        .bind(body.response.id)
+        .first('subject'));
+    check(subject, 'unauthorized', 401);
+    return route(env, subject, 'identity', { ...input, assertion });
+  }
+  return route(env, body.subject, 'identity', input);
 });
 export default {
   ...handler,

@@ -1,3 +1,4 @@
+import { nameOf } from '../passkeys/name.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { ceremonies } from '../passkeys/ceremony.mjs';
 import { generations } from '../token-policy.mjs';
@@ -31,9 +32,14 @@ async function take(storage, key, session) {
   valid(row && row.until > Date.now());
   return row;
 }
-export async function identity(store, subject, { action, body, session }) {
+export async function identity(store, subject, { action, body, session, assertion }) {
   const storage = store.ctx.storage;
   const env = store.env;
+  if (action === 'consume') {
+    const record = await take(storage, 'key:' + body.challenge, session);
+    valid(!record.registration && (record.subject ?? '') === (body.subject ?? ''));
+    return record;
+  }
   if (action === 'redeem') {
     const { code, binding } = body;
     const login = await take(storage, 'web:' + digest(code), binding);
@@ -57,6 +63,17 @@ export async function identity(store, subject, { action, body, session }) {
   const account = ceremonies(env.DB, {
     rpID: new globalThis.URL(env.AUTH_ORIGIN).hostname,
     waitMs: 86400000,
+    // Only a valid, user-verified signature may spend an account's budget.
+    afterProof: async (_, id) =>
+      storage.transaction(async (tx) => {
+        const slot = Math.floor(Date.now() / 60000);
+        for (const k of ['proof', 'credential:' + digest(id)]) {
+          const row = await tx.get(k);
+          const count = row?.slot === slot ? row.count + 1 : 1;
+          check(count <= 16, 'too-many-attempts', 429);
+          await tx.put(k, { slot, count });
+        }
+      }),
     pending: {
       set: (key, value) =>
         remember(storage, 'key:' + key, {
@@ -66,7 +83,7 @@ export async function identity(store, subject, { action, body, session }) {
           binding: body.binding,
         }),
       async get(key) {
-        used = await take(storage, 'key:' + key, session);
+        used = assertion ?? (await take(storage, 'key:' + key, session));
         return used;
       },
       delete: () => {}, // take already consumed it in one transaction
@@ -74,13 +91,20 @@ export async function identity(store, subject, { action, body, session }) {
   });
   if (action === 'begin') {
     const { purpose, query, binding } = body;
-    valid(['register', 'login', 'add', 'revoke', 'oauth', 'web', 'disconnect'].includes(purpose));
+    valid(
+      ['rename', 'register', 'login', 'add', 'revoke', 'oauth', 'web', 'disconnect'].includes(
+        purpose,
+      ),
+    );
     if (purpose === 'oauth') authorizeRequest(env, query);
     if (purpose === 'web') valid(/^[\w-]{43}$/.test(binding));
-    const method = ['register', 'add', 'revoke'].includes(purpose) ? purpose : 'login';
+    const method = ['rename', 'register', 'add', 'revoke'].includes(purpose) ? purpose : 'login';
     try {
-      return await account.begin(subject, session, method, body.parameter);
-    } catch {
+      if (!body.subject && method !== 'register')
+        return await account.discover(session, method, body.parameter);
+      return await account.begin(body.subject, session, method, body.parameter);
+    } catch (e) {
+      if (e.message === 'invite-expired') check(false, 'invite-expired', 410);
       valid(false);
     }
   }
@@ -88,11 +112,13 @@ export async function identity(store, subject, { action, body, session }) {
   let result;
   try {
     result = await account.complete(subject, session, body.challenge, body.response);
-  } catch {
+  } catch (e) {
+    if (e.status === 429) throw e;
+    if (e.message === 'invite-expired') check(false, 'invite-expired', 410);
     valid(false);
   }
   if (used.purpose === 'register' || used.purpose === 'add' || used.purpose === 'revoke')
-    return result ?? { ok: true };
+    return { ...result, ok: true, subject, displayName: await displayName(env.DB, subject) };
   valid(result?.subject === subject);
   if (used.purpose === 'disconnect') {
     return store.transact(subject, async (provider) => {
@@ -108,18 +134,20 @@ export async function identity(store, subject, { action, body, session }) {
   const keys = (
     await env.DB.prepare('SELECT data FROM accounts WHERE subject=?').bind(subject).first()
   ).data;
-  if (used.purpose === 'login')
+  const profile = { subject, displayName: nameOf(JSON.parse(keys)) };
+  if (used.purpose === 'login' || used.purpose === 'rename')
     return {
+      ...profile,
       keys: JSON.parse(keys)
         .keys.filter((k) => !k.revoked)
-        .map((k) => k.id),
+        .map(({ id, created, lastUsed, backedUp }) => ({ id, created, lastUsed, backedUp })),
     };
   const epochs = await generations(env.DB, subject);
   valid(epochs && epochs.identityEpoch === result.epoch);
   if (used.purpose === 'web') {
     const code = subject + '.' + random();
     await remember(storage, 'web:' + digest(code), { ...epochs, session: used.binding });
-    return { redirect: env.WEB_ORIGIN + '/finish#' + code };
+    return { ...profile, redirect: env.WEB_ORIGIN + '/finish#' + code };
   }
   valid(used.purpose === 'oauth');
   const { c, scope } = authorizeRequest(env, used.query);
@@ -132,9 +160,18 @@ export async function identity(store, subject, { action, body, session }) {
   ).results.map((a) => a.id);
   const id = random();
   await remember(storage, 'consent:' + id, { ...epochs, session, ids, query: used.query });
-  return { id, ids, client: c.id, redirectUri: c.redirect, scope };
+  return { ...profile, id, ids, client: c.id, redirectUri: c.redirect, scope };
 }
 
 function digestHex(value) {
   return createHash('sha256').update(value).digest('hex');
+}
+
+export async function displayName(db, subject) {
+  const data = await db
+    .prepare('SELECT data FROM accounts WHERE subject=?')
+    .bind(subject)
+    .first('data');
+  valid(data);
+  return nameOf(JSON.parse(data));
 }
