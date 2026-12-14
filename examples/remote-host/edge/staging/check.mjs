@@ -237,6 +237,10 @@ for (const local of [false, true])
       await attach();
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
+      page.on('console', (m) => {
+        if (m.type() === 'error' && !m.text().startsWith('Failed to load resource'))
+          errors.push(m.text().slice(0, 120));
+      });
       let redirect;
       // Submit a copy through a second browser with its own cookies and valid
       // CSRF before the original. It must not consume the first browser's flow.
@@ -470,6 +474,8 @@ for (const local of [false, true])
       await page.waitForURL(auth + '/signin?**');
       await login(person);
       await page.waitForSelector('#accept');
+      await page.waitForSelector('.proposal figure img');
+      assert.match(await page.locator('.proposal figcaption').first().textContent(), /確認用/);
       await page.setViewportSize({ width: 390, height: 844 });
       await page.screenshot({
         path: fileURLToPath(new URL('../../../../work/s1-review.png', import.meta.url)),
@@ -545,6 +551,88 @@ for (const local of [false, true])
       );
       assert.equal(new Set(saved.map((r) => r.attempt)).size, 4);
       assert.ok(saved.every((r) => r.bytes > 0 && r.bytes <= 1048576));
+      const open = async (url) => {
+        await page.goto('about:blank');
+        await page.goto(url);
+        await page.waitForSelector('.oep-preview');
+      };
+      const doc = await rpc('create', { kind: 'document', requestId: randomUUID() });
+      const docRef = { artifactId: doc.artifactId };
+      const old = await rpc('read', docRef);
+      await open(old.openEditor);
+      assert.equal(await page.textContent('.oep-paper h1'), 'Untitled document');
+      assert.equal(await page.isVisible('#edit'), false);
+      const hostile = '<script>window.pwned=1</script><img src=x onerror=alert(1)>';
+      const change = await rpc('prepare', {
+        ...docRef,
+        versionId: old.version.versionId,
+        requestId: randomUUID(),
+        summary: '見出しの変更',
+        operations: [
+          {
+            id: 'text.replace',
+            version: '1.0.0',
+            input: {
+              segment: old.version.content.blocks[0].id,
+              start: 0,
+              end: 8,
+              expected: 'Untitled',
+              text: hostile,
+            },
+          },
+        ],
+      });
+      const links = await rpc('status', { ...docRef, proposalId: change.proposalId });
+      await open(links.openEditor);
+      assert.equal(await page.isVisible('#accept'), false);
+      assert.equal(await page.textContent('.proposal .oep-change'), hostile + ' document');
+      assert.equal(await page.locator('.oep-paper script,.oep-paper img').count(), 0);
+      const pinnedTicket = new URL(links.openEditor).hash.slice(1);
+      const fixed = await send(web + '/human/view', {
+        method: 'POST',
+        headers: sessionHeaders,
+        body: JSON.stringify({ ticket: pinnedTicket }),
+      });
+      assert.equal((await fixed.json()).proof, undefined);
+      for (const action of ['accept', 'reject', 'undo']) {
+        const blocked = await send(web + '/human/' + action, {
+          method: 'POST',
+          headers: sessionHeaders,
+          body: JSON.stringify({
+            ticket: pinnedTicket,
+            proof,
+            versionId: old.version.versionId,
+            requestId: randomUUID(),
+          }),
+        });
+        assert.equal(blocked.status, 403);
+        assert.equal((await blocked.json()).error, 'read-only-link');
+      }
+      await open(links.editor);
+      await page.setViewportSize({ width: 1200, height: 820 });
+      await page.screenshot({
+        path: fileURLToPath(new URL('../../../../work/r1-document.png', import.meta.url)),
+        fullPage: true,
+      });
+      assert.equal(await page.textContent('.source .oep-change'), 'Untitled document');
+      await page.click('#accept');
+      await page.waitForSelector('#undo');
+      assert.equal(
+        (await rpc('read', docRef)).version.content.blocks[0].text,
+        hostile + ' document',
+      );
+      await open(old.openEditor);
+      assert.equal(await page.textContent('.oep-paper h1'), 'Untitled document');
+      for (const [kind, selector] of [
+        ['schedule', '.ep-schedule'],
+        ['estimate', '.ep-estimate'],
+        ['ladder', '.lad-viewport'],
+      ]) {
+        const saved = await rpc('create', { kind, requestId: randomUUID() });
+        await open((await rpc('read', { artifactId: saved.artifactId })).openEditor);
+        await page.waitForSelector(selector);
+        assert.equal(await page.isVisible('#edit'), false);
+      }
       const second = await register();
       const other = await exchange(await issue(second, false));
       assert.ok(!other.refresh_token);
