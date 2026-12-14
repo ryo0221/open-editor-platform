@@ -7,6 +7,7 @@ export const catalog = Object.freeze(
     { kind: 'schedule' },
     { kind: 'estimate' },
     { kind: 'ladder' },
+    { kind: 'design', jobClass: 'heavy' },
   ].map(Object.freeze),
 );
 export const templates = catalog.map((entry) => entry.kind);

@@ -20,6 +20,7 @@ import {
 } from '@editor-platform/editor-core';
 import { captureDesignData, designId } from './command-data';
 import { appearance, assertDesignContent, type DesignContent } from './model';
+import { fitsPageBounds } from './page-fit';
 import { designPageEditCommand, setDesignPagination } from './pagination';
 import { designMangaProposalDiff as designPageProposalDiff } from './manga-proposal-diff';
 import {
@@ -236,14 +237,8 @@ function applyOperation(d: DesignContent, op: DesignPageOperation): DesignConten
     if (op.type === 'bounds') {
       const page = next.pagination?.pages.find((p) => p.panelIds.includes(op.id));
       if (page) {
-        const p = next.elements.find((e) => e.id === page.frameId)!.bounds,
-          b = op.value;
-        if (
-          b.x < p.x ||
-          b.y < p.y ||
-          b.x + b.width > p.x + p.width ||
-          b.y + b.height > p.y + p.height
-        )
+        const frame = next.elements.find((e) => e.id === page.frameId)!;
+        if (!fitsPageBounds(frame.bounds, op.value))
           throw Error(
             'A proposed panel must fit within its page; cross-page panels are unsupported',
           );

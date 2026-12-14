@@ -1,3 +1,4 @@
+import { initialContent } from './initial-content.mjs';
 import { applyOwner } from './owner-operations.mjs';
 // One job, one process. No access to Host storage, credentials or the network.
 import process from 'node:process';
@@ -12,7 +13,7 @@ async function execute({ task, kind, inputs, current, proposal, prepared, parent
   if (task === 'create') {
     const initial = sdk.create(kind, 1);
     if (initial.extras) return refuse('unsupported-template');
-    const artifact = createArtifact(kind, initial.name, initial.content);
+    const artifact = createArtifact(kind, initial.name, initialContent(sdk, kind, initial.content));
     return { version: (await commitVersion(artifact, actor, 'create')).versions[0] };
   }
   if (task === 'prepare') {

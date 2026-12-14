@@ -81,6 +81,16 @@ const decide = (ticket, data) => ({
 });
 const op = (id, input) => ({ id, version: '1.0.0', input });
 const cases = {
+  design: (c) =>
+    op('design.dialogue-add', {
+      id: 'greeting',
+      parentId: c.pagination.pages[0].frameId,
+      text: '漫画の台詞',
+      x: 50,
+      y: 50,
+      width: 200,
+      height: 60,
+    }),
   document: (c) =>
     op('text.replace', {
       segment: c.blocks[0].id,

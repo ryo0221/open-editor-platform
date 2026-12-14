@@ -1166,7 +1166,7 @@
       "area": "office",
       "label": "Design",
       "status": "declared",
-      "operationsContract": "86cc679960cb0787afb89ed6451f788f7b3a848cd938dd825ed275736dc03feb",
+      "operationsContract": "15b245634c1423734968d0c1fcdd0849a1cfc7e7986150429a859afab4b3271b",
       "operations": [
         {
           "id": "design.intents",
@@ -1182,6 +1182,176 @@
               "intents": {
                 "type": "string",
                 "maxLength": 16000
+              }
+            }
+          }
+        },
+        {
+          "id": "design.page-add",
+          "version": "1.0.0",
+          "title": "Append a manga page in canvas coordinates",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "x": {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000
+              },
+              "y": {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000
+              },
+              "width": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "height": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 100000
+              }
+            }
+          }
+        },
+        {
+          "id": "design.panel-add",
+          "version": "1.0.0",
+          "title": "Add a panel to an unlinked page in canvas coordinates",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "pageId",
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "pageId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "x": {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000
+              },
+              "y": {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000
+              },
+              "width": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "height": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 100000
+              }
+            }
+          }
+        },
+        {
+          "id": "design.dialogue-add",
+          "version": "1.0.0",
+          "title": "Add dialogue to a page or panel in canvas coordinates",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "parentId",
+              "x",
+              "y",
+              "width",
+              "height",
+              "text"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "parentId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "x": {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000
+              },
+              "y": {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000
+              },
+              "width": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "height": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 4096
+              }
+            }
+          }
+        },
+        {
+          "id": "design.dialogue-set",
+          "version": "1.0.0",
+          "title": "Change plain dialogue on a page",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "text"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 4096
               }
             }
           }
@@ -1202,7 +1372,7 @@
           "contract-change": "pass",
           "undo": "pass"
         },
-        "outsideExempt": "Design offers no content.patch; every change goes through Design intents"
+        "outsideExempt": "Design offers no content.patch; changes use native Design operations"
       },
       "adoption": {
         "headless": "pass",

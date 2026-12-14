@@ -5,7 +5,24 @@ import { slideKind } from '@editor-platform/slide/kind';
 import { scheduleKind } from '@editor-platform/schedule/kind';
 import { estimateKind } from '@editor-platform/estimate/kind';
 import { ladderKind } from '@editor-platform/ladder/kind';
+import { designKind } from '@editor-platform/design/kind';
 const contracts = [
+  [
+    designKind,
+    ['elements', 'pagination', 'components', 'styles', 'schemaVersion'],
+    (before, result, changed) =>
+      (before.schemaVersion === 2 &&
+        result.schemaVersion === 3 &&
+        // Native deletion retains v3 even if the last stroke is gone.
+        // A schema-only write is still forbidden. The kind validates all elements.
+        changed.has('elements') &&
+        JSON.stringify(before.elements) !== JSON.stringify(result.elements)) ||
+      ([2, 3].includes(before.schemaVersion) &&
+        result.schemaVersion === 4 &&
+        changed.has('pagination') &&
+        // Detaching a division leaves native panel geometry and the v2 page model.
+        result.pagination?.schemaVersion === 2),
+  ],
   [documentKind, ['blocks', 'page']],
   // Native motion and export commands promote legacy decks to v3.
   // Never expose a free schema switch or the v4 citation format.

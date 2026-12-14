@@ -1,3 +1,4 @@
+import { pageOperations, pageOperation } from './page-operations';
 import { defineKind } from '@editor-platform/artifact-kinds';
 import type { KindOperations } from '@editor-platform/artifact-kinds/operations';
 import { designCreativeProposalDiff } from './creative-proposal-diff';
@@ -49,9 +50,11 @@ export const designOperations: KindOperations<DesignContent> = {
         properties: { intents: { type: 'string', maxLength: 16000 } },
       },
     },
+    ...pageOperations,
   ],
   adapter: {
-    checkInput: (_id, input) => {
+    checkInput: (id, input) => {
+      if (id !== DESIGN_INTENTS) return [];
       let value: unknown;
       try {
         value = intentsOf(input);
@@ -67,7 +70,8 @@ export const designOperations: KindOperations<DesignContent> = {
       }
       return [];
     },
-    command: (_id, input) => designIntentCommand(intentsOf(input)),
+    command: (id, input) =>
+      id === DESIGN_INTENTS ? designIntentCommand(intentsOf(input)) : pageOperation(id, input),
   },
   review: designCreativeProposalDiff,
   conformance: {
@@ -77,8 +81,32 @@ export const designOperations: KindOperations<DesignContent> = {
         { type: 'insert', elementType: 'text', options: { id: 'title' } },
         { type: 'update', id: 'box', patch: { name: 'Box' } },
       ]),
+      {
+        id: 'design.page-add',
+        version: '1.0.0',
+        input: { id: 'p', x: 500, y: 0, width: 400, height: 600 },
+      },
+      {
+        id: 'design.panel-add',
+        version: '1.0.0',
+        input: { id: 'panel', pageId: 'p', x: 520, y: 20, width: 360, height: 180 },
+      },
+      {
+        id: 'design.dialogue-add',
+        version: '1.0.0',
+        input: {
+          id: 'line',
+          parentId: 'panel',
+          x: 530,
+          y: 30,
+          width: 120,
+          height: 50,
+          text: '台詞',
+        },
+      },
+      { id: 'design.dialogue-set', version: '1.0.0', input: { id: 'line', text: 'こんにちは' } },
     ],
-    outside: { exempt: 'Design offers no content.patch; every change goes through Design intents' },
+    outside: { exempt: 'Design offers no content.patch; changes use native Design operations' },
     // Move the selected (or first) element 40 px right and rename it.
     example: (content, selected) => {
       const target = content.elements.find((e) => selected.includes(e.id)) ?? content.elements[0];
