@@ -1,11 +1,12 @@
 // Exercise the published JS and CSS in the same shadow boundary as the owner page.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { virtualBrowser } from '../passkeys/virtual.mjs';
 import { createHeadless } from '../../../../work/remote-host/sdk/index.js';
-import { output } from './build.mjs';
+import { tmpdir } from 'node:os';
+import { checkStatic, output } from './build.mjs';
 
 test('owner editor keyboard and selection', async (t) => {
   const { context, page } = await virtualBrowser(t);
@@ -197,4 +198,14 @@ test('owner editor keyboard and selection', async (t) => {
     assert.match(await input.textContent(), /Typing/);
   });
   assert.deepEqual(errors, []);
+});
+
+test('static publication refuses HTML next to the editor bundles', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'editor-assets-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(join(dir, 'edit'));
+  await writeFile(join(dir, 'edit', 'document.js'), '');
+  await checkStatic(dir);
+  await writeFile(join(dir, 'edit', 'document.html'), '<html>');
+  await assert.rejects(checkStatic(dir), /Unexpected static asset/);
 });

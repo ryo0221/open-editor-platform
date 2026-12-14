@@ -834,12 +834,14 @@ for (const local of [false, true])
       await page.keyboard.insertText(hostile);
       await page.waitForSelector('#draft[data-dirty]');
       assert.equal(await page.evaluate(() => globalThis.pwned), undefined);
+      let validDraft;
       // Keep the native session on a refused write. Cross the real job limit
       // with an oversized version of this operation at the transport boundary.
       await page.route(
         web + '/human/save',
         async (route) => {
           const body = route.request().postDataJSON();
+          validDraft = globalThis.structuredClone(body);
           body.operations[0].input.value[0].text = 'x'.repeat(1024 * 1024);
           const refused = await send(web + '/human/save', {
             method: 'POST',
@@ -860,6 +862,33 @@ for (const local of [false, true])
       assert.match(await page.textContent('#error'), /下書き/);
       assert.ok((await input.textContent()).includes(hostile));
       assert.equal((await rpc('read', ref)).display.number, 1);
+      // Send the native operations under otherwise valid credentials and proofs.
+      const submit = async (action, data) =>
+        send(web + '/human/' + action, {
+          method: 'POST',
+          headers: sessionHeaders,
+          body: JSON.stringify(data),
+        });
+      const proposalTicket = new URL(state.editor).hash.slice(1);
+      const review = await (await submit('view', { ticket: proposalTicket })).json();
+      assert.ok(review.proof);
+      const wrongTicket = await submit('save', {
+        ...validDraft,
+        requestId: randomUUID(),
+        ticket: proposalTicket,
+        proof: review.proof,
+      });
+      assert.equal(wrongTicket.status, 403);
+      assert.equal((await wrongTicket.json()).error, 'editor-link-required');
+      assert.notEqual(firstView.version.contentHash, validDraft.resultHash);
+      const mismatch = await submit('save', {
+        ...validDraft,
+        requestId: randomUUID(),
+        resultHash: firstView.version.contentHash,
+      });
+      assert.equal(mismatch.status, 409);
+      assert.equal((await mismatch.json()).error, 'result-changed');
+      assert.equal((await rpc('read', ref)).version.versionId, firstView.version.versionId);
       const savedRequest = page.waitForRequest(web + '/human/save');
       await page.click('#save');
       const req = await savedRequest;

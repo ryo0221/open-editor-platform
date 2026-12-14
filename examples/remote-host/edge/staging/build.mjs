@@ -4,7 +4,7 @@ import { build } from 'esbuild';
 import { gzipSync } from 'node:zlib';
 import { resourceHtml } from '../../canvas/resource.mjs';
 import { browserAssets } from '../../canvas/build.mjs';
-import { readFile, mkdir, writeFile, copyFile } from 'node:fs/promises';
+import { readFile, mkdir, writeFile, copyFile, readdir, lstat } from 'node:fs/promises';
 import { fileURLToPath, URL } from 'node:url';
 import process from 'node:process';
 import { join } from 'node:path';
@@ -79,13 +79,33 @@ export async function bundles(local = false) {
   if (gzipSync(web.contents).length > 256 * 1024) throw Error('Web Worker exceeds 256 KiB gzip');
   return result.outputFiles;
 }
+// Static Assets bypass the Worker. Only serve generated editor scripts and styles.
+export async function checkStatic(dir) {
+  if (!(await lstat(dir)).isDirectory()) throw Error('Unexpected static directory');
+  async function visit(prefix) {
+    for (const entry of await readdir(join(dir, prefix), { withFileTypes: true })) {
+      const path = prefix + entry.name;
+      if (entry.isDirectory() && ['edit', 'edit/chunks'].includes(path)) await visit(path + '/');
+      else if (
+        !entry.isFile() ||
+        !/^edit\/(chunks\/)?[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.(js|css)$/.test(path)
+      )
+        throw Error('Unexpected static asset');
+    }
+  }
+  await visit('');
+}
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await mkdir(output, { recursive: true });
+  const dir = join(output, 'static');
+  await mkdir(dir, { recursive: true });
+  await checkStatic(dir);
   const { outputFiles, sizes } = await editors(join(output, 'static'));
   for (const file of outputFiles) {
     await mkdir(dirname(file.path), { recursive: true });
     await writeFile(file.path, file.contents);
   }
+  await checkStatic(dir);
   globalThis.console.log('Initial editor gzip bytes including common chunks', sizes);
   const context = join(output, 'job');
   await mkdir(join(context, 'sdk'), { recursive: true });
