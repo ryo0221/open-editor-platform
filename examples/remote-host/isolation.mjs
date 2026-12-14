@@ -5,15 +5,8 @@ import process from 'node:process';
 import { Buffer } from 'node:buffer';
 import { setTimeout, clearTimeout } from 'node:timers';
 
-export class Failure extends Error {
-  constructor(code, status = 400) {
-    super(code);
-    this.status = status;
-  }
-}
-export const check = (ok, code, status) => {
-  if (!ok) throw new Failure(code, status);
-};
+import { check, Failure } from './failure.mjs';
+export { check, Failure };
 const worker = fileURLToPath(new URL('../../work/remote-host/worker.mjs', import.meta.url));
 const sdk = fileURLToPath(new URL('../../work/remote-host/sdk/index.js', import.meta.url));
 const maxBytes = 1024 * 1024;

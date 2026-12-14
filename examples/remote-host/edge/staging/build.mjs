@@ -1,0 +1,64 @@
+import { build } from 'esbuild';
+import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { fileURLToPath, URL } from 'node:url';
+import process from 'node:process';
+import { join } from 'node:path';
+import { templates } from '../../host-runtime.mjs';
+import { createHeadless } from '../../../../work/remote-host/sdk/index.js';
+const root = fileURLToPath(new URL('.', import.meta.url));
+export const output = join(root, '../../../../work/oep-workers');
+export async function bundles(local = false) {
+  const sdk = await createHeadless({ timeZone: 'UTC' });
+  const catalog = Object.fromEntries(
+    templates.map((k) => [k, { operations: sdk.operationsOf(k), writable: sdk.writableOf(k) }]),
+  );
+  const files = {};
+  for (const name of [
+    'auth.html',
+    'auth.js',
+    'signin.html',
+    'signin.js',
+    'review.css',
+    'review.html',
+    'review.js',
+  ])
+    files[name] = await readFile(
+      join(root, name.startsWith('review') ? '../../' : '', name),
+      'utf8',
+    );
+  const result = await build({
+    absWorkingDir: root,
+    entryPoints: ['auth.mjs', 'web.mjs', 'mcp.mjs'],
+    outdir: output,
+    platform: 'browser',
+    external: ['node:*', 'cloudflare:workers'],
+    format: 'esm',
+    bundle: true,
+    write: false,
+    minify: true,
+    legalComments: 'none',
+    plugins: [
+      {
+        name: 'static-contract',
+        setup(b) {
+          b.onResolve({ filter: /^oep:/ }, (args) => ({ path: args.path, namespace: 'contract' }));
+          b.onLoad({ filter: /.*/, namespace: 'contract' }, ({ path }) => ({
+            contents:
+              path === 'oep:assets'
+                ? 'export const files=' + JSON.stringify(files)
+                : 'export const catalog=' + JSON.stringify(catalog),
+          }));
+          if (local)
+            b.onResolve({ filter: /^\.\/executor\.mjs$/ }, () => ({
+              path: join(root, 'local-executor.mjs'),
+            }));
+        },
+      },
+    ],
+  });
+  return result.outputFiles;
+}
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  await mkdir(output, { recursive: true });
+  for (const f of await bundles()) await writeFile(f.path, f.contents);
+}

@@ -1,5 +1,4 @@
-// Local contract exercise only. A trusted driver simulates the administrator,
-// a verified browser session, separate proof of identity and the recovery wait.
+// Host supplies the browser binding, RP ID and challenge storage. Recovery requires separate proofs.
 import { randomBytes, createHash } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import {
@@ -41,10 +40,18 @@ export async function install(db) {
 
 export function ceremonies(
   db,
-  { now = Date.now, verifySeparateProof, approve, waitMs, beforeSave },
+  {
+    now = Date.now,
+    verifySeparateProof,
+    approve,
+    waitMs,
+    beforeSave,
+    rpID = new globalThis.URL(origin).hostname,
+    pending = new Map(),
+  },
 ) {
   requireState(Number.isSafeInteger(waitMs) && waitMs > 0);
-  const pending = new Map();
+
   async function read(subject) {
     const row = await db
       .prepare(
@@ -91,7 +98,7 @@ export function ceremonies(
     const options = registration
       ? await generateRegistrationOptions({
           rpID,
-          rpName: 'OEP test',
+          rpName: 'Open Editor Platform',
           userID: Buffer.from(account.state.handle, 'base64url'),
           userName: account.subject,
           authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
@@ -106,8 +113,9 @@ export function ceremonies(
             .filter((k) => action !== 'revoke' || k.id !== target)
             .map(({ id }) => ({ id })),
         });
-    for (const [id, p] of pending) if (p.until <= now()) pending.delete(id);
-    pending.set(options.challenge, {
+    if (pending instanceof Map)
+      for (const [id, p] of pending) if (p.until <= now()) pending.delete(id);
+    await pending.set(options.challenge, {
       subject: account.subject,
       revision: account.revision,
       epoch: account.epoch,
@@ -120,15 +128,15 @@ export function ceremonies(
     return { options, registration };
   }
   async function complete(subject, session, challenge, response) {
-    const p = pending.get(challenge);
+    const p = await pending.get(challenge);
     requireState(p && p.subject === subject && p.session === session && p.until > now());
-    pending.delete(challenge);
+    await pending.delete(challenge);
     const account = await read(subject);
     const { state, revision, epoch } = account;
     requireState(p.revision === revision && p.epoch === epoch);
     const input = {
       response,
-      expectedOrigin: origin,
+      expectedOrigin: 'https://' + rpID,
       expectedRPID: rpID,
       expectedChallenge: challenge,
       requireUserVerification: true,

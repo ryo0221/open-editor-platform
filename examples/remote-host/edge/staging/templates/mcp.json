@@ -1,0 +1,24 @@
+{
+  "name": "<mcp>",
+  "account_id": "<account>",
+  "main": "<bundle>/mcp.js",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "routes": [],
+  "vars": {
+    "AUTH_ORIGIN": "https://<auth>.<subdomain>.workers.dev",
+    "WEB_ORIGIN": "https://<web>.<subdomain>.workers.dev",
+    "MCP_ORIGIN": "https://<mcp>.<subdomain>.workers.dev"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "AUTH",
+        "class_name": "Authorization",
+        "script_name": "<auth>"
+      }
+    ]
+  }
+}

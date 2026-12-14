@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="csrf" content="CSRF_VALUE" />
+    <title>本人確認と同意</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/review.css" />
+    <script type="module" src="/auth.js"></script>
+  </head>
+  <body>
+    <header>Open Editor Platform</header>
+    <main>
+      <form id="login">
+        <p class="eyebrow">OEP</p>
+        <h1 id="title">パスキーで本人確認</h1>
+        <label>利用者 ID<input id="subject" autocomplete="username" required /></label>
+        <label id="purpose"
+          >操作<select id="action">
+            <option value="register">招待から登録</option>
+            <option value="login">ログインして鍵を確認</option>
+            <option value="add">再認証して鍵を追加</option>
+            <option value="revoke">別の鍵で再認証して鍵を失効</option>
+            <option value="disconnect">すべての委任を取り消す</option>
+          </select></label
+        >
+        <label id="parameter"
+          >招待コードまたは失効する鍵の ID<input type="password" id="code" autocomplete="off"
+        /></label>
+        <button class="primary">パスキーで続ける</button>
+      </form>
+      <article id="consent" hidden>
+        <h1>接続を許可しますか？</h1>
+        <p id="client"></p>
+        <p id="scope"></p>
+        <p>
+          この接続で作成したものと、次に選択した成果物だけが対象です。採用は本人だけが行えます。
+        </p>
+        <div id="artifacts"></div>
+        <label><input type="checkbox" id="offline" />接続の更新を許可する（最長1時間）</label>
+        <div class="bar">
+          <button id="deny">許可しない</button
+          ><button class="primary" id="allow">許可して戻る</button>
+        </div>
+      </article>
+      <pre id="message" role="status"></pre>
+    </main>
+  </body>
+</html>

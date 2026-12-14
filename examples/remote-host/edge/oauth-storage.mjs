@@ -1,4 +1,4 @@
-// Local adapter for the OSS provider's storage API. No Workers KV binding.
+// Strongly consistent storage adapter for the provider API. No Workers KV binding.
 // All operations for a grant must use the same object, including validation.
 import { DurableObject } from 'cloudflare:workers';
 import { currentGrant, exchangeToken } from './token-policy.mjs';
@@ -91,7 +91,11 @@ export class Authorization extends DurableObject {
 
   // Read only under guarded(), serialized with revocation. A proposal can
   // outlive its original bearer, but never the issuer's authorization grant.
+  provider() {
+    return { server, issuer, resource };
+  }
   async proposalDeadlines(subject) {
+    const { server, resource } = this.provider();
     const api = server.getOAuthApi({ OAUTH_KV: providerStorage(this.ctx.storage) });
     const deadlines = new Map();
     for (const [id, g] of await grantSummaries(api, subject)) {
@@ -109,6 +113,7 @@ export class Authorization extends DurableObject {
   }
 
   async transact(subject, fn, afterRead) {
+    const { server, issuer, resource } = this.provider();
     return this.guarded(subject, () =>
       this.ctx.storage.transaction(async (tx) => {
         const api = server.getOAuthApi({ OAUTH_KV: providerStorage(tx) });
@@ -119,8 +124,11 @@ export class Authorization extends DurableObject {
           current: (auth) => currentGrant(this.env.DB, subject, auth),
         };
         const ctx = { waitUntil: (job) => pending.push(job) };
-        const result = await fn(env, (fields) =>
-          exchangeToken({ server, issuer, resource, subject, tx, env, ctx, api, before }, fields),
+        const result = await fn(
+          env,
+          (fields) =>
+            exchangeToken({ server, issuer, resource, subject, tx, env, ctx, api, before }, fields),
+          tx,
         );
         for (const task of pending) await task;
         const after = await grantSummaries(api, subject);
@@ -135,21 +143,23 @@ export class Authorization extends DurableObject {
 }
 export const issuer = 'https://auth.example';
 export const resource = 'https://mcp.example/mcp';
-export const server = new OAuthAuthorizationServer({
-  issuer,
-  resources: [resource],
-  clientIdMetadataDocumentEnabled: false,
-  scopesSupported: ['oep:read', 'oep:prepare', 'oep:create'],
-  accessTokenTTL: 300,
-  refreshTokenTTL: 0,
-  async tokenExchangeCallback({ env, grantType, grantId, clientId, userId, props }) {
-    if (
-      !(await env.current({ userId, props })) ||
-      (grantType === 'refresh_token' && props.offline !== true)
-    )
-      throw new OAuthError('invalid_grant', { description: 'Authorization no longer valid' });
-    env.verifiedGrant({ grantId, clientId, userId, delegation: props.delegation });
-    if (grantType === 'authorization_code' && props.offline === true)
-      return { refreshTokenTTL: 3600 };
-  },
-});
+export const makeServer = (issuer, resource) =>
+  new OAuthAuthorizationServer({
+    issuer,
+    resources: [resource],
+    clientIdMetadataDocumentEnabled: false,
+    scopesSupported: ['oep:read', 'oep:prepare', 'oep:create'],
+    accessTokenTTL: 300,
+    refreshTokenTTL: 0,
+    async tokenExchangeCallback({ env, grantType, grantId, clientId, userId, props }) {
+      if (
+        !(await env.current({ userId, props })) ||
+        (grantType === 'refresh_token' && props.offline !== true)
+      )
+        throw new OAuthError('invalid_grant', { description: 'Authorization no longer valid' });
+      env.verifiedGrant({ grantId, clientId, userId, delegation: props.delegation });
+      if (grantType === 'authorization_code' && props.offline === true)
+        return { refreshTokenTTL: 3600 };
+    },
+  });
+export const server = makeServer(issuer, resource);

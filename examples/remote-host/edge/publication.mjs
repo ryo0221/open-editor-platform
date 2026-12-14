@@ -1,4 +1,4 @@
-// Internal D1 adapter for the local Host only. Never expose snapshots or batches
+// Internal D1 adapter. Never expose snapshots or batches
 // to a client. The subject's DO serializes publication with issuer revocation.
 export async function snapshot(db, subject, deadlines) {
   const select = (sql) => db.prepare(sql).bind(subject);
