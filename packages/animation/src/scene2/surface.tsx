@@ -65,6 +65,8 @@ import {
 import '../controlled.css';
 import './style.css';
 export interface AnimationSurfaceProps2 {
+  /** Hosts without asset, source or public input persistence can omit their controls. */
+  sourceControls?: boolean;
   beforeCapture?(): void;
   canExport?(): boolean;
   select?(ids: readonly string[], compositionId: string): void;
@@ -797,21 +799,23 @@ export function AnimationSurface2(props: AnimationSurfaceProps2) {
               }}
             />
           </section>
-          <AnimationSourceControls2
-            sources={props.sources}
-            inputs={props.inputs}
-            canEdit={() => !!root.current?.isConnected && !latest.current.readOnly}
-            content={props.content}
-            compositionId={c.id}
-            layer={layer}
-            disabled={disabled}
-            read={read}
-            apply={run}
-            select={(id) => choose(id ? [id] : [])}
-            report={report}
-            previewInputs={values}
-            preview={setValues}
-          />
+          {props.sourceControls !== false && (
+            <AnimationSourceControls2
+              sources={props.sources}
+              inputs={props.inputs}
+              canEdit={() => !!root.current?.isConnected && !latest.current.readOnly}
+              content={props.content}
+              compositionId={c.id}
+              layer={layer}
+              disabled={disabled}
+              read={read}
+              apply={run}
+              select={(id) => choose(id ? [id] : [])}
+              report={report}
+              previewInputs={values}
+              preview={setValues}
+            />
+          )}
           {props.library}
           {exportPlan && (
             <AnimationFrameExport2

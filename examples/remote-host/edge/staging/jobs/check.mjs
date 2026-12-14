@@ -2,7 +2,7 @@ import { build } from 'esbuild';
 import { fileURLToPath, pathToFileURL, URL } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -760,6 +760,76 @@ test('a heavy request returns an id before execution; status and retries are del
   });
   assert.equal(runs, 1);
   assert.equal((await jobStatus(db, user, expired.jobId)).error, 'unauthorized');
+});
+
+test('animation owner saves only compositions, even in a batch with valid retained data', async () => {
+  const { createHeadless, contentHash } = await import(
+    '../../../../../work/remote-host/sdk/index.js'
+  );
+  const inputs = { timeZone: 'UTC' };
+  const sdk = await createHeadless(inputs);
+  const job = { kind: 'animation', actor: 'human/test', inputs };
+  const created = await supervise({ ...job, task: 'create' });
+  assert.equal(created.error, null);
+  const { content, contentHash: hash, versionId } = created.data.version;
+  const current = { content, base: { artifactId: 'one', versionId, contentHash: hash } };
+  const op = (field, value) => ({ id: 'owner.field', version: '1', input: { field, value } });
+  const save = (operations) =>
+    supervise({ ...job, task: 'save', current, proposal: { operations } });
+  const root = content.compositions[0];
+  const compositions = [{ ...root, name: 'Renamed' }];
+  const rename = op('compositions', compositions);
+  const changed = await save([rename]);
+  assert.equal(changed.error, null);
+  assert.deepEqual(changed.data.version.content, { ...content, compositions });
+
+  // Keep each forbidden edit valid so the schema check cannot mask a wider allowlist.
+  const base64 =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const source = sdk.create('animation', 1).content;
+  const protectedFields = {
+    assets: [
+      {
+        id: 'image',
+        mediaType: 'image/png',
+        base64,
+        contentHash: createHash('sha256').update(Buffer.from(base64, 'base64')).digest('hex'),
+        license: 'CC0',
+        attribution: 'fixture',
+      },
+    ],
+    sources: [
+      {
+        ref: {
+          artifactId: 'other',
+          versionId: 'first',
+          compositionId: source.rootCompositionId,
+          contentHash: await contentHash(source),
+        },
+        content: source,
+      },
+    ],
+    publicInputs: [
+      {
+        id: 'height-input',
+        name: 'Position',
+        kind: 'number',
+        min: 0,
+        max: 100,
+        default: 50,
+        target: { compositionId: root.id, layerId: root.layers[0].id, property: 'y' },
+      },
+    ],
+  };
+  for (const [field, value] of Object.entries(protectedFields)) {
+    assert.ok(sdk.validate('animation', { ...content, compositions, [field]: value }), field);
+    // Even echoing the original value must be denied. Otherwise the kind's
+    // checkChange could reject the actual edit and hide a widened owner contract.
+    const echo = await save([rename, op(field, content[field])]);
+    assert.equal(echo.error, 'invalid-input', field);
+    const result = await save([rename, op(field, value)]);
+    assert.equal(result.error, 'invalid-input', field);
+  }
 });
 
 test('owner field batches validate all registered surfaces in the isolated job', async () => {

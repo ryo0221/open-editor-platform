@@ -6,7 +6,9 @@ import { scheduleKind } from '@editor-platform/schedule/kind';
 import { estimateKind } from '@editor-platform/estimate/kind';
 import { ladderKind } from '@editor-platform/ladder/kind';
 import { designKind } from '@editor-platform/design/kind';
+import { animationKind } from '@editor-platform/animation/kind';
 const contracts = [
+  [animationKind, ['compositions']],
   [
     designKind,
     ['elements', 'pagination', 'components', 'styles', 'schemaVersion'],
