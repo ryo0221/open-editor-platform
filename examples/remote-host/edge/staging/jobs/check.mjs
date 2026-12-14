@@ -775,6 +775,55 @@ test('owner field batches validate all registered surfaces in the isolated job',
     assert.equal(result.error, null, kind);
     assert.deepEqual(result.data.version.content[field], edit(content));
     assert.equal(result.data.version.parentVersionId, 'first');
+    if (kind === 'slide') {
+      const slides = edit(content);
+      slides[0].objects = [
+        {
+          id: 'target',
+          type: 'text',
+          bounds: { x: 65, y: 65, width: 760, height: 90 },
+          text: 'Intro',
+          fill: '#304a39',
+        },
+      ];
+      slides[0].steps = [
+        {
+          id: 'step_' + randomUUID(),
+          effects: [
+            {
+              id: 'effect_' + randomUUID(),
+              targetId: 'target',
+              trigger: 'on-click',
+              phase: 'enter',
+              effect: 'fade',
+              delayMs: 0,
+              durationMs: 100,
+            },
+          ],
+        },
+      ];
+      const move = op('slides', slides);
+      const format = op('schemaVersion', 3);
+      const pdf = op('exportSettings', { pdf: { pageMode: 'steps' } });
+      const save = (ops) => supervise({ ...job, proposal: { operations: ops } });
+      const saved = await save([move, format, pdf]);
+      assert.equal(saved.error, null);
+      assert.deepEqual(saved.data.version.content, {
+        ...content,
+        schemaVersion: 3,
+        slides,
+        exportSettings: pdf.input.value,
+      });
+      for (const bad of [
+        [format],
+        [op('schemaVersion', 1), ...operations],
+        [op('schemaVersion', 4), move],
+        [move],
+        [format, op('exportSettings', { pdf: { pageMode: 'invalid' } })],
+      ]) {
+        assert.equal((await save(bad)).error, 'invalid-input');
+      }
+    }
     if (kind === 'estimate') {
       const settings = {
         currency: { code: 'USD', minorDigits: 2 },

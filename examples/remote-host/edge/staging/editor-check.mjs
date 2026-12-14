@@ -72,6 +72,26 @@ test('owner editor keyboard and selection', async (t) => {
     await page.getByRole('button', { name: '下書きを元に戻す' }).click();
     assert.equal(await menu.count(), 0);
   });
+  await t.test('native Slide export settings carry the scoped motion format upgrade', async () => {
+    const before = await open('slide');
+    assert.equal(before.schemaVersion, 2);
+    await page.getByRole('button', { name: 'Export visual', exact: true }).click({ timeout: 5000 });
+    await page.getByRole('button', { name: 'Export PDF', exact: true }).click({ timeout: 5000 });
+    const mode = page.locator('.slide-export-settings select');
+    await mode.waitFor({ timeout: 5000 });
+    const next = (await mode.inputValue()) === 'final' ? 'steps' : 'final';
+    await mode.selectOption(next);
+    await page.locator('.slide-export-hold button').first().click({ timeout: 5000 });
+    const batch = await page.evaluate(() => globalThis.currentDraft.prepare());
+    assert.ok(
+      batch.operations.some((o) => o.input.field === 'schemaVersion' && o.input.value === 3),
+    );
+    assert.ok(
+      batch.operations.some(
+        (o) => o.input.field === 'exportSettings' && o.input.value.pdf.pageMode === next,
+      ),
+    );
+  });
   await t.test('native estimate currency and rounding produce owner operations', async () => {
     await open('estimate');
     await page.getByRole('button', { name: '説明・通貨を編集' }).click({ timeout: 5000 });
