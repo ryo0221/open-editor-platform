@@ -121,6 +121,7 @@ const clock = (ms: number) => {
 };
 
 export function FactoryView3D({
+  fileOutput = true,
   doc,
   places,
   result,
@@ -130,6 +131,7 @@ export function FactoryView3D({
   onPick,
   looks,
 }: {
+  fileOutput?: boolean;
   doc: FactoryDocument;
   places: ReadonlyMap<string, FactoryPlacement>;
   /** The run to replay: only a result for the current model, with its timeline. */
@@ -452,12 +454,12 @@ export function FactoryView3D({
             </option>
           ))}
         </select>
-        <button type="button" disabled={busy} onClick={() => void still()}>
+        <button type="button" disabled={!fileOutput || busy} onClick={() => void still()}>
           Save still
         </button>
         <button
           type="button"
-          disabled={!replay || busy}
+          disabled={!fileOutput || !replay || busy}
           onClick={() =>
             setVideo(
               video

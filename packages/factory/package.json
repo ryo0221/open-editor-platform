@@ -6,6 +6,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./style.css": "./src/style.css",
+    "./run-worker": "./src/worker.ts",
+    "./experiment-worker": "./src/experiment-worker.ts",
+    "./layout": "./src/layout.ts",
     "./kind": "./src/kind.ts"
   },
   "dependencies": {

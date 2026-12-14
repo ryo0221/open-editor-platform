@@ -876,6 +876,39 @@ for (const local of [false, true])
         globalThis.document.querySelector('#title').textContent.includes('版 3'),
       );
       assert.equal((await rpc('read', motion)).version.contentHash, frames.version.contentHash);
+      const plant = await complete('create', { kind: 'factory', requestId: randomUUID() });
+      const line = { artifactId: plant.artifactId };
+      const layout = await rpc('read', line);
+      await open(layout.openEditor);
+      await page.getByRole('img', { name: '生産ラインの配置' }).first().waitFor({ timeout: 5000 });
+      assert.equal(await page.getByRole('button', { name: 'Run', exact: true }).count(), 0);
+      await open(layout.editEditor);
+      await page.getByRole('button', { name: 'Run', exact: true }).click({ timeout: 5000 });
+      await page
+        .locator('.fac-status')
+        .filter({ hasText: /Result: [1-9]/ })
+        .waitFor({ timeout: 12000 });
+      await page.getByRole('tab', { name: '3D', exact: true }).click();
+      await page.waitForSelector('.fac-3d-canvas canvas, .fac-3d-status', { timeout: 6000 });
+      assert.equal(await page.getByRole('button', { name: 'Record video' }).isDisabled(), true);
+      const time = page.getByTestId('fac-replay-time');
+      const startTime = await time.textContent();
+      await page.getByLabel('Replay time (s)', { exact: true }).press('ArrowRight');
+      assert.notEqual(await time.textContent(), startTime);
+      await page.screenshot({ path: join(output, '../factory-3d.png') });
+      await page.getByRole('tab', { name: 'Plan', exact: true }).click();
+      const seed = page.getByLabel('Seed', { exact: true });
+      await seed.fill('42', { timeout: 5000 });
+      await seed.press('Tab');
+      await page.waitForSelector('#draft[data-dirty]', { timeout: 3000 });
+      await page.click('#save');
+      await page.waitForSelector('#undo', { timeout: 9000 });
+      assert.equal((await rpc('read', line)).version.content.run.seed, 42);
+      await page.click('#undo');
+      await page.waitForFunction(() =>
+        globalThis.document.querySelector('#title').textContent.includes('版 3'),
+      );
+      assert.equal((await rpc('read', line)).version.contentHash, layout.version.contentHash);
       const hundred = {
         ...docRef,
         versionId: (await rpc('read', docRef)).version.versionId,

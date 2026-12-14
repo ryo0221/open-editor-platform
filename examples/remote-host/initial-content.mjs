@@ -1,5 +1,6 @@
 // Pure seed commands for registered kinds. Keep the SDK schema, validation
 // and the same artifact identity when moving between workspaces.
+import { f170SmallLine } from '@editor-platform/factory-core';
 import { insertDesignPage } from '@editor-platform/design/pagination';
 
 import { createAnimationLayer2 } from '@editor-platform/animation-core/v2';
@@ -7,6 +8,7 @@ import { createAnimationLayer2 } from '@editor-platform/animation-core/v2';
 // A deterministic, editable example gives the proposer an existing target.
 // New layers, references and resources remain outside the agent's authority.
 const starters = new Map([
+  ['factory', { apply: f170SmallLine }],
   [
     'animation',
     {

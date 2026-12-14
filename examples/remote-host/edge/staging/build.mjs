@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { editors } from '../../canvas/editors.mjs';
 import { dirname } from 'node:path';
 import { build } from 'esbuild';
@@ -12,7 +13,15 @@ import { templates } from '../../host-runtime.mjs';
 import { createHeadless } from '../../../../work/remote-host/sdk/index.js';
 const root = fileURLToPath(new URL('.', import.meta.url));
 export const output = join(root, '../../../../work/oep-workers');
-export async function bundles(local = false) {
+// The same read-only bundle is used by all sites. Pin the static module to
+// the Worker build so an old page can never silently load a newer renderer.
+async function browserModule() {
+  const { js, css } = await browserAssets();
+  const hash = createHash('sha256').update(js).digest('hex');
+  const path = 'edit/chunks/canvas-' + hash + '.js';
+  return { path, js, css };
+}
+export async function bundles(local = false, assets) {
   const sdk = await createHeadless({ timeZone: 'UTC' });
   const catalog = Object.fromEntries(
     templates.map((k) => [k, { operations: sdk.operationsOf(k), writable: sdk.writableOf(k) }]),
@@ -31,7 +40,8 @@ export async function bundles(local = false) {
       join(root, name.startsWith('review') ? '../../' : '', name),
       'utf8',
     );
-  const canvas = await browserAssets();
+  const { path, css } = assets ?? (await browserModule());
+  const canvas = { js: 'export { mount, editorPath } from "/' + path + '";', css };
   const html = await resourceHtml();
   files['review.html'] = files['review.html']
     .replace('</head>', '<link rel="stylesheet" href="/canvas.css" /></head>')
@@ -105,6 +115,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     await mkdir(dirname(file.path), { recursive: true });
     await writeFile(file.path, file.contents);
   }
+  const assets = await browserModule();
+  await writeFile(join(dir, assets.path), assets.js);
   await checkStatic(dir);
   globalThis.console.log('Initial editor gzip bytes including common chunks', sizes);
   const context = join(output, 'job');
@@ -113,5 +125,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     await copyFile(join(root, 'jobs', file), join(context, file));
   for (const file of ['worker.mjs', 'sdk/index.js'])
     await copyFile(join(output, '../remote-host', file), join(context, file));
-  for (const f of await bundles()) await writeFile(f.path, f.contents);
+  for (const f of await bundles(false, assets)) await writeFile(f.path, f.contents);
 }

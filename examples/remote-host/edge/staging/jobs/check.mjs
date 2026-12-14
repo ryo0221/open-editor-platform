@@ -754,6 +754,7 @@ test('owner field batches validate all registered surfaces in the isolated job',
     schedule: ['events', (c) => c.events.map((e) => ({ ...e, title: 'Event' }))],
     estimate: ['title', () => 'Budget'],
     ladder: ['name', () => 'Program'],
+    factory: ['name', () => 'Assembly'],
   };
   const op = (field, value) => ({ id: 'owner.field', version: '1', input: { field, value } });
   for (const [kind, [field, edit]] of Object.entries(updates)) {
@@ -775,6 +776,21 @@ test('owner field batches validate all registered surfaces in the isolated job',
     assert.equal(result.error, null, kind);
     assert.deepEqual(result.data.version.content[field], edit(content));
     assert.equal(result.data.version.parentVersionId, 'first');
+    if (kind === 'factory') {
+      const old = content.products[0];
+      const replacement = op('products', [{ ...old, id: 'new-part' }]);
+      const save = (operations) => supervise({ ...job, proposal: { operations } });
+      assert.equal((await save([replacement])).error, 'invalid-input');
+      const next = await save([replacement, op('retiredIds', [old.id])]);
+      assert.equal(next.error, null);
+      current.content = next.data.version.content;
+      current.base.contentHash = await contentHash(current.content);
+      assert.equal(
+        (await save([op('retiredIds', []), op('products', [...current.content.products, old])]))
+          .error,
+        'invalid-input',
+      );
+    }
     if (kind === 'slide') {
       const slides = edit(content);
       slides[0].objects = [

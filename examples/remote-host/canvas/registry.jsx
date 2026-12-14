@@ -1,4 +1,5 @@
 import { exportDesignSvg, exportDesignFrameAreaSvg } from '@editor-platform/design/model';
+import { ProductionLine } from './production-line.jsx';
 import { Timeline } from './timeline.jsx';
 import { contract } from '../owner-operations.mjs';
 // Browser-only companions of the same headless definitions. No Host credentials,
@@ -102,6 +103,7 @@ function Artwork({ content }) {
   );
 }
 const entries = [
+  surface('factory', ProductionLine),
   surface('design', Artwork),
   surface('animation', Timeline),
   surface('document', DocumentPage),

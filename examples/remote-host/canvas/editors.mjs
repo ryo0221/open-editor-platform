@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { build } from 'esbuild';
 import { gzipSync } from 'node:zlib';
@@ -13,9 +14,12 @@ export async function editors(outdir) {
     absWorkingDir: root,
     alias,
     nodePaths: [root + 'node_modules'],
-    entryPoints: Object.fromEntries(
-      templates.map((kind) => ['edit/' + kind, 'edit/' + kind + '.jsx']),
-    ),
+    entryPoints: Object.fromEntries([
+      ...templates.map((kind) => ['edit/' + kind, 'edit/' + kind + '.jsx']),
+      ...readdirSync(resolve(root, 'edit'))
+        .filter((file) => /^[a-z-]+-worker\.mjs$/.test(file))
+        .map((file) => ['edit/' + file.slice(0, -4), 'edit/' + file]),
+    ]),
     bundle: true,
     splitting: true,
     chunkNames: 'edit/chunks/[name]-[hash]',

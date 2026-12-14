@@ -7,7 +7,37 @@ import { estimateKind } from '@editor-platform/estimate/kind';
 import { ladderKind } from '@editor-platform/ladder/kind';
 import { designKind } from '@editor-platform/design/kind';
 import { animationKind } from '@editor-platform/animation/kind';
+import { factoryIds } from '@editor-platform/factory-core';
+import { factoryKind } from '@editor-platform/factory/kind';
+// A validated snapshot alone cannot prove continuity with retired IDs.
+// A native draft can add then remove an item before it first reaches storage.
+function retainsFactoryIds(before, result) {
+  const ids = factoryIds(result);
+  const retired = new Set(result.retiredIds);
+  return (
+    [...factoryIds(before)].every((id) => ids.has(id)) &&
+    (before.retiredIds ?? []).every((id) => retired.has(id))
+  );
+}
 const contracts = [
+  [
+    factoryKind,
+    [
+      'name',
+      'products',
+      'objects',
+      'links',
+      'calendars',
+      'workerPools',
+      'paths',
+      'fleets',
+      'run',
+      'experiment',
+      'retiredIds',
+    ],
+    undefined,
+    retainsFactoryIds,
+  ],
   [animationKind, ['compositions']],
   [
     designKind,
@@ -74,7 +104,7 @@ export function serialize(kind, before, after) {
   return ops;
 }
 export function applyOwner(kind, before, ops) {
-  const [definition, fields, upgrade] = contract(kind);
+  const [definition, fields, upgrade, validTransition] = contract(kind);
   const result = { ...before };
   const changed = new Set();
   if (!Array.isArray(ops) || !ops.length || ops.length > fields.length)
@@ -97,5 +127,6 @@ export function applyOwner(kind, before, ops) {
     throw Error('invalid-upgrade');
   if (!definition.validate(result) || definition.operations?.checkChange?.(before, result)?.length)
     throw Error('invalid-content');
+  if (validTransition && !validTransition(before, result)) throw Error('invalid-content');
   return result;
 }
