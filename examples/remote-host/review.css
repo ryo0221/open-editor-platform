@@ -201,3 +201,64 @@ pre {
   padding: 10px;
   font: inherit;
 }
+
+main:has(#owner:not([hidden])) {
+  width: min(96%, 1540px);
+  margin-top: 18px;
+}
+#owner {
+  border: 1px solid #ccded9;
+  border-radius: 12px;
+  overflow: hidden;
+  margin: 18px 0;
+  background: white;
+}
+.owner-toolbar {
+  padding: 12px 16px;
+  background: #e5f0ed;
+  color: #13443d;
+}
+#draft[data-dirty] {
+  color: #854616;
+}
+#surface {
+  overflow: auto;
+  isolation: isolate;
+}
+@media (max-width: 560px) {
+  .owner-toolbar .bar {
+    display: grid;
+    grid-template-columns: 1fr;
+    width: 100%;
+    gap: 6px;
+  }
+  .owner-toolbar button {
+    padding: 9px;
+  }
+}
+.owner-toolbar,
+.owner-toolbar .bar {
+  margin: 0;
+}
+#latest {
+  display: inline-flex;
+  color: #096451;
+  font-weight: 600;
+  line-height: 1.6;
+  text-underline-offset: 4px;
+}
+#latest[hidden] {
+  display: none;
+}
+@media (max-width: 560px) {
+  .owner-toolbar {
+    padding: 10px 12px;
+  }
+  .owner-toolbar .bar {
+    display: flex;
+    gap: 4px;
+  }
+  .owner-toolbar button {
+    font-size: 14px;
+  }
+}

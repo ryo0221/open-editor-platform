@@ -61,6 +61,8 @@ export async function checkApp(browser, connect, doc, proposal, token, hostile) 
       const data = JSON.parse(r.content[0].text);
       delete data.editor;
       delete data.openEditor;
+      assert.ok(data.editEditor);
+      delete data.editEditor;
       delete data.display.pending.latest.preview;
       delete data.display.pending.latest.editor;
       return data;

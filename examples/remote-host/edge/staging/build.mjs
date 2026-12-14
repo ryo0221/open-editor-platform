@@ -1,3 +1,5 @@
+import { editors } from '../../canvas/editors.mjs';
+import { dirname } from 'node:path';
 import { build } from 'esbuild';
 import { gzipSync } from 'node:zlib';
 import { resourceHtml } from '../../canvas/resource.mjs';
@@ -79,6 +81,12 @@ export async function bundles(local = false) {
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await mkdir(output, { recursive: true });
+  const { outputFiles, sizes } = await editors(join(output, 'static'));
+  for (const file of outputFiles) {
+    await mkdir(dirname(file.path), { recursive: true });
+    await writeFile(file.path, file.contents);
+  }
+  globalThis.console.log('Initial editor gzip bytes including common chunks', sizes);
   const context = join(output, 'job');
   await mkdir(join(context, 'sdk'), { recursive: true });
   for (const file of ['.dockerignore', 'Dockerfile', 'supervise.py', 'profiles.json'])

@@ -1,17 +1,13 @@
+import { contract } from '../owner-operations.mjs';
 // Browser-only companions of the same headless definitions. No Host credentials,
 // remote loaders, persistence port, editor session or command dispatcher.
 import { pairKinds } from '@editor-platform/artifact-kinds';
-import { documentKind } from '@editor-platform/document/kind';
 import { documentSchema, contentToNode } from '@editor-platform/document/engine';
 import { DOMSerializer } from 'prosemirror-model';
-import { slideKind } from '@editor-platform/slide/kind';
 import { exportSlideSvg } from '@editor-platform/slide/model';
-import { scheduleKind } from '@editor-platform/schedule/kind';
 import { ScheduleSurface } from '@editor-platform/schedule/view';
-import { estimateKind } from '@editor-platform/estimate/kind';
 import { EstimateSurface } from '@editor-platform/estimate';
 import '@editor-platform/estimate/styles.css';
-import { ladderKind } from '@editor-platform/ladder/kind';
 import { ladderInitialState } from '@editor-platform/ladder-core';
 import { LadderDiagramView } from '@editor-platform/ladder';
 import '@editor-platform/ladder/style.css';
@@ -75,17 +71,17 @@ const estimatePort = {
   flush: () => {},
 };
 
-function surface(definition, View) {
-  return { definition, kind: definition.kind, View };
+function surface(kind, View) {
+  const [definition] = contract(kind);
+  return { definition, kind: definition.kind, View, editor: '/edit/' + definition.kind };
 }
 const entries = [
-  surface(documentKind, DocumentPage),
-  surface(slideKind, Deck),
-  surface(
-    scheduleKind(() => 'UTC'),
-    ({ content }) => <ScheduleSurface content={content} readOnly execute={deny} />,
-  ),
-  surface(estimateKind, ({ content }) => (
+  surface('document', DocumentPage),
+  surface('slide', Deck),
+  surface('schedule', ({ content }) => (
+    <ScheduleSurface content={content} readOnly execute={deny} />
+  )),
+  surface('estimate', ({ content }) => (
     <EstimateSurface
       port={{ ...estimatePort, read: () => content }}
       worker={unavailable}
@@ -93,7 +89,7 @@ const entries = [
       history={unavailable}
     />
   )),
-  surface(ladderKind, ({ content }) => (
+  surface('ladder', ({ content }) => (
     <LadderDiagramView
       name={content.name}
       doc={content}

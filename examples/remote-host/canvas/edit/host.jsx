@@ -1,0 +1,124 @@
+import { EditorInputsContext } from '@editor-platform/editor-ui';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import { useState, useEffect } from 'react';
+import { EditorSession, EditorInputs } from '@editor-platform/editor-core';
+import { contentHash } from '@editor-platform/artifact-core';
+import { serialize } from '../../owner-operations.mjs';
+import './host.css';
+
+export function bind(Surface) {
+  return function mount(container, { kind, content, onChange, save, onError }) {
+    const session = new EditorSession(content);
+    const inputs = new EditorInputs();
+    let update,
+      locked = false,
+      composing = false,
+      failed = false;
+    const root = createRoot(container, {
+      onUncaughtError() {
+        failed = true;
+        onError();
+      },
+    });
+    const draft = {
+      get content() {
+        return session.content;
+      },
+      get revision() {
+        return session.revision;
+      },
+      execute(command) {
+        if (locked || failed) throw Error('保存の完了をお待ちください。');
+        const next = session.execute(command);
+        onChange();
+        update(next);
+        return next;
+      },
+    };
+    const props = {
+      draft,
+      inputs,
+      readOnly: false,
+      locale: 'ja',
+      annotations: [],
+      save,
+      registerInput: (boundary) => inputs.register(boundary),
+      execute(command) {
+        try {
+          draft.execute(command);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      history(direction) {
+        if (!locked) {
+          inputs.flush();
+          update(direction === 'undo' ? session.undo() : session.redo());
+          onChange();
+        }
+      },
+    };
+    const narrow = globalThis.matchMedia('(max-width: 800px)');
+    function Editor() {
+      const [panels, setPanels] = useState(() => ({
+        left: !narrow.matches,
+        right: !narrow.matches,
+        tab: 'properties',
+        rightWidth: 300,
+        focus: false,
+      }));
+      useEffect(() => {
+        const fit = () => {
+          if (narrow.matches) setPanels((current) => ({ ...current, left: false, right: false }));
+        };
+        narrow.addEventListener('change', fit);
+        return () => narrow.removeEventListener('change', fit);
+      }, []);
+      const [value, set] = useState(session.content);
+      update = set;
+      const [selectedId, select] = useState();
+      return (
+        <div
+          className="owner-surface"
+          onCompositionStart={() => {
+            composing = true;
+          }}
+          onCompositionEnd={() => {
+            composing = false;
+          }}
+          onInput={onChange}
+        >
+          <EditorInputsContext.Provider value={inputs}>
+            <Surface
+              {...props}
+              layout={{ panels, onPanelsChange: setPanels }}
+              content={value}
+              select={select}
+              selectedId={selectedId}
+            />
+          </EditorInputsContext.Provider>
+        </div>
+      );
+    }
+    flushSync(() => root.render(<Editor />));
+    return {
+      async prepare() {
+        if (failed || composing || locked) throw Error('入力を確定してから保存してください。');
+        inputs.flush();
+        const next = session.content;
+        const operations = serialize(kind, content, next);
+        if (!operations.length) throw Error('保存する変更はありません。');
+        locked = true;
+        return { operations, resultHash: await contentHash(next) };
+      },
+      unlock() {
+        locked = false;
+      },
+      unmount() {
+        root.unmount();
+      },
+    };
+  };
+}

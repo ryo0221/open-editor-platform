@@ -16,7 +16,11 @@ const status = {
 };
 const errors = {
   'expired-link': 'リンクの期限が切れました。新しいリンクを取得してください。',
-  unauthorized: '本人用キーを確認してください。',
+  unauthorized: csrf
+    ? '本人確認の期限が切れました。下書きを手元に控え、別のタブで本人確認してください。'
+    : '本人用キーを確認してください。',
+  'access-or-version-changed':
+    '版または権限が変わりました。下書きは残っています。別のタブで最新版を確認してください。',
   'stale-source': '別の変更が保存されました。最新版を開いてください。',
   'not-pending': 'この案は採用できません。状態を確認してください。',
 };
@@ -30,6 +34,14 @@ async function request(action, body) {
     body: JSON.stringify(body),
   });
   const data = await response.json();
+  if (
+    action === 'save' &&
+    !response.ok &&
+    (response.status === 413 || response.status === 429 || data.error?.startsWith('resource-limit'))
+  )
+    throw Error(
+      '保存の上限に達しました。下書きは残っています。変更量を減らすか、時間をおいてください。',
+    );
   if (!response.ok) throw Error(errors[data.error] ?? '操作を完了できませんでした。 ' + data.error);
   return data;
 }
@@ -39,7 +51,7 @@ function handle(id, action) {
     e.preventDefault();
     el('error').hidden = true;
     el('message').textContent = '';
-    const buttons = document.querySelectorAll('button:not(#canvas button)');
+    const buttons = document.querySelectorAll('button:not(#canvas button):not(:disabled)');
     for (const b of buttons) b.disabled = true;
     try {
       await action();
@@ -94,12 +106,96 @@ function field(kind, c) {
       ];
   }
 }
-let unmount;
+let unmount,
+  editing,
+  dirty = false;
+function markDirty() {
+  dirty = true;
+  el('draft').dataset.dirty = 'true';
+  el('draft').textContent = '下書き · この画面だけ';
+  el('undo').hidden = true;
+}
+globalThis.addEventListener('beforeunload', (e) => {
+  if (dirty) {
+    e.preventDefault();
+    e.returnValue = true;
+  }
+});
+handle('refresh', async () => {
+  if (dirty) globalThis.open(location.href, '_blank', 'noopener,noreferrer');
+  else location.reload();
+});
+let saving = false;
+async function saveDraft() {
+  if (saving || !editing) return;
+  saving = true;
+  const active = editing;
+  el('surface').inert = true;
+  try {
+    const body = await active.prepare();
+    await request('save', {
+      ticket,
+      proof: shown.proof,
+      requestId: crypto.randomUUID(),
+      versionId: shown.head.versionId,
+      ...body,
+    });
+    dirty = false;
+    await display();
+    el('message').textContent = '新しい版に保存しました。';
+  } catch (e) {
+    if (
+      e.message === 'not-writable' ||
+      e.message === 'invalid-content' ||
+      e.message === 'invalid-batch'
+    )
+      throw Error('この変更は保存できません。下書きで入力内容を確認してください。');
+    throw e;
+  } finally {
+    active.unlock();
+    el('surface').inert = false;
+    saving = false;
+  }
+}
+handle('save', saveDraft);
+async function editCanvas(path, data) {
+  const node = document.createElement('div');
+  const root = node.attachShadow({ mode: 'open' });
+  el('surface').replaceChildren(node);
+  const css = document.createElement('link');
+  css.rel = 'stylesheet';
+  css.href = path + '.css';
+  const ready = new Promise((resolve, reject) => {
+    css.onload = resolve;
+    css.onerror = () => reject(Error('スタイルを読み込めませんでした。'));
+  });
+  const pane = document.createElement('div');
+  root.append(css, pane);
+  const [module] = await Promise.all([import(path + '.js'), ready]);
+  el('owner').hidden = false;
+  el('draft').textContent = data.display.label + ' · 保存済み';
+  delete el('draft').dataset.dirty;
+  el('latest').target = '_blank';
+  el('latest').rel = 'noopener';
+  editing = module.mount(pane, {
+    kind: data.head.kind,
+    content: data.content,
+    onChange: markDirty,
+    save: saveDraft,
+    onError: unavailable,
+  });
+}
+
 function unavailable() {
+  el('owner').hidden = true;
+  editing = undefined;
   for (const id of ['decisions', 'undo', 'edit']) el(id).hidden = true;
   el('canvas').textContent = '表示できません。新しいリンクから開き直してください。';
 }
 async function display() {
+  editing?.unmount();
+  editing = undefined;
+  el('owner').hidden = true;
   if (el('canvas')) {
     unmount?.();
     unmount = undefined;
@@ -168,6 +264,15 @@ async function display() {
   el('decisions').hidden = !pending;
   el('undo').hidden = !data.undoVersion;
   el('target').textContent = data.undoVersion ? '戻り先の版 ' + data.undoVersion : '';
+  if (el('canvas')) {
+    el('edit').hidden = true;
+    if (!review) {
+      const { editorPath } = await import('/canvas.js');
+      const path = editorPath(head.kind);
+      if (path) await editCanvas(path, data);
+    }
+    return;
+  }
   const edit = field(head.kind, content);
   el('edit').hidden = pending || !edit;
   el('value').value = edit?.[0] ?? '';
@@ -195,7 +300,7 @@ for (const action of ['accept', 'reject', 'undo']) {
     el('message').textContent = {
       accept: '採用して保存しました。',
       reject: '変更案を拒否しました。',
-      undo: '直前の採用を取り消し、新しい版に保存しました。',
+      undo: '直前の保存を取り消し、新しい版に保存しました。',
     }[action];
   });
 }

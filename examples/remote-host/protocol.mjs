@@ -37,7 +37,7 @@ const tools = {
     { kind: id, requestId },
   ],
   read: [
-    'Read a fixed version. Show openEditor as 「Editor で開く」 (owner only, read-only, 5 min). The editor link opens the current artifact for review.',
+    'Read a fixed version. Show editEditor as 「Editor で開く」 (owner sign-in, 5 min). openEditor is the read-only snapshot. The editor link opens the current artifact for review.',
     { artifactId, versionId: id.optional() },
   ],
   prepare: [
@@ -45,7 +45,7 @@ const tools = {
     edit,
   ],
   status: [
-    'Poll a background operation with jobId alone, or get a proposal diff and decision. Show openEditor as 「Editor で開く」 (read-only, 5 min) and editor for separate human review.',
+    'Poll a background operation with jobId alone, or get a proposal diff and decision. Show editEditor as 「Editor で開く」 (owner sign-in, 5 min), openEditor for the read-only comparison and editor for separate human review.',
     { artifactId: artifactId.optional(), proposalId: proposalId.optional(), jobId: id.optional() },
   ],
   history: [
@@ -63,6 +63,7 @@ export const web = {
   accept: decision,
   reject: decision,
   undo: decision,
+  save: { ...decision, operations: edit.operations, resultHash: z.string().min(1).max(128) },
   prepare: edit,
   status: { artifactId, proposalId },
 };

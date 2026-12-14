@@ -742,3 +742,48 @@ test('a heavy request returns an id before execution; status and retries are del
   for (const change of [{ id: 'other' }, { scope: [] }, { identityEpoch: 2 }, { productEpoch: 2 }])
     await assert.rejects(jobStatus(db, { ...user, ...change }, first.jobId), /not-found/);
 });
+
+test('owner field batches validate all registered surfaces in the isolated job', async () => {
+  const { createHeadless, contentHash } = await import(
+    '../../../../../work/remote-host/sdk/index.js'
+  );
+  const sdk = await createHeadless({ timeZone: 'UTC' });
+  const updates = {
+    document: ['blocks', (c) => c.blocks.map((b, i) => (i ? b : { ...b, text: 'Heading' }))],
+    slide: ['slides', (c) => c.slides.map((s) => ({ ...s, title: 'Slides' }))],
+    schedule: ['events', (c) => c.events.map((e) => ({ ...e, title: 'Event' }))],
+    estimate: ['title', () => 'Budget'],
+    ladder: ['name', () => 'Program'],
+  };
+  const op = (field, value) => ({ id: 'owner.field', version: '1', input: { field, value } });
+  for (const [kind, [field, edit]] of Object.entries(updates)) {
+    const { content } = sdk.create(kind, 1);
+    const current = {
+      content,
+      base: { artifactId: 'one', versionId: 'first', contentHash: await contentHash(content) },
+    };
+    const operations = [op(field, edit(content))];
+    const job = {
+      task: 'save',
+      inputs: { timeZone: 'UTC' },
+      kind,
+      current,
+      actor: 'human/test',
+      proposal: { operations },
+    };
+    const result = await supervise(job);
+    assert.equal(result.error, null, kind);
+    assert.deepEqual(result.data.version.content[field], edit(content));
+    assert.equal(result.data.version.parentVersionId, 'first');
+    if (kind === 'document') {
+      assert.equal((await supervise({ ...job, actor: 'agent/test' })).error, 'human-only');
+      for (const bad of [
+        [op('schemaVersion', 2)],
+        [op('blocks', false)],
+        [...operations, ...operations],
+      ]) {
+        assert.ok((await supervise({ ...job, proposal: { operations: bad } })).error);
+      }
+    }
+  }
+});

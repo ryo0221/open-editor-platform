@@ -28,6 +28,16 @@
         <p class="version" id="version"></p>
         <p id="summary"></p>
         <a id="latest" hidden>最新の承認待ちの提案を確認する</a>
+        <div id="owner" hidden>
+          <div class="bar owner-toolbar">
+            <strong id="draft" role="status">保存済み</strong>
+            <div class="bar">
+              <button id="refresh">最新版を開く</button
+              ><button id="save" class="primary">保存して次の版にする</button>
+            </div>
+          </div>
+          <div id="surface"></div>
+        </div>
         <div class="columns">
           <article>
             <h2>現在の保存版</h2>
@@ -47,7 +57,7 @@
           ><button class="primary" id="accept">採用して保存</button>
         </div>
         <p class="version" id="target"></p>
-        <div class="bar"><button id="undo">直前の採用を取り消す</button></div>
+        <div class="bar"><button id="undo">直前の保存を取り消す</button></div>
         <form id="edit">
           <h2>この版から編集する</h2>
           <label>変更内容<textarea id="value" rows="3" required></textarea></label>

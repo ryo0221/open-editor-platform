@@ -2,6 +2,11 @@
   "name": "<web>",
   "account_id": "<account>",
   "main": "<bundle>/web.js",
+  "assets": {
+    "directory": "<bundle>/static",
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "workers_dev": true,

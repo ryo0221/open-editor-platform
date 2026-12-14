@@ -1,0 +1,33 @@
+:host {
+  display: block;
+  background: white;
+  color: #1c3033;
+  font:
+    14px/1.5 system-ui,
+    sans-serif;
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+.owner-surface {
+  width: 100%;
+  height: max(540px, 72dvh);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  overflow: auto;
+}
+.ProseMirror {
+  white-space: pre-wrap;
+}

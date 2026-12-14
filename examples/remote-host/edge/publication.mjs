@@ -57,10 +57,13 @@ export async function publish(db, subject, plan, grantDeadline) {
   if (user.role === 'agent') {
     if (!(action === 'create' ? user.create : action === 'prepare' && user.prepare))
       throw Error('not delegated');
-  } else if (user.role !== 'human' || !['prepare', 'accept', 'reject', 'undo'].includes(action))
+  } else if (
+    user.role !== 'human' ||
+    !['prepare', 'accept', 'reject', 'undo', 'save'].includes(action)
+  )
     throw Error('invalid decision');
   active(user, user.expires);
-  if (['accept', 'reject', 'undo'].includes(action) && !Number.isSafeInteger(until))
+  if (['accept', 'reject', 'undo', 'save'].includes(action) && !Number.isSafeInteger(until))
     throw Error('unbound decision');
   // Undo is a new owner action. A disabled proposer must not veto it.
   if (action === 'accept' || action === 'reject') {
@@ -118,7 +121,7 @@ export async function publish(db, subject, plan, grantDeadline) {
     );
   if (action === 'create')
     statements.push(db.prepare("INSERT INTO artifact VALUES (?,?,'oep',1)").bind(id, subject));
-  if (action === 'accept' || action === 'undo')
+  if (action === 'accept' || action === 'undo' || action === 'save')
     statements.push(
       db
         .prepare("UPDATE artifact SET head=head+1 WHERE owner=? AND id=? AND product='oep'")
