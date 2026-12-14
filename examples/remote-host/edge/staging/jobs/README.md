@@ -6,28 +6,39 @@
 
 - [scheduling policy](https://developers.cloudflare.com/containers/configuration/scheduling-policy/) は `durable_object`（beta）を選ぶ。試行ごとに新しい Durable Object と固定イメージを使い、停止確認まで Host で所有するため。作成後に方式を変更するには別のアプリケーションが必要。旧 Container クラスには依存しない。アプリの名前、Job の namespace、イメージ名 job、配備単位、アカウントの空き枠と上限を作成前に決める。
 - この方式に `max_instances` はない。auth の SQLite-backed SLOTS は全体で同一名の1個とし、全体2・本人1・待ち列なし。更新時に namespace や固定名を変えると枠と累積量が分断される。変更前には受付停止、実行中と未確定の照合、台帳の移行が必要。
-- [ネイティブ API](https://developers.cloudflare.com/containers/api/durable-object-container/) で、Job は SLOTS の予約を1回だけ取得して起動する。イメージは配備時に digest が固定される `ctx.container.images.job`。1 vCPU、512 MiB、ディスク 2000 MB。外向き通信は無効。環境変数を転送せず、標準入力にジョブだけを渡す。待ち受けポート、共有ディスク、再開用スナップショットは使わない。
+- [ネイティブ API](https://developers.cloudflare.com/containers/api/durable-object-container/) で、Job は SLOTS の予約を1回だけ取得して起動する。イメージは配備時に digest が固定される `ctx.container.images.job`。区分ごとにカスタムの資源量を指定する。外向き通信は無効。環境変数を転送せず、標準入力にジョブだけを渡す。待ち受けポート、共有ディスク、再開用スナップショットは使わない。
 
 ## 実行・失敗・停止
 
-通常枠は既存の作成可能な種類に限定する。CAD など高負荷・未設定の種類は resource-limit:class で拒否する。create、prepare、accept、undo をそれぞれ隔離する。accept では同じジョブ内で SDK の recheck と保存版の生成を連続して行い、Host は元の案との一致を検査してから本人の権限と現在版を照合して確定する。拒否の記録だけなら Container は起動しない。
+[作成カタログ](../../../templates.mjs)の jobClass が heavy の場合だけ高負荷枠を使う。未宣言・未知の区分は light、未登録の種類の作成は拒否する。現在の5種類は light。3D CAD・漫画・アニメーションは登録時に、図表の多い Slide は高負荷へ切替時に実測と明示宣言が必要。ジョブの自己申告は使わない。
 
-- 入力と出力は各 1 MiB。Linux の監視プロセスは子の経過10秒、CPU 5秒（超過通知、6秒で強制終了）、ファイルサイズ、データ領域、ソケット作成を制限する。V8 の仮想アドレス予約と実メモリを区別し、実行中に子の RSS と監視側の最大 RSS を照合する。全体の上限はインスタンス側にも設定する。計測は子の CPU と最大 RSS で、コンテナ全体の課金計測とは区別する。
-- 起動確認は最大30秒。running は起動中にも true になるため、ジョブの入力を渡す前に固定の `/usr/bin/true` を1回だけ実行し、終了値0を待つ。起動確認後、監視プロセスの呼び出しから出力までの期限は14秒（子の処理は10秒以内）。停止は destroy と状態確認を合わせて別に最大30秒待つ。`setInactivityTimeout(15000)` は DO が非アクティブになった後の保険。各回とも destroy の正常な応答を待ち、inspect() が null でその前後とも running が false になった時だけ停止とする。状態の反映待ちは250ms間隔で再確認し、例外や期限切れは未確定とする。[monitor](https://developers.cloudflare.com/containers/api/durable-object-container/#monitor) はコンテナの主プロセスの終了通知。診断に使い、ジョブの出力・終了値や停止確認の代用にはしない。起動後の通信断では自動再実行しない。
-- 起動権を取得済みでも、Job が監視プロセスをまだ呼んでおらず、停止を確認し、その両方を SLOTS に返せた場合は未実行（not-started）と記録する。呼び出し元には 503 job-not-started を返し、同時実行の枠だけを戻す。計測値は補わない。[exec の仕様](https://developers.cloudflare.com/containers/api/durable-object-container/#exec)上、監視プロセスの呼び出しで例外が出ても、すでに実行された可能性がある。以降は未実行扱いにしない。
+| 区分  | 操作/案 | 入出力（各） | 処理時間 / CPU | メモリ   | vCPU / ディスク |
+| ----- | ------: | -----------: | -------------- | -------- | --------------- |
+| light |     100 |        1 MiB | 10秒 / 5秒     | 512 MiB  | 1 / 2000 MB     |
+| heavy |     100 |        6 MiB | 30秒 / 20秒    | 1024 MiB | 2 / 4000 MB     |
+
+[Containers の上限](https://developers.cloudflare.com/containers/platform/limits/) はカスタムで 1/16〜4 vCPU、256 MiB〜12 GiB、2〜20 GB。実行イメージと Worker は profiles.json を共有する。MCP の入力は 2 MiB、staging の結果は 6 MiB。準備済み操作・変更前後・差分と再検証の入力にも上限が掛かる。上限は成果物単体の保証容量ではない。
+
+create、prepare、accept、undo をそれぞれ隔離する。accept では同じジョブ内で SDK の recheck と保存版の生成を連続して行い、Host は元の案との一致を検査してから本人の権限と現在版を照合して確定する。拒否の記録だけなら Container は起動しない。
+
+- Linux の監視プロセスは区分ごとの経過時間、CPU（上限の1秒後に強制終了）、ファイルサイズ、データ領域、ソケット作成を制限する。V8 の仮想アドレス予約と実メモリを区別し、実行中に子の RSS と監視側の最大 RSS を照合する。全体の上限はインスタンス側にも設定する。計測は子の CPU と最大 RSS で、コンテナ全体の課金計測とは区別する。
+- 起動確認は最大30秒。running は起動中にも true になるため、ジョブの入力を渡す前に固定の `/usr/bin/true` を1回だけ実行し、終了値0を待つ。起動確認後、監視プロセスの呼び出しから出力までの期限は14秒または34秒。停止は destroy と状態確認を合わせて別に最大30秒待つ。`setInactivityTimeout(15000)` は DO が非アクティブになった後の保険。各回とも destroy の正常な応答を待ち、inspect() が null でその前後とも running が false になった時だけ停止とする。状態の反映待ちは250ms間隔で再確認し、例外や期限切れは未確定とする。[monitor](https://developers.cloudflare.com/containers/api/durable-object-container/#monitor) はコンテナの主プロセスの終了通知。診断に使い、ジョブの出力・終了値や停止確認の代用にはしない。起動後の通信断では自動再実行しない。
+- 起動権を取得済みでも、Job が監視プロセスをまだ呼んでおらず、停止を確認し、その両方を SLOTS に返せた場合は未実行（not-started）と記録する。呼び出し元には 503 job-not-started を返し、同時実行の枠と未使用の保存予約を戻す。計測値は補わない。[exec の仕様](https://developers.cloudflare.com/containers/api/durable-object-container/#exec)上、監視プロセスの呼び出しで例外が出ても、すでに実行された可能性がある。以降は未実行扱いにしない。
 - 停止が不明、Job からの応答が不明、または監視プロセス呼び出し後に計測が不明なら結果を渡さず、枠と予約を残す。途中で DO が終了し結果行がない場合も同様。時刻だけで解放しない。運用者が試行 ID と Job の対応、実機の停止、計測値、保存有無を照合するまで対象の再試行を止める。運用者でも計測値を手入力したり、強制解放したりすることはできない。
 
 ## 予約と記録
 
-UTC の開始日・月を基準に全体と本人の4区分で実行時間と保存量を一つの取引で予約する。全8値が正の安全な整数であることが必要。未設定や超過は起動前に拒否する。1ジョブにつき処理枠10,000 ms と保存予定最大 1 MiB を消費し、拒否操作は書込予定量のみを消費する。試用中は失敗や未使用分も返却しない保守的な上限。起動や停止を含むクラウドの料金上限ではない。
+開始時の UTC 日・月ごとに全体と本人の上限を設定する。SLOTS は concurrency（省略時2、1か2）と本人1を強制し、処理時間を予約する。旧予約の消費を控除した残量を使い、D1 は storage_hold に区分の最大保存量（拒否操作は予定量）を原子的に予約する。両方が成立するまで起動しない。storage_event、保存、実測への精算は同一バッチ。停止と失敗が確定して保存があり得ない場合以外、未確定の予約を時刻だけで解除しない。時間は失敗時も上限で消費する。
 
-SLOTS の attempt と result は同じ試行 ID に結び付ける。本人、操作主体、要求 ID、製品、区分、操作、開始時刻、割当、入出力、CPU マイクロ秒、最大 RSS（KiB）、起動・待機（列なしで0）・処理・稼働・全体時間（ms）、停止確認、結果を追記する。実行成功と保存成功を区別する。D1 は storage_event に保存した書込列の JSON バイト数と試行 ID を host_event と同じ取引で残す。DB 全体の物理サイズとは異なる。保存済みの同一要求は既存の応答を再利用し、再起動・再計上しない。失敗後に実際に再実行した場合は別試行となる。集計は区分・操作・期間ごとに試行 ID で照合し、失敗率、同じ要求での再実行率、時間の P50/P95 と未確定件数を分ける。本文や資格情報を集計に含めない。
+新規の版の content と提案の prepared は所有者ごとの SHA-256 参照。正規の base64 データ URL はバイナリとして分離し、位置を本文に記録する。1回の保存は最大32オブジェクト。読み出し時は権限、メタデータ署名、サイズ、ハッシュを検査する。D1 は R2 への書込前に staged を発行し、保存と同時に live にする。7日以上経った未公開の staged だけを原子的に deleting にしてから削除する。削除が不明なら同じキーを再利用せず要照合。公開済みの履歴は経過時間で消さない。
+
+SLOTS の attempt と result は同じ試行 ID に結び付ける。本人、操作主体、要求 ID、製品、区分、操作、開始時刻、割当、入出力、CPU マイクロ秒、最大 RSS（KiB）、起動・待機（列なしで0）・処理・稼働・全体時間（ms）、停止確認、結果を追記する。実行成功と保存成功を区別する。D1 は storage_event に保存したメタデータの JSON バイト数と格納対象のオブジェクト長の合計（重複排除後の物理占有量とは異なる）と試行 ID を host_event と同じ取引で残す。DB 全体の物理サイズとは異なる。保存済みの同一要求は既存の応答を再利用し、再起動・再計上しない。失敗後に実際に再実行した場合は別試行となる。集計は区分・操作・期間ごとに試行 ID で照合し、失敗率、同じ要求での再実行率、時間の P50/P95 と未確定件数を分ける。本文や資格情報を集計に含めない。
 
 ## 停止未確認の切り分け
 
 auth の Workers Logs で同じ呼出しの `job-phase` を追う。start（起動要求・アイドル設定・イメージ取得を含む起動確認）、exec（監視プロセスの呼び出し）、output（監視プロセスの出力）、destroy、inspect の順に、開始からの elapsedMs と各段階の durationMs を記録する。begin の後に timeout、failed、unmeasured がないかを確認する。monitor は別に通知時刻を残す。ログの欠落や終了コードだけから停止・成功を判断しない。
 
-3段階の上限の合計は74秒で、通信や保存などの時間も別にかかる。外部試用前に初回起動と通常時の実測を分け、各 MCP クライアントの待ち時間と照合する。クライアントの切断は未実行・停止の証明にならない。切断時は再送前に保存状態と未確定枠を確認する。
+3段階の上限の合計は74秒または94秒で、通信や保存などの時間も別にかかる。外部試用前に初回起動と通常時の実測を分け、各 MCP クライアントの待ち時間と照合する。クライアントの切断は未実行・停止の証明にならない。切断時は再送前に保存状態と未確定枠を確認する。
 
 招待や認可に関わる URL があるため、auth は invocation logs とトレースを無効にし、ジョブ診断には本文、識別子、例外文、資格情報を渡さない。ログへのアクセスを運用者に限り、保存期間・件数・費用を確認する。配備後は設定と実ログを確認し、必要な記録が欠ける場合や機密情報が残る場合は試用を開始しない。
 
@@ -61,3 +72,9 @@ INSERT INTO slot_command(op, generation) VALUES ('resume', ?) RETURNING seq;
 - 初回の作成、方式・イメージ・関連付けの変更には専用の配備担当が必要。Containers の権限、レジストリ、Worker、移行に必要な権限を確認する。mcp と web は Container 設定を持たず個別に更新できる。
 - auth のコードだけを変える場合、[Wrangler の deploy 実装](https://github.com/cloudflare/workers-sdk/blob/main/packages/wrangler/src/deploy/index.ts) の `--containers-rollout=none` は Container のビルドと更新を省く。[既存メタデータの取得](https://github.com/cloudflare/workers-sdk/blob/main/packages/deploy-helpers/src/deploy/helpers/container-metadata.ts) が前提。初回や版の混在・取得不能時には使わない。承認後、使用版の CLI で更新前後のイメージを照合する。コード配備と資源作成の分離は可能でも、コードの変更者は既存の binding を利用できる。事後の照合には Containers の読み取り権限も別途必要。
 - ローカルでは Miniflare で3入口、DO、D1 を起動し、ネイティブ Container の部分を新規プロセスに差し替える。実イメージのビルドと起動、beta API・seccomp・/proc の利用可否、実際の通信遮断、メモリ強制停止、再配備中の停止確認、クラウド上の権限分離、料金と計測の照合は未確認。これらを確認するまでは外部試用を開始しない。
+
+## 高負荷ジョブと費用
+
+MCP の heavy の create・prepare は AUTH に受付を保存し jobId を返す。status に jobId だけを渡して accepted / running / completed / failed / unconfirmed を確認する。再試行は同じ要求 ID を使う。本人・委任・世代と対象範囲を毎回照合する。資格そのものは保存しない。alarm の再入は実行を重複させず、中断不明を成功にしない。通常と同じ SLOTS と保存検査を通る。実行開始までの遅延や有効期限切れに注意する。
+
+2026-12-14 時点の [Containers 料金](https://developers.cloudflare.com/containers/platform/pricing/) と [R2 Standard](https://developers.cloudflare.com/r2/pricing/) に基づく単独試用の概算。設定例の全体月6,000処理秒・600 MiB は通常だけなら600回、高負荷だけなら200回。通常600回が各74秒で全CPUを使用しても44,400 vCPU秒、22,200 GiB秒、88,800 GB秒。月の同梱22,500 vCPU秒超過分は約0.44米ドル、メモリ・ディスクは同梱内。高負荷200回を各94秒とすると37,600 vCPU秒で約0.30米ドル。ストレージ累積10 GB月以内、R2 の操作、Workers、D1、DO 等の同梱枠内なら月額は Workers Paid 基本料込み約5〜5.44米ドル。150円換算で約750〜816円。既存の共用消費、履歴蓄積、ログ、未停止、再試行等で増える。支出の強制上限ではない。実機の初回起動・最大RSS・停止・通信拒否・同時試行と請求を別途検査する。

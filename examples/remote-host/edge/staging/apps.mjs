@@ -2,7 +2,7 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { html } from 'oep:app';
 import { check } from '../../failure.mjs';
-import { bounded } from '../../host-runtime.mjs';
+import { bounded, stagingLimit } from '../../host-runtime.mjs';
 
 const uri = 'ui://oep/preview.html';
 const mimeType = 'text/html;profile=mcp-app';
@@ -48,7 +48,7 @@ export function negotiate(web, reader, body, request) {
     },
     result(name, response) {
       const { canvas, ...text } = response;
-      const content = [{ type: 'text', text: JSON.stringify(bounded(text)) }];
+      const content = [{ type: 'text', text: JSON.stringify(bounded(text, stagingLimit)) }];
       const editor = name === 'read' ? text.openEditor : text.editor;
       const view = name === 'read' ? { kind: text.kind, content: text.version.content } : canvas;
       // Fall back to a verified web link if duplicating a large read exceeds the output budget.
@@ -62,7 +62,7 @@ export function negotiate(web, reader, body, request) {
       if (!view) return fallback;
       const structuredContent = { ...view, editor };
       try {
-        return bounded({ content, structuredContent });
+        return bounded({ content, structuredContent }, stagingLimit);
       } catch (error) {
         if (error.message !== 'resource-limit:output') throw error;
         return fallback;

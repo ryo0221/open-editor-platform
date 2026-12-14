@@ -1,13 +1,13 @@
 import { Buffer } from 'node:buffer';
 import { check, Failure } from './failure.mjs';
 
-export async function readJson(req, contentType) {
+export async function readJson(req, contentType, limit = 96 * 1024) {
   check(/^application\/json(?:\s*;|$)/i.test(contentType ?? ''), 'json-required', 415);
   const chunks = [];
   let size = 0;
   for await (const piece of req) {
     size += piece.length;
-    check(size <= 96 * 1024, 'resource-limit:input', 413);
+    check(size <= limit, 'resource-limit:input', 413);
     chunks.push(piece);
   }
   try {

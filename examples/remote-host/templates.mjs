@@ -1,2 +1,14 @@
-// The Host enables default creation only for templates verified in its consumer tests.
-export const templates = ['document', 'slide', 'schedule', 'estimate', 'ladder'];
+// Single Host catalog shared by the browser registry, isolation and MCP.
+// A new entry receives only the light budget until explicitly qualified.
+export const catalog = Object.freeze(
+  [
+    { kind: 'document' },
+    { kind: 'slide' },
+    { kind: 'schedule' },
+    { kind: 'estimate' },
+    { kind: 'ladder' },
+  ].map(Object.freeze),
+);
+export const templates = catalog.map((entry) => entry.kind);
+export const classFor = (kind, entries = catalog) =>
+  entries.find((entry) => entry.kind === kind)?.jobClass === 'heavy' ? 'heavy' : 'light';

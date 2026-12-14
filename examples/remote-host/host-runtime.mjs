@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { check } from './failure.mjs';
-import { templates } from './templates.mjs';
+import { templates, classFor } from './templates.mjs';
 export { templates };
 const source = ({ artifactId, versionId, contentHash, content }) => ({
   base: { artifactId, versionId, contentHash },
@@ -16,12 +16,15 @@ const metadata = ({
   createdBy,
   reason,
 }) => ({ artifactId, versionId, parentVersionId, contentHash, createdAt, createdBy, reason });
-export function bounded(data) {
-  check(Buffer.byteLength(JSON.stringify(data)) <= 256 * 1024, 'resource-limit:output', 413);
+export const stagingLimit = 6 * 1024 * 1024;
+export function bounded(data, limit = 256 * 1024) {
+  check(Buffer.byteLength(JSON.stringify(data)) <= limit, 'resource-limit:output', 413);
   return data;
 }
 export function hostRuntime({
   sdk,
+  loadBody = (row) => row,
+  outputLimit,
   contentHash,
   matchesPrepared,
   isolated,
@@ -31,10 +34,16 @@ export function hostRuntime({
   inputs,
   now = Date.now,
 }) {
+  const fit = (data) => bounded(data, outputLimit);
   const kinds = templates.filter((kind) => sdk.operationsOf(kind).length);
   const describe = (kind) => {
     check(kinds.includes(kind), 'unsupported-template');
-    return { kind, operations: sdk.operationsOf(kind), writable: sdk.writableOf(kind) };
+    return {
+      kind,
+      jobClass: classFor(kind),
+      operations: sdk.operationsOf(kind),
+      writable: sdk.writableOf(kind),
+    };
   };
   function link(owner, id, proposalId, fixed) {
     const until = now() + 300_000;
@@ -113,10 +122,17 @@ export function hostRuntime({
       pid = proposalKey;
     }
     const h = action === 'create' ? null : head(user, id);
-    const current = h && version(owner, id, h.versionId);
+    const currentMeta = h && version(owner, id, h.versionId);
+    const current =
+      currentMeta &&
+      !['history', 'status'].includes(action) &&
+      !pinned &&
+      !(action === 'read' && args.versionId)
+        ? await loadBody(currentMeta)
+        : currentMeta;
     if (action === 'read') {
-      const v = args.versionId ? version(owner, id, args.versionId) : current;
-      return bounded({
+      const v = args.versionId ? await loadBody(version(owner, id, args.versionId)) : current;
+      return fit({
         kind: h.kind,
         version: v,
         editor: link(owner, id, null),
@@ -133,7 +149,7 @@ export function hostRuntime({
       return { items, next: v?.versionId ?? null };
     }
     if (action === 'status' || action === 'view') {
-      const p = pid ? proposal(owner, id, pid) : null;
+      const p = pid ? await loadBody(proposal(owner, id, pid)) : null;
       const review = p
         ? {
             proposalId: pid,
@@ -149,7 +165,7 @@ export function hostRuntime({
           }
         : null;
       if (action === 'status') {
-        const status = bounded({
+        const status = fit({
           ...review,
           editor: link(owner, id, pid),
           openEditor: link(owner, id, pid, p.base),
@@ -159,10 +175,10 @@ export function hostRuntime({
         if (args.canvas !== true) return status;
         // Consent to read the same artifact does not transfer another grant's draft.
         if (p.actor !== actor) return { ...status, canvas: null };
-        const base = version(owner, id, p.base);
+        const base = await loadBody(version(owner, id, p.base));
         const canvas = { kind: h.kind, content: base.content, preview: p.prepared.result };
         try {
-          return bounded({ ...status, canvas });
+          return fit({ ...status, canvas });
         } catch (error) {
           if (error.message !== 'resource-limit:output') throw error;
           return status;
@@ -170,8 +186,8 @@ export function hostRuntime({
       }
       if (pinned) {
         check(!p || p.base === pinned, 'invalid-link', 403);
-        const v = version(owner, id, pinned);
-        return bounded({
+        const v = await loadBody(version(owner, id, pinned));
+        return fit({
           readOnly: true,
           head: { kind: h.kind, ...metadata(v) },
           content: v.content,
@@ -183,7 +199,7 @@ export function hostRuntime({
         h.reason === 'accept' && (!p || p.decision?.versionId === h.versionId)
           ? h.parentVersionId
           : undefined;
-      return bounded({
+      return fit({
         head: h,
         content: current.content,
         review,
@@ -210,7 +226,7 @@ export function hostRuntime({
         const prior = previous();
         if (prior) return prior;
         if (h) check(head(user, id).versionId === h.versionId, 'stale-source', 409);
-        const response = bounded(fn());
+        const response = fit(fn());
         store.put(owner, 'receipt', retry, { fingerprint, response });
         return response;
       });
@@ -226,7 +242,7 @@ export function hostRuntime({
     if (action === 'create') {
       describe(args.kind);
       const { version: v } = await run({ task: 'create', kind: args.kind });
-      bounded({ v });
+      fit({ v });
       return commit(() => {
         publish(owner, args.kind, v);
         return { artifactId: v.artifactId, versionId: v.versionId, contentHash: v.contentHash };
@@ -242,7 +258,7 @@ export function hostRuntime({
         proposal: { id: key, summary: args.summary, operations: args.operations },
       });
       // The full source, result, diff and declarations must fit together in the human view.
-      bounded({
+      fit({
         prepared,
         content: current.content,
         description: describe(h.kind),
@@ -263,7 +279,8 @@ export function hostRuntime({
       });
     }
     check(human && ['undo', 'accept', 'reject'].includes(action), 'human-only', 403);
-    const p = pid ? proposal(owner, id, pid) : null;
+    const metadataRow = pid ? proposal(owner, id, pid) : null;
+    const p = pid ? await loadBody(metadataRow) : null;
     check(args.proof === store.sign('review', actor, args.ticket, h, p), 'review-required', 409);
     let v;
     if (action === 'undo') {
@@ -272,7 +289,7 @@ export function hostRuntime({
         'no-undo',
         409,
       );
-      const parent = version(owner, id, h.parentVersionId);
+      const parent = await loadBody(version(owner, id, h.parentVersionId));
       ({ version: v } = await run({ ...job, task: 'undo', parent }));
       check(v.contentHash === parent.contentHash, 'invalid-history', 409);
     } else {
@@ -298,7 +315,9 @@ export function hostRuntime({
         403,
       );
       if (action !== 'undo') {
-        const latest = proposal(owner, id, pid);
+        const stored = proposal(owner, id, pid);
+        check(store.sign(stored) === store.sign(metadataRow), 'review-required', 409);
+        const latest = p;
         check(
           state(latest, h) === 'pending' &&
             args.proof === store.sign('review', actor, args.ticket, h, latest),

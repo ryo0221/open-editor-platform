@@ -28,6 +28,7 @@ function validate(input) {
     'account',
     'database',
     'database_id',
+    'bodies',
     'clients',
     'container',
     'limits',
@@ -39,9 +40,14 @@ function validate(input) {
       /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(input.database_id),
   );
   requireOk(configured(input.limits));
-  const names = [input.container, input.database, ...roles.map((role) => input[role])];
+  const names = [
+    input.container,
+    input.database,
+    input.bodies,
+    ...roles.map((role) => input[role]),
+  ];
   requireOk(
-    new Set(names).size === 5 &&
+    new Set(names).size === 6 &&
       names.every(
         (n) =>
           n.startsWith(input.prefix) && /^[a-z0-9-]+$/.test(n) && n.length > input.prefix.length,
@@ -112,7 +118,15 @@ export function checkConfig(input, role, cfg) {
   exact(
     cfg,
     auth
-      ? [...keys, 'migrations', 'd1_databases', 'containers', 'triggers', 'observability']
+      ? [
+          ...keys,
+          'migrations',
+          'd1_databases',
+          'r2_buckets',
+          'containers',
+          'triggers',
+          'observability',
+        ]
       : keys,
   );
   requireOk(
@@ -127,6 +141,9 @@ export function checkConfig(input, role, cfg) {
     roles.map((r) => [r.toUpperCase() + '_ORIGIN', 'https://' + host(input, r)]),
   );
   if (auth) {
+    requireOk(
+      isDeepStrictEqual(cfg.r2_buckets, [{ binding: 'BODIES', bucket_name: input.bodies }]),
+    );
     requireOk(isDeepStrictEqual(cfg.observability, diagnostics));
     requireOk(isDeepStrictEqual(cfg.triggers, { crons: ['* * * * *'] }));
     vars.CLIENTS = JSON.stringify(input.clients);
@@ -218,6 +235,7 @@ export async function deployed(input, get) {
     if (role === 'auth') {
       for (const name of ['SLOTS', 'JOBS'])
         expected.set(name, { type: 'durable_object_namespace' });
+      expected.set('BODIES', { type: 'r2_bucket', bucket_name: input.bodies });
       expected.set('DB', { type: 'd1', id: input.database_id });
       for (const name of secrets) expected.set(name, { type: 'secret_text' });
     }

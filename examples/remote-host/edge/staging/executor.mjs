@@ -1,5 +1,5 @@
 import { check } from '../../failure.mjs';
-import { bytes, maxBytes } from './jobs/limits.mjs';
+import { bytes, budget } from './jobs/limits.mjs';
 import { toSlots } from './jobs/transport.mjs';
 // One instance per dispatch, never shared across requests.
 export function executor(slots, owner) {
@@ -12,6 +12,7 @@ export function executor(slots, owner) {
     check(result.attempt, 'missing-reservation', 503);
     reservation = {
       request: input.requestId,
+      ceiling: budget(input.job?.kind).bytes,
       action: input.job?.task ?? 'reject',
       attempt: result.attempt,
     };
@@ -23,8 +24,12 @@ export function executor(slots, owner) {
       return acquire({ job, actor: job.actor, requestId });
     },
     async authorize(plan) {
-      const storageBytes = bytes(plan.writes);
-      check(storageBytes <= maxBytes, 'resource-limit:storage', 413);
+      const storageBytes = plan.storedBytes ?? bytes(plan.writes);
+      check(
+        storageBytes <= (reservation?.ceiling ?? budget().bytes),
+        'resource-limit:storage',
+        413,
+      );
       const actor = plan.user.role + '/' + plan.user.id;
       if (plan.action === 'reject') await acquire({ storageBytes, actor, requestId: plan.request });
       check(

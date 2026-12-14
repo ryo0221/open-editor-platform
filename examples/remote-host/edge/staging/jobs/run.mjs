@@ -1,4 +1,4 @@
-import { maxBytes, instance, maxWall, measured } from './limits.mjs';
+import { budget, measured } from './limits.mjs';
 import { check } from '../../../failure.mjs';
 const { Response, TextDecoder } = globalThis;
 
@@ -40,7 +40,14 @@ async function confirmStop(machine, deadline) {
 }
 
 // Each call owns a never-reused DO name. No retry of exec after an ambiguous launch.
-export async function run(machine, job) {
+export async function run(machine, job, entries) {
+  const {
+    name,
+    bytes: maxBytes,
+    wallMs: maxWall,
+    cpuSeconds,
+    instance,
+  } = budget(job.kind, entries);
   const begin = Date.now();
   let phase, since;
   function log(stage, status, start) {
@@ -84,7 +91,7 @@ export async function run(machine, job) {
       log('monitor', 'failed', begin);
     }
     const startupDeadline = begin + startupBudget;
-    await until(startupDeadline, () => machine.setInactivityTimeout(15000));
+    await until(startupDeadline, () => machine.setInactivityTimeout(maxWall + 5000));
     // running includes image pull. Wait for a fixed, input-free probe to exit
     // before passing any job data or starting the command's own deadline.
     const probe = await until(startupDeadline, () =>
@@ -99,7 +106,7 @@ export async function run(machine, job) {
       // Even a rejected exec may have started the job. Never infer non-dispatch
       // from an error, a timeout or a missing measurement after this point.
       beforeDispatch = false;
-      return machine.exec(['/usr/bin/python3', '-I', '-B', '/job/supervise.py'], {
+      return machine.exec(['/usr/bin/python3', '-I', '-B', '/job/supervise.py', name], {
         stdin,
         stderr: 'ignore',
         stdout: 'pipe',
@@ -115,14 +122,14 @@ export async function run(machine, job) {
     measurement = { cpuUs, peakKiB, processingMs, outputBytes, startupMs };
     error = report.error;
     if (outputBytes > maxBytes) error = 'resource-limit:output';
-    if (cpuUs > 5000000) error = 'resource-limit:cpu';
+    if (cpuUs > cpuSeconds * 1000000) error = 'resource-limit:cpu';
     if (peakKiB > instance.memoryMib * 1024) error = 'resource-limit:memory';
     if (processingMs > maxWall) error = 'resource-limit:time';
     if (!error && !report.data) error = 'worker-failed';
     data = report.data;
     log(
       phase,
-      measured({ ...measurement, runtimeMs: Date.now() - begin })
+      measured({ ...measurement, runtimeMs: Date.now() - begin }, job.kind)
         ? error
           ? 'failed'
           : 'ok'
@@ -153,6 +160,6 @@ export async function run(machine, job) {
     stopped,
     measurement,
     error,
-    data: stopped && measured(measurement) && !error ? data : null,
+    data: stopped && measured(measurement, job.kind) && !error ? data : null,
   };
 }

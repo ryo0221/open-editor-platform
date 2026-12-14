@@ -9,6 +9,7 @@ const input = {
   account: randomBytes(16).toString('hex'),
   database_id: randomUUID(),
   database: 'trial-db',
+  bodies: 'trial-bodies',
   container: 'trial-job',
   limits: limits(),
   prefix: 'trial-',
@@ -69,6 +70,7 @@ test('preflight closes each template, including alternate environments and cross
     { subdomain: '' },
     { web: input.auth },
     { database: 'other-db' },
+    { bodies: 'other-bodies' },
     { web: 'other-web' },
     { auth: 'trial-web' },
     { clients: [{ id: 'app', redirect: 'http://invalid.example/' }] },
@@ -104,6 +106,7 @@ test('read-back resolves actual namespace and database, rejects missing, extra a
     bindings.push({ name: 'AUTH', type: 'durable_object_namespace', namespace_id: space.id });
     if (role === 'auth')
       bindings.push(
+        { name: 'BODIES', type: 'r2_bucket', bucket_name: input.bodies },
         { name: 'DB', type: 'd1', id: input.database_id },
         ...jobs.map((n) => ({
           name: n.class === 'Job' ? 'JOBS' : 'SLOTS',

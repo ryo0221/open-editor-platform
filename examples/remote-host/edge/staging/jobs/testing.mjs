@@ -1,3 +1,4 @@
+import { classFor } from '../../../templates.mjs';
 import { spawn } from 'node:child_process';
 import { URL, fileURLToPath } from 'node:url';
 import process from 'node:process';
@@ -12,10 +13,14 @@ export const limits = () =>
 const path = (p) => fileURLToPath(new URL(p, import.meta.url));
 export function supervise(job, entry = path('../../../../../work/remote-host/worker.mjs')) {
   return new Promise((resolve, reject) => {
-    const child = spawn('python3', ['-B', path('local.py'), entry, process.execPath], {
-      env: { PATH: process.env.PATH },
-      stdio: ['pipe', 'pipe', 'inherit'],
-    });
+    const child = spawn(
+      'python3',
+      ['-B', path('local.py'), entry, process.execPath, classFor(job.kind)],
+      {
+        env: { PATH: process.env.PATH },
+        stdio: ['pipe', 'pipe', 'inherit'],
+      },
+    );
     const chunks = [];
     child.stdout.on('data', (chunk) => chunks.push(chunk));
     child.on('error', reject);
