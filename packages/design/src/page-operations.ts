@@ -3,7 +3,7 @@
 import type { OperationSchema } from '@editor-platform/artifact-kinds/operations';
 import { command, withCommandReads } from '@editor-platform/editor-core';
 import { designId } from './command-data';
-import { guardDesignCommand, insertElement, type DesignContent } from './model';
+import { appearance, guardDesignCommand, insertElement, type DesignContent } from './model';
 import { designPageEditCommand, insertDesignPage, insertDesignPanel } from './pagination';
 
 const id = { type: 'string', minLength: 1, maxLength: 128 } as const;
@@ -54,7 +54,9 @@ function unlocked(d: DesignContent, id: string) {
   const map = new Map(d.elements.map((e) => [e.id, e]));
   let element = map.get(id);
   while (element) {
-    if (element.locked || element.hidden) throw Error('Hidden or locked page content');
+    const effective = appearance(d, element);
+    if (element.locked || element.hidden || effective.locked || effective.hidden)
+      throw Error('Hidden or locked page content');
     if (!element.parentId) return;
     element = map.get(element.parentId);
   }

@@ -799,6 +799,12 @@ for (const local of [false, true])
       const pageTwo = await rpc('read', art);
       assert.equal(pageTwo.version.content.elements.find((e) => e.id === 'line').text, hostile);
       await open(pageTwo.editEditor);
+      for (const name of ['連動コマ割りをプレビュー', 'このページの連動解除をプレビュー']) {
+        await page.getByRole('button', { name, exact: true }).click({ timeout: 5000 });
+        await page
+          .getByRole('button', { name: 'このコマ割りを採用', exact: true })
+          .click({ timeout: 5000 });
+      }
       const addText = page.getByRole('button', { name: '台詞を追加' });
       await addText.waitFor({ timeout: 5000 });
       await addText.click({ timeout: 5000 });
@@ -823,6 +829,9 @@ for (const local of [false, true])
         { timeout: 6000 },
       );
       const pageThree = await rpc('read', art);
+      assert.equal(pageThree.version.content.schemaVersion, 4);
+      assert.equal(pageThree.version.content.pagination.pages[0].division, undefined);
+      assert.ok(pageThree.version.content.elements.some((e) => e.panelGeometry));
       assert.ok(pageThree.version.content.elements.some((e) => e.text === '台詞'));
       await page.click('#undo');
       await page.waitForFunction(() =>
