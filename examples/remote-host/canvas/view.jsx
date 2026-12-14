@@ -40,8 +40,15 @@ export function mount(
             {reviewLabel && <strong>{reviewLabel}</strong>}
             {display.pending.count > 0 && (
               <span>
-                承認待ち {display.pending.count} 件 最新の提案は {display.pending.latest.proposedBy}{' '}
-                から・期限 {new Date(display.pending.latest.expires).toLocaleString('ja-JP')}
+                承認待ち {display.pending.count} 件{' '}
+                {display.pending.latest ? (
+                  <>
+                    最新の提案は {display.pending.latest.proposedBy} から・期限{' '}
+                    {new Date(display.pending.latest.expires).toLocaleString('ja-JP')}
+                  </>
+                ) : (
+                  '本人の確認画面で確認してください。'
+                )}
               </span>
             )}
           </div>

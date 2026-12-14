@@ -158,8 +158,19 @@ export async function checkApp(browser, connect, doc, proposal, token, hostile) 
     assert.equal(await frame.locator('.source .oep-paper h1').textContent(), 'Untitled document');
     assert.equal(await frame.locator('.proposal .oep-change').textContent(), hostile + ' document');
     assert.match(await frame.locator('.oep-states').textContent(), /版 1.*承認待ち/);
-    await send({ ...read, structuredContent: { ...read.structuredContent, preview: undefined } });
+    await send({
+      structuredContent: {
+        ...read.structuredContent,
+        preview: undefined,
+        pending: false,
+        display: { ...read.structuredContent.display, pending: { count: 1 } },
+      },
+    });
     await frame.locator('.proposal').waitFor({ state: 'detached' });
+    assert.equal(await frame.locator('.source .oep-paper h1').textContent(), 'Untitled document');
+    const notice = await frame.locator('.oep-states').textContent();
+    assert.match(notice, /承認待ち 1 件.*本人の確認画面/);
+    assert.doesNotMatch(notice, /最新の提案|期限/);
     // The same valid result must be ignored for either wrong dimension
     // of the sender. Wait for actual delivery before checking the DOM.
     const message = { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: status };
