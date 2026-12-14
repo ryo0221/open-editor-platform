@@ -2,7 +2,7 @@ import { check } from './failure.mjs';
 
 // Derive ordinals from immutable parent links. Neither list position nor
 // wall-clock time is a version. Works for records created before numbering.
-export function artifactStates(store, owner, state, link) {
+export function artifactStates(store, owner, state, link, viewer) {
   const versions = new Map(),
     proposals = new Map();
   function* rows(collection) {
@@ -63,7 +63,9 @@ export function artifactStates(store, owner, state, link) {
   function summary(h, v = h) {
     const number = ordinal(h, v.versionId);
     const items = (proposals.get(h.artifactId) ?? []).filter((p) => state(p, h) === 'pending');
-    const p = items.at(-1);
+    const newest = items.at(-1);
+    // Other grants may see the count, never another grant's identity or ticket.
+    const p = viewer === null || newest?.actor === viewer ? newest : undefined;
     const latest = p && {
       ...describe(p, h),
       proposalId: p.proposalId,
@@ -85,7 +87,12 @@ export function artifactStates(store, owner, state, link) {
           ' 件の提案があります。最新は' +
           latest.label +
           '。'
-        : label,
+        : newest
+          ? label +
+            ' は保存版です。承認待ち ' +
+            items.length +
+            ' 件。本人の確認画面で確認してください。'
+          : label,
     };
   }
   return { summary, describe };

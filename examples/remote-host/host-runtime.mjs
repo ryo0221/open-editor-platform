@@ -100,7 +100,8 @@ export function hostRuntime({
     };
     if (action === 'catalog') return { kinds, ...(args.kind ? describe(args.kind) : {}) };
     let labels;
-    const states = () => (labels ??= artifactStates(store, owner, state, link));
+    const states = () =>
+      (labels ??= artifactStates(store, owner, state, link, role === 'human' ? null : actor));
     if (action === 'list') {
       const offset = args.offset ?? 0;
       const page = store.page(owner, 'head', offset, user.scope);
@@ -170,7 +171,17 @@ export function hostRuntime({
       return { items, next: v?.versionId ?? null };
     }
     if (action === 'status' || action === 'view') {
-      const p = pid ? await loadBody(proposal(owner, id, pid)) : null;
+      const row = pid ? proposal(owner, id, pid) : null;
+      // Do not fetch or serialize another delegation's proposal. Only the
+      // signed-in owner may resolve an artifact-only handoff to a review.
+      if (action === 'status' && row && row.actor !== actor) {
+        return fit({
+          display: states().summary(h),
+          editor: link(owner, id, null),
+          ...(args.canvas ? { canvas: null } : {}),
+        });
+      }
+      const p = row ? await loadBody(row) : null;
       const review = p
         ? {
             ...states().describe(p, h),
@@ -196,8 +207,6 @@ export function hostRuntime({
         // Only the trusted transport sets this flag after capability negotiation.
         // Read the proposal and its actual base under the same authorization snapshot.
         if (args.canvas !== true) return status;
-        // Consent to read the same artifact does not transfer another grant's draft.
-        if (p.actor !== actor) return { ...status, canvas: null };
         const base = await loadBody(version(owner, id, p.base));
         const canvas = {
           kind: h.kind,

@@ -768,10 +768,14 @@ for (const local of [false, true])
       const code = await issue(person, true, docRef.artifactId);
       const prior = await exchange(code);
       await checkBinding(send, resource, sessionId, prior.access_token, false);
-      await checkOtherGrant((caps) => clientFor(prior.access_token, caps), {
-        ...docRef,
-        proposalId: change.proposalId,
-      });
+      await checkOtherGrant(
+        (caps) => clientFor(prior.access_token, caps),
+        {
+          ...docRef,
+          proposalId: change.proposalId,
+        },
+        maxProposal.proposalId,
+      );
       await exchange(code, 400);
       await denied(prior.access_token);
       assert.equal((await rpc('read', { artifactId })).version.contentHash, source.contentHash);

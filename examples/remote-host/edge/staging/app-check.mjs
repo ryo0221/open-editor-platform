@@ -266,9 +266,36 @@ export async function checkBinding(send, resource, session, token, expected) {
       expected,
     );
 }
-export async function checkOtherGrant(connect, proposal) {
-  const client = await connect(caps(mimeType));
-  const status = await client.callTool({ name: 'status', arguments: proposal });
-  assert.equal(status.structuredContent?.omitted, 'web-review');
-  assert.deepEqual(Object.keys(status.structuredContent).sort(), ['editor', 'omitted']);
+export async function checkOtherGrant(connect, proposal, pendingId) {
+  const { artifactId } = proposal;
+  for (const apps of [false, true]) {
+    const client = await connect(apps ? caps(mimeType) : undefined);
+    const call = async (name, args) => {
+      const response = await client.callTool({ name, arguments: args });
+      assert.ok(!response.isError);
+      const text = JSON.parse(response.content[0].text);
+      const serialized = JSON.stringify(response);
+      assert.ok(!serialized.includes(pendingId) && !serialized.includes(proposal.proposalId), name);
+      assert.ok(!serialized.includes('Paragraph 99'), name);
+      return { text, view: response.structuredContent };
+    };
+    for (const proposalId of [proposal.proposalId, pendingId]) {
+      const { text, view } = await call('status', { artifactId, proposalId });
+      assert.deepEqual(Object.keys(text).sort(), ['display', 'editor']);
+      const ticket = new URL(text.editor).hash.slice(1).split('.')[0];
+      assert.equal(JSON.parse(globalThis.Buffer.from(ticket, 'base64url').toString())[1], null);
+      if (apps) assert.deepEqual(view, { editor: text.editor, omitted: 'web-review' });
+    }
+    const read = await call('read', { artifactId });
+    assert.equal(read.view?.preview, undefined);
+    const list = await call('list', {});
+    for (const display of [
+      read.text.display,
+      list.text.items.find((i) => i.artifactId === artifactId).display,
+      ...(apps ? [read.view.display] : []),
+    ]) {
+      assert.deepEqual(display.pending, { count: 1 });
+      assert.match(display.note, /本人の確認画面/);
+    }
+  }
 }
