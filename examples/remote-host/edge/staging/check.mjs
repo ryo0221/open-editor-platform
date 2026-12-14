@@ -1,3 +1,4 @@
+import './editor-check.mjs';
 import { checkApp, checkBinding, checkOtherGrant } from './app-check.mjs';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { readFile } from 'node:fs/promises';

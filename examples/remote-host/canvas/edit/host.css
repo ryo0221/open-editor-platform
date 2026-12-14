@@ -31,3 +31,24 @@ button {
 .ProseMirror {
   white-space: pre-wrap;
 }
+.draft-history {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-bottom: 1px solid #e3ecea;
+}
+.draft-history button {
+  border-radius: 6px;
+  border: 1px solid #b8d0c9;
+  background: white;
+  font-size: 13px;
+  padding: 7px 10px;
+  color: #17483f;
+}
+.draft-history button:disabled {
+  cursor: default;
+  color: #687575;
+  border-color: #e4eaea;
+}

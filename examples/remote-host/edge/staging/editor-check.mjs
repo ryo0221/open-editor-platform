@@ -1,0 +1,111 @@
+// Exercise the published JS and CSS in the same shadow boundary as the owner page.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { virtualBrowser } from '../passkeys/virtual.mjs';
+import { createHeadless } from '../../../../work/remote-host/sdk/index.js';
+import { output } from './build.mjs';
+
+test('owner editor keyboard and selection', async (t) => {
+  const { context, page } = await virtualBrowser(t);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await context.route('https://owner.test/**', async (route) => {
+    const path = new globalThis.URL(route.request().url()).pathname;
+    if (path === '/')
+      return route.fulfill({
+        contentType: 'text/html',
+        body: '<!doctype html><meta charset=utf-8><body></body>',
+      });
+    if (!/^\/edit\/(chunks\/)?[a-z0-9_-]+\.(js|css)$/i.test(path)) return route.abort();
+    return route.fulfill({
+      contentType: path.endsWith('.css') ? 'text/css' : 'text/javascript',
+      body: await readFile(join(output, 'static', path)),
+    });
+  });
+  const sdk = await createHeadless({ timeZone: 'UTC' });
+  async function open(kind) {
+    await page.goto('https://owner.test/');
+    const { content } = sdk.create(kind, 1);
+    await page.evaluate(
+      async ({ kind, content }) => {
+        const doc = globalThis.document;
+        const root = doc.body.attachShadow({ mode: 'open' });
+        const node = doc.createElement('div');
+        const style = doc.createElement('link');
+        style.rel = 'stylesheet';
+        style.href = '/edit/' + kind + '.css';
+        const loaded = new Promise((resolve, reject) => {
+          style.onload = resolve;
+          style.onerror = () => reject(Error('CSS'));
+        });
+        root.append(style, node);
+        const editor = await import('/edit/' + kind + '.js');
+        await loaded;
+        globalThis.currentDraft = editor.mount(node, {
+          kind,
+          content,
+          onChange() {},
+          onError() {
+            throw Error('render failed');
+          },
+        });
+      },
+      { kind, content },
+    );
+    return content;
+  }
+  await t.test('event details survive array selection', async () => {
+    await open('schedule');
+    await page.getByRole('button', { name: 'New event', exact: true }).click();
+    const title = page.getByLabel('Event title', { exact: true });
+    await title.fill('Planning');
+    await title.press('Tab');
+    assert.equal(await title.inputValue(), 'Planning');
+    const batch = await page.evaluate(() => globalThis.currentDraft.prepare());
+    assert.ok(batch.operations.some((o) => o.input.value.some((e) => e.title === 'Planning')));
+  });
+  await t.test('editing a comment does not delete the selected rung', async () => {
+    await open('ladder');
+    const add = page.getByRole('button', { name: 'Add rung', exact: true });
+    await add.click();
+    await add.click();
+    await page.locator('.lad-rung-no').first().click();
+    const field = page.getByLabel('Comment', { exact: true });
+    await field.fill('Text!');
+    await field.press('End');
+    await field.press('Backspace');
+    await field.press('Home');
+    await field.press('Delete');
+    assert.equal(await field.inputValue(), 'ext');
+    await field.press('Enter');
+    assert.equal(await page.locator('[data-rung]').count(), 2);
+    const first = page.locator('[data-rung]').first();
+    assert.equal(await first.locator('.lad-comment').textContent(), 'ext');
+    await page.getByRole('button', { name: '下書きを元に戻す' }).click();
+    assert.equal(await first.locator('.lad-comment').count(), 0);
+    await page.getByRole('button', { name: '下書きをやり直す' }).click();
+    assert.equal(await first.locator('.lad-comment').textContent(), 'ext');
+  });
+  await t.test('document keyboard history stays local', async () => {
+    await open('document');
+    const input = page.locator('.ProseMirror').first();
+    await input.click();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.insertText('Typing');
+    assert.match(await input.textContent(), /Typing/);
+    await page.keyboard.press('Control+z');
+    await page.waitForFunction(
+      () =>
+        !globalThis.document.body.shadowRoot
+          .querySelector('.ProseMirror')
+          .textContent.includes('Typing'),
+    );
+    assert.doesNotMatch(await input.textContent(), /Typing/);
+    await page.keyboard.press('Control+Shift+z');
+    await input.filter({ hasText: 'Typing' }).waitFor();
+    assert.match(await input.textContent(), /Typing/);
+  });
+  assert.deepEqual(errors, []);
+});

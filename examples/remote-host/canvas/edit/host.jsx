@@ -1,9 +1,9 @@
-import { EditorInputsContext } from '@editor-platform/editor-ui';
+import { EditorInputsContext, EditorHistoryContext, isTextInput } from '@editor-platform/editor-ui';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { useState, useEffect } from 'react';
 import { EditorSession, EditorInputs } from '@editor-platform/editor-core';
-import { contentHash } from '@editor-platform/artifact-core';
+import { canonicalJson, contentHash } from '@editor-platform/artifact-core';
 import { serialize } from '../../owner-operations.mjs';
 import './host.css';
 
@@ -22,6 +22,7 @@ export function bind(Surface) {
       },
     });
     const draft = {
+      historyAllowed: () => true,
       get content() {
         return session.content;
       },
@@ -53,13 +54,17 @@ export function bind(Surface) {
         }
       },
       history(direction) {
-        if (!locked) {
+        if (!locked && !failed && !composing && draft.historyAllowed()) {
           inputs.flush();
-          update(direction === 'undo' ? session.undo() : session.redo());
-          onChange();
+          const undo = direction === 'undo';
+          if (!(undo ? session.canUndo : session.canRedo)) return;
+          const next = undo ? session.undo() : session.redo();
+          update(next);
+          onChange(canonicalJson(content) !== canonicalJson(next));
         }
       },
     };
+    const history = { undo: () => props.history('undo'), redo: () => props.history('redo') };
     const narrow = globalThis.matchMedia('(max-width: 800px)');
     function Editor() {
       const [panels, setPanels] = useState(() => ({
@@ -78,28 +83,53 @@ export function bind(Surface) {
       }, []);
       const [value, set] = useState(session.content);
       update = set;
-      const [selectedId, select] = useState();
+      const [selectedId, setSelection] = useState();
+      const [notice, warn] = useState('');
+      function step(direction) {
+        try {
+          warn('');
+          history[direction]();
+        } catch {
+          warn('編集中の入力を確定してからやり直してください。');
+        }
+      }
       return (
-        <div
-          className="owner-surface"
-          onCompositionStart={() => {
-            composing = true;
-          }}
-          onCompositionEnd={() => {
-            composing = false;
-          }}
-          onInput={onChange}
-        >
-          <EditorInputsContext.Provider value={inputs}>
-            <Surface
-              {...props}
-              layout={{ panels, onPanelsChange: setPanels }}
-              content={value}
-              select={select}
-              selectedId={selectedId}
-            />
-          </EditorInputsContext.Provider>
-        </div>
+        <EditorHistoryContext.Provider value={history}>
+          <div className="draft-history">
+            <button type="button" disabled={!session.canUndo} onClick={() => step('undo')}>
+              下書きを元に戻す
+            </button>
+            <button type="button" disabled={!session.canRedo} onClick={() => step('redo')}>
+              下書きをやり直す
+            </button>
+            <span role="status">{notice}</span>
+          </div>
+          <div
+            className="owner-surface"
+            onKeyDown={(event) => {
+              // At window the event target would be the shadow host, hiding
+              // the input from selection-delete and history shortcuts.
+              if (isTextInput(event.target)) event.stopPropagation();
+            }}
+            onCompositionStart={() => {
+              composing = true;
+            }}
+            onCompositionEnd={() => {
+              composing = false;
+            }}
+            onInput={() => onChange(true)}
+          >
+            <EditorInputsContext.Provider value={inputs}>
+              <Surface
+                {...props}
+                layout={{ panels, onPanelsChange: setPanels }}
+                content={value}
+                select={(value) => setSelection(Array.isArray(value) ? value[0] : value)}
+                selectedId={selectedId}
+              />
+            </EditorInputsContext.Provider>
+          </div>
+        </EditorHistoryContext.Provider>
       );
     }
     flushSync(() => root.render(<Editor />));

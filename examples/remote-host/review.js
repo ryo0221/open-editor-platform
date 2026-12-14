@@ -109,7 +109,14 @@ function field(kind, c) {
 let unmount,
   editing,
   dirty = false;
-function markDirty() {
+function markDirty(changed = true) {
+  if (!changed) {
+    dirty = false;
+    delete el('draft').dataset.dirty;
+    el('draft').textContent = shown.display.label + ' · 保存済み';
+    el('undo').hidden = !shown.undoVersion;
+    return;
+  }
   dirty = true;
   el('draft').dataset.dirty = 'true';
   el('draft').textContent = '下書き · この画面だけ';
