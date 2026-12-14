@@ -166,7 +166,12 @@ export async function createHost({ store, authorize, origin, inputs, now = Date.
         return response;
       });
     }
-    if (action === 'create') check(user.create && user.scope === '*', 'forbidden', 403);
+    if (action === 'create')
+      check(
+        user.create && (user.scope === '*' || authorize.scopedCreate === true),
+        'forbidden',
+        403,
+      );
     const prior = previous();
     if (prior) return prior;
     if (action === 'create') {

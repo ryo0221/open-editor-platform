@@ -19,6 +19,7 @@ CHROMIUM_PATH=/usr/bin/chromium npm run test:browser
 - check.mjs は期限付きのテスト鍵、自己署名証明書、一時 DB で公式 MCP クライアントから HTTPS を検査する。browser-check.mjs はスライドの PC 幅とスマホ幅で採用、再編集、再読込、Undo を試す。証明書エラーを許すのはこのローカル画面試験だけ。
 - oauth-check.mjs は別のオフライン契約試験。Cloudflare の OAuth ライブラリを使い、WorkerEntrypoint と KV は Node 内で代替する。認証と本人同意は仮定。PKCE 違反とコード再使用の 400、CIMD 無効の警告は想定。実際の Workers、KV の伝播、OIDC、外部クライアント、下記の Host との結合は検証しない。
 - [OAuth と MCP の読み取りの結合試験](edge/README.md#oauth-から-mcp-の読み取りまで) は、ローカル Worker で検証した委任を使い、公式クライアントから参照 Host の一覧・固定版・履歴を検査する。以下の HTTPS 入口への追加設定は不要。
+- [OAuth と本人採用の結合試験](edge/README.md#oauth-で作成し本人が採用する結合試験) は同じ操作・確認画面を使い、パスキーで確認した本人だけが変更案を採用・拒否・Undo できることを試す。
 
 ## 手元の接続
 

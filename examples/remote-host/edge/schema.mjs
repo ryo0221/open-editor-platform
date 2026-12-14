@@ -1,4 +1,12 @@
 const schema = [
+  `CREATE TABLE host_entry(owner TEXT REFERENCES identity, collection TEXT, id TEXT, body TEXT NOT NULL,
+     tag TEXT NOT NULL, PRIMARY KEY(owner,collection,id)) STRICT`,
+  `CREATE TABLE host_event(subject TEXT REFERENCES identity, revision INTEGER, actor TEXT NOT NULL,
+     action TEXT NOT NULL, artifact TEXT NOT NULL, request TEXT NOT NULL,
+     allowed INTEGER NOT NULL CONSTRAINT publication_authorized CHECK(allowed=1),
+     at INTEGER NOT NULL DEFAULT(unixepoch()), PRIMARY KEY(subject,revision), UNIQUE(subject,actor,request)) STRICT`,
+  `CREATE TABLE web_session(id TEXT PRIMARY KEY, digest TEXT UNIQUE NOT NULL,subject TEXT REFERENCES identity,
+     identityEpoch INTEGER NOT NULL, productEpoch INTEGER NOT NULL, expires INTEGER NOT NULL) STRICT`,
   'CREATE TABLE identity(id TEXT PRIMARY KEY, epoch INTEGER NOT NULL) STRICT',
   'CREATE TABLE identity_hold(subject TEXT PRIMARY KEY REFERENCES identity) STRICT',
   `CREATE TABLE entitlement(

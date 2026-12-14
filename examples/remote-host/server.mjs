@@ -67,7 +67,7 @@ const ticket = z
   .max(512)
   .regex(/^[\w-]+\.[\w-]+$/);
 const decision = { ticket, versionId, requestId, proof: z.string().max(100) };
-const web = {
+export const web = {
   view: { ticket },
   accept: decision,
   reject: decision,
@@ -136,14 +136,14 @@ export async function readJson(req, contentType) {
   }
 }
 const failure = (e) => (e instanceof Failure ? e : new Failure('request-failed', 500));
-export function toolServer(call, context, readOnly) {
+export function toolServer(call, context, allowed, withWeb = true) {
   const server = new McpServer({ name: 'oep-reference', version: '0.1.0' });
   for (const [name, [description, schema]] of Object.entries(tools)) {
-    if (readOnly && !readOnly.has(name)) continue;
+    if (allowed && !allowed.has(name)) continue;
     server.registerTool(
       name,
       {
-        description: readOnly && name === 'read' ? 'Read a fixed version.' : description,
+        description: !withWeb && name === 'read' ? 'Read a fixed version.' : description,
         inputSchema: z.strictObject(schema),
       },
       async (args) => {
@@ -177,7 +177,7 @@ async function mcp(req, res, body, call, context) {
   await server.connect(transport);
   await transport.handleRequest(req, res, body);
 }
-const assets = new Map([
+export const assets = new Map([
   ['/review', ['text/html', 'review.html']],
   ['/review.js', ['text/javascript', 'review.js']],
   ['/review.css', ['text/css', 'review.css']],

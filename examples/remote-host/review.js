@@ -1,6 +1,7 @@
 // The fragment grants no access. Hold the human credential in memory only.
 const { document, location, crypto, fetch, URL } = globalThis;
 const el = (id) => document.getElementById(id);
+const csrf = document.querySelector('meta[name="oep-csrf"]')?.content;
 let ticket = location.hash.slice(1),
   key = '',
   shown;
@@ -22,7 +23,10 @@ const errors = {
 async function request(action, body) {
   const response = await fetch('/human/' + action, {
     method: 'POST',
-    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+    headers: {
+      ...(csrf ? { 'X-OEP-CSRF': csrf } : { Authorization: 'Bearer ' + key }),
+      'Content-Type': 'application/json',
+    },
     body: JSON.stringify(body),
   });
   const data = await response.json();
@@ -125,8 +129,11 @@ handle('login', async () => {
   el('key').value = '';
   await display();
 });
-handle('exit', () => {
-  location.replace('/review');
+handle('exit', async () => {
+  if (csrf) {
+    await request('exit', {});
+    location.replace('about:blank');
+  } else location.replace('/review');
 });
 for (const action of ['accept', 'reject', 'undo']) {
   handle(action, async () => {
@@ -162,3 +169,9 @@ handle('edit', async () => {
   await display();
   globalThis.scrollTo(0, 0);
 });
+
+if (csrf)
+  display().catch(() => {
+    el('error').hidden = false;
+    el('error').textContent = '表示できません。本人確認とリンクの期限を確認してください。';
+  });

@@ -3,18 +3,21 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { check } from './isolation.mjs';
 
+export function signer(secret) {
+  check(secret.length >= 32, 'missing-store-key');
+  return (...data) => createHmac('sha256', secret).update(JSON.stringify(data)).digest('base64url');
+}
+
 // One SQLite transaction covers the version, its current pointer, the decision
 // and the retry receipt. Never hold a transaction open across a worker await.
 export function openStore(path, secret) {
-  check(secret.length >= 32, 'missing-store-key');
+  const sign = signer(secret);
   const db = new DatabaseSync(path);
   db.exec(`PRAGMA busy_timeout=1500;
     CREATE TABLE IF NOT EXISTS entries (
       owner TEXT, collection TEXT, id TEXT, body TEXT NOT NULL, tag TEXT NOT NULL,
       PRIMARY KEY(owner,collection,id)
     ) STRICT;`);
-  const sign = (...data) =>
-    createHmac('sha256', secret).update(JSON.stringify(data)).digest('base64url');
   const unpack = (owner, collection, { id, body, tag }) => {
     const mac = sign('entry', owner, collection, id, body);
     check(

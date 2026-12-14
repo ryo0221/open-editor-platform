@@ -1,5 +1,6 @@
 // Exclusively for the local Miniflare test. Synthetic consent, no public routes.
 import { OAuthAuthorizationServer } from '@cloudflare/workers-oauth-provider';
+import { snapshot, publish } from './publication.mjs';
 import { ProductStore } from './product-store.mjs';
 import { generations } from './token-policy.mjs';
 import { server, issuer, resource, unavailable } from './oauth-storage.mjs';
@@ -21,6 +22,19 @@ export class TestIssuer extends ProductStore {
         await (action === 'finish'
           ? this.finish(args.job, args.measurement)
           : this.lookup(args.job)),
+      );
+    }
+    if (action === 'snapshot' || action === 'publish') {
+      return reply(
+        await this.guarded(subject, async () => {
+          if (action === 'snapshot')
+            return snapshot(this.env.DB, subject, await this.proposalDeadlines(subject));
+          const deadline =
+            args.author?.role === 'agent'
+              ? (await this.proposalDeadlines(subject)).get(args.author.id)
+              : undefined;
+          return publish(this.env.DB, subject, args, deadline);
+        }),
       );
     }
     let paused = false;
@@ -82,7 +96,7 @@ export class TestIssuer extends ProductStore {
             issuer,
             resources: [resource],
             clientIdMetadataDocumentEnabled: false,
-            scopesSupported: ['oep:read', 'oep:prepare'],
+            scopesSupported: ['oep:read', 'oep:prepare', 'oep:create'],
             accessTokenTTL: 300,
             refreshTokenTTL: 3600,
           });
@@ -132,7 +146,9 @@ export class TestIssuer extends ProductStore {
             `
             SELECT g.subject AS owner, (SELECT json_group_array(a.id) FROM artifact a
               WHERE a.owner=g.subject AND a.product=g.product
-              AND a.id IN (SELECT value FROM json_each(?))) AS ids
+              AND (a.id IN (SELECT value FROM json_each(?)) OR EXISTS (
+                SELECT 1 FROM host_event h WHERE h.subject=g.subject AND h.action='create'
+                AND h.actor='agent/'||g.id AND h.artifact=a.id))) AS ids
             FROM access_grant g JOIN identity i ON i.id=g.subject
             JOIN entitlement e ON e.subject=g.subject AND e.product=g.product
             WHERE g.id=? AND g.subject=? AND g.product='oep' AND g.active=1
@@ -145,6 +161,11 @@ export class TestIssuer extends ProductStore {
             row && {
               id: delegation,
               owner: row.owner,
+              role: 'agent',
+              identityEpoch,
+              productEpoch,
+              create: auth.scope.includes('oep:create'),
+              prepare: auth.scope.includes('oep:prepare'),
               scope: JSON.parse(row.ids).sort(),
               expires: auth.expiresAt * 1000,
             }

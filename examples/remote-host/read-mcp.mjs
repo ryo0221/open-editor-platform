@@ -1,4 +1,4 @@
-// Local, in-process Streamable HTTP adapter. No listener or write authority.
+// Local Streamable HTTP. The default endpoint remains strictly read-only.
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { URL } from 'node:url';
 import { createHost } from './host.mjs';
@@ -29,6 +29,21 @@ export async function readEndpoint({ resource, verify, store, inputs }) {
       return reader;
     },
   });
+  return streamEndpoint({
+    resource,
+    verify,
+    sign: store.sign,
+    tools: () => allowed,
+    async dispatch(reader, name, args, signal) {
+      const data = await host({ role: 'agent', token: reader, signal }, name, args);
+      return name === 'read' ? { kind: data.kind, version: data.version } : data;
+    },
+  });
+}
+
+export function streamEndpoint({ resource, verify, sign, tools, dispatch, withWeb = false }) {
+  const origin = new URL(resource).origin;
+  check(resource === origin + '/mcp' && origin.startsWith('https://'), 'invalid-resource');
   return async (request) => {
     if (request.url !== resource) return refused(404);
     if (request.headers.has('origin') && request.headers.get('origin') !== origin)
@@ -49,15 +64,17 @@ export async function readEndpoint({ resource, verify, store, inputs }) {
         reader.expires <= Date.now()
       )
         return refused(401);
-      const original = store.sign(reader);
+      const original = sign(reader);
+      const granted = tools(reader);
+      let created;
       const body = await readJson(request.body ?? [], request.headers.get('content-type'));
-      const call = async (context, name, args) => {
-        check(allowed.has(name), 'forbidden', 403);
-        const data = await host(context, name, args);
-        // There is no human review origin on this in-process transport.
-        return name === 'read' ? { kind: data.kind, version: data.version } : data;
+      const call = async (_, name, args) => {
+        check(granted.has(name), 'forbidden', 403);
+        const data = await dispatch(reader, name, args, request.signal);
+        if (name === 'create') created = data.artifactId;
+        return data;
       };
-      server = toolServer(call, { role: 'agent', token: reader, signal: request.signal }, allowed);
+      server = toolServer(call, {}, granted, withWeb);
       const transport = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,
@@ -69,11 +86,16 @@ export async function readEndpoint({ resource, verify, store, inputs }) {
       await server.close();
       server = undefined;
       const current = await verify({ resource, token });
+      // Creation may extend this delegation only by its own new artifact.
+      if (created && current && !reader.scope.includes(created)) {
+        check(current.scope.includes(created), 'access-changed', 403);
+        current.scope = current.scope.filter((id) => id !== created);
+      }
       if (
         !current ||
         request.signal.aborted ||
         current.expires <= Date.now() ||
-        original !== store.sign(current)
+        original !== sign(current)
       )
         return refused(401);
       const headers = new globalThis.Headers(response.headers);
