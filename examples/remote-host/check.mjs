@@ -81,6 +81,17 @@ const decide = (ticket, data) => ({
 });
 const op = (id, input) => ({ id, version: '1.0.0', input });
 const cases = {
+  animation: (c) =>
+    op('animation.edits', {
+      edits: JSON.stringify([
+        {
+          type: 'layer.patch',
+          compositionId: c.rootCompositionId,
+          id: c.compositions[0].layers[0].id,
+          patch: { name: 'Square' },
+        },
+      ]),
+    }),
   design: (c) =>
     op('design.dialogue-add', {
       id: 'greeting',

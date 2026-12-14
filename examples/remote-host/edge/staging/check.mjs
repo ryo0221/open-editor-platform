@@ -829,6 +829,34 @@ for (const local of [false, true])
         globalThis.document.querySelector('#title').textContent.includes('版 4'),
       );
       assert.equal((await rpc('read', art)).version.contentHash, pageTwo.version.contentHash);
+      const clip = await complete('create', { kind: 'animation', requestId: randomUUID() });
+      const motion = { artifactId: clip.artifactId };
+      const frames = await rpc('read', motion);
+      const composition = frames.version.content.compositions[0];
+      await open(frames.openEditor);
+      const slider = page.getByRole('slider', { name: 'フレームを選択' });
+      const frame = page.getByAltText('アニメーションの選択フレーム');
+      const firstFrame = await frame.getAttribute('src');
+      await slider.press('End');
+      assert.notEqual(await frame.getAttribute('src'), firstFrame);
+      assert.equal(await page.isVisible('#edit'), false);
+      await open(frames.editEditor);
+      await page.getByRole('button', { name: 'Add text', exact: true }).click({ timeout: 5000 });
+      await page.waitForSelector('#draft[data-dirty]', { timeout: 3000 });
+      await page.screenshot({ path: join(output, '../motion-owner.png') });
+      await page.click('#save');
+      await page.waitForSelector('#undo', { timeout: 8000 });
+      const edited = await rpc('read', motion);
+      assert.equal(edited.display.label, '版 2');
+      assert.equal(
+        edited.version.content.compositions[0].layers.length,
+        composition.layers.length + 1,
+      );
+      await page.click('#undo');
+      await page.waitForFunction(() =>
+        globalThis.document.querySelector('#title').textContent.includes('版 3'),
+      );
+      assert.equal((await rpc('read', motion)).version.contentHash, frames.version.contentHash);
       const hundred = {
         ...docRef,
         versionId: (await rpc('read', docRef)).version.versionId,
