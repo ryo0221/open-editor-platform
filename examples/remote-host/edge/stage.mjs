@@ -69,27 +69,38 @@ function stage(store, user, snapshot) {
     const create = action === 'create';
     const base = snapshot.artifacts.find((a) => a.id === id)?.head;
     check(create || (Number.isSafeInteger(base) && user.scope.includes(id)), 'access-changed', 403);
-    const decision = ['accept', 'reject', 'undo'].includes(action);
+    const decision = ['accept', 'save', 'reject', 'undo'].includes(action);
     let author, until;
     if (decision) {
       // The Host already verified the link MAC, proposal, proof and fixed version.
       const [, pid, expires] = JSON.parse(
         Buffer.from(args.ticket.split('.')[0], 'base64url').toString(),
       );
-      const prior = proposals.find(
-        (p) =>
-          p.id === id &&
-          (action === 'undo' ? p.decision?.versionId === args.versionId : p.key === pid),
-      );
-      check(prior, 'invalid-history', 409);
-      reads.add('proposal:' + prior.key);
       until = expires;
-      if (action === 'undo') {
-        check(prior.status === 'accepted' && (!pid || prior.key === pid), 'invalid-history', 409);
-      } else {
-        author = prior.sourceGrant;
-        check(author && live(author) && sign('grant', author) === prior.grant, 'not-pending', 409);
-        until = Math.min(prior.expires, expires);
+      const own =
+        action === 'save' ||
+        (action === 'undo' && store.get(owner, 'version', args.versionId)?.reason === 'save');
+      if (own) check(!pid && user.role === 'human', 'invalid-history', 409);
+      else {
+        const prior = proposals.find(
+          (p) =>
+            p.id === id &&
+            (action === 'undo' ? p.decision?.versionId === args.versionId : p.key === pid),
+        );
+        check(prior, 'invalid-history', 409);
+        reads.add('proposal:' + prior.key);
+
+        if (action === 'undo') {
+          check(prior.status === 'accepted' && (!pid || prior.key === pid), 'invalid-history', 409);
+        } else {
+          author = prior.sourceGrant;
+          check(
+            author && live(author) && sign('grant', author) === prior.grant,
+            'not-pending',
+            409,
+          );
+          until = Math.min(prior.expires, expires);
+        }
       }
     }
     const expected = snapshot.entries.filter((e) => reads.has(e.collection + ':' + e.id));

@@ -42,7 +42,11 @@ export default worker('WEB', async (request, env, url) => {
   } else sameSite(request, env.WEB_ORIGIN);
   const args =
     request.method === 'POST'
-      ? await readJson(request.body ?? [], request.headers.get('content-type'))
+      ? await readJson(
+          request.body ?? [],
+          request.headers.get('content-type'),
+          new globalThis.URL(request.url).pathname === '/human/save' ? 6 * 1024 * 1024 : undefined,
+        )
       : undefined;
   if (path === '/redeem' && args) {
     const state = cookieOf(request, 'oep-state');

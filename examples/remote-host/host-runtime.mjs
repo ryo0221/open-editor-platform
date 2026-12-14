@@ -26,6 +26,7 @@ export function hostRuntime({
   sdk,
   loadBody = (row) => row,
   outputLimit,
+  ownerEditor = false,
   contentHash,
   matchesPrepared,
   isolated,
@@ -113,7 +114,7 @@ export function hostRuntime({
     let { artifactId: id, proposalId: pid } = args;
     const human = role === 'human';
     let pinned;
-    if (['view', 'accept', 'reject', 'undo'].includes(action)) {
+    if (['view', 'save', 'accept', 'reject', 'undo'].includes(action)) {
       check(human, 'human-only', 403);
       const [body, signature] = args.ticket.split('.');
       check(signature === store.sign('link', owner, body), 'invalid-link', 403);
@@ -146,6 +147,7 @@ export function hostRuntime({
         display,
         version: v,
         editor: link(owner, id, null),
+        ...(ownerEditor ? { editEditor: link(owner, id, null) } : {}),
         openEditor: link(owner, id, null, v.versionId),
       });
       if (args.canvas && latest?.author === actor && latest.base === v.versionId) {
@@ -202,6 +204,7 @@ export function hostRuntime({
           display: states().summary(h),
           ...review,
           editor: link(owner, id, pid),
+          ...(ownerEditor ? { editEditor: link(owner, id, null) } : {}),
           openEditor: link(owner, id, pid, p.base),
         });
         // Only the trusted transport sets this flag after capability negotiation.
@@ -244,7 +247,8 @@ export function hostRuntime({
         });
       }
       const undoVersion =
-        h.reason === 'accept' && (!p || p.decision?.versionId === h.versionId)
+        ((h.reason === 'save' && !p) || h.reason === 'accept') &&
+        (!p || p.decision?.versionId === h.versionId)
           ? h.parentVersionId
           : undefined;
       return fit({
@@ -339,14 +343,24 @@ export function hostRuntime({
         };
       });
     }
-    check(human && ['undo', 'accept', 'reject'].includes(action), 'human-only', 403);
+    check(human && ['undo', 'save', 'accept', 'reject'].includes(action), 'human-only', 403);
     const metadataRow = pid ? proposal(owner, id, pid) : null;
     const p = pid ? await loadBody(metadataRow) : null;
     check(args.proof === store.sign('review', actor, args.ticket, h, p), 'review-required', 409);
     let v;
-    if (action === 'undo') {
+    if (action === 'save') {
+      check(ownerEditor && !pid && !p, 'editor-link-required', 403);
+      ({ version: v } = await run({
+        ...job,
+        task: 'save',
+        proposal: { operations: args.operations },
+      }));
+      check(v.reason === 'save' && v.contentHash === args.resultHash, 'result-changed', 409);
+    } else if (action === 'undo') {
       check(
-        h.reason === 'accept' && h.parentVersionId && (!p || p.decision?.versionId === h.versionId),
+        ((h.reason === 'save' && !p) || h.reason === 'accept') &&
+          h.parentVersionId &&
+          (!p || p.decision?.versionId === h.versionId),
         'no-undo',
         409,
       );
@@ -375,7 +389,7 @@ export function hostRuntime({
         'expired-link',
         403,
       );
-      if (action !== 'undo') {
+      if (action !== 'undo' && action !== 'save') {
         const stored = proposal(owner, id, pid);
         check(store.sign(stored) === store.sign(metadataRow), 'review-required', 409);
         const latest = p;

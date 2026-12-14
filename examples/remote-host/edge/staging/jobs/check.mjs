@@ -759,3 +759,135 @@ test('a heavy request returns an id before execution; status and retries are del
   assert.equal(runs, 1);
   assert.equal((await jobStatus(db, user, expired.jobId)).error, 'unauthorized');
 });
+
+test('owner field batches validate all registered surfaces in the isolated job', async () => {
+  const { createHeadless, contentHash } = await import(
+    '../../../../../work/remote-host/sdk/index.js'
+  );
+  const sdk = await createHeadless({ timeZone: 'UTC' });
+  const updates = {
+    document: ['blocks', (c) => c.blocks.map((b, i) => (i ? b : { ...b, text: 'Heading' }))],
+    slide: ['slides', (c) => c.slides.map((s) => ({ ...s, title: 'Slides' }))],
+    schedule: ['events', (c) => c.events.map((e) => ({ ...e, title: 'Event' }))],
+    estimate: ['title', () => 'Budget'],
+    ladder: ['name', () => 'Program'],
+  };
+  const op = (field, value) => ({ id: 'owner.field', version: '1', input: { field, value } });
+  for (const [kind, [field, edit]] of Object.entries(updates)) {
+    const { content } = sdk.create(kind, 1);
+    const current = {
+      content,
+      base: { artifactId: 'one', versionId: 'first', contentHash: await contentHash(content) },
+    };
+    const operations = [op(field, edit(content))];
+    const job = {
+      task: 'save',
+      inputs: { timeZone: 'UTC' },
+      kind,
+      current,
+      actor: 'human/test',
+      proposal: { operations },
+    };
+    const result = await supervise(job);
+    assert.equal(result.error, null, kind);
+    assert.deepEqual(result.data.version.content[field], edit(content));
+    assert.equal(result.data.version.parentVersionId, 'first');
+    if (kind === 'slide') {
+      const slides = edit(content);
+      slides[0].objects = [
+        {
+          id: 'target',
+          type: 'text',
+          bounds: { x: 65, y: 65, width: 760, height: 90 },
+          text: 'Intro',
+          fill: '#304a39',
+        },
+      ];
+      slides[0].steps = [
+        {
+          id: 'step_' + randomUUID(),
+          effects: [
+            {
+              id: 'effect_' + randomUUID(),
+              targetId: 'target',
+              trigger: 'on-click',
+              phase: 'enter',
+              effect: 'fade',
+              delayMs: 0,
+              durationMs: 100,
+            },
+          ],
+        },
+      ];
+      const move = op('slides', slides);
+      const format = op('schemaVersion', 3);
+      const pdf = op('exportSettings', { pdf: { pageMode: 'steps' } });
+      const save = (ops) => supervise({ ...job, proposal: { operations: ops } });
+      const saved = await save([move, format, pdf]);
+      assert.equal(saved.error, null);
+      assert.deepEqual(saved.data.version.content, {
+        ...content,
+        schemaVersion: 3,
+        slides,
+        exportSettings: pdf.input.value,
+      });
+      for (const bad of [
+        [format],
+        [op('schemaVersion', 1), ...operations],
+        [op('schemaVersion', 4), move],
+        [move],
+        [format, op('exportSettings', { pdf: { pageMode: 'invalid' } })],
+      ]) {
+        assert.equal((await save(bad)).error, 'invalid-input');
+      }
+    }
+    if (kind === 'estimate') {
+      const settings = {
+        currency: { code: 'USD', minorDigits: 2 },
+        rounding: 'floor',
+        workRules: [
+          {
+            id: 'rule-1',
+            name: 'Setup',
+            setupHours: '0',
+            hoursPerUnit: '1',
+            perUnit: 'count',
+            crewCount: 1,
+            hoursPerDay: '8',
+          },
+        ],
+        workPlan: {
+          projectStartDate: '2026-01-01',
+          calendar: { weekdays: [1, 2, 3, 4, 5], exceptions: [] },
+          tasks: [],
+          dependencies: [],
+        },
+      };
+      const saved = await supervise({
+        ...job,
+        proposal: {
+          operations: [...operations, ...Object.entries(settings).map(([k, v]) => op(k, v))],
+        },
+      });
+      assert.equal(saved.error, null);
+      assert.deepEqual(saved.data.version.content, { ...content, title: 'Budget', ...settings });
+      for (const field of ['calculations', 'retainedSources', 'domain', 'schemaVersion']) {
+        const invalid = await supervise({
+          ...job,
+          proposal: { operations: [...operations, op(field, content[field])] },
+        });
+        assert.equal(invalid.error, 'invalid-input');
+      }
+    }
+    if (kind === 'document') {
+      assert.equal((await supervise({ ...job, actor: 'agent/test' })).error, 'human-only');
+      for (const bad of [
+        [op('schemaVersion', 2)],
+        [op('blocks', false)],
+        [...operations, ...operations],
+      ]) {
+        assert.ok((await supervise({ ...job, proposal: { operations: bad } })).error);
+      }
+    }
+  }
+});

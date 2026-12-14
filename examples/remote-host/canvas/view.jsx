@@ -64,3 +64,5 @@ export function mount(
   if (failed) throw Error('表示できません。');
   return () => root.unmount();
 }
+
+export const editorPath = (kind) => surfaces.get(kind)?.editor;

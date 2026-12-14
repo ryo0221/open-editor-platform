@@ -33,8 +33,8 @@ export function admission(job, entries = catalog) {
   const profile = budget(job.kind, entries);
   check(
     entries.some((e) => e.kind === job.kind) &&
-      ['create', 'prepare', 'accept', 'undo'].includes(job.task) &&
-      (job.task !== 'prepare' ||
+      ['create', 'prepare', 'save', 'accept', 'undo'].includes(job.task) &&
+      (!['save', 'prepare'].includes(job.task) ||
         (Array.isArray(job.proposal?.operations) &&
           job.proposal.operations.length <= profile.operations)) &&
       (job.task !== 'accept' ||

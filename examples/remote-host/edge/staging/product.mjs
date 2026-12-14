@@ -58,6 +58,7 @@ export function dispatch(store, subject, background = false) {
         ...options,
         sdk,
         outputLimit: stagingLimit,
+        ownerEditor: true,
         loadBody: bodyStore.load,
         contentHash,
         matchesPrepared,

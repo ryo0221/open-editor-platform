@@ -1,8 +1,9 @@
+import './editor-check.mjs';
 import { checkApp, checkBinding, checkOtherGrant } from './app-check.mjs';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { readFile } from 'node:fs/promises';
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
-import { basename } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath, URL, URLSearchParams } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +13,7 @@ import { virtualBrowser } from '../passkeys/virtual.mjs';
 import { identity } from './identity.mjs';
 import { invitation } from './invite.mjs';
 import { supervise, limits } from './jobs/testing.mjs';
-import { bundles } from './build.mjs';
+import { bundles, output } from './build.mjs';
 const { Response, Request } = globalThis;
 const auth = 'https://trial-auth.sandbox.workers.dev',
   web = 'https://trial-web.sandbox.workers.dev',
@@ -95,7 +96,13 @@ async function setup(t, local, execute = supervise, ready = () => true) {
   );
 
   async function send(url, init = {}) {
-    const { origin } = new URL(url);
+    const { origin, pathname } = new URL(url);
+    // Static asset interception, independent of the Worker and its secrets.
+    if (origin === web && /^\/edit\/(chunks\/)?[a-z0-9_-]+\.(js|css)$/i.test(pathname)) {
+      return new Response(await readFile(join(output, 'static', pathname)), {
+        headers: { 'content-type': pathname.endsWith('js') ? 'text/javascript' : 'text/css' },
+      });
+    }
     const role = { [auth]: 'auth', [web]: 'web', [mcp]: 'mcp' }[origin];
     assert.ok(role);
 
@@ -678,12 +685,20 @@ for (const local of [false, true])
         body: JSON.stringify({ ticket: pinnedTicket }),
       });
       assert.equal((await fixed.json()).proof, undefined);
-      for (const action of ['accept', 'reject', 'undo']) {
+      for (const action of ['accept', 'reject', 'undo', 'save']) {
         const blocked = await send(web + '/human/' + action, {
           method: 'POST',
           headers: sessionHeaders,
           body: JSON.stringify({
             ticket: pinnedTicket,
+            ...(action === 'save'
+              ? {
+                  operations: [
+                    { id: 'owner.field', version: '1', input: { field: 'blocks', value: [] } },
+                  ],
+                  resultHash: 'x',
+                }
+              : {}),
             proof,
             versionId: old.version.versionId,
             requestId: randomUUID(),
@@ -741,6 +756,8 @@ for (const local of [false, true])
         await open((await rpc('read', { artifactId: saved.artifactId })).openEditor);
         await page.waitForSelector(selector);
         assert.equal(await page.isVisible('#edit'), false);
+        await open((await rpc('read', { artifactId: saved.artifactId })).editEditor);
+        await page.waitForSelector('#surface ' + selector);
       }
       const hundred = {
         ...docRef,
@@ -771,6 +788,132 @@ for (const local of [false, true])
         true,
       );
       assert.equal(tasks.length, jobCount);
+      await open((await rpc('read', { artifactId })).editEditor);
+      await page.waitForSelector('#surface .slide-surface');
+      const own = await rpc('create', { kind: 'document', requestId: randomUUID() });
+      const ref = { artifactId: own.artifactId };
+      const firstView = await rpc('read', ref);
+      const alternative = await rpc('prepare', {
+        ...ref,
+        versionId: own.versionId,
+        requestId: randomUUID(),
+        summary: 'Other title',
+        operations: [
+          {
+            id: 'text.replace',
+            version: '1.0.0',
+            input: {
+              segment: firstView.version.content.blocks[0].id,
+              start: 0,
+              end: 8,
+              expected: 'Untitled',
+              text: 'Alternative',
+            },
+          },
+        ],
+      });
+      const state = await rpc('status', { ...ref, proposalId: alternative.proposalId });
+      await open(state.editEditor);
+      const input = page.locator('#surface .ProseMirror').first();
+      await input.waitFor();
+      assert.ok(await page.isVisible('#latest'));
+      const mobile = async (width) => {
+        await page.setViewportSize({ width, height: 850 });
+        assert.ok(
+          await page.evaluate(
+            () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
+          ),
+        );
+        await page.screenshot({ path: join(output, '../editor-' + width + '.png') });
+      };
+      await mobile(1200);
+      await page.setViewportSize({ width: 390, height: 850 });
+      await page.waitForSelector('#surface .ep-right', { state: 'hidden' });
+      await mobile(390);
+      await input.click();
+      await page.keyboard.press('Control+Home');
+      await page.keyboard.insertText(hostile);
+      await page.waitForSelector('#draft[data-dirty]');
+      assert.equal(await page.evaluate(() => globalThis.pwned), undefined);
+      let validDraft;
+      // Keep the native session on a refused write. Cross the real job limit
+      // with an oversized version of this operation at the transport boundary.
+      await page.route(
+        web + '/human/save',
+        async (route) => {
+          const body = route.request().postDataJSON();
+          validDraft = globalThis.structuredClone(body);
+          body.operations[0].input.value[0].text = 'x'.repeat(1024 * 1024);
+          const refused = await send(web + '/human/save', {
+            method: 'POST',
+            headers: sessionHeaders,
+            body: JSON.stringify(body),
+          });
+          assert.equal(refused.status, 413);
+          await route.fulfill({
+            status: refused.status,
+            contentType: 'application/json',
+            body: await refused.text(),
+          });
+        },
+        { times: 1 },
+      );
+      await page.click('#save');
+      await page.waitForSelector('#error');
+      assert.match(await page.textContent('#error'), /下書き/);
+      assert.ok((await input.textContent()).includes(hostile));
+      assert.equal((await rpc('read', ref)).display.number, 1);
+      // Send the native operations under otherwise valid credentials and proofs.
+      const submit = async (action, data) =>
+        send(web + '/human/' + action, {
+          method: 'POST',
+          headers: sessionHeaders,
+          body: JSON.stringify(data),
+        });
+      const proposalTicket = new URL(state.editor).hash.slice(1);
+      const review = await (await submit('view', { ticket: proposalTicket })).json();
+      assert.ok(review.proof);
+      const wrongTicket = await submit('save', {
+        ...validDraft,
+        requestId: randomUUID(),
+        ticket: proposalTicket,
+        proof: review.proof,
+      });
+      assert.equal(wrongTicket.status, 403);
+      assert.equal((await wrongTicket.json()).error, 'editor-link-required');
+      assert.notEqual(firstView.version.contentHash, validDraft.resultHash);
+      const mismatch = await submit('save', {
+        ...validDraft,
+        requestId: randomUUID(),
+        resultHash: firstView.version.contentHash,
+      });
+      assert.equal(mismatch.status, 409);
+      assert.equal((await mismatch.json()).error, 'result-changed');
+      assert.equal((await rpc('read', ref)).version.versionId, firstView.version.versionId);
+      const savedRequest = page.waitForRequest(web + '/human/save');
+      await page.click('#save');
+      const req = await savedRequest;
+      await page.waitForSelector('#undo');
+      const latest = await rpc('read', ref);
+      assert.equal(latest.display.label, '版 2');
+      assert.ok(latest.version.content.blocks[0].text.includes(hostile));
+      assert.equal(
+        (await rpc('status', { ...ref, proposalId: alternative.proposalId })).status,
+        'stale',
+      );
+      const staleSave = await send(web + '/human/save', {
+        method: 'POST',
+        headers: sessionHeaders,
+        body: JSON.stringify({ ...req.postDataJSON(), requestId: randomUUID() }),
+      });
+      assert.equal(staleSave.status, 409);
+      assert.equal((await staleSave.json()).error, 'stale-source');
+      await page.click('#undo');
+      await page.waitForSelector('#undo', { state: 'hidden' });
+      await page.waitForFunction(() =>
+        globalThis.document.querySelector('#title').textContent.includes('版 3'),
+      );
+      assert.equal((await rpc('read', ref)).version.contentHash, firstView.version.contentHash);
       const second = await register();
       const other = await exchange(await issue(second, false));
       assert.ok(!other.refresh_token);

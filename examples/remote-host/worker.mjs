@@ -1,3 +1,4 @@
+import { applyOwner } from './owner-operations.mjs';
 // One job, one process. No access to Host storage, credentials or the network.
 import process from 'node:process';
 import { readFileSync } from 'node:fs';
@@ -24,7 +25,11 @@ async function execute({ task, kind, inputs, current, proposal, prepared, parent
   )
     return refuse('invalid-source');
   let content;
-  if (task === 'accept') {
+  if (task === 'save') {
+    if (!actor.startsWith('human/')) return refuse('human-only');
+    content = applyOwner(kind, current.content, proposal.operations);
+    if (!sdk.validate(kind, content)) return refuse('invalid-content');
+  } else if (task === 'accept') {
     const { record, result } = prepared;
     const checked = await sdk.recheck(kind, record, current);
     if (!checked.ok) return refuse(checked.reason);

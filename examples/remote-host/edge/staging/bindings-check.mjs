@@ -32,6 +32,8 @@ test('preflight closes each template, including alternate environments and cross
       );
     for (const change of [
       { workers_dev: false },
+      { assets: { ...config.assets, directory: '../' } },
+      { assets: { ...config.assets, binding: 'OTHER' } },
       { observability: undefined },
       {
         observability: {

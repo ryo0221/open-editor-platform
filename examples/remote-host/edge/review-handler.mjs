@@ -72,7 +72,11 @@ export function reviewWeb({ origin, db, load, sign, dispatch }) {
         'forbidden',
         403,
       );
-      const args = await readJson(request.body ?? [], request.headers.get('content-type'));
+      const args = await readJson(
+        request.body ?? [],
+        request.headers.get('content-type'),
+        new globalThis.URL(request.url).pathname === '/human/save' ? 6 * 1024 * 1024 : undefined,
+      );
       if (action === 'exit') {
         await db.prepare('DELETE FROM web_session WHERE id=?').bind(user.id).run();
         return Response.json(

@@ -115,6 +115,16 @@ export function checkConfig(input, role, cfg) {
     'vars',
     'durable_objects',
   ];
+  if (role === 'web') {
+    keys.push('assets');
+    requireOk(
+      isDeepStrictEqual(cfg.assets, {
+        directory: join(repo, 'work/oep-workers/static'),
+        html_handling: 'none',
+        not_found_handling: 'none',
+      }),
+    );
+  }
   exact(
     cfg,
     auth
