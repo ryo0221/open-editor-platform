@@ -1,3 +1,4 @@
+import type { Bounds } from '@editor-platform/editor-core';
 import type { DesignContent } from './model';
 
 /**
@@ -33,4 +34,14 @@ export function designPageToFit(
     if (d < distance) [best, distance] = [id, d];
   }
   return best;
+}
+
+/** Page proposals use canvas coordinates; touching the crop edge is allowed. */
+export function fitsPageBounds(page: Bounds, box: Bounds): boolean {
+  return (
+    box.x >= page.x &&
+    box.y >= page.y &&
+    box.x + box.width <= page.x + page.width &&
+    box.y + box.height <= page.y + page.height
+  );
 }

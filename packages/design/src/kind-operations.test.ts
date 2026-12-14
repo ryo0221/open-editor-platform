@@ -82,6 +82,58 @@ describe('native page operations', () => {
       { id: 'p', summary: '', platform: 'oep@test', operations },
       designCreativeProposalDiff,
     );
+  it('keeps proposed panels inside the selected page in canvas coordinates', async () => {
+    const panel = (rect: typeof bounds) => add('panel-add', { id: 'new', pageId: 'page', ...rect });
+    const c = createDesign();
+    expect((await run(c, [start[0], panel(bounds)])).status).toBe('ready');
+    for (const outside of [{ x: 9 }, { y: 9 }, { width: 201 }, { height: 121 }, { x: 900 }]) {
+      expect((await run(c, [start[0], panel({ ...bounds, ...outside })])).status).toBe('refused');
+    }
+  });
+  it('refuses dialogue outside the page even through a panel or a pre-existing text target', async () => {
+    for (const parentId of ['page', 'panel']) {
+      const outside = add('dialogue-add', {
+        id: 'outside',
+        parentId,
+        text: '台詞',
+        ...bounds,
+        x: 900,
+      });
+      expect((await run(createDesign(), [...start.slice(0, 2), outside])).status).toBe('refused');
+    }
+    const first = await run(createDesign(), start);
+    if (first.status !== 'ready') throw Error(JSON.stringify(first));
+    const outside = {
+      ...first.result,
+      elements: first.result.elements.map((e) =>
+        e.id === 'line' ? { ...e, bounds: { ...bounds, x: 900 } } : e,
+      ),
+    };
+    expect(isDesignWithPaths(outside)).toBe(true);
+    expect((await run(outside, [add('dialogue-set', { id: 'line', text: '変更' })])).status).toBe(
+      'refused',
+    );
+  });
+  it('checks a clipping panel even when the dialogue fits on the page', async () => {
+    const first = await run(createDesign(), start.slice(0, 2));
+    if (first.status !== 'ready') throw Error(JSON.stringify(first));
+    const clipped = {
+      ...first.result,
+      elements: first.result.elements.map((e) =>
+        e.id === 'panel' ? { ...e, clipContent: true, bounds: { ...bounds, width: 100 } } : e,
+      ),
+    };
+    expect(isDesignWithPaths(clipped)).toBe(true);
+    expect((await run(clipped, [start[2]])).status).toBe('refused');
+    const fits = add('dialogue-add', {
+      id: 'line',
+      parentId: 'panel',
+      text: '台詞',
+      ...bounds,
+      width: 100,
+    });
+    expect((await run(clipped, [fits])).status).toBe('ready');
+  });
   it.each(['hidden', 'locked'])(
     'respects %s from a shared style on the target or an ancestor',
     async (flag) => {
