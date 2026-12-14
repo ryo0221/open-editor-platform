@@ -1,3 +1,4 @@
+import { checkApp, checkBinding, checkOtherGrant } from './app-check.mjs';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { readFile } from 'node:fs/promises';
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
@@ -339,7 +340,7 @@ for (const local of [false, true])
         return subject;
       }
       const person = await register();
-      async function issue(subject, offline = true) {
+      async function issue(subject, offline = true, artifact) {
         const code_verifier = random(),
           state = random();
         const fields = {
@@ -368,6 +369,7 @@ for (const local of [false, true])
             path: fileURLToPath(new URL('../../../../work/s1-consent.png', import.meta.url)),
             fullPage: true,
           });
+        if (artifact) await page.check('#artifacts input[value="' + artifact + '"]');
         if (offline) await page.check('#offline');
         await page.click('#allow');
         await page.waitForURL(redirect_uri + '?**');
@@ -391,8 +393,8 @@ for (const local of [false, true])
         assert.equal(r.status, status, data.error);
         return data;
       }
-      async function connect(token) {
-        const client = new Client({ name: 'test', version: '1' });
+      async function clientFor(token, capabilities = {}) {
+        const client = new Client({ name: 'test', version: '1' }, { capabilities });
         t.after(() => client.close());
         await client.connect(
           new StreamableHTTPClientTransport(new URL(resource), {
@@ -407,6 +409,10 @@ for (const local of [false, true])
             },
           }),
         );
+        return client;
+      }
+      async function connect(token) {
+        const client = await clientFor(token);
         assert.deepEqual((await client.listTools()).tools.map((x) => x.name).sort(), [
           'catalog',
           'create',
@@ -583,6 +589,14 @@ for (const local of [false, true])
         ],
       });
       const links = await rpc('status', { ...docRef, proposalId: change.proposalId });
+      const sessionId = await checkApp(
+        context.browser(),
+        (caps) => clientFor(main.access_token, caps),
+        docRef,
+        { ...docRef, proposalId: change.proposalId },
+        main.access_token,
+        hostile,
+      );
       await open(links.openEditor);
       assert.equal(await page.isVisible('#accept'), false);
       assert.equal(await page.textContent('.proposal .oep-change'), hostile + ' document');
@@ -636,6 +650,15 @@ for (const local of [false, true])
       const second = await register();
       const other = await exchange(await issue(second, false));
       assert.ok(!other.refresh_token);
+      await checkBinding(send, resource, sessionId, main.access_token, true);
+      await checkBinding(
+        send,
+        resource,
+        (sessionId[0] === '0' ? '1' : '0') + sessionId.slice(1),
+        main.access_token,
+        false,
+      );
+      await checkBinding(send, resource, sessionId, other.access_token, false);
       await (
         await connect(other.access_token)
       )('read', { artifactId }, true);
@@ -645,8 +668,13 @@ for (const local of [false, true])
             .status,
           401,
         );
-      const code = await issue(person);
+      const code = await issue(person, true, docRef.artifactId);
       const prior = await exchange(code);
+      await checkBinding(send, resource, sessionId, prior.access_token, false);
+      await checkOtherGrant((caps) => clientFor(prior.access_token, caps), {
+        ...docRef,
+        proposalId: change.proposalId,
+      });
       await exchange(code, 400);
       await denied(prior.access_token);
       assert.equal((await rpc('read', { artifactId })).version.contentHash, source.contentHash);
@@ -660,6 +688,7 @@ for (const local of [false, true])
       assert.ok(next.refresh_token);
       await exchange(refresh, 400);
       await denied(next.access_token);
+      await checkBinding(send, resource, sessionId, next.access_token, 401);
       const restored = await exchange(await issue(person));
       await page.goto(auth + '/');
       await page.selectOption('#action', 'disconnect');

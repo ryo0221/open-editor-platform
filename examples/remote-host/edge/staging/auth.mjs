@@ -68,7 +68,21 @@ export class Authorization extends ProductStore {
         const user = await verify(this, subject, data.bearer);
         check(user !== unavailable, 'unavailable', 503);
         check(user, 'unauthorized', 401);
-        if (!data.action) return json(user);
+        if (!data.action) {
+          // Private Worker-to-Worker material. No grant or key is sent to the view.
+          const uiBinding = createHmac('sha256', this.env.OAUTH_KEY)
+            .update(
+              JSON.stringify([
+                'ui-session',
+                subject,
+                user.id,
+                user.identityEpoch,
+                user.productEpoch,
+              ]),
+            )
+            .digest('base64url');
+          return json({ ...user, uiBinding });
+        }
         check(
           ['catalog', 'read', 'list', 'history', 'status'].includes(data.action) ||
             (data.action === 'prepare' && user.prepare) ||

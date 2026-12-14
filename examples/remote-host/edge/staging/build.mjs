@@ -1,5 +1,6 @@
 import { build } from 'esbuild';
 import { gzipSync } from 'node:zlib';
+import { resourceHtml } from '../../canvas/resource.mjs';
 import { browserAssets } from '../../canvas/build.mjs';
 import { readFile, mkdir, writeFile, copyFile } from 'node:fs/promises';
 import { fileURLToPath, URL } from 'node:url';
@@ -29,6 +30,7 @@ export async function bundles(local = false) {
       'utf8',
     );
   const canvas = await browserAssets();
+  const html = await resourceHtml();
   files['review.html'] = files['review.html']
     .replace('</head>', '<link rel="stylesheet" href="/canvas.css" /></head>')
     .replace('<div class="columns">', '<div id="canvas"></div><div class="columns" hidden>');
@@ -53,13 +55,15 @@ export async function bundles(local = false) {
           b.onResolve({ filter: /^oep:/ }, (args) => ({ path: args.path, namespace: 'contract' }));
           b.onLoad({ filter: /.*/, namespace: 'contract' }, ({ path }) => ({
             contents:
-              path === 'oep:web-assets'
-                ? 'export const files=' + JSON.stringify(webAssets)
-                : path === 'oep:canvas'
-                  ? 'export const canvas=' + JSON.stringify(canvas)
-                  : path === 'oep:assets'
-                    ? 'export const files=' + JSON.stringify(files)
-                    : 'export const catalog=' + JSON.stringify(catalog),
+              path === 'oep:app'
+                ? 'export const html=' + JSON.stringify(html)
+                : path === 'oep:web-assets'
+                  ? 'export const files=' + JSON.stringify(webAssets)
+                  : path === 'oep:canvas'
+                    ? 'export const canvas=' + JSON.stringify(canvas)
+                    : path === 'oep:assets'
+                      ? 'export const files=' + JSON.stringify(files)
+                      : 'export const catalog=' + JSON.stringify(catalog),
           }));
           if (local)
             b.onResolve({ filter: /^\.\/machine\.mjs$/ }, () => ({

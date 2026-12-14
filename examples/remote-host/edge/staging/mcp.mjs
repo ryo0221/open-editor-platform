@@ -1,4 +1,5 @@
 import { worker, json, route, scopes, Response } from './common.mjs';
+import { negotiate } from './apps.mjs';
 import { streamEndpoint } from '../../stream.mjs';
 import { check } from '../../failure.mjs';
 export default worker('MCP', async (request, env, url) => {
@@ -39,7 +40,9 @@ export default worker('MCP', async (request, env, url) => {
       if (user.prepare) allowed.add('prepare');
       return allowed;
     },
-    dispatch: (_, name, args) => call(name, args),
+    negotiate: (reader, body, request) => negotiate(env.WEB_ORIGIN, reader, body, request),
+    dispatch: (_, name, args, _signal, preview) =>
+      call(name, preview && name === 'status' ? { ...args, canvas: true } : args),
   });
   const response = await serve(request);
   if (response.status !== 401) return response;
