@@ -9,6 +9,11 @@ export {
   type FactoryBuildingBinding,
   type FactoryLooksBinding,
 } from './surface';
-export { factoryExperimentWorkerRunner, factoryWorkerRunner } from './runner';
+export {
+  createFactoryRunner,
+  createFactoryExperimentRunner,
+  factoryExperimentWorkerRunner,
+  factoryWorkerRunner,
+} from './runner';
 export { factoryLookBounds, type FactoryLookMesh } from './scene';
 export type { FactoryLookView } from './view3d';

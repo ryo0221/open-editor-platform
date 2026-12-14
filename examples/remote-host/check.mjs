@@ -81,6 +81,10 @@ const decide = (ticket, data) => ({
 });
 const op = (id, input) => ({ id, version: '1.0.0', input });
 const cases = {
+  factory: () =>
+    op('factory.edits', {
+      edits: JSON.stringify([{ type: 'renameDocument', name: 'Production line' }]),
+    }),
   animation: (c) =>
     op('animation.edits', {
       edits: JSON.stringify([

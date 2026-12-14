@@ -87,11 +87,13 @@ function download(text: string, file: string) {
  * Worker with a stop button, and the comparison table (means with 95% intervals) with CSV.
  */
 export function ExperimentPanel({
+  fileOutput = true,
   controller,
   state,
   name,
 }: {
   controller: FactoryController;
+  fileOutput?: boolean;
   state: FactorySurfaceState;
   name: string;
 }) {
@@ -285,7 +287,7 @@ export function ExperimentPanel({
           </p>
           <div className="fac-experiment-actions">
             <button
-              disabled={!last.runs.length}
+              disabled={!fileOutput || !last.runs.length}
               onClick={() =>
                 download(
                   writeFactoryExperimentCsv(last.experiment, last.runs),
@@ -296,7 +298,7 @@ export function ExperimentPanel({
               <Download size={14} /> Table CSV
             </button>
             <button
-              disabled={!last.runs.length}
+              disabled={!fileOutput || !last.runs.length}
               onClick={() =>
                 download(
                   writeFactoryExperimentRunsCsv(last.experiment, last.runs),

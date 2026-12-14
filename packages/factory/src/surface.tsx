@@ -247,6 +247,8 @@ export function FactorySurface({
   controller,
   name,
   hostHistory,
+  fileOutput = true,
+  controlEditing = true,
   onUndo,
   onRedo,
   layout,
@@ -256,6 +258,9 @@ export function FactorySurface({
   controller: FactoryController;
   name: string;
   hostHistory?: boolean;
+  fileOutput?: boolean;
+  /** Only expose PLC commands to hosts able to persist the embedded control model. */
+  controlEditing?: boolean;
   onUndo?(): void;
   onRedo?(): void;
   layout?: Partial<EditorLayoutProps>;
@@ -401,7 +406,12 @@ export function FactorySurface({
               reason={why}
               onClick={() => file.current?.click()}
             />
-            <IconButton icon={Download} label="Export times CSV" onClick={exportCsv} />
+            <IconButton
+              icon={Download}
+              label="Export times CSV"
+              disabled={!fileOutput}
+              onClick={exportCsv}
+            />
             <input
               ref={file}
               type="file"
@@ -422,7 +432,7 @@ export function FactorySurface({
         left={
           <>
             <ModelSection controller={controller} doc={doc} locked={locked} building={building} />
-            <ControlSection controller={controller} doc={doc} locked={locked} />
+            {controlEditing && <ControlSection controller={controller} doc={doc} locked={locked} />}
           </>
         }
         inspector={
@@ -515,6 +525,7 @@ export function FactorySurface({
             />
           ) : (
             <FactoryView3D
+              fileOutput={fileOutput}
               doc={doc}
               places={places}
               result={fresh ? result : undefined}
@@ -533,7 +544,12 @@ export function FactorySurface({
               onSelect={(id) => void selectResult(id)}
             />
           )}
-          <ExperimentPanel controller={controller} state={state} name={name} />
+          <ExperimentPanel
+            fileOutput={fileOutput}
+            controller={controller}
+            state={state}
+            name={name}
+          />
         </div>
       </EditorLayout>
     </div>
