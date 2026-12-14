@@ -75,16 +75,29 @@ export async function checkApp(browser, connect, doc, proposal, token, hostile) 
   });
   try {
     const errors = [];
+    // Give Chromium a real top-level site before creating the sandboxed
+    // srcdoc. Nothing reaches a network, and site isolation stays enabled.
+    // HTTP keeps the secure-context Service Worker API out of this offline fixture.
+    // The test runner's registration blocker cannot read it in an opaque frame.
+    const host = 'http://host.invalid/';
+    const page = await context.newPage();
     await context.route('**/*', (route) => {
+      const request = route.request();
+      if (
+        request.url() === host &&
+        request.isNavigationRequest() &&
+        request.frame() === page.mainFrame()
+      )
+        return route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' });
       errors.push('unexpected network');
       return route.abort();
     });
-    const page = await context.newPage();
     page.setDefaultTimeout(5000);
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text().slice(0, 140));
     });
+    await page.goto(host);
     await page.evaluate((html) => {
       const frame = globalThis.document.createElement('iframe');
       frame.setAttribute('sandbox', 'allow-scripts');
@@ -111,7 +124,11 @@ export async function checkApp(browser, connect, doc, proposal, token, hostile) 
           );
       });
       frame.srcdoc = html;
-      globalThis.document.body.append(frame);
+      const sibling = globalThis.document.createElement('iframe');
+      sibling.name = 'sibling';
+      sibling.hidden = true;
+      sibling.srcdoc = '<!doctype html><body></body>';
+      globalThis.document.body.append(frame, sibling);
     }, resource.text);
     await page.waitForFunction(() =>
       globalThis.received.some((m) => m.method === 'ui/notifications/initialized'),
@@ -127,9 +144,48 @@ export async function checkApp(browser, connect, doc, proposal, token, hostile) 
             ),
         result,
       );
-    const frame = page.frameLocator('iframe');
+    const frame = page.frameLocator('iframe[sandbox]');
     await send(read);
     assert.equal(await frame.locator('.oep-paper h1').textContent(), 'Untitled document');
+    // The same valid result must be ignored for either wrong dimension
+    // of the sender. Wait for actual delivery before checking the DOM.
+    const message = { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: status };
+    await frame.locator('body').evaluate(() => {
+      globalThis.delivery = new Promise((resolve) => {
+        globalThis.addEventListener(
+          'message',
+          (event) =>
+            resolve({
+              parent: event.source === globalThis.parent,
+              origin: event.origin,
+              method: event.data.method,
+            }),
+          { once: true },
+        );
+      });
+    });
+    await page
+      .frame({ name: 'sibling' })
+      .evaluate((data) => globalThis.parent.frames[0].postMessage(data, '*'), message);
+    const delivery = await frame.locator('body').evaluate(() => globalThis.delivery);
+    assert.deepEqual(delivery, {
+      parent: false,
+      origin: new URL(host).origin,
+      method: message.method,
+    });
+    assert.equal(await frame.locator('.oep-preview .proposal').count(), 0);
+    // Navigating the real parent would tear down the child. Keep its
+    // WindowProxy and vary only the reported origin for this second case.
+    await frame.locator('body').evaluate((_, data) => {
+      globalThis.dispatchEvent(
+        new globalThis.MessageEvent('message', {
+          data,
+          source: globalThis.parent,
+          origin: 'https://other.invalid',
+        }),
+      );
+    }, message);
+    assert.equal(await frame.locator('.oep-preview .proposal').count(), 0);
     await send(status);
     assert.equal(await frame.locator('.proposal .oep-change').textContent(), hostile + ' document');
     assert.equal(
