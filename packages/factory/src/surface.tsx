@@ -248,6 +248,7 @@ export function FactorySurface({
   name,
   hostHistory,
   fileOutput = true,
+  controlEditing = true,
   onUndo,
   onRedo,
   layout,
@@ -258,6 +259,8 @@ export function FactorySurface({
   name: string;
   hostHistory?: boolean;
   fileOutput?: boolean;
+  /** Only expose PLC commands to hosts able to persist the embedded control model. */
+  controlEditing?: boolean;
   onUndo?(): void;
   onRedo?(): void;
   layout?: Partial<EditorLayoutProps>;
@@ -429,7 +432,7 @@ export function FactorySurface({
         left={
           <>
             <ModelSection controller={controller} doc={doc} locked={locked} building={building} />
-            <ControlSection controller={controller} doc={doc} locked={locked} />
+            {controlEditing && <ControlSection controller={controller} doc={doc} locked={locked} />}
           </>
         }
         inspector={

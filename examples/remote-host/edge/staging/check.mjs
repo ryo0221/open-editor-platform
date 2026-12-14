@@ -883,6 +883,14 @@ for (const local of [false, true])
       await page.getByRole('img', { name: '生産ラインの配置' }).first().waitFor({ timeout: 5000 });
       assert.equal(await page.getByRole('button', { name: 'Run', exact: true }).count(), 0);
       await open(layout.editEditor);
+      await page.getByLabel('Seed', { exact: true }).waitFor();
+      assert.equal(await page.getByTestId('fac-control').count(), 0);
+      assert.equal(
+        await page
+          .getByRole('button', { name: 'Add PLC', exact: true, includeHidden: true })
+          .count(),
+        0,
+      );
       await page.getByRole('button', { name: 'Run', exact: true }).click({ timeout: 5000 });
       await page
         .locator('.fac-status')

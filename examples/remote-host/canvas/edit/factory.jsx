@@ -26,6 +26,7 @@ export const mount = bind(function Factory({ draft, content, layout }) {
       name={content.name}
       hostHistory
       fileOutput={false}
+      controlEditing={false}
     />
   );
 });
