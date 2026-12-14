@@ -711,6 +711,18 @@ for (const local of [false, true])
       assert.equal((await rpc('read', docRef)).display.label, '版 2');
       const stale = await rpc('status', { ...docRef, proposalId: competing.proposalId });
       assert.equal(stale.status, 'stale');
+      const capable = await clientFor(main.access_token, {
+        extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } },
+      });
+      for (const proposalId of [change.proposalId, competing.proposalId]) {
+        const response = await capable.callTool({
+          name: 'status',
+          arguments: { ...docRef, proposalId },
+        });
+        assert.equal(JSON.parse(response.content[0].text).display.number, 2);
+        assert.equal(response.structuredContent.display.label, '版 1');
+        assert.equal(response.structuredContent.content.blocks[0].text, 'Untitled document');
+      }
       await open(stale.editor);
       assert.equal(await page.textContent('.source .oep-paper h1'), hostile + ' document');
       assert.equal(await page.locator('.oep-preview .proposal').count(), 0);
