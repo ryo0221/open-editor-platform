@@ -1,3 +1,5 @@
+import { build } from 'esbuild';
+import { fileURLToPath, pathToFileURL, URL } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -873,4 +875,43 @@ test('owner field batches validate all registered surfaces in the isolated job',
       }
     }
   }
+});
+
+test('design owner saves reject format-only upgrades and v4 with v1 pagination', async (t) => {
+  // Test the actual error at the owner boundary. The isolated worker intentionally
+  // reports invalid-input for both forbidden upgrades and malformed content.
+  const dir = await mkdtemp(join(tmpdir(), 'owner-design-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const outfile = join(dir, 'owner.mjs');
+  await build({
+    entryPoints: [fileURLToPath(new URL('../../../owner-operations.mjs', import.meta.url))],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    outfile,
+  });
+  const { applyOwner, contract } = await import(pathToFileURL(outfile).href);
+  const [definition] = contract('design');
+  const created = await supervise({
+    task: 'create',
+    kind: 'design',
+    inputs: { timeZone: 'UTC' },
+    actor: 'human/test',
+  });
+  assert.equal(created.error, null);
+  const before = created.data.version.content;
+  assert.equal(before.schemaVersion, 2);
+  assert.equal(before.pagination.schemaVersion, 1);
+  const op = (field, value) => ({ id: 'owner.field', version: '1', input: { field, value } });
+  const v3 = op('schemaVersion', 3);
+  const pagination = { ...before.pagination, direction: 'ltr' };
+  const turn = op('pagination', pagination);
+  assert.ok(definition.validate({ ...before, schemaVersion: 3 }));
+  assert.deepEqual(applyOwner('design', before, [turn]).pagination, pagination);
+  for (const operations of [
+    [v3],
+    [v3, op('elements', structuredClone(before.elements))],
+    [op('schemaVersion', 4), turn],
+  ])
+    assert.throws(() => applyOwner('design', before, operations), { message: 'invalid-upgrade' });
 });
