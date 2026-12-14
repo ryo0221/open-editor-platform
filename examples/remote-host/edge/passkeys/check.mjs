@@ -214,7 +214,7 @@ test('local passkey lifecycle and authority at save', async (t) => {
     'valid UV proofs independently exhaust the person and credential budgets',
     async () => {
       const pending = new Map();
-      const device = ceremonies(db, { pending });
+      const device = ceremonies(db, { waitMs, pending });
       const prove = async (fullKey, corrupt = false) => {
         const req = await device.discover(session, 'login');
         const response = await sign(req);
