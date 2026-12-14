@@ -1,0 +1,122 @@
+"""One invocation per fresh container. No HTTP listener or Host credentials."""
+import ctypes
+import errno
+import json
+import os
+import resource
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+MIB = 1024 * 1024
+WALL = 10
+CPU = 5
+MEMORY_KIB = 512 * 1024
+
+
+def guard(child, data, start):
+    # The platform enforces the whole instance limit. Kill the job early
+    # if the supervisor + node reach the cap. Never count virtual addresses as RSS.
+    while True:
+        remaining = WALL - (time.monotonic_ns() - start) / 1e9
+        if remaining <= 0:
+            return "resource-limit:time"
+        try:
+            child.communicate(data, timeout=min(0.02, remaining))
+            return None
+        except subprocess.TimeoutExpired:
+            # communicate retains its input and offset after a timeout.
+            data = None
+        try:
+            with open(f"/proc/{child.pid}/status", encoding="ascii") as status:
+                rss = next((int(line.split()[1]) for line in status
+                            if line.startswith("VmRSS:")), None)
+        except (FileNotFoundError, ProcessLookupError):
+            rss = None
+        if rss is None:
+            # Linux can drop the address space before publishing the exit code.
+            # Require wait() to confirm that case and obtain the final high water mark.
+            try:
+                child.wait(timeout=0.05)
+            except subprocess.TimeoutExpired as exc:
+                raise RuntimeError("missing-memory-measurement") from exc
+            return None
+        if rss + resource.getrusage(resource.RUSAGE_SELF).ru_maxrss > MEMORY_KIB:
+            return "resource-limit:memory"
+
+
+def restrict():
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_CPU, (CPU, CPU + 1))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (MIB + 1, MIB + 1))
+    # V8 reserves virtual space at startup. Bound committed data separately.
+    resource.setrlimit(resource.RLIMIT_AS, (768 * MIB, 768 * MIB))
+    resource.setrlimit(resource.RLIMIT_DATA, (320 * MIB, 320 * MIB))
+    lib = ctypes.CDLL("libseccomp.so.2")
+    lib.seccomp_init.restype = ctypes.c_void_p
+    ctx = ctypes.c_void_p(lib.seccomp_init(0x7FFF0000))  # SCMP_ACT_ALLOW
+    if not ctx:
+        raise RuntimeError("isolation-failed")
+    for name in (b"socket", b"connect", b"socketpair", b"io_uring_setup"):
+        number = lib.seccomp_syscall_resolve_name(name)
+        if number < 0 or lib.seccomp_rule_add(ctx, 0x50000 | errno.EPERM, number, 0):
+            raise RuntimeError("isolation-failed")
+    if lib.seccomp_load(ctx):
+        raise RuntimeError("isolation-failed")
+    lib.seccomp_release(ctx)
+
+
+def supervise(data, entry="/job/worker.mjs", node="/usr/local/bin/node"):
+    if not data or len(data) > MIB:
+        raise ValueError("invalid-input")
+    start = time.monotonic_ns()
+    error = None
+    result = None
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        child = subprocess.Popen(
+            [node, "--jitless", "--v8-pool-size=1", "--no-addons",
+             "--max-old-space-size=160", entry],
+            env={"MALLOC_ARENA_MAX": "1", "UV_THREADPOOL_SIZE": "1", "TZ": "UTC"},
+            preexec_fn=restrict, stdin=subprocess.PIPE, stdout=out, stderr=err,
+            start_new_session=True, close_fds=True)
+        try:
+            error = guard(child, data, start)
+        finally:
+            if child.poll() is None:
+                os.killpg(child.pid, signal.SIGKILL)
+                child.wait()
+        elapsed = (time.monotonic_ns() - start + 999999) // 1000000
+        usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+        cpu = round((usage.ru_utime + usage.ru_stime) * 1000000)
+        output_bytes = os.fstat(out.fileno()).st_size
+        err.seek(0)
+        diagnostic = err.read(8192).lower()
+        if elapsed > WALL * 1000:
+            error = "resource-limit:time"
+        elif child.returncode == -signal.SIGXCPU or cpu > CPU * 1000000:
+            error = "resource-limit:cpu"
+        elif usage.ru_maxrss > MEMORY_KIB or any(
+                s in diagnostic for s in (b"out of memory", b"bad_alloc", b"allocation failed")):
+            error = "resource-limit:memory"
+        elif child.returncode == -signal.SIGXFSZ or output_bytes > MIB or b"efbig" in diagnostic:
+            error = "resource-limit:output"
+        elif child.returncode:
+            error = error or "worker-failed"
+        elif not error:
+            out.seek(0)
+            try:
+                result = json.load(out)
+                if not isinstance(result, dict):
+                    raise ValueError()
+                error = result.get("error")
+            except (ValueError, RecursionError):
+                error = "worker-failed"
+        return {"cpuUs": cpu, "peakKiB": usage.ru_maxrss, "processingMs": elapsed,
+                "outputBytes": output_bytes, "error": error, "data": None if error else result}
+
+
+if __name__ == "__main__":
+    print(json.dumps(supervise(sys.stdin.buffer.read(MIB + 1)), ensure_ascii=False,
+                     separators=(",", ":")))

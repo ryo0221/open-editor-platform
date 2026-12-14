@@ -82,7 +82,7 @@ export function hostRuntime({
       check(store.sign(authorize(role, token)) === store.sign(user), 'access-changed', 403);
     };
     const run = async (job) => {
-      const reply = await isolated(owner, { ...job, inputs, actor }, signal);
+      const reply = await isolated(owner, { ...job, inputs, actor }, signal, args.requestId);
       fresh();
       return reply;
     };

@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { render, checkConfig, deployed, pages } from './bindings.mjs';
 
+import { limits } from './jobs/testing.mjs';
 const roles = ['auth', 'web', 'mcp'];
 const input = {
   account: randomBytes(16).toString('hex'),
   database_id: randomUUID(),
   database: 'trial-db',
+  container: 'trial-job',
+  limits: limits(),
   prefix: 'trial-',
   subdomain: 'sandbox',
   clients: [{ id: 'demo', redirect: 'https://client.example/callback' }],
@@ -28,6 +31,10 @@ test('preflight closes each template, including alternate environments and cross
       );
     for (const change of [
       { workers_dev: false },
+      { triggers: { crons: [] } },
+      { containers: [] },
+      { containers: [{ ...config.containers?.[0], max_instances: 2 }] },
+      { containers: [{ ...config.containers?.[0], name: 'outside' }] },
       { preview_urls: true },
       { routes: [{ pattern: 'other.example', custom_domain: true }] },
       { services: [{ binding: 'OTHER' }] },
@@ -45,6 +52,8 @@ test('preflight closes each template, including alternate environments and cross
   }
   for (const extra of [
     { prefix: '' },
+    { container: 'other-job' },
+    { limits: {} },
     { web_host: 'web.other.test' },
     { zone: 'workers.dev' },
     { subdomain: 'trial.workers.dev' },
@@ -63,10 +72,18 @@ test('preflight closes each template, including alternate environments and cross
 });
 test('read-back resolves actual namespace and database, rejects missing, extra and substituted bindings', async () => {
   const space = { id: randomUUID(), class: 'Authorization', script: input.auth };
+  const jobs = ['Job', 'Slots'].map((c) => ({ script: input.auth, id: randomUUID(), class: c }));
   const data = {
+    '/containers/applications': [
+      {
+        name: input.container,
+        scheduling_policy: 'durable_object',
+        durable_objects: { namespace_id: jobs[0].id },
+      },
+    ],
     '/workers/subdomain': { subdomain: 'sandbox' },
     ['/d1/database/' + input.database_id]: { uuid: input.database_id, name: input.database },
-    '/workers/durable_objects/namespaces': [space],
+    '/workers/durable_objects/namespaces': [space, ...jobs],
   };
   const key = (role) => '/workers/scripts/' + input[role] + '/settings';
   for (const role of roles) {
@@ -80,8 +97,16 @@ test('read-back resolves actual namespace and database, rejects missing, extra a
     if (role === 'auth')
       bindings.push(
         { name: 'DB', type: 'd1', id: input.database_id },
+        ...jobs.map((n) => ({
+          name: n.class === 'Job' ? 'JOBS' : 'SLOTS',
+          type: 'durable_object_namespace',
+          namespace_id: n.id,
+        })),
         ...['STORE_KEY', 'COOKIE_KEY', 'OAUTH_KEY'].map((name) => ({ type: 'secret_text', name })),
       );
+    data['/workers/scripts/' + input[role] + '/schedules'] = {
+      schedules: role === 'auth' ? [{ cron: '* * * * *' }] : [],
+    };
     data['/workers/scripts/' + input[role] + '/subdomain'] = {
       enabled: true,
       previews_enabled: false,
@@ -91,6 +116,24 @@ test('read-back resolves actual namespace and database, rejects missing, extra a
   }
   const verify = () => deployed(input, async (path) => data[path]);
   await verify();
+  const schedule = data['/workers/scripts/' + input.auth + '/schedules'];
+  schedule.schedules = [];
+  await assert.rejects(verify());
+  schedule.schedules = [{ cron: '* * * * *' }];
+  const apps = data['/containers/applications'];
+  const app = apps[0];
+  for (const bad of [
+    { name: 'other' },
+    { scheduling_policy: 'default' },
+    { durable_objects: { namespace_id: jobs[1].id } },
+  ]) {
+    apps[0] = { ...app, ...bad };
+    await assert.rejects(verify());
+    apps[0] = app;
+  }
+  apps.push({ ...app, name: 'extra' });
+  await assert.rejects(verify());
+  apps.pop();
   for (const role of roles) {
     const { bindings } = data[key(role)];
     const current = bindings.find((b) => b.name === 'AUTH');

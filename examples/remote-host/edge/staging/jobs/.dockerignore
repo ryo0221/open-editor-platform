@@ -1,0 +1,7 @@
+*
+!Dockerfile
+!supervise.py
+!worker.mjs
+!sdk/
+sdk/*
+!sdk/index.js

@@ -1,4 +1,5 @@
-// Closed S1 manifest. Adding a binding requires an explicit policy change.
+import { configured } from './jobs/limits.mjs';
+// Closed S2 manifest. Adding a binding requires an explicit policy change.
 import { readFile, writeFile, realpath } from 'node:fs/promises';
 import { join, relative, isAbsolute, dirname } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
@@ -16,15 +17,26 @@ const exact = (data, keys) =>
   requireOk(isDeepStrictEqual(Object.keys(data).sort(), [...keys].sort()));
 const host = (input, role) => input[role] + '.' + input.subdomain + '.workers.dev';
 function validate(input) {
-  exact(input, ['prefix', 'subdomain', 'account', 'database', 'database_id', 'clients', ...roles]);
+  exact(input, [
+    'prefix',
+    'subdomain',
+    'account',
+    'database',
+    'database_id',
+    'clients',
+    'container',
+    'limits',
+    ...roles,
+  ]);
   requireOk(
     /^[a-z][a-z0-9-]+-$/.test(input.prefix) &&
       /^[a-f0-9]{32}$/.test(input.account) &&
       /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(input.database_id),
   );
-  const names = [input.database, ...roles.map((role) => input[role])];
+  requireOk(configured(input.limits));
+  const names = [input.container, input.database, ...roles.map((role) => input[role])];
   requireOk(
-    new Set(names).size === 4 &&
+    new Set(names).size === 5 &&
       names.every(
         (n) =>
           n.startsWith(input.prefix) && /^[a-z0-9-]+$/.test(n) && n.length > input.prefix.length,
@@ -61,6 +73,7 @@ export async function render(input, role) {
   const values = {
     ...input,
     clients: JSON.stringify(input.clients),
+    limits: JSON.stringify(input.limits),
     bundle: join(repo, 'work/oep-workers'),
     migrations: join(root, 'migrations'),
   };
@@ -91,7 +104,7 @@ export function checkConfig(input, role, cfg) {
     'vars',
     'durable_objects',
   ];
-  exact(cfg, auth ? [...keys, 'migrations', 'd1_databases'] : keys);
+  exact(cfg, auth ? [...keys, 'migrations', 'd1_databases', 'containers', 'triggers'] : keys);
   requireOk(
     roles.includes(role) &&
       cfg.name === input[role] &&
@@ -103,12 +116,22 @@ export function checkConfig(input, role, cfg) {
   const vars = Object.fromEntries(
     roles.map((r) => [r.toUpperCase() + '_ORIGIN', 'https://' + host(input, r)]),
   );
-  if (auth) vars.CLIENTS = JSON.stringify(input.clients);
+  if (auth) {
+    requireOk(isDeepStrictEqual(cfg.triggers, { crons: ['* * * * *'] }));
+    vars.CLIENTS = JSON.stringify(input.clients);
+    vars.JOB_LIMITS = JSON.stringify(input.limits);
+  }
   requireOk(isDeepStrictEqual(cfg.vars, vars));
   requireOk(
     isDeepStrictEqual(cfg.durable_objects, {
       bindings: [
         { name: 'AUTH', class_name: 'Authorization', ...(auth ? {} : { script_name: input.auth }) },
+        ...(auth
+          ? [
+              { name: 'SLOTS', class_name: 'Slots' },
+              { name: 'JOBS', class_name: 'Job' },
+            ]
+          : []),
       ],
     }),
   );
@@ -124,7 +147,20 @@ export function checkConfig(input, role, cfg) {
       ]),
     );
     requireOk(
-      isDeepStrictEqual(cfg.migrations, [{ tag: 'v1', new_sqlite_classes: ['Authorization'] }]),
+      isDeepStrictEqual(cfg.migrations, [
+        { tag: 'v1', new_sqlite_classes: ['Authorization'] },
+        { tag: 'v2', new_sqlite_classes: ['Slots', 'Job'] },
+      ]),
+    );
+    requireOk(
+      isDeepStrictEqual(cfg.containers, [
+        {
+          name: input.container,
+          class_name: 'Job',
+          scheduling_policy: 'durable_object',
+          images: { job: { dockerfile: join(repo, 'work/oep-workers/job/Dockerfile') } },
+        },
+      ]),
     );
   }
 }
@@ -134,9 +170,31 @@ export async function deployed(input, get) {
   requireOk(db.uuid === input.database_id && db.name === input.database);
   requireOk((await get('/workers/subdomain')).subdomain === input.subdomain);
   const spaces = await get('/workers/durable_objects/namespaces');
-  const matches = spaces.filter((n) => n.script === input.auth && n.class === 'Authorization');
-  requireOk(matches.length === 1 && matches[0].id);
+  // Resolve applications through their DO namespaces, not their display names alone.
+  const owned = new Set(
+    spaces.filter((n) => roles.some((r) => n.script === input[r])).map((n) => n.id),
+  );
+  const apps = (await get('/containers/applications')).filter(
+    (a) => a.name === input.container || owned.has(a.durable_objects?.namespace_id),
+  );
+  const jobSpaces = spaces.filter((n) => n.script === input.auth && n.class === 'Job');
+  requireOk(
+    apps.length === 1 &&
+      apps[0].name === input.container &&
+      apps[0].scheduling_policy === 'durable_object' &&
+      jobSpaces.length === 1 &&
+      apps[0].durable_objects?.namespace_id === jobSpaces[0].id,
+  );
+  const classes = { AUTH: 'Authorization', SLOTS: 'Slots', JOBS: 'Job' };
   for (const role of roles) {
+    const { schedules } = await get('/workers/scripts/' + input[role] + '/schedules');
+    requireOk(
+      Array.isArray(schedules) &&
+        isDeepStrictEqual(
+          schedules.map((s) => s.cron),
+          role === 'auth' ? ['* * * * *'] : [],
+        ),
+    );
     const address = await get('/workers/scripts/' + input[role] + '/subdomain');
     requireOk(address.enabled === true && address.previews_enabled === false);
     const domains = await get('/workers/domains?service=' + input[role]);
@@ -147,6 +205,8 @@ export async function deployed(input, get) {
     );
     expected.set('AUTH', { type: 'durable_object_namespace' });
     if (role === 'auth') {
+      for (const name of ['SLOTS', 'JOBS'])
+        expected.set(name, { type: 'durable_object_namespace' });
       expected.set('DB', { type: 'd1', id: input.database_id });
       for (const name of secrets) expected.set(name, { type: 'secret_text' });
     }
@@ -154,14 +214,18 @@ export async function deployed(input, get) {
     for (const b of bindings) {
       const spec = expected.get(b.name);
       requireOk(spec && Object.entries(spec).every(([k, v]) => b[k] === v));
-      if (b.name === 'AUTH') {
+      if (Object.hasOwn(classes, b.name)) {
+        const matches = spaces.filter(
+          (n) => n.script === input.auth && n.class === classes[b.name],
+        );
+        requireOk(matches.length === 1 && matches[0].id);
         requireOk(
           (b.namespace_id
             ? b.namespace_id === matches[0].id
-            : b.class_name === 'Authorization' &&
+            : b.class_name === classes[b.name] &&
               (role === 'auth' || b.script_name === input.auth)) &&
             (!b.script_name || b.script_name === input.auth) &&
-            (!b.class_name || b.class_name === 'Authorization') &&
+            (!b.class_name || b.class_name === classes[b.name]) &&
             !b.environment,
         );
       }

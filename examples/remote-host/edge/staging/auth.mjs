@@ -1,3 +1,6 @@
+export { Slots, Job } from './jobs/objects.mjs';
+import { poll } from './jobs/maintenance.mjs';
+import { toSlots } from './jobs/transport.mjs';
 import { admit } from './rate.mjs';
 import { createHmac } from 'node:crypto';
 import { Buffer } from 'node:buffer';
@@ -106,7 +109,7 @@ async function limit(env, label, max) {
     .digest('hex');
   return (await route(env, name, 'limit', { max })).ok;
 }
-export default worker('AUTH', async (request, env, url) => {
+const handler = worker('AUTH', async (request, env, url) => {
   requireKeys(env);
   const path = url.pathname;
   const issuer = env.AUTH_ORIGIN;
@@ -159,6 +162,12 @@ export default worker('AUTH', async (request, env, url) => {
   });
   return response;
 });
+export default {
+  ...handler,
+  async scheduled(_, env) {
+    await poll(env.DB, (body) => toSlots(env.SLOTS, body));
+  },
+};
 function csrf(env, nonce) {
   return createHmac('sha256', env.COOKIE_KEY)
     .update('auth:' + nonce)
