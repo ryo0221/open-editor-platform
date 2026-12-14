@@ -10,6 +10,7 @@ export const mount = bind(function Timeline({ draft, content, inputs, execute, h
       history={history}
       read={() => draft.content}
       canExport={() => false}
+      sourceControls={false}
       readOnly={false}
     />
   );

@@ -850,6 +850,16 @@ for (const local of [false, true])
       assert.notEqual(await frame.getAttribute('src'), firstFrame);
       assert.equal(await page.isVisible('#edit'), false);
       await open(frames.editEditor);
+      await page.waitForSelector('#surface .animation2');
+      for (const label of ['Add Animation image', 'Add Animation font']) {
+        assert.equal(await page.getByLabel(label, { exact: true }).count(), 0);
+      }
+      assert.equal(
+        await page
+          .getByRole('button', { name: 'Add public input', exact: true, includeHidden: true })
+          .count(),
+        0,
+      );
       await page.getByRole('button', { name: 'Add text', exact: true }).click({ timeout: 5000 });
       await page.waitForSelector('#draft[data-dirty]', { timeout: 3000 });
       await page.screenshot({ path: join(output, '../motion-owner.png') });
