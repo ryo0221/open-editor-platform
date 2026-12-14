@@ -618,6 +618,19 @@ for (const local of [false, true])
       const competing = await rename('Alternative');
       const change = await rename(hostile);
       const links = await rpc('status', { ...docRef, proposalId: change.proposalId });
+      const pendingRead = await rpc('read', docRef);
+      assert.equal(pendingRead.display.label, '版 1');
+      assert.equal(pendingRead.display.pending.count, 2);
+      assert.equal(pendingRead.display.pending.latest.proposalId, change.proposalId);
+      assert.match(pendingRead.display.note, /版 1 への提案・承認待ち/);
+      assert.equal(
+        (await rpc('list', {})).items.find((x) => x.artifactId === docRef.artifactId).display
+          .pending.count,
+        2,
+      );
+      await open(pendingRead.openEditor);
+      assert.equal(await page.textContent('.proposal .oep-change'), hostile + ' document');
+      assert.equal(await page.isVisible('#accept'), false);
       const sessionId = await checkApp(
         context.browser(),
         (caps) => clientFor(main.access_token, caps),
@@ -668,6 +681,7 @@ for (const local of [false, true])
       assert.equal(await page.textContent('.oep-paper h1'), 'Untitled document');
       // The saved head has advanced. Never pair it with a proposal from
       // the old base. Only its pinned read-only link can compare the pair.
+      assert.equal((await rpc('read', docRef)).display.label, '版 2');
       const stale = await rpc('status', { ...docRef, proposalId: competing.proposalId });
       assert.equal(stale.status, 'stale');
       await open(stale.editor);

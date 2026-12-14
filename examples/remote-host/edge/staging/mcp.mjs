@@ -42,7 +42,10 @@ export default worker('MCP', async (request, env, url) => {
     },
     negotiate: (reader, body, request) => negotiate(env.WEB_ORIGIN, reader, body, request),
     dispatch: (_, name, args, _signal, preview) =>
-      call(name, preview && name === 'status' ? { ...args, canvas: true } : args),
+      call(
+        name,
+        preview && (name === 'status' || name === 'read') ? { ...args, canvas: true } : args,
+      ),
   });
   const response = await serve(request);
   if (response.status !== 401) return response;

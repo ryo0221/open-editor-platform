@@ -42,7 +42,10 @@ export function openStore(path, secret) {
         AND (? OR id IN (SELECT value FROM json_each(?))) ORDER BY rowid LIMIT 21 OFFSET ?`,
         )
         .all(owner, collection, Number(scope === '*'), JSON.stringify(scope), offset)
-        .map((row) => unpack(owner, collection, row));
+        .map((row) => {
+          const value = unpack(owner, collection, row);
+          return collection === 'proposal' ? { ...value, proposalId: row.id } : value;
+        });
     },
     put(owner, collection, id, value) {
       const body = JSON.stringify(value);

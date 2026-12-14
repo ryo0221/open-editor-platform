@@ -4,7 +4,11 @@ import { surfaces } from './registry.jsx';
 import './view.css';
 
 // Each snapshot is mounted from scratch. No selection or private drafts cross versions.
-export function mount(container, { kind, content, preview }, onFailure) {
+export function mount(
+  container,
+  { kind, content, preview, display, reviewLabel, pending },
+  onFailure,
+) {
   const entry = surfaces.get(kind);
   const comparing = preview !== undefined;
   if (!entry?.definition.validate(content) || (comparing && !entry.definition.validate(preview)))
@@ -29,10 +33,25 @@ export function mount(container, { kind, content, preview }, onFailure) {
   }
   flushSync(() =>
     root.render(
-      <div className="oep-preview" data-kind={kind}>
-        {pane('source', comparing ? '変更前' : '保存版', content, preview)}
-        {comparing && pane('proposal', '変更案', preview, content)}
-      </div>,
+      <>
+        {display && (
+          <div className="oep-states">
+            <strong>{display.label}</strong>
+            {reviewLabel && <strong>{reviewLabel}</strong>}
+            {display.pending.count > 0 && (
+              <span>
+                承認待ち {display.pending.count} 件 最新の提案は {display.pending.latest.proposedBy}{' '}
+                から・期限 {new Date(display.pending.latest.expires).toLocaleString('ja-JP')}
+              </span>
+            )}
+          </div>
+        )}
+        <div className="oep-preview" data-kind={kind}>
+          {pane('source', comparing ? '変更前' : '保存版', content, preview)}
+          {comparing &&
+            pane('proposal', pending ? '承認されるとこうなります' : '変更案', preview, content)}
+        </div>
+      </>,
     ),
   );
   if (failed) throw Error('表示できません。');

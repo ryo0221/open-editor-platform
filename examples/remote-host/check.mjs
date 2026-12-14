@@ -226,6 +226,8 @@ test('O5c HTTPS reference Host', async (t) => {
       const undone = await post('/human/undo', undo);
       const status = await rpc('status', ref);
       assert.equal(status.status, 'accepted');
+      assert.match(status.label, /採用済み → 版 2・取り消し/);
+      assert.equal((await rpc('read', { artifactId })).display.label, '版 3・取り消し');
       assert.equal(status.atHead, false);
       assert.equal(status.currentVersionId, undone.versionId);
       assert.equal(status.decision.versionId, saved.versionId);
@@ -265,6 +267,10 @@ test('O5c HTTPS reference Host', async (t) => {
     );
     const declined = await propose();
     await post('/human/reject', declined.approval);
+    assert.match(
+      (await rpc('status', { artifactId, proposalId: declined.proposalId })).label,
+      /拒否/,
+    );
     assert.equal(
       (await rpc('status', { artifactId, proposalId: declined.proposalId })).status,
       'rejected',
@@ -275,6 +281,7 @@ test('O5c HTTPS reference Host', async (t) => {
     await post('/human/accept', old.approval, human, 403);
     const expired = await rpc('status', { artifactId, proposalId: old.proposalId });
     assert.equal(expired.status, 'expired');
+    assert.match(expired.label, /期限切れ/);
     const ticket = ticketOf(expired);
     await post('/human/accept', decide(ticket, await view(ticket)), human, 409);
     assert.equal((await rpc('history', { artifactId })).items.length, 1);

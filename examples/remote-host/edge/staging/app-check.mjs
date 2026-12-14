@@ -52,21 +52,30 @@ export async function checkApp(browser, connect, doc, proposal, token, hostile) 
     assert.ok(!JSON.stringify(result).includes(token));
     assert.equal(
       result.structuredContent.editor,
-      JSON.parse(result.content[0].text)[name === 'read' ? 'openEditor' : 'editor'],
+      name === 'read'
+        ? JSON.parse(result.content[0].text).display.pending.latest.editor
+        : JSON.parse(result.content[0].text).editor,
     );
     const original = await plain.callTool({ name, arguments: args });
     const clean = (r) => {
       const data = JSON.parse(r.content[0].text);
       delete data.editor;
       delete data.openEditor;
+      delete data.display.pending.latest.preview;
+      delete data.display.pending.latest.editor;
       return data;
     };
     assert.deepEqual(clean(result), clean(original));
     assert.equal(original.structuredContent, undefined);
-    assert.deepEqual(
-      Object.keys(result.structuredContent).sort(),
-      name === 'read' ? ['content', 'editor', 'kind'] : ['content', 'editor', 'kind', 'preview'],
-    );
+    assert.deepEqual(Object.keys(result.structuredContent).sort(), [
+      'content',
+      'display',
+      'editor',
+      'kind',
+      'pending',
+      'preview',
+      ...(name === 'status' ? ['reviewLabel'] : []),
+    ]);
   }
   const context = await browser.newContext({
     offline: true,
@@ -146,7 +155,11 @@ export async function checkApp(browser, connect, doc, proposal, token, hostile) 
       );
     const frame = page.frameLocator('iframe[sandbox]');
     await send(read);
-    assert.equal(await frame.locator('.oep-paper h1').textContent(), 'Untitled document');
+    assert.equal(await frame.locator('.source .oep-paper h1').textContent(), 'Untitled document');
+    assert.equal(await frame.locator('.proposal .oep-change').textContent(), hostile + ' document');
+    assert.match(await frame.locator('.oep-states').textContent(), /版 1.*承認待ち/);
+    await send({ ...read, structuredContent: { ...read.structuredContent, preview: undefined } });
+    await frame.locator('.proposal').waitFor({ state: 'detached' });
     // The same valid result must be ignored for either wrong dimension
     // of the sender. Wait for actual delivery before checking the DOM.
     const message = { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: status };
@@ -216,7 +229,7 @@ export async function checkApp(browser, connect, doc, proposal, token, hostile) 
     await frame.locator('#open').waitFor({ state: 'hidden' });
     assert.equal(await frame.locator('.oep-preview').count(), 0);
     await send(read);
-    await frame.locator('.oep-paper').waitFor();
+    await frame.locator('.source .oep-paper').waitFor();
     await page.evaluate(() =>
       globalThis.document
         .querySelector('iframe')
