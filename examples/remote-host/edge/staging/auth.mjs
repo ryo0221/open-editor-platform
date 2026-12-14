@@ -1,3 +1,4 @@
+export { Slots, Job } from './jobs/objects.mjs';
 import { admit } from './rate.mjs';
 import { createHmac } from 'node:crypto';
 import { Buffer } from 'node:buffer';

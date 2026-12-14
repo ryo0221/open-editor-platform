@@ -95,6 +95,12 @@ export async function publish(db, subject, plan, grantDeadline) {
     )
     .bind(subject, revision + 1, user.role + '/' + user.id, action, id, request, ...values);
   const statements = [event];
+  if (plan.usage)
+    statements.unshift(
+      db
+        .prepare('INSERT INTO storage_event VALUES (?,?,?,?)')
+        .bind(plan.usage.attempt, subject, revision + 1, plan.usage.storageBytes),
+    );
   if (action === 'create')
     statements.push(db.prepare("INSERT INTO artifact VALUES (?,?,'oep',1)").bind(id, subject));
   if (action === 'accept' || action === 'undo')

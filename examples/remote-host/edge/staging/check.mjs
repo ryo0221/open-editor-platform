@@ -10,7 +10,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { virtualBrowser } from '../passkeys/virtual.mjs';
 import { identity } from './identity.mjs';
 import { invitation } from './invite.mjs';
-import { isolated } from '../../isolation.mjs';
+import { supervise, limits } from './jobs/testing.mjs';
 import { bundles } from './build.mjs';
 const { Response, Request } = globalThis;
 const auth = 'https://trial-auth.sandbox.workers.dev',
@@ -21,7 +21,8 @@ const client_id = 'registered',
   redirect_uri = 'https://client.example/return';
 const random = () => randomBytes(32).toString('base64url');
 const hash = (s) => createHash('sha256').update(s).digest('base64url');
-async function setup(t, local) {
+async function setup(t, local, execute = supervise) {
+  const tasks = [];
   const files = await bundles(local);
   const workers = files.map((file) => {
     const name = basename(file.path, '.js');
@@ -39,6 +40,7 @@ async function setup(t, local) {
         MCP_ORIGIN: mcp,
         ...(name === 'auth'
           ? {
+              JOB_LIMITS: JSON.stringify(limits()),
               CLIENTS: JSON.stringify([
                 { id: client_id, redirect: redirect_uri },
                 { id: 'other', redirect: redirect_uri },
@@ -50,6 +52,12 @@ async function setup(t, local) {
           : {}),
       },
       durableObjects: {
+        ...(name === 'auth' && local
+          ? {
+              SLOTS: { className: 'Slots', useSQLite: true },
+              JOBS: { className: 'Job', useSQLite: true },
+            }
+          : {}),
         AUTH: {
           className: 'Authorization',
           useSQLite: true,
@@ -59,19 +67,22 @@ async function setup(t, local) {
       d1Databases: name === 'auth' ? ['DB'] : [],
       async outboundService(request) {
         assert.ok(local && name === 'auth' && request.url === 'https://job.invalid/');
-        const { owner, job } = await request.json();
-        try {
-          return Response.json(await isolated(owner, job, request.signal));
-        } catch (e) {
-          return Response.json({ error: e.message }, { status: e.status ?? 500 });
-        }
+        const job = await request.json();
+        tasks.push(job.task);
+        return Response.json(await execute(job));
       },
     };
   });
   const mf = new Miniflare(convertV4MiniflareOptions({ host: '127.0.0.1', workers }));
   t.after(() => mf.dispose());
   const db = await mf.getD1Database('DB', 'auth');
-  const sql = await readFile(new URL('./migrations/0001.sql', import.meta.url), 'utf8');
+  const sql = (
+    await Promise.all(
+      ['0001', '0002'].map((id) =>
+        readFile(new URL('./migrations/' + id + '.sql', import.meta.url), 'utf8'),
+      ),
+    )
+  ).join('\n');
   await db.batch(
     sql
       .trim()
@@ -90,8 +101,54 @@ async function setup(t, local) {
       headers: Object.fromEntries(response.headers),
     });
   }
-  return { db, send, namespace: await mf.getDurableObjectNamespace('AUTH', 'auth') };
+  return { db, send, tasks, mf, namespace: await mf.getDurableObjectNamespace('AUTH', 'auth') };
 }
+test(
+  'real SLOTS admission holds two distinct jobs, refuses bypass and does not queue',
+  { timeout: 20000 },
+  async (t) => {
+    const gates = [Promise.withResolvers(), Promise.withResolvers()];
+    const release = Promise.withResolvers();
+    let launched = 0;
+    const { mf } = await setup(t, true, async () => {
+      gates[launched++]?.resolve();
+      await release.promise;
+      return { cpuUs: 1000, processingMs: 1, peakKiB: 1000, outputBytes: 14, data: { ok: true } };
+    });
+    const slots = await mf.getDurableObjectNamespace('SLOTS', 'auth');
+    const jobs = await mf.getDurableObjectNamespace('JOBS', 'auth');
+    const invoke = async (ns, key, body) => {
+      const response = await ns
+        .get(ns.idFromName(key))
+        .fetch('https://internal.invalid/', { method: 'POST', body: JSON.stringify(body) });
+      return { status: response.status, ...(await response.json()) };
+    };
+    const job = { task: 'create', kind: 'slide', actor: 'agent/test' };
+    const submit = (owner) =>
+      invoke(slots, 'oep-jobs-v1', { owner, actor: job.actor, job, requestId: randomUUID() });
+    const direct = (attempt) => invoke(jobs, attempt, { attempt, job });
+    assert.equal((await direct(randomUUID())).status, 409);
+    const a = submit('one');
+    let b;
+    try {
+      await gates[0].promise;
+      assert.equal((await submit('one')).status, 429);
+      b = submit('two');
+      await gates[1].promise;
+      assert.equal((await submit('three')).status, 429);
+      assert.equal(launched, 2);
+    } finally {
+      release.resolve();
+    }
+    const [first, second] = await Promise.all([a, b]);
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    assert.notEqual(first.attempt, second.attempt);
+    assert.equal((await direct(first.attempt)).status, 409);
+    assert.equal((await submit('one')).status, 200);
+    assert.equal(launched, 3);
+  },
+);
 test('published bundle starts all three origins with no execution capability', async (t) => {
   const { send, namespace } = await setup(t, false);
   const wrong = namespace.get(namespace.idFromName(random()));
@@ -114,6 +171,22 @@ test('published bundle starts all three origins with no execution capability', a
     assert.ok(i < 201, 'token endpoint did not enforce the IP budget');
   }
   assert.equal((await send(resource, { method: 'POST' })).status, 401);
+});
+test('a storage receipt and a guarded publication must commit together', async (t) => {
+  const { db } = await setup(t, false);
+  const subject = random();
+  await db.prepare('INSERT INTO identity VALUES (?,1)').bind(subject).run();
+  const event = db.prepare(
+    "INSERT INTO host_event(subject,revision,actor,action,artifact,request,allowed) VALUES (?,1,'human','reject','id','request',?)",
+  );
+  const receipt = db
+    .prepare('INSERT INTO storage_event VALUES (?,?,1,100)')
+    .bind(randomUUID(), subject);
+  await assert.rejects(event.bind(subject, 1).run(), /missing_storage_event/);
+  await assert.rejects(db.batch([receipt, event.bind(subject, 0)]), /publication_authorized/);
+  assert.equal(await db.prepare('SELECT count(*) AS n FROM storage_event').first('n'), 0);
+  await db.batch([receipt, event.bind(subject, 1)]);
+  assert.equal(await db.prepare('SELECT count(*) AS n FROM storage_event').first('n'), 1);
 });
 test('redemption checks both generations before inserting a session', async (t) => {
   const { db } = await setup(t, false);
@@ -149,7 +222,7 @@ for (const local of [false, true])
       ? 'browser UV, consent, isolated jobs and guarded decisions'
       : 'missing execution fails closed before publication',
     async (t) => {
-      const { db, send } = await setup(t, local);
+      const { db, send, tasks } = await setup(t, local);
       const { page, context, attach } = await virtualBrowser(t);
       await attach();
       const errors = [];
@@ -357,6 +430,11 @@ for (const local of [false, true])
         assert.deepEqual(errors, []);
         return;
       }
+      assert.equal(
+        (await rpc('create', { ...create, kind: 'cad' }, true)).error,
+        'resource-limit:class',
+      );
+      assert.deepEqual(tasks, []);
       const { artifactId } = await rpc('create', create);
       assert.equal((await rpc('create', create)).artifactId, artifactId);
       const source = (await rpc('read', { artifactId })).version;
@@ -443,6 +521,20 @@ for (const local of [false, true])
       await page.waitForSelector('#undo', { state: 'hidden' });
       assert.equal((await rpc('read', { artifactId })).version.contentHash, source.contentHash);
       assert.equal((await rpc('history', { artifactId })).items.length, 3);
+      assert.deepEqual(tasks, ['create', 'prepare', 'accept', 'undo']);
+      const saved = (
+        await db
+          .prepare(
+            'SELECT action,bytes,attempt FROM storage_event JOIN host_event USING(subject,revision) ORDER BY revision',
+          )
+          .all()
+      ).results;
+      assert.deepEqual(
+        saved.map((r) => r.action),
+        tasks,
+      );
+      assert.equal(new Set(saved.map((r) => r.attempt)).size, 4);
+      assert.ok(saved.every((r) => r.bytes > 0 && r.bytes <= 1048576));
       const second = await register();
       const other = await exchange(await issue(second, false));
       assert.ok(!other.refresh_token);

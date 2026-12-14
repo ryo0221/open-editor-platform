@@ -1,6 +1,39 @@
-import { Failure } from '../../failure.mjs';
-// S1 never loads the job runtime in Workers. Only the local test bundle
-// substitutes an isolated executor for execute(env, subject, job, signal).
-export async function execute() {
-  throw new Failure('executor-unavailable', 503);
+import { check } from '../../failure.mjs';
+import { bytes, maxBytes } from './jobs/limits.mjs';
+import { toSlots } from './jobs/objects.mjs';
+// One instance per dispatch, never shared across requests.
+export function executor(slots, owner) {
+  let reservation;
+  async function acquire(input) {
+    check(slots, 'executor-unavailable', 503);
+    const response = await toSlots(slots, { owner, ...input });
+    const result = await response.json();
+    check(response.ok, result.error, response.status);
+    check(result.attempt, 'missing-reservation', 503);
+    reservation = {
+      request: input.requestId,
+      action: input.job?.task ?? 'reject',
+      attempt: result.attempt,
+    };
+    return result.data;
+  }
+  return {
+    async execute(subject, job, signal, requestId) {
+      check(subject === owner && !signal?.aborted, 'cancelled', 409);
+      return acquire({ job, actor: job.actor, requestId });
+    },
+    async authorize(plan) {
+      const storageBytes = bytes(plan.writes);
+      check(storageBytes <= maxBytes, 'resource-limit:storage', 413);
+      const actor = plan.user.role + '/' + plan.user.id;
+      if (plan.action === 'reject') await acquire({ storageBytes, actor, requestId: plan.request });
+      check(
+        reservation && reservation.request === plan.request && reservation.action === plan.action,
+        'missing-reservation',
+        503,
+      );
+      plan.usage = { attempt: reservation.attempt, storageBytes };
+      reservation = undefined;
+    },
+  };
 }

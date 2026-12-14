@@ -7,7 +7,8 @@ import { check } from '../../failure.mjs';
 import { snapshot, publish } from '../publication.mjs';
 import { unavailable } from '../oauth-storage.mjs';
 import { catalog } from 'oep:catalog';
-import { execute } from './executor.mjs';
+import { admission } from './jobs/limits.mjs';
+import { executor } from './executor.mjs';
 
 // Ephemeral staging only. Persistent bytes, ownership and the commit guard live in D1.
 function memory(_, secret) {
@@ -37,7 +38,8 @@ const sdk = {
 };
 export function dispatch(store, subject) {
   const env = store.env;
-  return stageRequests({
+  const jobs = executor(env.SLOTS, subject);
+  const request = stageRequests({
     secret: env.STORE_KEY,
     origin: env.WEB_ORIGIN,
     inputs: { timeZone: 'UTC' },
@@ -48,10 +50,11 @@ export function dispatch(store, subject) {
         sdk,
         contentHash,
         matchesPrepared,
-        isolated: (owner, job, signal) => execute(env, owner, job, signal),
+        isolated: jobs.execute,
       }),
     async call(action, args, status, owner) {
       check(subject === owner, 'unauthorized', 401);
+      if (action === 'publish') await jobs.authorize(args);
       const value = await store.guarded(subject, async () => {
         const grants = await store.proposalDeadlines(subject);
         if (action === 'snapshot') return snapshot(env.DB, subject, grants);
@@ -62,4 +65,8 @@ export function dispatch(store, subject) {
       return value;
     },
   });
+  return (user, action, args, signal) => {
+    if (action === 'create') admission({ task: 'create', kind: args.kind });
+    return request(user, action, args, signal);
+  };
 }

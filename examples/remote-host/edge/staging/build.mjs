@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { readFile, mkdir, writeFile, copyFile } from 'node:fs/promises';
 import { fileURLToPath, URL } from 'node:url';
 import process from 'node:process';
 import { join } from 'node:path';
@@ -49,7 +49,7 @@ export async function bundles(local = false) {
                 : 'export const catalog=' + JSON.stringify(catalog),
           }));
           if (local)
-            b.onResolve({ filter: /^\.\/executor\.mjs$/ }, () => ({
+            b.onResolve({ filter: /^\.\/machine\.mjs$/ }, () => ({
               path: join(root, 'local-executor.mjs'),
             }));
         },
@@ -60,5 +60,11 @@ export async function bundles(local = false) {
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await mkdir(output, { recursive: true });
+  const context = join(output, 'job');
+  await mkdir(join(context, 'sdk'), { recursive: true });
+  for (const file of ['.dockerignore', 'Dockerfile', 'supervise.py'])
+    await copyFile(join(root, 'jobs', file), join(context, file));
+  for (const file of ['worker.mjs', 'sdk/index.js'])
+    await copyFile(join(output, '../remote-host', file), join(context, file));
   for (const f of await bundles()) await writeFile(f.path, f.contents);
 }

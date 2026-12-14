@@ -1,0 +1,29 @@
+# 隔離実行と計量
+
+[Host の設定](../README.md)・[利用権と計量](../../../../../docs/remote-host-design.md#利用権と計量)
+
+## 作成前の決定
+
+- [scheduling policy](https://developers.cloudflare.com/containers/configuration/scheduling-policy/) は `durable_object`（beta）を選ぶ。試行ごとに新しい Durable Object と固定イメージを使い、停止確認まで Host で所有するため。作成後に方式を変更するには別のアプリケーションが必要。旧 Container クラスには依存しない。アプリの名前、Job の namespace、イメージ名 job、配備単位、アカウントの空き枠と上限を作成前に決める。
+- この方式に `max_instances` はない。auth の SQLite-backed SLOTS は全体で同一名の1個とし、全体2・本人1・待ち列なし。更新時に namespace や固定名を変えると枠と累積量が分断される。変更前には受付停止、実行中と未確定の照合、台帳の移行が必要。
+- [ネイティブ API](https://developers.cloudflare.com/containers/api/durable-object-container/) で、Job は SLOTS の予約を1回だけ取得して起動する。イメージは配備時に digest が固定される `ctx.container.images.job`。1 vCPU、512 MiB、ディスク 2000 MB。外向き通信は無効。環境変数を転送せず、標準入力にジョブだけを渡す。待ち受けポート、共有ディスク、再開用スナップショットは使わない。
+
+## 実行・失敗・停止
+
+通常枠は既存の作成可能な種類に限定する。CAD など高負荷・未設定の種類は resource-limit:class で拒否する。create、prepare、accept、undo をそれぞれ隔離する。accept では同じジョブ内で SDK の recheck と保存版の生成を連続して行い、Host は元の案との一致を検査してから本人の権限と現在版を照合して確定する。拒否の記録だけなら Container は起動しない。
+
+- 入力と出力は各 1 MiB。Linux の監視プロセスは子の経過10秒、CPU 5秒（超過通知、6秒で強制終了）、ファイルサイズ、データ領域、ソケット作成を制限する。V8 の仮想アドレス予約と実メモリを区別し、実行中に子の RSS と監視側の最大 RSS を照合する。全体の上限はインスタンス側にも設定する。計測は子の CPU と最大 RSS で、コンテナ全体の課金計測とは区別する。
+- 起動を含む応答期限は14秒、停止確認は別に3秒。`setInactivityTimeout(15000)` は DO が非アクティブになった後の保険。各回とも destroy を呼び、monitor の正常完了、running が false、inspect が null を全て確認する。起動後の通信断では自動再実行しない。
+- 終了・計測が不明なら結果を渡さず、枠と予約を残す。途中で DO が終了し結果行がない場合も同様。時刻だけで解放しない。運用者が試行 ID と Job の対応、実機の停止、計測値、保存有無を照合するまで対象の再試行を止める。管理用の強制解放 API は設けていない。
+
+## 予約と記録
+
+UTC の開始日・月を基準に全体と本人の4区分で実行時間と保存量を一つの取引で予約する。全8値が正の安全な整数であることが必要。未設定や超過は起動前に拒否する。1ジョブにつき処理枠10,000 ms と保存予定最大 1 MiB を消費し、拒否操作は書込予定量のみを消費する。試用中は失敗や未使用分も返却しない保守的な上限。起動や停止を含むクラウドの料金上限ではない。
+
+SLOTS の attempt と result は同じ試行 ID に結び付ける。本人、操作主体、要求 ID、製品、区分、操作、開始時刻、割当、入出力、CPU マイクロ秒、最大 RSS（KiB）、起動・待機（列なしで0）・処理・稼働・全体時間（ms）、停止確認、結果を追記する。実行成功と保存成功を区別する。D1 は storage_event に保存した書込列の JSON バイト数と試行 ID を host_event と同じ取引で残す。DB 全体の物理サイズとは異なる。保存済みの同一要求は既存の応答を再利用し、再起動・再計上しない。失敗後に実際に再実行した場合は別試行となる。集計は区分・操作・期間ごとに試行 ID で照合し、失敗率、同じ要求での再実行率、時間の P50/P95 と未確定件数を分ける。本文や資格情報を集計に含めない。
+
+## 配備権限と実機で残る検査
+
+- 初回の作成、方式・イメージ・関連付けの変更には専用の配備担当が必要。Containers の権限、レジストリ、Worker、移行に必要な権限を確認する。mcp と web は Container 設定を持たず個別に更新できる。
+- auth のコードだけを変える場合、[Wrangler の deploy 実装](https://github.com/cloudflare/workers-sdk/blob/main/packages/wrangler/src/deploy/index.ts) の `--containers-rollout=none` は Container のビルドと更新を省く。[既存メタデータの取得](https://github.com/cloudflare/workers-sdk/blob/main/packages/deploy-helpers/src/deploy/helpers/container-metadata.ts) が前提。初回や版の混在・取得不能時には使わない。承認後、使用版の CLI で更新前後のイメージを照合する。コード配備と資源作成の分離は可能でも、コードの変更者は既存の binding を利用できる。事後の照合には Containers の読み取り権限も別途必要。
+- ローカルでは Miniflare で3入口、DO、D1 を起動し、ネイティブ Container の部分を新規プロセスに差し替える。実イメージのビルドと起動、beta API・seccomp・/proc の利用可否、実際の通信遮断、メモリ強制停止、再配備中の停止確認、クラウド上の権限分離、料金と計測の照合は未確認。これらを確認するまでは外部試用を開始しない。
