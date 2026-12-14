@@ -924,16 +924,46 @@ test('large bodies and binary assets use owner-scoped R2 references, atomic char
       .first('charged'),
     plan.storedBytes,
   );
-  await hold(db, { ...rec, attempt: random() }, quota);
+  const racing = random();
+  await hold(db, { ...rec, attempt: racing }, quota);
   await assert.rejects(bodies({ BODIES: bucket }, 'other').load(metadata), /invalid-body/);
-  await body.plan({
-    expected: [],
+  const delayed = {
+    ...plan,
+    id: random(),
+    revision: 1,
+    request: random(),
     writes: [{ collection: 'version', id: 'orphan', body: JSON.stringify({ content: 'unused' }) }],
-  })();
+  };
+  await body.plan(delayed)();
+  delayed.usage = { attempt: racing, storageBytes: delayed.storedBytes };
   await collect(db, bucket);
   assert.equal((await bucket.list()).objects.length, 3);
   await db.prepare('UPDATE body_object SET touched=unixepoch()-604801').run();
-  await collect(db, bucket);
+  // Pause collection after the claim but before R2 deletion. A late
+  // publication must neither revive the object nor settle its reservation.
+  let checked = false;
+  await collect(db, {
+    async delete(name) {
+      assert.equal(name, delayed.objects[0]);
+      assert.deepEqual(await publish(db, owner, delayed), { saved: false });
+      assert.equal(
+        await db.prepare('SELECT state FROM body_object WHERE name=?').bind(name).first('state'),
+        'deleting',
+      );
+      assert.equal(
+        await db
+          .prepare('SELECT state FROM storage_hold WHERE attempt=?')
+          .bind(racing)
+          .first('state'),
+        'reserved',
+      );
+      assert.equal(await db.prepare("SELECT 1 FROM host_entry WHERE id='orphan'").first(), null);
+      assert.ok(await bucket.head(name));
+      checked = true;
+      await bucket.delete(name);
+    },
+  });
+  assert.ok(checked);
   assert.equal((await bucket.list()).objects.length, 2);
   await bucket.put(plan.objects[0], new Uint8Array([3, 2, 1]));
   await assert.rejects(body.load(metadata), /invalid-body/);

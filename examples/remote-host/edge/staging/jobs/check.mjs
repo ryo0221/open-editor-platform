@@ -700,6 +700,14 @@ test('only trusted catalog declarations select the larger machine and budget', a
   await assert.rejects(reserve(db, { ...limits(), concurrency: 1 }, record('two')), /concurrency/);
 });
 
+test('a mismatched job cannot spend the reserved fingerprint', async () => {
+  const db = storage();
+  const request = { ...record(), fingerprint: 'reserved' };
+  await reserve(db, limits(), request);
+  assert.equal(await claim(db, request.attempt, 'changed'), false);
+  assert.equal(await claim(db, request.attempt, 'reserved'), true);
+});
+
 test('a heavy request returns an id before execution; status and retries are delegation-bound', async () => {
   const { submit, jobStatus, executePending } = await import('./async.mjs');
   const values = new Map();
@@ -741,4 +749,13 @@ test('a heavy request returns an id before execution; status and retries are del
   assert.equal((await job()).result.proposalId, 'proposal');
   for (const change of [{ id: 'other' }, { scope: [] }, { identityEpoch: 2 }, { productEpoch: 2 }])
     await assert.rejects(jobStatus(db, { ...user, ...change }, first.jobId), /not-found/);
+  const expired = await submit(db, { ...user, expires: Date.now() - 1 }, 'prepare', {
+    ...args,
+    requestId: 'expired',
+  });
+  await executePending(db, async () => {
+    runs++;
+  });
+  assert.equal(runs, 1);
+  assert.equal((await jobStatus(db, user, expired.jobId)).error, 'unauthorized');
 });
