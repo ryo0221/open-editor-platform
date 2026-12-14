@@ -12,19 +12,33 @@
   <body>
     <header>Open Editor Platform</header>
     <main>
+      <p id="account"></p>
+      <button hidden id="switch">別の利用者で続ける</button>
+      <button class="primary" hidden id="continue">確認画面へ進む</button>
       <form id="login">
         <p class="eyebrow">OEP</p>
         <h1 id="title">パスキーで本人確認</h1>
-        <label>利用者 ID<input id="subject" autocomplete="username" required /></label>
+        <label
+          >利用者 ID（通常は空欄のまま鍵を選択。招待登録時は必須）<input
+            id="subject"
+            autocomplete="off"
+        /></label>
         <label id="purpose"
           >操作<select id="action">
             <option value="register">招待から登録</option>
-            <option value="login">ログインして鍵を確認</option>
+            <option value="rename">再認証して表示名を変更</option>
+            <option selected value="login">ログインして鍵を確認</option>
             <option value="add">再認証して鍵を追加</option>
             <option value="revoke">別の鍵で再認証して鍵を失効</option>
             <option value="disconnect">すべての委任を取り消す</option>
           </select></label
         >
+        <label id="nameRow" hidden
+          >新しい表示名（既存の鍵の表示は変わりません）<input
+            id="displayName"
+            maxlength="48"
+            autocomplete="off"
+        /></label>
         <label id="parameter"
           >招待コードまたは失効する鍵の ID<input type="password" id="code" autocomplete="off"
         /></label>
@@ -45,6 +59,7 @@
         </div>
       </article>
       <pre id="message" role="status"></pre>
+      <button id="reload" hidden>再読み込み</button>
     </main>
   </body>
 </html>

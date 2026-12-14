@@ -1,3 +1,4 @@
+import { nameOf, normalizeName } from './name.mjs';
 // Host supplies the browser binding, RP ID and challenge storage. Recovery requires separate proofs.
 import { randomBytes, createHash } from 'node:crypto';
 import { Buffer } from 'node:buffer';
@@ -46,6 +47,7 @@ export function ceremonies(
     approve,
     waitMs,
     beforeSave,
+    afterProof,
     rpID = new globalThis.URL(origin).hostname,
     pending = new Map(),
   },
@@ -84,9 +86,11 @@ export function ceremonies(
     const registration = action === 'register' || action === 'recover';
     if (registration) {
       const ticket = action === 'register' ? state.invite : state.replacement;
-      requireState(ticket && ticket.until > now() && hash(parameter) === ticket.hash);
+      requireState(ticket && hash(parameter) === ticket.hash);
+      if (action === 'register' && ticket.until <= now()) throw Error('invite-expired');
+      requireState(ticket.until > now());
     } else {
-      requireState(!state.frozen && ['login', 'add', 'revoke'].includes(action));
+      requireState(!state.frozen && ['login', 'rename', 'add', 'revoke'].includes(action));
       if (action === 'revoke')
         requireState(keys.length > 1 && keys.some((k) => k.id === parameter));
       requireState(keys.length > 0);
@@ -100,7 +104,8 @@ export function ceremonies(
           rpID,
           rpName: 'Open Editor Platform',
           userID: Buffer.from(account.state.handle, 'base64url'),
-          userName: account.subject,
+          userName: nameOf(account.state),
+          userDisplayName: nameOf(account.state),
           authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
           timeout: ttl,
           excludeCredentials: keys.map(({ id }) => ({ id })),
@@ -121,7 +126,7 @@ export function ceremonies(
       epoch: account.epoch,
       session,
       action,
-      target: action === 'revoke' ? target : null,
+      target: action === 'rename' ? normalizeName(target) : action === 'revoke' ? target : null,
       registration,
       until: now() + ttl,
     });
@@ -129,11 +134,21 @@ export function ceremonies(
   }
   async function complete(subject, session, challenge, response) {
     const p = await pending.get(challenge);
-    requireState(p && p.subject === subject && p.session === session && p.until > now());
+    if (p?.discovery) {
+      const owner = await db
+        .prepare('SELECT subject FROM credential_owner WHERE id=?')
+        .bind(response.id)
+        .first('subject');
+      requireState(owner && owner === subject);
+    }
+    requireState(
+      p && (p.discovery || p.subject === subject) && p.session === session && p.until > now(),
+    );
     await pending.delete(challenge);
     const account = await read(subject);
     const { state, revision, epoch } = account;
-    requireState(p.revision === revision && p.epoch === epoch);
+    if (p.discovery) requireState(!p.registration);
+    else requireState(p.revision === revision && p.epoch === epoch);
     const input = {
       response,
       expectedOrigin: 'https://' + rpID,
@@ -144,7 +159,8 @@ export function ceremonies(
     if (p.registration) {
       const result = await verifyRegistrationResponse(input);
       requireState(result.verified && result.registrationInfo.userVerified && p.until > now());
-      if (p.action === 'register') requireState(state.invite?.until > now());
+      if (p.action === 'register' && state.invite?.until <= now()) throw Error('invite-expired');
+      if (p.action === 'register') requireState(state.invite);
       if (p.action === 'recover') {
         requireState(state.frozen && state.replacement?.until > now());
         for (const key of live(state)) key.revoked = now();
@@ -176,6 +192,8 @@ export function ceremonies(
       },
     });
     requireState(auth.verified && auth.authenticationInfo.userVerified && p.until > now());
+    if (afterProof) await afterProof(subject, key.id);
+    if (p.action === 'rename') state.displayName = normalizeName(p.target);
     key.counter = auth.authenticationInfo.newCounter;
     key.backedUp = auth.authenticationInfo.credentialBackedUp;
     key.lastUsed = now();
@@ -184,14 +202,33 @@ export function ceremonies(
       requireState(target && target.id !== key.id);
       target.revoked = now();
     }
-    await save(account, p.action === 'revoke' ? 'revoke' : 'login');
+    await save(account, ['rename', 'revoke'].includes(p.action) ? p.action : 'login');
     // Bind the second ceremony to the exact revision just reauthenticated.
     if (p.action === 'add')
       return issue({ ...account, revision: revision + 1 }, session, 'add', null, true);
-    return p.action === 'login' ? { subject, epoch } : null;
+    return ['login', 'rename'].includes(p.action) ? { subject, epoch } : null;
   }
   return {
     begin,
+    async discover(session, action, parameter) {
+      requireState(session && ['login', 'rename', 'add', 'revoke'].includes(action));
+      const options = await generateAuthenticationOptions({
+        rpID,
+        userVerification: 'required',
+        timeout: ttl,
+        allowCredentials: [],
+      });
+      await pending.set(options.challenge, {
+        session,
+        discovery: true,
+        action,
+        target:
+          action === 'rename' ? normalizeName(parameter) : action === 'revoke' ? parameter : null,
+        registration: false,
+        until: now() + ttl,
+      });
+      return { options, registration: false };
+    },
     complete,
     async invite(subject) {
       const code = random();

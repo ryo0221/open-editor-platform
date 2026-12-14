@@ -4,7 +4,36 @@ const mode =
   location.pathname === '/authorize' ? 'oauth' : location.pathname === '/signin' ? 'web' : null;
 const message = (text) => (el('message').textContent = text);
 if (mode) el('purpose').hidden = el('parameter').hidden = true;
-const fail = () => message('本人確認が完了しませんでした。操作と有効期限を確認してください。');
+const guidance = {
+  InvalidStateError:
+    'この保存先にはもう鍵があります。別の保存先（Windows Hello など）を選んでください。',
+  NotAllowedError:
+    'キャンセル、時間切れ、またはスマートフォンとの接続失敗です。両端末の Bluetooth を確認して再試行してください。',
+  AbortError: '操作が中断されました。もう一度お試しください。',
+  SecurityError:
+    'このページではパスキーを使えません。正しいサイトをブラウザーで開き直してください。',
+  'expired-page': 'このページの有効期限（5 分）が切れました。再読み込みしてください。',
+  'invite-expired': '招待コードの有効期限（3 分）が切れました。新しい招待を依頼してください。',
+  limited: '試行回数の上限です。1 分ほど待ってください。',
+};
+const fail = (e) => {
+  el('reload').hidden = e.name !== 'expired-page';
+  message(guidance[e.name] ?? '本人確認が完了しませんでした。操作を確認してください。');
+};
+el('reload').onclick = el('switch').onclick = () => location.reload();
+const fields = () => {
+  el('parameter').hidden = mode || !['register', 'revoke'].includes(el('action').value);
+  el('nameRow').hidden = mode || el('action').value !== 'rename';
+};
+el('action').onchange = fields;
+fields();
+let last = Date.now();
+function activity() {
+  if (Date.now() - last < 120000) return;
+  last = Date.now();
+  post('touch', {}).catch(fail);
+}
+for (const event of ['pointerdown', 'keydown']) document.addEventListener(event, activity);
 async function post(action, data) {
   const r = await fetch('/' + action, {
     method: 'POST',
@@ -14,16 +43,26 @@ async function post(action, data) {
     },
     body: JSON.stringify(data),
   });
-  if (!r.ok) throw Error();
+  if (!r.ok) {
+    const code = (await r.json().catch(() => ({}))).error;
+    const e = Error();
+    e.name =
+      r.status === 429
+        ? 'limited'
+        : ['expired-page', 'invite-expired'].includes(code)
+          ? code
+          : 'failed';
+    throw e;
+  }
   return r.json();
 }
 async function authenticate() {
-  const subject = el('subject').value;
+  let subject = el('subject').value.trim();
   const purpose = mode ?? el('action').value;
   let result = await post('begin', {
     subject,
     purpose,
-    parameter: el('code').value,
+    parameter: purpose === 'rename' ? el('displayName').value : el('code').value,
     query: location.search,
     binding: new globalThis.URLSearchParams(location.search).get('binding'),
   });
@@ -42,15 +81,37 @@ async function authenticate() {
       challenge: options.challenge,
       response: credential.toJSON(),
     });
+    subject = result.subject ?? subject;
   }
-  if (purpose === 'web') return location.replace(result.redirect);
+  if (result.displayName) {
+    el('account').textContent = '利用者　' + result.displayName;
+    el('switch').hidden = false;
+    el('subject').value = subject;
+  }
+  if (purpose === 'web') {
+    el('login').hidden = true;
+    el('continue').hidden = false;
+    el('continue').onclick = () => location.replace(result.redirect);
+    return;
+  }
   if (purpose !== 'oauth') {
     message(
       result.recovery
         ? '登録しました。復旧コードを安全な場所に保管し、予備の鍵を追加してください。\n' +
             result.recovery
         : result.keys
-          ? '現在の鍵の ID\n' + result.keys.join('\n')
+          ? '現在の鍵\n' +
+            result.keys
+              .map((k) =>
+                [
+                  '登録 ' + new Date(k.created).toLocaleString('ja-JP'),
+                  '最終利用 ' +
+                    (k.lastUsed ? new Date(k.lastUsed).toLocaleString('ja-JP') : '未使用'),
+                  k.backedUp ? '同期済み' : '未同期',
+                  k.id,
+                ].join('　'),
+              )
+              .join('\n')
           : '完了しました。',
     );
     return;
@@ -60,7 +121,7 @@ async function authenticate() {
   el('client').textContent = result.client + ' → ' + result.redirectUri;
   el('scope').textContent =
     '利用者 ' +
-    subject +
+    result.displayName +
     ' が許可する操作　' +
     result.scope
       .map(
@@ -90,5 +151,11 @@ async function authenticate() {
 el('login').onsubmit = (e) => {
   e.preventDefault();
   message('');
-  authenticate().catch(fail);
+  const submit = el('login').querySelector('button');
+  submit.disabled = true;
+  authenticate()
+    .catch(fail)
+    .finally(() => {
+      submit.disabled = false;
+    });
 };

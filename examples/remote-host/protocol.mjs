@@ -69,7 +69,11 @@ export const web = {
 export { readJson } from './read-json.mjs';
 export const failure = (e) => (e instanceof Failure ? e : new Failure('request-failed', 500));
 export function toolServer(call, context, allowed, withWeb = true, apps, large = false) {
-  const server = new McpServer({ name: 'oep-reference', version: '0.1.0' });
+  const server = new McpServer({
+    name: 'oep-reference',
+    ...(context?.displayName ? { title: 'Open Editor Platform · ' + context.displayName } : {}),
+    version: '0.1.0',
+  });
   apps?.register(server);
   for (const [name, [description, schema]] of Object.entries(tools)) {
     if (allowed && !allowed.has(name)) continue;

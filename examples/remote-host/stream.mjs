@@ -25,6 +25,11 @@ export function streamEndpoint({
   withWeb = false,
   negotiate,
 }) {
+  function authority(reader) {
+    const state = { ...reader };
+    delete state.displayName;
+    return sign(state);
+  }
   const origin = new URL(resource).origin;
   check(resource === origin + '/mcp' && origin.startsWith('https://'), 'invalid-resource');
   return async (request) => {
@@ -47,7 +52,7 @@ export function streamEndpoint({
         reader.expires <= Date.now()
       )
         return refused(401);
-      const original = sign(reader);
+      const original = authority(reader);
       const granted = tools(reader);
       let created;
       const body = await readJson(
@@ -62,7 +67,14 @@ export function streamEndpoint({
         if (name === 'create') created = data.artifactId;
         return data;
       };
-      server = toolServer(call, {}, granted, withWeb, apps, !!negotiate);
+      server = toolServer(
+        call,
+        { displayName: reader.displayName },
+        granted,
+        withWeb,
+        apps,
+        !!negotiate,
+      );
       const transport = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,
@@ -83,7 +95,7 @@ export function streamEndpoint({
         !current ||
         request.signal.aborted ||
         current.expires <= Date.now() ||
-        original !== sign(current)
+        original !== authority(current)
       )
         return refused(401);
       const headers = new globalThis.Headers(response.headers);
