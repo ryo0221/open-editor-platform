@@ -148,6 +148,8 @@ export const makeServer = (issuer, resource) =>
     issuer,
     resources: [resource],
     clientIdMetadataDocumentEnabled: false,
+    // Override the provider's default console warning (includes request-derived descriptions).
+    onError: () => undefined,
     scopesSupported: ['oep:read', 'oep:prepare', 'oep:create'],
     accessTokenTTL: 300,
     refreshTokenTTL: 0,

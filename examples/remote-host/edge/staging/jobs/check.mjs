@@ -128,23 +128,118 @@ test('missing quotas, unsupported class and oversized jobs fail before startup',
     /input/,
   );
 });
-test('no release or result on incomplete shutdown, missing measurement, launch or monitor errors', async () => {
+test('monitor rejects on destroy with exit 137 but a measured, confirmed stop releases the slot', async (t) => {
+  const db = storage(),
+    a = record();
+  await reserve(db, limits(), a);
+  await claim(db, a.attempt);
+  const exit = Promise.withResolvers();
+  const events = [];
+  t.mock.method(globalThis.console, 'log', (...args) => events.push(args));
+  const vm = machine();
+  vm.monitor = () => exit.promise;
+  vm.destroy = async () => {
+    vm.running = false;
+    exit.reject(Object.assign(Error('private-error'), { exitCode: 137 }));
+  };
+  const outcome = await run(vm, { body: 'private-input' });
+  assert.equal(outcome.stopped, true);
+  assert.deepEqual(outcome.data, report.data);
+  await settle(db, a, outcome);
+  assert.equal(db.get('result:' + a.attempt).result, 'completed');
+  await reserve(db, limits(), record());
+
+  assert.deepEqual(
+    events.filter(([e]) => e.status === 'ok').map(([e]) => e.phase),
+    ['start', 'exec', 'output', 'destroy', 'inspect'],
+  );
+  assert.ok(events.some(([e]) => e.phase === 'monitor' && e.status === 'failed'));
+  for (const args of events) {
+    assert.equal(args.length, 1);
+    const [e] = args;
+    assert.deepEqual(Object.keys(e).sort(), [
+      'durationMs',
+      'elapsedMs',
+      'event',
+      'phase',
+      'status',
+    ]);
+    assert.equal(e.event, 'job-phase');
+    assert.ok(
+      Number.isSafeInteger(e.elapsedMs) && e.elapsedMs >= e.durationMs && e.durationMs >= 0,
+    );
+  }
+  assert.doesNotMatch(JSON.stringify(events), /private-|version/);
+});
+
+const flush = () => new Promise((resolve) => globalThis.setImmediate(resolve));
+test('delayed destruction and stale inspection share a deadline; a pending monitor never blocks', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const vm = machine();
+  vm.monitor = () => new Promise(() => {});
+  const ack = Promise.withResolvers();
+  vm.destroy = () => ack.promise;
+  let inspections = 0;
+  vm.inspect = async () => (++inspections === 1 ? {} : null);
+  let finished = false;
+  const result = run(vm, {}).then((outcome) => {
+    finished = true;
+    return outcome;
+  });
+  await flush();
+  t.mock.timers.tick(23000);
+  await flush();
+  assert.equal(finished, false);
+  assert.equal(inspections, 0);
+  ack.resolve();
+  await flush();
+  assert.equal(inspections, 0);
+  assert.equal(finished, false);
+  vm.running = false;
+  t.mock.timers.tick(250);
+  await flush();
+  assert.equal(inspections, 1);
+  assert.equal(finished, false);
+  t.mock.timers.tick(250);
+  await flush();
+  assert.equal(finished, true);
+  assert.equal((await result).stopped, true);
+  assert.equal(inspections, 2);
+});
+
+test('no release or result on incomplete shutdown, missing measurement or launch errors', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
   for (const override of [
     {
-      destroy: async () => {
+      async destroy() {
+        this.running = false;
         throw Error();
       },
     },
+    { destroy: async () => {} },
+    { destroy: () => new Promise(() => {}) },
     { inspect: async () => ({}) },
     {
-      monitor: async () => {
+      async inspect() {
+        this.running = true;
+        return null;
+      },
+    },
+    {
+      inspect: async () => {
         throw Error();
       },
     },
+    { inspect: () => new Promise(() => {}) },
     {
       start() {
         throw Error();
       },
+    },
+    {
+      exec: async () => ({
+        output: async () => ({ exitCode: 137, stdout: Buffer.from(JSON.stringify(report)) }),
+      }),
     },
     {
       exec: async () => ({
@@ -156,13 +251,91 @@ test('no release or result on incomplete shutdown, missing measurement, launch o
       a = record();
     await reserve(db, limits(), a);
     await claim(db, a.attempt);
-    const result = await run({ ...machine(), ...override }, {});
+    const pending = run({ ...machine(), ...override }, {});
+    await flush();
+    t.mock.timers.tick(30000);
+    await flush();
+    const result = await pending;
     assert.equal(result.data, null);
     await assert.rejects(settle(db, a, result), /unconfirmed/);
     assert.equal(db.get('result:' + a.attempt).result, 'unconfirmed');
     await assert.rejects(reserve(db, limits(), record()), /concurrency/);
   }
 });
+
+test('inspect cannot borrow a second deadline, late startup cannot trigger exec', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const events = [];
+  t.mock.method(globalThis.console, 'log', (event) => events.push(event));
+  const vm = machine();
+  const ack = Promise.withResolvers();
+  vm.destroy = () => ack.promise;
+  vm.inspect = () => new Promise(() => {});
+  const pending = run(vm, {});
+  await flush();
+  t.mock.timers.tick(29000);
+  vm.running = false;
+  ack.resolve();
+  await flush();
+  t.mock.timers.tick(1000);
+  await flush();
+  assert.equal(events.at(-1).phase, 'inspect');
+  assert.equal(events.at(-1).status, 'timeout');
+  assert.equal((await pending).stopped, false);
+
+  const startup = Promise.withResolvers();
+  let executions = 0;
+  const late = run(
+    {
+      ...machine(),
+      setInactivityTimeout: () => startup.promise,
+      exec() {
+        executions++;
+      },
+    },
+    {},
+  );
+  t.mock.timers.tick(maxWall + 4000);
+  await flush();
+  assert.ok(events.some((e) => e.phase === 'start' && e.status === 'timeout'));
+  assert.equal((await late).measurement, undefined);
+  startup.resolve();
+  await flush();
+  assert.equal(executions, 0);
+});
+test('a timeout before the command or output arrives still destroys once and preserves the reservation', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const events = [];
+  t.mock.method(globalThis.console, 'log', (event) => events.push(event));
+  for (const phase of ['exec', 'output']) {
+    const db = storage(),
+      a = record();
+    await reserve(db, limits(), a);
+    await claim(db, a.attempt);
+    const late = Promise.withResolvers();
+    const vm = machine();
+    const destroy = t.mock.method(vm, 'destroy');
+    const output = { exitCode: 0, stdout: Buffer.from(JSON.stringify(report)) };
+    const read = t.mock.fn(async () => output);
+    vm.exec = async () => (phase === 'exec' ? late.promise : { output: () => late.promise });
+    const pending = run(vm, {});
+    await flush();
+    t.mock.timers.tick(maxWall + 4000);
+    await flush();
+    const outcome = await pending;
+    assert.equal(outcome.stopped, true);
+    assert.equal(outcome.measurement, undefined);
+    assert.equal(outcome.data, null);
+    assert.ok(events.some((e) => e.phase === phase && e.status === 'timeout'));
+    late.resolve(phase === 'exec' ? { output: read } : output);
+    await flush();
+    assert.equal(read.mock.callCount(), 0);
+    assert.equal(destroy.mock.callCount(), 1);
+    await assert.rejects(settle(db, a, outcome), /unconfirmed/);
+    await assert.rejects(reserve(db, limits(), record()), /concurrency/);
+  }
+});
+
 async function probe(t, source) {
   const dir = await mkdtemp(join(tmpdir(), 'oep-budget-'));
   t.after(() => rm(dir, { recursive: true, force: true }));

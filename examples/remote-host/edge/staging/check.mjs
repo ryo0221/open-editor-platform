@@ -581,7 +581,7 @@ for (const local of [false, true])
     },
   );
 
-test('operator mailbox drains SLOTS and recovers a stopped job with a lost monitor exactly once', async (t) => {
+test('operator mailbox drains SLOTS and recovers a stopped job with a lost destroy acknowledgement exactly once', async (t) => {
   const { mf, db, send, tasks } = await setup(t, true, async () =>
     Response.json(
       {
@@ -591,7 +591,7 @@ test('operator mailbox drains SLOTS and recovers a stopped job with a lost monit
         outputBytes: 14,
         data: { ok: true },
       },
-      { headers: { 'x-test-monitor': 'lost' } },
+      { headers: { 'x-test-destroy': 'lost' } },
     ),
   );
   const worker = await mf.getWorker('auth');
