@@ -1,3 +1,4 @@
+import { streamEndpoint } from '../stream.mjs';
 // Run the official MCP client and HTTP transport without listening or making
 // external requests. The verified subject is fixed by this synthetic driver.
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -174,4 +175,38 @@ test('OAuth to MCP read-only via Streamable HTTP', async (t) => {
     assert.equal((await call('refresh', active)).status, 400);
     await assert.rejects(live.callTool({ name: 'list', arguments: {} }), { code: 401 });
   });
+});
+
+test('a display rename during a request is not a grant change', async () => {
+  const run = async (change) => {
+    let step = 0;
+    const expires = Date.now() + 60000;
+    const serve = streamEndpoint({
+      resource,
+      sign: JSON.stringify,
+      tools: () => new Set(['read']),
+      verify: async () => ({
+        owner: 'synthetic',
+        id: 'grant',
+        scope: ['one'],
+        displayName: 'before',
+        expires,
+        ...(step++ ? change : {}),
+      }),
+    });
+    const response = await serve(
+      new Request(resource, {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer synthetic',
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      }),
+    );
+    return response.status;
+  };
+  assert.equal(await run({ displayName: 'after' }), 200);
+  assert.equal(await run({ displayName: 'after', scope: [] }), 401);
 });
