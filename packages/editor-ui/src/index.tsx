@@ -89,7 +89,7 @@ export function Toolbar({
         const controls = Array.from(
           e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),select,input'),
         ).filter((el) => el.offsetParent !== null);
-        const i = controls.indexOf(document.activeElement as HTMLElement);
+        const i = controls.indexOf(e.target as HTMLElement);
         const n =
           e.key === 'Home'
             ? 0
@@ -128,7 +128,8 @@ export function Menu({
   useEffect(() => {
     if (!open) return;
     const out = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false);
+      // Document listeners see the shadow host as target for composed events.
+      if (root.current && !e.composedPath().includes(root.current)) setOpen(false);
     };
     const escape = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return;
@@ -168,7 +169,7 @@ export function Menu({
               '.ep-menu-content button:not(:disabled),.ep-menu-content input,.ep-menu-content select',
             ),
           );
-          const i = els.indexOf(document.activeElement as HTMLElement);
+          const i = els.indexOf(e.target as HTMLElement);
           els[
             e.key === 'Home'
               ? 0

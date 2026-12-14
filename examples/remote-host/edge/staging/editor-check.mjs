@@ -25,13 +25,13 @@ test('owner editor keyboard and selection', async (t) => {
     });
   });
   const sdk = await createHeadless({ timeZone: 'UTC' });
-  async function open(kind) {
+  async function open(kind, shadow = true) {
     await page.goto('https://owner.test/');
     const { content } = sdk.create(kind, 1);
     await page.evaluate(
-      async ({ kind, content }) => {
+      async ({ kind, content, shadow }) => {
         const doc = globalThis.document;
-        const root = doc.body.attachShadow({ mode: 'open' });
+        const root = shadow ? doc.body.attachShadow({ mode: 'open' }) : doc.body;
         const node = doc.createElement('div');
         const style = doc.createElement('link');
         style.rel = 'stylesheet';
@@ -52,10 +52,49 @@ test('owner editor keyboard and selection', async (t) => {
           },
         });
       },
-      { kind, content },
+      { kind, content, shadow },
     );
     return content;
   }
+  for (const shadow of [true, false])
+    await t.test(
+      'native toolbar and menu arrows in ' + (shadow ? 'shadow root' : 'document'),
+      async () => {
+        await open('slide', shadow);
+        const trigger = page.getByRole('button', { name: 'Slide insert options', exact: true });
+        const toolbar = page.getByRole('toolbar').filter({ has: trigger });
+        const controls = toolbar.locator('button:visible:enabled,select:visible,input:visible');
+        await trigger.focus({ timeout: 3000 });
+        await page.keyboard.press('Home');
+        const focused = (locator) =>
+          locator.evaluate((el) => el === el.getRootNode().activeElement);
+        assert.ok(await focused(controls.nth(0)));
+        await page.keyboard.press('ArrowRight');
+        assert.ok(await focused(controls.nth(1)));
+        await page.keyboard.press('ArrowLeft');
+        assert.ok(await focused(controls.nth(0)));
+        await trigger.click();
+        const items = page.locator('[data-editor-menu] button:enabled');
+        await items.first().focus();
+        await page.keyboard.press('ArrowDown');
+        assert.ok(await focused(items.nth(1)));
+        await page.keyboard.press('ArrowUp');
+        assert.ok(await focused(items.nth(0)));
+      },
+    );
+  await t.test('Office exports without a Host provider are visibly disabled', async () => {
+    for (const [kind, label, format] of [
+      ['document', 'Export document', 'DOCX'],
+      ['slide', 'Export visual', 'PPTX'],
+    ]) {
+      await open(kind);
+      await page.getByRole('button', { name: label, exact: true }).click({ timeout: 5000 });
+      const action = page.locator('[data-editor-menu] button').filter({ hasText: format });
+      await action.waitFor({ timeout: 4000 });
+      assert.equal(await action.isDisabled(), true);
+      assert.ok(await action.getAttribute('title'));
+    }
+  });
   await t.test('menu items remain clickable across the shadow boundary', async () => {
     await open('slide');
     const trigger = page.getByRole('button', { name: 'Slide insert options', exact: true });
