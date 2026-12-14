@@ -562,26 +562,47 @@ for (const local of [false, true])
       await open(old.openEditor);
       assert.equal(await page.textContent('.oep-paper h1'), 'Untitled document');
       assert.equal(await page.isVisible('#edit'), false);
+      // The agent's text operations cannot insert rich links. Mount a native
+      // linked block through the same served module under the review page's CSP.
+      const anchor = await page.evaluate(async (content) => {
+        const { mount } = await import('/canvas.js');
+        const block = content.blocks[0];
+        block.rich = [{ text: block.text, link: 'https://external.invalid/page' }];
+        const root = globalThis.document.createElement('div');
+        globalThis.document.body.append(root);
+        const unmount = mount(root, { kind: 'document', content }, () => {});
+        try {
+          const a = root.querySelector('.oep-paper h1 a');
+          return a && { label: a.textContent, href: a.getAttribute('href') };
+        } finally {
+          unmount();
+          root.remove();
+        }
+      }, old.version.content);
+      assert.deepEqual(anchor, { label: 'Untitled document', href: null });
       const hostile = '<script>window.pwned=1</script><img src=x onerror=alert(1)>';
-      const change = await rpc('prepare', {
-        ...docRef,
-        versionId: old.version.versionId,
-        requestId: randomUUID(),
-        summary: '見出しの変更',
-        operations: [
-          {
-            id: 'text.replace',
-            version: '1.0.0',
-            input: {
-              segment: old.version.content.blocks[0].id,
-              start: 0,
-              end: 8,
-              expected: 'Untitled',
-              text: hostile,
+      const rename = (text) =>
+        rpc('prepare', {
+          ...docRef,
+          versionId: old.version.versionId,
+          requestId: randomUUID(),
+          summary: '見出しの変更',
+          operations: [
+            {
+              id: 'text.replace',
+              version: '1.0.0',
+              input: {
+                segment: old.version.content.blocks[0].id,
+                start: 0,
+                end: 8,
+                expected: 'Untitled',
+                text,
+              },
             },
-          },
-        ],
-      });
+          ],
+        });
+      const competing = await rename('Alternative');
+      const change = await rename(hostile);
       const links = await rpc('status', { ...docRef, proposalId: change.proposalId });
       await open(links.openEditor);
       assert.equal(await page.isVisible('#accept'), false);
@@ -623,6 +644,18 @@ for (const local of [false, true])
       );
       await open(old.openEditor);
       assert.equal(await page.textContent('.oep-paper h1'), 'Untitled document');
+      // The saved head has advanced. Never pair it with a proposal from
+      // the old base. Only its pinned read-only link can compare the pair.
+      const stale = await rpc('status', { ...docRef, proposalId: competing.proposalId });
+      assert.equal(stale.status, 'stale');
+      await open(stale.editor);
+      assert.equal(await page.textContent('.source .oep-paper h1'), hostile + ' document');
+      assert.equal(await page.locator('.oep-preview .proposal').count(), 0);
+      assert.equal(await page.isVisible('#accept'), false);
+      await open(stale.openEditor);
+      assert.equal(await page.textContent('.source .oep-change'), 'Untitled document');
+      assert.equal(await page.textContent('.proposal .oep-change'), 'Alternative document');
+      assert.equal(await page.isVisible('#accept'), false);
       for (const [kind, selector] of [
         ['schedule', '.ep-schedule'],
         ['estimate', '.ep-estimate'],
