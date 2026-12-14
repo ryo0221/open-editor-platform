@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { identity } from '../staging/identity.mjs';
+import { digest } from '../staging/common.mjs';
 import { virtualBrowser } from './virtual.mjs';
 import { randomBytes, createHash } from 'node:crypto';
 import { harness } from '../harness.mjs';
@@ -168,6 +170,93 @@ test('local passkey lifecycle and authority at save', async (t) => {
       assert.equal(charged, 0);
       assert.equal((await tryLogin(subject)).subject, subject);
       assert.equal(charged, 1);
+    },
+  );
+  await t.test(
+    'the browser assertion must match the requested subject even before verification',
+    async () => {
+      for (const who of [subject, undefined]) {
+        const tx = {
+          get: () => ({ subject: who, session, until: Date.now() + 60000 }),
+          delete: () => {},
+        };
+        const store = { ctx: { storage: { transaction: (fn) => fn(tx) } } };
+        await assert.rejects(
+          identity(store, subject, {
+            action: 'consume',
+            session,
+            body: { challenge: 'test', subject: 'different' },
+          }),
+          { status: 401 },
+        );
+      }
+    },
+  );
+  await t.test('the credential index must still match even with a valid signature', async () => {
+    const device = ceremonies(
+      {
+        prepare(sql) {
+          if (sql.includes('FROM credential_owner'))
+            return { bind: () => ({ first: async () => 'different' }) };
+          return db.prepare(sql);
+        },
+        batch: db.batch.bind(db),
+      },
+      settings,
+    );
+    const req = await device.discover(session, 'login');
+    await assert.rejects(
+      device.complete(subject, session, req.options.challenge, await sign(req)),
+      /not authorized/,
+    );
+  });
+  await t.test(
+    'valid UV proofs independently exhaust the person and credential budgets',
+    async () => {
+      const pending = new Map();
+      const device = ceremonies(db, { pending });
+      const prove = async (fullKey, corrupt = false) => {
+        const req = await device.discover(session, 'login');
+        const response = await sign(req);
+        if (corrupt) response.response.signature = 'AA';
+        const challenge = req.options.challenge;
+        const writes = [];
+        const storage = {
+          transaction: (fn) =>
+            fn({
+              get: (key) => ({
+                slot: Math.floor(Date.now() / 60000),
+                count: key === fullKey ? 16 : 15,
+              }),
+              put: (key, row) => writes.push([key, row.count]),
+            }),
+        };
+        const result = identity(
+          { ctx: { storage }, env: { DB: db, AUTH_ORIGIN: origin } },
+          subject,
+          {
+            action: 'complete',
+            session,
+            body: { response, challenge },
+            assertion: { ...pending.get(challenge), purpose: 'login' },
+          },
+        );
+        if (corrupt) {
+          await assert.rejects(result, { status: 401 });
+          assert.deepEqual(writes, []);
+        } else if (fullKey) await assert.rejects(result, { status: 429 });
+        else {
+          assert.equal((await result).subject, subject);
+          assert.deepEqual(writes, [
+            ['proof', 16],
+            ['credential:' + digest(first.id), 16],
+          ]);
+        }
+      };
+      await prove('proof', true);
+      await prove('proof');
+      await prove('credential:' + digest(first.id));
+      await prove();
     },
   );
   await t.test('bound and single use assertions', async () => {
