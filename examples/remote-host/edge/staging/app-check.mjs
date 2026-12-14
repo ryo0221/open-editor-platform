@@ -52,21 +52,30 @@ export async function checkApp(browser, connect, doc, proposal, token, hostile) 
     assert.ok(!JSON.stringify(result).includes(token));
     assert.equal(
       result.structuredContent.editor,
-      JSON.parse(result.content[0].text)[name === 'read' ? 'openEditor' : 'editor'],
+      name === 'read'
+        ? JSON.parse(result.content[0].text).display.pending.latest.editor
+        : JSON.parse(result.content[0].text).editor,
     );
     const original = await plain.callTool({ name, arguments: args });
     const clean = (r) => {
       const data = JSON.parse(r.content[0].text);
       delete data.editor;
       delete data.openEditor;
+      delete data.display.pending.latest.preview;
+      delete data.display.pending.latest.editor;
       return data;
     };
     assert.deepEqual(clean(result), clean(original));
     assert.equal(original.structuredContent, undefined);
-    assert.deepEqual(
-      Object.keys(result.structuredContent).sort(),
-      name === 'read' ? ['content', 'editor', 'kind'] : ['content', 'editor', 'kind', 'preview'],
-    );
+    assert.deepEqual(Object.keys(result.structuredContent).sort(), [
+      'content',
+      'display',
+      'editor',
+      'kind',
+      'pending',
+      'preview',
+      ...(name === 'status' ? ['reviewLabel'] : []),
+    ]);
   }
   const context = await browser.newContext({
     offline: true,
@@ -146,7 +155,22 @@ export async function checkApp(browser, connect, doc, proposal, token, hostile) 
       );
     const frame = page.frameLocator('iframe[sandbox]');
     await send(read);
-    assert.equal(await frame.locator('.oep-paper h1').textContent(), 'Untitled document');
+    assert.equal(await frame.locator('.source .oep-paper h1').textContent(), 'Untitled document');
+    assert.equal(await frame.locator('.proposal .oep-change').textContent(), hostile + ' document');
+    assert.match(await frame.locator('.oep-states').textContent(), /版 1.*承認待ち/);
+    await send({
+      structuredContent: {
+        ...read.structuredContent,
+        preview: undefined,
+        pending: false,
+        display: { ...read.structuredContent.display, pending: { count: 1 } },
+      },
+    });
+    await frame.locator('.proposal').waitFor({ state: 'detached' });
+    assert.equal(await frame.locator('.source .oep-paper h1').textContent(), 'Untitled document');
+    const notice = await frame.locator('.oep-states').textContent();
+    assert.match(notice, /承認待ち 1 件.*本人の確認画面/);
+    assert.doesNotMatch(notice, /最新の提案|期限/);
     // The same valid result must be ignored for either wrong dimension
     // of the sender. Wait for actual delivery before checking the DOM.
     const message = { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: status };
@@ -216,7 +240,7 @@ export async function checkApp(browser, connect, doc, proposal, token, hostile) 
     await frame.locator('#open').waitFor({ state: 'hidden' });
     assert.equal(await frame.locator('.oep-preview').count(), 0);
     await send(read);
-    await frame.locator('.oep-paper').waitFor();
+    await frame.locator('.source .oep-paper').waitFor();
     await page.evaluate(() =>
       globalThis.document
         .querySelector('iframe')
@@ -253,9 +277,36 @@ export async function checkBinding(send, resource, session, token, expected) {
       expected,
     );
 }
-export async function checkOtherGrant(connect, proposal) {
-  const client = await connect(caps(mimeType));
-  const status = await client.callTool({ name: 'status', arguments: proposal });
-  assert.equal(status.structuredContent?.omitted, 'web-review');
-  assert.deepEqual(Object.keys(status.structuredContent).sort(), ['editor', 'omitted']);
+export async function checkOtherGrant(connect, proposal, pendingId) {
+  const { artifactId } = proposal;
+  for (const apps of [false, true]) {
+    const client = await connect(apps ? caps(mimeType) : undefined);
+    const call = async (name, args) => {
+      const response = await client.callTool({ name, arguments: args });
+      assert.ok(!response.isError);
+      const text = JSON.parse(response.content[0].text);
+      const serialized = JSON.stringify(response);
+      assert.ok(!serialized.includes(pendingId) && !serialized.includes(proposal.proposalId), name);
+      assert.ok(!serialized.includes('Paragraph 99'), name);
+      return { text, view: response.structuredContent };
+    };
+    for (const proposalId of [proposal.proposalId, pendingId]) {
+      const { text, view } = await call('status', { artifactId, proposalId });
+      assert.deepEqual(Object.keys(text).sort(), ['display', 'editor']);
+      const ticket = new URL(text.editor).hash.slice(1).split('.')[0];
+      assert.equal(JSON.parse(globalThis.Buffer.from(ticket, 'base64url').toString())[1], null);
+      if (apps) assert.deepEqual(view, { editor: text.editor, omitted: 'web-review' });
+    }
+    const read = await call('read', { artifactId });
+    assert.equal(read.view?.preview, undefined);
+    const list = await call('list', {});
+    for (const display of [
+      read.text.display,
+      list.text.items.find((i) => i.artifactId === artifactId).display,
+      ...(apps ? [read.view.display] : []),
+    ]) {
+      assert.deepEqual(display.pending, { count: 1 });
+      assert.match(display.note, /本人の確認画面/);
+    }
+  }
 }

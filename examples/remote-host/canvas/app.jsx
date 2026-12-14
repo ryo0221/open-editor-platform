@@ -50,7 +50,8 @@ function show(result) {
           : '表示上限を超えました。本人の確認画面から開いてください。';
       return;
     }
-    unmount = mount(container, { kind, content, preview }, failed);
+    const { display, reviewLabel, pending } = result.structuredContent;
+    unmount = mount(container, { kind, content, preview, display, reviewLabel, pending }, failed);
     link = url.href;
     open.hidden = !openLinks;
     notice.textContent = openLinks

@@ -49,8 +49,10 @@ export function negotiate(web, reader, body, request) {
     result(name, response) {
       const { canvas, ...text } = response;
       const content = [{ type: 'text', text: JSON.stringify(bounded(text, stagingLimit)) }];
-      const editor = name === 'read' ? text.openEditor : text.editor;
-      const view = name === 'read' ? { kind: text.kind, content: text.version.content } : canvas;
+      const editor =
+        name === 'read' ? (text.display?.pending.latest?.editor ?? text.openEditor) : text.editor;
+      const view =
+        name === 'read' ? (canvas ?? { kind: text.kind, content: text.version.content }) : canvas;
       // Fall back to a verified web link if duplicating a large read exceeds the output budget.
       const fallback = {
         content,
@@ -60,7 +62,13 @@ export function negotiate(web, reader, body, request) {
         },
       };
       if (!view) return fallback;
-      const structuredContent = { ...view, editor };
+      const structuredContent = {
+        ...view,
+        editor,
+        display: view.display ?? text.display,
+        reviewLabel: text.label,
+        pending: name === 'read' ? !!view.preview : text.status === 'pending',
+      };
       try {
         return bounded({ content, structuredContent }, stagingLimit);
       } catch (error) {

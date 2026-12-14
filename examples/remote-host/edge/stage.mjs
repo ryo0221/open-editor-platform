@@ -50,8 +50,12 @@ function stage(store, user, snapshot) {
     },
     put(subject, collection, id, value) {
       check(subject === owner, 'wrong-owner', 403);
-      if (collection === 'proposal' && value.status === 'pending')
+      if (collection === 'proposal' && value.status === 'pending') {
         value = { ...value, sourceGrant: user };
+        // The first proposal must see its own staged grant under the same
+        // live() checks as subsequent status reads. Publication still guards it.
+        proposals.push({ key: id, ...value });
+      }
       if (collection === 'head') {
         const sequence = (snapshot.artifacts.find((a) => a.id === id)?.head ?? 0) + 1;
         value = { ...value, sequence };

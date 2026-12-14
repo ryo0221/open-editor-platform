@@ -8,7 +8,7 @@ let ticket = location.hash.slice(1),
 const json = (value) => JSON.stringify(value, null, 2);
 const status = {
   revoked: '提案者の権限が変わりました',
-  pending: '確認待ち',
+  pending: '承認待ち',
   accepted: '採用済み',
   rejected: '拒否済み',
   expired: '期限切れ',
@@ -119,25 +119,43 @@ async function display() {
       : review
         ? status[review.status]
         : '保存版の確認';
+  const { display } = data;
+  const latest = display?.pending.latest;
+  el('latest').hidden = !latest || latest.proposalId === review?.proposalId;
+  if (latest) el('latest').href = latest.editor;
+  else el('latest').removeAttribute('href');
+  el('title').textContent = review?.label ?? display?.label ?? el('title').textContent;
   el('version').textContent = head.artifactId + ' / ' + head.versionId;
   el('summary').textContent = review
-    ? review.author + ' · ' + review.summary + ' · 元の版 ' + review.base
+    ? review.proposedBy +
+      ' · ' +
+      review.summary +
+      (review.status === 'pending'
+        ? ' · 期限 ' + new Date(review.expires).toLocaleString('ja-JP')
+        : '')
     : '';
   if (!el('canvas')) {
     el('before').textContent = json(content);
     el('candidate').hidden = !review;
     el('after').textContent = json(preview) ?? '';
   }
-  el('changes').hidden = !review;
-  el('diff').textContent = json(review?.diff) ?? '';
+  el('changes').hidden = !review && !data.pendingDiff;
+  el('diff').textContent = json(review?.diff ?? data.pendingDiff) ?? '';
   if (el('canvas')) {
     const { mount } = await import('/canvas.js');
     el('canvas').replaceChildren();
     // Only label the proposal's own base as the before image.
-    const compare = review && review.base === head.versionId;
+    const compare = review ? review.base === head.versionId : latest?.base === head.versionId;
     unmount = mount(
       el('canvas'),
-      { kind: head.kind, content, preview: compare ? preview : undefined },
+      {
+        kind: head.kind,
+        content,
+        preview: compare ? preview : undefined,
+        display,
+        reviewLabel: review?.label,
+        pending: review ? review.status === 'pending' : !!latest,
+      },
       unavailable,
     );
   }
@@ -206,4 +224,17 @@ if (csrf)
     el('error').textContent = '表示できません。本人確認とリンクの期限を確認してください。';
   });
 
-if (el('canvas')) globalThis.addEventListener('hashchange', () => location.reload());
+// Text-only hosts keep their owner credential in memory. Follow the signed
+// ticket in this tab, hiding the previous decision controls before any I/O.
+globalThis.addEventListener('hashchange', () => {
+  if (
+    el('canvas') ||
+    !shown ||
+    el('work').hidden ||
+    document.querySelector('#work button:disabled')
+  )
+    return location.reload();
+  ticket = location.hash.slice(1);
+  el('work').hidden = true;
+  display().catch(() => location.reload());
+});

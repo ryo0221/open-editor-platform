@@ -180,6 +180,7 @@ test('delegated creation, proposal and independent human review', async (t) => {
   const first = await prepare('本人が確認する変更案');
   await t.test('only a reviewed decision from the same human session may save', async () => {
     assert.equal(first.status.status, 'pending');
+    assert.equal(first.result.display.label, '版 1 への提案・承認待ち');
     assert.deepEqual((await read()).version, before.version);
     assert.deepEqual(await rpc('prepare', first.args), first.result);
     await rpc('prepare', { ...first.args, summary: '別の要求' }, true);
@@ -358,7 +359,8 @@ test('delegated creation, proposal and independent human review', async (t) => {
       await post('accept', p.decision, {}, 409);
       assert.equal(await count(), n + 1);
       assert.equal((await read()).version.versionId, p.decision.versionId);
-      assert.equal((await rpc('status', p.ref)).status, 'revoked');
+      assert.deepEqual(Object.keys(await rpc('status', p.ref)).sort(), ['display', 'editor']);
+      assert.equal((await post('view', { ticket: p.ticket })).review.status, 'revoked');
     },
   );
   await t.test('logout during view suppresses content, preview and proof', async () => {
@@ -443,6 +445,13 @@ test('delegated creation, proposal and independent human review', async (t) => {
     assert.equal(await count(), n);
     const fresh = await agent(['oep:read'], [artifactId]);
     assert.equal((await fresh.rpc('read', { artifactId })).version.versionId, p.decision.versionId);
-    assert.equal((await fresh.rpc('status', p.ref)).status, 'revoked');
+    assert.deepEqual(Object.keys(await fresh.rpc('status', p.ref)).sort(), ['display', 'editor']);
+    const session = await login();
+    const view = await post(
+      'view',
+      { ticket: p.ticket },
+      { cookie: session, 'x-oep-csrf': await csrfFor(session) },
+    );
+    assert.equal(view.review.status, 'revoked');
   });
 });

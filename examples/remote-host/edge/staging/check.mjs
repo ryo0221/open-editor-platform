@@ -479,6 +479,7 @@ for (const local of [false, true])
           },
         ],
       });
+      assert.equal(proposal.display.label, '版 1 への提案・承認待ち');
       const { editor, status } = await rpc('status', {
         artifactId,
         proposalId: proposal.proposalId,
@@ -618,6 +619,19 @@ for (const local of [false, true])
       const competing = await rename('Alternative');
       const change = await rename(hostile);
       const links = await rpc('status', { ...docRef, proposalId: change.proposalId });
+      const pendingRead = await rpc('read', docRef);
+      assert.equal(pendingRead.display.label, '版 1');
+      assert.equal(pendingRead.display.pending.count, 2);
+      assert.equal(pendingRead.display.pending.latest.proposalId, change.proposalId);
+      assert.match(pendingRead.display.note, /版 1 への提案・承認待ち/);
+      assert.equal(
+        (await rpc('list', {})).items.find((x) => x.artifactId === docRef.artifactId).display
+          .pending.count,
+        2,
+      );
+      await open(pendingRead.openEditor);
+      assert.equal(await page.textContent('.proposal .oep-change'), hostile + ' document');
+      assert.equal(await page.isVisible('#accept'), false);
       const sessionId = await checkApp(
         context.browser(),
         (caps) => clientFor(main.access_token, caps),
@@ -668,8 +682,21 @@ for (const local of [false, true])
       assert.equal(await page.textContent('.oep-paper h1'), 'Untitled document');
       // The saved head has advanced. Never pair it with a proposal from
       // the old base. Only its pinned read-only link can compare the pair.
+      assert.equal((await rpc('read', docRef)).display.label, '版 2');
       const stale = await rpc('status', { ...docRef, proposalId: competing.proposalId });
       assert.equal(stale.status, 'stale');
+      const capable = await clientFor(main.access_token, {
+        extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } },
+      });
+      for (const proposalId of [change.proposalId, competing.proposalId]) {
+        const response = await capable.callTool({
+          name: 'status',
+          arguments: { ...docRef, proposalId },
+        });
+        assert.equal(JSON.parse(response.content[0].text).display.number, 2);
+        assert.equal(response.structuredContent.display.label, '版 1');
+        assert.equal(response.structuredContent.content.blocks[0].text, 'Untitled document');
+      }
       await open(stale.editor);
       assert.equal(await page.textContent('.source .oep-paper h1'), hostile + ' document');
       assert.equal(await page.locator('.oep-preview .proposal').count(), 0);
@@ -741,10 +768,14 @@ for (const local of [false, true])
       const code = await issue(person, true, docRef.artifactId);
       const prior = await exchange(code);
       await checkBinding(send, resource, sessionId, prior.access_token, false);
-      await checkOtherGrant((caps) => clientFor(prior.access_token, caps), {
-        ...docRef,
-        proposalId: change.proposalId,
-      });
+      await checkOtherGrant(
+        (caps) => clientFor(prior.access_token, caps),
+        {
+          ...docRef,
+          proposalId: change.proposalId,
+        },
+        maxProposal.proposalId,
+      );
       await exchange(code, 400);
       await denied(prior.access_token);
       assert.equal((await rpc('read', { artifactId })).version.contentHash, source.contentHash);

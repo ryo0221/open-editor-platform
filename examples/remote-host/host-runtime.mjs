@@ -1,3 +1,4 @@
+import { artifactStates } from './artifact-state.mjs';
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { check } from './failure.mjs';
@@ -98,10 +99,16 @@ export function hostRuntime({
       return reply;
     };
     if (action === 'catalog') return { kinds, ...(args.kind ? describe(args.kind) : {}) };
+    let labels;
+    const states = () =>
+      (labels ??= artifactStates(store, owner, state, link, role === 'human' ? null : actor));
     if (action === 'list') {
       const offset = args.offset ?? 0;
       const page = store.page(owner, 'head', offset, user.scope);
-      return { items: page.slice(0, 20), next: page.length === 21 ? offset + 20 : null };
+      return {
+        items: page.slice(0, 20).map((h) => ({ ...h, display: states().summary(h) })),
+        next: page.length === 21 ? offset + 20 : null,
+      };
     }
     let { artifactId: id, proposalId: pid } = args;
     const human = role === 'human';
@@ -132,12 +139,27 @@ export function hostRuntime({
         : currentMeta;
     if (action === 'read') {
       const v = args.versionId ? await loadBody(version(owner, id, args.versionId)) : current;
-      return fit({
+      const display = states().summary(h, v);
+      const latest = display.pending.latest;
+      const result = fit({
         kind: h.kind,
+        display,
         version: v,
         editor: link(owner, id, null),
         openEditor: link(owner, id, null, v.versionId),
       });
+      if (args.canvas && latest?.author === actor && latest.base === v.versionId) {
+        const p = await loadBody(proposal(owner, id, latest.proposalId));
+        try {
+          return fit({
+            ...result,
+            canvas: { kind: h.kind, content: v.content, preview: p.prepared.result },
+          });
+        } catch (e) {
+          if (e.message !== 'resource-limit:output') throw e;
+        }
+      }
+      return result;
     }
     if (action === 'history') {
       const items = [];
@@ -149,9 +171,20 @@ export function hostRuntime({
       return { items, next: v?.versionId ?? null };
     }
     if (action === 'status' || action === 'view') {
-      const p = pid ? await loadBody(proposal(owner, id, pid)) : null;
+      const row = pid ? proposal(owner, id, pid) : null;
+      // Do not fetch or serialize another delegation's proposal. Only the
+      // signed-in owner may resolve an artifact-only handoff to a review.
+      if (action === 'status' && row && row.actor !== actor) {
+        return fit({
+          display: states().summary(h),
+          editor: link(owner, id, null),
+          ...(args.canvas ? { canvas: null } : {}),
+        });
+      }
+      const p = row ? await loadBody(row) : null;
       const review = p
         ? {
+            ...states().describe(p, h),
             proposalId: pid,
             status: state(p, h),
             author: p.actor,
@@ -166,6 +199,7 @@ export function hostRuntime({
         : null;
       if (action === 'status') {
         const status = fit({
+          display: states().summary(h),
           ...review,
           editor: link(owner, id, pid),
           openEditor: link(owner, id, pid, p.base),
@@ -173,10 +207,13 @@ export function hostRuntime({
         // Only the trusted transport sets this flag after capability negotiation.
         // Read the proposal and its actual base under the same authorization snapshot.
         if (args.canvas !== true) return status;
-        // Consent to read the same artifact does not transfer another grant's draft.
-        if (p.actor !== actor) return { ...status, canvas: null };
         const base = await loadBody(version(owner, id, p.base));
-        const canvas = { kind: h.kind, content: base.content, preview: p.prepared.result };
+        const canvas = {
+          kind: h.kind,
+          content: base.content,
+          preview: p.prepared.result,
+          display: states().summary(h, base),
+        };
         try {
           return fit({ ...status, canvas });
         } catch (error) {
@@ -184,15 +221,26 @@ export function hostRuntime({
           return status;
         }
       }
+      const viewed = pinned ? await loadBody(version(owner, id, pinned)) : current;
+      const display = states().summary(h, viewed);
+      const latest = display.pending.latest;
+      const hint =
+        !p && latest?.base === viewed.versionId
+          ? await loadBody(proposal(owner, id, latest.proposalId))
+          : null;
+      const preview = (p ?? hint)?.prepared.result;
+      const pendingDiff = hint?.prepared.diff;
       if (pinned) {
         check(!p || p.base === pinned, 'invalid-link', 403);
-        const v = await loadBody(version(owner, id, pinned));
+        const v = viewed;
         return fit({
           readOnly: true,
           head: { kind: h.kind, ...metadata(v) },
           content: v.content,
           review,
-          preview: p?.prepared.result,
+          display,
+          preview,
+          pendingDiff,
         });
       }
       const undoVersion =
@@ -204,7 +252,9 @@ export function hostRuntime({
         content: current.content,
         review,
         undoVersion,
-        preview: p?.prepared.result,
+        display,
+        preview,
+        pendingDiff,
         ...describe(h.kind),
         proof: store.sign('review', actor, args.ticket, h, p),
       });
@@ -245,7 +295,12 @@ export function hostRuntime({
       fit({ v });
       return commit(() => {
         publish(owner, args.kind, v);
-        return { artifactId: v.artifactId, versionId: v.versionId, contentHash: v.contentHash };
+        return {
+          artifactId: v.artifactId,
+          versionId: v.versionId,
+          contentHash: v.contentHash,
+          display: { number: 1, label: '版 1' },
+        };
       });
     }
     check(args.versionId === h.versionId, 'stale-source', 409);
@@ -275,7 +330,13 @@ export function hostRuntime({
           status: 'pending',
           expires: now() + 900_000,
         });
-        return { artifactId: id, proposalId: key, versionId: h.versionId };
+        const saved = store.get(owner, 'proposal', key);
+        return {
+          artifactId: id,
+          proposalId: key,
+          versionId: h.versionId,
+          display: { ...states().describe(saved, h), expires: saved.expires, author: saved.actor },
+        };
       });
     }
     check(human && ['undo', 'accept', 'reject'].includes(action), 'human-only', 403);

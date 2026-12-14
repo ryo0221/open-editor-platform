@@ -1,3 +1,24 @@
+.oep-states {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+  color: #34504b;
+  font: 14px/1.55 system-ui;
+}
+.oep-states strong {
+  background: #e8f2ef;
+  color: #0e5246;
+  border-radius: 6px;
+  padding: 4px 9px;
+}
+.oep-states span {
+  color: #75400f;
+  background: #fff1d5;
+  border-radius: 6px;
+  padding: 4px 9px;
+}
 .oep-preview {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 345px), 1fr));

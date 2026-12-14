@@ -28,10 +28,12 @@ function memory(_, secret) {
       return [...entries]
         .filter(([k]) => {
           const [s, c, id] = JSON.parse(k);
-          return owner === s && collection === c && scope.includes(id);
+          return owner === s && collection === c && (scope === '*' || scope.includes(id));
         })
         .slice(offset, offset + 21)
-        .map(([, v]) => v);
+        .map(([key, v]) =>
+          collection === 'proposal' ? { ...v, proposalId: JSON.parse(key)[2] } : v,
+        );
     },
     atomic: (fn) => fn(),
     close: () => entries.clear(),
