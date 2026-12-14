@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { Failure } from './failure.mjs';
-import { bounded } from './host-runtime.mjs';
+import { bounded, stagingLimit } from './host-runtime.mjs';
 export const id = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
 const artifactId = id,
   versionId = id,
@@ -45,8 +45,8 @@ const tools = {
     edit,
   ],
   status: [
-    'Get a proposal diff and decision. Show openEditor as 「Editor で開く」 (read-only, 5 min) and editor for separate human review.',
-    { artifactId, proposalId },
+    'Poll a background operation with jobId alone, or get a proposal diff and decision. Show openEditor as 「Editor で開く」 (read-only, 5 min) and editor for separate human review.',
+    { artifactId: artifactId.optional(), proposalId: proposalId.optional(), jobId: id.optional() },
   ],
   history: [
     'Read saved version metadata, newest first. Pass next as versionId for the next page.',
@@ -68,7 +68,7 @@ export const web = {
 };
 export { readJson } from './read-json.mjs';
 export const failure = (e) => (e instanceof Failure ? e : new Failure('request-failed', 500));
-export function toolServer(call, context, allowed, withWeb = true, apps) {
+export function toolServer(call, context, allowed, withWeb = true, apps, large = false) {
   const server = new McpServer({ name: 'oep-reference', version: '0.1.0' });
   apps?.register(server);
   for (const [name, [description, schema]] of Object.entries(tools)) {
@@ -82,9 +82,16 @@ export function toolServer(call, context, allowed, withWeb = true, apps) {
       },
       async (args) => {
         try {
+          if (
+            name === 'status' &&
+            !(args.jobId
+              ? !args.artifactId && !args.proposalId
+              : args.artifactId && args.proposalId)
+          )
+            throw new Failure('invalid-input');
           const response = await call(context, name, args);
-          if (apps?.tools.has(name)) return apps.result(name, response);
-          const data = bounded(response);
+          if (apps?.tools.has(name) && !args.jobId) return apps.result(name, response);
+          const data = bounded(response, large ? stagingLimit : undefined);
           return { content: [{ type: 'text', text: JSON.stringify(data) }] };
         } catch (e) {
           const error = failure(e);

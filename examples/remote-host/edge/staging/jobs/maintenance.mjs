@@ -26,7 +26,7 @@ export async function inspectJob(machine, storage, attempt) {
   const receipt = await storage.get('receipt');
   if (
     receipt?.attempt !== attempt ||
-    !measured(receipt.measurement) ||
+    !measured(receipt.measurement, receipt.kind) ||
     machine?.running !== false ||
     (await machine.inspect()) !== null ||
     machine.running !== false
@@ -89,7 +89,9 @@ export async function maintain(storage, command, inspect) {
         ) {
           const unstarted = row.claimed === false && !prior;
           const confirmed =
-            row.claimed === true && receipt?.attempt === attempt && measured(receipt.measurement);
+            row.claimed === true &&
+            receipt?.attempt === attempt &&
+            measured(receipt.measurement, record.kind);
           if (unstarted || confirmed) {
             result = unstarted ? 'not-started' : 'stopped';
             await tx.put('recovery:' + attempt, {

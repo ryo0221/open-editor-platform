@@ -1,0 +1,16 @@
+{
+  "light": {
+    "operations": 100,
+    "ioMiB": 1,
+    "wallMs": 10000,
+    "cpuSeconds": 5,
+    "instance": { "vcpu": 1, "memoryMib": 512, "diskMb": 2000 }
+  },
+  "heavy": {
+    "operations": 100,
+    "ioMiB": 6,
+    "wallMs": 30000,
+    "cpuSeconds": 20,
+    "instance": { "vcpu": 2, "memoryMib": 1024, "diskMb": 4000 }
+  }
+}

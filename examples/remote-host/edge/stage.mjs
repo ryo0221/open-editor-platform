@@ -92,7 +92,7 @@ function stage(store, user, snapshot) {
     const added = writes.filter(
       (w) => !expected.some((e) => w.collection === e.collection && w.id === e.id),
     );
-    check(snapshot.entries.length + added.length <= 200, 'trial-storage-limit', 413);
+    check(snapshot.entries.length + added.length <= 4096, 'trial-storage-limit', 413);
     return {
       user,
       author,

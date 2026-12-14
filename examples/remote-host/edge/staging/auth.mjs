@@ -1,3 +1,5 @@
+import { executePending } from './jobs/async.mjs';
+import { collect } from './bodies.mjs';
 export { Slots, Job } from './jobs/objects.mjs';
 import { poll } from './jobs/maintenance.mjs';
 import { toSlots } from './jobs/transport.mjs';
@@ -36,6 +38,12 @@ function requireKeys(env) {
   );
 }
 export class Authorization extends ProductStore {
+  async alarm() {
+    await executePending(this.ctx.storage, async (user, action, args) => {
+      check(this.ctx.id.equals(this.env.AUTH.idFromName(user.owner)), 'unauthorized', 401);
+      return dispatch(this, user.owner, true)(user, action, args);
+    });
+  }
   provider() {
     const issuer = this.env.AUTH_ORIGIN;
     const resource = this.env.MCP_ORIGIN + '/mcp';
@@ -180,6 +188,7 @@ export default {
   ...handler,
   async scheduled(_, env) {
     await poll(env.DB, (body) => toSlots(env.SLOTS, body));
+    await collect(env.DB, env.BODIES);
   },
 };
 function csrf(env, nonce) {

@@ -50,7 +50,11 @@ export function streamEndpoint({
       const original = sign(reader);
       const granted = tools(reader);
       let created;
-      const body = await readJson(request.body ?? [], request.headers.get('content-type'));
+      const body = await readJson(
+        request.body ?? [],
+        request.headers.get('content-type'),
+        negotiate ? 2 * 1024 * 1024 : undefined,
+      );
       const apps = negotiate?.(reader, body, request);
       const call = async (_, name, args) => {
         check(granted.has(name), 'forbidden', 403);
@@ -58,7 +62,7 @@ export function streamEndpoint({
         if (name === 'create') created = data.artifactId;
         return data;
       };
-      server = toolServer(call, {}, granted, withWeb, apps);
+      server = toolServer(call, {}, granted, withWeb, apps, !!negotiate);
       const transport = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,

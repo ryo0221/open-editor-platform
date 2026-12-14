@@ -68,7 +68,7 @@ function machine() {
         assert.deepEqual(opts, { stdout: 'ignore', stderr: 'ignore' });
         return this.probe();
       }
-      assert.deepEqual(args, ['/usr/bin/python3', '-I', '-B', '/job/supervise.py']);
+      assert.deepEqual(args, ['/usr/bin/python3', '-I', '-B', '/job/supervise.py', 'light']);
       assert.ok(!opts.env);
       return this.command();
     },
@@ -124,12 +124,16 @@ test('missing quotas, unsupported class and oversized jobs fail before startup',
     await assert.rejects(reserve(storage(), bad, record()), /configuration/);
   assert.throws(() => admission({ kind: 'cad', task: 'create' }), /class/);
   assert.throws(
-    () => admission({ kind: 'slide', task: 'prepare', proposal: { operations: Array(11) } }),
+    () => admission({ kind: 'slide', task: 'prepare', proposal: { operations: Array(101) } }),
     /class/,
   );
   assert.throws(
     () =>
-      admission({ kind: 'slide', task: 'accept', prepared: { record: { operations: Array(11) } } }),
+      admission({
+        kind: 'slide',
+        task: 'accept',
+        prepared: { record: { operations: Array(101) } },
+      }),
     /class/,
   );
   assert.throws(
@@ -658,4 +662,100 @@ test('the supervisor denies socket creation before any connection', async (t) =>
     `import {createSocket} from 'node:dgram';const s=createSocket('udp4');s.once('error',e=>console.log(JSON.stringify({code:e.code})));s.bind(0,'127.0.0.1',()=>{s.close();console.log(JSON.stringify({code:'opened'}))})`,
   );
   assert.equal(r.data.code, 'EPERM');
+});
+
+test('only trusted catalog declarations select the larger machine and budget', async () => {
+  const job = { task: 'create', kind: 'fixture', jobClass: 'heavy' };
+  assert.equal(admission(job, [{ kind: 'fixture' }]).name, 'light');
+  assert.equal(admission(job, [{ kind: 'fixture', jobClass: 'bogus' }]).name, 'light');
+  const entries = [{ kind: 'fixture', jobClass: 'heavy' }];
+  const profile = admission({ ...job, value: 'x'.repeat(maxBytes) }, entries);
+  assert.equal(profile.name, 'heavy');
+  assert.equal(profile.wallMs, 30000);
+  assert.equal(profile.instance.memoryMib, 1024);
+  assert.equal(profile.instance.vcpu, 2);
+  const vm = machine();
+  vm.start = function ({ instance, enableInternet }) {
+    assert.deepEqual(instance, profile.instance);
+    assert.equal(enableInternet, false);
+    this.running = true;
+  };
+  vm.exec = async (args, opts) => {
+    if (args[0] === '/usr/bin/true') return vm.probe();
+    assert.equal(args.at(-1), 'heavy');
+    assert.ok(!opts.env);
+    return {
+      output: async () => ({
+        exitCode: 0,
+        stdout: Buffer.from(
+          JSON.stringify({ ...report, peakKiB: 700000, processingMs: 20000, cpuUs: 10000000 }),
+        ),
+      }),
+    };
+  };
+  assert.deepEqual((await run(vm, job, entries)).data, report.data);
+  assert.throws(() => admission({ ...job, value: 'x'.repeat(profile.bytes) }, entries), /input/);
+  const db = storage();
+  await reserve(db, { ...limits(), concurrency: 1 }, record());
+  await assert.rejects(reserve(db, { ...limits(), concurrency: 1 }, record('two')), /concurrency/);
+});
+
+test('a mismatched job cannot spend the reserved fingerprint', async () => {
+  const db = storage();
+  const request = { ...record(), fingerprint: 'reserved' };
+  await reserve(db, limits(), request);
+  assert.equal(await claim(db, request.attempt, 'changed'), false);
+  assert.equal(await claim(db, request.attempt, 'reserved'), true);
+});
+
+test('a heavy request returns an id before execution; status and retries are delegation-bound', async () => {
+  const { submit, jobStatus, executePending } = await import('./async.mjs');
+  const values = new Map();
+  const db = {
+    get: (k) => structuredClone(values.get(k)),
+    put: (k, v) => values.set(k, structuredClone(v)),
+    delete: (k) => values.delete(k),
+    transaction: (fn) => fn(db),
+    setAlarm: () => {},
+    deleteAlarm: () => {},
+  };
+  const user = {
+    id: 'grant',
+    owner: 'owner',
+    identityEpoch: 1,
+    productEpoch: 1,
+    scope: ['item'],
+    expires: Date.now() + 300000,
+  };
+  const args = { requestId: 'one', artifactId: 'item', summary: 'x'.repeat(70000) };
+  const first = await submit(db, user, 'prepare', args);
+  assert.equal(first.status, 'accepted');
+  assert.equal((await submit(db, user, 'prepare', args)).jobId, first.jobId);
+  await assert.rejects(submit(db, user, 'prepare', { ...args, requestId: 'two' }), /concurrency/);
+  await assert.rejects(submit(db, user, 'prepare', { ...args, summary: 'changed' }), /conflict/);
+  const job = () => jobStatus(db, user, first.jobId);
+  let runs = 0;
+  const execute = async (_, action, data) => {
+    runs++;
+    assert.deepEqual(data, args);
+    assert.equal(action, 'prepare');
+    assert.equal((await job()).status, 'running');
+    return { artifactId: 'item', proposalId: 'proposal' };
+  };
+  await executePending(db, execute);
+  await executePending(db, execute);
+  assert.equal(runs, 1);
+  assert.equal((await job()).status, 'completed');
+  assert.equal((await job()).result.proposalId, 'proposal');
+  for (const change of [{ id: 'other' }, { scope: [] }, { identityEpoch: 2 }, { productEpoch: 2 }])
+    await assert.rejects(jobStatus(db, { ...user, ...change }, first.jobId), /not-found/);
+  const expired = await submit(db, { ...user, expires: Date.now() - 1 }, 'prepare', {
+    ...args,
+    requestId: 'expired',
+  });
+  await executePending(db, async () => {
+    runs++;
+  });
+  assert.equal(runs, 1);
+  assert.equal((await jobStatus(db, user, expired.jobId)).error, 'unauthorized');
 });

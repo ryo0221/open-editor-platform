@@ -65,6 +65,7 @@ async function setup(t, local, execute = supervise, ready = () => true) {
           ...(name !== 'auth' ? { scriptName: 'auth' } : {}),
         },
       },
+      r2Buckets: name === 'auth' ? ['BODIES'] : [],
       d1Databases: name === 'auth' ? ['DB'] : [],
       async outboundService(request) {
         assert.ok(local && name === 'auth' && request.url === 'https://job.invalid/');
@@ -81,7 +82,7 @@ async function setup(t, local, execute = supervise, ready = () => true) {
   const db = await mf.getD1Database('DB', 'auth');
   const sql = (
     await Promise.all(
-      ['0001', '0002', '0003'].map((id) =>
+      ['0001', '0002', '0003', '0004'].map((id) =>
         readFile(new URL('./migrations/' + id + '.sql', import.meta.url), 'utf8'),
       ),
     )
@@ -190,13 +191,20 @@ test('a storage receipt and a guarded publication must commit together', async (
   const event = db.prepare(
     "INSERT INTO host_event(subject,revision,actor,action,artifact,request,allowed) VALUES (?,1,'human','reject','id','request',?)",
   );
-  const receipt = db
-    .prepare('INSERT INTO storage_event VALUES (?,?,1,100)')
-    .bind(randomUUID(), subject);
+  const attempt = randomUUID();
+  await db
+    .prepare("INSERT INTO storage_hold VALUES(?,?,'day','month',1024,1024,'reserved')")
+    .bind(attempt, subject)
+    .run();
+  const receipt = db.prepare('INSERT INTO storage_event VALUES (?,?,1,100)').bind(attempt, subject);
   await assert.rejects(event.bind(subject, 1).run(), /missing_storage_event/);
   await assert.rejects(db.batch([receipt, event.bind(subject, 0)]), /publication_authorized/);
   assert.equal(await db.prepare('SELECT count(*) AS n FROM storage_event').first('n'), 0);
+  const charge = () =>
+    db.prepare('SELECT charged FROM storage_hold WHERE attempt=?').bind(attempt).first('charged');
+  assert.equal(await charge(), 1024);
   await db.batch([receipt, event.bind(subject, 1)]);
+  assert.equal(await charge(), 100);
   assert.equal(await db.prepare('SELECT count(*) AS n FROM storage_event').first('n'), 1);
 });
 test('redemption checks both generations before inserting a session', async (t) => {
@@ -680,6 +688,35 @@ for (const local of [false, true])
         await page.waitForSelector(selector);
         assert.equal(await page.isVisible('#edit'), false);
       }
+      const hundred = {
+        ...docRef,
+        versionId: (await rpc('read', docRef)).version.versionId,
+        requestId: randomUUID(),
+        summary: '100 paragraphs',
+        operations: Array.from({ length: 100 }, (_, i) => ({
+          id: 'block.insert',
+          version: '1.0.0',
+          input: { id: 'paragraph-' + i, type: 'paragraph', text: 'Paragraph ' + i },
+        })),
+      };
+      const maxProposal = await rpc('prepare', hundred);
+      assert.ok(maxProposal.proposalId);
+      const jobCount = tasks.length;
+      const plain = await clientFor(main.access_token);
+      assert.equal(
+        (
+          await plain.callTool({
+            name: 'prepare',
+            arguments: {
+              ...hundred,
+              requestId: randomUUID(),
+              operations: [...hundred.operations, hundred.operations[0]],
+            },
+          })
+        ).isError,
+        true,
+      );
+      assert.equal(tasks.length, jobCount);
       const second = await register();
       const other = await exchange(await issue(second, false));
       assert.ok(!other.refresh_token);
@@ -805,4 +842,129 @@ test('operator mailbox drains SLOTS and recovers a stopped job with a lost destr
   assert.deepEqual(tasks, ['create']);
   assert.equal((await submit()).status, 503);
   assert.deepEqual(tasks, ['create', 'create']);
+});
+
+test('large bodies and binary assets use owner-scoped R2 references, atomic charges and orphan-only collection', async (t) => {
+  const { mf, db } = await setup(t, false);
+  const bucket = await mf.getR2Bucket('BODIES', 'auth');
+  const { bodies, collect } = await import('./bodies.mjs');
+  const { hold } = await import('./jobs/accounting.mjs');
+  const { publish } = await import('../publication.mjs');
+  const owner = random(),
+    grant = random(),
+    attempt = random(),
+    artifact = random();
+  const body = bodies({ BODIES: bucket, DB: db }, owner, (parts) => hash(JSON.stringify(parts)));
+  const content = {
+    large: 'x'.repeat(1300000),
+    blocks: [
+      'data:text/plain;base64,hello',
+      'data:text/plain;base64,',
+      'data:image/png;base64,QQ',
+      'data:image/png;base64,QQ== ',
+    ].map((text) => ({ text })),
+    image: 'data:image/png;base64,AQID',
+  };
+  const plan = {
+    user: {
+      id: grant,
+      owner,
+      role: 'agent',
+      identityEpoch: 1,
+      productEpoch: 1,
+      expires: Date.now() + 300000,
+      create: true,
+    },
+    id: artifact,
+    action: 'create',
+    revision: 0,
+    expected: [],
+    request: random(),
+    writes: [
+      { id: 'v', collection: 'version', body: JSON.stringify({ artifactId: artifact, content }) },
+    ],
+  };
+  const upload = body.plan(plan);
+  await db.batch([
+    db.prepare('INSERT INTO identity VALUES(?,1)').bind(owner),
+    db.prepare("INSERT INTO entitlement VALUES(?,'oep',1,1)").bind(owner),
+    db.prepare("INSERT INTO access_grant VALUES(?,?,'oep',1)").bind(grant, owner),
+  ]);
+  const quota = {
+    ceiling: 2097152,
+    capacity: {
+      globalDay: 4194304,
+      globalMonth: 4194304,
+      personDay: 3500000,
+      personMonth: 4194304,
+    },
+  };
+  const rec = { owner, attempt, at: Date.now() };
+  await hold(db, rec, quota);
+  await assert.rejects(hold(db, { ...rec, attempt: random() }, quota), /storage/);
+  await upload();
+  plan.usage = { attempt, storageBytes: plan.storedBytes };
+  assert.ok((await publish(db, owner, plan)).saved);
+  const data = await db
+    .prepare('SELECT body FROM host_entry WHERE owner=?')
+    .bind(owner)
+    .first('body');
+  assert.ok(data.length < 300 && !data.includes('image') && !data.includes('content":'));
+  const metadata = JSON.parse(data);
+  const loaded = await body.load(metadata);
+  assert.ok(loaded.content.large === content.large && loaded.content.image === content.image);
+  assert.deepEqual(loaded.content.blocks, content.blocks);
+  assert.equal((await bucket.list()).objects.length, 2);
+  const json = await bucket.get(plan.objects.find((n) => n.endsWith(metadata.bodyRef.hash)));
+  assert.ok(!(await json.text()).includes('AQID'));
+  assert.equal(
+    await db
+      .prepare('SELECT charged FROM storage_hold WHERE attempt=?')
+      .bind(attempt)
+      .first('charged'),
+    plan.storedBytes,
+  );
+  const racing = random();
+  await hold(db, { ...rec, attempt: racing }, quota);
+  await assert.rejects(bodies({ BODIES: bucket }, 'other').load(metadata), /invalid-body/);
+  const delayed = {
+    ...plan,
+    id: random(),
+    revision: 1,
+    request: random(),
+    writes: [{ collection: 'version', id: 'orphan', body: JSON.stringify({ content: 'unused' }) }],
+  };
+  await body.plan(delayed)();
+  delayed.usage = { attempt: racing, storageBytes: delayed.storedBytes };
+  await collect(db, bucket);
+  assert.equal((await bucket.list()).objects.length, 3);
+  await db.prepare('UPDATE body_object SET touched=unixepoch()-604801').run();
+  // Pause collection after the claim but before R2 deletion. A late
+  // publication must neither revive the object nor settle its reservation.
+  let checked = false;
+  await collect(db, {
+    async delete(name) {
+      assert.equal(name, delayed.objects[0]);
+      assert.deepEqual(await publish(db, owner, delayed), { saved: false });
+      assert.equal(
+        await db.prepare('SELECT state FROM body_object WHERE name=?').bind(name).first('state'),
+        'deleting',
+      );
+      assert.equal(
+        await db
+          .prepare('SELECT state FROM storage_hold WHERE attempt=?')
+          .bind(racing)
+          .first('state'),
+        'reserved',
+      );
+      assert.equal(await db.prepare("SELECT 1 FROM host_entry WHERE id='orphan'").first(), null);
+      assert.ok(await bucket.head(name));
+      checked = true;
+      await bucket.delete(name);
+    },
+  });
+  assert.ok(checked);
+  assert.equal((await bucket.list()).objects.length, 2);
+  await bucket.put(plan.objects[0], new Uint8Array([3, 2, 1]));
+  await assert.rejects(body.load(metadata), /invalid-body/);
 });

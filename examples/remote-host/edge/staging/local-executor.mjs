@@ -19,7 +19,7 @@ export function containerFor() {
         const ready = await globalThis.fetch('https://job.invalid/', { method: 'HEAD' });
         return { exitCode: Promise.resolve(ready.ok ? 0 : 1) };
       }
-      if (options.env || args.at(-1) !== '/job/supervise.py') throw Error();
+      if (options.env || args.at(-2) !== '/job/supervise.py') throw Error();
       const response = await globalThis.fetch('https://job.invalid/', {
         method: 'POST',
         body: options.stdin,

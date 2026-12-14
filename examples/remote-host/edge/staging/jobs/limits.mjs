@@ -1,17 +1,24 @@
-import { templates } from '../../../host-runtime.mjs';
+import { catalog, classFor } from '../../../templates.mjs';
+import profiles from './profiles.json' with { type: 'json' };
+export const budget = (kind, entries = catalog) => {
+  const name = classFor(kind, entries);
+  const p = profiles[name];
+  return { ...p, name, bytes: p.ioMiB * 1024 * 1024 };
+};
 import { Buffer } from 'node:buffer';
 import { check } from '../../../failure.mjs';
 export const bytes = (value) => Buffer.byteLength(JSON.stringify(value));
-export const maxBytes = 1024 * 1024;
-export const maxWall = 10000;
-export const memory = 512;
-export const instance = { vcpu: 1, memoryMib: memory, diskMb: 2000 };
+export const { bytes: maxBytes, wallMs: maxWall } = budget();
 const groups = ['globalDay', 'globalMonth', 'personDay', 'personMonth'];
 const units = ['wallMs', 'storageBytes'];
 export function configured(limits) {
   return (
     !!limits &&
-    Object.keys(limits).length === 4 &&
+    Object.keys(limits).every((k) => groups.includes(k) || k === 'concurrency') &&
+    (limits.concurrency === undefined ||
+      (Number.isInteger(limits.concurrency) &&
+        limits.concurrency >= 1 &&
+        limits.concurrency <= 2)) &&
     groups.every((k) => {
       const row = limits[k];
       return (
@@ -22,40 +29,48 @@ export function configured(limits) {
     })
   );
 }
-export function admission(job) {
+export function admission(job, entries = catalog) {
+  const profile = budget(job.kind, entries);
   check(
-    templates.includes(job.kind) &&
+    entries.some((e) => e.kind === job.kind) &&
       ['create', 'prepare', 'accept', 'undo'].includes(job.task) &&
       (job.task !== 'prepare' ||
-        (Array.isArray(job.proposal?.operations) && job.proposal.operations.length <= 10)) &&
+        (Array.isArray(job.proposal?.operations) &&
+          job.proposal.operations.length <= profile.operations)) &&
       (job.task !== 'accept' ||
         (Array.isArray(job.prepared?.record?.operations) &&
-          job.prepared.record.operations.length <= 10)),
+          job.prepared.record.operations.length <= profile.operations)),
     'resource-limit:class',
     413,
   );
-  check(bytes(job) <= maxBytes, 'resource-limit:input', 413);
+  check(bytes(job) <= profile.bytes, 'resource-limit:input', 413);
+  return profile;
 }
 // Pessimistic UTC buckets. Never release budget after an uncertain outcome.
 // Independent attempts consume resources even when a later commit is refused.
-export async function reserve(storage, limits, record) {
+export async function reserve(storage, limits, record, externalStorage = false) {
   check(configured(limits), 'resource-limit:configuration', 503);
   const { owner, attempt, at, action } = record;
   const job = action !== 'reject';
-  const charge = { wallMs: job ? maxWall : 0, storageBytes: job ? maxBytes : record.storageBytes };
+  const profile = budget(record.kind);
+  const charge = {
+    wallMs: job ? profile.wallMs : 0,
+    storageBytes: job ? profile.bytes : record.storageBytes,
+  };
   check(
     Number.isSafeInteger(charge.storageBytes) &&
       charge.storageBytes > 0 &&
-      charge.storageBytes <= maxBytes,
+      charge.storageBytes <= profile.bytes,
     'resource-limit:storage',
     413,
   );
-  await storage.transaction(async (tx) => {
+  return storage.transaction(async (tx) => {
+    const capacity = {};
     const active = (await tx.get('active')) ?? [];
     check(!(await tx.get('pause')), 'maintenance', 503);
     if (job)
       check(
-        active.length < 2 && !active.some((x) => x.owner === owner),
+        active.length < (limits.concurrency ?? 2) && !active.some((x) => x.owner === owner),
         'resource-limit:concurrency',
         429,
       );
@@ -70,6 +85,11 @@ export async function reserve(storage, limits, record) {
       ].join(':');
       const bucket = (await tx.get(key)) ?? { wallMs: 0, storageBytes: 0 };
       for (const unit of units) {
+        // Preserve pre-migration usage; D1 owns new storage reservations.
+        if (externalStorage && unit === 'storageBytes') {
+          capacity[group] = limits[group].storageBytes - bucket.storageBytes;
+          continue;
+        }
         const total = bucket[unit] + charge[unit];
         check(
           Number.isSafeInteger(total) && total <= limits[group][unit],
@@ -84,22 +104,24 @@ export async function reserve(storage, limits, record) {
       ...record,
       charge,
       product: 'oep',
-      class: job ? 'normal' : 'storage',
+      class: job ? profile.name : 'storage',
     });
     if (job) await tx.put('active', [...active, { owner, attempt, claimed: false }]);
+    return { capacity, ceiling: charge.storageBytes };
   });
 }
-export async function claim(storage, attempt) {
+export async function claim(storage, attempt, fingerprint) {
   return storage.transaction(async (tx) => {
     const active = (await tx.get('active')) ?? [];
     const row = active.find((r) => r.attempt === attempt);
-    if (!row || row.claimed) return false;
+    if (!row || row.claimed || (await tx.get('attempt:' + attempt))?.fingerprint !== fingerprint)
+      return false;
     row.claimed = true;
     await tx.put('active', active);
     return true;
   });
 }
-export function measured(m) {
+export function measured(m, kind) {
   return (
     !!m &&
     ['cpuUs', 'peakKiB', 'startupMs', 'processingMs', 'outputBytes', 'runtimeMs'].every(
@@ -107,13 +129,14 @@ export function measured(m) {
     ) &&
     m.peakKiB > 0 &&
     m.cpuUs > 0 &&
-    m.outputBytes <= maxBytes + 1
+    m.outputBytes <= budget(kind).bytes + 1
   );
 }
 export async function settle(storage, record, outcome) {
   const { attempt, at } = record;
   const m = outcome?.measurement;
-  const complete = outcome?.stopped === true && outcome.dispatched !== false && measured(m);
+  const complete =
+    outcome?.stopped === true && outcome.dispatched !== false && measured(m, record.kind);
   const result = complete ? (outcome.error ?? 'completed') : 'unconfirmed';
   await storage
     .transaction(async (tx) => {

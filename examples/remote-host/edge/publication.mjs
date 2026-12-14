@@ -3,12 +3,12 @@
 export async function snapshot(db, subject, deadlines) {
   const select = (sql) => db.prepare(sql).bind(subject);
   const [entries, grants, artifacts, clock] = await db.batch([
-    select('SELECT * FROM host_entry WHERE owner=? ORDER BY rowid LIMIT 201'),
+    select('SELECT * FROM host_entry WHERE owner=? ORDER BY rowid LIMIT 4097'),
     select("SELECT id FROM access_grant WHERE subject=? AND active=1 AND product='oep'"),
     select("SELECT id,head FROM artifact WHERE owner=? AND product='oep'"),
     select('SELECT count(*) AS revision FROM host_event WHERE subject=?'),
   ]);
-  if (entries.results.length > 200) throw Error('trial storage limit');
+  if (entries.results.length > 4096) throw Error('trial storage limit');
   return {
     entries: entries.results,
     grants: grants.results
@@ -88,6 +88,13 @@ export async function publish(db, subject, plan, grantDeadline) {
       tag,
       body,
     );
+  const names = JSON.stringify(plan.objects ?? []);
+  if (plan.objects?.length)
+    guard(
+      "(SELECT count(*)=? FROM body_object WHERE state!='deleting' AND name IN (SELECT value FROM json_each(?)))",
+      plan.objects.length,
+      names,
+    );
   const event = db
     .prepare(
       `INSERT INTO host_event(subject,revision,actor,action,artifact,request,allowed)
@@ -95,6 +102,14 @@ export async function publish(db, subject, plan, grantDeadline) {
     )
     .bind(subject, revision + 1, user.role + '/' + user.id, action, id, request, ...values);
   const statements = [event];
+  if (plan.objects?.length)
+    statements.push(
+      db
+        .prepare(
+          "UPDATE body_object SET state='live' WHERE name IN (SELECT value FROM json_each(?))",
+        )
+        .bind(names),
+    );
   if (plan.usage)
     statements.unshift(
       db

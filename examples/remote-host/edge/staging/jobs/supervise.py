@@ -11,9 +11,14 @@ import tempfile
 import time
 
 MIB = 1024 * 1024
-WALL = 10
-CPU = 5
-MEMORY_KIB = 512 * 1024
+# Selected by the Host, never by the untrusted input stream.
+with open(os.path.join(os.path.dirname(__file__), "profiles.json"), encoding="ascii") as file:
+    profile = json.load(file)[sys.argv[-1] if sys.argv[-1] in ("light","heavy") else "light"]
+WALL = profile["wallMs"] / 1000
+CPU = profile["cpuSeconds"]
+MEMORY_KIB = profile["instance"]["memoryMib"] * 1024
+SCALE = MEMORY_KIB // (512 * 1024)
+IO_LIMIT = profile["ioMiB"] * MIB
 
 
 def guard(child, data, start):
@@ -50,10 +55,10 @@ def guard(child, data, start):
 def restrict():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     resource.setrlimit(resource.RLIMIT_CPU, (CPU, CPU + 1))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (MIB + 1, MIB + 1))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (IO_LIMIT + 1, IO_LIMIT + 1))
     # V8 reserves virtual space at startup. Bound committed data separately.
-    resource.setrlimit(resource.RLIMIT_AS, (768 * MIB, 768 * MIB))
-    resource.setrlimit(resource.RLIMIT_DATA, (320 * MIB, 320 * MIB))
+    resource.setrlimit(resource.RLIMIT_AS, (768 * MIB * SCALE, 768 * MIB * SCALE))
+    resource.setrlimit(resource.RLIMIT_DATA, (320 * MIB * SCALE, 320 * MIB * SCALE))
     lib = ctypes.CDLL("libseccomp.so.2")
     lib.seccomp_init.restype = ctypes.c_void_p
     ctx = ctypes.c_void_p(lib.seccomp_init(0x7FFF0000))  # SCMP_ACT_ALLOW
@@ -69,7 +74,7 @@ def restrict():
 
 
 def supervise(data, entry="/job/worker.mjs", node="/usr/local/bin/node"):
-    if not data or len(data) > MIB:
+    if not data or len(data) > IO_LIMIT:
         raise ValueError("invalid-input")
     start = time.monotonic_ns()
     error = None
@@ -77,7 +82,7 @@ def supervise(data, entry="/job/worker.mjs", node="/usr/local/bin/node"):
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         child = subprocess.Popen(
             [node, "--jitless", "--v8-pool-size=1", "--no-addons",
-             "--max-old-space-size=160", entry],
+             f"--max-old-space-size={160 * SCALE}", entry],
             env={"MALLOC_ARENA_MAX": "1", "UV_THREADPOOL_SIZE": "1", "TZ": "UTC"},
             preexec_fn=restrict, stdin=subprocess.PIPE, stdout=out, stderr=err,
             start_new_session=True, close_fds=True)
@@ -100,7 +105,7 @@ def supervise(data, entry="/job/worker.mjs", node="/usr/local/bin/node"):
         elif usage.ru_maxrss > MEMORY_KIB or any(
                 s in diagnostic for s in (b"out of memory", b"bad_alloc", b"allocation failed")):
             error = "resource-limit:memory"
-        elif child.returncode == -signal.SIGXFSZ or output_bytes > MIB or b"efbig" in diagnostic:
+        elif child.returncode == -signal.SIGXFSZ or output_bytes > IO_LIMIT or b"efbig" in diagnostic:
             error = "resource-limit:output"
         elif child.returncode:
             error = error or "worker-failed"
@@ -118,5 +123,5 @@ def supervise(data, entry="/job/worker.mjs", node="/usr/local/bin/node"):
 
 
 if __name__ == "__main__":
-    print(json.dumps(supervise(sys.stdin.buffer.read(MIB + 1)), ensure_ascii=False,
+    print(json.dumps(supervise(sys.stdin.buffer.read(IO_LIMIT + 1)), ensure_ascii=False,
                      separators=(",", ":")))

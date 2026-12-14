@@ -81,7 +81,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await mkdir(output, { recursive: true });
   const context = join(output, 'job');
   await mkdir(join(context, 'sdk'), { recursive: true });
-  for (const file of ['.dockerignore', 'Dockerfile', 'supervise.py'])
+  for (const file of ['.dockerignore', 'Dockerfile', 'supervise.py', 'profiles.json'])
     await copyFile(join(root, 'jobs', file), join(context, file));
   for (const file of ['worker.mjs', 'sdk/index.js'])
     await copyFile(join(output, '../remote-host', file), join(context, file));

@@ -1,6 +1,7 @@
 *
 !Dockerfile
 !supervise.py
+!profiles.json
 !worker.mjs
 !sdk/
 sdk/*
