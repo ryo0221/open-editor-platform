@@ -20,7 +20,8 @@ const contracts = [
       ([2, 3].includes(before.schemaVersion) &&
         result.schemaVersion === 4 &&
         changed.has('pagination') &&
-        result.pagination?.pages.some((page) => page.division)),
+        // Detaching a division leaves native panel geometry and the v2 page model.
+        result.pagination?.schemaVersion === 2),
   ],
   [documentKind, ['blocks', 'page']],
   // Native motion and export commands promote legacy decks to v3.

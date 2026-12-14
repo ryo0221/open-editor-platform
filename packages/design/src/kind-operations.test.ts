@@ -9,7 +9,12 @@ import {
 } from '@editor-platform/artifact-kinds/operations';
 import { designCreativeProposalDiff } from '@editor-platform/design/creative-proposal-diff';
 import { designKind } from '@editor-platform/design/kind';
-import { createDesign, insertElement, type DesignContent } from '@editor-platform/design/model';
+import {
+  createDesign,
+  isDesignWithPaths,
+  insertElement,
+  type DesignContent,
+} from '@editor-platform/design/model';
 
 const kind = designKind as unknown as PrepareKind<DesignContent>;
 const base = insertElement('rectangle', { id: 'box' }).apply(createDesign());
@@ -77,6 +82,26 @@ describe('native page operations', () => {
       { id: 'p', summary: '', platform: 'oep@test', operations },
       designCreativeProposalDiff,
     );
+  it.each(['hidden', 'locked'])(
+    'respects %s from a shared style on the target or an ancestor',
+    async (flag) => {
+      const first = await run(createDesign(), start);
+      if (first.status !== 'ready') throw Error(JSON.stringify(first));
+      for (const id of ['page', 'panel', 'line']) {
+        const styled = {
+          ...first.result,
+          styles: [{ id: 'protected', name: 'protected', appearance: { [flag]: true } }],
+          elements: first.result.elements.map((e) =>
+            e.id === id ? { ...e, styleId: 'protected' } : e,
+          ),
+        };
+        expect(isDesignWithPaths(styled)).toBe(true);
+        const change = add('dialogue-set', { id: 'line', text: '変更' });
+        expect((await run(styled, [change])).status).toBe('refused');
+        expect((await run(first.result, [change])).status).toBe('ready');
+      }
+    },
+  );
   it('replays the same page, panel and text, guarding scope and locks after each operation', async () => {
     const c = createDesign();
     const first = await run(c, start);
