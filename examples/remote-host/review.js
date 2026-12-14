@@ -224,4 +224,17 @@ if (csrf)
     el('error').textContent = '表示できません。本人確認とリンクの期限を確認してください。';
   });
 
-if (el('canvas')) globalThis.addEventListener('hashchange', () => location.reload());
+// Text-only hosts keep their owner credential in memory. Follow the signed
+// ticket in this tab, hiding the previous decision controls before any I/O.
+globalThis.addEventListener('hashchange', () => {
+  if (
+    el('canvas') ||
+    !shown ||
+    el('work').hidden ||
+    document.querySelector('#work button:disabled')
+  )
+    return location.reload();
+  ticket = location.hash.slice(1);
+  el('work').hidden = true;
+  display().catch(() => location.reload());
+});

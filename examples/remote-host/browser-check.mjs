@@ -21,7 +21,7 @@ export async function browserCheck(rpc, human) {
         requestId: randomUUID(),
       });
       const { version } = await rpc('read', { artifactId });
-      const { proposalId } = await rpc('prepare', {
+      await rpc('prepare', {
         artifactId,
         versionId,
         requestId: randomUUID(),
@@ -34,11 +34,13 @@ export async function browserCheck(rpc, human) {
           },
         ],
       });
-      const { editor } = await rpc('status', { artifactId, proposalId });
+      const { editor } = await rpc('read', { artifactId });
       await page.goto(editor);
       await page.locator('#key').fill(human);
       await page.getByRole('button', { name: '開く' }).click();
+      await page.locator('#latest').click();
       await expect(page.locator('#after')).toContainText('設計レビュー');
+      expect(page.url()).not.toBe(editor);
       expect(
         await page.evaluate(() => globalThis.document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width);
