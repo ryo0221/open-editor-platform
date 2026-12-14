@@ -96,6 +96,38 @@ test('owner editor keyboard and selection', async (t) => {
       assert.ok(await action.getAttribute('title'));
     }
   });
+  await t.test('Host blocks native file exports before font loads or rasterization', async () => {
+    const requested = [];
+    page.on('request', (r) => {
+      if (r.url().includes('/office-fonts/') || r.url().startsWith('blob:'))
+        requested.push(r.resourceType());
+    });
+    page.on('download', () => requested.push('download'));
+    for (const [kind, trigger, format] of [
+      ['document', 'Export document', 'PDF'],
+      ['slide', 'Export visual', 'PNG'],
+      ['slide', 'Export visual', 'PDF'],
+    ]) {
+      await open(kind);
+      await page.getByRole('button', { name: trigger, exact: true }).click({ timeout: 5000 });
+      await page
+        .locator('[data-editor-menu] button')
+        .filter({ hasText: format })
+        .first()
+        .click({ timeout: 5000 });
+      if (kind === 'slide' && format === 'PDF') {
+        await page
+          .getByRole('button', { name: /^Export file$|^書き出す$/ })
+          .click({ timeout: 5000 });
+      }
+      await page
+        .locator('.owner-surface')
+        .getByText(/この画面ではファイルに書き出せません/)
+        .first()
+        .waitFor({ timeout: 4000 });
+    }
+    assert.deepEqual(requested, []);
+  });
   await t.test('menu items remain clickable across the shadow boundary', async () => {
     await open('slide');
     const trigger = page.getByRole('button', { name: 'Slide insert options', exact: true });

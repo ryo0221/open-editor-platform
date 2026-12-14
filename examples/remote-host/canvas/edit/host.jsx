@@ -1,4 +1,9 @@
-import { EditorInputsContext, EditorHistoryContext, isTextInput } from '@editor-platform/editor-ui';
+import {
+  EditorExportGuardContext,
+  EditorInputsContext,
+  EditorHistoryContext,
+  isTextInput,
+} from '@editor-platform/editor-ui';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { useState, useEffect } from 'react';
@@ -7,6 +12,12 @@ import { canonicalJson, contentHash } from '@editor-platform/artifact-core';
 import { serialize } from '../../owner-operations.mjs';
 import './host.css';
 
+// The editing origin provides no export service, fixed fonts or raster
+// permissions. Stop native capture before any renderer, fetch or download.
+const exportNotice = 'この画面ではファイルに書き出せません。版の保存はできます。';
+function refuseExport() {
+  throw Error(exportNotice);
+}
 export function bind(Surface) {
   return function mount(container, { kind, content, onChange, save, onError }) {
     const session = new EditorSession(content);
@@ -103,6 +114,7 @@ export function bind(Surface) {
               下書きをやり直す
             </button>
             <span role="status">{notice}</span>
+            <small>{exportNotice}</small>
           </div>
           <div
             className="owner-surface"
@@ -119,15 +131,17 @@ export function bind(Surface) {
             }}
             onInput={() => onChange(true)}
           >
-            <EditorInputsContext.Provider value={inputs}>
-              <Surface
-                {...props}
-                layout={{ panels, onPanelsChange: setPanels }}
-                content={value}
-                select={(value) => setSelection(Array.isArray(value) ? value[0] : value)}
-                selectedId={selectedId}
-              />
-            </EditorInputsContext.Provider>
+            <EditorExportGuardContext.Provider value={refuseExport}>
+              <EditorInputsContext.Provider value={inputs}>
+                <Surface
+                  {...props}
+                  layout={{ panels, onPanelsChange: setPanels }}
+                  content={value}
+                  select={(value) => setSelection(Array.isArray(value) ? value[0] : value)}
+                  selectedId={selectedId}
+                />
+              </EditorInputsContext.Provider>
+            </EditorExportGuardContext.Provider>
           </div>
         </EditorHistoryContext.Provider>
       );
