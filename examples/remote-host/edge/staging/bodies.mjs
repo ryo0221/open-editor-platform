@@ -23,7 +23,8 @@ function pack(value, objects, prefix) {
     const header = /^data:[\w.+/-]+;base64,/.exec(v)?.[0];
     if (!header) return v;
     const data = Buffer.from(v.slice(header.length), 'base64');
-    fail(header + data.toString('base64') === v && data.length > 0);
+    // Paragraphs may include literal examples or incomplete data URLs.
+    if (!data.length || header + data.toString('base64') !== v) return v;
     const hash = digest(data);
     objects.set(prefix + hash, data);
     assets.push([index, header, hash, data.length]);

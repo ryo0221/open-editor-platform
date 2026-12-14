@@ -855,7 +855,16 @@ test('large bodies and binary assets use owner-scoped R2 references, atomic char
     attempt = random(),
     artifact = random();
   const body = bodies({ BODIES: bucket, DB: db }, owner, (parts) => hash(JSON.stringify(parts)));
-  const content = { large: 'x'.repeat(1300000), image: 'data:image/png;base64,AQID' };
+  const content = {
+    large: 'x'.repeat(1300000),
+    blocks: [
+      'data:text/plain;base64,hello',
+      'data:text/plain;base64,',
+      'data:image/png;base64,QQ',
+      'data:image/png;base64,QQ== ',
+    ].map((text) => ({ text })),
+    image: 'data:image/png;base64,AQID',
+  };
   const plan = {
     user: {
       id: grant,
@@ -904,6 +913,7 @@ test('large bodies and binary assets use owner-scoped R2 references, atomic char
   const metadata = JSON.parse(data);
   const loaded = await body.load(metadata);
   assert.ok(loaded.content.large === content.large && loaded.content.image === content.image);
+  assert.deepEqual(loaded.content.blocks, content.blocks);
   assert.equal((await bucket.list()).objects.length, 2);
   const json = await bucket.get(plan.objects.find((n) => n.endsWith(metadata.bodyRef.hash)));
   assert.ok(!(await json.text()).includes('AQID'));
