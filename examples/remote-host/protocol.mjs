@@ -68,8 +68,9 @@ export const web = {
 };
 export { readJson } from './read-json.mjs';
 export const failure = (e) => (e instanceof Failure ? e : new Failure('request-failed', 500));
-export function toolServer(call, context, allowed, withWeb = true) {
+export function toolServer(call, context, allowed, withWeb = true, apps) {
   const server = new McpServer({ name: 'oep-reference', version: '0.1.0' });
+  apps?.register(server);
   for (const [name, [description, schema]] of Object.entries(tools)) {
     if (allowed && !allowed.has(name)) continue;
     server.registerTool(
@@ -77,10 +78,13 @@ export function toolServer(call, context, allowed, withWeb = true) {
       {
         description: !withWeb && name === 'read' ? 'Read a fixed version.' : description,
         inputSchema: z.strictObject(schema),
+        ...(apps?.tools.has(name) ? { _meta: apps.metadata } : {}),
       },
       async (args) => {
         try {
-          const data = bounded(await call(context, name, args));
+          const response = await call(context, name, args);
+          if (apps?.tools.has(name)) return apps.result(name, response);
+          const data = bounded(response);
           return { content: [{ type: 'text', text: JSON.stringify(data) }] };
         } catch (e) {
           const error = failure(e);

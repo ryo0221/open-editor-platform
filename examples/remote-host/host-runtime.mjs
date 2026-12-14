@@ -148,12 +148,26 @@ export function hostRuntime({
             ...(p.status === 'accepted' ? { atHead: p.decision.versionId === h.versionId } : {}),
           }
         : null;
-      if (action === 'status')
-        return bounded({
+      if (action === 'status') {
+        const status = bounded({
           ...review,
           editor: link(owner, id, pid),
           openEditor: link(owner, id, pid, p.base),
         });
+        // Only the trusted transport sets this flag after capability negotiation.
+        // Read the proposal and its actual base under the same authorization snapshot.
+        if (args.canvas !== true) return status;
+        // Consent to read the same artifact does not transfer another grant's draft.
+        if (p.actor !== actor) return { ...status, canvas: null };
+        const base = version(owner, id, p.base);
+        const canvas = { kind: h.kind, content: base.content, preview: p.prepared.result };
+        try {
+          return bounded({ ...status, canvas });
+        } catch (error) {
+          if (error.message !== 'resource-limit:output') throw error;
+          return status;
+        }
+      }
       if (pinned) {
         check(!p || p.base === pinned, 'invalid-link', 403);
         const v = version(owner, id, pinned);

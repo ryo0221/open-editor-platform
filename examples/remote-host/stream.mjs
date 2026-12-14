@@ -16,7 +16,15 @@ function refused(status) {
   });
 }
 
-export function streamEndpoint({ resource, verify, sign, tools, dispatch, withWeb = false }) {
+export function streamEndpoint({
+  resource,
+  verify,
+  sign,
+  tools,
+  dispatch,
+  withWeb = false,
+  negotiate,
+}) {
   const origin = new URL(resource).origin;
   check(resource === origin + '/mcp' && origin.startsWith('https://'), 'invalid-resource');
   return async (request) => {
@@ -43,13 +51,14 @@ export function streamEndpoint({ resource, verify, sign, tools, dispatch, withWe
       const granted = tools(reader);
       let created;
       const body = await readJson(request.body ?? [], request.headers.get('content-type'));
+      const apps = negotiate?.(reader, body, request);
       const call = async (_, name, args) => {
         check(granted.has(name), 'forbidden', 403);
-        const data = await dispatch(reader, name, args, request.signal);
+        const data = await dispatch(reader, name, args, request.signal, apps?.tools.has(name));
         if (name === 'create') created = data.artifactId;
         return data;
       };
-      server = toolServer(call, {}, granted, withWeb);
+      server = toolServer(call, {}, granted, withWeb, apps);
       const transport = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,
@@ -75,6 +84,7 @@ export function streamEndpoint({ resource, verify, sign, tools, dispatch, withWe
         return refused(401);
       const headers = new globalThis.Headers(response.headers);
       headers.set('Cache-Control', 'no-store');
+      if (apps?.session && response.ok) headers.set('Mcp-Session-Id', apps.session);
       return new Response(data, { status: response.status, headers });
     } catch (e) {
       return refused(e instanceof Failure ? e.status : 503);

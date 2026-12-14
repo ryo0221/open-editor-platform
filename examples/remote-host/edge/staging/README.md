@@ -23,6 +23,14 @@ read と status の openEditor は「Editor で開く」用の閲覧専用リン
 
 web が共通スクリプトと CSS を配信する。圧縮後の web.js が256 KiB を超えるとビルドを止める。署名・本人確認と確認ページ本体は auth が担当し、ツールの説明は mcp にある。更新は3つの入口が同じ版で動くことを確かめ、旧版の混在を避ける。
 
+### 会話内プレビュー
+
+[MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) の 2026-01-26 版に合わせ、initialize で拡張 `io.modelcontextprotocol/ui` の `mimeTypes` に `text/html;profile=mcp-app` がある接続に限り、read と status が1つの `ui://oep/preview.html` を共有する。create・prepare 後の表示には read・status を使う。mcp はリクエストごとに SDK サーバーを作るため、対応の有無を署名付き Mcp-Session-Id で引き継ぐ。署名は委任と本人・利用権の世代に結び付け、認可には使わない。未対応、ヘッダーの欠落、別の委任、署名不一致では従来のテキスト応答に戻る。いずれも OAuth と現在の所有権を照合する。
+
+- 固定 HTML に成果物を埋め込まず、親フレームとの初期化後に tool-result の structuredContent を共通キャンバスに渡す。外部の読込先・通信先は空。スクリプトと CSS はビルド時のハッシュで限定する。OAuth 資格・本人セッション・署名鍵は渡さない。表示は呼び出し時の写しで、既に表示した内容を失効で消去することはできない。
+- read は保存版への閲覧専用リンク、status は本人用の確認リンクを ui/open-link で開く。リンクには別途ログインが必要。案の全文は提案元の委任だけに渡す。表示用データの追加で上限を超えるときや別の委任からの照会時は、画面への案内を表示する。会話内で採用・拒否・Undo はできない。
+- ローカルでは SDK クライアントと隔離したブラウザーフレームで検査する。実接続では再接続後の拡張宣言とヘッダーの引継ぎ、保存版と差分の表示、本人用画面への遷移、非対応時のテキストを確認する。
+
 ## ローカル検査
 
 Node 24、Chromium、Linux のプロセス隔離、Python 3、libseccomp.so.2、/procが必要。ルートの依存を用意し、examples/remote-host/edge から実行する。
