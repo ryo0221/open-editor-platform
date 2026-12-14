@@ -9,7 +9,24 @@ const contracts = [
   [documentKind, ['blocks', 'page']],
   [slideKind, ['width', 'height', 'slides']],
   [scheduleKind(() => 'UTC'), ['timeZone', 'events']],
-  [estimateKind, estimateKind.operations.patch.writable.map((path) => path.split('/')[1])],
+  // Native owner controls also edit currency and planning. Never grant the
+  // agent those fields, or let either surface replace retained provenance.
+  [
+    estimateKind,
+    [
+      'title',
+      'description',
+      'currency',
+      'rounding',
+      'quantities',
+      'rates',
+      'lines',
+      'adjustments',
+      'scenarios',
+      'workRules',
+      'workPlan',
+    ],
+  ],
   [ladderKind, ['name', 'scanMs', 'variables', 'rungs']],
 ];
 export function contract(kind) {

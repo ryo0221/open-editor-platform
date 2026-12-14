@@ -56,6 +56,36 @@ test('owner editor keyboard and selection', async (t) => {
     );
     return content;
   }
+  await t.test('menu items remain clickable across the shadow boundary', async () => {
+    await open('slide');
+    const trigger = page.getByRole('button', { name: 'Slide insert options', exact: true });
+    await trigger.click({ timeout: 5000 });
+    const menu = page.locator('[data-editor-menu]');
+    await menu.locator('button').first().click({ timeout: 5000 });
+    const batch = await page.evaluate(() => globalThis.currentDraft.prepare());
+    assert.ok(
+      batch.operations.some(
+        (o) => o.input.field === 'slides' && o.input.value[0].objects.some((obj) => obj.table),
+      ),
+    );
+    if (!(await menu.count())) await trigger.click();
+    await page.getByRole('button', { name: '下書きを元に戻す' }).click();
+    assert.equal(await menu.count(), 0);
+  });
+  await t.test('native estimate currency and rounding produce owner operations', async () => {
+    await open('estimate');
+    await page.getByRole('button', { name: '説明・通貨を編集' }).click({ timeout: 5000 });
+    await page.getByLabel('通貨コード').fill('USD');
+    await page.getByLabel('金額の丸め').selectOption('floor');
+    await page.getByRole('button', { name: '項目を確定' }).click();
+    const batch = await page.evaluate(() => globalThis.currentDraft.prepare());
+    assert.ok(
+      batch.operations.some((o) => o.input.field === 'currency' && o.input.value.code === 'USD'),
+    );
+    assert.ok(
+      batch.operations.some((o) => o.input.field === 'rounding' && o.input.value === 'floor'),
+    );
+  });
   await t.test('event details survive array selection', async () => {
     await open('schedule');
     await page.getByRole('button', { name: 'New event', exact: true }).click();

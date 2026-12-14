@@ -106,6 +106,13 @@ export function bind(Surface) {
           </div>
           <div
             className="owner-surface"
+            onPointerDown={(event) => {
+              // At document level the target becomes the shadow host, so
+              // an open menu would close before its item receives click.
+              // Let outside presses (including other triggers) dismiss it.
+              if (event.target.closest('[data-editor-menu], .ep-menu [aria-expanded="true"]'))
+                event.stopPropagation();
+            }}
             onKeyDown={(event) => {
               // At window the event target would be the shadow host, hiding
               // the input from selection-delete and history shortcuts.

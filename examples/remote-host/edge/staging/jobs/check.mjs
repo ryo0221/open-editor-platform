@@ -775,6 +775,44 @@ test('owner field batches validate all registered surfaces in the isolated job',
     assert.equal(result.error, null, kind);
     assert.deepEqual(result.data.version.content[field], edit(content));
     assert.equal(result.data.version.parentVersionId, 'first');
+    if (kind === 'estimate') {
+      const settings = {
+        currency: { code: 'USD', minorDigits: 2 },
+        rounding: 'floor',
+        workRules: [
+          {
+            id: 'rule-1',
+            name: 'Setup',
+            setupHours: '0',
+            hoursPerUnit: '1',
+            perUnit: 'count',
+            crewCount: 1,
+            hoursPerDay: '8',
+          },
+        ],
+        workPlan: {
+          projectStartDate: '2026-01-01',
+          calendar: { weekdays: [1, 2, 3, 4, 5], exceptions: [] },
+          tasks: [],
+          dependencies: [],
+        },
+      };
+      const saved = await supervise({
+        ...job,
+        proposal: {
+          operations: [...operations, ...Object.entries(settings).map(([k, v]) => op(k, v))],
+        },
+      });
+      assert.equal(saved.error, null);
+      assert.deepEqual(saved.data.version.content, { ...content, title: 'Budget', ...settings });
+      for (const field of ['calculations', 'retainedSources', 'domain', 'schemaVersion']) {
+        const invalid = await supervise({
+          ...job,
+          proposal: { operations: [...operations, op(field, content[field])] },
+        });
+        assert.equal(invalid.error, 'invalid-input');
+      }
+    }
     if (kind === 'document') {
       assert.equal((await supervise({ ...job, actor: 'agent/test' })).error, 'human-only');
       for (const bad of [
