@@ -2,24 +2,25 @@ import { DurableObject } from 'cloudflare:workers';
 import { randomUUID } from 'node:crypto';
 import { failure, json } from '../common.mjs';
 import { check } from '../../../failure.mjs';
+import { maintain, inspectJob } from './maintenance.mjs';
 import { run } from './run.mjs';
 import { containerFor } from './machine.mjs';
 import { admission, bytes, reserve, claim, settle, instance } from './limits.mjs';
 
-const name = 'oep-jobs-v1';
-const send = (ns, key, data) =>
-  ns.get(ns.idFromName(key)).fetch('https://internal.invalid/', {
-    method: 'POST',
-    body: JSON.stringify(data),
-  });
-export const toSlots = (ns, data) => send(ns, name, data);
+import { name, send, toSlots } from './transport.mjs';
+
 export class Job extends DurableObject {
   async fetch(request) {
     const { job, attempt } = await request.json();
     check(this.ctx.id.equals(this.env.JOBS.idFromName(attempt)), 'invalid-attempt');
+    if (!job) return json(await inspectJob(containerFor(this.ctx), this.ctx.storage, attempt));
     const response = await toSlots(this.env.SLOTS, { claim: attempt });
     if (!response.ok) return json({ error: 'not-reserved' }, 409);
-    return json(await run(containerFor(this.ctx), job));
+    const outcome = await run(containerFor(this.ctx), job);
+    // Keep only evidence for recovery, even if the response to SLOTS is lost.
+    if (outcome.measurement)
+      await this.ctx.storage.put('receipt', { attempt, measurement: outcome.measurement });
+    return json(outcome);
   }
 }
 export class Slots extends DurableObject {
@@ -28,6 +29,13 @@ export class Slots extends DurableObject {
       const storage = this.ctx.storage;
       check(this.ctx.id.equals(this.env.SLOTS.idFromName(name)), 'invalid-scheduler');
       const input = await request.json();
+      if (input.command)
+        return json(
+          await maintain(storage, input.command, async (attempt) => {
+            const response = await send(this.env.JOBS, attempt, { attempt });
+            return response.ok ? response.json() : null;
+          }),
+        );
       if (input.claim) return json({}, (await claim(storage, input.claim)) ? 200 : 409);
       const { owner, job, requestId, storageBytes, actor } = input;
       const attempt = randomUUID();

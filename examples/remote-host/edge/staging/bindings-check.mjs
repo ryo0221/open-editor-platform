@@ -31,6 +31,7 @@ test('preflight closes each template, including alternate environments and cross
       );
     for (const change of [
       { workers_dev: false },
+      { triggers: { crons: [] } },
       { containers: [] },
       { containers: [{ ...config.containers?.[0], max_instances: 2 }] },
       { containers: [{ ...config.containers?.[0], name: 'outside' }] },
@@ -103,6 +104,9 @@ test('read-back resolves actual namespace and database, rejects missing, extra a
         })),
         ...['STORE_KEY', 'COOKIE_KEY', 'OAUTH_KEY'].map((name) => ({ type: 'secret_text', name })),
       );
+    data['/workers/scripts/' + input[role] + '/schedules'] = {
+      schedules: role === 'auth' ? [{ cron: '* * * * *' }] : [],
+    };
     data['/workers/scripts/' + input[role] + '/subdomain'] = {
       enabled: true,
       previews_enabled: false,
@@ -112,6 +116,10 @@ test('read-back resolves actual namespace and database, rejects missing, extra a
   }
   const verify = () => deployed(input, async (path) => data[path]);
   await verify();
+  const schedule = data['/workers/scripts/' + input.auth + '/schedules'];
+  schedule.schedules = [];
+  await assert.rejects(verify());
+  schedule.schedules = [{ cron: '* * * * *' }];
   const apps = data['/containers/applications'];
   const app = apps[0];
   for (const bad of [

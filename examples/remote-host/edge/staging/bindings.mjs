@@ -104,7 +104,7 @@ export function checkConfig(input, role, cfg) {
     'vars',
     'durable_objects',
   ];
-  exact(cfg, auth ? [...keys, 'migrations', 'd1_databases', 'containers'] : keys);
+  exact(cfg, auth ? [...keys, 'migrations', 'd1_databases', 'containers', 'triggers'] : keys);
   requireOk(
     roles.includes(role) &&
       cfg.name === input[role] &&
@@ -117,6 +117,7 @@ export function checkConfig(input, role, cfg) {
     roles.map((r) => [r.toUpperCase() + '_ORIGIN', 'https://' + host(input, r)]),
   );
   if (auth) {
+    requireOk(isDeepStrictEqual(cfg.triggers, { crons: ['* * * * *'] }));
     vars.CLIENTS = JSON.stringify(input.clients);
     vars.JOB_LIMITS = JSON.stringify(input.limits);
   }
@@ -186,6 +187,14 @@ export async function deployed(input, get) {
   );
   const classes = { AUTH: 'Authorization', SLOTS: 'Slots', JOBS: 'Job' };
   for (const role of roles) {
+    const { schedules } = await get('/workers/scripts/' + input[role] + '/schedules');
+    requireOk(
+      Array.isArray(schedules) &&
+        isDeepStrictEqual(
+          schedules.map((s) => s.cron),
+          role === 'auth' ? ['* * * * *'] : [],
+        ),
+    );
     const address = await get('/workers/scripts/' + input[role] + '/subdomain');
     requireOk(address.enabled === true && address.previews_enabled === false);
     const domains = await get('/workers/domains?service=' + input[role]);

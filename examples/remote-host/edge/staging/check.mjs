@@ -69,7 +69,8 @@ async function setup(t, local, execute = supervise) {
         assert.ok(local && name === 'auth' && request.url === 'https://job.invalid/');
         const job = await request.json();
         tasks.push(job.task);
-        return Response.json(await execute(job));
+        const result = await execute(job);
+        return result instanceof Response ? result : Response.json(result);
       },
     };
   });
@@ -78,7 +79,7 @@ async function setup(t, local, execute = supervise) {
   const db = await mf.getD1Database('DB', 'auth');
   const sql = (
     await Promise.all(
-      ['0001', '0002'].map((id) =>
+      ['0001', '0002', '0003'].map((id) =>
         readFile(new URL('./migrations/' + id + '.sql', import.meta.url), 'utf8'),
       ),
     )
@@ -579,3 +580,70 @@ for (const local of [false, true])
       assert.deepEqual(errors, []);
     },
   );
+
+test('operator mailbox drains SLOTS and recovers a stopped job with a lost monitor exactly once', async (t) => {
+  const { mf, db, send, tasks } = await setup(t, true, async () =>
+    Response.json(
+      {
+        cpuUs: 1000,
+        processingMs: 1,
+        peakKiB: 1000,
+        outputBytes: 14,
+        data: { ok: true },
+      },
+      { headers: { 'x-test-monitor': 'lost' } },
+    ),
+  );
+  const worker = await mf.getWorker('auth');
+  const tick = async () => {
+    const result = await worker.scheduled({ cron: '* * * * *' });
+    assert.equal(result.outcome, 'ok');
+  };
+  const post = (op, generation = null, attempt = null) =>
+    db
+      .prepare('INSERT INTO slot_command(op,generation,attempt) VALUES(?,?,?)')
+      .bind(op, generation, attempt)
+      .run();
+  async function command(...args) {
+    await post(...args);
+    await tick();
+    return JSON.parse(
+      await db.prepare('SELECT reply FROM slot_command ORDER BY seq DESC LIMIT 1').first('reply'),
+    );
+  }
+  const slots = await mf.getDurableObjectNamespace('SLOTS', 'auth');
+  const submit = () =>
+    slots.get(slots.idFromName('oep-jobs-v1')).fetch('https://internal.invalid/', {
+      method: 'POST',
+      body: JSON.stringify({
+        owner: 'one',
+        actor: 'agent/test',
+        requestId: randomUUID(),
+        job: { kind: 'slide', task: 'create', actor: 'agent/test' },
+      }),
+    });
+  assert.equal((await send(auth + '/maintenance', { method: 'POST', body: '{}' })).status, 403);
+  await tick();
+  assert.equal((await submit()).status, 503);
+  assert.equal((await submit()).status, 429);
+  await post('pause');
+  await assert.rejects(post('status'), /UNIQUE/);
+  await tick();
+  const { active, pause } = await command('status');
+  assert.ok(pause);
+  assert.equal(active.length, 1);
+  assert.equal(active[0].claimed, true);
+  const id = active[0].attempt;
+  assert.equal((await submit()).status, 503);
+  assert.equal((await command('reconcile', pause + 1, id)).result, 'refused');
+  const recovered = await command('reconcile', pause, id);
+  assert.equal(recovered.result, 'stopped');
+  assert.equal(recovered.active.length, 0);
+  assert.equal((await command('reconcile', pause, id)).result, 'refused');
+  assert.equal((await command('resume', pause + 1)).result, 'refused');
+  assert.equal((await submit()).status, 503);
+  assert.equal((await command('resume', pause)).result, 'resumed');
+  assert.deepEqual(tasks, ['create']);
+  assert.equal((await submit()).status, 503);
+  assert.deepEqual(tasks, ['create', 'create']);
+});

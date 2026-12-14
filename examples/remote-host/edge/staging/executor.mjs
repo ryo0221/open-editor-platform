@@ -1,6 +1,6 @@
 import { check } from '../../failure.mjs';
 import { bytes, maxBytes } from './jobs/limits.mjs';
-import { toSlots } from './jobs/objects.mjs';
+import { toSlots } from './jobs/transport.mjs';
 // One instance per dispatch, never shared across requests.
 export function executor(slots, owner) {
   let reservation;

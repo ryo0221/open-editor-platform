@@ -52,6 +52,7 @@ export async function reserve(storage, limits, record) {
   );
   await storage.transaction(async (tx) => {
     const active = (await tx.get('active')) ?? [];
+    check(!(await tx.get('pause')), 'maintenance', 503);
     if (job)
       check(
         active.length < 2 && !active.some((x) => x.owner === owner),
@@ -119,6 +120,9 @@ export async function settle(storage, record, outcome) {
       const active = (await tx.get('active')) ?? [];
       const row = active.find((r) => r.attempt === attempt);
       check(row && !(await tx.get('result:' + attempt)), 'attempt-conflict', 409);
+      // A failed dispatch can race a delayed claim. Remove an unclaimed row
+      // in this same transaction so the delayed claim can never start it.
+      const neverStarted = row.claimed === false && outcome === undefined;
       const release = complete && row.claimed;
       await tx.put('result:' + attempt, {
         attempt,
@@ -126,14 +130,16 @@ export async function settle(storage, record, outcome) {
         measurement: m ?? null,
         totalMs: Math.max(0, Date.now() - at),
         waitMs: 0,
-        result: release ? result : 'unconfirmed',
+        result: neverStarted ? 'not-started' : release ? result : 'unconfirmed',
       });
-      if (release)
+      if (release || neverStarted)
         await tx.put(
           'active',
           active.filter((r) => r !== row),
         );
-      return release;
+      return { release, neverStarted };
     })
-    .then((released) => check(released, 'execution-unconfirmed', 503));
+    .then(({ release, neverStarted }) =>
+      check(release, neverStarted ? 'job-not-started' : 'execution-unconfirmed', 503),
+    );
 }
