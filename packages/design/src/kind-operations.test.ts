@@ -19,9 +19,15 @@ const op = (intents: unknown[]) => ({
   input: { intents: JSON.stringify(intents) },
 });
 describe('agent-operations-design O2 design.intents', () => {
-  it('lists the declared operation and no content.patch', () => {
+  it('lists the declared operations and no content.patch', () => {
     const registry = createKindRegistry([registerKind(designKind)]);
-    expect(registry.operationsOf('design').map((d) => d.id)).toEqual(['design.intents']);
+    expect(registry.operationsOf('design').map((d) => d.id)).toEqual([
+      'design.intents',
+      'design.page-add',
+      'design.panel-add',
+      'design.dialogue-add',
+      'design.dialogue-set',
+    ]);
   });
 
   it('passes the shared conformance check on its own samples and the Design domain diff', async () => {
@@ -48,5 +54,46 @@ describe('agent-operations-design O2 design.intents', () => {
       index: 0,
     });
     expect(await run([op([{ type: 'nope' }])])).toMatchObject({ reason: 'invalid-input' });
+  });
+});
+
+describe('native page operations', () => {
+  const bounds = { x: 10, y: 10, width: 200, height: 120 };
+  const add = (action: string, input: Record<string, unknown>) => ({
+    id: 'design.' + action,
+    version: '1.0.0',
+    input,
+  });
+  const start = [
+    add('page-add', { id: 'page', ...bounds }),
+    add('panel-add', { id: 'panel', pageId: 'page', ...bounds }),
+    add('dialogue-add', { id: 'line', parentId: 'panel', text: '台詞', ...bounds }),
+    add('dialogue-set', { id: 'line', text: 'こんにちは' }),
+  ];
+  const run = async (content: DesignContent, operations: typeof start) =>
+    prepareOperations(
+      kind,
+      { content, base: { artifactId: 'd', contentHash: await contentHash(content) } },
+      { id: 'p', summary: '', platform: 'oep@test', operations },
+      designCreativeProposalDiff,
+    );
+  it('replays the same page, panel and text, guarding scope and locks after each operation', async () => {
+    const c = createDesign();
+    const first = await run(c, start);
+    if (first.status !== 'ready') throw Error(JSON.stringify(first));
+    expect(first.result.elements.find((e) => e.id === 'line')?.text).toBe('こんにちは');
+    expect(first.result.pagination?.pages[0].panelIds).toEqual(['panel']);
+    expect(await run(c, start)).toMatchObject({ status: 'ready', result: first.result });
+    const frozen = {
+      ...first.result,
+      elements: first.result.elements.map((e) => (e.id === 'page' ? { ...e, locked: true } : e)),
+    };
+    expect((await run(frozen, [start[3]])).status).toBe('refused');
+    expect((await run(first.result, [start[1]])).status).toBe('refused');
+    expect((await run(first.result, [op([{ type: 'delete', ids: ['line'] }])])).status).toBe(
+      'refused',
+    );
+    expect((await run(c, [start[0], start[2]])).status).toBe('refused');
+    expect(c).toEqual(createDesign());
   });
 });

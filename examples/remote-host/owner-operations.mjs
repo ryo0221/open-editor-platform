@@ -5,7 +5,21 @@ import { slideKind } from '@editor-platform/slide/kind';
 import { scheduleKind } from '@editor-platform/schedule/kind';
 import { estimateKind } from '@editor-platform/estimate/kind';
 import { ladderKind } from '@editor-platform/ladder/kind';
+import { designKind } from '@editor-platform/design/kind';
 const contracts = [
+  [
+    designKind,
+    ['elements', 'pagination', 'components', 'styles', 'schemaVersion'],
+    (before, result, changed) =>
+      (before.schemaVersion === 2 &&
+        result.schemaVersion === 3 &&
+        changed.has('elements') &&
+        result.elements.some((e) => e.path)) ||
+      ([2, 3].includes(before.schemaVersion) &&
+        result.schemaVersion === 4 &&
+        changed.has('pagination') &&
+        result.pagination?.pages.some((page) => page.division)),
+  ],
   [documentKind, ['blocks', 'page']],
   // Native motion and export commands promote legacy decks to v3.
   // Never expose a free schema switch or the v4 citation format.

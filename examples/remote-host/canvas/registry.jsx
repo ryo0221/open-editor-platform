@@ -1,3 +1,4 @@
+import { exportDesignSvg, exportDesignFrameAreaSvg } from '@editor-platform/design/model';
 import { contract } from '../owner-operations.mjs';
 // Browser-only companions of the same headless definitions. No Host credentials,
 // remote loaders, persistence port, editor session or command dispatcher.
@@ -75,7 +76,32 @@ function surface(kind, View) {
   const [definition] = contract(kind);
   return { definition, kind: definition.kind, View, editor: '/edit/' + definition.kind };
 }
+function Artwork({ content }) {
+  const pages = content.pagination?.pages ?? [];
+  // Use an image document, never inject serialized artwork into the Host DOM.
+  const image = (svg, label) => (
+    <img alt={label} src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)} />
+  );
+  return (
+    <>
+      {pages.map(({ frameId }, index) => (
+        <figure key={frameId}>
+          <figcaption>ページ {index + 1}</figcaption>
+          {image(exportDesignFrameAreaSvg(content, frameId), 'ページ ' + (index + 1))}
+        </figure>
+      ))}
+      {(!pages.length ||
+        content.elements.some((e) => !e.parentId && !pages.some((p) => p.frameId === e.id))) && (
+        <figure>
+          <figcaption>全体</figcaption>
+          {image(exportDesignSvg(content), '全体')}
+        </figure>
+      )}
+    </>
+  );
+}
 const entries = [
+  surface('design', Artwork),
   surface('document', DocumentPage),
   surface('slide', Deck),
   surface('schedule', ({ content }) => (

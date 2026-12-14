@@ -758,6 +758,77 @@ for (const local of [false, true])
         await open((await rpc('read', { artifactId: saved.artifactId })).editEditor);
         await page.waitForSelector('#surface ' + selector);
       }
+      async function complete(action, input) {
+        const accepted = await rpc(action, input);
+        assert.equal(accepted.status, 'accepted');
+        assert.ok(accepted.jobId);
+        for (let i = 0; i < 100; ++i) {
+          await new Promise((resolve) => globalThis.setTimeout(resolve, 200));
+          const job = await rpc('status', { jobId: accepted.jobId });
+          if (['accepted', 'running'].includes(job.status)) continue;
+          assert.equal(job.status, 'completed', job.error ?? job.status);
+          return job.result;
+        }
+        assert.fail('Job did not finish');
+      }
+      const design = await complete('create', { kind: 'design', requestId: randomUUID() });
+      const art = { artifactId: design.artifactId };
+      const manga = await rpc('read', art);
+      const parentId = manga.version.content.pagination.pages[0].frameId;
+      const proposedPage = await complete('prepare', {
+        ...art,
+        versionId: design.versionId,
+        requestId: randomUUID(),
+        summary: '台詞',
+        operations: [
+          {
+            id: 'design.dialogue-add',
+            version: '1.0.0',
+            input: { id: 'line', parentId, text: hostile, x: 50, y: 50, width: 300, height: 50 },
+          },
+        ],
+      });
+      const pendingPage = await rpc('status', { ...art, proposalId: proposedPage.proposalId });
+      await open(pendingPage.editor);
+      await page.waitForFunction(
+        () => globalThis.document.querySelector('.proposal img')?.naturalWidth > 0,
+      );
+      assert.equal(await page.evaluate(() => globalThis.pwned), undefined);
+      await page.click('#accept');
+      await page.waitForSelector('#undo');
+      const pageTwo = await rpc('read', art);
+      assert.equal(pageTwo.version.content.elements.find((e) => e.id === 'line').text, hostile);
+      await open(pageTwo.editEditor);
+      const addText = page.getByRole('button', { name: '台詞を追加' });
+      await addText.waitFor({ timeout: 5000 });
+      await addText.click({ timeout: 5000 });
+      await page.waitForSelector('#draft[data-dirty]', { timeout: 3000 });
+      await page.getByRole('button', { name: 'Designで詳細編集' }).click();
+      await page.getByRole('button', { name: '漫画ワークスペース' }).click();
+      await page.waitForSelector('#surface [data-workspace="manga"]');
+      await page.screenshot({ path: join(output, '../design-owner.png') });
+      await page.setViewportSize({ width: 390, height: 850 });
+      await page.waitForSelector('#surface .ep-right', { state: 'hidden' });
+      assert.ok(
+        await page.evaluate(
+          () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
+        ),
+      );
+      await page.screenshot({ path: join(output, '../design-mobile.png') });
+      await page.setViewportSize({ width: 1200, height: 820 });
+      await page.click('#save');
+      await page.waitForFunction(
+        () => globalThis.document.querySelector('#title').textContent.includes('版 3'),
+        undefined,
+        { timeout: 6000 },
+      );
+      const pageThree = await rpc('read', art);
+      assert.ok(pageThree.version.content.elements.some((e) => e.text === '台詞'));
+      await page.click('#undo');
+      await page.waitForFunction(() =>
+        globalThis.document.querySelector('#title').textContent.includes('版 4'),
+      );
+      assert.equal((await rpc('read', art)).version.contentHash, pageTwo.version.contentHash);
       const hundred = {
         ...docRef,
         versionId: (await rpc('read', docRef)).version.versionId,
