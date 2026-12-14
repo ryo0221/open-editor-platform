@@ -65,7 +65,7 @@ export function negotiate(web, reader, body, request) {
       const structuredContent = {
         ...view,
         editor,
-        display: text.display,
+        display: view.display ?? text.display,
         reviewLabel: text.label,
         pending: name === 'read' ? !!view.preview : text.status === 'pending',
       };

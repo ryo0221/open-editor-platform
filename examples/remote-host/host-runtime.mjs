@@ -199,7 +199,12 @@ export function hostRuntime({
         // Consent to read the same artifact does not transfer another grant's draft.
         if (p.actor !== actor) return { ...status, canvas: null };
         const base = await loadBody(version(owner, id, p.base));
-        const canvas = { kind: h.kind, content: base.content, preview: p.prepared.result };
+        const canvas = {
+          kind: h.kind,
+          content: base.content,
+          preview: p.prepared.result,
+          display: states().summary(h, base),
+        };
         try {
           return fit({ ...status, canvas });
         } catch (error) {
