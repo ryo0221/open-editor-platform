@@ -61,9 +61,18 @@ function machine() {
     async setInactivityTimeout(ms) {
       assert.ok(ms > 0);
     },
+    probe: () => ({ exitCode: Promise.resolve(0) }),
     async exec(args, opts) {
+      if (args[0] === '/usr/bin/true') {
+        assert.deepEqual(args, ['/usr/bin/true']);
+        assert.deepEqual(opts, { stdout: 'ignore', stderr: 'ignore' });
+        return this.probe();
+      }
       assert.deepEqual(args, ['/usr/bin/python3', '-I', '-B', '/job/supervise.py']);
       assert.ok(!opts.env);
+      return this.command();
+    },
+    async command() {
       return { output: async () => ({ exitCode: 0, stdout: Buffer.from(JSON.stringify(report)) }) };
     },
     async destroy() {
@@ -232,17 +241,17 @@ test('no release or result on incomplete shutdown, missing measurement or launch
     },
     { inspect: () => new Promise(() => {}) },
     {
-      start() {
+      command() {
         throw Error();
       },
     },
     {
-      exec: async () => ({
+      command: async () => ({
         output: async () => ({ exitCode: 137, stdout: Buffer.from(JSON.stringify(report)) }),
       }),
     },
     {
-      exec: async () => ({
+      command: async () => ({
         output: async () => ({ exitCode: 0, stdout: Buffer.from('{"data":1}') }),
       }),
     },
@@ -295,14 +304,117 @@ test('inspect cannot borrow a second deadline, late startup cannot trigger exec'
     },
     {},
   );
-  t.mock.timers.tick(maxWall + 4000);
+  t.mock.timers.tick(30000);
   await flush();
   assert.ok(events.some((e) => e.phase === 'start' && e.status === 'timeout'));
-  assert.equal((await late).measurement, undefined);
+  assert.equal((await late).dispatched, false);
   startup.resolve();
   await flush();
   assert.equal(executions, 0);
 });
+test('cold launch has its own bounded budget and the supervisor still gets the full job window', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const vm = machine();
+  const ready = Promise.withResolvers();
+  vm.probe = () => ({ exitCode: ready.promise });
+  const done = Promise.withResolvers();
+  const command = t.mock.method(vm, 'command', () => ({ output: () => done.promise }));
+  const pending = run(vm, {});
+  await flush();
+  t.mock.timers.tick(23000);
+  await flush();
+  assert.equal(command.mock.callCount(), 0);
+  ready.resolve(0);
+  await flush();
+  assert.equal(command.mock.callCount(), 1);
+  t.mock.timers.tick(maxWall);
+  done.resolve({ exitCode: 0, stdout: Buffer.from(JSON.stringify(report)) });
+  const result = await pending;
+  assert.deepEqual(result.data, report.data);
+  assert.equal(result.measurement.startupMs, 23000);
+  assert.equal(result.measurement.runtimeMs, 23000 + maxWall);
+});
+
+test('before the supervisor is dispatched, a confirmed stop retires the claim without returning quota', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  for (const stage of ['start', 'probe', 'exit', 'nonzero']) {
+    const db = storage(),
+      a = record();
+    const cap = limits();
+    cap.personDay.wallMs = maxWall;
+    await reserve(db, cap, a);
+    await claim(db, a.attempt);
+    const vm = machine();
+    const late = Promise.withResolvers();
+    const command = t.mock.method(vm, 'command');
+    if (stage === 'start')
+      vm.start = () => {
+        throw Error();
+      };
+    if (stage === 'probe') vm.probe = () => late.promise;
+    if (stage === 'exit') vm.probe = () => ({ exitCode: late.promise });
+    if (stage === 'nonzero') vm.probe = () => ({ exitCode: Promise.resolve(1) });
+    const pending = run(vm, {});
+    await flush();
+    t.mock.timers.tick(30000);
+    const result = await pending;
+    assert.equal(result.stopped, true);
+    assert.equal(result.data, null);
+    await assert.rejects(settle(db, a, JSON.parse(JSON.stringify(result))), /job-not-started/);
+    assert.equal(db.get('result:' + a.attempt).result, 'not-started');
+    assert.equal(db.get('result:' + a.attempt).measurement, null);
+    assert.equal(await claim(db, a.attempt), false);
+    await assert.rejects(reserve(db, cap, record('one', a.at)), /personDay:wallMs/);
+    await reserve(db, limits(), record());
+    late.resolve(stage === 'probe' ? { exitCode: Promise.resolve(0) } : 0);
+    await flush();
+    assert.equal(command.mock.callCount(), 0);
+  }
+});
+
+test('an ambiguous stop or an incomplete pre-dispatch report never releases a claimed slot', async () => {
+  const failed = {
+    probe: () => {
+      throw Error();
+    },
+  };
+  const proof = await run({ ...machine(), ...failed }, {});
+  assert.equal(proof.dispatched, false);
+  for (const result of [
+    await run(
+      {
+        ...machine(),
+        ...failed,
+        destroy: async () => {
+          throw Error();
+        },
+      },
+      {},
+    ),
+    { ...proof, stopped: false },
+    { ...proof, dispatched: undefined },
+    { ...proof, measurement: (await run(machine(), {})).measurement },
+    { ...proof, data: report.data },
+    { ...proof, error: 'worker-failed' },
+    await run(
+      {
+        ...machine(),
+        command: async () => {
+          throw Error('job-not-started');
+        },
+      },
+      {},
+    ),
+  ]) {
+    const db = storage(),
+      a = record();
+    await reserve(db, limits(), a);
+    await claim(db, a.attempt);
+    await assert.rejects(settle(db, a, result), /unconfirmed/);
+    await assert.rejects(reserve(db, limits(), record()), /concurrency/);
+  }
+});
+
 test('a timeout before the command or output arrives still destroys once and preserves the reservation', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
   const events = [];
@@ -317,7 +429,7 @@ test('a timeout before the command or output arrives still destroys once and pre
     const destroy = t.mock.method(vm, 'destroy');
     const output = { exitCode: 0, stdout: Buffer.from(JSON.stringify(report)) };
     const read = t.mock.fn(async () => output);
-    vm.exec = async () => (phase === 'exec' ? late.promise : { output: () => late.promise });
+    vm.command = async () => (phase === 'exec' ? late.promise : { output: () => late.promise });
     const pending = run(vm, {});
     await flush();
     t.mock.timers.tick(maxWall + 4000);
@@ -502,7 +614,7 @@ test('Host independently rejects reported CPU and elapsed overruns even when the
     const result = await run(
       {
         ...machine(),
-        exec: async () => ({
+        command: async () => ({
           output: async () => ({
             exitCode: 0,
             stdout: Buffer.from(JSON.stringify({ ...report, [metric]: value })),

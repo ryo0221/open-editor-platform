@@ -21,7 +21,7 @@ const client_id = 'registered',
   redirect_uri = 'https://client.example/return';
 const random = () => randomBytes(32).toString('base64url');
 const hash = (s) => createHash('sha256').update(s).digest('base64url');
-async function setup(t, local, execute = supervise) {
+async function setup(t, local, execute = supervise, ready = () => true) {
   const tasks = [];
   const files = await bundles(local);
   const workers = files.map((file) => {
@@ -67,6 +67,7 @@ async function setup(t, local, execute = supervise) {
       d1Databases: name === 'auth' ? ['DB'] : [],
       async outboundService(request) {
         assert.ok(local && name === 'auth' && request.url === 'https://job.invalid/');
+        if (request.method === 'HEAD') return new Response(null, { status: ready() ? 200 : 503 });
         const job = await request.json();
         tasks.push(job.task);
         const result = await execute(job);
@@ -110,12 +111,18 @@ test(
   async (t) => {
     const gates = [Promise.withResolvers(), Promise.withResolvers()];
     const release = Promise.withResolvers();
-    let launched = 0;
-    const { mf } = await setup(t, true, async () => {
-      gates[launched++]?.resolve();
-      await release.promise;
-      return { cpuUs: 1000, processingMs: 1, peakKiB: 1000, outputBytes: 14, data: { ok: true } };
-    });
+    let launched = 0,
+      probes = 0;
+    const { mf } = await setup(
+      t,
+      true,
+      async () => {
+        gates[launched++]?.resolve();
+        await release.promise;
+        return { cpuUs: 1000, processingMs: 1, peakKiB: 1000, outputBytes: 14, data: { ok: true } };
+      },
+      () => ++probes > 1,
+    );
     const slots = await mf.getDurableObjectNamespace('SLOTS', 'auth');
     const jobs = await mf.getDurableObjectNamespace('JOBS', 'auth');
     const invoke = async (ns, key, body) => {
@@ -129,6 +136,8 @@ test(
       invoke(slots, 'oep-jobs-v1', { owner, actor: job.actor, job, requestId: randomUUID() });
     const direct = (attempt) => invoke(jobs, attempt, { attempt, job });
     assert.equal((await direct(randomUUID())).status, 409);
+    assert.deepEqual(await submit('one'), { status: 503, error: 'job-not-started' });
+    assert.equal(launched, 0);
     const a = submit('one');
     let b;
     try {

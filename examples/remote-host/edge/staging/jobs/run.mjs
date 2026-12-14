@@ -2,6 +2,7 @@ import { maxBytes, instance, maxWall, measured } from './limits.mjs';
 import { check } from '../../../failure.mjs';
 const { Response, TextDecoder } = globalThis;
 
+const startupBudget = 30000;
 const stopBudget = 30000;
 const deadlineError = Error('deadline');
 
@@ -62,13 +63,15 @@ export async function run(machine, job) {
     log(phase, 'begin', since);
   }
   const failed = (e) => log(phase, e === deadlineError ? 'timeout' : 'failed', since);
-  let stopped = false,
+  let beforeDispatch = false,
+    stopped = false,
     measurement,
     data,
     error;
   try {
     mark('start');
-    check(machine?.images?.job && !machine.running, 'executor-unavailable', 503);
+    check(machine?.images?.job && machine.running === false, 'executor-unavailable', 503);
+    beforeDispatch = true;
     machine.start({ image: machine.images.job, instance, enableInternet: false });
     // monitor reports the entrypoint's exit, not the supervised command's
     // exit or the current state of the instance. Observe it without waiting.
@@ -80,17 +83,28 @@ export async function run(machine, job) {
     } catch {
       log('monitor', 'failed', begin);
     }
-    const deadline = begin + maxWall + 4000;
-    await until(deadline, () => machine.setInactivityTimeout(15000));
+    const startupDeadline = begin + startupBudget;
+    await until(startupDeadline, () => machine.setInactivityTimeout(15000));
+    // running includes image pull. Wait for a fixed, input-free probe to exit
+    // before passing any job data or starting the command's own deadline.
+    const probe = await until(startupDeadline, () =>
+      machine.exec(['/usr/bin/true'], { stdout: 'ignore', stderr: 'ignore' }),
+    );
+    check((await until(startupDeadline, () => probe.exitCode)) === 0, 'startup-failed', 503);
     log(phase, 'ok', since);
     mark('exec');
-    const child = await until(deadline, () =>
-      machine.exec(['/usr/bin/python3', '-I', '-B', '/job/supervise.py'], {
-        stdin: new Response(JSON.stringify(job)).body,
+    const deadline = Date.now() + maxWall + 4000;
+    const stdin = new Response(JSON.stringify(job)).body;
+    const child = await until(deadline, () => {
+      // Even a rejected exec may have started the job. Never infer non-dispatch
+      // from an error, a timeout or a missing measurement after this point.
+      beforeDispatch = false;
+      return machine.exec(['/usr/bin/python3', '-I', '-B', '/job/supervise.py'], {
+        stdin,
         stderr: 'ignore',
         stdout: 'pipe',
-      }),
-    );
+      });
+    });
     const startupMs = Date.now() - begin;
     log(phase, 'ok', since);
     mark('output');
@@ -132,6 +146,8 @@ export async function run(machine, job) {
       failed(e);
     }
   }
+  if (beforeDispatch && stopped)
+    return { stopped, dispatched: false, error: 'job-not-started', data: null };
   if (measurement) measurement.runtimeMs = Date.now() - begin;
   return {
     stopped,
