@@ -13,8 +13,10 @@ const contracts = [
     (before, result, changed) =>
       (before.schemaVersion === 2 &&
         result.schemaVersion === 3 &&
+        // Native deletion retains v3 even if the last stroke is gone.
+        // A schema-only write is still forbidden. The kind validates all elements.
         changed.has('elements') &&
-        result.elements.some((e) => e.path)) ||
+        JSON.stringify(before.elements) !== JSON.stringify(result.elements)) ||
       ([2, 3].includes(before.schemaVersion) &&
         result.schemaVersion === 4 &&
         changed.has('pagination') &&

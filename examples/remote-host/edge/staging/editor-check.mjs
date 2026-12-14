@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import { readFile, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { virtualBrowser } from '../passkeys/virtual.mjs';
-import { createHeadless } from '../../../../work/remote-host/sdk/index.js';
+import { supervise } from './jobs/testing.mjs';
+import { createHeadless, contentHash } from '../../../../work/remote-host/sdk/index.js';
 import { tmpdir } from 'node:os';
 import { checkStatic, output } from './build.mjs';
 
@@ -26,9 +27,9 @@ test('owner editor keyboard and selection', async (t) => {
     });
   });
   const sdk = await createHeadless({ timeZone: 'UTC' });
-  async function open(kind, shadow = true) {
+  async function open(kind, shadow = true, initial) {
     await page.goto('https://owner.test/');
-    const { content } = sdk.create(kind, 1);
+    const content = initial ?? sdk.create(kind, 1).content;
     await page.evaluate(
       async ({ kind, content, shadow }) => {
         const doc = globalThis.document;
@@ -177,6 +178,45 @@ test('owner editor keyboard and selection', async (t) => {
     assert.ok(
       batch.operations.some((o) => o.input.field === 'rounding' && o.input.value === 'floor'),
     );
+  });
+  await t.test('drawing and deleting the last stroke still allows a dialogue save', async () => {
+    const created = await supervise({
+      task: 'create',
+      kind: 'design',
+      actor: 'human/test',
+      inputs: { timeZone: 'UTC' },
+    });
+    assert.equal(created.error, null);
+    await page.setViewportSize({ width: 1280, height: 870 });
+    const content = await open('design', true, created.data.version.content);
+    const click = async (name) =>
+      page.getByRole('button', { name, exact: true }).click({ timeout: 5000 });
+    await click('Designで詳細編集');
+    await click('直線を描く');
+    const path = page.getByRole('button', { name: 'Design object Editable path', exact: true });
+    await path.waitFor({ timeout: 5000 });
+    await page.getByRole('application', { name: 'Design canvas', exact: true }).press('Delete');
+    await path.waitFor({ state: 'detached', timeout: 5000 });
+    await click('漫画ワークスペース');
+    await click('台詞を追加');
+    const proposal = await page.evaluate(() => globalThis.currentDraft.prepare());
+    const current = {
+      content,
+      base: { artifactId: 'page', versionId: 'v1', contentHash: await contentHash(content) },
+    };
+    const saved = await supervise({
+      task: 'save',
+      kind: 'design',
+      actor: 'human/test',
+      inputs: { timeZone: 'UTC' },
+      current,
+      proposal,
+    });
+    assert.equal(saved.error, null);
+    const value = saved.data.version.content;
+    assert.equal(value.schemaVersion, 3);
+    assert.ok(!value.elements.some((e) => e.path));
+    assert.ok(value.elements.some((e) => e.text === '台詞'));
   });
   await t.test('event details survive array selection', async () => {
     await open('schedule');
