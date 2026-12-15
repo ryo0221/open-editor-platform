@@ -42,7 +42,7 @@ test('a CSP download does not fall back to the old release', async () => {
   );
   assert.deepEqual(requested, ['https://example.test/' + tag(csp) + '/SHA256SUMS']);
 });
-test('bundle.sh packages the exact CSP input and rejects a rehashed development recipe', async (t) => {
+async function sourceBundle(t) {
   const dir = await mkdtemp(join(tmpdir(), 'cad-source-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const bin = join(dir, 'bin');
@@ -64,20 +64,36 @@ done
     env: { ...process.env, PATH: bin + ':' + process.env.PATH },
   });
   await verifyCspSource(dir);
+  // Keep the manifest valid so only the independent pins can reject the bundle.
+  return async (relative, contents, message) => {
+    const sums = join(dir, 'source/SHA256SUMS');
+    const lines = (await readFile(sums, 'utf8')).split('\n');
+    const index = lines.findIndex((line) => line.endsWith('  ' + relative));
+    assert.notEqual(index, -1);
+    lines[index] = createHash('sha256').update(contents).digest('hex') + '  ' + relative;
+    await writeFile(join(dir, relative), contents);
+    await writeFile(sums, lines.join('\n'));
+    await assert.rejects(verifyCspSource(dir), { message });
+  };
+}
+
+test('bundle.sh packages the exact CSP input and rejects a rehashed development recipe', async (t) => {
+  const replace = await sourceBundle(t);
   const relative = 'source/editor-platform-cad-kernel/' + csp.config;
-  const contents = await readFile(path(csp.config));
-  const sums = join(dir, 'source/SHA256SUMS');
-  const lines = (await readFile(sums, 'utf8')).split('\n');
-  await writeFile(join(dir, relative), contents);
-  await writeFile(
-    sums,
-    lines
-      .map((line) =>
-        line.endsWith('  ' + relative)
-          ? createHash('sha256').update(contents).digest('hex') + '  ' + relative
-          : line,
-      )
-      .join('\n'),
+  await replace(
+    relative,
+    await readFile(path(csp.config)),
+    'Incorrect CAD CSP source: ' + relative,
   );
-  await assert.rejects(verifyCspSource(dir), /Incorrect CAD CSP source/);
+});
+
+test('the CSP build recipe and image must agree with each other and the pinned toolchain', async (t) => {
+  const replace = await sourceBundle(t);
+  const other = csp.image.replace(/[a-f0-9]{64}$/, '0'.repeat(64));
+  assert.notEqual(other, csp.image);
+  const recipe = (await readFile(path('build.mjs'), 'utf8')).replaceAll(csp.image, other);
+  const message = 'Incorrect CAD CSP toolchain';
+  await replace('source/editor-platform-cad-kernel/build.mjs', recipe, message);
+  // Even a matching pair of rehashed files must not override the Host pin.
+  await replace('source/image.txt', other + '\n', message);
 });
