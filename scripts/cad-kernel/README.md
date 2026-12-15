@@ -82,9 +82,35 @@ Since the R3c build (`9737cd1d…`, 2026-11-06), `build.sh` runs `sort-link-orde
 - Earlier builds (`cadKernelPrevious`) reproduce only with their own inputs and unsorted order: rebuild them from their release's `cad-kernel-source.tar`, not with this `build.sh`.
 - Disk: the pinned image is 18 layers, 1.81 GB compressed (registry manifest, checked 2026-10-28), and the build writes about 5,400 objects beside it. Start dockerd with the `overlay2` storage driver, as the 2026-10-27 run did. The `vfs` driver copies every layer in full, which ran out of disk in #538; do not work around that by flattening the image to a rootfs (above).
 
+## CSP distribution
+
+The reviewed JS and Wasm digests in `distribution.mjs` identify a separate
+distribution. Its release tag is `cad-kernel-csp-<sha256>`, hashing the two
+lowercase hexadecimal digests as `wasmSha256:jsSha256` in UTF-8. The existing
+document profile keeps its ID and Wasm hash. Do not migrate documents or
+replace an earlier release. Selecting a Wasm prefix retains its original
+meaning. Only an explicit `--build csp` selects this distribution.
+
+For local verification, use the output of the pinned Docker build. The pinned
+check ignores environment overrides of either digest. Recreate the source
+bundle with the CSP compiler option and prepare the files locally.
+
+```sh
+export CAD_CSP_DIST="$PWD/work/cad-kernel-csp"
+CAD_CSP_REQUIRE_PIN=1 node --test examples/remote-host/edge/staging/jobs/cad-candidate-check.mjs
+sh scripts/cad-kernel/bundle.sh "$CAD_CSP_DIST" --csp
+sh scripts/cad-kernel/release.sh "$CAD_CSP_DIST" --csp
+```
+
+Keep the release private until the compatibility, licensing and distribution
+review is complete. After publication use a separate destination, for example
+`node scripts/cad-kernel/fetch.mjs work/cad-csp-release --build csp --source`.
+A missing release or a mismatched digest fails the download. Remote Host
+catalog activation and deployment remain separate steps.
+
 ## Released builds
 
-Each build is released on the public repository named by `cadKernelRelease` in `build.mjs`, as a GitHub release tagged `cad-kernel-<first 12 hex digits of the Wasm SHA-256>`. Downloading needs no token. A release carries the loader, the Wasm, the types, `NOTICE.txt`, `cad-kernel-source.tar` (the `source/` of `bundle.sh`, the corresponding source the LGPL requires to travel with the Wasm) and `SHA256SUMS`.
+Historical builds are released on the public repository named by `cadKernelRelease` in `build.mjs`, as a GitHub release tagged `cad-kernel-<first 12 hex digits of the Wasm SHA-256>`. Downloading needs no token. A release carries the loader, the Wasm, the types, `NOTICE.txt`, `cad-kernel-source.tar` (the `source/` of `bundle.sh`, the corresponding source the LGPL requires to travel with the Wasm) and `SHA256SUMS`.
 
 ```sh
 npm run cad:kernel:fetch                      # the current build into work/cad-kernel

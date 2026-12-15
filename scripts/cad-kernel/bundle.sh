@@ -5,6 +5,8 @@
 # SHA256SUMS. Requires Docker. IMAGE_PREFIX selects a registry mirror as in build.sh.
 set -eu
 out=${1:?usage: bundle.sh <kernel-dir>}
+variant=${2:-}
+case "$variant" in ''|--csp) ;; *) echo 'Expected --csp or no variant' >&2; exit 2 ;; esac
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 notices="$root/docs/third-party/cad-kernel"
@@ -34,6 +36,10 @@ docker run --rm -v "$out/source:/out" ${DOCKER_ARGS:-} --entrypoint sh "${IMAGE_
 for f in README.md build.mjs build.sh bundle.sh opencascade.d0-leakcheck.yml patch-destructors.py sort-link-order.py; do
   cp "$here/$f" "$out/source/editor-platform-cad-kernel/"
 done
+if [ "$variant" = --csp ]; then
+  (cd "$here" && node --input-type=module -e 'import {cspRecipe} from "./distribution.mjs";process.stdout.write(await cspRecipe())') \
+    > "$out/source/editor-platform-cad-kernel/opencascade.d0-leakcheck.yml"
+fi
 printf '%s\n' "$image" > "$out/source/image.txt"
 
 {
