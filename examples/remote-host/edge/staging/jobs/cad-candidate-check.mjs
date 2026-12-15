@@ -4,23 +4,38 @@ import assert from 'node:assert/strict';
 import process from 'node:process';
 import { test } from 'node:test';
 import { readCandidate } from '../../../../../scripts/cad-kernel/build-csp.mjs';
+import { cadCspBuild, profileOf } from '../../../../../scripts/cad-kernel/distribution.mjs';
+import { cadKernelBuild } from '../../../../../scripts/cad-kernel/build.mjs';
 import { checkNative } from './cad-browser-check.mjs';
 import { plateFixture } from './cad-plate-fixture.mjs';
 
 test('the local CSP build evaluates fresh geometry in the native CAD Worker', async (t) => {
-  const { CAD_CSP_DIST, CAD_CSP_JS_SHA256, CAD_CSP_WASM_SHA256 } = process.env;
+  const { CAD_CSP_DIST } = process.env;
+  const pinned = process.env.CAD_CSP_REQUIRE_PIN === '1';
+  const CAD_CSP_JS_SHA256 = pinned ? cadCspBuild.jsSha256 : process.env.CAD_CSP_JS_SHA256;
+  const CAD_CSP_WASM_SHA256 = pinned ? cadCspBuild.wasmSha256 : process.env.CAD_CSP_WASM_SHA256;
   assert.ok(
     CAD_CSP_DIST && CAD_CSP_JS_SHA256 && CAD_CSP_WASM_SHA256,
     'Missing local CAD candidate pins',
   );
   const files = await readCandidate(CAD_CSP_DIST, CAD_CSP_JS_SHA256, CAD_CSP_WASM_SHA256);
-  const kernel = {
-    id: 'cad-csp-local-' + CAD_CSP_JS_SHA256,
-    buildHash: 'sha256:' + CAD_CSP_WASM_SHA256,
-  };
+  const reviewed =
+    CAD_CSP_JS_SHA256 === cadCspBuild.jsSha256 && CAD_CSP_WASM_SHA256 === cadCspBuild.wasmSha256;
+
+  const kernel = reviewed
+    ? profileOf(cadCspBuild)
+    : {
+        id: 'cad-csp-local-' + CAD_CSP_JS_SHA256,
+        buildHash: 'sha256:' + CAD_CSP_WASM_SHA256,
+      };
   const { model } = await plateFixture(t);
   const plate = model.f02Plate();
-  plate.kernelProfile = { ...plate.kernelProfile, ...kernel };
+  // Reopen a document bearing the existing profile without migration.
+  plate.kernelProfile = {
+    ...plate.kernelProfile,
+    ...(reviewed ? profileOf(cadKernelBuild) : kernel),
+  };
+  if (reviewed) assert.deepEqual(profileOf(cadKernelBuild), kernel);
   const resize = (part, value) =>
     model.applyCadOperation(part, {
       type: 'setParameter',

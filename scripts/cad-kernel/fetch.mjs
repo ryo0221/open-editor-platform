@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Downloads a released CAD kernel instead of rebuilding it (README.md, "Released builds").
-// node scripts/cad-kernel/fetch.mjs <out-dir> [--build <wasm sha256 prefix>] [--source]
+// node scripts/cad-kernel/fetch.mjs <out-dir> [--build <wasm sha256 prefix|csp>] [--source]
 // The Wasm must match build.mjs and the loader its jsSha256; the other files must match the
 // release's SHA256SUMS. Nothing is written to <out-dir> unless every check passes.
 /* global fetch */
@@ -14,10 +14,15 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { cadKernelBuild, cadKernelPrevious, cadKernelRelease } from './build.mjs';
 
+import { cadCspBuild, distributionKey, verifyCspSource } from './distribution.mjs';
+
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
-/** The release tag of a build: `cad-kernel-` and the first 12 hex digits of its Wasm hash. */
-export const cadKernelReleaseTag = (spec) => `cad-kernel-${spec.wasmSha256.slice(0, 12)}`;
+/** Preserve historical URLs. Loader variants receive separate immutable tags. */
+export const cadKernelReleaseTag = (spec) =>
+  spec.distribution === 'csp'
+    ? 'cad-kernel-csp-' + distributionKey(spec)
+    : `cad-kernel-${spec.wasmSha256.slice(0, 12)}`;
 /** Release asset names of a build. The source bundle is one tar of bundle.sh's `source/`. */
 export const cadKernelReleaseFiles = (spec) => ({
   js: spec.js,
@@ -34,6 +39,7 @@ export function cadKernelSpec(
   { current = cadKernelBuild, previous = cadKernelPrevious } = {},
 ) {
   if (!prefix) return current;
+  if (prefix === 'csp') return cadCspBuild;
   const found = [current, ...previous].filter((s) => s.wasmSha256.startsWith(prefix.toLowerCase()));
   if (found.length !== 1)
     throw new Error(
@@ -84,6 +90,8 @@ export async function fetchCadKernel(
     if (!want) throw new Error(`${tag}/${name}: not listed in ${files.sums}`);
     if (sha256(bytes) !== want)
       throw new Error(`${tag}/${name}: SHA-256 ${sha256(bytes)} differs from ${want}`);
+    if (spec.distribution === 'csp' && sums.get(name) !== want)
+      throw Error(tag + '/' + name + ': inconsistent SHA256SUMS');
     downloaded.set(name, bytes);
   }
   await mkdir(out, { recursive: true });
@@ -105,6 +113,7 @@ export async function fetchCadKernel(
       await assertPlainTree(unpack, `${tag}/${files.source}`);
       await writeFile(path.join(unpack, files.notice), downloaded.get(files.notice));
       execFileSync('sha256sum', ['--quiet', '-c', 'source/SHA256SUMS'], { cwd: unpack });
+      if (spec.distribution === 'csp') await verifyCspSource(unpack);
       await rm(path.join(out, 'source'), { recursive: true, force: true });
       await rename(path.join(unpack, 'source'), path.join(out, 'source'));
     }
@@ -122,12 +131,16 @@ async function assertPlainTree(dir, label) {
   const top = await readdir(dir, { withFileTypes: true });
   if (top.length !== 1 || top[0].name !== 'source' || !top[0].isDirectory())
     throw new Error(`${label}: no single source/ directory`);
-  for (const entry of await readdir(path.join(dir, 'source'), {
-    recursive: true,
-    withFileTypes: true,
-  }))
-    if (!entry.isFile() && !entry.isDirectory())
-      throw new Error(`${label}: ${entry.name} is not a plain file or directory`);
+  // Inspect every directory entry before descending.
+  const stack = [path.join(dir, 'source')];
+  while (stack.length) {
+    const parent = stack.pop();
+    for (const entry of await readdir(parent, { withFileTypes: true })) {
+      if (entry.isDirectory()) stack.push(path.join(parent, entry.name));
+      else if (!entry.isFile())
+        throw new Error(`${label}: ${entry.name} is not a plain file or directory`);
+    }
+  }
 }
 
 /** Where releases are downloaded from; CAD_KERNEL_RELEASE_URL overrides it (a mirror). */
@@ -142,10 +155,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const out = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--build');
   if (!out) {
-    console.error('usage: fetch.mjs <out-dir> [--build <wasm sha256 prefix>] [--source]');
+    console.error('usage: fetch.mjs <out-dir> [--build <wasm sha256 prefix|csp>] [--source]');
     process.exit(2);
   }
   const build = args.includes('--build') ? args[args.indexOf('--build') + 1] : undefined;
+  if (args.includes('--build') && (!build || build.startsWith('--')))
+    throw Error('Missing --build selection');
   const spec = cadKernelSpec(build);
   const { tag } = await fetchCadKernel(path.resolve(out), spec, {
     source: args.includes('--source'),
