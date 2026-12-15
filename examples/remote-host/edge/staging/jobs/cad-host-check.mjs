@@ -75,6 +75,35 @@ async function connect(t, store, author, call) {
   };
 }
 
+test('owner dimension edits require distinct existing parameters and changed values', async (t) => {
+  const { model } = await plateFixture(t);
+  const plate = model.f02Plate();
+  const edit = (parameterId, value) => ({
+    id: 'owner.dimension',
+    version: '1',
+    input: { parameterId, value },
+  });
+  const width = edit('W', 100);
+  const valid = model.applyDimensions(kind, plate, [width, edit('H', 60)]);
+  assert.deepEqual(
+    valid.parameters.slice(0, 2).map((p) => p.value),
+    [100, 60],
+  );
+  for (const [reason, operations] of [
+    ['unknown parameter', [edit('missing', 100)]],
+    ['unchanged value', [edit('W', 80)]],
+    ['duplicate parameter', [width, edit('W', 120)]],
+    ['extra input key', [{ ...width, input: { ...width.input, name: 'Other' } }]],
+  ]) {
+    assert.throws(
+      () => model.applyDimensions(kind, plate, operations),
+      { message: 'not-writable' },
+      reason,
+    );
+  }
+  assert.deepEqual(plate, model.f02Plate());
+});
+
 test('offline MCP proposal, owner review, native dimension save and undo', async (t) => {
   assert.ok(process.env.CAD_CSP_DIST, 'Set CAD_CSP_DIST');
   const files = await readCandidate(
@@ -173,6 +202,11 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
   assert.equal(view.content.parameters[0].value, 80);
   assert.equal(view.preview.parameters[0].value, 100);
   const accept = { ticket, proof: view.proof, versionId, requestId: randomUUID() };
+  // The same signed ticket can reach a Host where this kind is no longer enabled.
+  await assert.rejects(normal(human, 'accept', accept), {
+    message: 'unsupported-template',
+    status: 400,
+  });
   const switched = hostRuntime({
     ...options,
     entries: [{ ...fixture, reviewKey: 'another-build' }],
