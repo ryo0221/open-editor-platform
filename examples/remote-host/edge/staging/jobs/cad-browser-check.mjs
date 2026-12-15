@@ -94,11 +94,15 @@ export async function checkNative(t, { content, kernel, wasm, loader, shapes }) 
     }
   }, kernel);
   t.diagnostic(JSON.stringify(init));
-  // This is a negative control for the current pinned build. Do not count
-  // arbitrary worker failures, a missing binary or an incorrect URL as a CSP refusal.
-  assert.deepEqual(init.reply, { type: 'init-failed', code: 'kernel-load-failed' });
-  assert.equal(init.policy.blocked, 'eval');
-  assert.equal(init.policy.directive, 'script-src');
+  if (!shapes) {
+    assert.deepEqual(init, { reply: { type: 'ready', buildHash: kernel.buildHash } });
+  } else {
+    // This is a negative control for the current pinned build. Do not count
+    // arbitrary worker failures, a missing binary or an incorrect URL as a CSP refusal.
+    assert.deepEqual(init.reply, { type: 'init-failed', code: 'kernel-load-failed' });
+    assert.equal(init.policy.blocked, 'eval');
+    assert.equal(init.policy.directive, 'script-src');
+  }
   await page.evaluate(
     async ({ content, kernel, shapes }) => {
       const { open } = await import('/surface.js');
@@ -134,13 +138,26 @@ export async function checkNative(t, { content, kernel, wasm, loader, shapes }) 
   assert.equal(changed.kernelProfile.buildHash, kernel.buildHash);
   assert.ok(await page.locator('.cad-canvas').first().isVisible());
   await page.screenshot({
-    path: fileURLToPath(new URL('../../../../../work/cad-local.png', import.meta.url)),
+    path: fileURLToPath(
+      new URL(
+        shapes ? '../../../../../work/cad-local.png' : '../../../../../work/cad-candidate.png',
+        import.meta.url,
+      ),
+    ),
   });
-  // A third shape was never evaluated. It must not inherit the mesh of a measured shape.
+  // No precomputed mesh exists for 121 mm. Only a live kernel can evaluate it.
   await field.fill('121');
   await field.press('Enter');
-  await page.waitForFunction(() => globalThis.partFixture.missed() === 1);
-  assert.deepEqual(await page.evaluate(() => globalThis.partFixture.read()), changed);
+  let measurements;
+  if (!shapes) {
+    await params.filter({ hasText: '121 mm' }).waitFor({ timeout: 15000 });
+    await ready();
+    measurements = await page.evaluate(() => globalThis.partFixture.inspect());
+    assert.deepEqual(measurements.policies, []);
+  } else {
+    await page.waitForFunction(() => globalThis.partFixture.missed() === 1);
+    assert.deepEqual(await page.evaluate(() => globalThis.partFixture.read()), changed);
+  }
   await page.evaluate(() => globalThis.partFixture.close());
   assert.deepEqual(errors, []);
   for (const path of files.keys()) assert.ok(loaded.has(path), path);
@@ -151,5 +168,5 @@ export async function checkNative(t, { content, kernel, wasm, loader, shapes }) 
       wasmBytes: wasm.length,
     }),
   );
-  return changed;
+  return shapes ? changed : measurements.results;
 }

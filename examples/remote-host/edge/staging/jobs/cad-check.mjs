@@ -3,13 +3,12 @@
 // evaluates only the repository's plate fixture with the real pinned kernel.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { build } from 'esbuild';
+import { plateFixture } from './cad-plate-fixture.mjs';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
-import { fileURLToPath, pathToFileURL, URL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { cadKernelBuild as spec } from '../../../../../scripts/cad-kernel/build.mjs';
 import { contentHash, createHeadless } from '../../../../../work/remote-host/sdk/index.js';
 import { checkNative } from './cad-browser-check.mjs';
@@ -42,22 +41,7 @@ const proposal = (edit) => ({
 const dimension = proposal({ type: 'setParameter', parameterId: 'W', value: 100 });
 
 async function fixture(t) {
-  const dir = await mkdtemp(join(tmpdir(), 'cad-model-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const outfile = join(dir, 'model.mjs');
-  await build({
-    stdin: {
-      resolveDir: fileURLToPath(new URL('.', import.meta.url)),
-      contents: `export { applyCadOperation, cadContentHash, f02Plate, f02Volume } from '@editor-platform/cad-core';
-      export { commitVersion, createArtifact } from '@editor-platform/artifact-core';
-      export { createKernelHost } from '@editor-platform/cad-kernel-occt';`,
-    },
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    outfile,
-  });
-  const model = await import(pathToFileURL(outfile).href);
+  const { model, dir } = await plateFixture(t);
   const content = model.f02Plate();
   content.kernelProfile = { ...content.kernelProfile, ...kernel };
   const sdk = await createHeadless(inputs);
