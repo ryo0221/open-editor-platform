@@ -2,7 +2,7 @@ import { artifactStates } from './artifact-state.mjs';
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { check } from './failure.mjs';
-import { templates, classFor } from './templates.mjs';
+import { catalog, templates, classFor } from './templates.mjs';
 export { templates };
 const source = ({ artifactId, versionId, contentHash, content }) => ({
   base: { artifactId, versionId, contentHash },
@@ -24,6 +24,7 @@ export function bounded(data, limit = 256 * 1024) {
 }
 export function hostRuntime({
   sdk,
+  entries = catalog,
   loadBody = (row) => row,
   outputLimit,
   ownerEditor = false,
@@ -36,13 +37,24 @@ export function hostRuntime({
   inputs,
   now = Date.now,
 }) {
+  // Only trusted Host configuration can add a review dependency. A verifier
+  // without its identity would let a proof survive a change of distribution.
+  for (const entry of entries) {
+    if (entry.reviewKey !== undefined || entry.verifyResult !== undefined)
+      check(
+        typeof entry.reviewKey === 'string' &&
+          entry.reviewKey.length > 0 &&
+          typeof entry.verifyResult === 'function',
+        'invalid-review-configuration',
+      );
+  }
   const fit = (data) => bounded(data, outputLimit);
-  const kinds = templates.filter((kind) => sdk.operationsOf(kind).length);
+  const kinds = entries.map(({ kind }) => kind).filter((kind) => sdk.operationsOf(kind).length);
   const describe = (kind) => {
     check(kinds.includes(kind), 'unsupported-template');
     return {
       kind,
-      jobClass: classFor(kind),
+      jobClass: classFor(kind, entries),
       operations: sdk.operationsOf(kind),
       writable: sdk.writableOf(kind),
     };
@@ -130,6 +142,16 @@ export function hostRuntime({
       pid = proposalKey;
     }
     const h = action === 'create' ? null : head(user, id);
+    const entry = entries.find(({ kind }) => kind === (h?.kind ?? args.kind));
+    const proof = (p) =>
+      store.sign(
+        'review',
+        actor,
+        args.ticket,
+        h,
+        p,
+        ...(entry?.reviewKey ? [entry.reviewKey] : []),
+      );
     const currentMeta = h && version(owner, id, h.versionId);
     const current =
       currentMeta &&
@@ -260,7 +282,7 @@ export function hostRuntime({
         preview,
         pendingDiff,
         ...describe(h.kind),
-        proof: store.sign('review', actor, args.ticket, h, p),
+        proof: proof(p),
       });
     }
     const { requestId } = args;
@@ -295,7 +317,11 @@ export function hostRuntime({
     if (prior) return prior;
     if (action === 'create') {
       describe(args.kind);
-      const { version: v } = await run({ task: 'create', kind: args.kind });
+      const { version: v } = await run({
+        task: 'create',
+        kind: args.kind,
+        ...(entry.starter ? { starter: entry.starter } : {}),
+      });
       fit({ v });
       return commit(() => {
         publish(owner, args.kind, v);
@@ -308,6 +334,7 @@ export function hostRuntime({
       });
     }
     check(args.versionId === h.versionId, 'stale-source', 409);
+    describe(h.kind);
     const job = { kind: h.kind, current: source(current) };
     if (action === 'prepare') {
       const key = randomUUID();
@@ -346,7 +373,7 @@ export function hostRuntime({
     check(human && ['undo', 'save', 'accept', 'reject'].includes(action), 'human-only', 403);
     const metadataRow = pid ? proposal(owner, id, pid) : null;
     const p = pid ? await loadBody(metadataRow) : null;
-    check(args.proof === store.sign('review', actor, args.ticket, h, p), 'review-required', 409);
+    check(args.proof === proof(p), 'review-required', 409);
     let v;
     if (action === 'save') {
       check(ownerEditor && !pid && !p, 'editor-link-required', 403);
@@ -382,6 +409,20 @@ export function hostRuntime({
         'result-changed',
         409,
       );
+    if (v && entry.reviewKey) {
+      check(
+        (await entry.verifyResult({
+          owner,
+          actor,
+          action,
+          head: { ...h },
+          version: globalThis.structuredClone(v),
+          reviewKey: entry.reviewKey,
+        })) === true,
+        'unverified-result',
+        409,
+      );
+    }
     return commit(() => {
       const [body] = args.ticket.split('.');
       check(
@@ -393,12 +434,7 @@ export function hostRuntime({
         const stored = proposal(owner, id, pid);
         check(store.sign(stored) === store.sign(metadataRow), 'review-required', 409);
         const latest = p;
-        check(
-          state(latest, h) === 'pending' &&
-            args.proof === store.sign('review', actor, args.ticket, h, latest),
-          'not-pending',
-          409,
-        );
+        check(state(latest, h) === 'pending' && args.proof === proof(latest), 'not-pending', 409);
         if (v) check(v.contentHash === latest.prepared.record.resultHash, 'result-changed', 409);
         store.put(owner, 'proposal', pid, {
           ...p,
