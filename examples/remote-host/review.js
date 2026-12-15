@@ -245,7 +245,7 @@ async function display() {
   el('changes').hidden = !review && !data.pendingDiff;
   el('diff').textContent = json(review?.diff ?? data.pendingDiff) ?? '';
   if (el('canvas')) {
-    const { mount } = await import('/canvas.js');
+    const { mount } = await import(el('canvas').dataset.module);
     el('canvas').replaceChildren();
     // Only label the proposal's own base as the before image.
     const compare = review ? review.base === head.versionId : latest?.base === head.versionId;
@@ -274,9 +274,13 @@ async function display() {
   if (el('canvas')) {
     el('edit').hidden = true;
     if (!review) {
-      const { editorPath } = await import('/canvas.js');
+      const { editorPath } = await import(el('canvas').dataset.module);
       const path = editorPath(head.kind);
-      if (path) await editCanvas(path, data);
+      if (path)
+        await editCanvas(
+          new URL(path, new URL(el('canvas').dataset.module, location.origin)).pathname,
+          data,
+        );
     }
     return;
   }

@@ -1,27 +1,21 @@
 import { createHash } from 'node:crypto';
 import { editors } from '../../canvas/editors.mjs';
-import { dirname } from 'node:path';
+import { rename, mkdtemp, rm } from 'node:fs/promises';
+import { checkStatic, publishStatic } from './editor-assets.mjs';
 import { build } from 'esbuild';
 import { gzipSync } from 'node:zlib';
 import { resourceHtml } from '../../canvas/resource.mjs';
 import { browserAssets } from '../../canvas/build.mjs';
-import { readFile, mkdir, writeFile, copyFile, readdir, lstat } from 'node:fs/promises';
+import { readFile, mkdir, writeFile, copyFile, lstat } from 'node:fs/promises';
 import { fileURLToPath, URL } from 'node:url';
 import process from 'node:process';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { templates } from '../../host-runtime.mjs';
 import { createHeadless } from '../../../../work/remote-host/sdk/index.js';
 const root = fileURLToPath(new URL('.', import.meta.url));
 export const output = join(root, '../../../../work/oep-workers');
-// The same read-only bundle is used by all sites. Pin the static module to
-// the Worker build so an old page can never silently load a newer renderer.
-async function browserModule() {
-  const { js, css } = await browserAssets();
-  const hash = createHash('sha256').update(js).digest('hex');
-  const path = 'edit/chunks/canvas-' + hash + '.js';
-  return { path, js, css };
-}
-export async function bundles(local = false, assets) {
+export async function bundles(local = false, prefix) {
+  prefix ??= await checkStatic(join(output, 'static'));
   const sdk = await createHeadless({ timeZone: 'UTC' });
   const catalog = Object.fromEntries(
     templates.map((k) => [k, { operations: sdk.operationsOf(k), writable: sdk.writableOf(k) }]),
@@ -40,12 +34,16 @@ export async function bundles(local = false, assets) {
       join(root, name.startsWith('review') ? '../../' : '', name),
       'utf8',
     );
-  const { path, css } = assets ?? (await browserModule());
-  const canvas = { js: 'export { mount, editorPath } from "/' + path + '";', css };
+  const integrity = (file) => 'sha256-' + createHash('sha256').update(files[file]).digest('base64');
   const html = await resourceHtml();
   files['review.html'] = files['review.html']
-    .replace('</head>', '<link rel="stylesheet" href="/canvas.css" /></head>')
-    .replace('<div class="columns">', '<div id="canvas"></div><div class="columns" hidden>');
+    .replace('src="/review.js"', 'src="/review.js" integrity="' + integrity('review.js') + '"')
+    .replace('href="/review.css"', 'href="/review.css" integrity="' + integrity('review.css') + '"')
+    .replace('</head>', '<link rel="stylesheet" href="' + prefix + 'canvas.css" /></head>')
+    .replace(
+      '<div class="columns">',
+      '<div id="canvas" data-module="' + prefix + 'canvas.js"></div><div class="columns" hidden>',
+    );
   const webAssets = Object.fromEntries(
     ['signin.html', 'signin.js', 'review.css'].map((k) => [k, files[k]]),
   );
@@ -71,11 +69,9 @@ export async function bundles(local = false, assets) {
                 ? 'export const html=' + JSON.stringify(html)
                 : path === 'oep:web-assets'
                   ? 'export const files=' + JSON.stringify(webAssets)
-                  : path === 'oep:canvas'
-                    ? 'export const canvas=' + JSON.stringify(canvas)
-                    : path === 'oep:assets'
-                      ? 'export const files=' + JSON.stringify(files)
-                      : 'export const catalog=' + JSON.stringify(catalog),
+                  : path === 'oep:assets'
+                    ? 'export const files=' + JSON.stringify(files)
+                    : 'export const catalog=' + JSON.stringify(catalog),
           }));
           if (local)
             b.onResolve({ filter: /^\.\/machine\.mjs$/ }, () => ({
@@ -89,35 +85,22 @@ export async function bundles(local = false, assets) {
   if (gzipSync(web.contents).length > 256 * 1024) throw Error('Web Worker exceeds 256 KiB gzip');
   return result.outputFiles;
 }
-// Static Assets bypass the Worker. Only serve generated editor scripts and styles.
-export async function checkStatic(dir) {
-  if (!(await lstat(dir)).isDirectory()) throw Error('Unexpected static directory');
-  async function visit(prefix) {
-    for (const entry of await readdir(join(dir, prefix), { withFileTypes: true })) {
-      const path = prefix + entry.name;
-      if (entry.isDirectory() && ['edit', 'edit/chunks'].includes(path)) await visit(path + '/');
-      else if (
-        !entry.isFile() ||
-        !/^edit\/(chunks\/)?[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.(js|css)$/.test(path)
-      )
-        throw Error('Unexpected static asset');
-    }
-  }
-  await visit('');
-}
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await mkdir(output, { recursive: true });
   const dir = join(output, 'static');
-  await mkdir(dir, { recursive: true });
-  await checkStatic(dir);
-  const { outputFiles, sizes } = await editors(join(output, 'static'));
-  for (const file of outputFiles) {
-    await mkdir(dirname(file.path), { recursive: true });
-    await writeFile(file.path, file.contents);
-  }
-  const assets = await browserModule();
-  await writeFile(join(dir, assets.path), assets.js);
-  await checkStatic(dir);
+  const previous = await lstat(dir).catch((error) => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (previous) await checkStatic(dir);
+  const { outputFiles, sizes } = await editors(dir);
+  const { js, css } = await browserAssets();
+  const files = Object.fromEntries(
+    outputFiles.map((file) => [relative(join(dir, 'edit'), file.path), file.contents]),
+  );
+  const next = await mkdtemp(join(output, 'publish-'));
+  const assets = await publishStatic(next, { ...files, 'canvas.js': js, 'canvas.css': css });
+  if (previous) await rm(dir, { recursive: true });
+  await rename(next, dir);
   globalThis.console.log('Initial editor gzip bytes including common chunks', sizes);
   const context = join(output, 'job');
   await mkdir(join(context, 'sdk'), { recursive: true });

@@ -1,16 +1,18 @@
 // Exercise the published JS and CSS in the same shadow boundary as the owner page.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFile, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { virtualBrowser } from '../passkeys/virtual.mjs';
 import { supervise } from './jobs/testing.mjs';
 import { createHeadless, contentHash } from '../../../../work/remote-host/sdk/index.js';
 import { tmpdir } from 'node:os';
-import { checkStatic, output } from './build.mjs';
+import { checkPublication, checkStatic, publishStatic, assetVersion } from './editor-assets.mjs';
+import { output } from './build.mjs';
 
 test('owner editor keyboard and selection', async (t) => {
   const { context, page } = await virtualBrowser(t);
+  const prefix = await checkStatic(join(output, 'static'));
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await context.route('https://owner.test/**', async (route) => {
@@ -20,7 +22,8 @@ test('owner editor keyboard and selection', async (t) => {
         contentType: 'text/html',
         body: '<!doctype html><meta charset=utf-8><body></body>',
       });
-    if (!/^\/edit\/(chunks\/)?[a-z0-9_-]+\.(js|css)$/i.test(path)) return route.abort();
+    if (!/^\/edit\/[a-f0-9]{64}\/(chunks\/)?[a-z0-9_-]+\.(js|css)$/i.test(path))
+      return route.abort();
     return route.fulfill({
       contentType: path.endsWith('.css') ? 'text/css' : 'text/javascript',
       body: await readFile(join(output, 'static', path)),
@@ -31,19 +34,19 @@ test('owner editor keyboard and selection', async (t) => {
     await page.goto('https://owner.test/');
     const content = initial ?? sdk.create(kind, 1).content;
     await page.evaluate(
-      async ({ kind, content, shadow }) => {
+      async ({ kind, content, shadow, prefix }) => {
         const doc = globalThis.document;
         const root = shadow ? doc.body.attachShadow({ mode: 'open' }) : doc.body;
         const node = doc.createElement('div');
         const style = doc.createElement('link');
         style.rel = 'stylesheet';
-        style.href = '/edit/' + kind + '.css';
+        style.href = prefix + kind + '.css';
         const loaded = new Promise((resolve, reject) => {
           style.onload = resolve;
           style.onerror = () => reject(Error('CSS'));
         });
         root.append(style, node);
-        const editor = await import('/edit/' + kind + '.js');
+        const editor = await import(prefix + kind + '.js');
         await loaded;
         globalThis.currentDraft = editor.mount(node, {
           kind,
@@ -54,7 +57,7 @@ test('owner editor keyboard and selection', async (t) => {
           },
         });
       },
-      { kind, content, shadow },
+      { kind, content, shadow, prefix },
     );
     return content;
   }
@@ -272,12 +275,46 @@ test('owner editor keyboard and selection', async (t) => {
   assert.deepEqual(errors, []);
 });
 
-test('static publication refuses HTML next to the editor bundles', async (t) => {
+test('any editor, style, worker or chunk change requires a new URL for the entire page', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'editor-assets-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  await mkdir(join(dir, 'edit'));
-  await writeFile(join(dir, 'edit', 'document.js'), '');
-  await checkStatic(dir);
-  await writeFile(join(dir, 'edit', 'document.html'), '<html>');
+  const files = {
+    'canvas.js': 'a',
+    'canvas.css': 'b',
+    'factory.js': 'c',
+    'factory.css': 'd',
+    'factory-run-worker.js': 'e',
+    'chunks/common.js': 'f',
+  };
+  const version = assetVersion(files);
+  const prefix = await publishStatic(dir, files);
+  assert.equal(prefix, '/edit/' + version + '/');
+  assert.equal(assetVersion(Object.fromEntries(Object.entries(files).reverse())), version);
+  for (const name of Object.keys(files)) {
+    assert.notEqual(assetVersion({ ...files, [name]: 'other' }), version);
+    await writeFile(join(dir, prefix, name), 'other');
+    await assert.rejects(checkStatic(dir), /version mismatch/);
+    await writeFile(join(dir, prefix, name), files[name]);
+  }
+  await writeFile(join(dir, prefix, 'document.html'), '<html>');
   await assert.rejects(checkStatic(dir), /Unexpected static asset/);
+});
+
+test('static publication refuses an unversioned entry next to the current version', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'editor-assets-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await publishStatic(dir, { 'canvas.js': 'a', 'canvas.css': 'b' });
+  await writeFile(join(dir, 'edit', 'document.js'), '');
+  await assert.rejects(checkStatic(dir), /Unexpected static version/);
+});
+
+test('preflight refuses a valid static tree paired with the wrong auth build', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'editor-preflight-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const prefix = await publishStatic(join(dir, 'static'), { 'canvas.js': 'a', 'canvas.css': 'b' });
+  for (const path of ['canvas.js', 'canvas.css']) {
+    await writeFile(join(dir, 'auth.js'), prefix + path);
+    await assert.rejects(checkPublication(dir), /versions differ/);
+  }
+  assert.match(await checkPublication(output), /^\/edit\/[a-f0-9]{64}\/$/);
 });
