@@ -1,3 +1,11 @@
+import { execFile } from 'node:child_process';
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import process from 'node:process';
+import { URL } from 'node:url';
+import { promisify } from 'node:util';
+import { checkStatic, publishStatic } from './editor-assets.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -19,6 +27,52 @@ const input = {
 for (const role of roles) {
   input[role] = 'trial-' + role;
 }
+test('static root refuses a stray asset alongside a valid edit directory', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'static-root-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const prefix = await publishStatic(dir, { 'canvas.js': 'a', 'canvas.css': 'b' });
+  await writeFile(join(dir, 'old.js'), 'old');
+  await assert.rejects(checkStatic(dir), /Unexpected static asset/);
+  await rm(join(dir, 'old.js'));
+  assert.equal(await checkStatic(dir), prefix);
+});
+
+test('bindings pre rejects another auth generation even with matching deployment configs', async (t) => {
+  // Run the real CLI in a private tree. Never change a build another test could be using.
+  const dir = await mkdtemp(join(tmpdir(), 'preflight-cli-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const repo = join(dir, 'repo');
+  const staging = join(repo, 'examples/remote-host/edge/staging');
+  for (const name of [
+    'bindings.mjs',
+    'editor-assets.mjs',
+    'templates',
+    'jobs/limits.mjs',
+    'jobs/profiles.json',
+    '../../templates.mjs',
+    '../../failure.mjs',
+  ])
+    await cp(new URL(name, import.meta.url), join(staging, name), { recursive: true });
+  const policy = join(dir, 'config', 'policy.json');
+  await mkdir(join(dir, 'config'));
+  await writeFile(policy, JSON.stringify(input));
+  const run = (mode) =>
+    promisify(execFile)(process.execPath, [join(staging, 'bindings.mjs'), mode, policy], {
+      env: {},
+    });
+  const out = join(repo, 'work/oep-workers');
+  const prefix = await publishStatic(join(out, 'static'), { 'canvas.js': 'a', 'canvas.css': 'b' });
+  const auth = (path) =>
+    writeFile(join(out, 'auth.js'), JSON.stringify([path + 'canvas.js', path + 'canvas.css']));
+  await run('render');
+  await auth(prefix);
+  await run('pre');
+  await auth('/edit/' + '0'.repeat(64) + '/');
+  await assert.rejects(run('pre'), { code: 1, stderr: /binding verification failed/ });
+  await auth(prefix);
+  await run('pre');
+});
+
 test('preflight closes each template, including alternate environments and cross-script bindings', async () => {
   for (const role of roles) {
     const config = await render(input, role);
