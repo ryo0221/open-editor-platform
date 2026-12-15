@@ -275,6 +275,14 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
     assert.deepEqual((await invoke('read', { artifactId })).version.content, content);
     await page.getByRole('button', { name: 'Fit view' }).click();
     await page.locator('.cad-canvas').first().waitFor({ state: 'visible' });
+    assert.ok(
+      await page
+        .locator('.cad-view-tools')
+        .evaluate((bar) =>
+          Array.from(bar.children).every((control) => control.scrollWidth <= control.clientWidth),
+        ),
+      'Narrow view controls must fit their labels',
+    );
     await page.screenshot({
       path: fileURLToPath(new URL('../../../../../work/cad-owner-mobile.png', import.meta.url)),
     });
