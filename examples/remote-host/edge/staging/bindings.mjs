@@ -1,3 +1,4 @@
+import { checkPublication } from './editor-assets.mjs';
 import { configured } from './jobs/limits.mjs';
 // Closed S2 manifest. Adding a binding requires an explicit policy change.
 import { readFile, writeFile, realpath } from 'node:fs/promises';
@@ -329,6 +330,7 @@ async function main() {
     );
   }
   requireOk(mode === 'render' || mode === 'pre');
+  if (mode === 'pre') await checkPublication(join(repo, 'work/oep-workers'));
   for (const role of roles) {
     const expected = await render(input, role);
     const path = join(out, role + '.json');

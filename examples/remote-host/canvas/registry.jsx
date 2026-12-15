@@ -76,7 +76,7 @@ const estimatePort = {
 
 function surface(kind, View) {
   const [definition] = contract(kind);
-  return { definition, kind: definition.kind, View, editor: '/edit/' + definition.kind };
+  return { definition, kind: definition.kind, View, editor: './' + definition.kind };
 }
 function Artwork({ content }) {
   const pages = content.pagination?.pages ?? [];

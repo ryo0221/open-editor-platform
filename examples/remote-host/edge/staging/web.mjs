@@ -12,7 +12,6 @@ import {
 import { check } from '../../failure.mjs';
 import { readJson } from '../../read-json.mjs';
 import { files } from 'oep:web-assets';
-import { canvas } from 'oep:canvas';
 export default worker('WEB', async (request, env, url) => {
   const path = url.pathname;
   const login = () =>
@@ -21,8 +20,6 @@ export default worker('WEB', async (request, env, url) => {
     });
   check(!request.headers.has('authorization'), 'unauthorized', 401);
   if (request.method === 'GET') {
-    if (path === '/canvas.js') return asset(canvas.js, 'text/javascript');
-    if (path === '/canvas.css') return asset(canvas.css, 'text/css');
     if (path === '/finish' || path === '/signin')
       return asset(
         files['signin.html'].replace('AUTH_ORIGIN', env.AUTH_ORIGIN),

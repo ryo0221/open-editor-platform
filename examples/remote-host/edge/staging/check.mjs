@@ -98,7 +98,10 @@ async function setup(t, local, execute = supervise, ready = () => true) {
   async function send(url, init = {}) {
     const { origin, pathname } = new URL(url);
     // Static asset interception, independent of the Worker and its secrets.
-    if (origin === web && /^\/edit\/(chunks\/)?[a-z0-9_-]+\.(js|css)$/i.test(pathname)) {
+    if (
+      origin === web &&
+      /^\/edit\/[a-f0-9]{64}\/(chunks\/)?[a-z0-9_-]+\.(js|css)$/i.test(pathname)
+    ) {
       return new Response(await readFile(join(output, 'static', pathname)), {
         headers: { 'content-type': pathname.endsWith('js') ? 'text/javascript' : 'text/css' },
       });
@@ -609,12 +612,16 @@ for (const local of [false, true])
       const docRef = { artifactId: doc.artifactId };
       const old = await rpc('read', docRef);
       await open(old.openEditor);
+      const prefix = await page.locator('#canvas').getAttribute('data-module');
+      assert.match(prefix, /^\/edit\/[0-9a-f]{64}\/canvas\.js$/);
+      for (const selector of ['script[src="/review.js"]', 'link[href="/review.css"]'])
+        assert.match(await page.locator(selector).getAttribute('integrity'), /^sha256-/);
       assert.equal(await page.textContent('.oep-paper h1'), 'Untitled document');
       assert.equal(await page.isVisible('#edit'), false);
       // The agent's text operations cannot insert rich links. Mount a native
       // linked block through the same served module under the review page's CSP.
       const anchor = await page.evaluate(async (content) => {
-        const { mount } = await import('/canvas.js');
+        const { mount } = await import(globalThis.document.querySelector('#canvas').dataset.module);
         const block = content.blocks[0];
         block.rich = [{ text: block.text, link: 'https://external.invalid/page' }];
         const root = globalThis.document.createElement('div');
@@ -989,9 +996,15 @@ for (const local of [false, true])
       await page.setViewportSize({ width: 390, height: 850 });
       await page.waitForSelector('#surface .ep-right', { state: 'hidden' });
       await mobile(390);
-      await input.click();
+      // A click in the middle of the mobile editor can land in another block.
+      // Pin the actual heading before typing and check each handoff to storage.
+      const heading = input.locator('h1').first();
+      const first = firstView.version.content.blocks[0];
+      assert.equal(await heading.getAttribute('data-block-id'), first.id);
+      await heading.click();
       await page.keyboard.press('Control+Home');
       await page.keyboard.insertText(hostile);
+      assert.equal(await heading.textContent(), hostile + first.text);
       await page.waitForSelector('#draft[data-dirty]');
       assert.equal(await page.evaluate(() => globalThis.pwned), undefined);
       let validDraft;
@@ -1040,6 +1053,7 @@ for (const local of [false, true])
       });
       assert.equal(wrongTicket.status, 403);
       assert.equal((await wrongTicket.json()).error, 'editor-link-required');
+      assert.equal(validDraft.operations[0].input.value[0].text, hostile + first.text);
       assert.notEqual(firstView.version.contentHash, validDraft.resultHash);
       const mismatch = await submit('save', {
         ...validDraft,
@@ -1055,7 +1069,9 @@ for (const local of [false, true])
       await page.waitForSelector('#undo');
       const latest = await rpc('read', ref);
       assert.equal(latest.display.label, '版 2');
-      assert.ok(latest.version.content.blocks[0].text.includes(hostile));
+      assert.deepEqual(req.postDataJSON().operations, validDraft.operations);
+      assert.equal(latest.version.contentHash, validDraft.resultHash);
+      assert.equal(latest.version.content.blocks[0].text, hostile + first.text);
       assert.equal(
         (await rpc('status', { ...ref, proposalId: alternative.proposalId })).status,
         'stale',

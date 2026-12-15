@@ -8,10 +8,16 @@ import {
 import '@editor-platform/factory/style.css';
 import { bind } from './host.jsx';
 const runner = createFactoryRunner(
-  () => new globalThis.Worker('/edit/factory-run-worker.js', { type: 'module' }),
+  () =>
+    new globalThis.Worker(new globalThis.URL('./factory-run-worker.js', import.meta.url), {
+      type: 'module',
+    }),
 );
 const experimentRunner = createFactoryExperimentRunner(
-  () => new globalThis.Worker('/edit/factory-experiment-worker.js', { type: 'module' }),
+  () =>
+    new globalThis.Worker(new globalThis.URL('./factory-experiment-worker.js', import.meta.url), {
+      type: 'module',
+    }),
 );
 export const mount = bind(function Factory({ draft, content, layout }) {
   const controller = useMemo(
