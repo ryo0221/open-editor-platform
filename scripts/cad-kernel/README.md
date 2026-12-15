@@ -32,13 +32,17 @@ E2E_SUITE=cad npx playwright test
 ## Local CSP candidate
 
 On a development machine with Docker, use the same pinned image and FreeType setup
-as above. Allow room for the unpacked image, object files and linker. Install the
-repository dependencies and the separate dependencies under `examples/remote-host`
-(including `canvas`, `edge` and `edge/passkeys`). Use Node 24 and Chromium
-(`CHROMIUM_PATH`, default `/usr/bin/chromium`). From the repository root run
+as above. Allow room for the unpacked image, object files and linker. Use Node
+24 and Chromium (`CHROMIUM_PATH`, default `/usr/bin/chromium`). From the
+repository root in a fresh checkout, install the workspace dependencies
+(including the canvas dependencies) and the separate example dependencies.
 
 ```sh
 docker info
+npm ci --ignore-scripts
+npm --prefix examples/remote-host ci --ignore-scripts
+npm --prefix examples/remote-host/edge ci --ignore-scripts
+npm --prefix examples/remote-host/edge/passkeys ci --ignore-scripts
 npm run cad:kernel:csp
 ```
 
