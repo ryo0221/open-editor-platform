@@ -11,11 +11,15 @@ export const limits = () =>
     ]),
   );
 const path = (p) => fileURLToPath(new URL(p, import.meta.url));
-export function supervise(job, entry = path('../../../../../work/remote-host/worker.mjs')) {
+export function supervise(
+  job,
+  entry = path('../../../../../work/remote-host/worker.mjs'),
+  entries,
+) {
   return new Promise((resolve, reject) => {
     const child = spawn(
       'python3',
-      ['-B', path('local.py'), entry, process.execPath, classFor(job.kind)],
+      ['-B', path('local.py'), entry, process.execPath, classFor(job.kind, entries)],
       {
         env: { PATH: process.env.PATH },
         stdio: ['pipe', 'pipe', 'inherit'],
