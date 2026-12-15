@@ -1,5 +1,7 @@
 // Browser-only fixture. The same controller and session as the native Host,
 // without a storage connection, credentials or any public routes.
+import { contentHash } from '@editor-platform/artifact-core';
+import { dimensions } from '../../../cad-dimensions.mjs';
 import { cadContentHash } from '@editor-platform/cad-core';
 import { createRoot } from 'react-dom/client';
 import { EditorSession } from '@editor-platform/editor-core';
@@ -68,6 +70,11 @@ export function open(content, kernel, shapes) {
   const root = createRoot(globalThis.document.getElementById('part'));
   root.render(<CadSurface controller={binding.controller} />);
   return {
+    async changes() {
+      binding.flushInputs();
+      const draft = session.content;
+      return { operations: dimensions(content, draft), resultHash: await contentHash(draft) };
+    },
     missed: () => misses,
     inspect: () => ({ results, policies }),
     read() {

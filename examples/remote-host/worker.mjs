@@ -1,5 +1,4 @@
-import { initialContent } from './initial-content.mjs';
-import { applyOwner } from './owner-operations.mjs';
+import { initialContent, saveContent } from './model-adapters.mjs';
 // One job, one process. No access to Host storage, credentials or the network.
 import process from 'node:process';
 import { readFileSync } from 'node:fs';
@@ -7,13 +6,27 @@ import { commitVersion, createArtifact, updateDraft } from '@editor-platform/art
 import { EditorSession } from '@editor-platform/editor-core';
 import { createHeadless, matchesPrepared, contentHash } from './sdk/index.js';
 
-async function execute({ task, kind, inputs, current, proposal, prepared, parent, actor }) {
+async function execute({
+  task,
+  kind,
+  starter,
+  inputs,
+  current,
+  proposal,
+  prepared,
+  parent,
+  actor,
+}) {
   const sdk = await createHeadless(inputs);
   const refuse = (reason) => ({ error: reason });
   if (task === 'create') {
     const initial = sdk.create(kind, 1);
     if (initial.extras) return refuse('unsupported-template');
-    const artifact = createArtifact(kind, initial.name, initialContent(sdk, kind, initial.content));
+    const artifact = createArtifact(
+      kind,
+      initial.name,
+      initialContent(sdk, kind, initial.content, starter),
+    );
     return { version: (await commitVersion(artifact, actor, 'create')).versions[0] };
   }
   if (task === 'prepare') {
@@ -28,7 +41,7 @@ async function execute({ task, kind, inputs, current, proposal, prepared, parent
   let content;
   if (task === 'save') {
     if (!actor.startsWith('human/')) return refuse('human-only');
-    content = applyOwner(kind, current.content, proposal.operations);
+    content = saveContent(kind, current.content, proposal.operations);
     if (!sdk.validate(kind, content)) return refuse('invalid-content');
   } else if (task === 'accept') {
     const { record, result } = prepared;

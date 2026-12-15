@@ -67,4 +67,4 @@ KV は不変な公開情報等のキャッシュに限定する。認可 OSS が
 
 文書の `kernelProfile` は既存の ID と Wasm の SHA-256 を維持する。今回の JS の変更だけで移行や版の追加は行わない。[配布版](../scripts/cad-kernel/README.md#csp-distribution)は JS と Wasm の組で固定する。配信経路と確認の記録ではこの組を識別し、別のローダーで確認した結果を流用しない。旧タグの上書きや読み込み失敗時の旧ローダーへの切り替えは行わない。
 
-[ローカル試験](../examples/remote-host/edge/staging/jobs/README.md#cad-のローカル試験)は、これらのうちモデル操作、固定版カーネルでの計算、既存画面への測定結果の受け渡しを扱う。実際の保存・配信の受入は別に行う。
+[ローカル試験](../examples/remote-host/edge/staging/jobs/README.md#cad-のローカル試験)は、これらのうちモデル操作、固定版カーネルでの計算、既存画面への測定結果の受け渡しを扱う。[接続試験](../examples/remote-host/edge/staging/jobs/README.md#cad-の提案から本人保存まで)では、専用のカタログで MCP の提案から本人保存、再読込、Undo までを通す。確認の記録には本人、操作、原稿、基準版、保存内容と形状のハッシュ、配布版を含める。実際の認証・配信と外部の原稿を対象とする受入は別に行う。

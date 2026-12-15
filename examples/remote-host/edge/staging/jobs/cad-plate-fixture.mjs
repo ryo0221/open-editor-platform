@@ -12,6 +12,7 @@ export async function plateFixture(t) {
     stdin: {
       resolveDir: fileURLToPath(new URL('.', import.meta.url)),
       contents: `export { applyCadOperation, cadContentHash, f02Plate, f02Volume } from '@editor-platform/cad-core';
+      export { applyDimensions } from '../../../cad-dimensions.mjs';
       export { commitVersion, createArtifact } from '@editor-platform/artifact-core';
       export { createKernelHost } from '@editor-platform/cad-kernel-occt';`,
     },

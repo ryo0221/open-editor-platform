@@ -5,7 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { browserAssets } from '../../../canvas/build.mjs';
 import { virtualBrowser } from '../../passkeys/virtual.mjs';
 
-export async function checkNative(t, { content, kernel, wasm, loader, shapes }) {
+export async function checkNative(t, { content, kernel, wasm, loader, shapes, review }) {
   const { context, page } = await virtualBrowser(t);
   const entry = fileURLToPath(new URL('cad-surface-check.jsx', import.meta.url));
   const { js, css } = await browserAssets(entry);
@@ -125,6 +125,7 @@ export async function checkNative(t, { content, kernel, wasm, loader, shapes }) 
     );
     throw e;
   });
+  await review?.(page, 'accept');
   const params = page.getByRole('list', { name: 'Parameters' });
   assert.match(await params.textContent(), /100 mm/);
   await params.getByRole('button', { name: /Width/ }).click();
@@ -146,14 +147,17 @@ export async function checkNative(t, { content, kernel, wasm, loader, shapes }) 
     ),
   });
   // No precomputed mesh exists for 121 mm. Only a live kernel can evaluate it.
+  if (review) await page.setViewportSize({ width: 390, height: 844 });
   await field.fill('121');
   await field.press('Enter');
   let measurements;
   if (!shapes) {
-    await params.filter({ hasText: '121 mm' }).waitFor({ timeout: 15000 });
+    if (review) await page.getByRole('button', { name: 'Focus mode' }).click();
+    else await params.filter({ hasText: '121 mm' }).waitFor({ timeout: 15000 });
     await ready();
     measurements = await page.evaluate(() => globalThis.partFixture.inspect());
     assert.deepEqual(measurements.policies, []);
+    await review?.(page, 'save');
   } else {
     await page.waitForFunction(() => globalThis.partFixture.missed() === 1);
     assert.deepEqual(await page.evaluate(() => globalThis.partFixture.read()), changed);
