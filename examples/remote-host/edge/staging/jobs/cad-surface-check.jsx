@@ -43,11 +43,24 @@ function measuredShapes(kernel, shapes, miss) {
 }
 export function open(content, kernel, shapes) {
   let misses = 0;
+  const results = [];
+  const policies = [];
+  function liveWorker() {
+    const worker = new globalThis.Worker('/worker.js', { type: 'module' });
+    worker.addEventListener('message', ({ data }) => {
+      if (data.type === 'policy') policies.push(data);
+      if (data.type === 'result') {
+        const mesh = data.meshes.find((m) => m.bodyId === 'plate');
+        results.push({ evaluation: data.evaluation, triangles: mesh?.indices.length / 3 });
+      }
+    });
+    return worker;
+  }
   const session = new EditorSession(content);
   const binding = createCadBinding({
     session,
     build: { ...kernel, moduleUrl: '/kernel.js', wasmUrl: '/kernel.wasm' },
-    spawnWorker: () => measuredShapes(kernel, shapes, () => misses++),
+    spawnWorker: shapes ? () => measuredShapes(kernel, shapes, () => misses++) : liveWorker,
     canEdit: () => true,
     permissionGeneration: () => 1,
     memory: null,
@@ -56,6 +69,7 @@ export function open(content, kernel, shapes) {
   root.render(<CadSurface controller={binding.controller} />);
   return {
     missed: () => misses,
+    inspect: () => ({ results, policies }),
     read() {
       binding.flushInputs();
       return session.content;

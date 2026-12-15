@@ -29,6 +29,44 @@ E2E_SUITE=cad npx playwright test
 
 `scripts/dev/cad-kernel.mjs` and the tests refuse a Wasm whose SHA-256 differs from `build.mjs`.
 
+## Local CSP candidate
+
+On a development machine with Docker, use the same pinned image and FreeType setup
+as above. Allow room for the unpacked image, object files and linker. Install the
+repository dependencies and the separate dependencies under `examples/remote-host`
+(including `canvas`, `edge` and `edge/passkeys`). Use Node 24 and Chromium
+(`CHROMIUM_PATH`, default `/usr/bin/chromium`). From the repository root run
+
+```sh
+docker info
+npm run cad:kernel:csp
+```
+
+The command builds a private copy of the recipe with `-sDYNAMIC_EXECUTION=0`,
+prints the local loader and Wasm SHA-256 digests and runs the native CAD surface
+offline. It requires a new directory (`work/cad-kernel-csp` by default, or pass
+`-- /absolute/path/to/new-directory`). Keep the printed digests with the build
+record. They identify local test inputs only. To repeat the browser check without
+rebuilding, export `CAD_CSP_DIST` with the output directory and set
+`CAD_CSP_JS_SHA256` and `CAD_CSP_WASM_SHA256` to the recorded digests, then run
+
+```sh
+node --test examples/remote-host/edge/staging/jobs/cad-candidate-check.mjs
+```
+
+Use only trusted local builds. The check verifies both files before serving their
+bytes to the offline browser. Only the Worker can compile Wasm. String evaluation
+is forbidden. The check requires fresh Worker results for a drilled plate at
+100, 120 and 121 mm, including model hash, solid bounds, volume and mesh.
+The separate [pinned-build test](../../examples/remote-host/edge/staging/jobs/README.md#cad-のローカル試験)
+still requires the current loader to be blocked.
+
+Do not publish the candidate or replace a release under the same Wasm tag.
+A loader-only change can leave that tag unchanged. Before distribution, review
+both digests and document compatibility, package the exact modified build inputs
+with the corresponding source and notices, and satisfy the
+[Remote Host requirements](../../docs/remote-host-design.md#3d-cad-の接続条件提案公開カタログへの追加前).
+
 ## Reproducing the hash
 
 The pinned `buildFromYaml.py` passes the binding and OCCT objects (about 5,400 `.o` files) to `emcc` in `os.walk` order without sorting, so the link order was the directory order of the filesystem the image is unpacked on. Builds up to the R2c build (`dfa4d5de…`) were made that way: re-linking the same objects in name order gave another Wasm (`2a1f513b…`, checked 2026-10-27), and a rootfs exported from the image and unpacked on another disk linked in another order too (the #502 C1 record `d8e68450…`, the 2026-10-26 demo of #538 `c93cf02e…`).
