@@ -174,5 +174,39 @@ export const drawingOperations: KindOperations<DrawingDocument> = {
       ]),
     ],
     example,
+    unitContent: drawingUnitSample,
   },
 };
+
+/**
+ * The per-unit display check's content (#225): the sheet example with two CAD sources and a
+ * front and a top view of the first, members the sheet example leaves empty.
+ */
+export function drawingUnitSample(): DrawingDocument {
+  const doc = f136DrawingSheets();
+  const source = (id: string, name: string): DrawingDocument['sources'][number] => ({
+    id,
+    kind: 'cad',
+    artifactId: `part-${id}`,
+    versionId: 'v1',
+    contentHash: 'a'.repeat(64),
+    name,
+  });
+  doc.sources.push(source('src-plate', 'Plate'), source('src-bridge', 'Bridge'));
+  const view = (id: string, name: string, direction: 'front' | 'top', y: number): DrawingView => ({
+    id,
+    kind: 'cad-projection',
+    sheetId: doc.sheets[0]!.id,
+    sourceId: 'src-plate',
+    name,
+    at: [150, y],
+    scale: '1:1',
+    label: true,
+    direction,
+    only: [],
+    hiddenLines: true,
+    centerLines: true,
+  });
+  doc.views.push(view('view-front', '正面図', 'front', 180), view('view-top', '平面図', 'top', 90));
+  return doc;
+}

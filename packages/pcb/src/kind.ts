@@ -27,10 +27,40 @@ export const pcbKind = defineKind<PcbDocument>({
       { id: 'track', label: { ja: '配線', en: 'track' }, at: '/tracks' },
       { id: 'via', label: { ja: 'ビア', en: 'via' }, at: '/vias' },
       { id: 'zone', label: { ja: 'ベタ', en: 'zone' }, at: '/zones' },
-      { id: 'net', label: { ja: 'ネット', en: 'net' }, at: '/nets' },
+      {
+        id: 'net',
+        label: { ja: 'ネット', en: 'net' },
+        at: '/nets',
+        // A pin is in one net and a name names one: the new net has its own name and no pins yet.
+        sampleMember: (copy, _id, content) => {
+          const names = new Set((content as PcbDocument).nets.map((n) => n.name));
+          const net = copy as PcbDocument['nets'][number];
+          let n = 2;
+          while (names.has(`${net.name}_${n}`)) n++;
+          return { ...net, name: `${net.name}_${n}`, pins: [] };
+        },
+      },
       { id: 'net-class', label: { ja: 'ネットクラス', en: 'net class' }, at: '/netClasses' },
       { id: 'footprint', label: { ja: 'フットプリント', en: 'footprint' }, at: '/footprints' },
-      { id: 'hole', label: { ja: '穴', en: 'hole' }, at: '/holes' },
+      {
+        id: 'hole',
+        label: { ja: '穴', en: 'hole' },
+        at: '/holes',
+        // Holes lie in the board apart: the new one goes midway between two holes, at the first
+        // such place the board accepts.
+        sampleMember: (copy, _id, content) => {
+          const doc = content as PcbDocument;
+          const hole = copy as PcbDocument['holes'][number];
+          for (const a of doc.holes)
+            for (const b of doc.holes) {
+              if (a.id >= b.id) continue;
+              const at: [number, number] = [(a.at[0] + b.at[0]) / 2, (a.at[1] + b.at[1]) / 2];
+              const candidate = { ...hole, at };
+              if (isPcbDocument({ ...doc, holes: [...doc.holes, candidate] })) return candidate;
+            }
+          return copy;
+        },
+      },
     ],
   },
   area: 'engineering',
