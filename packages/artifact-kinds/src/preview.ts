@@ -50,9 +50,22 @@ export type PreviewFormat = 'outline' | 'svg';
 /** An external file a preview reads, as the Host passes it. */
 export interface PreviewInputFile {
   version: string;
-  /** The file's SHA-256 (hex), as the Host stores it. */
+  /**
+   * The SHA-256 (hex) of `data`: of its bytes when it is a `Uint8Array`, else of its canonical
+   * JSON (`contentHash`). `renderPreview` checks it against the data it uses, so the version and
+   * hash a ready preview records always describe the data it was made from.
+   */
   hash: string;
   data: unknown;
+}
+
+/** The hash `PreviewInputFile.hash` must equal for this data. */
+export async function inputHash(data: unknown): Promise<string> {
+  if (data instanceof Uint8Array) {
+    const digest = await crypto.subtle.digest('SHA-256', Uint8Array.from(data));
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return contentHash(data);
 }
 /** An external file a ready preview read: what the Host checks against the version it shows. */
 export interface PreviewInputRecord {
@@ -95,6 +108,7 @@ export type PreviewFailure =
   | 'format-unsupported'
   | 'invalid-content'
   | 'missing-input'
+  | 'input-mismatch'
   | 'threw'
   | 'invalid-output'
   | 'output-too-large'
@@ -194,9 +208,26 @@ export async function renderPreview(
   const limits = { ...PREVIEW_LIMITS, ...stricter(options.limits) };
   // Own a copy before the first await: the hash, the validation and the preview all read the same
   // content even if the caller changes its object meanwhile.
+  // The declared inputs are owned the same way: version, hash and data as one set.
+  const declared = [...new Set(kind.display?.preview?.inputs ?? [])].sort();
+  const pending: { files: Record<string, PreviewInputFile>; missing: boolean } = {
+    files: {},
+    missing: false,
+  };
   let content: unknown;
   let hash: string;
   try {
+    for (const name of declared) {
+      const file = options.inputs?.[name];
+      if (!file || typeof file.version !== 'string' || typeof file.hash !== 'string')
+        pending.missing = true;
+      else
+        pending.files[name] = Object.freeze({
+          version: file.version,
+          hash: file.hash,
+          data: structuredClone(file.data),
+        });
+    }
     content = structuredClone(given);
     hash = await contentHash(content);
   } catch {
@@ -222,13 +253,16 @@ export async function renderPreview(
     !outlineUnits(kind.display).length
   )
     return fail('unsupported', 'format-unsupported', hash);
-  const declared = [...new Set(preview?.inputs ?? [])].sort();
-  const files: Record<string, PreviewInputFile> = {};
+  if (pending.missing) return fail('failed', 'missing-input', hash);
+  const files = pending.files;
   for (const name of declared) {
-    const file = options.inputs?.[name];
-    if (!file || typeof file.version !== 'string' || typeof file.hash !== 'string')
-      return fail('failed', 'missing-input', hash);
-    files[name] = Object.freeze({ version: file.version, hash: file.hash, data: file.data });
+    let actual: string;
+    try {
+      actual = await inputHash(files[name].data);
+    } catch {
+      return fail('failed', 'input-mismatch', hash);
+    }
+    if (actual !== files[name].hash) return fail('failed', 'input-mismatch', hash);
   }
   const inputs = Object.freeze(
     declared.map((name) =>
@@ -304,7 +338,11 @@ export function previewMatches(
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const XLINK_NS = 'http://www.w3.org/1999/xlink';
-/** Elements kept. Anything else (script, foreignObject, image, style, animate, a, …) is dropped with what it holds. */
+/**
+ * Elements kept. Anything else (script, foreignObject, image, style, animate, a, use, symbol, …) is
+ * dropped with what it holds. `use` is left out so that the drawn element count is the source
+ * element count: no reference can multiply what is drawn.
+ */
 const ELEMENTS = new Set([
   'svg',
   'g',
@@ -324,8 +362,6 @@ const ELEMENTS = new Set([
   'radialGradient',
   'stop',
   'clipPath',
-  'symbol',
-  'use',
   'marker',
 ]);
 /** Attributes kept (presentation and geometry only). */

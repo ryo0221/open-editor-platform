@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { contentHash } from '@editor-platform/artifact-core';
 import {
   defaultOutline,
+  inputHash,
   previewCapability,
   previewMatches,
   renderPreview,
@@ -171,8 +172,9 @@ describe('renderPreview', () => {
       status: 'failed',
       reason: 'missing-input',
     });
+    const fontHash = await inputHash('bytes');
     const inputs = {
-      font: { version: 'v2', hash: 'f'.repeat(64), data: 'bytes' },
+      font: { version: 'v2', hash: fontHash, data: 'bytes' },
       secret: { version: 'v1', hash: '0'.repeat(64), data: 'token' },
     };
     const preview = await renderPreview(kind, doc, { inputs });
@@ -180,10 +182,10 @@ describe('renderPreview', () => {
     expect(preview).toMatchObject({
       status: 'ready',
       format: 'svg',
-      inputs: [{ name: 'font', version: 'v2', hash: 'f'.repeat(64) }],
+      inputs: [{ name: 'font', version: 'v2', hash: fontHash }],
     });
     const hash = await contentHash(doc);
-    const font = { name: 'font', version: 'v2', hash: 'f'.repeat(64) };
+    const font = { name: 'font', version: 'v2', hash: fontHash };
     expect(previewMatches(preview, { contentHash: hash, inputs: [font] })).toBe(true);
     expect(previewMatches(preview, { contentHash: 'other', inputs: [font] })).toBe(false);
     expect(
@@ -217,6 +219,43 @@ describe('renderPreview', () => {
     if (preview.status !== 'ready' || preview.format !== 'outline') throw new Error('not ready');
     expect(preview.body.lines[0].text).toContain('old');
     expect(preview.contentHash).toBe(await contentHash({ blocks: [{ id: 'a', text: 'old' }] }));
+  });
+
+  it('owns the inputs with the content and checks each hash against its data', async () => {
+    const seen: unknown[] = [];
+    const kind = kindWith({
+      family: 'design',
+      preview: {
+        capability: 'image',
+        inputs: ['font', 'bytes'],
+        image: (_c, inputs) => {
+          seen.push(inputs.font.data, Array.from(inputs.bytes.data as Uint8Array));
+          return SVG;
+        },
+      },
+    });
+    const font = { glyphs: 'old' };
+    const bytes = new Uint8Array([1, 2, 3]);
+    const files = {
+      font: { version: 'v1', hash: await inputHash(font), data: font },
+      bytes: { version: 'v1', hash: await inputHash(bytes), data: bytes },
+    };
+    const pending = renderPreview(kind, doc, { inputs: files });
+    font.glyphs = 'new';
+    bytes[0] = 9;
+    expect(await pending).toMatchObject({ status: 'ready' });
+    expect(seen).toEqual([{ glyphs: 'old' }, [1, 2, 3]]);
+    // A hash that does not describe the data is refused, for JSON data and for bytes.
+    expect(
+      await renderPreview(kind, doc, {
+        inputs: { ...files, font: { ...files.font, data: { glyphs: 'other' } } },
+      }),
+    ).toMatchObject({ status: 'failed', reason: 'input-mismatch' });
+    expect(
+      await renderPreview(kind, doc, {
+        inputs: { ...files, bytes: { ...files.bytes, data: new Uint8Array([1, 2, 4]) } },
+      }),
+    ).toMatchObject({ status: 'failed', reason: 'input-mismatch' });
   });
 
   it('gives the same preview for the same input', async () => {
@@ -270,7 +309,7 @@ describe('sanitizeSvg', () => {
       expect(out, bad).not.toContain(bad);
     expect(out.match(/<svg/g)).toHaveLength(1);
     expect(out).toContain('fill="url(#g)"');
-    expect(out).toContain('<use href="#g">');
+    expect(out).not.toContain('<use');
     expect(out).toContain('a &lt; b &amp; c');
     expect(out.startsWith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">')).toBe(
       true,
@@ -294,7 +333,7 @@ describe('sanitizeSvg', () => {
 
   it('refuses CSS escapes and writes href once', () => {
     const out = clean(
-      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><rect fill="u\\72l(https://evil.example/a.svg#g)" stroke="red"/><use xlink:href="#p" href="#q"/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><rect fill="u\\72l(https://evil.example/a.svg#g)" stroke="red"/><linearGradient id="h" xlink:href="#p" href="#q"/></svg>',
     );
     expect(out).not.toContain('evil');
     expect(out).toContain('stroke="red"');
