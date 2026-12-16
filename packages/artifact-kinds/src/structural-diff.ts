@@ -87,11 +87,13 @@ function compare(
     const afterIds = idsOf(after);
     if (beforeIds && afterIds) {
       const seg = (id: string) => escape(`[${JSON.stringify(id)}]`);
+      // Indexed once, so matching members is linear in the number of members.
+      const beforeAt = new Map(beforeIds.map((id, i) => [id, i]));
+      const afterHas = new Set(afterIds);
       for (const [i, id] of beforeIds.entries())
-        if (!afterIds.includes(id))
-          compare(before[i], ABSENT, into(place, seg(id), String(i)), id, out);
+        if (!afterHas.has(id)) compare(before[i], ABSENT, into(place, seg(id), String(i)), id, out);
       for (const [i, id] of afterIds.entries()) {
-        const at = beforeIds.indexOf(id);
+        const at = beforeAt.get(id) ?? -1;
         compare(
           at < 0 ? ABSENT : before[at],
           after[i],
@@ -100,8 +102,8 @@ function compare(
           out,
         );
       }
-      const kept = afterIds.filter((id) => beforeIds.includes(id));
-      const keptBefore = beforeIds.filter((id) => afterIds.includes(id));
+      const kept = afterIds.filter((id) => beforeAt.has(id));
+      const keptBefore = beforeIds.filter((id) => afterHas.has(id));
       if (kept.some((id, i) => id !== keptBefore[i])) change('order', beforeIds, afterIds);
       return;
     }

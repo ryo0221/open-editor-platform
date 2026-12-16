@@ -9,9 +9,9 @@ import {
   type DisplayIsolationLimits,
   type IsolatedDisplayFunction,
 } from '@editor-platform/extension-runtime/display-isolation';
-import { reviewDiffOf } from './operations';
+import { canonicalJson } from '@editor-platform/artifact-core';
+import { structuralDiff } from './structural-diff';
 import {
-  changedMembers,
   collectionsAt,
   membersOf,
   displayProblems,
@@ -58,18 +58,36 @@ const MAX_TEXT = 1_000;
 
 /** Problems in a declaration an external Editor passes (empty when it is usable). */
 export function externalDisplayProblems(declaration: unknown): string[] {
-  if (!declaration || typeof declaration !== 'object') return ['not an object'];
-  const d = declaration as ExternalDisplayDeclaration;
+  const plain = (v: unknown): v is Record<string, unknown> =>
+    !!v && typeof v === 'object' && !Array.isArray(v);
+  if (!plain(declaration)) return ['not an object'];
+  const d = declaration as ExternalDisplayDeclaration & Record<string, unknown>;
+  // Checked as JSON first: the shared check below reads these fields as their declared types.
+  if (d.units !== undefined && (!Array.isArray(d.units) || !d.units.every(plain)))
+    return ['units must be a list of objects'];
+  if (d.preview !== undefined) {
+    const inputs = (d.preview as { inputs?: unknown } | null)?.inputs;
+    if (!plain(d.preview)) return ['preview must be an object'];
+    if (
+      inputs !== undefined &&
+      (!Array.isArray(inputs) || !inputs.every((n) => typeof n === 'string'))
+    )
+      return ['preview inputs must be a list of names'];
+  }
   for (const unit of d.units ?? [])
     for (const value of Object.values(unit))
       if (typeof value === 'function') return ['an external declaration holds no functions'];
   if (d.preview && Object.values(d.preview).some((v) => typeof v === 'function'))
     return ['an external declaration holds no functions'];
-  // An image capability is checked against the module's exports, not a function here.
-  return displayProblems({
-    ...d,
-    preview: d.preview?.capability === 'image' ? { ...d.preview, image: () => '' } : d.preview,
-  } as KindDisplay);
+  try {
+    // An image capability is checked against the module's exports, not a function here.
+    return displayProblems({
+      ...d,
+      preview: d.preview?.capability === 'image' ? { ...d.preview, image: () => '' } : d.preview,
+    } as KindDisplay);
+  } catch {
+    return ['malformed declaration'];
+  }
 }
 
 const REASONS = new Set<PreviewFailure>([
@@ -200,7 +218,11 @@ export function checkedExternalDiff(value: unknown): DomainDiff | undefined {
 }
 
 /** Why an external Editor's own diff is not trusted for this change. */
-export type SemanticUnverified = 'hides-changes' | 'invents-changes' | 'unknown-members';
+export type SemanticUnverified =
+  | 'hides-changes'
+  | 'invents-changes'
+  | 'misreports-changes'
+  | 'unknown-members';
 export type ExternalSemantic =
   | Readonly<{ status: 'verified'; summary: ChangeSummary }>
   | Readonly<{ status: 'unverified'; reason: SemanticUnverified; summary: ChangeSummary }>
@@ -219,27 +241,67 @@ export type ExternalSummary =
     }>
   | Readonly<{ ok: false; reason: 'invalid-input' }>;
 
+/** The `id` values anywhere in a content. */
 function idsIn(content: unknown, out: Set<string>, depth = 0): Set<string> {
   if (!content || typeof content !== 'object' || depth > 64) return out;
-  if (Array.isArray(content)) {
-    for (const v of content) idsIn(v, out, depth + 1);
-    return out;
-  }
   for (const [k, v] of Object.entries(content)) {
-    // Members of a collection keyed by ID are named by their key.
-    if (v && typeof v === 'object' && !Array.isArray(v)) out.add(k);
     if (typeof v === 'string' && k === 'id') out.add(v);
     else idsIn(v, out, depth + 1);
   }
   return out;
 }
 
+type Fact = 'added' | 'removed' | 'changed' | 'unchanged';
 /**
- * Check an external Editor's diff against OEP's structural diff of the same two contents. The two
- * may count differently (a semantic diff may group or name changes its own way), so counts are
- * never required to match. What is refused: no change where the contents differ (hiding), changes
- * where they do not (inventing), a member the structural diff changes that the semantic diff does
- * not name (partial hiding), and member IDs found in neither content.
+ * What happened to each member of the declared collections, read from the two contents
+ * themselves: present only after (added), only before (removed), in both and different (changed),
+ * or the same. Members are named as the kind names them (`id`, `memberKey`, or the object key).
+ */
+function memberFacts(
+  display: KindDisplay | undefined,
+  contents: { before: unknown; after: unknown },
+): Map<string, Fact> {
+  const sides = [new Map<string, string[]>(), new Map<string, string[]>()];
+  for (const unit of display?.units ?? []) {
+    if (!unit.at || unit.sameMembersAs) continue;
+    for (const [side, content] of [contents.before, contents.after].entries())
+      for (const list of collectionsAt(content, unit.at))
+        for (const [id, value] of membersOf(list, unit.memberKey)) {
+          const seen = sides[side].get(id) ?? [];
+          seen.push(canonicalJson(value));
+          sides[side].set(id, seen);
+        }
+  }
+  const [before, after] = sides;
+  const facts = new Map<string, Fact>();
+  for (const id of new Set([...before.keys(), ...after.keys()])) {
+    const b = before.get(id);
+    const a = after.get(id);
+    facts.set(
+      id,
+      !b
+        ? 'added'
+        : !a
+          ? 'removed'
+          : b.sort().join('\u0000') === a.sort().join('\u0000')
+            ? 'unchanged'
+            : 'changed',
+    );
+  }
+  return facts;
+}
+
+/**
+ * Check an external Editor's diff against the two contents and OEP's structural diff of them. The
+ * two diffs may count differently (a semantic diff may group or name changes its own way), so
+ * counts are never required to match. What is checked, for members of the declared collections:
+ * each change the module reports matches what happened to that member (an added member was
+ * added, a removed one removed, any other change names a member that differs), and every member
+ * that differs is named. A change naming anything else must name an element the structural diff
+ * changes (or, with no element, a change the structural diff has outside any element). Refused:
+ * no change where the contents differ (`hides-changes`), changes where they do not
+ * (`invents-changes`), a reported change that is not what happened (`misreports-changes`), and
+ * an element found in neither content (`unknown-members`).
  */
 function verify(
   display: KindDisplay | undefined,
@@ -250,36 +312,31 @@ function verify(
   const any = (d: DomainDiff) => d.changes.length + d.view.length + d.fallback.length > 0;
   if (any(structural) && !any(semantic)) return 'hides-changes';
   if (!any(structural) && any(semantic)) return 'invents-changes';
-  const known = idsIn(contents.after, idsIn(contents.before, new Set()));
-  // Members of declared collections are named by their declared key (memberKey). The shared
-  // structural diff names an array member without `id` by its index, so that index also stands
-  // for the member's key when the structural diff is compared below.
-  const keysAt = new Map<string, Set<string>>();
-  for (const unit of display?.units ?? []) {
-    if (!unit.at) continue;
-    for (const content of [contents.before, contents.after])
-      for (const list of collectionsAt(content, unit.at))
-        for (const [index, [id]] of membersOf(list, unit.memberKey).entries()) {
-          known.add(id);
-          if (unit.memberKey && Array.isArray(list)) {
-            const key = `${unit.id}\u0000${index}`;
-            keysAt.set(key, (keysAt.get(key) ?? new Set()).add(id));
-          }
-        }
-  }
+  const facts = memberFacts(display, contents);
+  const changedElements = new Set(structural.changes.map((c) => c.elementId));
+  let known: Set<string> | undefined;
   const named = new Set<string>();
   for (const c of [...semantic.changes, ...semantic.view]) {
-    if (!c.elementId) continue;
-    if (!known.has(c.elementId)) return 'unknown-members';
-    named.add(c.elementId);
+    const fact = facts.get(c.elementId);
+    if (fact) {
+      const holds =
+        c.kind === 'added'
+          ? fact === 'added'
+          : c.kind === 'removed'
+            ? fact === 'removed'
+            : c.kind === 'order'
+              ? true
+              : fact !== 'unchanged';
+      if (!holds) return 'misreports-changes';
+      named.add(c.elementId);
+      continue;
+    }
+    if (changedElements.has(c.elementId)) continue;
+    known ??= idsIn(contents.after, idsIn(contents.before, new Set()));
+    return c.elementId && !known.has(c.elementId) ? 'unknown-members' : 'misreports-changes';
   }
-  for (const { member } of changedMembers(display, semantic.changes, contents)) named.add(member);
-  const declared = new Set((display?.units ?? []).map((u) => u.id));
-  for (const { unit, member } of changedMembers(display, structural.changes, contents)) {
-    if (!declared.has(unit) || named.has(member)) continue;
-    const keys = keysAt.get(`${unit}\u0000${member}`);
-    if (!keys || ![...keys].some((k) => named.has(k))) return 'hides-changes';
-  }
+  for (const [id, fact] of facts)
+    if (fact !== 'unchanged' && !named.has(id)) return 'hides-changes';
   return undefined;
 }
 
@@ -304,9 +361,8 @@ export async function summarizeExternal(
     return Object.freeze({ ok: false, reason: 'invalid-input' });
   }
   const contents = { before, after };
-  // Only the shared structural diff: a review adapter the caller's kind may carry never runs here.
-  const shared = { kind: kind.kind, display: kind.display, validate: () => true };
-  const diff = reviewDiffOf(shared);
+  // Always the shared structural diff itself: no review adapter the caller's kind carries runs.
+  const diff = structuralDiff<unknown>();
   const structural = diff.diff(before, after);
   const summary = summarizeDiff(kind, diff.domain, structural, contents);
   if (!module?.exports.includes('review')) return Object.freeze({ ok: true, summary });

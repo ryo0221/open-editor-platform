@@ -186,13 +186,21 @@ export function runIsolatedDisplay(
   // Own a JSON copy now: what is checked here is exactly what the child receives, whatever the
   // caller does with its objects while the call waits in the queue.
   if (!serializable(args)) return Promise.resolve(failure('invalid-input'));
-  const json = canonical(args);
+  let json: string;
+  let copied: unknown[];
+  try {
+    json = canonical(args);
+    // Parsing it back proves the copy is JSON (a sparse array, for one, is not).
+    copied = JSON.parse(json) as unknown[];
+  } catch {
+    return Promise.resolve(failure('invalid-input'));
+  }
   if (new TextEncoder().encode(json).length > l.inputBytes)
     return Promise.resolve(failure('invalid-input'));
   if (queued >= l.queue) return Promise.resolve(failure('busy'));
   const request = {
     fn,
-    args: JSON.parse(json) as unknown[],
+    args: copied,
     limits: { memoryBytes: l.memoryBytes, cpuMs: l.cpuMs, outputBytes: l.outputBytes },
   };
   queued++;
