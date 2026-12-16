@@ -17,6 +17,7 @@
 | 外部の参照元を読む（Geo・Data・GitHub） | 読取契約・ADR 016                                                                                                                                                                                     |
 | 外部の提案をdomainの差分で確かめる      | [提案のdomain別の差分](proposal-review.md)                                                                                                                                                            |
 | 外のAIから全Editorを操作する（設計）    | [全Editorに共通の操作の約束](agent-operations-design.md)・[Node Host向けSDK](agent-headless-guide.md)・[Remote MCP 見本](../examples/remote-host/README.md)                                           |
+| 成果物をカードで共通に見せる（設計）    | [成果物の共通表示](deliverable-display-design.md)                                                                                                                                                     |
 | Graph・Designの機能を組み込む           | [Graph契約](structured-graph-contract.md)・[Graph表示設計](graph-reading-design.md)・[Design headless操作](design-headless-contract.md)・[prototype](design-prototype-contract.md)                    |
 | Animation・Geoを使う                    | [Animation 2D](animation/production-2d-design.md)・[Geoガイド](geo-guide.md)                                                                                                                          |
 
