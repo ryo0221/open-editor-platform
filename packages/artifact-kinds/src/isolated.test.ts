@@ -135,6 +135,21 @@ describe('external display code runs isolated', () => {
     expect(preview.body).not.toContain('other');
   });
 
+  it('gives a binary input to image() as bytes', async () => {
+    const kind = external(
+      'export function image(c, inputs) { const d = inputs.font.data; return `<svg xmlns="http://www.w3.org/2000/svg"><title>${d instanceof Uint8Array}:${Array.from(d).join(",")}</title></svg>`; }',
+      ['image'],
+      { ...declaration, preview: { capability: 'image', inputs: ['font'] } },
+    );
+    const data = Uint8Array.from([0, 1, 2, 250, 251, 255, 64]);
+    const preview = await renderPreview(kind, doc, {
+      inputs: { font: { version: 'v1', hash: await inputHash(data), data } },
+    });
+    expect(preview).toMatchObject({ status: 'ready', format: 'svg' });
+    if (preview.status !== 'ready') throw new Error('not ready');
+    expect(preview.body).toContain('true:0,1,2,250,251,255,64');
+  });
+
   it('stops a module at the time, memory, stack and output limits, and keeps the Host working', async () => {
     const cases: [string, string][] = [
       ['export function outline() { for (;;) {} }', 'time-limit'],
@@ -387,6 +402,69 @@ describe('external change summaries', () => {
     if (!result.ok) throw new Error(result.reason);
     expect(formatChangeSummary(result.summary)).toBe('1項目を追加・1項目を修正');
     expect(result.semantic).toBeUndefined();
+  });
+
+  it("never runs a review adapter the caller's kind carries", async () => {
+    let ran = false;
+    const carrying = {
+      ...kind,
+      operations: {
+        review: {
+          domain: 'host',
+          diff: () => {
+            ran = true;
+            return { changes: [], view: [], fallback: [] };
+          },
+        },
+      },
+    };
+    const result = await summarizeExternal(carrying, undefined, before, after);
+    if (!result.ok) throw new Error(result.reason);
+    expect(ran).toBe(false);
+    expect(result.summary.basis).toBe('structure');
+    expect(formatChangeSummary(result.summary)).toBe('1項目を追加・1項目を修正');
+  });
+
+  it('knows members by their declared key when it verifies', async () => {
+    const keyed = {
+      kind: 'ext.keyed',
+      display: isolatedKindDisplay(
+        {
+          family: 'document',
+          units: [
+            { id: 'item', label: { ja: '項目', en: 'item' }, at: '/items', memberKey: 'key' },
+          ],
+        },
+        module('', []),
+      ),
+    };
+    const result = await summarizeExternal(
+      keyed,
+      review("[{ domain: 'ext', kind: 'text', elementId: 'a', property: 'title' }]"),
+      { items: [{ key: 'a', title: 'First' }] },
+      { items: [{ key: 'a', title: 'Renamed' }] },
+    );
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.semantic).toMatchObject({ status: 'verified' });
+    // Naming one keyed member while another changed is still partial hiding.
+    const partial = await summarizeExternal(
+      keyed,
+      review("[{ domain: 'ext', kind: 'text', elementId: 'a', property: 'title' }]"),
+      {
+        items: [
+          { key: 'a', title: 'First' },
+          { key: 'b', title: 'Second' },
+        ],
+      },
+      {
+        items: [
+          { key: 'a', title: 'Renamed' },
+          { key: 'b', title: 'Changed' },
+        ],
+      },
+    );
+    if (!partial.ok) throw new Error(partial.reason);
+    expect(partial.semantic).toMatchObject({ status: 'unverified', reason: 'hides-changes' });
   });
 
   it('counts the same snapshot the module saw', async () => {
