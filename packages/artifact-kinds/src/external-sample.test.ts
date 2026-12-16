@@ -13,7 +13,13 @@ import {
   taskListPackage,
   type TaskList,
 } from '@editor-platform/extension-sample/display-sample';
-import { externalKindDisplay, summarizeExternal } from './isolated';
+import { runIsolatedDisplay } from '@editor-platform/extension-runtime/display-isolation';
+import {
+  externalKindDisplay,
+  isolatedKindDisplay,
+  summarizeExternal,
+  type ExternalDisplayModule,
+} from './isolated';
 import { formatChangeSummary, renderPreview } from './index';
 
 /**
@@ -138,7 +144,7 @@ describe('extension-sample: an external Editor shown with no Host code for it', 
     if (!external?.module) throw new Error('no module');
     const kind = { kind: TASK_LIST_KIND, validate: isTaskList, display: external.display };
     // The module object holds no bytes a caller could change; only the right to load them.
-    expect(Object.keys(external.module).sort()).toEqual(['exports', 'load']);
+    expect(Object.keys(external.module).sort()).toEqual(['exports', 'load', 'stillTrusted']);
     expect(Object.isFrozen(external.module)).toBe(true);
     const loaded = (await external.module.load()) as Uint8Array;
     loaded.fill(0);
@@ -165,6 +171,60 @@ describe('extension-sample: an external Editor shown with no Host code for it', 
       } finally {
         pins.set(TASK_LIST_KIND, saved);
       }
+    }
+    expect(await renderPreview(kind, after)).toMatchObject({ status: 'ready' });
+  });
+
+  it('drops a call whose pin is revoked while it waits in the queue or while it runs', async () => {
+    const pkg = await verified();
+    const external = await externalKindDisplay(pkg);
+    if (!external?.module) throw new Error('no module');
+    const kind = { kind: TASK_LIST_KIND, validate: isTaskList, display: external.display };
+    const saved = pins.get(TASK_LIST_KIND);
+    try {
+      // Waiting: a slow call holds the runtime; the pin is revoked before ours leaves the queue.
+      const slow = runIsolatedDisplay(
+        'export function outline() { const t = Date.now(); while (Date.now() - t < 400) {} return []; }',
+        'outline',
+        [{}, 'ja'],
+      );
+      const waiting = renderPreview(kind, after);
+      pins.set(TASK_LIST_KIND, undefined);
+      await slow;
+      expect(await waiting).toMatchObject({ status: 'failed', reason: 'revoked' });
+      pins.set(TASK_LIST_KIND, saved);
+
+      // Running: the pin is revoked after the call has started; its result is dropped.
+      const real = external.module;
+      let checks = 0;
+      const revokedOnStart: ExternalDisplayModule = {
+        exports: real.exports,
+        load: () => real.load(),
+        stillTrusted: async (source) => {
+          checks++;
+          const ok = await real.stillTrusted!(source);
+          if (checks === 1) pins.set(TASK_LIST_KIND, undefined);
+          return ok;
+        },
+      };
+      const running = {
+        kind: TASK_LIST_KIND,
+        validate: isTaskList,
+        display: isolatedKindDisplay(pkg.manifest.addons!.display! as never, revokedOnStart),
+      };
+      expect(await renderPreview(running, after)).toMatchObject({
+        status: 'failed',
+        reason: 'revoked',
+      });
+      expect(checks).toBe(2);
+      pins.set(TASK_LIST_KIND, saved);
+      checks = 0;
+      const summary = await summarizeExternal(kind, revokedOnStart, before, after);
+      if (!summary.ok) throw new Error(summary.reason);
+      expect(summary.semantic).toEqual({ status: 'failed', reason: 'revoked' });
+      expect(formatChangeSummary(summary.summary)).toBe('1タスクを追加・1タスクを修正');
+    } finally {
+      pins.set(TASK_LIST_KIND, saved);
     }
     expect(await renderPreview(kind, after)).toMatchObject({ status: 'ready' });
   });

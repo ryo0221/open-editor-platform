@@ -277,6 +277,12 @@ describe('external display code runs isolated', () => {
         sourceBytes: 10,
       }),
     ).toEqual({ ok: false, reason: 'invalid-input' });
+    // A sparse array is not JSON: a value, not a throw.
+    await expect(
+      runIsolatedDisplay('export function outline() { return []; }', 'outline', [
+        { items: new Array(2) },
+      ]),
+    ).resolves.toEqual({ ok: false, reason: 'invalid-input' });
   }, 30_000);
 
   it('sanitizes a dangerous SVG and fails one that cannot be made safe', async () => {
@@ -369,6 +375,65 @@ describe('external change summaries', () => {
         b === a ? '変更なし' : '1項目を追加・1項目を修正',
       );
     }
+  });
+
+  it('never trusts a diff whose changes are not what happened', async () => {
+    const two = {
+      items: [
+        { id: 'a', title: 'First' },
+        { id: 'b', title: 'Second' },
+      ],
+    };
+    const edited = {
+      items: [
+        { id: 'a', title: 'Renamed' },
+        { id: 'b', title: 'Second' },
+      ],
+    };
+    const cases: [string, string][] = [
+      // a was changed, not removed; b did not change, it was not added.
+      [
+        "[{ domain: 'ext', kind: 'removed', elementId: 'a', property: '' }, { domain: 'ext', kind: 'added', elementId: 'b', property: '' }]",
+        'misreports-changes',
+      ],
+      // An honest change, beside an unchanged member reported as added.
+      [
+        "[{ domain: 'ext', kind: 'text', elementId: 'a', property: 'title' }, { domain: 'ext', kind: 'added', elementId: 'b', property: '' }]",
+        'misreports-changes',
+      ],
+      // a changed, but the diff says an unchanged member changed instead.
+      [
+        "[{ domain: 'ext', kind: 'text', elementId: 'a', property: 'title' }, { domain: 'ext', kind: 'text', elementId: 'b', property: 'title' }]",
+        'misreports-changes',
+      ],
+      // A made-up element, and a word of the content that is not an element.
+      [
+        "[{ domain: 'ext', kind: 'text', elementId: 'a', property: 'title' }, { domain: 'ext', kind: 'text', elementId: 'z9', property: 'title' }]",
+        'unknown-members',
+      ],
+      [
+        "[{ domain: 'ext', kind: 'text', elementId: 'a', property: 'title' }, { domain: 'ext', kind: 'text', elementId: 'items', property: 'title' }]",
+        'unknown-members',
+      ],
+      // A setting change (no element) where only a member changed.
+      [
+        "[{ domain: 'ext', kind: 'text', elementId: 'a', property: 'title' }, { domain: 'ext', kind: 'property', elementId: '', property: 'theme' }]",
+        'misreports-changes',
+      ],
+    ];
+    for (const [changes, reason] of cases) {
+      const result = await summarizeExternal(kind, review(changes), two, edited);
+      if (!result.ok) throw new Error(result.reason);
+      expect(result.semantic, changes).toMatchObject({ status: 'unverified', reason });
+      expect(formatChangeSummary(result.summary)).toBe('1項目を修正');
+    }
+    const honest = await summarizeExternal(
+      kind,
+      review("[{ domain: 'ext', kind: 'text', elementId: 'a', property: 'title' }]"),
+      two,
+      edited,
+    );
+    expect(honest).toMatchObject({ ok: true, semantic: { status: 'verified' } });
   });
 
   it('refuses an empty diff for changed contents of a kind without units', async () => {
@@ -559,6 +624,15 @@ describe('external change summaries', () => {
       }),
     ).toEqual(['an external declaration holds no functions']);
     expect(externalDisplayProblems({ family: 'nope' })).toEqual(['unknown family nope']);
+    // Malformed JSON shapes are problems, never a throw.
+    for (const bad of [
+      { family: 'document', units: {} },
+      { family: 'document', units: [null] },
+      { family: 'document', units: [{ id: 'x', label: null }] },
+      { family: 'document', preview: 'image' },
+      { family: 'document', preview: { capability: 'image', inputs: [1] } },
+    ])
+      expect(externalDisplayProblems(bad), JSON.stringify(bad)).not.toEqual([]);
     expect(() =>
       isolatedKindDisplay(
         { ...declaration, preview: { capability: 'image' } },

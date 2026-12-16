@@ -48,7 +48,8 @@ export type IsolatedFailure =
   | 'output-too-large'
   | 'missing-function'
   | 'crashed'
-  | 'busy';
+  | 'busy'
+  | 'revoked';
 export type IsolatedResult =
   | Readonly<{ ok: true; value: unknown }>
   | Readonly<{ ok: false; reason: IsolatedFailure }>;
@@ -162,13 +163,17 @@ function dispatch(source: string, request: unknown, wallMs: number): Promise<Iso
 /**
  * Call one display function of an external module (an ES module exporting `review(before, after)`,
  * `outline(content, locale)` and/or `image(content, inputs)`). `args` are copied as JSON. A Host
- * may tighten `limits`, never loosen them.
+ * may tighten `limits`, never loosen them. `stillTrusted`, when given, is asked when the call
+ * leaves the queue (just before the module starts) and again when it has finished (just before
+ * the result is handed back): if the module is no longer trusted at either point, or the check
+ * fails, the call does not start or its result is dropped, and the outcome is `revoked`.
  */
 export function runIsolatedDisplay(
   source: string | Uint8Array,
   fn: IsolatedDisplayFunction,
   args: readonly unknown[],
   limits?: Partial<DisplayIsolationLimits>,
+  stillTrusted?: () => boolean | Promise<boolean>,
 ): Promise<IsolatedResult> {
   const l = tighter(limits);
   let text: string;
@@ -186,18 +191,38 @@ export function runIsolatedDisplay(
   // Own a JSON copy now: what is checked here is exactly what the child receives, whatever the
   // caller does with its objects while the call waits in the queue.
   if (!serializable(args)) return Promise.resolve(failure('invalid-input'));
-  const json = canonical(args);
+  let json: string;
+  let copied: unknown[];
+  try {
+    json = canonical(args);
+    // Parsing it back proves the copy is JSON (a sparse array, for one, is not).
+    copied = JSON.parse(json) as unknown[];
+  } catch {
+    return Promise.resolve(failure('invalid-input'));
+  }
   if (new TextEncoder().encode(json).length > l.inputBytes)
     return Promise.resolve(failure('invalid-input'));
   if (queued >= l.queue) return Promise.resolve(failure('busy'));
   const request = {
     fn,
-    args: JSON.parse(json) as unknown[],
+    args: copied,
     limits: { memoryBytes: l.memoryBytes, cpuMs: l.cpuMs, outputBytes: l.outputBytes },
   };
   queued++;
+  const trusted = async () => {
+    if (!stillTrusted) return true;
+    try {
+      return (await stillTrusted()) === true;
+    } catch {
+      return false;
+    }
+  };
   const next = tail
-    .then(() => dispatch(text, request, l.wallMs))
+    .then(async () => {
+      if (!(await trusted())) return failure('revoked');
+      const result = await dispatch(text, request, l.wallMs);
+      return (await trusted()) ? result : failure('revoked');
+    })
     .catch(() => failure('crashed'))
     .finally(() => {
       queued--;

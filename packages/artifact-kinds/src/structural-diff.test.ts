@@ -104,4 +104,17 @@ describe('agent-operations-design K4 structural diff', () => {
     );
     expect(review).toMatchObject({ status: 'ready', domain: 'structure' });
   });
+
+  it('matches members through an index: 36,000 reordered and changed members in well under 2 s', () => {
+    const items = (n: number, tag: string) =>
+      Array.from({ length: n }, (_, i) => ({ id: `item-${i}`, title: `${tag} ${i}` }));
+    const before = { items: items(36_000, 'b') };
+    const after = { items: items(36_000, 'a').reverse() };
+    const started = Date.now();
+    const result = diff.diff(before, after);
+    // A search per member took about 5 s here; with the index it is a few hundred milliseconds.
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(result.changes).toHaveLength(36_001);
+    expect(result.changes.at(-1)).toMatchObject({ kind: 'order' });
+  });
 });
