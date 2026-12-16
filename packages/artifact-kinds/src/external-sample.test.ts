@@ -14,7 +14,7 @@ import {
   type TaskList,
 } from '@editor-platform/extension-sample/display-sample';
 import { externalKindDisplay, summarizeExternal } from './isolated';
-import { formatChangeSummary, renderPreview, summarizeChange } from './index';
+import { formatChangeSummary, renderPreview } from './index';
 
 /**
  * docs/deliverable-display-design.md section 5 and "既存の全種類と外部 Editor で同じ試験を通す": the
@@ -23,6 +23,7 @@ import { formatChangeSummary, renderPreview, summarizeChange } from './index';
  * the content and the summary is counted by OEP from the module's diff.
  */
 const sha = (s: string) => `sha256:${createHash('sha256').update(s).digest('hex')}`;
+const pins = new Map<string, string | undefined>();
 async function verified(
   module = TASK_LIST_DISPLAY_MODULE,
   declared = sha(TASK_LIST_DISPLAY_MODULE),
@@ -36,7 +37,8 @@ async function verified(
     manifest: structuredClone(pkg.manifest) as never,
   };
   const pin = (await describeExtensionPackage(input)).hash;
-  return verifyExtensionPackage(input, () => pin);
+  pins.set(TASK_LIST_KIND, pin);
+  return verifyExtensionPackage(input, (id) => pins.get(id));
 }
 const before: TaskList = {
   tasks: [
@@ -120,15 +122,51 @@ describe('extension-sample: an external Editor shown with no Host code for it', 
     const summary = await summarizeExternal(kind, external.module, before, after);
     if (!summary.ok) throw new Error(summary.reason);
     expect(formatChangeSummary(summary.summary)).toBe('1タスクを追加・1タスクを修正');
-    // The structural diff counts the same members as the module's diff.
-    const structural = summarizeChange({ ...kind, validate: () => true }, before, after);
-    const counts = (units: typeof structural.units) =>
-      units.map(({ unit, added, changed, removed }) => ({ unit, added, changed, removed }));
-    expect(counts(summary.summary.units)).toEqual(counts(structural.units));
-    expect(summary.summary.units[0].labels).toEqual(['Build it', 'Ship <now>']);
+    expect(summary.summary.basis).toBe('structure');
+    // The module's own diff is verified against OEP's and kept beside it.
+    if (summary.semantic?.status !== 'verified') throw new Error(JSON.stringify(summary.semantic));
+    expect(summary.semantic.summary.units[0].labels).toEqual(['Build it', 'Ship <now>']);
     const same = await summarizeExternal(kind, external.module, after, after);
     if (!same.ok) throw new Error(same.reason);
     expect(formatChangeSummary(same.summary)).toBe('変更なし');
+    expect(same.semantic).toMatchObject({ status: 'verified' });
+  });
+
+  it('stops running the display code once the package pin is revoked or replaced', async () => {
+    const pkg = await verified();
+    const external = await externalKindDisplay(pkg);
+    if (!external?.module) throw new Error('no module');
+    const kind = { kind: TASK_LIST_KIND, validate: isTaskList, display: external.display };
+    // The module object holds no bytes a caller could change; only the right to load them.
+    expect(Object.keys(external.module).sort()).toEqual(['exports', 'load']);
+    expect(Object.isFrozen(external.module)).toBe(true);
+    const loaded = (await external.module.load()) as Uint8Array;
+    loaded.fill(0);
+    expect(await renderPreview(kind, after)).toMatchObject({ status: 'ready' });
+
+    for (const pin of [undefined, `sha256:${'1'.repeat(64)}`]) {
+      const saved = pins.get(TASK_LIST_KIND);
+      pins.set(TASK_LIST_KIND, pin);
+      try {
+        expect(await renderPreview(kind, after)).toMatchObject({
+          status: 'failed',
+          reason: 'revoked',
+        });
+        expect(await renderPreview(kind, after, { format: 'outline' })).toMatchObject({
+          status: 'failed',
+          reason: 'revoked',
+        });
+        const summary = await summarizeExternal(kind, external.module, before, after);
+        if (!summary.ok) throw new Error(summary.reason);
+        expect(summary.semantic).toEqual({ status: 'failed', reason: 'revoked' });
+        // OEP's own structural summary still shows the change.
+        expect(formatChangeSummary(summary.summary)).toBe('1タスクを追加・1タスクを修正');
+        await expect(externalKindDisplay(pkg)).rejects.toThrow();
+      } finally {
+        pins.set(TASK_LIST_KIND, saved);
+      }
+    }
+    expect(await renderPreview(kind, after)).toMatchObject({ status: 'ready' });
   });
 
   it('shows a package without display@0-draft as other, with structural counts', async () => {

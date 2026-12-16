@@ -66,9 +66,10 @@ OEP には承認・工程・業務の状態の言葉を入れません。どの 
 
 - DOM を使わない関数で、`{ status: 'ready', format, body, contentHash, inputs }` か `{ status: 'unsupported' | 'failed', reason }` を返します。例外で止めません。中身が `validate` を通らない、宣言した入力が渡されない、種類の関数が例外を投げる・形の違う値を返す・上限を超える・危険な SVG を返す、のどれも `failed` です。
 - 形式は `outline`（数行の要点）と `svg`（画像）です。`outline` は種類が `preview.outline` を宣言しなければ、集まり（`at`）を持つ単位ごとの「明細 3件：A、B、C ほか」を既定で作ります。集まりの無い種類と `preview: { capability: 'none' }` の種類は `unsupported` です。`svg` は `capability: 'image'` と `preview.image` を宣言した種類だけが作ります。
-- `contentHash` は渡された中身の正規化 SHA-256（`contentHash`）、`inputs` は読んだ外部ファイルの名前・版・ハッシュです。種類は読む外部ファイルを `preview.inputs` に名前で宣言し、Host が渡したもののうち宣言したものだけが種類に届きます。Host は `previewMatches` で表示対象の版の中身のハッシュと入力の版・ハッシュに照らし、違えば出しません。
+- `contentHash` は渡された中身の正規化 SHA-256（`contentHash`）、`inputs` は読んだ外部ファイルの名前・版・ハッシュです。種類は読む外部ファイルを `preview.inputs` に名前で宣言し、Host が渡したもののうち宣言したものだけが種類に届きます。中身と入力（版・ハッシュ・データの一組）は最初の待ちの前に複製して固定し、入力のハッシュはデータ（`Uint8Array` ならそのバイト列、ほかは正規化 JSON）の SHA-256 と一致することを `renderPreview` が確かめます（`inputHash`、違えば `input-mismatch`）。Host は `previewMatches` で表示対象の版の中身のハッシュと入力の版・ハッシュに照らし、違えば出しません。
 - 上限 `PREVIEW_LIMITS`（要点 12 行・1 行 120 文字・SVG 256 KiB・要素 10,000・入れ子 64・2 秒）は OEP が決め、Host は `limits` で厳しくだけできます（緩める値は無視）。時間は同じプロセスでは呼び出しの後で測るので、信頼しないコードを止めるのは下の隔離環境です。
-- SVG はすべて `sanitizeSvg` を通します。許可した図形・グラデーション・文字の要素と表示の属性だけを残して書き直し、スクリプト・イベント属性・`style`・`foreignObject`・`image`・リンク・アニメーション・SVG の外を指す `href` と `url()`・コメントを落とします。文書型宣言（実体の展開）、SVG でない根、壊れた XML、要素数と入れ子の上限超えは `failed` です。
+- SVG はすべて `sanitizeSvg` を通します。許可した図形・グラデーション・文字の要素と表示の属性だけを残して書き直し、スクリプト・イベント属性・`style`・`foreignObject`・`image`・リンク・アニメーション・`use`・`symbol`・SVG の外を指す `href` と `url()`・バックスラッシュを含む値（CSS のエスケープ）・コメントを落とします。`use` を落とすので、描かれる要素の数は元の要素の数（上限 10,000）を超えません。内部の参照（`url(#id)`・グラデーションの `href`）はその SVG の中でだけ閉じます。文書型宣言（実体の展開）、SVG でない根、壊れた XML、要素数と入れ子の上限超えは `failed` です。
+- 内蔵の種類の時間の上限は呼び出しの後で測る出力の検査で、止める保証ではありません。信頼しないコード（外部 Editor）だけが、下の隔離環境で実際に止められます。
 - 描画にカーネルなどが要る種類は、Host が部品を渡す（既存の `hostInputs`）か、当面 `outline` だけにします。
 
 ### 外部 Editor のプレビューの隔離
@@ -87,7 +88,8 @@ OEP には承認・工程・業務の状態の言葉を入れません。どの 
 
 - 外部 Editor の表示のモジュール（`review(before, after)`・`outline(content, locale)`・`image(content, inputs)` を export する ES モジュール）は、子プロセスの中の WASM の JavaScript 実行環境（QuickJS、共有編集の codec と同じ）で、呼び出しごとに空の実行環境を作って動かします。渡すのは JSON で写した中身と宣言した入力だけで、`process`・`fetch`・`require`・ファイル・他の import・`Function`・`Math.random` はありません。子プロセスには Host の環境変数を渡しません。
 - 上限 `DISPLAY_ISOLATION_LIMITS`：メモリ 16 MiB、CPU 2 秒（実行環境の中で止める）、経過時間 10 秒（子プロセスを止める）、入力 4 MiB、出力 1 MB、モジュール 1 MiB、待ち 64 件。Host は厳しくだけできます。結果は `time-limit`・`memory-limit`・`output-too-large`・`threw`・`invalid-output`・`crashed`・`busy` の値で返り、Host は動き続けます。
-- 変更要約は、モジュールの `review` が返した差分の形（変更の種類・ID と名前の長さ・件数 10,000 まで）を OEP が確かめ、OEP が数えます。モジュールが数を直接返すことはできないので、要約と差分が食い違いません。`review` の無いモジュールは OEP の共通の構造差分で数えます。
+- 変更要約の正本は、OEP が共通の構造差分から数えたものです（`summarizeExternal` の `summary`）。外部 Editor の `review` が返す意味差分は補助として別に持ち（`semantic`）、同じスナップショットの構造差分と照らします。中身が違うのに変更が無い（隠し）、構造差分で変わった単位の要素を名指ししない（一部の隠し）、中身が同じなのに変更がある（架空）、どちらの中身にも無い ID を名指す、のどれかなら `unverified` とし、Host は件数の根拠にしません。件数そのものが構造差分と違うことは許します（意味差分は変更をまとめたり分けたりしてよい）。形の確かめ（変更の種類・ID と名前の長さ・件数 10,000 まで）に通らない差分と、上限で止まった差分は `failed` です。
+- 隔離環境から返った後の Host 側の計数は、1 回の計数ごとに配列の ID と単位の要素の索引を一度だけ作り、変更ごとに中身を走査しません。上限内の最大の入力（18,000 要素ずつの前後と 1 万件の差分）でも、計数は数十ミリ秒です。共通の構造差分そのものは中身の大きさに比例して同期で動く（同じ大きさで約 1 秒）ので、大きな中身の要約は Host が画面のスレッドの外で求めます。
 - 外部 Editor の宣言（分類・単位・プレビューの能力と入力）はデータだけで、関数を含められません。
 
 ## 4. 開く先 `OpenTarget`
@@ -97,7 +99,7 @@ OEP には承認・工程・業務の状態の言葉を入れません。どの 
 ## 5. 目録と外部 Editor
 
 - 目録に種類ごとの `display`（分類・単位・プレビューの能力・適合試験の結果）を足します。
-- 外部 Editor は `display@0-draft` アドオンで同じ宣言を渡します。宣言はデータだけ（`family`・`iconName`・`units`・`preview: { capability, inputs }`）で、任意の表示モジュール `module: { entry, sha256, exports }` は `review`・`outline`・`image` を export する ES モジュールです。モジュールはパッケージの固定（pin）と自身のハッシュの両方で確かめ、隔離環境でだけ動かします（`externalKindDisplay`）。要約は OEP がモジュールの差分から数えます。宣言の無い外部 Editor も、構造差分と基本情報（名前・分類 other）で表示できます。
+- 外部 Editor は `display@0-draft` アドオンで同じ宣言を渡します。宣言はデータだけ（`family`・`iconName`・`units`・`preview: { capability, inputs }`）で、任意の表示モジュール `module: { entry, sha256, exports }` は `review`・`outline`・`image` を export する ES モジュールです。モジュールはパッケージの固定（pin）と自身のハッシュの両方で、登録のときと呼び出しのたびに確かめ、隔離環境でだけ動かします（`externalKindDisplay`）。返す表示はモジュールのバイト列を持たず、呼び出しごとに検証済みのパッケージから新しい複製を読みます。登録の後に pin が取り消されたり差し替えられたりすると、プレビューも意味差分も `revoked` で止まり、OEP の構造差分の要約だけが残ります。要約の件数は OEP の構造差分から数え、モジュールの差分は照らし合わせた補助です。宣言の無い外部 Editor も、構造差分と基本情報（名前・分類 other）で表示できます。
 - 実例：`extension-sample` のタスク一覧（`example.tasks`、`@editor-platform/extension-sample/display-sample`）。Host はこの種類のためのコードを書かずに、パッケージだけからプレビュー（SVG・要点）と要約（「1タスクを追加・1タスクを修正」）を出します（[プレビューの一覧](deliverable-display-preview.md)の外部 Editor の行）。
 
 ## Host 側の約束（参考）
@@ -107,6 +109,9 @@ OEP の範囲外ですが、共通表示を正しく使うために Host が守�
 - 表示の記録は、成果物 ID・変更前の版とハッシュ・変更後の版とハッシュ・OEP の版・`display` 契約の版・プレビューが読んだ外部ファイルの版を組で持つ。
 - どの版を見せるかは画面ごとに Host が決める（過去の作業結果はその時点の版、承認の画面はいまの承認対象の版など）。カードの部品は渡された記録を描くだけ。
 - 業務状態（検証・承認など）は、表示の記録と同じ版に結び付いたものだけを出す。
+- SVG のプレビューは独立した画像として表示する（`<img>` に Blob URL か data URL で渡す）。DOM に直接差し込んだり、`object`・`iframe`・`embed` で開いたりしない。画像として表示された SVG はスクリプトも外部の読み込みも動かない。表示する大きさは Host のカードの枠で決め、SVG の `width`・`height` に任せない。
+- プレビューの入力のハッシュは、Host が保存しているデータから `inputHash` と同じ方法で求めたものを渡す。
+- 外部 Editor の変更要約は `summary`（OEP の構造差分）を件数の根拠にし、`semantic` は `verified` のときだけ補助（要素の名前など）として見せる。大きな中身の要約とプレビューは画面のスレッドの外（Worker やサーバー）で求める。
 
 ## 必須条件と適合試験
 

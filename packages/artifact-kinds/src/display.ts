@@ -205,6 +205,62 @@ export function displayOf(kind: { display?: KindDisplay }): Required<
 }
 
 const segmentsOf = (pointer: string) => pointer.split('/').slice(1);
+
+/**
+ * Indexes built while one summary is counted (`counting`): array members by ID, and each unit's
+ * member IDs per content. Counting then costs about one pass over the contents plus a constant per
+ * change, instead of a scan of the contents for every change (a diff of thousands of changes over
+ * large contents would otherwise hold the Host for seconds). Outside a count nothing is cached, so
+ * a caller's later edit to its objects is never read from a stale index.
+ */
+let scope:
+  | {
+      ids: WeakMap<readonly unknown[], Map<string, unknown>>;
+      units: WeakMap<object, Map<string, Set<string>>>;
+    }
+  | undefined;
+function counting<T>(run: () => T): T {
+  if (scope) return run();
+  scope = { ids: new WeakMap(), units: new WeakMap() };
+  try {
+    return run();
+  } finally {
+    scope = undefined;
+  }
+}
+function memberById(list: readonly unknown[], id: string): unknown {
+  if (!scope) return list.find((m) => (m as { id?: unknown } | null)?.id === id);
+  let index = scope.ids.get(list);
+  if (!index) {
+    index = new Map();
+    for (const m of list) {
+      const v = (m as { id?: unknown } | null)?.id;
+      if (typeof v === 'string' && !index.has(v)) index.set(v, m);
+    }
+    scope.ids.set(list, index);
+  }
+  return index.get(id);
+}
+/** Whether a unit's collections in `side` hold a member with this ID. */
+function unitHolds(side: unknown, unit: DisplayUnit, id: string): boolean {
+  if (!scope || !side || typeof side !== 'object')
+    return collectionsAt(side, unit.at!).some((list) =>
+      membersOf(list, unit.memberKey).some(([m]) => m === id),
+    );
+  let perUnit = scope.units.get(side);
+  if (!perUnit) scope.units.set(side, (perUnit = new Map()));
+  const key = `${unit.at}\u0000${unit.memberKey ?? 'id'}`;
+  let ids = perUnit.get(key);
+  if (!ids) {
+    ids = new Set(
+      collectionsAt(side, unit.at!).flatMap((list) =>
+        membersOf(list, unit.memberKey).map(([m]) => m),
+      ),
+    );
+    perUnit.set(key, ids);
+  }
+  return ids.has(id);
+}
 /** The member a structural property path names under `at`, or undefined when it is not under it. */
 function memberUnder(
   at: string,
@@ -238,10 +294,7 @@ function nodeAt(content: unknown, segments: readonly string[]): unknown {
     const key = unescape(segment);
     if (Array.isArray(node)) {
       const id = memberId(key);
-      node =
-        id !== key
-          ? node.find((m) => (m as { id?: unknown } | null)?.id === id)
-          : node[Number(key)];
+      node = id !== key ? memberById(node, id) : node[Number(key)];
     } else node = (node as Record<string, unknown>)[key];
   }
   return node;
@@ -365,11 +418,7 @@ function place(
     for (const side of [contents.after, contents.before])
       for (const unit of units) {
         if (!unit.at || unit.sameMembersAs) continue;
-        if (
-          collectionsAt(side, unit.at).some((list) =>
-            membersOf(list, unit.memberKey).some(([id]) => id === change.elementId),
-          )
-        )
+        if (unitHolds(side, unit, change.elementId))
           return [{ unit, member: change.elementId, key: change.elementId, whole }];
       }
   }
@@ -466,6 +515,15 @@ export function summarizeChanges(
   contents?: ChangeContents,
   apart: { view?: readonly unknown[]; fallback?: readonly unknown[] } = {},
 ): ChangeSummary {
+  return counting(() => countChanges(kind, basis, changes, contents, apart));
+}
+function countChanges(
+  kind: { kind: string; display?: KindDisplay },
+  basis: string,
+  changes: readonly SemanticChange[],
+  contents: ChangeContents | undefined,
+  apart: { view?: readonly unknown[]; fallback?: readonly unknown[] },
+): ChangeSummary {
   const members = new Map<
     string,
     { unit: DisplayUnit; member: string; added: boolean; removed: boolean; label?: string }
@@ -492,8 +550,15 @@ export function summarizeChanges(
   }
   const order = [...(kind.display?.units ?? []), ELEMENT_UNIT, SETTING_UNIT];
   const units: ChangeSummaryUnit[] = [];
+  type Counted = typeof members extends Map<string, infer V> ? V : never;
+  const byUnit = new Map<string, Counted[]>();
+  for (const m of members.values()) {
+    const list = byUnit.get(m.unit.id);
+    if (list) list.push(m);
+    else byUnit.set(m.unit.id, [m]);
+  }
   for (const unit of order) {
-    const mine = [...members.values()].filter((m) => m.unit.id === unit.id);
+    const mine = byUnit.get(unit.id) ?? [];
     if (!mine.length) continue;
     // A member both removed and added again (replaced) counts as changed.
     const added = mine.filter((m) => m.added && !m.removed).length;
@@ -521,6 +586,24 @@ export function summarizeChanges(
     unlisted: apart.fallback?.length ?? 0,
     changes: changes.length,
   });
+}
+
+/**
+ * The members a review diff changes, by unit and member ID (settings and order changes left out):
+ * what a Host compares when it checks one diff against another of the same change.
+ */
+export function changedMembers(
+  display: KindDisplay | undefined,
+  changes: readonly SemanticChange[],
+  contents?: ChangeContents,
+): { unit: string; member: string }[] {
+  return counting(() =>
+    changes
+      .filter((c) => c.kind !== 'order')
+      .flatMap((c) => place(display, c, contents))
+      .filter((p) => p.unit.id !== SETTING_UNIT.id)
+      .map((p) => ({ unit: p.unit.id, member: p.member })),
+  );
 }
 
 /** Count a whole review diff: its changes, its display-setting changes and its fallback. */
