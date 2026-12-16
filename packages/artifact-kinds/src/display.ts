@@ -184,17 +184,44 @@ export function displayOf(kind: {
 
 const segmentsOf = (pointer: string) => pointer.split('/').slice(1);
 /** The member a structural property path names under `at`, or undefined when it is not under it. */
-function memberUnder(at: string, property: string): { member: string; rest: number } | undefined {
+function memberUnder(
+  at: string,
+  property: string,
+  contents?: ChangeContents,
+): { member: string; rest: number } | undefined {
   const pattern = segmentsOf(at);
   const path = segmentsOf(property);
   if (path.length <= pattern.length) return undefined;
   for (const [i, p] of pattern.entries()) if (p !== '*' && p !== path[i]) return undefined;
   const memberAt = pattern.length;
-  return { member: memberId(path[memberAt]), rest: path.length - memberAt - 1 };
+  // An object key is the member ID as it is, even when it looks like an encoded array member
+  // (`["x"]`): only a member of an array is named by its encoded ID.
+  const containers = contents
+    ? [contents.after, contents.before].map((c) => nodeAt(c, path.slice(0, memberAt)))
+    : [];
+  const keyed = containers.some((c) => !!c && typeof c === 'object' && !Array.isArray(c));
+  const raw = unescape(path[memberAt]);
+  return { member: keyed ? raw : memberId(raw), rest: path.length - memberAt - 1 };
 }
-/** A member's ID from its path segment: `["id"]` for an array member matched by ID, else the key. */
-function memberId(segment: string): string {
-  const raw = segment.replace(/~1/g, '/').replace(/~0/g, '~');
+const unescape = (segment: string) => segment.replace(/~1/g, '/').replace(/~0/g, '~');
+/** The value a structural path names (array members by encoded ID or by index). */
+function nodeAt(content: unknown, segments: readonly string[]): unknown {
+  let node = content;
+  for (const segment of segments) {
+    if (!node || typeof node !== 'object') return undefined;
+    const key = unescape(segment);
+    if (Array.isArray(node)) {
+      const id = memberId(key);
+      node =
+        id !== key
+          ? node.find((m) => (m as { id?: unknown } | null)?.id === id)
+          : node[Number(key)];
+    } else node = (node as Record<string, unknown>)[key];
+  }
+  return node;
+}
+/** A member's ID from an array path segment: `["id"]` for a member matched by ID, else the key. */
+function memberId(raw: string): string {
   if (raw.startsWith('[') && raw.endsWith(']')) {
     try {
       const id = JSON.parse(raw.slice(1, -1)) as unknown;
@@ -282,7 +309,7 @@ function place(
   for (const unit of units) {
     if (!unit.at) continue;
     const depth = segmentsOf(unit.at).length;
-    const m = memberUnder(unit.at, change.property);
+    const m = memberUnder(unit.at, change.property, contents);
     if (m && (!best || depth > best.depth)) best = { unit, ...m, depth };
     if (!m && !unit.sameMembersAs && isCollection(unit.at, change.property))
       if (!collection || depth > collection.depth) collection = { unit, depth };

@@ -353,3 +353,30 @@ describe('deliverable display: changes a review diff lists apart', () => {
     expect(displayConformanceReport(kind, undefined, a).units).toEqual({ node: 'pass' });
   });
 });
+describe('deliverable display: member IDs from object keys and changes listed apart', () => {
+  it('an object key that looks like an encoded array member keeps its own identity', () => {
+    type G = { nodes: { id: string }[]; presentation: { nodes: Record<string, { x: number }> } };
+    const display: KindDisplay = {
+      family: 'diagram',
+      units: [
+        { id: 'node', label: { ja: 'ノード', en: 'node' }, at: '/nodes' },
+        {
+          id: 'node-layout',
+          label: { ja: '配置', en: 'layout' },
+          at: '/presentation/nodes',
+          sameMembersAs: 'node',
+        },
+      ],
+    };
+    const kind = { kind: 'g', validate: (c: unknown): c is G => !!c, display };
+    const before: G = {
+      nodes: [{ id: 'x' }, { id: '["x"]' }],
+      presentation: { nodes: { x: { x: 0 }, '["x"]': { x: 0 } } },
+    };
+    const after: G = {
+      ...before,
+      presentation: { nodes: { x: { x: 1 }, '["x"]': { x: 1 } } },
+    };
+    expect(formatChangeSummary(summarizeChange(kind, before, after))).toBe('2ノードを修正');
+  });
+});
