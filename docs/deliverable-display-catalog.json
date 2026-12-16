@@ -756,9 +756,9 @@
         "units": {
           "composition": "pass",
           "layer": "pass",
-          "asset": "not-run",
-          "source": "not-run",
-          "public-input": "not-run"
+          "asset": "pass",
+          "source": "pass",
+          "public-input": "pass"
         },
         "unitChecks": {
           "composition": {
@@ -774,28 +774,22 @@
             "notes": []
           },
           "asset": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "source": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "public-input": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           }
         }
       }
@@ -848,7 +842,7 @@
         "units": {
           "feature": "pass",
           "layer": "pass",
-          "view": "not-run"
+          "view": "pass"
         },
         "unitChecks": {
           "feature": {
@@ -864,12 +858,10 @@
             "notes": []
           },
           "view": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           }
         }
       }
@@ -921,8 +913,8 @@
         },
         "units": {
           "feature": "pass",
-          "layer": "not-run",
-          "source": "not-run"
+          "layer": "pass",
+          "source": "pass"
         },
         "unitChecks": {
           "feature": {
@@ -932,20 +924,16 @@
             "notes": []
           },
           "layer": {
-            "added": "not-run",
+            "added": "pass",
             "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "added: no generated content the kind accepts"
-            ]
+            "notes": []
           },
           "source": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           }
         }
       }
@@ -1093,9 +1081,9 @@
         },
         "units": {
           "node": "pass",
-          "component": "not-run",
-          "breakpoint": "not-run",
-          "dependency": "not-run"
+          "component": "pass",
+          "breakpoint": "pass",
+          "dependency": "pass"
         },
         "unitChecks": {
           "node": {
@@ -1105,31 +1093,22 @@
             "notes": []
           },
           "component": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "pass",
-            "notes": [
-              "added: no generated content the kind accepts",
-              "changed: no field change the kind accepts"
-            ]
-          },
-          "breakpoint": {
-            "added": "not-run",
+            "added": "pass",
             "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "added: no generated content the kind accepts"
-            ]
+            "notes": []
+          },
+          "breakpoint": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "dependency": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "added: no generated content the kind accepts",
-              "changed: no field change the kind accepts",
-              "removed: no generated content the kind accepts"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           }
         }
       }
@@ -1957,10 +1936,10 @@
         "units": {
           "part": "pass",
           "skeleton": "pass",
-          "skin": "not-run",
+          "skin": "pass",
           "morph": "pass",
-          "action": "not-run",
-          "prop": "not-run",
+          "action": "pass",
+          "prop": "pass",
           "material": "pass",
           "asset": "pass"
         },
@@ -1978,13 +1957,10 @@
             "notes": []
           },
           "skin": {
-            "added": "not-run",
-            "changed": "not-run",
+            "added": "pass",
+            "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "added: no generated content the kind accepts",
-              "changed: no field change the kind accepts"
-            ]
+            "notes": []
           },
           "morph": {
             "added": "pass",
@@ -1993,20 +1969,16 @@
             "notes": []
           },
           "action": {
-            "added": "not-run",
+            "added": "pass",
             "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "added: no generated content the kind accepts"
-            ]
+            "notes": []
           },
           "prop": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "material": {
             "added": "pass",
