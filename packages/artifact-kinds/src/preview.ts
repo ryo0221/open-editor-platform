@@ -340,8 +340,8 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const XLINK_NS = 'http://www.w3.org/1999/xlink';
 /**
  * Elements kept. Anything else (script, foreignObject, image, style, animate, a, use, symbol, …) is
- * dropped with what it holds. `use` is left out so that the drawn element count is the source
- * element count: no reference can multiply what is drawn.
+ * dropped with what it holds. `use` and `marker` are left out so that the drawn element count is
+ * the source element count: no reference can multiply what is drawn.
  */
 const ELEMENTS = new Set([
   'svg',
@@ -362,7 +362,6 @@ const ELEMENTS = new Set([
   'radialGradient',
   'stop',
   'clipPath',
-  'marker',
 ]);
 /** Attributes kept (presentation and geometry only). */
 const ATTRIBUTES = new Set([
@@ -417,15 +416,6 @@ const ATTRIBUTES = new Set([
   'gradientUnits',
   'gradientTransform',
   'spreadMethod',
-  'marker-start',
-  'marker-mid',
-  'marker-end',
-  'markerWidth',
-  'markerHeight',
-  'markerUnits',
-  'refX',
-  'refY',
-  'orient',
   'role',
   'aria-label',
   'href',
