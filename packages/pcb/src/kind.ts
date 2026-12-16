@@ -19,6 +19,20 @@ export type PcbTemplateId = (typeof pcbTemplates)[number]['id'];
 /** The Circuit board kind. Options: `{ template }`, one of `pcbTemplates` (default empty). */
 export const pcbKind = defineKind<PcbDocument>({
   kind: 'pcb',
+  display: {
+    family: 'cad',
+    iconName: 'circuit',
+    units: [
+      { id: 'component', label: { ja: '部品', en: 'component' }, at: '/components' },
+      { id: 'track', label: { ja: '配線', en: 'track' }, at: '/tracks' },
+      { id: 'via', label: { ja: 'ビア', en: 'via' }, at: '/vias' },
+      { id: 'zone', label: { ja: 'ベタ', en: 'zone' }, at: '/zones' },
+      { id: 'net', label: { ja: 'ネット', en: 'net' }, at: '/nets' },
+      { id: 'net-class', label: { ja: 'ネットクラス', en: 'net class' }, at: '/netClasses' },
+      { id: 'footprint', label: { ja: 'フットプリント', en: 'footprint' }, at: '/footprints' },
+      { id: 'hole', label: { ja: '穴', en: 'hole' }, at: '/holes' },
+    ],
+  },
   area: 'engineering',
   label: 'Circuit board',
   icon: '▦',

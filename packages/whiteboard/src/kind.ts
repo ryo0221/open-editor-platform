@@ -16,8 +16,8 @@ export const whiteboardKind = defineKind<WhiteboardContent>({
   display: {
     family: 'whiteboard',
     units: [
-      { id: 'item', label: { ja: '要素', en: 'item' } },
-      { id: 'connector', label: { ja: '線', en: 'connector' } },
+      { id: 'item', label: { ja: '要素', en: 'item' }, at: '/nodes' },
+      { id: 'connector', label: { ja: '線', en: 'connector' }, at: '/connectors' },
     ],
     unitOf: (change) => (change.property === 'connector' ? 'connector' : 'item'),
   },

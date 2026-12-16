@@ -1,39 +1,39 @@
 # Deliverable display: every kind
 
 Written by `apps/playground/src/kinds/display-coverage.test.ts` from the kind registry; do not edit by hand. The same run writes the machine-readable [deliverable-display-catalog.json](deliverable-display-catalog.json).
-Design: [deliverable-display-design.md](deliverable-display-design.md). 7 of 31 kinds declare a display.
-**Sample summary**: the kind's own conformance sample (the same operations the agent-operations check runs), counted from the review diff Hosts review it with. **Check**: the shared display check on that sample (declaration valid, every change counted once, the same input gives the same summary, no change gives none). A kind without a display is still shown (family other, changes counted as elements and settings); **NOT RUN** is never counted as passing.
+Design: [deliverable-display-design.md](deliverable-display-design.md). 31 of 31 kinds declare a display.
+**Sample summary**: the kind's own conformance sample (the same operations the agent-operations check runs), counted from the review diff Hosts review it with. **Check**: the shared display check on that sample (declaration valid, every change counted once, the same input gives the same summary, no change gives none, and every unit counts one member added to and removed from its collection). **Units checked**: units whose add/remove check passed; a unit is NOT RUN where the sample content has no member to copy, and a kind without operations has no sample change. A kind without a display is still shown (family other, changes counted as elements and settings); **NOT RUN** is never counted as passing.
 
-| Kind | Family | Icon | Units | Review diff | Sample summary | Check | Stage |
+| Kind | Family | Icon | Units | Review diff | Sample summary | Check | Units checked |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| estimate | — | — | — | structure | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| analysis | — | — | — | structure | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| business-process | — | — | — | business-process | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| business-finance | — | — | — | business-finance | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| kpi-tree | — | — | — | kpi-tree | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| animation | — | — | — | structure | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| fiction-map | — | — | — | structure | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| geo | — | — | — | structure | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| structured-graph | diagram | diagram | node (ノード / node, `/nodes`), edge (線 / edge, `/edges`), section (区画 / section, `/sections`), node-layout (ノードの配置 / node layout, `/presentation/nodes`), section-layout (区画の配置 / section layout, `/presentation/sections`) | structure | 1ノードを追加 | PASS 4/4 | declared |
-| react-ui | — | — | — | structure | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| document | document | document | block (段落 / paragraph) | document | 1段落を追加・1段落を修正 | PASS 4/4 | declared |
-| data | sheet | sheet | row (行 / row), column (列 / column) | data | 1行を追加・1行を修正 | PASS 4/4 | declared |
-| review | — | — | — | structure | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| file | — | — | — | structure | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| whiteboard | whiteboard | whiteboard | item (要素 / item), connector (線 / connector) | whiteboard | 1要素を追加・1要素を修正・1線を追加 | PASS 4/4 | declared |
-| mindmap | diagram | mindmap | node (ノード / node, `/nodes`) | structure | 1ノードを追加・1ノードを修正 | PASS 4/4 | declared |
-| design | — | — | — | design | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| slide | slide | slide | slide (枚 / slide, `/slides`) | structure | 1枚を追加・1枚を修正 | PASS 4/4 | declared |
-| schedule | data | schedule | event (予定 / event) | schedule | 1予定を追加・1予定を修正 | PASS 4/4 | declared |
-| cad | — | — | — | structure | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| bim | — | — | — | structure | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| character | — | — | — | structure | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| simulation | — | — | — | structure | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| construction | — | — | — | structure | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| pcb | — | — | — | structure | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| schematic | — | — | — | structure | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| ladder | — | — | — | structure | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| cosim | — | — | — | structure | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| drawing | — | — | — | structure | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| factory | — | — | — | structure | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
-| workflow-definition | — | — | — | structure | — | NOT RUN (no display yet; shown as other with element counts) | D2 |
+| estimate | data | estimate | line (明細 / line, `/lines`), quantity (数量 / quantity, `/quantities`), rate (単価 / rate, `/rates`), adjustment (調整 / adjustment, `/adjustments`), work-rule (作業の決まり / work rule, `/workRules`), scenario (ケース / scenario, `/scenarios`), calculation (計算 / calculation, `/calculations`) | structure | 1数量を修正 | PASS 5/5 | 3/7 (NOT RUN: adjustment, work-rule, scenario, calculation) |
+| analysis | data | analysis | step (手順 / step, `/steps`), input (入力 / input, `/inputs`), parameter (パラメータ / parameter, `/parameters`), scenario (シナリオ / scenario, `/scenarios`), output (出力 / output, `/outputs`), block (ブロック / block, `/blocks`), run (実行結果 / run, `/runs`) | structure | 1シナリオを修正 | PASS 5/5 | 6/7 (NOT RUN: run) |
+| business-process | diagram | process | variant (案 / variant, `/variants`), lane (レーン / lane, `/variants/*/lanes`), node (工程 / step, `/variants/*/nodes`), edge (接続 / connection, `/variants/*/edges`), route (経路 / route, `/variants/*/routes`), comparison (比較 / comparison, `/comparisons`) | business-process | 1工程を修正 | PASS 5/5 | 6/6 |
+| business-finance | sheet | finance | driver (前提 / assumption, `/drivers`), formula (計算式 / formula, `/formulas`), account (科目 / account, `/accounts`), scenario (シナリオ / scenario, `/scenarios`), opening-settlement (期首の精算 / opening settlement, `/openingSettlements`), capital-event (資金の出入り / capital event, `/capitalEvents`) | business-finance | 1前提を修正 | PASS 5/5 | 5/6 (NOT RUN: opening-settlement) |
+| kpi-tree | diagram | kpi | metric (指標 / metric, `/metrics`), definition (定義 / definition, `/definitions`), population (母集団 / population, `/populations`), coverage (対象範囲 / coverage, `/coverages`), equivalent-definition (同等の定義 / equivalent definition, `/equivalentDefinitions`), observation (実績値 / observation, `/observations`), evidence (根拠 / evidence, `/evidence`), display-link (表示の結び付け / display link, `/displayLinks`), hypothesis (仮説 / hypothesis, `/hypotheses`), initiative-link (施策の結び付け / initiative link, `/initiativeLinks`), scenario (シナリオ / scenario, `/scenarios`) | kpi-tree | 1指標を修正 | PASS 5/5 | 8/11 (NOT RUN: equivalent-definition, hypothesis, initiative-link) |
+| animation | video | animation | composition (コンポジション / composition, `/compositions`), layer (レイヤー / layer, `/compositions/*/layers`), asset (素材 / asset, `/assets`), source (出典 / source, `/sources`), public-input (公開入力 / public input, `/publicInputs`) | structure | 1レイヤーを修正 | PASS 5/5 | 2/5 (NOT RUN: asset, source, public-input) |
+| fiction-map | map | map | feature (地物 / feature, `/features`), layer (レイヤー / layer, `/layers`), view (視点 / view, `/namedViews`) | structure | 1地物を修正 | PASS 5/5 | 2/3 (NOT RUN: view) |
+| geo | map | map | feature (地物 / feature, `/layers/*/features`), layer (レイヤー / layer, `/layers`), source (出典 / source, `/sources`) | structure | 1地物を修正 | PASS 5/5 | 2/3 (NOT RUN: source) |
+| structured-graph | diagram | diagram | node (ノード / node, `/nodes`), edge (線 / edge, `/edges`), section (区画 / section, `/sections`), node-layout (ノードの配置 / node layout, `/presentation/nodes`), section-layout (区画の配置 / section layout, `/presentation/sections`) | structure | 1ノードを追加 | PASS 5/5 | 2/3 (NOT RUN: section) |
+| react-ui | design | design | node (画面の部品 / UI node, `/nodes`), component (コンポーネント / component, `/components`), breakpoint (画面幅 / breakpoint, `/breakpoints`), dependency (依存 / dependency, `/environment/dependencies`) | structure | 1画面の部品を修正 | PASS 5/5 | 4/4 |
+| document | document | document | block (段落 / paragraph, `/blocks`) | document | 1段落を追加・1段落を修正 | PASS 5/5 | 1/1 |
+| data | sheet | sheet | row (行 / row, `/rows`), column (列 / column, `/columns`) | data | 1行を追加・1行を修正 | PASS 5/5 | 2/2 |
+| review | code | review | file (ファイル / file, `/files`) | structure | — | PASS 3/5, NOT RUN: counted, deterministic | 1/1 |
+| file | other | file | file (ファイル / file) | structure | — | PASS 2/5, NOT RUN: counted, deterministic, units | NOT RUN (no collection) |
+| whiteboard | whiteboard | whiteboard | item (要素 / item, `/nodes`), connector (線 / connector, `/connectors`) | whiteboard | 1要素を追加・1要素を修正・1線を追加 | PASS 5/5 | 2/2 |
+| mindmap | diagram | mindmap | node (ノード / node, `/nodes`) | structure | 1ノードを追加・1ノードを修正 | PASS 5/5 | 1/1 |
+| design | design | design | layer (レイヤー / layer), component-layer (コンポーネントのレイヤー / component layer), override (インスタンスの上書き / instance override) | design | ほかに7件の変更 | PASS 4/5, NOT RUN: units | NOT RUN (no collection) |
+| slide | slide | slide | slide (枚 / slide, `/slides`) | structure | 1枚を追加・1枚を修正 | PASS 5/5 | 1/1 |
+| schedule | data | schedule | event (予定 / event, `/events`) | schedule | 1予定を追加・1予定を修正 | PASS 5/5 | 1/1 |
+| cad | cad | cad | feature (形状操作 / feature, `/features`), sketch (スケッチ / sketch, `/sketches`), profile (断面 / profile, `/profiles`), parameter (寸法 / parameter, `/parameters`), body (ボディ / body, `/bodies`), part (部品 / part, `/parts`), component (配置 / placed part, `/components`), joint (ジョイント / joint, `/joints`), view (視点 / view, `/namedViews`) | structure | 1寸法を修正 | PASS 5/5 | 4/9 (NOT RUN: sketch, part, component, joint, view) |
+| bim | bim | bim | member (部材 / building element, `/elements`), level (階 / level, `/levels`), grid (通り芯 / grid, `/grids`), type (タイプ / type, `/types`), material (材料 / material, `/materials`), join (取り合い / join, `/joins`), view (ビュー / view, `/views`), property-set (属性セット / property set, `/propertySets`) | structure | 1階を修正 | PASS 5/5 | 5/8 (NOT RUN: grid, view, property-set) |
+| character | other | character | part (パーツ / part, `/parts`), skeleton (骨格 / skeleton, `/skeletons`), skin (スキン / skin, `/skins`), morph (モーフ / morph, `/morphs`), action (動き / action, `/actions`), prop (小道具 / prop, `/props`), material (材質 / material, `/materials`), asset (素材 / asset, `/assets`) | structure | 1パーツを修正 | PASS 5/5 | 7/8 (NOT RUN: prop) |
+| simulation | cad | simulation | load (荷重 / load, `/loads`), constraint (拘束 / constraint, `/constraints`), study (解析 / study, `/studies`), material (材料 / material, `/materials`) | structure | 1荷重を修正 | PASS 5/5 | 4/4 |
+| construction | bim | construction | task (作業 / task, `/tasks`), earthwork (土工 / earthwork, `/site/earthworks`), temporary (仮設 / temporary work, `/site/temporaries`), crane (クレーン / crane, `/site/cranes`), lift (揚重 / lift, `/site/lifts`) | structure | 1作業を修正 | PASS 5/5 | 5/5 |
+| pcb | cad | circuit | component (部品 / component, `/components`), track (配線 / track, `/tracks`), via (ビア / via, `/vias`), zone (ベタ / zone, `/zones`), net (ネット / net, `/nets`), net-class (ネットクラス / net class, `/netClasses`), footprint (フットプリント / footprint, `/footprints`), hole (穴 / hole, `/holes`) | structure | 1部品を修正 | PASS 5/5 | 8/8 |
+| schematic | diagram | circuit | part (部品 / part, `/parts`), wire (配線 / wire, `/wires`), label (ラベル / label, `/labels`), junction (接続点 / junction, `/junctions`), power (電源 / power, `/powers`), symbol (記号 / symbol, `/symbols`) | structure | 1部品を修正 | PASS 5/5 | 6/6 |
+| ladder | diagram | circuit | rung (ラング / rung, `/rungs`), variable (変数 / variable, `/variables`) | structure | 1ラングを修正 | PASS 5/5 | 2/2 |
+| cosim | other | circuit | binding (結び付け / binding, `/bindings`) | structure | 1結び付けを修正 | PASS 5/5 | 1/1 |
+| drawing | cad | drawing | sheet (図面 / sheet, `/sheets`), view (図 / view, `/views`), annotation (注記 / annotation, `/annotations`), source (参照モデル / source model, `/sources`) | structure | 1注記を修正 | PASS 5/5 | 2/4 (NOT RUN: view, source) |
+| factory | diagram | factory | object (設備 / object, `/objects`), link (搬送 / link, `/links`), product (製品 / product, `/products`) | structure | 1設備を修正 | PASS 5/5 | 3/3 |
+| workflow-definition | diagram | workflow | phase (フェーズ / phase, `/phases`), deliverable (成果物 / deliverable, `/deliverables`), acceptance (受け入れ条件 / acceptance condition, `/acceptance`), gate (ゲート / gate, `/gates`) | structure | 1フェーズを追加・1ゲートを追加 | PASS 5/5 | 2/4 (NOT RUN: deliverable, acceptance) |

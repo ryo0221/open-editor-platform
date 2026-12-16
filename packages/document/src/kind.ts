@@ -15,7 +15,7 @@ export const documentKind = defineKind<DocumentContent>({
   operations: documentOperations,
   display: {
     family: 'document',
-    units: [{ id: 'block', label: { ja: '段落', en: 'paragraph' } }],
+    units: [{ id: 'block', label: { ja: '段落', en: 'paragraph' }, at: '/blocks' }],
     unitOf: () => 'block',
   },
 });

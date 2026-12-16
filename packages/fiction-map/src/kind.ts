@@ -5,6 +5,15 @@ import { createFictionMap, validateFictionMap, type FictionMapContent } from './
 /** The Fiction Map kind (docs/kind-registry-design.md). */
 export const fictionMapKind = defineKind<FictionMapContent>({
   kind: 'fiction-map',
+  display: {
+    family: 'map',
+    iconName: 'map',
+    units: [
+      { id: 'feature', label: { ja: '地物', en: 'feature' }, at: '/features' },
+      { id: 'layer', label: { ja: 'レイヤー', en: 'layer' }, at: '/layers' },
+      { id: 'view', label: { ja: '視点', en: 'view' }, at: '/namedViews' },
+    ],
+  },
   area: 'office',
   label: 'Fiction Map',
   icon: '◇',

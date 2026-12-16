@@ -11,6 +11,21 @@ import {
 export const cadKind = (kernel: Pick<CadKernelProfile, 'id' | 'buildHash'>) =>
   defineKind<CadDocument>({
     kind: 'cad',
+    display: {
+      family: 'cad',
+      iconName: 'cad',
+      units: [
+        { id: 'feature', label: { ja: '形状操作', en: 'feature' }, at: '/features' },
+        { id: 'sketch', label: { ja: 'スケッチ', en: 'sketch' }, at: '/sketches' },
+        { id: 'profile', label: { ja: '断面', en: 'profile' }, at: '/profiles' },
+        { id: 'parameter', label: { ja: '寸法', en: 'parameter' }, at: '/parameters' },
+        { id: 'body', label: { ja: 'ボディ', en: 'body' }, at: '/bodies' },
+        { id: 'part', label: { ja: '部品', en: 'part' }, at: '/parts' },
+        { id: 'component', label: { ja: '配置', en: 'placed part' }, at: '/components' },
+        { id: 'joint', label: { ja: 'ジョイント', en: 'joint' }, at: '/joints' },
+        { id: 'view', label: { ja: '視点', en: 'view' }, at: '/namedViews' },
+      ],
+    },
     area: 'engineering',
     label: '3D CAD',
     icon: '⬢',

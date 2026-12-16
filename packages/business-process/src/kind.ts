@@ -8,6 +8,18 @@ import {
 
 export const businessProcessKind = defineKind<ProcessContent>({
   kind: 'business-process',
+  display: {
+    family: 'diagram',
+    iconName: 'process',
+    units: [
+      { id: 'variant', label: { ja: '案', en: 'variant' }, at: '/variants' },
+      { id: 'lane', label: { ja: 'レーン', en: 'lane' }, at: '/variants/*/lanes' },
+      { id: 'node', label: { ja: '工程', en: 'step' }, at: '/variants/*/nodes' },
+      { id: 'edge', label: { ja: '接続', en: 'connection' }, at: '/variants/*/edges' },
+      { id: 'route', label: { ja: '経路', en: 'route' }, at: '/variants/*/routes' },
+      { id: 'comparison', label: { ja: '比較', en: 'comparison' }, at: '/comparisons' },
+    ],
+  },
   area: 'office',
   label: '業務プロセス',
   icon: '↳',

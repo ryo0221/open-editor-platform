@@ -165,7 +165,9 @@ describe('deliverable display: summary of a change in the kind units', () => {
       counted: 'pass',
       deterministic: 'pass',
       'no-change': 'pass',
+      units: 'pass',
     });
+    expect(report.units).toEqual({ slide: 'pass' });
     expect(
       displayConformanceReport(deckKind(slides), { before, after: before }).rules.counted,
     ).toBe('fail');
@@ -218,5 +220,136 @@ describe('deliverable display: entries beside members', () => {
     expect(
       displayProblems({ ...display, units: [{ ...display.units![1], sameMembersAs: 'missing' }] }),
     ).toEqual([expect.stringContaining('sameMembersAs')]);
+  });
+});
+
+describe('deliverable display: collections and kinds with their own review diff', () => {
+  it('a collection added whole (absent before) counts each of its members as added', () => {
+    type W = { phases: { id: string }[]; gates?: { name: string }[] };
+    const display: KindDisplay = {
+      family: 'diagram',
+      units: [
+        { id: 'phase', label: { ja: 'フェーズ', en: 'phase' }, at: '/phases' },
+        { id: 'gate', label: { ja: 'ゲート', en: 'gate' }, at: '/gates' },
+      ],
+    };
+    const kind = { kind: 'w', validate: (c: unknown): c is W => !!c, display };
+    const s = summarizeChange<W>(
+      kind,
+      { phases: [{ id: 'a' }] },
+      { phases: [{ id: 'a' }], gates: [{ name: 'x' }, { name: 'y' }] },
+    );
+    expect(formatChangeSummary(s)).toBe('2ゲートを追加');
+  });
+
+  it('a change of a kind diff is counted in the unit whose collection holds that ID', () => {
+    type P = { lanes: { id: string }[]; steps: { id: string; title: string }[] };
+    const entries: ProposalDiffAdapter<P> = {
+      domain: 'process',
+      has: () => true,
+      diff: (a, b) => ({
+        changes: [
+          ...b.steps
+            .filter((x) => !a.steps.some((y) => y.id === x.id))
+            .map((x) => ({
+              domain: 'process',
+              kind: 'added' as const,
+              elementId: x.id,
+              property: 'step',
+            })),
+          ...a.steps
+            .filter((x) => !b.steps.some((y) => y.id === x.id))
+            .map((x) => ({
+              domain: 'process',
+              kind: 'removed' as const,
+              elementId: x.id,
+              property: 'step',
+            })),
+        ],
+        view: [],
+        fallback: [],
+      }),
+    };
+    const display: KindDisplay = {
+      family: 'diagram',
+      units: [
+        { id: 'lane', label: { ja: 'レーン', en: 'lane' }, at: '/lanes' },
+        { id: 'step', label: { ja: '工程', en: 'step' }, at: '/steps' },
+      ],
+    };
+    const kind = {
+      kind: 'p',
+      validate: (c: unknown): c is P => !!c,
+      display,
+      operations: { declarations: [], adapter: {} as never, review: entries },
+    };
+    const a: P = { lanes: [], steps: [{ id: 's1', title: 'A' }] };
+    const b: P = { lanes: [], steps: [{ id: 's2', title: 'B' }] };
+    expect(formatChangeSummary(summarizeChange(kind, a, b))).toBe('1工程を追加・1工程を削除');
+    // Without the contents a Host still gets a summary, counted as elements.
+    const changes = entries.diff(a, b).changes;
+    expect(formatChangeSummary(summarizeChanges(kind, 'process', changes))).toBe(
+      '1要素を追加・1要素を削除',
+    );
+    const report = displayConformanceReport(kind, undefined, a);
+    // No lane to copy in this content: that unit is not checked (never counted as passing).
+    expect(report.units).toEqual({ lane: 'not-run', step: 'pass' });
+    expect(report.rules.units).toBe('pass');
+  });
+
+  it('the unit check fails a unit whose added or removed member is counted elsewhere', () => {
+    const wrong: KindDisplay = {
+      family: 'slide',
+      units: [...slides.units!, { id: 'page', label: { ja: 'ページ', en: 'page' } }],
+      unitOf: (c) => (c.property.startsWith('/slides') ? 'page' : undefined),
+    };
+    const report = displayConformanceReport(deckKind(wrong), undefined, before);
+    expect(report.units).toEqual({ slide: 'fail' });
+    expect(report.rules.units).toBe('fail');
+    expect(report.rules.counted).toBe('not-run');
+  });
+});
+
+describe('deliverable display: changes a review diff lists apart', () => {
+  it('display-setting changes and raw fallback changes are shown, never dropped as no change', () => {
+    const apart: ProposalDiffAdapter<Deck> = {
+      domain: 'apart',
+      has: () => true,
+      diff: () => ({
+        changes: [],
+        view: [{ domain: 'apart', kind: 'property', elementId: '', property: 'zoom' }],
+        fallback: [
+          { path: 'a', reason: 'unsupported' },
+          { path: 'b', reason: 'unsupported' },
+        ],
+      }),
+    };
+    const kind = {
+      ...deckKind(slides),
+      operations: { declarations: [], adapter: {} as never, review: apart },
+    };
+    const s = summarizeChange(kind, before, after);
+    expect(s.units).toEqual([]);
+    expect(s.unlisted).toBe(2);
+    expect(s.viewChanged).toBe(true);
+    expect(formatChangeSummary(s)).toBe('ほかに2件の変更・表示の設定を変更');
+    expect(formatChangeSummary(s, 'en')).toBe('2 other changes, view settings changed');
+    const report = displayConformanceReport(kind, { before, after });
+    expect(report.rules.counted).toBe('pass');
+    // The same diff for an unchanged content is caught as a change.
+    expect(report.rules['no-change']).toBe('fail');
+  });
+
+  it('a keyed collection (an object by member ID) counts and checks its members', () => {
+    type M = { nodes: Record<string, { label: string }> };
+    const display: KindDisplay = {
+      family: 'diagram',
+      units: [{ id: 'node', label: { ja: 'ノード', en: 'node' }, at: '/nodes' }],
+    };
+    const kind = { kind: 'm', validate: (c: unknown): c is M => !!c, display };
+    const a: M = { nodes: { n1: { label: 'A' } } };
+    const b: M = { nodes: { n2: { label: 'B' } } };
+    expect(formatChangeSummary(summarizeChange(kind, a, b))).toBe('1ノードを追加・1ノードを削除');
+    expect(displayConformanceReport(kind, undefined, a).units).toEqual({ node: 'pass' });
   });
 });

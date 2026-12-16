@@ -5,6 +5,14 @@ import { isLadderDocument, ladderStarter, type LadderDocument } from '@editor-pl
 /** The Ladder kind (docs/kind-registry-design.md). */
 export const ladderKind = defineKind<LadderDocument>({
   kind: 'ladder',
+  display: {
+    family: 'diagram',
+    iconName: 'circuit',
+    units: [
+      { id: 'rung', label: { ja: 'ラング', en: 'rung' }, at: '/rungs' },
+      { id: 'variable', label: { ja: '変数', en: 'variable' }, at: '/variables' },
+    ],
+  },
   area: 'engineering',
   label: 'Ladder',
   icon: '⊣⊢',

@@ -8,6 +8,26 @@ import {
 
 export const businessFinanceKind = defineKind<FinanceContent>({
   kind: 'business-finance',
+  display: {
+    family: 'sheet',
+    iconName: 'finance',
+    units: [
+      { id: 'driver', label: { ja: '前提', en: 'assumption' }, at: '/drivers' },
+      { id: 'formula', label: { ja: '計算式', en: 'formula' }, at: '/formulas' },
+      { id: 'account', label: { ja: '科目', en: 'account' }, at: '/accounts' },
+      { id: 'scenario', label: { ja: 'シナリオ', en: 'scenario' }, at: '/scenarios' },
+      {
+        id: 'opening-settlement',
+        label: { ja: '期首の精算', en: 'opening settlement' },
+        at: '/openingSettlements',
+      },
+      {
+        id: 'capital-event',
+        label: { ja: '資金の出入り', en: 'capital event' },
+        at: '/capitalEvents',
+      },
+    ],
+  },
   area: 'office',
   label: '事業収支シミュレーション',
   icon: '¥',

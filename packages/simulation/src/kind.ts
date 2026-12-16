@@ -44,6 +44,16 @@ export function newSimulation(
 /** The Structural analysis kind. Options: the `SimulationSource` to analyse. */
 export const simulationKind = defineKind<SimulationDocument>({
   kind: 'simulation',
+  display: {
+    family: 'cad',
+    iconName: 'simulation',
+    units: [
+      { id: 'load', label: { ja: '荷重', en: 'load' }, at: '/loads' },
+      { id: 'constraint', label: { ja: '拘束', en: 'constraint' }, at: '/constraints' },
+      { id: 'study', label: { ja: '解析', en: 'study' }, at: '/studies' },
+      { id: 'material', label: { ja: '材料', en: 'material' }, at: '/materials' },
+    ],
+  },
   area: 'engineering',
   label: 'Structural analysis',
   icon: 'σ',

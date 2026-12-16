@@ -45,6 +45,21 @@ function isAnimationContent(content: unknown): content is AnimationContentV1 | A
 /** The Animation kind (docs/kind-registry-design.md). */
 export const animationKind = defineKind<AnimationContentV1 | AnimationContent2>({
   kind: 'animation',
+  display: {
+    family: 'video',
+    iconName: 'animation',
+    units: [
+      {
+        id: 'composition',
+        label: { ja: 'コンポジション', en: 'composition' },
+        at: '/compositions',
+      },
+      { id: 'layer', label: { ja: 'レイヤー', en: 'layer' }, at: '/compositions/*/layers' },
+      { id: 'asset', label: { ja: '素材', en: 'asset' }, at: '/assets' },
+      { id: 'source', label: { ja: '出典', en: 'source' }, at: '/sources' },
+      { id: 'public-input', label: { ja: '公開入力', en: 'public input' }, at: '/publicInputs' },
+    ],
+  },
   area: 'office',
   label: 'Animation',
   icon: '▶',

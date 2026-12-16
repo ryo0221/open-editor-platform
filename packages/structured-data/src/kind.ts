@@ -25,8 +25,8 @@ export const dataKind = defineKind<StructuredData>({
   display: {
     family: 'sheet',
     units: [
-      { id: 'row', label: { ja: '行', en: 'row' } },
-      { id: 'column', label: { ja: '列', en: 'column' } },
+      { id: 'row', label: { ja: '行', en: 'row' }, at: '/rows' },
+      { id: 'column', label: { ja: '列', en: 'column' }, at: '/columns' },
     ],
     unitOf: (change) => (change.property === 'column' ? 'column' : 'row'),
   },

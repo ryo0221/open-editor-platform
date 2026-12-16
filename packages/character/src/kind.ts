@@ -49,6 +49,20 @@ export function characterStarter(): {
 /** The Character kind. A new character starts as the sample figure, its mesh bytes kept beside. */
 export const characterKind = defineKind<CharacterDocument>({
   kind: 'character',
+  display: {
+    family: 'other',
+    iconName: 'character',
+    units: [
+      { id: 'part', label: { ja: 'パーツ', en: 'part' }, at: '/parts' },
+      { id: 'skeleton', label: { ja: '骨格', en: 'skeleton' }, at: '/skeletons' },
+      { id: 'skin', label: { ja: 'スキン', en: 'skin' }, at: '/skins' },
+      { id: 'morph', label: { ja: 'モーフ', en: 'morph' }, at: '/morphs' },
+      { id: 'action', label: { ja: '動き', en: 'action' }, at: '/actions' },
+      { id: 'prop', label: { ja: '小道具', en: 'prop' }, at: '/props' },
+      { id: 'material', label: { ja: '材質', en: 'material' }, at: '/materials' },
+      { id: 'asset', label: { ja: '素材', en: 'asset' }, at: '/assets' },
+    ],
+  },
   area: 'engineering',
   label: 'Character',
   icon: '☺',

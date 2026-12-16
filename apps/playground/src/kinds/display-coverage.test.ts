@@ -20,40 +20,14 @@ import { kindRegistry } from '../model';
  * docs/deliverable-display-catalog.json are written from this test, never by hand
  * (`npx vitest run apps/playground/src/kinds/display-coverage.test.ts -u` after a change).
  */
-const planned: Record<string, string> = {
-  estimate: 'D2',
-  analysis: 'D2',
-  'business-process': 'D2',
-  'business-finance': 'D2',
-  'kpi-tree': 'D2',
-  animation: 'D2',
-  'fiction-map': 'D2',
-  geo: 'D2',
-  'react-ui': 'D2',
-  review: 'D2',
-  file: 'D2',
-  design: 'D2',
-  cad: 'D2',
-  bim: 'D2',
-  character: 'D2',
-  simulation: 'D2',
-  construction: 'D2',
-  pcb: 'D2',
-  schematic: 'D2',
-  ladder: 'D2',
-  cosim: 'D2',
-  drawing: 'D2',
-  factory: 'D2',
-  'workflow-definition': 'D2',
-};
+const planned: Record<string, string> = {};
 const others: readonly RegisteredKind[] = [registerKind(workflowDefinitionKind)];
 const kinds = [...kindRegistry.all(), ...others];
-const word = (s: string) => ({ pass: 'PASS', fail: 'FAIL', 'not-run': 'NOT RUN' })[s] ?? s;
 
 describe('deliverable-display-design: every kind and how a Host shows it', () => {
   it('lists every kind once: declared and conforming, or planned for a stage', async () => {
     const rows = [
-      '| Kind | Family | Icon | Units | Review diff | Sample summary | Check | Stage |',
+      '| Kind | Family | Icon | Units | Review diff | Sample summary | Check | Units checked |',
       '| --- | --- | --- | --- | --- | --- | --- | --- |',
     ];
     const problems: string[] = [];
@@ -65,7 +39,7 @@ describe('deliverable-display-design: every kind and how a Host shows it', () =>
       if (!entry.display) {
         if (!planned[entry.kind]) problems.push(`${entry.kind}: no display and no planned stage`);
         rows.push(
-          `| ${entry.kind} | — | — | — | ${basis} | — | NOT RUN (no display yet; shown as other with element counts) | ${planned[entry.kind] ?? '**missing**'} |`,
+          `| ${entry.kind} | — | — | — | ${basis} | — | NOT RUN (no display yet; shown as other with element counts; planned ${planned[entry.kind] ?? '**missing**'}) | NOT RUN |`,
         );
         catalog.push({
           kind: entry.kind,
@@ -78,17 +52,42 @@ describe('deliverable-display-design: every kind and how a Host shows it', () =>
       }
       if (planned[entry.kind])
         problems.push(`${entry.kind}: declares a display but is still planned`);
-      const report = await kindDisplayConformanceReport(kind);
+      // A kind without operations (no sample) is checked on a newly created content instead.
+      const created = kind.operations
+        ? undefined
+        : (entry as { create?: (n: number) => { content: unknown } }).create?.(1);
+      const report = await kindDisplayConformanceReport(kind, created?.content);
       problems.push(...report.problems.map((p) => `${entry.kind}: ${p}`));
+      // Not run is allowed only where nothing can run it: a kind without operations has no sample
+      // change, and a unit is checked only where its sample content has a member to copy. Both are
+      // shown as NOT RUN, never as passing.
+      const mayNotRun = new Set([
+        'units',
+        ...(kind.operations ? [] : ['counted', 'deterministic']),
+      ]);
       for (const [rule, status] of Object.entries(report.rules))
-        if (status !== 'pass') problems.push(`${entry.kind}: ${rule} ${status}`);
+        if (status === 'fail' || (status === 'not-run' && !mayNotRun.has(rule)))
+          problems.push(`${entry.kind}: ${rule} ${status}`);
+      for (const [unit, status] of Object.entries(report.units))
+        if (status === 'fail') problems.push(`${entry.kind}: unit ${unit} fail`);
       const sample = await displaySampleOf(kind);
       const text = sample
         ? formatChangeSummary(summarizeChange(kind, sample.before, sample.after))
         : '—';
-      const failed = Object.entries(report.rules).filter(([, v]) => v !== 'pass');
+      const failed = Object.entries(report.rules).filter(([, v]) => v === 'fail');
+      const notRun = Object.entries(report.rules).filter(([, v]) => v === 'not-run');
+      const unitRows = Object.entries(report.units);
+      const unitsChecked = unitRows.filter(([, v]) => v === 'pass').map(([k]) => k);
+      const unitsNotRun = unitRows.filter(([, v]) => v === 'not-run').map(([k]) => k);
+      const ruleCount = Object.keys(report.rules).length;
+      const check = failed.length
+        ? `FAIL (${failed.map(([k]) => k).join(', ')})`
+        : `PASS ${ruleCount - notRun.length}/${ruleCount}${notRun.length ? `, NOT RUN: ${notRun.map(([k]) => k).join(', ')}` : ''}`;
+      const unitCheck = unitRows.length
+        ? `${unitsChecked.length}/${unitRows.length}${unitsNotRun.length ? ` (NOT RUN: ${unitsNotRun.join(', ')})` : ''}`
+        : 'NOT RUN (no collection)';
       rows.push(
-        `| ${entry.kind} | ${d.family} | ${d.iconName} | ${d.units.map((u) => `${u.id} (${u.label.ja} / ${u.label.en}${u.at ? `, \`${u.at}\`` : ''})`).join(', ') || '—'} | ${basis} | ${text} | ${failed.length ? `FAIL (${failed.map(([k, v]) => `${k} ${word(v)}`).join(', ')})` : `PASS ${Object.keys(report.rules).length}/${Object.keys(report.rules).length}`} | declared |`,
+        `| ${entry.kind} | ${d.family} | ${d.iconName} | ${d.units.map((u) => `${u.id} (${u.label.ja} / ${u.label.en}${u.at ? `, \`${u.at}\`` : ''})`).join(', ') || '—'} | ${basis} | ${text} | ${check} | ${unitCheck} |`,
       );
       catalog.push({
         kind: entry.kind,
@@ -100,7 +99,7 @@ describe('deliverable-display-design: every kind and how a Host shows it', () =>
         countsByElementId: !!entry.display.unitOf,
         preview: d.preview,
         reviewDiff: basis,
-        conformance: { rules: report.rules },
+        conformance: { rules: report.rules, units: report.units },
       });
     }
     for (const name of Object.keys(planned))
@@ -112,7 +111,7 @@ describe('deliverable-display-design: every kind and how a Host shows it', () =>
       '',
       'Written by `apps/playground/src/kinds/display-coverage.test.ts` from the kind registry; do not edit by hand. The same run writes the machine-readable [deliverable-display-catalog.json](deliverable-display-catalog.json).',
       `Design: [deliverable-display-design.md](deliverable-display-design.md). ${declared} of ${kinds.length} kinds declare a display.`,
-      "**Sample summary**: the kind's own conformance sample (the same operations the agent-operations check runs), counted from the review diff Hosts review it with. **Check**: the shared display check on that sample (declaration valid, every change counted once, the same input gives the same summary, no change gives none). A kind without a display is still shown (family other, changes counted as elements and settings); **NOT RUN** is never counted as passing.",
+      "**Sample summary**: the kind's own conformance sample (the same operations the agent-operations check runs), counted from the review diff Hosts review it with. **Check**: the shared display check on that sample (declaration valid, every change counted once, the same input gives the same summary, no change gives none, and every unit counts one member added to and removed from its collection). **Units checked**: units whose add/remove check passed; a unit is NOT RUN where the sample content has no member to copy, and a kind without operations has no sample change. A kind without a display is still shown (family other, changes counted as elements and settings); **NOT RUN** is never counted as passing.",
       '',
       ...rows,
       '',
