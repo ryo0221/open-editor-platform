@@ -1,3 +1,4 @@
+import { newBody, newComponent, newJoint, newPart } from './display-samples';
 import { cadOperations } from './kind-operations';
 import { defineKind } from '@editor-platform/artifact-kinds';
 import {
@@ -19,10 +20,34 @@ export const cadKind = (kernel: Pick<CadKernelProfile, 'id' | 'buildHash'>) =>
         { id: 'sketch', label: { ja: 'スケッチ', en: 'sketch' }, at: '/sketches' },
         { id: 'profile', label: { ja: '断面', en: 'profile' }, at: '/profiles' },
         { id: 'parameter', label: { ja: '寸法', en: 'parameter' }, at: '/parameters' },
-        { id: 'body', label: { ja: 'ボディ', en: 'body' }, at: '/bodies' },
-        { id: 'part', label: { ja: '部品', en: 'part' }, at: '/parts' },
-        { id: 'component', label: { ja: '配置', en: 'placed part' }, at: '/components' },
-        { id: 'joint', label: { ja: 'ジョイント', en: 'joint' }, at: '/joints' },
+        {
+          id: 'body',
+          label: { ja: 'ボディ', en: 'body' },
+          at: '/bodies',
+          sampleMember: newBody,
+        },
+        {
+          id: 'part',
+          label: { ja: '部品', en: 'part' },
+          at: '/parts',
+          sampleMember: newPart,
+          // A part is always placed: a new one comes with its component.
+          companions: [{ unit: 'component', added: 1 }],
+        },
+        {
+          id: 'component',
+          label: { ja: '配置', en: 'placed part' },
+          at: '/components',
+          sampleMember: newComponent,
+        },
+        {
+          id: 'joint',
+          label: { ja: 'ジョイント', en: 'joint' },
+          at: '/joints',
+          sampleMember: newJoint,
+          // The joint places a component that was placed by hand: its placement goes.
+          companions: [{ unit: 'component', changed: 1 }],
+        },
         { id: 'view', label: { ja: '視点', en: 'view' }, at: '/namedViews' },
       ],
     },

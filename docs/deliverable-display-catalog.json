@@ -1610,14 +1610,14 @@
         },
         "units": {
           "feature": "pass",
-          "sketch": "not-run",
+          "sketch": "pass",
           "profile": "pass",
           "parameter": "pass",
-          "body": "not-run",
-          "part": "not-run",
-          "component": "not-run",
-          "joint": "not-run",
-          "view": "not-run"
+          "body": "pass",
+          "part": "pass",
+          "component": "pass",
+          "joint": "pass",
+          "view": "pass"
         },
         "unitChecks": {
           "feature": {
@@ -1627,12 +1627,10 @@
             "notes": []
           },
           "sketch": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "profile": {
             "added": "pass",
@@ -1647,44 +1645,34 @@
             "notes": []
           },
           "body": {
-            "added": "not-run",
+            "added": "pass",
             "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "added: no generated content the kind accepts"
-            ]
+            "notes": []
           },
           "part": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "component": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "joint": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "view": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           }
         }
       }
@@ -1776,13 +1764,13 @@
         },
         "units": {
           "member": "pass",
-          "level": "not-run",
-          "grid": "not-run",
+          "level": "pass",
+          "grid": "pass",
           "type": "pass",
           "material": "pass",
-          "join": "not-run",
-          "view": "not-run",
-          "property-set": "not-run"
+          "join": "pass",
+          "view": "pass",
+          "property-set": "pass"
         },
         "unitChecks": {
           "member": {
@@ -1792,21 +1780,16 @@
             "notes": []
           },
           "level": {
-            "added": "not-run",
+            "added": "pass",
             "changed": "pass",
-            "removed": "not-run",
-            "notes": [
-              "added: no generated content the kind accepts",
-              "removed: no generated content the kind accepts"
-            ]
+            "removed": "pass",
+            "notes": []
           },
           "grid": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "type": {
             "added": "pass",
@@ -1821,29 +1804,22 @@
             "notes": []
           },
           "join": {
-            "added": "not-run",
-            "changed": "not-run",
+            "added": "pass",
+            "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "added: no generated content the kind accepts",
-              "changed: no field change the kind accepts"
-            ]
+            "notes": []
           },
           "view": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "property-set": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           }
         }
       }
@@ -2148,7 +2124,7 @@
           "earthwork": "pass",
           "temporary": "pass",
           "crane": "pass",
-          "lift": "not-run"
+          "lift": "pass"
         },
         "unitChecks": {
           "task": {
@@ -2176,13 +2152,10 @@
             "notes": []
           },
           "lift": {
-            "added": "not-run",
-            "changed": "not-run",
+            "added": "pass",
+            "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "added: no generated content the kind accepts",
-              "changed: no field change the kind accepts"
-            ]
+            "notes": []
           }
         }
       }
