@@ -423,3 +423,64 @@ describe('deliverable display: whole members only when the member itself is adde
     );
   });
 });
+
+describe('deliverable display: members with the same ID under different parents', () => {
+  type N = { groups: { id: string; items: { id: string; value: number }[] }[] };
+  const before: N = {
+    groups: [
+      { id: 'A', items: [{ id: 'same', value: 1 }] },
+      { id: 'B', items: [{ id: 'same', value: 1 }] },
+    ],
+  };
+  const after: N = {
+    groups: [
+      { id: 'A', items: [{ id: 'same', value: 2 }] },
+      { id: 'B', items: [{ id: 'same', value: 2 }] },
+    ],
+  };
+  // Expected values are written out, not computed with the summary's own way of telling members apart.
+  it('are counted apart in a declared nested unit', () => {
+    const display: KindDisplay = {
+      family: 'data',
+      units: [{ id: 'item', label: { ja: '項目', en: 'item' }, at: '/groups/*/items' }],
+    };
+    const kind = { kind: 'n', validate: (c: unknown): c is N => !!c, display };
+    const s = summarizeChange(kind, before, after);
+    expect(s.units).toEqual([expect.objectContaining({ unit: 'item', changed: 2 })]);
+    expect(formatChangeSummary(s)).toBe('2項目を修正');
+    // Two changes of the same member still count once.
+    const twice: N = structuredClone(after);
+    (twice.groups[0].items[0] as { note?: string }).note = 'x';
+    expect(formatChangeSummary(summarizeChange(kind, before, twice))).toBe('2項目を修正');
+  });
+
+  it('are counted apart without units (shared element unit)', () => {
+    const kind = { kind: 'n', validate: (c: unknown): c is N => !!c };
+    expect(formatChangeSummary(summarizeChange(kind, before, after))).toBe('2要素を修正');
+  });
+
+  it('the conformance check counts the two changes, not one', () => {
+    const kind = { kind: 'n', validate: (c: unknown): c is N => !!c };
+    const report = displayConformanceReport(kind, { before, after });
+    expect(report.rules.counted).toBe('pass');
+    const s = summarizeChange(kind, before, after);
+    expect(s.units.reduce((n, u) => n + u.changed, 0)).toBe(2);
+  });
+
+  it('a layout beside members must point at a unit with one collection', () => {
+    expect(
+      displayProblems({
+        family: 'diagram',
+        units: [
+          { id: 'item', label: { ja: '項目', en: 'item' }, at: '/groups/*/items' },
+          {
+            id: 'item-layout',
+            label: { ja: '配置', en: 'layout' },
+            at: '/layout',
+            sameMembersAs: 'item',
+          },
+        ],
+      }),
+    ).toEqual(['unit item-layout: sameMembersAs needs a unit whose at names one collection']);
+  });
+});

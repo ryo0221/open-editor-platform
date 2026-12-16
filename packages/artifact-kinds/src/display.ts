@@ -80,8 +80,8 @@ export interface KindDisplay {
   units?: readonly DisplayUnit[];
   /**
    * For a kind with its own review diff: the unit of one change (an ID from `units`). The member
-   * counted is the change's `elementId`; an artifact-level change (empty `elementId`) counts as a
-   * setting. Undefined falls back to the units' `at`, then to the shared "element" unit.
+   * counted is the change's `elementId`, which must name one member across the whole content; an
+   * artifact-level change (empty `elementId`) counts as a setting. Undefined falls back to the units' `at`, then to the shared "element" unit.
    */
   unitOf?(change: SemanticChange): string | undefined;
   /** What preview a Host can ask for (D3). Absent: none. */
@@ -158,10 +158,12 @@ export function displayProblems(display: KindDisplay): string[] {
       out.push(`unit ${unit.id}: at must be a JSON Pointer`);
     if (unit.sameMembersAs !== undefined) {
       const target = (display.units ?? []).find((u) => u.id === unit.sameMembersAs);
-      if (!unit.at || !target || target.sameMembersAs !== undefined)
+      if (!unit.at || !target || target.sameMembersAs !== undefined || !target.at)
         out.push(
           `unit ${unit.id}: sameMembersAs needs at and another unit that counts its own members`,
         );
+      else if (target.at.includes('*'))
+        out.push(`unit ${unit.id}: sameMembersAs needs a unit whose at names one collection`);
     }
   }
   if (display.preview && !['outline', 'image', 'none'].includes(display.preview.capability))
@@ -188,7 +190,7 @@ function memberUnder(
   at: string,
   property: string,
   contents?: ChangeContents,
-): { member: string; rest: number } | undefined {
+): { member: string; rest: number; collection: string } | undefined {
   const pattern = segmentsOf(at);
   const path = segmentsOf(property);
   if (path.length <= pattern.length) return undefined;
@@ -201,7 +203,11 @@ function memberUnder(
     : [];
   const keyed = containers.some((c) => !!c && typeof c === 'object' && !Array.isArray(c));
   const raw = unescape(path[memberAt]);
-  return { member: keyed ? raw : memberId(raw), rest: path.length - memberAt - 1 };
+  return {
+    member: keyed ? raw : memberId(raw),
+    rest: path.length - memberAt - 1,
+    collection: `/${path.slice(0, memberAt).join('/')}`,
+  };
 }
 const unescape = (segment: string) => segment.replace(/~1/g, '/').replace(/~0/g, '~');
 /** The value a structural path names (array members by encoded ID or by index). */
@@ -236,6 +242,11 @@ function memberId(raw: string): string {
 interface Placed {
   unit: DisplayUnit;
   member: string;
+  /**
+   * Which member this is across the whole content: the path of the collection that holds it and
+   * its ID, so members with the same ID under different parents stay apart.
+   */
+  key: string;
   /** The change adds or removes the member itself (not something inside it). */
   whole: boolean;
 }
@@ -264,6 +275,35 @@ export function collectionsAt(content: unknown, at: string): Collection[] {
   }
   return level.filter((node): node is Collection => !!node && typeof node === 'object');
 }
+/** The same collections with their structural paths (as the shared structural diff names them). */
+function collectionsWithPath(content: unknown, at: string): { path: string; list: Collection }[] {
+  let level: { path: string; node: unknown }[] = [{ path: '', node: content }];
+  for (const segment of segmentsOf(at)) {
+    const key = unescape(segment);
+    level = level.flatMap(({ path, node }) => {
+      if (!node || typeof node !== 'object') return [];
+      if (key === '*')
+        return Array.isArray(node)
+          ? node.map((m, i) => {
+              const id = idOf(m);
+              return {
+                path: `${path}/${id !== undefined ? escapeSegment(`[${JSON.stringify(id)}]`) : i}`,
+                node: m,
+              };
+            })
+          : Object.entries(node).map(([k, v]) => ({
+              path: `${path}/${escapeSegment(k)}`,
+              node: v,
+            }));
+      const next = (node as Record<string, unknown>)[key];
+      return next === undefined ? [] : [{ path: `${path}/${segment}`, node: next }];
+    });
+  }
+  return level
+    .filter((x): x is { path: string; node: Collection } => !!x.node && typeof x.node === 'object')
+    .map(({ path, node }) => ({ path, list: node }));
+}
+const escapeSegment = (k: string) => k.replace(/~/g, '~0').replace(/\//g, '~1');
 /** The members of a collection with their IDs. */
 export function membersOf(collection: Collection, key = 'id'): [string, unknown][] {
   return Array.isArray(collection)
@@ -289,10 +329,15 @@ function place(
   // A kind diff adds or removes members; the shared structural diff names an added or removed
   // property by its parent's ID too, so there only a value that is the member itself counts.
   const ownWhole = whole && (change.domain !== 'structure' || idOf(value) === change.elementId);
+  const keyOf = (collection: string, member: string) => `${collection}\u0000${member}`;
+  const setting = (): Placed[] => [
+    { unit: SETTING_UNIT, member: change.property, key: change.property, whole: false },
+  ];
   const chosen = display?.unitOf ? byId(display.unitOf(change)) : undefined;
   if (chosen) {
-    if (!change.elementId) return [{ unit: SETTING_UNIT, member: change.property, whole: false }];
-    return [{ unit: chosen, member: change.elementId, whole: ownWhole }];
+    if (!change.elementId) return setting();
+    // A kind diff names each member by one ID across the whole content.
+    return [{ unit: chosen, member: change.elementId, key: change.elementId, whole: ownWhole }];
   }
   // A kind with its own review diff names members by ID: the unit is the one whose collection
   // holds a member with that ID (in the content after the change, else before it).
@@ -305,11 +350,13 @@ function place(
             membersOf(list, unit.memberKey).some(([id]) => id === change.elementId),
           )
         )
-          return [{ unit, member: change.elementId, whole }];
+          return [{ unit, member: change.elementId, key: change.elementId, whole }];
       }
   }
   // The longest matching `at` wins, so a kind may count members of a nested collection apart.
-  let best: { unit: DisplayUnit; member: string; rest: number; depth: number } | undefined;
+  let best:
+    | { unit: DisplayUnit; member: string; rest: number; collection: string; depth: number }
+    | undefined;
   for (const unit of units) {
     if (!unit.at) continue;
     const depth = segmentsOf(unit.at).length;
@@ -318,19 +365,48 @@ function place(
   }
   if (best) {
     const target = best.unit.sameMembersAs ? byId(best.unit.sameMembersAs) : undefined;
-    // An entry beside a member (its layout) neither adds nor removes the member itself.
-    if (target) return [{ unit: target, member: best.member, whole: false }];
-    return [{ unit: best.unit, member: best.member, whole: best.rest === 0 }];
+    // An entry beside a member (its layout) neither adds nor removes the member itself. The
+    // member is the one in the target's collection (whose `at` names exactly one collection).
+    if (target)
+      return [
+        { unit: target, member: best.member, key: keyOf(target.at!, best.member), whole: false },
+      ];
+    return [
+      {
+        unit: best.unit,
+        member: best.member,
+        key: keyOf(best.collection, best.member),
+        whole: best.rest === 0,
+      },
+    ];
   }
   // A collection, or a container holding collections, added or removed whole (absent before or
   // after): each member of every declared collection inside it counts.
   const inside =
     value && typeof value === 'object' ? membersInside(units, change.property, value) : [];
   if (inside.length) return inside;
-  if (!change.elementId) return [{ unit: SETTING_UNIT, member: change.property, whole: false }];
+  if (!change.elementId) return setting();
   // The member itself is added or removed only when the added or removed value is that member
   // (the structural diff names an added property by its parent's ID too).
-  return [{ unit: ELEMENT_UNIT, member: change.elementId, whole: ownWhole }];
+  return [
+    {
+      unit: ELEMENT_UNIT,
+      member: change.elementId,
+      key: change.domain === 'structure' ? structuralKey(change) : change.elementId,
+      whole: ownWhole,
+    },
+  ];
+}
+/**
+ * The shared structural diff names a change by its nearest object with an ID: that object is
+ * the one at the last path segment naming that ID (else the ID alone, for the content's root).
+ */
+function structuralKey(change: SemanticChange): string {
+  const path = segmentsOf(change.property);
+  for (let i = path.length - 1; i >= 0; i--)
+    if (memberId(unescape(path[i])) === change.elementId && path[i].startsWith('['))
+      return `/${path.slice(0, i + 1).join('/')}`;
+  return change.elementId;
 }
 /** The members of the declared collections at or below `property`, read from its value. */
 function membersInside(units: readonly DisplayUnit[], property: string, value: object): Placed[] {
@@ -345,10 +421,12 @@ function membersInside(units: readonly DisplayUnit[], property: string, value: o
     )
       continue;
     const rest = pattern.slice(path.length);
-    const lists = rest.length ? collectionsAt(value, `/${rest.join('/')}`) : [value as Collection];
-    for (const list of lists)
+    const lists = rest.length
+      ? collectionsWithPath(value, `/${rest.join('/')}`)
+      : [{ path: '', list: value as Collection }];
+    for (const { path: inner, list } of lists)
       for (const [member] of membersOf(list, unit.memberKey))
-        out.push({ unit, member, whole: true });
+        out.push({ unit, member, key: `${property}${inner}\u0000${member}`, whole: true });
   }
   return out;
 }
@@ -372,7 +450,7 @@ export function summarizeChanges(
       continue;
     }
     for (const p of place(kind.display, change, contents)) {
-      const key = `${p.unit.id}\u0000${p.member}`;
+      const key = `${p.unit.id}\u0000${p.key}`;
       const m = members.get(key) ?? {
         unit: p.unit,
         member: p.member,
@@ -578,7 +656,7 @@ export function displayConformanceReport<C>(
     const placed = new Set(
       changes
         .filter((c) => c.kind !== 'order')
-        .flatMap((c) => place(kind.display, c, sample).map((p) => `${p.unit.id}\u0000${p.member}`)),
+        .flatMap((c) => place(kind.display, c, sample).map((p) => `${p.unit.id}\u0000${p.key}`)),
     );
     const counted = one.units.reduce((n, u) => n + u.added + u.changed + u.removed, 0);
     const ok =
