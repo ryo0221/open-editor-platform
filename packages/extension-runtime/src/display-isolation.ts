@@ -183,12 +183,16 @@ export function runIsolatedDisplay(
   if (!FUNCTIONS.includes(fn)) return Promise.resolve(failure('missing-function'));
   if (new TextEncoder().encode(text).length > l.sourceBytes)
     return Promise.resolve(failure('invalid-input'));
-  if (!serializable(args) || canonical(args).length > l.inputBytes)
+  // Own a JSON copy now: what is checked here is exactly what the child receives, whatever the
+  // caller does with its objects while the call waits in the queue.
+  if (!serializable(args)) return Promise.resolve(failure('invalid-input'));
+  const json = canonical(args);
+  if (new TextEncoder().encode(json).length > l.inputBytes)
     return Promise.resolve(failure('invalid-input'));
   if (queued >= l.queue) return Promise.resolve(failure('busy'));
   const request = {
     fn,
-    args,
+    args: JSON.parse(json) as unknown[],
     limits: { memoryBytes: l.memoryBytes, cpuMs: l.cpuMs, outputBytes: l.outputBytes },
   };
   queued++;

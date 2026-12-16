@@ -195,6 +195,30 @@ describe('renderPreview', () => {
     ).toBe(false);
   });
 
+  it("honours a zero line length, and calls an image kind's own outline", async () => {
+    const kind = kindWith({ family: 'document', units });
+    const none = await renderPreview(kind, doc, { limits: { lineLength: 0 } });
+    expect(none).toMatchObject({ status: 'ready', body: { lines: [] } });
+    const image = kindWith({
+      family: 'design',
+      preview: { capability: 'image', image: () => SVG, outline: () => ['own text'] },
+    });
+    expect(await renderPreview(image, doc, { format: 'outline' })).toMatchObject({
+      status: 'ready',
+      body: { lines: [{ text: 'own text' }] },
+    });
+  });
+
+  it('hashes, validates and previews one owned copy of the content', async () => {
+    const draft = { blocks: [{ id: 'a', text: 'old' }] };
+    const pending = renderPreview(kindWith({ family: 'document', units }), draft);
+    draft.blocks[0].text = 'new';
+    const preview = await pending;
+    if (preview.status !== 'ready' || preview.format !== 'outline') throw new Error('not ready');
+    expect(preview.body.lines[0].text).toContain('old');
+    expect(preview.contentHash).toBe(await contentHash({ blocks: [{ id: 'a', text: 'old' }] }));
+  });
+
   it('gives the same preview for the same input', async () => {
     const kind = kindWith({ family: 'document', units });
     expect(JSON.stringify(await renderPreview(kind, doc))).toBe(
@@ -266,6 +290,17 @@ describe('sanitizeSvg', () => {
       expect(sanitizeSvg(svg).ok, svg.slice(0, 40)).toBe(false);
     const many = '<svg xmlns="http://www.w3.org/2000/svg">' + '<rect/>'.repeat(10_001) + '</svg>';
     expect(sanitizeSvg(many).ok).toBe(false);
+  });
+
+  it('refuses CSS escapes and writes href once', () => {
+    const out = clean(
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><rect fill="u\\72l(https://evil.example/a.svg#g)" stroke="red"/><use xlink:href="#p" href="#q"/></svg>',
+    );
+    expect(out).not.toContain('evil');
+    expect(out).toContain('stroke="red"');
+    expect(out.match(/href=/g)).toHaveLength(1);
+    expect(out).toContain('href="#q"');
+    expect(clean(out)).toBe(out);
   });
 
   it('gives a fixed point: sanitizing the output again changes nothing', () => {

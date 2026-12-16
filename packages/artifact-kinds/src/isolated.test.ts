@@ -205,6 +205,34 @@ describe('external display code runs isolated', () => {
     expect(Date.now() - started).toBeLessThan(5_000);
   });
 
+  it('counts the input and output limits in UTF-8 bytes', async () => {
+    const wide = 'あ'.repeat(400); // 400 characters, 1,200 bytes
+    expect(
+      await runIsolatedDisplay('export function outline(c) { return [c]; }', 'outline', [wide], {
+        inputBytes: 1_000,
+      }),
+    ).toEqual({ ok: false, reason: 'invalid-input' });
+    expect(
+      await runIsolatedDisplay(
+        "export function outline() { return ['あ'.repeat(400)]; }",
+        'outline',
+        [{}],
+        { outputBytes: 1_000 },
+      ),
+    ).toEqual({ ok: false, reason: 'output-too-large' });
+  });
+
+  it('copies the arguments when the call is made', async () => {
+    const content = { title: 'submitted' };
+    const pending = runIsolatedDisplay(
+      'export function outline(c) { return [c.title]; }',
+      'outline',
+      [content],
+    );
+    content.title = 'x'.repeat(5_000_000);
+    expect(await pending).toEqual({ ok: true, value: ['submitted'] });
+  });
+
   it('refuses a result that is not plain data', async () => {
     expect(
       await runIsolatedDisplay(

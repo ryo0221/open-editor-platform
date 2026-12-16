@@ -4,6 +4,7 @@
 // the engine (memory, stack, CPU) and by the parent (wall clock, kill).
 import { getQuickJS } from 'quickjs-emscripten';
 import process from 'node:process';
+import { Buffer } from 'node:buffer';
 
 const engine = await getQuickJS();
 const FUNCTIONS = new Set(['summarize', 'review', 'outline', 'image']);
@@ -84,7 +85,8 @@ function evaluate(source, request) {
         if (vm.typeof(value) !== 'string') throw Error('invalid-output');
         const output = vm.getString(value);
         if (exhausted()) throw Error('time-limit');
-        if (output.length > request.limits.outputBytes) throw Error('output-too-large');
+        if (Buffer.byteLength(output, 'utf8') > request.limits.outputBytes)
+          throw Error('output-too-large');
         return { output };
       } finally {
         value.dispose();
