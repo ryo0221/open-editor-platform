@@ -1,6 +1,6 @@
 # 成果物の共通表示（設計）
 
-状態：D1・D2 実装済み（`display` の型・`summarizeChange`・`formatChangeSummary`・適合試験と、全 31 種類の単位を載せた[種類ごとの一覧](deliverable-display-support.md)）。D3 以降は提案。対象は、Host が成果物を「カード」として人に見せるときに必要な、種類・変更要約・プレビュー・開く先の共通の宣言と関数です。
+状態：D1・D2・D3a 実装済み（`display` の型・`summarizeChange`・`formatChangeSummary`・適合試験と、全 31 種類の単位を載せた[種類ごとの一覧](deliverable-display-support.md)、`renderPreview`・SVG の無害化と[種類ごとのプレビュー](deliverable-display-preview.md)）。D3b 以降は提案。対象は、Host が成果物を「カード」として人に見せるときに必要な、種類・変更要約・プレビュー・開く先の共通の宣言と関数です。
 
 Host は Editor ごとの表示処理を持たず、OEP の宣言だけを読んで、どの種類の成果物も同じ形で見せられるようにします。新しい Editor は OEP に登録するだけで、Host のコードを変えずにカードに出ます。
 
@@ -30,12 +30,12 @@ OEP には承認・工程・業務の状態の言葉を入れません。どの 
 
 `KindDefinition` に任意の `display` を足します。
 
-| 項目       | 中身                                                                                                                 | 無いとき         |
-| ---------- | -------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `family`   | 大きな分類：document・slide・sheet・diagram・whiteboard・design・cad・bim・video・map・code・data・other             | `other`          |
-| `iconName` | 共通のアイコン名（OEP が名前の一覧を決め、Host が自分の絵に対応させる）                                              | `family` の既定  |
-| `units`    | 変更を数える単位：要素の見分け方（差分の場所や要素の型）と呼び名（ja/en。例：段落・枚・行・部材・カット）            | 「要素」で数える |
-| `preview`  | プレビューの能力：`outline`（数行の要点）／`image`（SVG または PNG）／`none`。読む外部ファイルがあればその宣言も持つ | `none`           |
+| 項目       | 中身                                                                                                                          | 無いとき                                        |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `family`   | 大きな分類：document・slide・sheet・diagram・whiteboard・design・cad・bim・video・map・code・data・other                      | `other`                                         |
+| `iconName` | 共通のアイコン名（OEP が名前の一覧を決め、Host が自分の絵に対応させる）                                                       | `family` の既定                                 |
+| `units`    | 変更を数える単位：要素の見分け方（差分の場所や要素の型）と呼び名（ja/en。例：段落・枚・行・部材・カット）                     | 「要素」で数える                                |
+| `preview`  | プレビューの能力：`outline`（数行の要点）／`image`（SVG）／`none`、作り方（`outline`・`image`）と読む外部ファイル（`inputs`） | 単位に集まりがあれば `outline`、無ければ `none` |
 
 宣言には契約の版（`display` contract version）を付け、O1 の `operationsContract` と同じく Host が記録できるようにします。
 
@@ -64,9 +64,12 @@ OEP には承認・工程・業務の状態の言葉を入れません。どの 
 
 ## 3. プレビュー `renderPreview(kind, content, options)`
 
-- DOM を使わない関数で、`{ status: 'ready', format, body, contentHash, inputs }` か `{ status: 'unsupported' | 'failed', reason }` を返します。例外で止めません。
-- `contentHash` は渡された中身の正規化 SHA-256、`inputs` は読んだ外部ファイルの版とハッシュです。Host はこれを表示対象の版と照らし、違えば出しません。
-- 描画にカーネルなどが要る種類は、Host が部品を渡す（既存の `hostInputs`）か、当面 `none` にします。
+- DOM を使わない関数で、`{ status: 'ready', format, body, contentHash, inputs }` か `{ status: 'unsupported' | 'failed', reason }` を返します。例外で止めません。中身が `validate` を通らない、宣言した入力が渡されない、種類の関数が例外を投げる・形の違う値を返す・上限を超える・危険な SVG を返す、のどれも `failed` です。
+- 形式は `outline`（数行の要点）と `svg`（画像）です。`outline` は種類が `preview.outline` を宣言しなければ、集まり（`at`）を持つ単位ごとの「明細 3件：A、B、C ほか」を既定で作ります。集まりの無い種類と `preview: { capability: 'none' }` の種類は `unsupported` です。`svg` は `capability: 'image'` と `preview.image` を宣言した種類だけが作ります。
+- `contentHash` は渡された中身の正規化 SHA-256（`contentHash`）、`inputs` は読んだ外部ファイルの名前・版・ハッシュです。種類は読む外部ファイルを `preview.inputs` に名前で宣言し、Host が渡したもののうち宣言したものだけが種類に届きます。Host は `previewMatches` で表示対象の版の中身のハッシュと入力の版・ハッシュに照らし、違えば出しません。
+- 上限 `PREVIEW_LIMITS`（要点 12 行・1 行 120 文字・SVG 256 KiB・要素 10,000・入れ子 64・2 秒）は OEP が決め、Host は `limits` で厳しくだけできます（緩める値は無視）。時間は同じプロセスでは呼び出しの後で測るので、信頼しないコードを止めるのは下の隔離環境です。
+- SVG はすべて `sanitizeSvg` を通します。許可した図形・グラデーション・文字の要素と表示の属性だけを残して書き直し、スクリプト・イベント属性・`style`・`foreignObject`・`image`・リンク・アニメーション・SVG の外を指す `href` と `url()`・コメントを落とします。文書型宣言（実体の展開）、SVG でない根、壊れた XML、要素数と入れ子の上限超えは `failed` です。
+- 描画にカーネルなどが要る種類は、Host が部品を渡す（既存の `hostInputs`）か、当面 `outline` だけにします。
 
 ### 外部 Editor のプレビューの隔離
 
@@ -119,7 +122,10 @@ OEP の範囲外ですが、共通表示を正しく使うために Host が守�
 1. D0：この設計。
 2. D1：`display` の型と契約の版、`summarizeChange`・`formatChangeSummary`、構造差分の既定の数え方、適合試験の規則、目録の欄。事務系の種類（document・slide・data・whiteboard・mindmap・structured-graph・schedule）の単位。
 3. D2：残り 24 種類（技術系・業務系・design・review・file・workflow-definition）の単位、単位ごとの追加・削除の試験、`view`・`fallback` の変更の要約。
-4. D3：`renderPreview`、隔離の環境と上限、無害化、入力の版の宣言、`display@0-draft` と `extension-sample` の実例。
+4. D3：3 つの PR に分けます。
+   - D3a：`renderPreview`・既定の要点・上限・SVG の無害化・入力の版の宣言と `previewMatches`、全種類のプレビューの適合試験（[一覧](deliverable-display-preview.md)）。
+   - D3b：外部 Editor の `summarize`・差分・`renderPreview` を隔離環境（既存の共有編集の codec と同じ、別プロセスの QuickJS）で動かし、上限と拒否を試験で確かめる。
+   - D3c：`display@0-draft` アドオンと `extension-sample` の実例。
 
 video の種類の登録はこの設計の完成条件に含めず、別に進めます。
 

@@ -8,6 +8,7 @@ import { declarationsOf, kindOperationProblems, type KindOperations } from './op
 import { displayProblems, type KindDisplay } from './display';
 
 export * from './display';
+export * from './preview';
 
 type DisplayUnitCopy = NonNullable<KindDisplay['units']>[number];
 

@@ -68,7 +68,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -208,7 +208,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -339,7 +339,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "business-process",
       "conformance": {
@@ -463,7 +463,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "business-finance",
       "conformance": {
@@ -632,7 +632,7 @@
       ],
       "countsByElementId": true,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "kpi-tree",
       "conformance": {
@@ -792,7 +792,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -884,7 +884,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -958,7 +958,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -1050,7 +1050,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -1132,7 +1132,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -1204,7 +1204,7 @@
       ],
       "countsByElementId": true,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "document",
       "conformance": {
@@ -1254,7 +1254,7 @@
       ],
       "countsByElementId": true,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "data",
       "conformance": {
@@ -1305,7 +1305,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -1387,7 +1387,7 @@
       ],
       "countsByElementId": true,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "whiteboard",
       "conformance": {
@@ -1436,7 +1436,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -1527,7 +1527,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -1569,7 +1569,7 @@
       ],
       "countsByElementId": true,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "schedule",
       "conformance": {
@@ -1675,7 +1675,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -1841,7 +1841,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -2000,7 +2000,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -2122,7 +2122,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -2217,7 +2217,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -2346,7 +2346,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -2482,7 +2482,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -2577,7 +2577,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -2630,7 +2630,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -2698,7 +2698,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -2781,7 +2781,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {
@@ -2864,7 +2864,7 @@
       ],
       "countsByElementId": false,
       "preview": {
-        "capability": "none"
+        "capability": "outline"
       },
       "reviewDiff": "structure",
       "conformance": {

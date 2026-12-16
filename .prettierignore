@@ -23,3 +23,4 @@ docs/agent-operations-catalog.json
 # Written by apps/playground/src/kinds/display-coverage.test.ts
 docs/deliverable-display-support.md
 docs/deliverable-display-catalog.json
+docs/deliverable-display-preview.md

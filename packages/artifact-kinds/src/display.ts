@@ -1,6 +1,7 @@
 // The deliverable display (docs/deliverable-display-design.md): what a Host needs to show an
 // Artifact of any kind as a card — its family and icon name, and a summary of a change counted in
 // the kind's own units. Headless: no React, no Host workflow or approval state.
+import { previewCapability, type KindPreview } from './preview';
 import type { DomainDiff, SemanticChange } from '@editor-platform/editor-core';
 import { contentHash } from '@editor-platform/artifact-core';
 import type { KindConformance, KindOperations } from './operations';
@@ -90,8 +91,11 @@ export interface KindDisplay {
    * artifact-level change (empty `elementId`) counts as a setting. Undefined falls back to the units' `at`, then to the shared "element" unit.
    */
   unitOf?(change: SemanticChange): string | undefined;
-  /** What preview a Host can ask for (D3). Absent: none. */
-  preview?: Readonly<{ capability: 'outline' | 'image' | 'none' }>;
+  /**
+   * What preview a Host can ask for and how it is made (`renderPreview`). Absent: the default
+   * outline where the kind has units with a collection, else none.
+   */
+  preview?: Readonly<KindPreview>;
 }
 
 /** The shared units every summary may use besides the kind's own. */
@@ -174,19 +178,29 @@ export function displayProblems(display: KindDisplay): string[] {
   }
   if (display.preview && !['outline', 'image', 'none'].includes(display.preview.capability))
     out.push(`unknown preview capability ${String(display.preview.capability)}`);
+  if (display.preview?.capability === 'image' && typeof display.preview.image !== 'function')
+    out.push('an image preview needs image()');
+  for (const name of display.preview?.inputs ?? [])
+    if (typeof name !== 'string' || !/^[a-z][a-z0-9.-]{0,63}$/.test(name))
+      out.push(`preview input ${JSON.stringify(name)} needs a lowercase name`);
   return out;
 }
 
 /** The display with its defaults filled in (a kind without one is `other`). */
-export function displayOf(kind: {
-  display?: KindDisplay;
-}): Required<Pick<KindDisplay, 'family' | 'iconName' | 'units' | 'preview'>> {
+export function displayOf(kind: { display?: KindDisplay }): Required<
+  Pick<KindDisplay, 'family' | 'iconName' | 'units'>
+> & {
+  preview: { capability: KindPreview['capability']; inputs?: readonly string[] };
+} {
   const d = kind.display;
   return {
     family: d?.family ?? 'other',
     iconName: d?.iconName ?? d?.family ?? 'other',
     units: d?.units ?? [],
-    preview: d?.preview ?? { capability: 'none' },
+    preview: {
+      capability: previewCapability(kind),
+      ...(d?.preview?.inputs?.length ? { inputs: [...d.preview.inputs] } : {}),
+    },
   };
 }
 

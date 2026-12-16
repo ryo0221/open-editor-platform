@@ -7,8 +7,11 @@ import {
   displaySampleOf,
   registerKind,
   summarizeChange,
+  previewCapability,
+  renderPreview,
   type RegisteredKind,
 } from '@editor-platform/artifact-kinds';
+import { contentHash } from '@editor-platform/artifact-core';
 import { reviewDiffOf, type PrepareKind } from '@editor-platform/artifact-kinds/operations';
 import { workflowDefinitionKind } from '@editor-platform/workflow-definition/kind';
 import { kindRegistry } from '../model';
@@ -137,5 +140,54 @@ describe('deliverable-display-design: every kind and how a Host shows it', () =>
     await expect(`${JSON.stringify(json, null, 2)}\n`).toMatchFileSnapshot(
       '../../../../docs/deliverable-display-catalog.json',
     );
+  }, 120_000);
+
+  it('makes each kind its preview from its own sample, or says it has none', async () => {
+    const rows = ['| Kind | Preview | On the sample | Check |', '| --- | --- | --- | --- |'];
+    const problems: string[] = [];
+    for (const entry of kinds) {
+      const kind = entry as unknown as PrepareKind<unknown> & RegisteredKind;
+      const capability = previewCapability(entry);
+      const samples = kind.operations?.conformance as { content(): unknown } | undefined;
+      const content =
+        samples?.content() ??
+        (entry as { create?: (n: number) => { content: unknown } }).create?.(1).content;
+      if (content === undefined) {
+        rows.push(`| ${entry.kind} | ${capability} | — | NOT RUN (no sample content) |`);
+        continue;
+      }
+      const preview = await renderPreview(entry, content);
+      const again = await renderPreview(entry, structuredClone(content));
+      const hash = await contentHash(content);
+      const shown =
+        preview.status !== 'ready'
+          ? `${preview.status} (${preview.reason})`
+          : preview.format === 'outline'
+            ? `${preview.body.lines.length} line${preview.body.lines.length === 1 ? '' : 's'}${preview.body.more ? ` (+${preview.body.more})` : ''}: ${preview.body.lines[0]?.text.replace(/\|/g, '\\|') ?? '—'}`
+            : `svg ${preview.body.length} bytes`;
+      const failures: string[] = [];
+      if (capability === 'none' && preview.status !== 'unsupported')
+        failures.push('a kind without a preview must say unsupported');
+      if (capability !== 'none') {
+        if (preview.status !== 'ready') failures.push(`not ready: ${preview.reason}`);
+        else if (preview.contentHash !== hash) failures.push('content hash differs');
+      }
+      if (JSON.stringify(preview) !== JSON.stringify(again)) failures.push('not deterministic');
+      problems.push(...failures.map((f) => `${entry.kind}: ${f}`));
+      rows.push(
+        `| ${entry.kind} | ${capability} | ${shown} | ${failures.length ? `FAIL (${failures.join('; ')})` : 'PASS'} |`,
+      );
+    }
+    expect(problems).toEqual([]);
+    const doc = [
+      '# Deliverable display: previews',
+      '',
+      'Written by `apps/playground/src/kinds/display-coverage.test.ts` from the kind registry; do not edit by hand.',
+      "Design: [deliverable-display-design.md](deliverable-display-design.md), section 3. **Preview**: what `renderPreview` makes for the kind (`outline` is the default from its units unless it declares its own). **On the sample**: the preview of the kind's own conformance sample content (a newly created one for a kind without operations). **Check**: a kind with a preview returns it ready, from the same content hash, and the same each time; a kind without one says unsupported.",
+      '',
+      ...rows,
+      '',
+    ].join('\n');
+    await expect(doc).toMatchFileSnapshot('../../../../docs/deliverable-display-preview.md');
   }, 120_000);
 });
