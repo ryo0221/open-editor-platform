@@ -145,7 +145,17 @@ export function registerKind<C>(definition: KindDefinition<C>): RegisteredKind {
                   ),
                 }
               : {}),
-            ...(display.preview ? { preview: Object.freeze({ ...display.preview }) } : {}),
+            ...(display.preview
+              ? {
+                  preview: Object.freeze({
+                    ...display.preview,
+                    // The input names are copied, so the caller's array cannot change the declaration.
+                    ...(display.preview.inputs
+                      ? { inputs: Object.freeze([...display.preview.inputs]) }
+                      : {}),
+                  }),
+                }
+              : {}),
           }),
         }
       : {}),
