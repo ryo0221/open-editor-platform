@@ -9,7 +9,7 @@ import {
   type ExternalDisplayDeclaration,
   type ExternalDisplayModule,
 } from './isolated';
-import { formatChangeSummary, renderPreview, type PreviewKind } from './index';
+import { formatChangeSummary, inputHash, renderPreview, type PreviewKind } from './index';
 
 /**
  * docs/deliverable-display-design.md, "外部 Editor を隔離する": test Editors that try to read
@@ -124,7 +124,7 @@ describe('external display code runs isolated', () => {
     );
     const preview = await renderPreview(kind, doc, {
       inputs: {
-        font: { version: 'v1', hash: 'a'.repeat(64), data: 'glyphs' },
+        font: { version: 'v1', hash: await inputHash('glyphs'), data: 'glyphs' },
         other: { version: 'v9', hash: 'b'.repeat(64), data: SECRET },
       },
     });
@@ -298,30 +298,110 @@ describe('external change summaries', () => {
     ],
   };
   const kind = { kind: 'ext.sample', display: isolatedKindDisplay(declaration, module('', [])) };
+  const review = (changes: string) =>
+    module(`export function review() { return { changes: ${changes}, view: [], fallback: [] }; }`, [
+      'review',
+    ]);
+  const honest =
+    "[{ domain: 'ext', kind: 'text', elementId: 'a', elementLabel: 'Renamed', property: 'title' }, { domain: 'ext', kind: 'added', elementId: 'b', elementLabel: 'Second', property: '' }]";
 
-  it('counts the summary from the isolated diff, not from numbers the module reports', async () => {
-    const review = module(
-      `export function review(b, a) {
-        return { changes: [
-          { domain: 'ext', kind: 'text', elementId: 'a', property: 'title' },
-          { domain: 'ext', kind: 'added', elementId: 'b', property: '' },
-        ], view: [], fallback: [], units: [{ unit: 'item', added: 99 }] };
-      }`,
-      ['review'],
+  it("always counts OEP's own structural diff, and verifies the module's diff beside it", async () => {
+    const result = await summarizeExternal(
+      kind,
+      module(
+        `export function review(b, a) { return { changes: ${honest}, view: [], fallback: [], units: [{ unit: 'item', added: 99 }] }; }`,
+        ['review'],
+      ),
+      before,
+      after,
     );
-    const result = await summarizeExternal(kind, review, before, after);
     if (!result.ok) throw new Error(result.reason);
     expect(formatChangeSummary(result.summary)).toBe('1項目を追加・1項目を修正');
-    expect(result.summary.basis).toBe('ext:ext.sample');
+    expect(result.summary.basis).toBe('structure');
+    expect(result.semantic).toMatchObject({ status: 'verified' });
+    if (result.semantic?.status !== 'verified') throw new Error('not verified');
+    expect(result.semantic.summary.basis).toBe('ext:ext.sample');
+    expect(formatChangeSummary(result.semantic.summary)).toBe('1項目を追加・1項目を修正');
   });
 
-  it('uses the shared structural diff when the module has no review', async () => {
+  it('never trusts a diff that hides, partly hides or invents changes', async () => {
+    const cases: [string, unknown, unknown, string][] = [
+      ['[]', before, after, 'hides-changes'],
+      [
+        "[{ domain: 'ext', kind: 'text', elementId: 'a', property: 'title' }]",
+        before,
+        after,
+        'hides-changes',
+      ],
+      [
+        "[{ domain: 'ext', kind: 'text', elementId: 'a', property: 'title' }]",
+        after,
+        after,
+        'invents-changes',
+      ],
+      [
+        `[...${honest}, { domain: 'ext', kind: 'removed', elementId: 'ghost', property: '' }]`,
+        before,
+        after,
+        'unknown-members',
+      ],
+    ];
+    for (const [changes, b, a, reason] of cases) {
+      const result = await summarizeExternal(kind, review(changes), b, a);
+      if (!result.ok) throw new Error(result.reason);
+      expect(result.semantic, changes).toMatchObject({ status: 'unverified', reason });
+      // The summary a Host relies on is OEP's structural count either way.
+      expect(formatChangeSummary(result.summary)).toBe(
+        b === a ? '変更なし' : '1項目を追加・1項目を修正',
+      );
+    }
+  });
+
+  it('refuses an empty diff for changed contents of a kind without units', async () => {
+    const bare = {
+      kind: 'ext.bare',
+      display: isolatedKindDisplay({ family: 'other' }, module('', [])),
+    };
+    const result = await summarizeExternal(bare, review('[]'), before, after);
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.semantic).toMatchObject({ status: 'unverified', reason: 'hides-changes' });
+    expect(formatChangeSummary(result.summary)).not.toBe('変更なし');
+  });
+
+  it('allows a semantic diff to count differently from the structural one', async () => {
+    // One semantic change naming both members (a grouped edit) is still verified.
+    const grouped = await summarizeExternal(
+      kind,
+      review(
+        "[{ domain: 'ext', kind: 'text', elementId: 'a', property: 'title' }, { domain: 'ext', kind: 'text', elementId: 'b', property: 'title' }, { domain: 'ext', kind: 'field', elementId: 'a', property: 'rank' }]",
+      ),
+      before,
+      after,
+    );
+    if (!grouped.ok) throw new Error(grouped.reason);
+    expect(grouped.semantic).toMatchObject({ status: 'verified' });
+  });
+
+  it('uses the shared structural diff alone when the module has no review', async () => {
     const result = await summarizeExternal(kind, undefined, before, after);
     if (!result.ok) throw new Error(result.reason);
     expect(formatChangeSummary(result.summary)).toBe('1項目を追加・1項目を修正');
+    expect(result.semantic).toBeUndefined();
   });
 
-  it('fails a malformed or hostile diff as a value', async () => {
+  it('counts the same snapshot the module saw', async () => {
+    const b = structuredClone(before);
+    const a = structuredClone(after);
+    const pending = summarizeExternal(kind, review(honest), b, a);
+    a.items.push({ id: 'c', title: 'Late' });
+    a.items.splice(1, 1); // drop b, which the module's diff names
+    const result = await pending;
+    if (!result.ok) throw new Error(result.reason);
+    expect(formatChangeSummary(result.summary)).toBe('1項目を追加・1項目を修正');
+    expect(result.semantic).toMatchObject({ status: 'verified' });
+  });
+
+  it("reports a malformed or hostile diff as failed, beside OEP's own summary", async () => {
     const cases: [string, string][] = [
       ['export function review() { return { changes: "all" }; }', 'invalid-output'],
       [
@@ -343,9 +423,56 @@ describe('external change summaries', () => {
       const result = await summarizeExternal(kind, module(source, ['review']), before, after, {
         cpuMs: 300,
       });
-      expect(result, source.slice(0, 60)).toEqual({ ok: false, reason });
+      if (!result.ok) throw new Error(result.reason);
+      expect(result.semantic, source.slice(0, 60)).toEqual({ status: 'failed', reason });
+      expect(formatChangeSummary(result.summary)).toBe('1項目を追加・1項目を修正');
     }
   }, 30_000);
+
+  it('keeps the Host responsive on large contents and a large diff within the limits', async () => {
+    const items = (n: number, tag: string) =>
+      Array.from({ length: n }, (_, i) => ({
+        id: `item-${i}`,
+        title: `${tag} ${i}`,
+        note: 'x'.repeat(20),
+      }));
+    const big = {
+      before: { items: items(18_000, 'before') },
+      after: { items: items(18_000, 'after') },
+    };
+    const changes = JSON.stringify(
+      Array.from({ length: 4_500 }, (_, i) => ({
+        domain: 'x',
+        kind: 'text',
+        elementId: `missing-${i}`,
+        property: 'title',
+      })),
+    );
+    const started = Date.now();
+    const result = await summarizeExternal(kind, review(changes), big.before, big.after);
+    const elapsed = Date.now() - started;
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.semantic).toMatchObject({ status: 'unverified', reason: 'unknown-members' });
+    expect(result.summary.units[0]).toMatchObject({ unit: 'item', changed: 18_000 });
+    // Counting on the Host stays well under the isolated call's own wall limit.
+    expect(elapsed).toBeLessThan(5_000);
+    // Real member IDs in the diff (every one checked against the contents) as well.
+    const real = JSON.stringify(
+      Array.from({ length: 9_000 }, (_, i) => ({
+        domain: 'x',
+        kind: 'text',
+        elementId: `item-${i}`,
+        property: 'title',
+      })),
+    );
+    const t2 = Date.now();
+    const partial = await summarizeExternal(kind, review(real), big.before, big.after);
+    expect(Date.now() - t2).toBeLessThan(5_000);
+    expect(partial.ok && partial.semantic).toMatchObject({
+      status: 'unverified',
+      reason: 'hides-changes',
+    });
+  }, 60_000);
 
   it('checks the declaration and the diff shape', () => {
     expect(

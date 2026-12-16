@@ -9,9 +9,10 @@ import {
   type DisplayIsolationLimits,
   type IsolatedDisplayFunction,
 } from '@editor-platform/extension-runtime/display-isolation';
+import { reviewDiffOf } from './operations';
 import {
+  changedMembers,
   displayProblems,
-  summarizeChange,
   summarizeDiff,
   type ChangeSummary,
   type DisplayUnit,
@@ -168,39 +169,116 @@ export function checkedExternalDiff(value: unknown): DomainDiff | undefined {
   return { changes: d.changes, view, fallback: fallbacks };
 }
 
+/** Why an external Editor's own diff is not trusted for this change. */
+export type SemanticUnverified = 'hides-changes' | 'invents-changes' | 'unknown-members';
+export type ExternalSemantic =
+  | Readonly<{ status: 'verified'; summary: ChangeSummary }>
+  | Readonly<{ status: 'unverified'; reason: SemanticUnverified; summary: ChangeSummary }>
+  | Readonly<{ status: 'failed'; reason: PreviewFailure }>;
 export type ExternalSummary =
-  | Readonly<{ ok: true; summary: ChangeSummary }>
-  | Readonly<{ ok: false; reason: PreviewFailure }>;
+  | Readonly<{
+      ok: true;
+      /** OEP's own count from its shared structural diff: the summary a Host relies on. */
+      summary: ChangeSummary;
+      /**
+       * The external Editor's own diff (its `review`), counted by OEP and checked against the
+       * structural diff of the same snapshot. Supplementary: show it (for example its member
+       * names) only when `verified`. Absent when the module has no `review`.
+       */
+      semantic?: ExternalSemantic;
+    }>
+  | Readonly<{ ok: false; reason: 'invalid-input' }>;
+
+function idsIn(content: unknown, out: Set<string>, depth = 0): Set<string> {
+  if (!content || typeof content !== 'object' || depth > 64) return out;
+  if (Array.isArray(content)) {
+    for (const v of content) idsIn(v, out, depth + 1);
+    return out;
+  }
+  for (const [k, v] of Object.entries(content)) {
+    // Members of a collection keyed by ID are named by their key.
+    if (v && typeof v === 'object' && !Array.isArray(v)) out.add(k);
+    if (typeof v === 'string' && k === 'id') out.add(v);
+    else idsIn(v, out, depth + 1);
+  }
+  return out;
+}
 
 /**
- * The change summary of an external Editor's kind. With a `review` export, its diff runs isolated,
- * is checked, and OEP counts the summary from it; without one, OEP's shared structural diff is
- * used. Never throws.
+ * Check an external Editor's diff against OEP's structural diff of the same two contents. The two
+ * may count differently (a semantic diff may group or name changes its own way), so counts are
+ * never required to match. What is refused: no change where the contents differ (hiding), changes
+ * where they do not (inventing), a member the structural diff changes that the semantic diff does
+ * not name (partial hiding), and member IDs found in neither content.
+ */
+function verify(
+  display: KindDisplay | undefined,
+  structural: DomainDiff,
+  semantic: DomainDiff,
+  contents: { before: unknown; after: unknown },
+): SemanticUnverified | undefined {
+  const any = (d: DomainDiff) => d.changes.length + d.view.length + d.fallback.length > 0;
+  if (any(structural) && !any(semantic)) return 'hides-changes';
+  if (!any(structural) && any(semantic)) return 'invents-changes';
+  const known = idsIn(contents.after, idsIn(contents.before, new Set()));
+  const named = new Set<string>();
+  for (const c of [...semantic.changes, ...semantic.view]) {
+    if (!c.elementId) continue;
+    if (!known.has(c.elementId)) return 'unknown-members';
+    named.add(c.elementId);
+  }
+  for (const { member } of changedMembers(display, semantic.changes, contents)) named.add(member);
+  const declared = new Set((display?.units ?? []).map((u) => u.id));
+  for (const { unit, member } of changedMembers(display, structural.changes, contents))
+    if (declared.has(unit) && !named.has(member)) return 'hides-changes';
+  return undefined;
+}
+
+/**
+ * The change summary of an external Editor's kind. OEP always counts its own shared structural
+ * diff of one owned snapshot of the two contents; that is `summary`. With a `review` export, the
+ * module's diff runs isolated on the same snapshot, is checked for shape and against the
+ * structural diff, and comes back apart as `semantic`. Never throws.
  */
 export async function summarizeExternal(
   kind: { kind: string; display?: KindDisplay },
   module: ExternalDisplayModule | undefined,
-  before: unknown,
-  after: unknown,
+  givenBefore: unknown,
+  givenAfter: unknown,
   limits?: Partial<DisplayIsolationLimits>,
 ): Promise<ExternalSummary> {
+  let before: unknown, after: unknown;
   try {
-    if (!module?.exports.includes('review'))
-      return Object.freeze({
-        ok: true,
-        summary: summarizeChange({ ...kind, validate: () => true }, before, after),
-      });
+    before = JSON.parse(JSON.stringify(givenBefore));
+    after = JSON.parse(JSON.stringify(givenAfter));
+  } catch {
+    return Object.freeze({ ok: false, reason: 'invalid-input' });
+  }
+  const contents = { before, after };
+  const shared = { ...kind, validate: () => true };
+  const diff = reviewDiffOf(shared);
+  const structural = diff.diff(before, after);
+  const summary = summarizeDiff(kind, diff.domain, structural, contents);
+  if (!module?.exports.includes('review')) return Object.freeze({ ok: true, summary });
+  let semantic: ExternalSemantic;
+  try {
     const raw = await call(module, 'review', [before, after], limits);
-    const diff = checkedExternalDiff(raw);
-    if (!diff) return Object.freeze({ ok: false, reason: 'invalid-output' });
-    return Object.freeze({
-      ok: true,
-      summary: summarizeDiff(kind, `ext:${kind.kind}`, diff, { before, after }),
-    });
+    const checked = checkedExternalDiff(raw);
+    if (!checked) semantic = Object.freeze({ status: 'failed', reason: 'invalid-output' });
+    else {
+      const counted = summarizeDiff(kind, `ext:${kind.kind}`, checked, contents);
+      const problem = verify(kind.display, structural, checked, contents);
+      semantic = Object.freeze(
+        problem
+          ? { status: 'unverified', reason: problem, summary: counted }
+          : { status: 'verified', summary: counted },
+      );
+    }
   } catch (error) {
-    return Object.freeze({
-      ok: false,
+    semantic = Object.freeze({
+      status: 'failed',
       reason: error instanceof PreviewFailed ? error.reason : 'threw',
     });
   }
+  return Object.freeze({ ok: true, summary, semantic });
 }

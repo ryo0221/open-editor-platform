@@ -9,6 +9,7 @@ import {
   formatChangeSummary,
   summarizeChange,
   summarizeChanges,
+  summarizeDiff,
   type KindDisplay,
 } from './display';
 
@@ -671,5 +672,52 @@ describe('deliverable display: same IDs under object keys', () => {
     const before: O = { groups: { A: { id: 'same', value: 1 }, B: { id: 'same', value: 1 } } };
     const after: O = { groups: { A: { id: 'same', value: 2 }, B: { id: 'same', value: 2 } } };
     expect(formatChangeSummary(summarizeChange(kind, before, after))).toBe('2要素を修正');
+  });
+});
+
+describe('counting cost', () => {
+  it('counts a large diff over large contents with one index per count, not a scan per change', () => {
+    const display = {
+      family: 'document' as const,
+      units: [{ id: 'item', label: { ja: '項目', en: 'item' }, at: '/items' }],
+    };
+    const items = (n: number, tag: string) =>
+      Array.from({ length: n }, (_, i) => ({ id: `item-${i}`, title: `${tag} ${i}` }));
+    const contents = {
+      before: { items: items(18_000, 'b') },
+      after: { items: items(18_000, 'a') },
+    };
+    const named = (prefix: string, n: number): SemanticChange[] =>
+      Array.from({ length: n }, (_, i) => ({
+        domain: 'x',
+        kind: 'text',
+        elementId: `${prefix}-${i}`,
+        property: 'title',
+      }));
+    const started = Date.now();
+    const missing = summarizeDiff(
+      { kind: 'x', display },
+      'x',
+      {
+        changes: named('missing', 4_500),
+        view: [],
+        fallback: [],
+      },
+      contents,
+    );
+    const real = summarizeDiff(
+      { kind: 'x', display },
+      'x',
+      {
+        changes: named('item', 10_000),
+        view: [],
+        fallback: [],
+      },
+      contents,
+    );
+    // A scan per change took about 10 s here; with the index it is tens of milliseconds.
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(missing.units).toMatchObject([{ unit: 'element', changed: 4_500 }]);
+    expect(real.units).toMatchObject([{ unit: 'item', changed: 10_000 }]);
   });
 });
