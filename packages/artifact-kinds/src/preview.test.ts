@@ -285,6 +285,7 @@ describe('sanitizeSvg', () => {
         <rect width="5" height="5" fill="url(#g)" style="fill:red" onclick="x()"/>
         <rect width="5" height="5" fill="url(https://evil.example/#g)"/>
         <use href="#g"/><use xlink:href="https://evil.example/s.svg#a"/>
+        <marker id="m"><circle r="1"/></marker><path d="M0 0L1 1L2 2" marker-mid="url(#m)"/>
         <text x="1" y="2">a &lt; b &amp; c</text>
         <a href="javascript:x()"><text>hidden link</text></a>
         <foreignObject><svg xmlns="http://www.w3.org/2000/svg"><text>hidden svg</text></svg></foreignObject>
@@ -310,6 +311,8 @@ describe('sanitizeSvg', () => {
     expect(out.match(/<svg/g)).toHaveLength(1);
     expect(out).toContain('fill="url(#g)"');
     expect(out).not.toContain('<use');
+    // Nothing that repeats other elements where it is drawn (use, marker) survives.
+    expect(out).not.toMatch(/marker/);
     expect(out).toContain('a &lt; b &amp; c');
     expect(out.startsWith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">')).toBe(
       true,
