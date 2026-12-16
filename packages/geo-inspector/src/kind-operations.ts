@@ -116,6 +116,27 @@ function example(content: GeoDocument, selected: readonly string[]) {
   };
 }
 
+/**
+ * For the display unit check: the sample with two retained Data sources (it has none). They are
+ * fictional snapshots; no feature reads them.
+ */
+export function geoUnitSample(): GeoDocument {
+  const content = geoSample();
+  const hash = `sha256:${'a'.repeat(64)}`;
+  content.sources = ['survey-points', 'survey-heights'].map((id) => ({
+    id,
+    pin: { artifactId: id, versionId: 'v1', contentHash: hash },
+    resourceId: `${id}.csv`,
+    bytesHash: hash,
+    format: 'csv' as const,
+    adapterVersion: 'm0',
+    declaredCrs: 'OGC:CRS84' as const,
+    axis: 'longitude-latitude' as const,
+    attribution: '架空の測点データ',
+  }));
+  return content;
+}
+
 export const geoOperations: KindOperations<GeoDocument> = {
   ...typedEditOperations<GeoDocument, GeoAction>({
     id: GEO_EDITS,
@@ -130,6 +151,7 @@ export const geoOperations: KindOperations<GeoDocument> = {
   }),
   conformance: {
     content: geoSample,
+    unitContent: geoUnitSample,
     operationsFor: (content) => example(content, [])?.operations ?? [],
     // A type the kind does not open to agents.
     outside: [editBatchRequest(GEO_EDITS, [{ type: 'deleteLayer', layerId: 'survey' }])],

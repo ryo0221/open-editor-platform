@@ -1,4 +1,11 @@
 import { reactUiOperations } from './kind-operations';
+import {
+  changedDependency,
+  newComponent,
+  newDependency,
+  nextComponentVersion,
+  widerBreakpoint,
+} from './display-samples';
 import { defineKind } from '@editor-platform/artifact-kinds';
 import { isReactUiDocument, type ReactUiDocument } from '@editor-platform/react-ui-core';
 
@@ -11,12 +18,25 @@ export const reactUiKind = (starter: () => ReactUiDocument) =>
       iconName: 'design',
       units: [
         { id: 'node', label: { ja: '画面の部品', en: 'UI node' }, at: '/nodes' },
-        { id: 'component', label: { ja: 'コンポーネント', en: 'component' }, at: '/components' },
-        { id: 'breakpoint', label: { ja: '画面幅', en: 'breakpoint' }, at: '/breakpoints' },
+        {
+          id: 'component',
+          label: { ja: 'コンポーネント', en: 'component' },
+          at: '/components',
+          sampleMember: newComponent,
+          sampleChange: nextComponentVersion,
+        },
+        {
+          id: 'breakpoint',
+          label: { ja: '画面幅', en: 'breakpoint' },
+          at: '/breakpoints',
+          sampleMember: widerBreakpoint,
+        },
         {
           id: 'dependency',
           label: { ja: '依存', en: 'dependency' },
           at: '/environment/dependencies',
+          sampleMember: newDependency,
+          sampleChange: changedDependency,
         },
       ],
     },
