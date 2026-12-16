@@ -177,7 +177,7 @@ const fail = (status: 'unsupported' | 'failed', reason: PreviewFailure, hash?: s
   Object.freeze(hash ? { status, reason, contentHash: hash } : { status, reason });
 
 const clip = (text: string, max: number) =>
-  [...text].length > max ? `${[...text].slice(0, max - 1).join('')}…` : text;
+  max < 1 ? '' : [...text].length > max ? `${[...text].slice(0, max - 1).join('')}…` : text;
 
 /**
  * The preview of one content. Never throws: an invalid content, a missing declared input, a kind
@@ -188,12 +188,16 @@ const clip = (text: string, max: number) =>
  */
 export async function renderPreview(
   kind: PreviewKind,
-  content: unknown,
+  given: unknown,
   options: PreviewOptions = {},
 ): Promise<Preview> {
   const limits = { ...PREVIEW_LIMITS, ...stricter(options.limits) };
+  // Own a copy before the first await: the hash, the validation and the preview all read the same
+  // content even if the caller changes its object meanwhile.
+  let content: unknown;
   let hash: string;
   try {
+    content = structuredClone(given);
     hash = await contentHash(content);
   } catch {
     return fail('failed', 'invalid-content');
@@ -210,20 +214,25 @@ export async function renderPreview(
   const format = options.format ?? (capability === 'image' ? 'svg' : 'outline');
   if (format === 'svg' && capability !== 'image')
     return fail('unsupported', 'format-unsupported', hash);
-  if (format === 'outline' && capability === 'image' && !outlineUnits(kind.display).length)
-    return fail('unsupported', 'format-unsupported', hash);
   const preview = kind.display?.preview;
+  if (
+    format === 'outline' &&
+    capability === 'image' &&
+    !preview?.outline &&
+    !outlineUnits(kind.display).length
+  )
+    return fail('unsupported', 'format-unsupported', hash);
   const declared = [...new Set(preview?.inputs ?? [])].sort();
-  const given: Record<string, PreviewInputFile> = {};
+  const files: Record<string, PreviewInputFile> = {};
   for (const name of declared) {
     const file = options.inputs?.[name];
     if (!file || typeof file.version !== 'string' || typeof file.hash !== 'string')
       return fail('failed', 'missing-input', hash);
-    given[name] = Object.freeze({ version: file.version, hash: file.hash, data: file.data });
+    files[name] = Object.freeze({ version: file.version, hash: file.hash, data: file.data });
   }
   const inputs = Object.freeze(
     declared.map((name) =>
-      Object.freeze({ name, version: given[name].version, hash: given[name].hash }),
+      Object.freeze({ name, version: files[name].version, hash: files[name].hash }),
     ),
   );
   const started = Date.now();
@@ -231,7 +240,7 @@ export async function renderPreview(
   try {
     produced =
       format === 'svg'
-        ? preview!.image!(content, Object.freeze(given))
+        ? preview!.image!(content, Object.freeze(files))
         : preview?.outline
           ? preview.outline(content, options.locale ?? 'ja')
           : defaultOutline(kind.display, content, options.locale ?? 'ja', limits.names);
@@ -389,7 +398,9 @@ const ATTRIBUTES = new Set([
 const URL_REFERENCE = /url\s*\(/i;
 const LOCAL_URL = /^url\(#[A-Za-z_][\w.-]*\)$/;
 const LOCAL_HREF = /^#[A-Za-z_][\w.-]*$/;
-const UNSAFE_VALUE = /(javascript|vbscript|data)\s*:|expression\s*\(|[<>]/i;
+// A backslash is refused outright: CSS escapes (`u\72l(`) would otherwise spell a reference the
+// checks below cannot see.
+const UNSAFE_VALUE = /(javascript|vbscript|data)\s*:|expression\s*\(|[<>\\]/i;
 
 const escapeText = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -436,7 +447,10 @@ export function sanitizeSvg(
       return;
     }
     const attributes: string[] = stack.length === 1 ? [`xmlns="${SVG_NS}"`] : [];
-    for (const attr of Object.values(tag.attributes)) {
+    const seen = new Set<string>();
+    // The unprefixed `href` wins over `xlink:href`: each name is written once.
+    const ordered = Object.values(tag.attributes).sort((a, b) => Number(!!a.uri) - Number(!!b.uri));
+    for (const attr of ordered) {
       const name =
         attr.uri === XLINK_NS && attr.local === 'href' ? 'href' : attr.uri ? '' : attr.local;
       const value = attr.value.trim();
@@ -446,8 +460,11 @@ export function sanitizeSvg(
         (name === 'href'
           ? LOCAL_HREF.test(value)
           : !UNSAFE_VALUE.test(value) && (!URL_REFERENCE.test(value) || LOCAL_URL.test(value)));
-      if (ok) attributes.push(`${name}="${escapeAttribute(value)}"`);
-      else if (!(attr.prefix === 'xmlns' || attr.name === 'xmlns')) removed++;
+      if (ok && !seen.has(name)) {
+        seen.add(name);
+        attributes.push(`${name}="${escapeAttribute(value)}"`);
+      } else if (ok) removed++;
+      else if (!ok && !(attr.prefix === 'xmlns' || attr.name === 'xmlns')) removed++;
     }
     out.push(`<${tag.local}${attributes.length ? ' ' + attributes.join(' ') : ''}>`);
   });
