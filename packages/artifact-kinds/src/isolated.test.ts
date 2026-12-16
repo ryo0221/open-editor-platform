@@ -437,6 +437,64 @@ describe('external change summaries', () => {
     expect(honest).toMatchObject({ ok: true, semantic: { status: 'verified' } });
   });
 
+  it('does not verify a claim about an ID that names members of several collections', async () => {
+    const twoUnits = {
+      kind: 'ext.two',
+      display: isolatedKindDisplay(
+        {
+          family: 'document',
+          units: [
+            { id: 'item', label: { ja: '項目', en: 'item' }, at: '/items' },
+            { id: 'note', label: { ja: 'メモ', en: 'note' }, at: '/notes' },
+          ],
+        },
+        module('', []),
+      ),
+    };
+    const b = { items: [{ id: 'a', title: 'x' }], notes: [{ id: 'a', title: 'y' }] };
+    const a = { items: [{ id: 'a', title: 'x2' }], notes: [{ id: 'a', title: 'y' }] };
+    const result = await summarizeExternal(
+      twoUnits,
+      review("[{ domain: 'ext', kind: 'text', elementId: 'a', property: 'title' }]"),
+      b,
+      a,
+    );
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.semantic).toMatchObject({ status: 'unverified', reason: 'ambiguous-members' });
+    expect(formatChangeSummary(result.summary)).toBe('1項目を修正');
+    // Also when those members did not change and the claim rides beside an honest one.
+    const withC = { ...b, items: [...b.items, { id: 'c', title: 'z' }] };
+    const editedC = { ...b, items: [...b.items, { id: 'c', title: 'z2' }] };
+    const beside = await summarizeExternal(
+      twoUnits,
+      review(
+        "[{ domain: 'ext', kind: 'text', elementId: 'c', property: 'title' }, { domain: 'ext', kind: 'text', elementId: 'a', property: 'title' }]",
+      ),
+      withC,
+      editedC,
+    );
+    if (!beside.ok) throw new Error(beside.reason);
+    expect(beside.semantic).toMatchObject({ status: 'unverified', reason: 'ambiguous-members' });
+  });
+
+  it("puts a budget on OEP's own count: too large or too deep is a value, not a throw or a stall", async () => {
+    const big = { items: [{ id: 'a', title: 'x'.repeat(3_000_000) }] };
+    expect(await summarizeExternal(kind, undefined, big, big)).toEqual({
+      ok: false,
+      reason: 'too-large',
+    });
+    expect(await summarizeExternal(kind, undefined, before, after, { inputBytes: 10 })).toEqual({
+      ok: false,
+      reason: 'too-large',
+    });
+    let deep: unknown = { id: 'leaf' };
+    for (let i = 0; i < 1_000; i++) deep = { child: deep };
+    expect(await summarizeExternal(kind, undefined, deep, { items: [] })).toEqual({
+      ok: false,
+      reason: 'too-large',
+    });
+  });
+
   it('refuses an empty diff for changed contents of a kind without units', async () => {
     const bare = {
       kind: 'ext.bare',
