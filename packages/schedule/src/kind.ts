@@ -14,6 +14,12 @@ export const scheduleKind = (timeZone: () => string) =>
     create: (count) => ({ name: `Schedule ${count}`, content: createSchedule(timeZone()) }),
     validate: isSchedule,
     operations: scheduleOperations,
+    display: {
+      family: 'data',
+      iconName: 'schedule',
+      units: [{ id: 'event', label: { ja: '予定', en: 'event' } }],
+      unitOf: () => 'event',
+    },
     hostInputs: [
       {
         name: 'timeZone',

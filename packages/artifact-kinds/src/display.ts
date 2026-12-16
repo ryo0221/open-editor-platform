@@ -1,0 +1,573 @@
+// The deliverable display (docs/deliverable-display-design.md): what a Host needs to show an
+// Artifact of any kind as a card — its family and icon name, and a summary of a change counted in
+// the kind's own units. Headless: no React, no Host workflow or approval state.
+import type { DomainDiff, SemanticChange } from '@editor-platform/editor-core';
+import { contentHash } from '@editor-platform/artifact-core';
+import type { KindConformance, KindOperations } from './operations';
+import { prepareOperations, reviewDiffOf } from './operations';
+
+/** Version of this display contract; a Host records it with every summary it shows. */
+export const DISPLAY_CONTRACT = 'deliverable-display@1' as const;
+
+export const DISPLAY_FAMILIES = [
+  'document',
+  'slide',
+  'sheet',
+  'diagram',
+  'whiteboard',
+  'design',
+  'cad',
+  'bim',
+  'video',
+  'map',
+  'code',
+  'data',
+  'other',
+] as const;
+export type DisplayFamily = (typeof DISPLAY_FAMILIES)[number];
+
+/**
+ * Icon names a Host maps to its own pictures. The first names are one per family; a kind may name
+ * a more specific one from this list. A Host that lacks one uses the family's.
+ */
+export const DISPLAY_ICONS = [
+  ...DISPLAY_FAMILIES,
+  'mindmap',
+  'schedule',
+  'process',
+  'finance',
+  'kpi',
+  'analysis',
+  'estimate',
+  'drawing',
+  'circuit',
+  'factory',
+  'construction',
+  'simulation',
+  'character',
+  'animation',
+  'review',
+  'file',
+  'workflow',
+] as const;
+export type DisplayIcon = (typeof DISPLAY_ICONS)[number];
+
+export type DisplayLocale = 'ja' | 'en';
+export type DisplayLabel = Readonly<Record<DisplayLocale, string>>;
+
+/** One unit a change is counted in (a paragraph, a slide, a row, a member). */
+export interface DisplayUnit {
+  id: string;
+  label: DisplayLabel;
+  /**
+   * For the shared structural diff: the JSON Pointer of the collection whose members are counted
+   * (`*` is one segment). A change at or below `<at>/<member>` counts for that member.
+   */
+  at?: string;
+  /**
+   * The members under `at` are the members of another unit (by the same ID), for example the
+   * layout entries of nodes: a change there counts for that unit's member, not a member of its own.
+   */
+  sameMembersAs?: string;
+}
+
+export interface KindDisplay {
+  family: DisplayFamily;
+  iconName?: DisplayIcon;
+  /** Units in the order a summary lists them. */
+  units?: readonly DisplayUnit[];
+  /**
+   * For a kind with its own review diff: the unit of one change (an ID from `units`). The member
+   * counted is the change's `elementId`, which must name one member across the whole content; an
+   * artifact-level change (empty `elementId`) counts as a setting. Undefined falls back to the units' `at`, then to the shared "element" unit.
+   */
+  unitOf?(change: SemanticChange): string | undefined;
+  /** What preview a Host can ask for (D3). Absent: none. */
+  preview?: Readonly<{ capability: 'outline' | 'image' | 'none' }>;
+}
+
+/** The shared units every summary may use besides the kind's own. */
+export const ELEMENT_UNIT: DisplayUnit = Object.freeze({
+  id: 'element',
+  label: Object.freeze({ ja: '要素', en: 'element' }),
+});
+export const SETTING_UNIT: DisplayUnit = Object.freeze({
+  id: 'setting',
+  label: Object.freeze({ ja: '設定', en: 'setting' }),
+});
+
+export interface ChangeSummaryUnit {
+  unit: string;
+  label: DisplayLabel;
+  added: number;
+  changed: number;
+  removed: number;
+  /** Labels of the counted members when the diff names them, in diff order (at most 20). */
+  labels: readonly string[];
+}
+
+export interface ChangeSummary {
+  contract: typeof DISPLAY_CONTRACT;
+  kind: string;
+  /** The review diff the summary was counted from (`structure` for the shared one). */
+  basis: string;
+  units: readonly ChangeSummaryUnit[];
+  /** Whether an order changed (not counted in any unit). */
+  reordered: boolean;
+  /** Saved display settings (views, layouts) the review diff reports apart: changed or not. */
+  viewChanged: boolean;
+  /**
+   * Changes the review diff reports only as raw paths (its fallback), so no unit counts them. A
+   * Host shows them as other changes; they are never dropped.
+   */
+  unlisted: number;
+  /** How many changes the review diff reported. */
+  changes: number;
+}
+
+/** What `summarizeChange` reads from a kind (a RegisteredKind or a KindDefinition satisfies it). */
+export interface DisplayKind<C> {
+  kind: string;
+  validate(content: unknown): boolean;
+  operations?: KindOperations<C>;
+  display?: KindDisplay;
+}
+
+const LABEL_LIMIT = 20;
+
+/** Problems in a display declaration (empty when it is usable). */
+export function displayProblems(display: KindDisplay): string[] {
+  const out: string[] = [];
+  if (!DISPLAY_FAMILIES.includes(display.family))
+    out.push(`unknown family ${String(display.family)}`);
+  if (display.iconName !== undefined && !DISPLAY_ICONS.includes(display.iconName))
+    out.push(`unknown icon ${String(display.iconName)}`);
+  const ids = new Set<string>();
+  for (const unit of display.units ?? []) {
+    if (!unit.id || unit.id === ELEMENT_UNIT.id || unit.id === SETTING_UNIT.id)
+      out.push(`unit id ${JSON.stringify(unit.id)} is empty or shared`);
+    if (ids.has(unit.id)) out.push(`unit ${unit.id} declared twice`);
+    ids.add(unit.id);
+    if (!unit.label?.ja?.trim() || !unit.label?.en?.trim())
+      out.push(`unit ${unit.id} needs ja and en labels`);
+    if (unit.at !== undefined && !/^(\/[^/]+)+$/.test(unit.at))
+      out.push(`unit ${unit.id}: at must be a JSON Pointer`);
+    if (unit.sameMembersAs !== undefined) {
+      const target = (display.units ?? []).find((u) => u.id === unit.sameMembersAs);
+      if (!unit.at || !target || target.sameMembersAs !== undefined || !target.at)
+        out.push(
+          `unit ${unit.id}: sameMembersAs needs at and another unit that counts its own members`,
+        );
+      else if (target.at.includes('*'))
+        out.push(`unit ${unit.id}: sameMembersAs needs a unit whose at names one collection`);
+    }
+  }
+  if (display.preview && !['outline', 'image', 'none'].includes(display.preview.capability))
+    out.push(`unknown preview capability ${String(display.preview.capability)}`);
+  return out;
+}
+
+/** The display with its defaults filled in (a kind without one is `other`). */
+export function displayOf(kind: {
+  display?: KindDisplay;
+}): Required<Pick<KindDisplay, 'family' | 'iconName' | 'units' | 'preview'>> {
+  const d = kind.display;
+  return {
+    family: d?.family ?? 'other',
+    iconName: d?.iconName ?? d?.family ?? 'other',
+    units: d?.units ?? [],
+    preview: d?.preview ?? { capability: 'none' },
+  };
+}
+
+const segmentsOf = (pointer: string) => pointer.split('/').slice(1);
+/** The member a structural property path names under `at`, or undefined when it is not under it. */
+function memberUnder(
+  at: string,
+  property: string,
+  contents?: ChangeContents,
+): { member: string; rest: number; collection: string } | undefined {
+  const pattern = segmentsOf(at);
+  const path = segmentsOf(property);
+  if (path.length <= pattern.length) return undefined;
+  for (const [i, p] of pattern.entries()) if (p !== '*' && p !== path[i]) return undefined;
+  const memberAt = pattern.length;
+  // An object key is the member ID as it is, even when it looks like an encoded array member
+  // (`["x"]`): only a member of an array is named by its encoded ID.
+  const containers = contents
+    ? [contents.after, contents.before].map((c) => nodeAt(c, path.slice(0, memberAt)))
+    : [];
+  const keyed = containers.some((c) => !!c && typeof c === 'object' && !Array.isArray(c));
+  const raw = unescape(path[memberAt]);
+  return {
+    member: keyed ? raw : memberId(raw),
+    rest: path.length - memberAt - 1,
+    collection: `/${path.slice(0, memberAt).join('/')}`,
+  };
+}
+const unescape = (segment: string) => segment.replace(/~1/g, '/').replace(/~0/g, '~');
+/** The value a structural path names (array members by encoded ID or by index). */
+function nodeAt(content: unknown, segments: readonly string[]): unknown {
+  let node = content;
+  for (const segment of segments) {
+    if (!node || typeof node !== 'object') return undefined;
+    const key = unescape(segment);
+    if (Array.isArray(node)) {
+      const id = memberId(key);
+      node =
+        id !== key
+          ? node.find((m) => (m as { id?: unknown } | null)?.id === id)
+          : node[Number(key)];
+    } else node = (node as Record<string, unknown>)[key];
+  }
+  return node;
+}
+/** A member's ID from an array path segment: `["id"]` for a member matched by ID, else the key. */
+function memberId(raw: string): string {
+  if (raw.startsWith('[') && raw.endsWith(']')) {
+    try {
+      const id = JSON.parse(raw.slice(1, -1)) as unknown;
+      if (typeof id === 'string') return id;
+    } catch {
+      /* not an ID segment */
+    }
+  }
+  return raw;
+}
+
+interface Placed {
+  unit: DisplayUnit;
+  member: string;
+  /**
+   * Which member this is across the whole content: the path of the collection that holds it and
+   * its ID, so members with the same ID under different parents stay apart.
+   */
+  key: string;
+  /** The change adds or removes the member itself (not something inside it). */
+  whole: boolean;
+}
+
+/** The two contents a change was computed from, when the caller has them. */
+export interface ChangeContents {
+  before: unknown;
+  after: unknown;
+}
+
+function place(
+  display: KindDisplay | undefined,
+  change: SemanticChange,
+  contents?: ChangeContents,
+): Placed {
+  const units = display?.units ?? [];
+  const byId = (id: string | undefined) => units.find((u) => u.id === id);
+  const keyOf = (collection: string, member: string) => `${collection}\u0000${member}`;
+  const setting = (): Placed => ({
+    unit: SETTING_UNIT,
+    member: change.property,
+    key: change.property,
+    whole: false,
+  });
+  const chosen = display?.unitOf ? byId(display.unitOf(change)) : undefined;
+  if (chosen) {
+    if (!change.elementId) return setting();
+    // A kind diff names each member by one ID across the whole content.
+    return {
+      unit: chosen,
+      member: change.elementId,
+      key: change.elementId,
+      whole: change.kind === 'added' || change.kind === 'removed',
+    };
+  }
+  // The longest matching `at` wins, so a kind may count members of a nested collection apart.
+  let best:
+    | { unit: DisplayUnit; member: string; rest: number; collection: string; depth: number }
+    | undefined;
+  for (const unit of units) {
+    if (!unit.at) continue;
+    const m = memberUnder(unit.at, change.property, contents);
+    const depth = segmentsOf(unit.at).length;
+    if (m && (!best || depth > best.depth)) best = { unit, ...m, depth };
+  }
+  if (best) {
+    const target = best.unit.sameMembersAs ? byId(best.unit.sameMembersAs) : undefined;
+    // An entry beside a member (its layout) neither adds nor removes the member itself. The
+    // member is the one in the target's collection (whose `at` names exactly one collection).
+    if (target)
+      return {
+        unit: target,
+        member: best.member,
+        key: keyOf(target.at!, best.member),
+        whole: false,
+      };
+    return {
+      unit: best.unit,
+      member: best.member,
+      key: keyOf(best.collection, best.member),
+      whole: best.rest === 0,
+    };
+  }
+  if (!change.elementId) return setting();
+  // The member itself is added or removed only when the added or removed value is that member
+  // (the structural diff names an added property by its parent's ID too).
+  const value =
+    change.kind === 'added' ? change.after : change.kind === 'removed' ? change.before : undefined;
+  const own =
+    !!value && typeof value === 'object' && (value as { id?: unknown }).id === change.elementId;
+  const domainWhole =
+    change.domain !== 'structure' && (change.kind === 'added' || change.kind === 'removed');
+  return {
+    unit: ELEMENT_UNIT,
+    member: change.elementId,
+    key: change.domain === 'structure' ? structuralKey(change, contents) : change.elementId,
+    whole: own || domainWhole,
+  };
+}
+/**
+ * The shared structural diff names a change by its nearest object with an ID: that object is
+ * the one at the last path segment naming that ID (else the ID alone, for the content's root).
+ */
+function structuralKey(change: SemanticChange, contents?: ChangeContents): string {
+  const path = segmentsOf(change.property);
+  for (let i = path.length; i > 0; i--) {
+    const prefix = path.slice(0, i);
+    // Read from the contents: an object member under a key carries the ID too.
+    const named = contents
+      ? [contents.after, contents.before].some(
+          (c) => (nodeAt(c, prefix) as { id?: unknown } | undefined)?.id === change.elementId,
+        )
+      : prefix[i - 1].startsWith('[') && memberId(unescape(prefix[i - 1])) === change.elementId;
+    if (named) return `/${prefix.join('/')}`;
+  }
+  return change.elementId;
+}
+
+/** Count already-computed review changes in the kind's units. */
+export function summarizeChanges(
+  kind: { kind: string; display?: KindDisplay },
+  basis: string,
+  changes: readonly SemanticChange[],
+  contents?: ChangeContents,
+  apart: { view?: readonly unknown[]; fallback?: readonly unknown[] } = {},
+): ChangeSummary {
+  const members = new Map<
+    string,
+    { unit: DisplayUnit; member: string; added: boolean; removed: boolean; label?: string }
+  >();
+  let reordered = false;
+  for (const change of changes) {
+    if (change.kind === 'order') {
+      reordered = true;
+      continue;
+    }
+    const p = place(kind.display, change, contents);
+    const key = `${p.unit.id}\u0000${p.key}`;
+    const m = members.get(key) ?? { unit: p.unit, member: p.member, added: false, removed: false };
+    if (p.whole && change.kind === 'added') m.added = true;
+    if (p.whole && change.kind === 'removed') m.removed = true;
+    if (!m.label && change.elementLabel) m.label = change.elementLabel;
+    members.set(key, m);
+  }
+  const order = [...(kind.display?.units ?? []), ELEMENT_UNIT, SETTING_UNIT];
+  const units: ChangeSummaryUnit[] = [];
+  for (const unit of order) {
+    const mine = [...members.values()].filter((m) => m.unit.id === unit.id);
+    if (!mine.length) continue;
+    // A member both removed and added again (replaced) counts as changed.
+    const added = mine.filter((m) => m.added && !m.removed).length;
+    const removed = mine.filter((m) => m.removed && !m.added).length;
+    units.push(
+      Object.freeze({
+        unit: unit.id,
+        label: unit.label,
+        added,
+        removed,
+        changed: mine.length - added - removed,
+        labels: Object.freeze(
+          mine.flatMap((m) => (m.label ? [m.label] : [])).slice(0, LABEL_LIMIT),
+        ),
+      }),
+    );
+  }
+  return Object.freeze({
+    contract: DISPLAY_CONTRACT,
+    kind: kind.kind,
+    basis,
+    units: Object.freeze(units),
+    reordered,
+    viewChanged: (apart.view?.length ?? 0) > 0,
+    unlisted: apart.fallback?.length ?? 0,
+    changes: changes.length,
+  });
+}
+
+/** Count a whole review diff: its changes, its display-setting changes and its fallback. */
+export function summarizeDiff(
+  kind: { kind: string; display?: KindDisplay },
+  basis: string,
+  diff: DomainDiff,
+  contents?: ChangeContents,
+): ChangeSummary {
+  return summarizeChanges(kind, basis, diff.changes, contents, diff);
+}
+
+/**
+ * Summarize the change from `before` to `after` with the kind's review diff (its own, otherwise the
+ * shared structural diff — the same one Hosts review proposals with).
+ */
+export function summarizeChange<C>(kind: DisplayKind<C>, before: C, after: C): ChangeSummary {
+  const diff = reviewDiffOf(kind);
+  return summarizeDiff(kind, diff.domain, diff.diff(before, after), { before, after });
+}
+
+const WORDS: Readonly<
+  Record<
+    DisplayLocale,
+    {
+      added: string;
+      changed: string;
+      removed: string;
+      order: string;
+      view: string;
+      unlisted: (n: number) => string;
+      join: string;
+      none: string;
+    }
+  >
+> = {
+  ja: {
+    added: '追加',
+    changed: '修正',
+    removed: '削除',
+    order: '並びを変更',
+    view: '表示の設定を変更',
+    unlisted: (n) => `ほかに${n}件の変更`,
+    join: '・',
+    none: '変更なし',
+  },
+  en: {
+    added: 'added',
+    changed: 'changed',
+    removed: 'removed',
+    order: 'reordered',
+    view: 'view settings changed',
+    unlisted: (n) => `${n} other change${n === 1 ? '' : 's'}`,
+    join: ', ',
+    none: 'no change',
+  },
+};
+
+/** One line for people, e.g. 「3段落を追加・2段落を修正」 / "3 paragraphs added, 2 paragraphs changed". */
+export function formatChangeSummary(summary: ChangeSummary, locale: DisplayLocale = 'ja'): string {
+  const w = WORDS[locale];
+  const parts: string[] = [];
+  for (const u of summary.units)
+    for (const what of ['added', 'changed', 'removed'] as const) {
+      const n = u[what];
+      if (!n) continue;
+      parts.push(
+        locale === 'ja'
+          ? `${n}${u.label.ja}を${w[what]}`
+          : `${n} ${u.label.en}${n === 1 ? '' : 's'} ${w[what]}`,
+      );
+    }
+  if (summary.reordered) parts.push(w.order);
+  if (summary.unlisted) parts.push(w.unlisted(summary.unlisted));
+  if (summary.viewChanged) parts.push(w.view);
+  return parts.length ? parts.join(w.join) : w.none;
+}
+
+export type DisplayRule = 'declaration' | 'counted' | 'deterministic' | 'no-change';
+export interface DisplayConformanceReport {
+  rules: Record<DisplayRule, 'pass' | 'fail' | 'not-run'>;
+  problems: string[];
+}
+
+/**
+ * The shared check every kind runs on a sample change: the declaration is valid, every change of
+ * the review diff is counted exactly once (or is an order change), the same input gives the same
+ * summary, and an unchanged content gives no change.
+ */
+export function displayConformanceReport<C>(
+  kind: DisplayKind<C>,
+  sample: { before: C; after: C } | undefined,
+): DisplayConformanceReport {
+  const problems: string[] = [];
+  const rules: DisplayConformanceReport['rules'] = {
+    declaration: 'pass',
+    counted: 'not-run',
+    deterministic: 'not-run',
+    'no-change': 'not-run',
+  };
+  const declared = kind.display ? displayProblems(kind.display) : [];
+  if (declared.length) {
+    rules.declaration = 'fail';
+    problems.push(...declared);
+  }
+  if (!sample) return { rules, problems };
+  const diff = reviewDiffOf(kind);
+  const whole = diff.diff(sample.before, sample.after);
+  const changes = whole.changes;
+  const one = summarizeDiff(kind, diff.domain, whole, sample);
+  const two = summarizeChange(kind, sample.before, sample.after);
+  rules.deterministic = JSON.stringify(one) === JSON.stringify(two) ? 'pass' : 'fail';
+  if (rules.deterministic === 'fail') problems.push('the same change gave a different summary');
+  const placed = new Set(
+    changes
+      .filter((c) => c.kind !== 'order')
+      .map((c) => {
+        const p = place(kind.display, c, sample);
+        return `${p.unit.id}\u0000${p.key}`;
+      }),
+  );
+  const counted = one.units.reduce((n, u) => n + u.added + u.changed + u.removed, 0);
+  const ok =
+    counted === placed.size &&
+    one.unlisted === whole.fallback.length &&
+    (counted > 0 || one.reordered || one.unlisted > 0 || one.viewChanged) &&
+    formatChangeSummary(one) !== WORDS.ja.none;
+  rules.counted = ok ? 'pass' : 'fail';
+  if (!ok)
+    problems.push(
+      counted !== placed.size
+        ? `the summary counts ${counted} members but the diff changes ${placed.size}`
+        : 'the sample change is not shown',
+    );
+  const same = summarizeChange(kind, sample.before, sample.before);
+  rules['no-change'] =
+    same.units.length === 0 && !same.reordered && !same.unlisted && !same.viewChanged
+      ? 'pass'
+      : 'fail';
+  if (rules['no-change'] === 'fail') problems.push('an unchanged content gave a change');
+  return { rules, problems };
+}
+
+/**
+ * A sample change for the display check: the kind's own conformance sample content, and that
+ * content after its sample operations (prepared exactly as a Host prepares a proposal).
+ */
+export async function displaySampleOf<C>(
+  kind: DisplayKind<C>,
+): Promise<{ before: C; after: C } | undefined> {
+  const samples = kind.operations?.conformance as KindConformance<C> | undefined;
+  if (!samples) return undefined;
+  const content = samples.content();
+  const operations = samples.operationsFor?.(content) ?? samples.operations ?? [];
+  if (!operations.length) return undefined;
+  const prepared = await prepareOperations(
+    kind,
+    {
+      content,
+      base: { artifactId: 'display', versionId: 'v1', contentHash: await contentHash(content) },
+    },
+    { id: 'display', summary: 'display', operations, platform: 'display' },
+    reviewDiffOf(kind),
+  );
+  return prepared.status === 'ready' ? { before: content, after: prepared.result } : undefined;
+}
+
+/** The display check on the kind's own sample (rules not run without a sample). */
+export async function kindDisplayConformanceReport<C>(
+  kind: DisplayKind<C>,
+): Promise<DisplayConformanceReport> {
+  return displayConformanceReport(kind, await displaySampleOf(kind));
+}

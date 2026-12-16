@@ -1,0 +1,426 @@
+{
+  "format": "oep.deliverable-display-catalog@1",
+  "contract": "deliverable-display@1",
+  "kinds": [
+    {
+      "kind": "estimate",
+      "label": "見積・積算",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "structure"
+    },
+    {
+      "kind": "analysis",
+      "label": "計算・分析ノート",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "structure"
+    },
+    {
+      "kind": "business-process",
+      "label": "業務プロセス",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "business-process"
+    },
+    {
+      "kind": "business-finance",
+      "label": "事業収支シミュレーション",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "business-finance"
+    },
+    {
+      "kind": "kpi-tree",
+      "label": "KPIツリー",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "kpi-tree"
+    },
+    {
+      "kind": "animation",
+      "label": "Animation",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "structure"
+    },
+    {
+      "kind": "fiction-map",
+      "label": "Fiction Map",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "structure"
+    },
+    {
+      "kind": "geo",
+      "label": "Geo",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "structure"
+    },
+    {
+      "kind": "structured-graph",
+      "label": "Structured Graph",
+      "status": "declared",
+      "family": "diagram",
+      "iconName": "diagram",
+      "units": [
+        {
+          "id": "node",
+          "label": {
+            "ja": "ノード",
+            "en": "node"
+          },
+          "at": "/nodes"
+        },
+        {
+          "id": "edge",
+          "label": {
+            "ja": "線",
+            "en": "edge"
+          },
+          "at": "/edges"
+        },
+        {
+          "id": "section",
+          "label": {
+            "ja": "区画",
+            "en": "section"
+          },
+          "at": "/sections"
+        },
+        {
+          "id": "node-layout",
+          "label": {
+            "ja": "ノードの配置",
+            "en": "node layout"
+          },
+          "at": "/presentation/nodes"
+        },
+        {
+          "id": "section-layout",
+          "label": {
+            "ja": "区画の配置",
+            "en": "section layout"
+          },
+          "at": "/presentation/sections"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass"
+        }
+      }
+    },
+    {
+      "kind": "react-ui",
+      "label": "React UI",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "structure"
+    },
+    {
+      "kind": "document",
+      "label": "Document",
+      "status": "declared",
+      "family": "document",
+      "iconName": "document",
+      "units": [
+        {
+          "id": "block",
+          "label": {
+            "ja": "段落",
+            "en": "paragraph"
+          }
+        }
+      ],
+      "countsByElementId": true,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "document",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass"
+        }
+      }
+    },
+    {
+      "kind": "data",
+      "label": "Structured Data",
+      "status": "declared",
+      "family": "sheet",
+      "iconName": "sheet",
+      "units": [
+        {
+          "id": "row",
+          "label": {
+            "ja": "行",
+            "en": "row"
+          }
+        },
+        {
+          "id": "column",
+          "label": {
+            "ja": "列",
+            "en": "column"
+          }
+        }
+      ],
+      "countsByElementId": true,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "data",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass"
+        }
+      }
+    },
+    {
+      "kind": "review",
+      "label": "Code Review",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "structure"
+    },
+    {
+      "kind": "file",
+      "label": "File Viewer",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "structure"
+    },
+    {
+      "kind": "whiteboard",
+      "label": "Whiteboard",
+      "status": "declared",
+      "family": "whiteboard",
+      "iconName": "whiteboard",
+      "units": [
+        {
+          "id": "item",
+          "label": {
+            "ja": "要素",
+            "en": "item"
+          }
+        },
+        {
+          "id": "connector",
+          "label": {
+            "ja": "線",
+            "en": "connector"
+          }
+        }
+      ],
+      "countsByElementId": true,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "whiteboard",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass"
+        }
+      }
+    },
+    {
+      "kind": "mindmap",
+      "label": "Mind Map",
+      "status": "declared",
+      "family": "diagram",
+      "iconName": "mindmap",
+      "units": [
+        {
+          "id": "node",
+          "label": {
+            "ja": "ノード",
+            "en": "node"
+          },
+          "at": "/nodes"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass"
+        }
+      }
+    },
+    {
+      "kind": "design",
+      "label": "Design",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "design"
+    },
+    {
+      "kind": "slide",
+      "label": "Slide Deck",
+      "status": "declared",
+      "family": "slide",
+      "iconName": "slide",
+      "units": [
+        {
+          "id": "slide",
+          "label": {
+            "ja": "枚",
+            "en": "slide"
+          },
+          "at": "/slides"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass"
+        }
+      }
+    },
+    {
+      "kind": "schedule",
+      "label": "Schedule",
+      "status": "declared",
+      "family": "data",
+      "iconName": "schedule",
+      "units": [
+        {
+          "id": "event",
+          "label": {
+            "ja": "予定",
+            "en": "event"
+          }
+        }
+      ],
+      "countsByElementId": true,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "schedule",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass"
+        }
+      }
+    },
+    {
+      "kind": "cad",
+      "label": "3D CAD",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "structure"
+    },
+    {
+      "kind": "bim",
+      "label": "Building",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "structure"
+    },
+    {
+      "kind": "character",
+      "label": "Character",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "structure"
+    },
+    {
+      "kind": "simulation",
+      "label": "Structural analysis",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "structure"
+    },
+    {
+      "kind": "construction",
+      "label": "Construction schedule",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "structure"
+    },
+    {
+      "kind": "pcb",
+      "label": "Circuit board",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "structure"
+    },
+    {
+      "kind": "schematic",
+      "label": "Schematic",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "structure"
+    },
+    {
+      "kind": "ladder",
+      "label": "Ladder",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "structure"
+    },
+    {
+      "kind": "cosim",
+      "label": "Co-simulation",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "structure"
+    },
+    {
+      "kind": "drawing",
+      "label": "Drawing",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "structure"
+    },
+    {
+      "kind": "factory",
+      "label": "Factory",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "structure"
+    },
+    {
+      "kind": "workflow-definition",
+      "label": "Workflow Definition",
+      "status": "planned",
+      "stage": "D2",
+      "reviewDiff": "structure"
+    }
+  ]
+}

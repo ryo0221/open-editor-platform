@@ -13,4 +13,9 @@ export const mindmapKind = defineKind<MindmapContent>({
   create: (count) => ({ name: `Mind Map ${count}`, content: createMindmap() }),
   validate: isMindmap,
   operations: mindmapOperations,
+  display: {
+    family: 'diagram',
+    iconName: 'mindmap',
+    units: [{ id: 'node', label: { ja: 'ノード', en: 'node' }, at: '/nodes' }],
+  },
 });

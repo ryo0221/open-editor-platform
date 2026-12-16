@@ -1,6 +1,6 @@
 # 成果物の共通表示（設計）
 
-状態：提案（未実装）。対象は、Host が成果物を「カード」として人に見せるときに必要な、種類・変更要約・プレビュー・開く先の共通の宣言と関数です。
+状態：D1 実装済み（`display` の型・`summarizeChange`・`formatChangeSummary`・適合試験と[種類ごとの一覧](deliverable-display-support.md)）。D2 以降は提案。対象は、Host が成果物を「カード」として人に見せるときに必要な、種類・変更要約・プレビュー・開く先の共通の宣言と関数です。
 
 Host は Editor ごとの表示処理を持たず、OEP の宣言だけを読んで、どの種類の成果物も同じ形で見せられるようにします。新しい Editor は OEP に登録するだけで、Host のコードを変えずにカードに出ます。
 
@@ -41,7 +41,21 @@ OEP には承認・工程・業務の状態の言葉を入れません。どの 
 
 ## 2. 変更要約 `summarizeChange(kind, before, after)`
 
-- 種類の差分（`operations.review`、無ければ構造差分）を 1 回だけ計算し、`units` で数えて返します：`{ units: [{ unit, added, changed, removed, labels[] }], total, basis: 'domain' | 'structure' }`。
+- 種類の差分（`operations.review`、無ければ構造差分）を 1 回だけ計算し、`units` で数えて返します（`ChangeSummary`）：
+
+  | 欄            | 中身                                                                                                        |
+  | ------------- | ----------------------------------------------------------------------------------------------------------- |
+  | `contract`    | 表示の契約の版（`deliverable-display@1`）                                                                   |
+  | `kind`        | 種類の名前                                                                                                  |
+  | `basis`       | 数えた元の差分の名前：種類の差分ならその `domain`（例：`document`・`data`）、共通の構造差分なら `structure` |
+  | `units`       | 単位ごとの `{ unit, label, added, changed, removed, labels[] }`（変化のあった単位だけ、宣言の順）           |
+  | `reordered`   | 並びが変わったか（どの単位にも数えない）                                                                    |
+  | `viewChanged` | 表示の設定（差分の `view`）が変わったか                                                                     |
+  | `unlisted`    | 生の場所でしか示せない変化（差分の `fallback`）の数                                                         |
+  | `changes`     | 差分が返した変化の数                                                                                        |
+
+- 計算済みの差分を数える `summarizeDiff(kind, basis, diff, contents)`（`summarizeChanges` は変化の配列だけを数える）も公開します。
+- 要素は「それを持つ集まりの場所＋ID」で見分けます。親の違う集まりに同じ ID の要素があっても別の要素として数え、同じ要素への複数の変化は 1 つにまとめます。種類の差分（`unitOf`）は、1 つの ID が中身全体で 1 つの要素を指すことを約束します。
 - 文は `formatChangeSummary(summary, locale)` が作ります（例：「3段落を追加・2段落を修正」）。
 - 数は差分そのものから数えるので、要約と詳しい差分は食い違いません（適合試験で確かめます）。
 - Host が独自の数え方（業務上の項目など）で利用者に見せる場合も、この要約は根拠として別に保持できます。どちらかからもう一方を推し量ることはしません。

@@ -22,4 +22,14 @@ export const dataKind = defineKind<StructuredData>({
   create: (count) => ({ name: `Structured Data ${count}`, content: createData() }),
   validate: isReadableData,
   operations: dataOperations,
+  display: {
+    family: 'sheet',
+    units: [
+      { id: 'row', label: { ja: '行', en: 'row' } },
+      { id: 'column', label: { ja: '列', en: 'column' } },
+    ],
+    // A cell edit names its column ID as the property (kind field); only a column definition is a column.
+    unitOf: (change) =>
+      change.property === 'column' && change.kind !== 'field' ? 'column' : 'row',
+  },
 });

@@ -13,4 +13,12 @@ export const whiteboardKind = defineKind<WhiteboardContent>({
   create: (count) => ({ name: `Whiteboard ${count}`, content: createWhiteboard() }),
   validate: isWhiteboard,
   operations: whiteboardOperations,
+  display: {
+    family: 'whiteboard',
+    units: [
+      { id: 'item', label: { ja: '要素', en: 'item' } },
+      { id: 'connector', label: { ja: '線', en: 'connector' } },
+    ],
+    unitOf: (change) => (change.property === 'connector' ? 'connector' : 'item'),
+  },
 });

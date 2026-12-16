@@ -116,6 +116,27 @@ export const structuredGraphKind = (host: StructuredGraphKindHost) =>
     label: 'Structured Graph',
     icon: '⌘',
     description: 'Edit typed nodes, relations and attributes',
+    display: {
+      family: 'diagram',
+      units: [
+        { id: 'node', label: { ja: 'ノード', en: 'node' }, at: '/nodes' },
+        { id: 'edge', label: { ja: '線', en: 'edge' }, at: '/edges' },
+        { id: 'section', label: { ja: '区画', en: 'section' }, at: '/sections' },
+        // The layout of a node or a section belongs to that node or section.
+        {
+          id: 'node-layout',
+          label: { ja: 'ノードの配置', en: 'node layout' },
+          at: '/presentation/nodes',
+          sameMembersAs: 'node',
+        },
+        {
+          id: 'section-layout',
+          label: { ja: '区画の配置', en: 'section layout' },
+          at: '/presentation/sections',
+          sameMembersAs: 'section',
+        },
+      ],
+    },
     creatable: true,
     create: (count, options) => ({
       name: `Structured Graph ${count}`,

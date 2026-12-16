@@ -13,4 +13,8 @@ export const slideKind = defineKind<SlideContent>({
   create: (count) => ({ name: `Slide Deck ${count}`, content: createDeck() }),
   validate: isDeck,
   operations: slideOperations,
+  display: {
+    family: 'slide',
+    units: [{ id: 'slide', label: { ja: '枚', en: 'slide' }, at: '/slides' }],
+  },
 });
