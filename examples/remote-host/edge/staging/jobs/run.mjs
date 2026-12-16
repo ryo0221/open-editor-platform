@@ -1,4 +1,4 @@
-import { budget, measured } from './limits.mjs';
+import { budget, measured, overrun } from './limits.mjs';
 import { check } from '../../../failure.mjs';
 const { Response, TextDecoder } = globalThis;
 
@@ -41,13 +41,8 @@ async function confirmStop(machine, deadline) {
 
 // Each call owns a never-reused DO name. No retry of exec after an ambiguous launch.
 export async function run(machine, job, entries) {
-  const {
-    name,
-    bytes: maxBytes,
-    wallMs: maxWall,
-    cpuSeconds,
-    instance,
-  } = budget(job.kind, entries);
+  const profile = budget(job.kind, entries);
+  const { name, bytes: maxBytes, wallMs: maxWall, instance } = profile;
   const begin = Date.now();
   let phase, since;
   function log(stage, status, start) {
@@ -120,16 +115,12 @@ export async function run(machine, job, entries) {
     const report = JSON.parse(new TextDecoder().decode(out.stdout));
     const { cpuUs, peakKiB, processingMs, outputBytes } = report;
     measurement = { cpuUs, peakKiB, processingMs, outputBytes, startupMs };
-    error = report.error;
-    if (outputBytes > maxBytes) error = 'resource-limit:output';
-    if (cpuUs > cpuSeconds * 1000000) error = 'resource-limit:cpu';
-    if (peakKiB > instance.memoryMib * 1024) error = 'resource-limit:memory';
-    if (processingMs > maxWall) error = 'resource-limit:time';
+    error = overrun(measurement, profile) ?? report.error;
     if (!error && !report.data) error = 'worker-failed';
     data = report.data;
     log(
       phase,
-      measured({ ...measurement, runtimeMs: Date.now() - begin }, job.kind)
+      measured({ ...measurement, runtimeMs: Date.now() - begin }, job.kind, entries)
         ? error
           ? 'failed'
           : 'ok'
@@ -160,6 +151,6 @@ export async function run(machine, job, entries) {
     stopped,
     measurement,
     error,
-    data: stopped && measured(measurement, job.kind) && !error ? data : null,
+    data: stopped && measured(measurement, job.kind, entries) && !error ? data : null,
   };
 }

@@ -48,19 +48,22 @@ export function admission(job, entries = catalog) {
 }
 // Pessimistic UTC buckets. Never release budget after an uncertain outcome.
 // Independent attempts consume resources even when a later commit is refused.
-export async function reserve(storage, limits, record, externalStorage = false) {
+export async function reserve(storage, limits, record, externalStorage = false, entries = catalog) {
   check(configured(limits), 'resource-limit:configuration', 503);
   const { owner, attempt, at, action } = record;
   const job = action !== 'reject';
-  const profile = budget(record.kind);
+  const profile = budget(record.kind, entries);
+  // The separate shape worker returns only digests. It never writes a version.
+  const geometry = action === 'geometry' && record.kind === 'cad' && profile.name === 'heavy';
   const charge = {
     wallMs: job ? profile.wallMs : 0,
-    storageBytes: job ? profile.bytes : record.storageBytes,
+    storageBytes: geometry ? 0 : job ? profile.bytes : record.storageBytes,
   };
   check(
-    Number.isSafeInteger(charge.storageBytes) &&
-      charge.storageBytes > 0 &&
-      charge.storageBytes <= profile.bytes,
+    geometry ||
+      (Number.isSafeInteger(charge.storageBytes) &&
+        charge.storageBytes > 0 &&
+        charge.storageBytes <= profile.bytes),
     'resource-limit:storage',
     413,
   );
@@ -121,7 +124,13 @@ export async function claim(storage, attempt, fingerprint) {
     return true;
   });
 }
-export function measured(m, kind) {
+export function overrun({ cpuUs, peakKiB, processingMs, outputBytes }, profile) {
+  if (processingMs > profile.wallMs) return 'resource-limit:time';
+  if (peakKiB > profile.instance.memoryMib * 1024) return 'resource-limit:memory';
+  if (cpuUs > profile.cpuSeconds * 1000000) return 'resource-limit:cpu';
+  if (outputBytes > profile.bytes) return 'resource-limit:output';
+}
+export function measured(m, kind, entries = catalog) {
   return (
     !!m &&
     ['cpuUs', 'peakKiB', 'startupMs', 'processingMs', 'outputBytes', 'runtimeMs'].every(
@@ -129,14 +138,14 @@ export function measured(m, kind) {
     ) &&
     m.peakKiB > 0 &&
     m.cpuUs > 0 &&
-    m.outputBytes <= budget(kind).bytes + 1
+    m.outputBytes <= budget(kind, entries).bytes + 1
   );
 }
-export async function settle(storage, record, outcome) {
+export async function settle(storage, record, outcome, entries = catalog) {
   const { attempt, at } = record;
   const m = outcome?.measurement;
   const complete =
-    outcome?.stopped === true && outcome.dispatched !== false && measured(m, record.kind);
+    outcome?.stopped === true && outcome.dispatched !== false && measured(m, record.kind, entries);
   const result = complete ? (outcome.error ?? 'completed') : 'unconfirmed';
   await storage
     .transaction(async (tx) => {

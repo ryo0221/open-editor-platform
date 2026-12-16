@@ -27,8 +27,9 @@ import { streamEndpoint } from '../../../stream.mjs';
 import { catalog } from '../../../templates.mjs';
 import { checkNative } from './cad-browser-check.mjs';
 import { plateFixture } from './cad-plate-fixture.mjs';
-import { admission } from './limits.mjs';
-import { supervise } from './testing.mjs';
+import { cadReview } from './cad-review.mjs';
+import { buildShapeEvaluator, meteredCadJobs } from './cad-shape-local.mjs';
+import { limits, storage } from './testing.mjs';
 
 const origin = 'https://cad.test';
 const kind = 'cad';
@@ -111,7 +112,7 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
     cadCspBuild.jsSha256,
     cadCspBuild.wasmSha256,
   );
-  const { model } = await plateFixture(t);
+  const { model, dir } = await plateFixture(t);
   const inputs = { kernel, timeZone: 'UTC' };
   const sdk = await createHeadless(inputs);
   const store = openStore(':memory:', randomBytes(32));
@@ -133,34 +134,19 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
   }
   authorize.scopedCreate = true;
   authorize.active = (matches) => active && matches(author);
-  const observed = new Set();
+  const observed = new Map();
+  const ledger = storage();
+  const shape = await buildShapeEvaluator(dir, process.env.CAD_CSP_DIST);
   const fixture = {
-    kind,
-    jobClass: 'heavy',
+    ...cadReview({
+      observed: (context) => observed.get(store.sign(context)),
+      evaluate: (...args) => jobs.evaluate(...args),
+    }),
     starter: 'plate',
-    reviewKey,
-    verifyResult: ({ owner, actor, action, head, version, reviewKey: key }) =>
-      observed.has(
-        store.sign(
-          owner,
-          actor,
-          action,
-          head.artifactId,
-          head.versionId,
-          version.contentHash,
-          model.cadContentHash(version.content),
-          key,
-        ),
-      ),
   };
   const entries = [...catalog, fixture];
-  async function isolated(_, job) {
-    assert.equal(admission(job, entries).name, 'heavy');
-    const result = await supervise(job, undefined, entries);
-    assert.ok(result.peakKiB > 0 && result.cpuUs > 0);
-    check(!result.error, result.error);
-    return result.data;
-  }
+  const jobs = meteredCadJobs({ storage: ledger, limits: limits(), entries, shape });
+  const { isolated } = jobs;
   const options = {
     origin,
     store,
@@ -172,10 +158,15 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
     matchesPrepared,
     ownerEditor: true,
   };
-  assert.throws(
-    () => hostRuntime({ ...options, entries: [{ kind, reviewKey }] }),
-    /invalid-review-configuration/,
-  );
+  for (const entry of [
+    { kind, jobClass: 'heavy' },
+    { kind, jobClass: 'heavy', reviewKey },
+    { ...fixture, jobClass: 'light' },
+  ])
+    assert.throws(
+      () => hostRuntime({ ...options, entries: [entry] }),
+      /invalid-review-configuration/,
+    );
   const normal = hostRuntime(options);
   assert.ok(!(await normal(human, 'catalog', {})).kinds.includes(kind));
   const call = hostRuntime({ ...options, entries });
@@ -218,19 +209,18 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
   active = true;
   assert.equal((await invoke('read', { artifactId })).version.versionId, versionId);
   let accepted, saved;
-  const observe = async (action, base, content) => {
-    observed.add(
-      store.sign(
-        owner.owner,
-        'human/' + owner.id,
-        action,
-        artifactId,
-        base,
-        await contentHash(content),
-        model.cadContentHash(content),
-        reviewKey,
-      ),
-    );
+  let acceptedDigest;
+  const observe = async (action, versionId, content, geometryDigest) => {
+    const key = store.sign({
+      owner: owner.owner,
+      actor: 'human/' + owner.id,
+      action,
+      artifactId,
+      versionId,
+      contentHash: await contentHash(content),
+      reviewKey,
+    });
+    observed.set(key, { modelHash: model.cadContentHash(content), geometryDigest });
   };
   const editTicket = ticketOf(status.editEditor);
   async function review(page, action) {
@@ -245,7 +235,18 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
     assert.equal(result.evaluation.buildHash, kernel.buildHash);
     assert.ok(result.triangles > 0);
     assert.ok(Math.abs(result.evaluation.bodies.plate.volumeMm3 - model.f02Volume(width)) < 1e-6);
-    await observe(action, action === 'accept' ? versionId : accepted.versionId, content);
+    if (action === 'accept') {
+      acceptedDigest = result.evaluation.geometryDigest;
+      await observe(action, versionId, content, 'sha256:' + '0'.repeat(64));
+      await assert.rejects(call(human, action, accept), /unverified-result/);
+      assert.equal((await invoke('read', { artifactId })).version.versionId, versionId);
+    }
+    await observe(
+      action,
+      action === 'accept' ? versionId : accepted.versionId,
+      content,
+      result.evaluation.geometryDigest,
+    );
     const submit = async (args) => {
       // Intercept only this same-origin request in the offline test browser.
       // The owner session stays with the driver, outside the page.
@@ -304,7 +305,10 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
       /invalid-input/,
     );
     saved = await submit(save);
+    const attempts = ledger.attempts();
+    assert.ok(attempts > 0);
     assert.deepEqual(await submit(save), saved);
+    assert.equal(ledger.attempts(), attempts);
     await assert.rejects(call(human, action, { ...save, requestId: randomUUID() }), /stale-source/);
     assert.deepEqual((await invoke('read', { artifactId })).version.content, content);
     await page.getByRole('button', { name: 'Fit view' }).click();
@@ -333,9 +337,10 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
     requestId: randomUUID(),
   };
   await assert.rejects(call(human, 'undo', undo), /unverified-result/);
-  await observe('undo', saved.versionId, view.preview);
+  await observe('undo', saved.versionId, view.preview, acceptedDigest);
   const restored = await call(human, 'undo', undo);
   assert.deepEqual((await invoke('read', { artifactId })).version.content, view.preview);
+  assert.deepEqual(ledger.get('active'), []);
   assert.deepEqual(
     (await invoke('history', { artifactId })).items.map((v) => v.versionId),
     [restored.versionId, saved.versionId, accepted.versionId, versionId],

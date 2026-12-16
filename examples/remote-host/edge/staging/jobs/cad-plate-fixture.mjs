@@ -11,7 +11,7 @@ export async function plateFixture(t) {
   await build({
     stdin: {
       resolveDir: fileURLToPath(new URL('.', import.meta.url)),
-      contents: `export { applyCadOperation, cadContentHash, f02Plate, f02Volume } from '@editor-platform/cad-core';
+      contents: `export { applyCadOperation, cadContentHash, f02Plate, f02Volume, f03Revolve, f05Dependencies, f12Fillet, f17Sheets, validateCad } from '@editor-platform/cad-core';
       export { applyDimensions } from '../../../cad-dimensions.mjs';
       export { commitVersion, createArtifact } from '@editor-platform/artifact-core';
       export { createKernelHost } from '@editor-platform/cad-kernel-occt';`,
