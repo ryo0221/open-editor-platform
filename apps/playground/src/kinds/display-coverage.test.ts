@@ -83,8 +83,20 @@ describe('deliverable-display-design: every kind and how a Host shows it', () =>
       const check = failed.length
         ? `FAIL (${failed.map(([k]) => k).join(', ')})`
         : `PASS ${ruleCount - notRun.length}/${ruleCount}${notRun.length ? `, NOT RUN: ${notRun.map(([k]) => k).join(', ')}` : ''}`;
+      const why = (unit: string) => {
+        const c = report.unitChecks[unit];
+        const notRunChecks = c
+          ? (['added', 'changed', 'removed'] as const).filter((k) => c[k] === 'not-run')
+          : [];
+        const reason = c?.notes.some((n) => n === 'no member to copy')
+          ? 'no member to copy'
+          : c?.notes.some((n) => n.includes('does not validate'))
+            ? `${notRunChecks.join('/')} copy does not validate`
+            : c?.notes.join('; ');
+        return `${unit} (${reason})`;
+      };
       const unitCheck = unitRows.length
-        ? `${unitsChecked.length}/${unitRows.length}${unitsNotRun.length ? ` (NOT RUN: ${unitsNotRun.join(', ')})` : ''}`
+        ? `${unitsChecked.length}/${unitRows.length}${unitsNotRun.length ? ` (NOT RUN: ${unitsNotRun.map(why).join(', ')})` : ''}`
         : 'NOT RUN (no collection)';
       rows.push(
         `| ${entry.kind} | ${d.family} | ${d.iconName} | ${d.units.map((u) => `${u.id} (${u.label.ja} / ${u.label.en}${u.at ? `, \`${u.at}\`` : ''})`).join(', ') || '—'} | ${basis} | ${text} | ${check} | ${unitCheck} |`,
@@ -99,7 +111,7 @@ describe('deliverable-display-design: every kind and how a Host shows it', () =>
         countsByElementId: !!entry.display.unitOf,
         preview: d.preview,
         reviewDiff: basis,
-        conformance: { rules: report.rules, units: report.units },
+        conformance: { rules: report.rules, units: report.units, unitChecks: report.unitChecks },
       });
     }
     for (const name of Object.keys(planned))
@@ -111,7 +123,7 @@ describe('deliverable-display-design: every kind and how a Host shows it', () =>
       '',
       'Written by `apps/playground/src/kinds/display-coverage.test.ts` from the kind registry; do not edit by hand. The same run writes the machine-readable [deliverable-display-catalog.json](deliverable-display-catalog.json).',
       `Design: [deliverable-display-design.md](deliverable-display-design.md). ${declared} of ${kinds.length} kinds declare a display.`,
-      "**Sample summary**: the kind's own conformance sample (the same operations the agent-operations check runs), counted from the review diff Hosts review it with. **Check**: the shared display check on that sample (declaration valid, every change counted once, the same input gives the same summary, no change gives none, and every unit counts one member added to and removed from its collection). **Units checked**: units whose add/remove check passed; a unit is NOT RUN where the sample content has no member to copy, and a kind without operations has no sample change. A kind without a display is still shown (family other, changes counted as elements and settings); **NOT RUN** is never counted as passing.",
+      "**Sample summary**: the kind's own conformance sample (the same operations the agent-operations check runs), counted from the review diff Hosts review it with. **Check**: the shared display check on that sample (declaration valid, every change counted once, the same input gives the same summary, no change gives none, and every unit counts one member added, one changed and one removed with nothing else added or removed). **Units checked**: units whose three checks all passed on contents the kind's `validate` accepts; a unit is NOT RUN where the sample has no member to copy or a generated content does not validate (a kind can declare `sampleMember` to make a valid new member), and a kind without operations has no sample change. A kind without a display is still shown (family other, changes counted as elements and settings); **NOT RUN** is never counted as passing.",
       '',
       ...rows,
       '',

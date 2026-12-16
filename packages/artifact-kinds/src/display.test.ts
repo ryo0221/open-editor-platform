@@ -265,6 +265,14 @@ describe('deliverable display: collections and kinds with their own review diff'
               elementId: x.id,
               property: 'step',
             })),
+          ...b.steps
+            .filter((x) => a.steps.some((y) => y.id === x.id && y.title !== x.title))
+            .map((x) => ({
+              domain: 'process',
+              kind: 'text' as const,
+              elementId: x.id,
+              property: 'title',
+            })),
         ],
         view: [],
         fallback: [],
@@ -482,5 +490,155 @@ describe('deliverable display: members with the same ID under different parents'
         ],
       }),
     ).toEqual(['unit item-layout: sameMembersAs needs a unit whose at names one collection']);
+  });
+});
+
+describe('deliverable display: the unit check runs only on contents the kind accepts', () => {
+  type R = { rows: { id: string; code: string; name: string }[] };
+  const valid = (c: unknown): c is R => {
+    const rows = (c as R).rows;
+    return new Set(rows.map((r) => r.code)).size === rows.length;
+  };
+  const content: R = { rows: [{ id: 'r1', code: 'A', name: 'one' }] };
+  const unit = { id: 'row', label: { ja: '行', en: 'row' }, at: '/rows' };
+
+  it('a copy that breaks a uniqueness rule is not run, never passed', () => {
+    const kind = {
+      kind: 'r',
+      validate: valid,
+      display: { family: 'data', units: [unit] } as KindDisplay,
+    };
+    const report = displayConformanceReport(kind, undefined, content);
+    expect(report.unitChecks.row).toMatchObject({
+      added: 'not-run',
+      changed: 'pass',
+      removed: 'pass',
+    });
+    expect(report.unitChecks.row.notes).toEqual(['added: no generated content the kind accepts']);
+    expect(report.units.row).toBe('not-run');
+  });
+
+  it('a kind declares how to make a valid new member', () => {
+    const display: KindDisplay = {
+      family: 'data',
+      units: [{ ...unit, sampleMember: (copy, id) => ({ ...(copy as object), code: id }) }],
+    };
+    const report = displayConformanceReport(
+      { kind: 'r', validate: valid, display },
+      undefined,
+      content,
+    );
+    expect(report.units.row).toBe('pass');
+  });
+
+  it('a check fails when something else is added or removed too', () => {
+    // A review diff that also reports a phantom member of another unit whenever rows change.
+    const noisy: ProposalDiffAdapter<R> = {
+      domain: 'noisy',
+      has: () => true,
+      diff: (a, b) => ({
+        changes:
+          a.rows.length === b.rows.length
+            ? JSON.stringify(a) === JSON.stringify(b)
+              ? []
+              : [{ domain: 'noisy', kind: 'text', elementId: b.rows.at(-1)!.id, property: 'name' }]
+            : [
+                {
+                  domain: 'noisy',
+                  kind: a.rows.length < b.rows.length ? 'added' : 'removed',
+                  elementId: 'x',
+                  property: 'row',
+                },
+                { domain: 'noisy', kind: 'added', elementId: 'ghost', property: 'note' },
+              ],
+        view: [],
+        fallback: [],
+      }),
+    };
+    const display: KindDisplay = {
+      family: 'data',
+      units: [
+        { ...unit, sampleMember: (copy, id) => ({ ...(copy as object), code: id }) },
+        { id: 'note', label: { ja: '注記', en: 'note' } },
+      ],
+      unitOf: (c) => (c.property === 'note' ? 'note' : 'row'),
+    };
+    const kind = {
+      kind: 'r',
+      validate: valid,
+      display,
+      operations: { declarations: [], adapter: {} as never, review: noisy },
+    };
+    const report = displayConformanceReport(kind, undefined, content);
+    expect(report.unitChecks.row).toMatchObject({
+      added: 'fail',
+      changed: 'pass',
+      removed: 'fail',
+    });
+    expect(report.units.row).toBe('fail');
+  });
+});
+
+describe('deliverable display: unit check samples that keep the content valid', () => {
+  type G = {
+    nodes: { id: string; name: string }[];
+    edges: { id: string; from: string; to: string }[];
+  };
+  // Every edge must point at existing nodes, so removing a node with edges is not accepted.
+  const valid = (c: unknown): c is G => {
+    const g = c as G;
+    const ids = new Set(g.nodes.map((n) => n.id));
+    return g.edges.every((e) => ids.has(e.from) && ids.has(e.to));
+  };
+  const content: G = {
+    nodes: [
+      { id: 'a', name: 'A' },
+      { id: 'b', name: 'B' },
+    ],
+    edges: [{ id: 'e', from: 'a', to: 'b' }],
+  };
+  const display: KindDisplay = {
+    family: 'diagram',
+    units: [
+      { id: 'node', label: { ja: 'ノード', en: 'node' }, at: '/nodes' },
+      { id: 'edge', label: { ja: '線', en: 'edge' }, at: '/edges' },
+    ],
+  };
+  it('a member others refer to is not removed; the added copy is removed again instead', () => {
+    const report = displayConformanceReport(
+      { kind: 'g', validate: valid, display },
+      undefined,
+      content,
+    );
+    expect(report.unitChecks.node).toMatchObject({
+      added: 'pass',
+      changed: 'pass',
+      removed: 'pass',
+    });
+    // An edge has only references to change: that check cannot run, so the unit is not passed.
+    expect(report.unitChecks.edge).toMatchObject({
+      added: 'pass',
+      changed: 'not-run',
+      removed: 'pass',
+    });
+    expect(report.units).toEqual({ node: 'pass', edge: 'not-run' });
+  });
+
+  it('members of collections inside the member come and go with it', () => {
+    type V = { variants: { id: string; title: string; lanes: { id: string }[] }[] };
+    const nested: KindDisplay = {
+      family: 'diagram',
+      units: [
+        { id: 'variant', label: { ja: '案', en: 'variant' }, at: '/variants' },
+        { id: 'lane', label: { ja: 'レーン', en: 'lane' }, at: '/variants/*/lanes' },
+      ],
+    };
+    const v: V = { variants: [{ id: 'v1', title: 'A', lanes: [{ id: 'l1' }] }] };
+    const report = displayConformanceReport(
+      { kind: 'v', validate: (c: unknown): c is V => !!c, display: nested },
+      undefined,
+      v,
+    );
+    expect(report.unitChecks.variant).toMatchObject({ added: 'pass', removed: 'pass' });
   });
 });
