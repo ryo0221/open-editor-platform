@@ -156,6 +156,20 @@ describe('deliverable display: summary of a change in the kind units', () => {
     const ok = registerKind(defineKind({ ...base, display: slides }));
     expect(Object.isFrozen(ok.display)).toBe(true);
     expect(Object.isFrozen(ok.display!.units![0].label)).toBe(true);
+    // The preview input names are copied: changing the caller's array changes nothing.
+    const names = ['font'];
+    const withInputs = registerKind(
+      defineKind({
+        ...base,
+        display: {
+          family: 'design',
+          preview: { capability: 'image', inputs: names, image: () => '' },
+        },
+      }),
+    );
+    names.push('secret');
+    expect(withInputs.display!.preview!.inputs).toEqual(['font']);
+    expect(Object.isFrozen(withInputs.display!.preview!.inputs)).toBe(true);
   });
 
   it('the conformance check fails a summary that would drop or double count a change', () => {
