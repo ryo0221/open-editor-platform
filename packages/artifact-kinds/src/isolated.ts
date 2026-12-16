@@ -5,6 +5,7 @@
 // Node only (the runtime is a child process); browsers import the headless entry instead.
 import type { DomainDiff, FallbackChange, SemanticChange } from '@editor-platform/editor-core';
 import {
+  DISPLAY_ISOLATION_LIMITS,
   runIsolatedDisplay,
   type DisplayIsolationLimits,
   type IsolatedDisplayFunction,
@@ -260,7 +261,8 @@ export type SemanticUnverified =
   | 'hides-changes'
   | 'invents-changes'
   | 'misreports-changes'
-  | 'unknown-members';
+  | 'unknown-members'
+  | 'ambiguous-members';
 export type ExternalSemantic =
   | Readonly<{ status: 'verified'; summary: ChangeSummary }>
   | Readonly<{ status: 'unverified'; reason: SemanticUnverified; summary: ChangeSummary }>
@@ -271,13 +273,31 @@ export type ExternalSummary =
       /** OEP's own count from its shared structural diff: the summary a Host relies on. */
       summary: ChangeSummary;
       /**
-       * The external Editor's own diff (its `review`), counted by OEP and checked against the
-       * structural diff of the same snapshot. Supplementary: show it (for example its member
-       * names) only when `verified`. Absent when the module has no `review`.
+       * The external Editor's own diff (its `review`), counted by OEP and checked against the two
+       * contents and the structural diff of the same snapshot. Supplementary, and absent when the
+       * module has no `review`. `verified` vouches only for which members it names and in which
+       * direction (added, removed, changed) and that it names every changed member; it does not
+       * vouch for labels, property names or counts, which are the module's own words. A card's
+       * names and change counts come from `summary`, never from here.
        */
       semantic?: ExternalSemantic;
     }>
-  | Readonly<{ ok: false; reason: 'invalid-input' }>;
+  | Readonly<{ ok: false; reason: 'invalid-input' | 'too-large' }>;
+
+const MAX_DEPTH = 256;
+/** How deeply a JSON value nests (walked without recursion; stops counting past the limit). */
+function depthOf(value: unknown): number {
+  let deepest = 0;
+  const stack: [unknown, number][] = [[value, 0]];
+  while (stack.length) {
+    const [node, depth] = stack.pop()!;
+    if (!node || typeof node !== 'object') continue;
+    deepest = Math.max(deepest, depth + 1);
+    if (deepest > MAX_DEPTH) return deepest;
+    for (const child of Object.values(node)) stack.push([child, depth + 1]);
+  }
+  return deepest;
+}
 
 /** The `id` values anywhere in a content. */
 function idsIn(content: unknown, out: Set<string>, depth = 0): Set<string> {
@@ -289,7 +309,9 @@ function idsIn(content: unknown, out: Set<string>, depth = 0): Set<string> {
   return out;
 }
 
-type Fact = 'added' | 'removed' | 'changed' | 'unchanged';
+/** `ambiguous`: the ID names more than one member (in several collections), so a claim about it
+ * cannot be checked; `ambiguous-changed` when those members differ between the contents. */
+type Fact = 'added' | 'removed' | 'changed' | 'unchanged' | 'ambiguous' | 'ambiguous-changed';
 /**
  * What happened to each member of the declared collections, read from the two contents
  * themselves: present only after (added), only before (removed), in both and different (changed),
@@ -315,15 +337,20 @@ function memberFacts(
   for (const id of new Set([...before.keys(), ...after.keys()])) {
     const b = before.get(id);
     const a = after.get(id);
+    const same = !!b && !!a && b.sort().join('\u0000') === a.sort().join('\u0000');
     facts.set(
       id,
-      !b
-        ? 'added'
-        : !a
-          ? 'removed'
-          : b.sort().join('\u0000') === a.sort().join('\u0000')
-            ? 'unchanged'
-            : 'changed',
+      (b?.length ?? 0) > 1 || (a?.length ?? 0) > 1
+        ? same
+          ? 'ambiguous'
+          : 'ambiguous-changed'
+        : !b
+          ? 'added'
+          : !a
+            ? 'removed'
+            : same
+              ? 'unchanged'
+              : 'changed',
     );
   }
   return facts;
@@ -356,6 +383,7 @@ function verify(
   const named = new Set<string>();
   for (const c of [...semantic.changes, ...semantic.view]) {
     const fact = facts.get(c.elementId);
+    if (fact === 'ambiguous' || fact === 'ambiguous-changed') return 'ambiguous-members';
     if (fact) {
       const holds =
         c.kind === 'added'
@@ -373,8 +401,10 @@ function verify(
     known ??= idsIn(contents.after, idsIn(contents.before, new Set()));
     return c.elementId && !known.has(c.elementId) ? 'unknown-members' : 'misreports-changes';
   }
-  for (const [id, fact] of facts)
-    if (fact !== 'unchanged' && !named.has(id)) return 'hides-changes';
+  for (const [id, fact] of facts) {
+    if (fact === 'ambiguous-changed') return 'ambiguous-members';
+    if (fact !== 'unchanged' && fact !== 'ambiguous' && !named.has(id)) return 'hides-changes';
+  }
   return undefined;
 }
 
@@ -392,17 +422,31 @@ export async function summarizeExternal(
   limits?: Partial<DisplayIsolationLimits>,
 ): Promise<ExternalSummary> {
   let before: unknown, after: unknown;
+  let structural: DomainDiff;
+  let summary: ChangeSummary;
   try {
-    before = JSON.parse(JSON.stringify(givenBefore));
-    after = JSON.parse(JSON.stringify(givenAfter));
+    const b = JSON.stringify(givenBefore);
+    const a = JSON.stringify(givenAfter);
+    // OEP's own count has a budget too: the same input size the isolated runtime accepts, and a
+    // nesting depth the structural diff walks without running out of stack.
+    const budget = Math.min(
+      limits?.inputBytes ?? DISPLAY_ISOLATION_LIMITS.inputBytes,
+      DISPLAY_ISOLATION_LIMITS.inputBytes,
+    );
+    if (Buffer.byteLength(b, 'utf8') + Buffer.byteLength(a, 'utf8') > budget)
+      return Object.freeze({ ok: false, reason: 'too-large' });
+    before = JSON.parse(b);
+    after = JSON.parse(a);
+    if (depthOf(before) > MAX_DEPTH || depthOf(after) > MAX_DEPTH)
+      return Object.freeze({ ok: false, reason: 'too-large' });
+    // Always the shared structural diff itself: no review adapter the caller's kind carries runs.
+    const diff = structuralDiff<unknown>();
+    structural = diff.diff(before, after);
+    summary = summarizeDiff(kind, diff.domain, structural, { before, after });
   } catch {
     return Object.freeze({ ok: false, reason: 'invalid-input' });
   }
   const contents = { before, after };
-  // Always the shared structural diff itself: no review adapter the caller's kind carries runs.
-  const diff = structuralDiff<unknown>();
-  const structural = diff.diff(before, after);
-  const summary = summarizeDiff(kind, diff.domain, structural, contents);
   if (!module?.exports.includes('review')) return Object.freeze({ ok: true, summary });
   let semantic: ExternalSemantic;
   try {
