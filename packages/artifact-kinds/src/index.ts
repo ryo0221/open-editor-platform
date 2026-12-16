@@ -5,6 +5,11 @@
 import { deepFreeze } from '@editor-platform/artifact-core';
 import type { OperationDeclaration } from '@editor-platform/extension-contract';
 import { declarationsOf, kindOperationProblems, type KindOperations } from './operations';
+import { displayProblems, type KindDisplay } from './display';
+
+export * from './display';
+
+type DisplayUnitCopy = NonNullable<KindDisplay['units']>[number];
 
 export type KindArea = 'office' | 'engineering';
 
@@ -48,6 +53,8 @@ export interface KindDefinition<C> {
    * listed in the operations catalog so another Host knows what to inject. Absent: none.
    */
   hostInputs?: readonly KindHostInput[];
+  /** How a Host shows an Artifact of this kind (docs/deliverable-display-design.md). */
+  display?: KindDisplay;
 }
 
 /** One input a Host supplies to a kind factory (a kernel build, a time zone, a resolver). */
@@ -80,6 +87,8 @@ export interface RegisteredKind {
   readonly operations?: KindOperations<unknown>;
   /** The Host inputs the kind was built from (frozen copies). */
   readonly hostInputs?: readonly KindHostInput[];
+  /** How a Host shows an Artifact of this kind (a frozen copy). */
+  readonly display?: KindDisplay;
 }
 
 /** A typed definition; the type is kept until a Host pairs it with a Surface or registers it. */
@@ -95,6 +104,11 @@ export function registerKind<C>(definition: KindDefinition<C>): RegisteredKind {
     const problems = kindOperationProblems(operations);
     if (problems.length) throw new Error(`Kind ${kind} operations: ${problems[0]}`);
   }
+  const display = definition.display;
+  if (display) {
+    const problems = displayProblems(display);
+    if (problems.length) throw new Error(`Kind ${kind} display: ${problems[0]}`);
+  }
   return Object.freeze({
     kind,
     area,
@@ -109,6 +123,21 @@ export function registerKind<C>(definition: KindDefinition<C>): RegisteredKind {
           hostInputs: deepFreeze(
             definition.hostInputs.map((i) => JSON.parse(JSON.stringify(i)) as KindHostInput),
           ),
+        }
+      : {}),
+    ...(display
+      ? {
+          display: Object.freeze({
+            ...display,
+            ...(display.units
+              ? {
+                  units: deepFreeze(
+                    display.units.map((u) => JSON.parse(JSON.stringify(u)) as DisplayUnitCopy),
+                  ),
+                }
+              : {}),
+            ...(display.preview ? { preview: Object.freeze({ ...display.preview }) } : {}),
+          }),
         }
       : {}),
     ...(operations

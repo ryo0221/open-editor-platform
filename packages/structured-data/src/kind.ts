@@ -22,4 +22,12 @@ export const dataKind = defineKind<StructuredData>({
   create: (count) => ({ name: `Structured Data ${count}`, content: createData() }),
   validate: isReadableData,
   operations: dataOperations,
+  display: {
+    family: 'sheet',
+    units: [
+      { id: 'row', label: { ja: '行', en: 'row' } },
+      { id: 'column', label: { ja: '列', en: 'column' } },
+    ],
+    unitOf: (change) => (change.property === 'column' ? 'column' : 'row'),
+  },
 });
