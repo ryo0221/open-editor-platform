@@ -12,6 +12,18 @@ import {
   type RegisteredKind,
 } from '@editor-platform/artifact-kinds';
 import { contentHash } from '@editor-platform/artifact-core';
+import { createHash } from 'node:crypto';
+import { externalKindDisplay } from '@editor-platform/artifact-kinds/isolated';
+import {
+  describeExtensionPackage,
+  verifyExtensionPackage,
+} from '@editor-platform/extension-runtime/package';
+import {
+  isTaskList,
+  TASK_LIST_DISPLAY_MODULE,
+  TASK_LIST_KIND,
+  taskListPackage,
+} from '@editor-platform/extension-sample/display-sample';
 import { reviewDiffOf, type PrepareKind } from '@editor-platform/artifact-kinds/operations';
 import { workflowDefinitionKind } from '@editor-platform/workflow-definition/kind';
 import { kindRegistry } from '../model';
@@ -178,6 +190,39 @@ describe('deliverable-display-design: every kind and how a Host shows it', () =>
         `| ${entry.kind} | ${capability} | ${shown} | ${failures.length ? `FAIL (${failures.join('; ')})` : 'PASS'} |`,
       );
     }
+    // External Editors: the extension-sample package that declares display@0-draft, shown from its
+    // package alone (the declaration checked, the display module run isolated).
+    const moduleHash = `sha256:${createHash('sha256').update(TASK_LIST_DISPLAY_MODULE).digest('hex')}`;
+    const pkg = taskListPackage(moduleHash);
+    const input = {
+      ...pkg,
+      files: [...pkg.files],
+      manifest: structuredClone(pkg.manifest) as never,
+    };
+    const pin = (await describeExtensionPackage(input)).hash;
+    const external = await externalKindDisplay(await verifyExtensionPackage(input, () => pin));
+    const sampleTasks = {
+      tasks: [
+        { id: 'plan', title: 'Plan', done: true },
+        { id: 'ship', title: 'Ship', done: false },
+      ],
+    };
+    const externalKind = { kind: TASK_LIST_KIND, validate: isTaskList, display: external?.display };
+    const preview = await renderPreview(externalKind, sampleTasks);
+    const again = await renderPreview(externalKind, structuredClone(sampleTasks));
+    const ok =
+      preview.status === 'ready' &&
+      preview.contentHash === (await contentHash(sampleTasks)) &&
+      JSON.stringify(preview) === JSON.stringify(again);
+    if (!ok) problems.push(`${TASK_LIST_KIND}: external preview not ready or not stable`);
+    rows.push(
+      '',
+      'External Editors (from their package alone; display module run in the isolated runtime):',
+      '',
+      '| Kind | Preview | On the sample | Check |',
+      '| --- | --- | --- | --- |',
+      `| ${TASK_LIST_KIND} (extension-sample) | ${previewCapability(externalKind)} | ${preview.status === 'ready' ? (preview.format === 'svg' ? `svg ${preview.body.length} bytes` : 'outline') : `${preview.status} (${preview.reason})`} | ${ok ? 'PASS' : 'FAIL'} |`,
+    );
     expect(problems).toEqual([]);
     const doc = [
       '# Deliverable display: previews',

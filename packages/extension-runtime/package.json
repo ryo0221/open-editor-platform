@@ -17,7 +17,8 @@
     "./package-store": "./src/package-store.ts",
     "./shared-draft": "./src/shared-draft.ts",
     "./shared-edit": "./src/shared-edit.ts",
-    "./display-isolation": "./src/display-isolation.ts"
+    "./display-isolation": "./src/display-isolation.ts",
+    "./display-addon": "./src/display-addon.ts"
   },
   "dependencies": {
     "@editor-platform/artifact-core": "*",

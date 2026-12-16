@@ -9,6 +9,8 @@ import {
   type DisplayIsolationLimits,
   type IsolatedDisplayFunction,
 } from '@editor-platform/extension-runtime/display-isolation';
+import { admittedDisplayModule } from '@editor-platform/extension-runtime/display-addon';
+import type { VerifiedPackage } from '@editor-platform/extension-runtime/package';
 import {
   displayProblems,
   summarizeChange,
@@ -203,4 +205,26 @@ export async function summarizeExternal(
       reason: error instanceof PreviewFailed ? error.reason : 'threw',
     });
   }
+}
+
+/**
+ * The display of a verified external package that declares `display@0-draft`: its declaration,
+ * checked with the same rules as a built-in kind, and its display module (pinned by the package and
+ * by its own hash) running only in the isolated runtime. Undefined when the package declares no
+ * display; a Host then shows the kind as `other` with structural counts.
+ */
+export async function externalKindDisplay(
+  verified: VerifiedPackage,
+  limits?: Partial<DisplayIsolationLimits>,
+): Promise<{ display: KindDisplay; module?: ExternalDisplayModule } | undefined> {
+  const addon = verified.manifest.addons?.display;
+  if (!addon) return undefined;
+  const module = await admittedDisplayModule(verified);
+  const { version: _version, module: _module, ...declaration } = addon;
+  const display = isolatedKindDisplay(
+    declaration as ExternalDisplayDeclaration,
+    module ?? { source: '', exports: [] },
+    limits,
+  );
+  return Object.freeze(module ? { display, module } : { display });
 }

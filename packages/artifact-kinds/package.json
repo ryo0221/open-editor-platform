@@ -14,5 +14,8 @@
     "@editor-platform/extension-contract": "*",
     "@editor-platform/extension-runtime": "*",
     "saxes": "6.0.0"
+  },
+  "devDependencies": {
+    "@editor-platform/extension-sample": "*"
   }
 }

@@ -106,6 +106,13 @@ export async function describeExtensionPackage(input: ExtensionPackage) {
       records.find((file) => file.path === shared.entry)?.sha256 !== shared.sha256.slice(7))
   )
     throw Error('Invalid shared codec entry or hash');
+  const display = manifest.addons?.display?.module;
+  if (
+    display &&
+    (display.entry === metadata.entry ||
+      records.find((file) => file.path === display.entry)?.sha256 !== display.sha256.slice(7))
+  )
+    throw Error('Invalid display module entry or hash');
   const descriptor: PackageDescriptor = {
     format: PACKAGE_DESCRIPTOR_FORMAT,
     manifest,
