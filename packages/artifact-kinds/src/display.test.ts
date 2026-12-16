@@ -531,6 +531,27 @@ describe('deliverable display: the unit check runs only on contents the kind acc
     expect(report.units.row).toBe('pass');
   });
 
+  it('the declared new-member function survives registering the kind', () => {
+    const registered = registerKind(
+      defineKind<R>({
+        kind: 'r',
+        area: 'office',
+        label: 'R',
+        icon: 'R',
+        description: '',
+        creatable: false,
+        create: () => ({ name: 'r', content }),
+        validate: valid,
+        display: {
+          family: 'data',
+          units: [{ ...unit, sampleMember: (copy, id) => ({ ...(copy as object), code: id }) }],
+        },
+      }),
+    );
+    expect(typeof registered.display!.units![0].sampleMember).toBe('function');
+    expect(displayConformanceReport(registered, undefined, content).units.row).toBe('pass');
+  });
+
   it('a check fails when something else is added or removed too', () => {
     // A review diff that also reports a phantom member of another unit whenever rows change.
     const noisy: ProposalDiffAdapter<R> = {
