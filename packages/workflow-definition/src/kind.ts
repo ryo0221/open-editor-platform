@@ -134,6 +134,20 @@ export const workflowDefinitionOperations: KindOperations<OwdDefinition> = {
  */
 export const workflowDefinitionKind = defineKind<OwdDefinition>({
   kind: 'workflow-definition',
+  display: {
+    family: 'diagram',
+    iconName: 'workflow',
+    units: [
+      { id: 'phase', label: { ja: 'フェーズ', en: 'phase' }, at: '/phases' },
+      { id: 'deliverable', label: { ja: '成果物', en: 'deliverable' }, at: '/deliverables' },
+      {
+        id: 'acceptance',
+        label: { ja: '受け入れ条件', en: 'acceptance condition' },
+        at: '/acceptance',
+      },
+      { id: 'gate', label: { ja: 'ゲート', en: 'gate' }, at: '/gates' },
+    ],
+  },
   area: 'office',
   label: 'Workflow Definition',
   icon: '⇢',

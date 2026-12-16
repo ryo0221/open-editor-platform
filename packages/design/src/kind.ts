@@ -1,7 +1,7 @@
 import { pageOperations, pageOperation } from './page-operations';
 import { defineKind } from '@editor-platform/artifact-kinds';
 import type { KindOperations } from '@editor-platform/artifact-kinds/operations';
-import { designCreativeProposalDiff } from './creative-proposal-diff';
+import { designCreativeProposalDiff, parseCreativeDesignAddress } from './creative-proposal-diff';
 import {
   createDesign,
   designIntentCommand,
@@ -124,9 +124,31 @@ export const designOperations: KindOperations<DesignContent> = {
   },
 };
 
+/** The display unit of one Design review change: by the address its key names (see the review diff). */
+function designUnitOf(elementId: string): string | undefined {
+  try {
+    const address = parseCreativeDesignAddress(elementId);
+    if (address.instanceId) return 'override';
+    return address.componentId ? 'component-layer' : 'layer';
+  } catch {
+    return undefined;
+  }
+}
+
 /** The Design kind (docs/kind-registry-design.md). */
 export const designKind = defineKind<DesignContent>({
   kind: 'design',
+  display: {
+    family: 'design',
+    iconName: 'design',
+    // The review diff reports a layer added or removed only as a raw path (shown as other changes).
+    units: [
+      { id: 'layer', label: { ja: 'レイヤー', en: 'layer' } },
+      { id: 'component-layer', label: { ja: 'コンポーネントのレイヤー', en: 'component layer' } },
+      { id: 'override', label: { ja: 'インスタンスの上書き', en: 'instance override' } },
+    ],
+    unitOf: (change) => designUnitOf(change.elementId),
+  },
   area: 'office',
   label: 'Design',
   icon: '▱',

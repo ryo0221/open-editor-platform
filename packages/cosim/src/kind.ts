@@ -5,6 +5,11 @@ import { cosimStarter, isCosimDocument, type CosimDocument } from '@editor-platf
 /** The Co-simulation kind (docs/kind-registry-design.md). */
 export const cosimKind = defineKind<CosimDocument>({
   kind: 'cosim',
+  display: {
+    family: 'other',
+    iconName: 'circuit',
+    units: [{ id: 'binding', label: { ja: '結び付け', en: 'binding' }, at: '/bindings' }],
+  },
   area: 'engineering',
   label: 'Co-simulation',
   icon: '⇄',

@@ -39,6 +39,17 @@ export function newConstructionSchedule(
 /** The Construction schedule kind. Options: the `ConstructionSource` to plan. */
 export const constructionKind = defineKind<ConstructionDocument>({
   kind: 'construction',
+  display: {
+    family: 'bim',
+    iconName: 'construction',
+    units: [
+      { id: 'task', label: { ja: '作業', en: 'task' }, at: '/tasks' },
+      { id: 'earthwork', label: { ja: '土工', en: 'earthwork' }, at: '/site/earthworks' },
+      { id: 'temporary', label: { ja: '仮設', en: 'temporary work' }, at: '/site/temporaries' },
+      { id: 'crane', label: { ja: 'クレーン', en: 'crane' }, at: '/site/cranes' },
+      { id: 'lift', label: { ja: '揚重', en: 'lift' }, at: '/site/lifts' },
+    ],
+  },
   area: 'engineering',
   label: 'Construction schedule',
   icon: '⛏',

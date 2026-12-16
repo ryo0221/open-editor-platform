@@ -14,6 +14,15 @@ function isGeoContent(content: unknown): content is GeoDocument {
 /** The Geo kind (docs/kind-registry-design.md). */
 export const geoKind = defineKind<GeoDocument>({
   kind: 'geo',
+  display: {
+    family: 'map',
+    iconName: 'map',
+    units: [
+      { id: 'feature', label: { ja: '地物', en: 'feature' }, at: '/layers/*/features' },
+      { id: 'layer', label: { ja: 'レイヤー', en: 'layer' }, at: '/layers' },
+      { id: 'source', label: { ja: '出典', en: 'source' }, at: '/sources' },
+    ],
+  },
   area: 'office',
   label: 'Geo',
   icon: '◎',

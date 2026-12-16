@@ -6,6 +6,20 @@ import { isReactUiDocument, type ReactUiDocument } from '@editor-platform/react-
 export const reactUiKind = (starter: () => ReactUiDocument) =>
   defineKind<ReactUiDocument>({
     kind: 'react-ui',
+    display: {
+      family: 'design',
+      iconName: 'design',
+      units: [
+        { id: 'node', label: { ja: '画面の部品', en: 'UI node' }, at: '/nodes' },
+        { id: 'component', label: { ja: 'コンポーネント', en: 'component' }, at: '/components' },
+        { id: 'breakpoint', label: { ja: '画面幅', en: 'breakpoint' }, at: '/breakpoints' },
+        {
+          id: 'dependency',
+          label: { ja: '依存', en: 'dependency' },
+          at: '/environment/dependencies',
+        },
+      ],
+    },
     area: 'office',
     label: 'React UI',
     icon: '⚛',

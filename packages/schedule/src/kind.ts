@@ -17,7 +17,7 @@ export const scheduleKind = (timeZone: () => string) =>
     display: {
       family: 'data',
       iconName: 'schedule',
-      units: [{ id: 'event', label: { ja: '予定', en: 'event' } }],
+      units: [{ id: 'event', label: { ja: '予定', en: 'event' }, at: '/events' }],
       unitOf: () => 'event',
     },
     hostInputs: [

@@ -5,58 +5,1000 @@
     {
       "kind": "estimate",
       "label": "見積・積算",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "structure"
+      "status": "declared",
+      "family": "data",
+      "iconName": "estimate",
+      "units": [
+        {
+          "id": "line",
+          "label": {
+            "ja": "明細",
+            "en": "line"
+          },
+          "at": "/lines"
+        },
+        {
+          "id": "quantity",
+          "label": {
+            "ja": "数量",
+            "en": "quantity"
+          },
+          "at": "/quantities"
+        },
+        {
+          "id": "rate",
+          "label": {
+            "ja": "単価",
+            "en": "rate"
+          },
+          "at": "/rates"
+        },
+        {
+          "id": "adjustment",
+          "label": {
+            "ja": "調整",
+            "en": "adjustment"
+          },
+          "at": "/adjustments"
+        },
+        {
+          "id": "work-rule",
+          "label": {
+            "ja": "作業の決まり",
+            "en": "work rule"
+          },
+          "at": "/workRules"
+        },
+        {
+          "id": "scenario",
+          "label": {
+            "ja": "ケース",
+            "en": "scenario"
+          },
+          "at": "/scenarios"
+        },
+        {
+          "id": "calculation",
+          "label": {
+            "ja": "計算",
+            "en": "calculation"
+          },
+          "at": "/calculations"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "line": "pass",
+          "quantity": "pass",
+          "rate": "pass",
+          "adjustment": "not-run",
+          "work-rule": "not-run",
+          "scenario": "not-run",
+          "calculation": "not-run"
+        },
+        "unitChecks": {
+          "line": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "quantity": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "rate": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "adjustment": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          },
+          "work-rule": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          },
+          "scenario": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          },
+          "calculation": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          }
+        }
+      }
     },
     {
       "kind": "analysis",
       "label": "計算・分析ノート",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "structure"
+      "status": "declared",
+      "family": "data",
+      "iconName": "analysis",
+      "units": [
+        {
+          "id": "step",
+          "label": {
+            "ja": "手順",
+            "en": "step"
+          },
+          "at": "/steps"
+        },
+        {
+          "id": "input",
+          "label": {
+            "ja": "入力",
+            "en": "input"
+          },
+          "at": "/inputs"
+        },
+        {
+          "id": "parameter",
+          "label": {
+            "ja": "パラメータ",
+            "en": "parameter"
+          },
+          "at": "/parameters"
+        },
+        {
+          "id": "scenario",
+          "label": {
+            "ja": "シナリオ",
+            "en": "scenario"
+          },
+          "at": "/scenarios"
+        },
+        {
+          "id": "output",
+          "label": {
+            "ja": "出力",
+            "en": "output"
+          },
+          "at": "/outputs"
+        },
+        {
+          "id": "block",
+          "label": {
+            "ja": "ブロック",
+            "en": "block"
+          },
+          "at": "/blocks"
+        },
+        {
+          "id": "run",
+          "label": {
+            "ja": "実行結果",
+            "en": "run"
+          },
+          "at": "/runs"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "step": "pass",
+          "input": "pass",
+          "parameter": "not-run",
+          "scenario": "pass",
+          "output": "not-run",
+          "block": "pass",
+          "run": "not-run"
+        },
+        "unitChecks": {
+          "step": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "input": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "parameter": {
+            "added": "not-run",
+            "changed": "pass",
+            "removed": "not-run",
+            "notes": [
+              "added: no generated content the kind accepts",
+              "removed: no generated content the kind accepts"
+            ]
+          },
+          "scenario": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "output": {
+            "added": "pass",
+            "changed": "not-run",
+            "removed": "pass",
+            "notes": [
+              "changed: no field change the kind accepts"
+            ]
+          },
+          "block": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "run": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          }
+        }
+      }
     },
     {
       "kind": "business-process",
       "label": "業務プロセス",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "business-process"
+      "status": "declared",
+      "family": "diagram",
+      "iconName": "process",
+      "units": [
+        {
+          "id": "variant",
+          "label": {
+            "ja": "案",
+            "en": "variant"
+          },
+          "at": "/variants"
+        },
+        {
+          "id": "lane",
+          "label": {
+            "ja": "レーン",
+            "en": "lane"
+          },
+          "at": "/variants/*/lanes"
+        },
+        {
+          "id": "node",
+          "label": {
+            "ja": "工程",
+            "en": "step"
+          },
+          "at": "/variants/*/nodes"
+        },
+        {
+          "id": "edge",
+          "label": {
+            "ja": "接続",
+            "en": "connection"
+          },
+          "at": "/variants/*/edges"
+        },
+        {
+          "id": "route",
+          "label": {
+            "ja": "経路",
+            "en": "route"
+          },
+          "at": "/variants/*/routes"
+        },
+        {
+          "id": "comparison",
+          "label": {
+            "ja": "比較",
+            "en": "comparison"
+          },
+          "at": "/comparisons"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "business-process",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "variant": "pass",
+          "lane": "pass",
+          "node": "not-run",
+          "edge": "not-run",
+          "route": "not-run",
+          "comparison": "pass"
+        },
+        "unitChecks": {
+          "variant": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "lane": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "node": {
+            "added": "not-run",
+            "changed": "pass",
+            "removed": "not-run",
+            "notes": [
+              "added: no generated content the kind accepts",
+              "removed: no generated content the kind accepts"
+            ]
+          },
+          "edge": {
+            "added": "pass",
+            "changed": "not-run",
+            "removed": "pass",
+            "notes": [
+              "changed: no field change the kind accepts"
+            ]
+          },
+          "route": {
+            "added": "pass",
+            "changed": "not-run",
+            "removed": "pass",
+            "notes": [
+              "changed: no field change the kind accepts"
+            ]
+          },
+          "comparison": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          }
+        }
+      }
     },
     {
       "kind": "business-finance",
       "label": "事業収支シミュレーション",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "business-finance"
+      "status": "declared",
+      "family": "sheet",
+      "iconName": "finance",
+      "units": [
+        {
+          "id": "driver",
+          "label": {
+            "ja": "前提",
+            "en": "assumption"
+          },
+          "at": "/drivers"
+        },
+        {
+          "id": "formula",
+          "label": {
+            "ja": "計算式",
+            "en": "formula"
+          },
+          "at": "/formulas"
+        },
+        {
+          "id": "account",
+          "label": {
+            "ja": "科目",
+            "en": "account"
+          },
+          "at": "/accounts"
+        },
+        {
+          "id": "scenario",
+          "label": {
+            "ja": "シナリオ",
+            "en": "scenario"
+          },
+          "at": "/scenarios"
+        },
+        {
+          "id": "opening-settlement",
+          "label": {
+            "ja": "期首の精算",
+            "en": "opening settlement"
+          },
+          "at": "/openingSettlements"
+        },
+        {
+          "id": "capital-event",
+          "label": {
+            "ja": "資金の出入り",
+            "en": "capital event"
+          },
+          "at": "/capitalEvents"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "business-finance",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "driver": "not-run",
+          "formula": "pass",
+          "account": "not-run",
+          "scenario": "not-run",
+          "opening-settlement": "not-run",
+          "capital-event": "not-run"
+        },
+        "unitChecks": {
+          "driver": {
+            "added": "pass",
+            "changed": "not-run",
+            "removed": "pass",
+            "notes": [
+              "changed: no field change the kind accepts"
+            ]
+          },
+          "formula": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "account": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "added: no generated content the kind accepts",
+              "changed: no field change the kind accepts",
+              "removed: no generated content the kind accepts"
+            ]
+          },
+          "scenario": {
+            "added": "pass",
+            "changed": "not-run",
+            "removed": "pass",
+            "notes": [
+              "changed: no field change the kind accepts"
+            ]
+          },
+          "opening-settlement": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          },
+          "capital-event": {
+            "added": "pass",
+            "changed": "not-run",
+            "removed": "pass",
+            "notes": [
+              "changed: no field change the kind accepts"
+            ]
+          }
+        }
+      }
     },
     {
       "kind": "kpi-tree",
       "label": "KPIツリー",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "kpi-tree"
+      "status": "declared",
+      "family": "diagram",
+      "iconName": "kpi",
+      "units": [
+        {
+          "id": "metric",
+          "label": {
+            "ja": "指標",
+            "en": "metric"
+          },
+          "at": "/metrics"
+        },
+        {
+          "id": "definition",
+          "label": {
+            "ja": "定義",
+            "en": "definition"
+          },
+          "at": "/definitions"
+        },
+        {
+          "id": "population",
+          "label": {
+            "ja": "母集団",
+            "en": "population"
+          },
+          "at": "/populations"
+        },
+        {
+          "id": "coverage",
+          "label": {
+            "ja": "対象範囲",
+            "en": "coverage"
+          },
+          "at": "/coverages"
+        },
+        {
+          "id": "equivalent-definition",
+          "label": {
+            "ja": "同等の定義",
+            "en": "equivalent definition"
+          },
+          "at": "/equivalentDefinitions"
+        },
+        {
+          "id": "observation",
+          "label": {
+            "ja": "実績値",
+            "en": "observation"
+          },
+          "at": "/observations"
+        },
+        {
+          "id": "evidence",
+          "label": {
+            "ja": "根拠",
+            "en": "evidence"
+          },
+          "at": "/evidence"
+        },
+        {
+          "id": "display-link",
+          "label": {
+            "ja": "表示の結び付け",
+            "en": "display link"
+          },
+          "at": "/displayLinks"
+        },
+        {
+          "id": "hypothesis",
+          "label": {
+            "ja": "仮説",
+            "en": "hypothesis"
+          },
+          "at": "/hypotheses"
+        },
+        {
+          "id": "initiative-link",
+          "label": {
+            "ja": "施策の結び付け",
+            "en": "initiative link"
+          },
+          "at": "/initiativeLinks"
+        },
+        {
+          "id": "scenario",
+          "label": {
+            "ja": "シナリオ",
+            "en": "scenario"
+          },
+          "at": "/scenarios"
+        }
+      ],
+      "countsByElementId": true,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "kpi-tree",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "metric": "not-run",
+          "definition": "pass",
+          "population": "pass",
+          "coverage": "not-run",
+          "equivalent-definition": "not-run",
+          "observation": "not-run",
+          "evidence": "pass",
+          "display-link": "not-run",
+          "hypothesis": "not-run",
+          "initiative-link": "not-run",
+          "scenario": "pass"
+        },
+        "unitChecks": {
+          "metric": {
+            "added": "not-run",
+            "changed": "pass",
+            "removed": "not-run",
+            "notes": [
+              "added: no generated content the kind accepts",
+              "removed: no generated content the kind accepts"
+            ]
+          },
+          "definition": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "population": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "coverage": {
+            "added": "pass",
+            "changed": "not-run",
+            "removed": "pass",
+            "notes": [
+              "changed: no field change the kind accepts"
+            ]
+          },
+          "equivalent-definition": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          },
+          "observation": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "pass",
+            "notes": [
+              "added: no generated content the kind accepts",
+              "changed: no field change the kind accepts"
+            ]
+          },
+          "evidence": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "display-link": {
+            "added": "not-run",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": [
+              "added: no generated content the kind accepts"
+            ]
+          },
+          "hypothesis": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          },
+          "initiative-link": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          },
+          "scenario": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          }
+        }
+      }
     },
     {
       "kind": "animation",
       "label": "Animation",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "structure"
+      "status": "declared",
+      "family": "video",
+      "iconName": "animation",
+      "units": [
+        {
+          "id": "composition",
+          "label": {
+            "ja": "コンポジション",
+            "en": "composition"
+          },
+          "at": "/compositions"
+        },
+        {
+          "id": "layer",
+          "label": {
+            "ja": "レイヤー",
+            "en": "layer"
+          },
+          "at": "/compositions/*/layers"
+        },
+        {
+          "id": "asset",
+          "label": {
+            "ja": "素材",
+            "en": "asset"
+          },
+          "at": "/assets"
+        },
+        {
+          "id": "source",
+          "label": {
+            "ja": "出典",
+            "en": "source"
+          },
+          "at": "/sources"
+        },
+        {
+          "id": "public-input",
+          "label": {
+            "ja": "公開入力",
+            "en": "public input"
+          },
+          "at": "/publicInputs"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "composition": "pass",
+          "layer": "pass",
+          "asset": "not-run",
+          "source": "not-run",
+          "public-input": "not-run"
+        },
+        "unitChecks": {
+          "composition": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "layer": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "asset": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          },
+          "source": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          },
+          "public-input": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          }
+        }
+      }
     },
     {
       "kind": "fiction-map",
       "label": "Fiction Map",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "structure"
+      "status": "declared",
+      "family": "map",
+      "iconName": "map",
+      "units": [
+        {
+          "id": "feature",
+          "label": {
+            "ja": "地物",
+            "en": "feature"
+          },
+          "at": "/features"
+        },
+        {
+          "id": "layer",
+          "label": {
+            "ja": "レイヤー",
+            "en": "layer"
+          },
+          "at": "/layers"
+        },
+        {
+          "id": "view",
+          "label": {
+            "ja": "視点",
+            "en": "view"
+          },
+          "at": "/namedViews"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "feature": "pass",
+          "layer": "pass",
+          "view": "not-run"
+        },
+        "unitChecks": {
+          "feature": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "layer": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "view": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          }
+        }
+      }
     },
     {
       "kind": "geo",
       "label": "Geo",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "structure"
+      "status": "declared",
+      "family": "map",
+      "iconName": "map",
+      "units": [
+        {
+          "id": "feature",
+          "label": {
+            "ja": "地物",
+            "en": "feature"
+          },
+          "at": "/layers/*/features"
+        },
+        {
+          "id": "layer",
+          "label": {
+            "ja": "レイヤー",
+            "en": "layer"
+          },
+          "at": "/layers"
+        },
+        {
+          "id": "source",
+          "label": {
+            "ja": "出典",
+            "en": "source"
+          },
+          "at": "/sources"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "feature": "pass",
+          "layer": "not-run",
+          "source": "not-run"
+        },
+        "unitChecks": {
+          "feature": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "layer": {
+            "added": "not-run",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": [
+              "added: no generated content the kind accepts"
+            ]
+          },
+          "source": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          }
+        }
+      }
     },
     {
       "kind": "structured-graph",
@@ -116,16 +1058,133 @@
           "declaration": "pass",
           "counted": "pass",
           "deterministic": "pass",
-          "no-change": "pass"
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "node": "pass",
+          "edge": "pass",
+          "section": "not-run"
+        },
+        "unitChecks": {
+          "node": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "edge": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "section": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          }
         }
       }
     },
     {
       "kind": "react-ui",
       "label": "React UI",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "structure"
+      "status": "declared",
+      "family": "design",
+      "iconName": "design",
+      "units": [
+        {
+          "id": "node",
+          "label": {
+            "ja": "画面の部品",
+            "en": "UI node"
+          },
+          "at": "/nodes"
+        },
+        {
+          "id": "component",
+          "label": {
+            "ja": "コンポーネント",
+            "en": "component"
+          },
+          "at": "/components"
+        },
+        {
+          "id": "breakpoint",
+          "label": {
+            "ja": "画面幅",
+            "en": "breakpoint"
+          },
+          "at": "/breakpoints"
+        },
+        {
+          "id": "dependency",
+          "label": {
+            "ja": "依存",
+            "en": "dependency"
+          },
+          "at": "/environment/dependencies"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "node": "pass",
+          "component": "not-run",
+          "breakpoint": "not-run",
+          "dependency": "not-run"
+        },
+        "unitChecks": {
+          "node": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "component": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "pass",
+            "notes": [
+              "added: no generated content the kind accepts",
+              "changed: no field change the kind accepts"
+            ]
+          },
+          "breakpoint": {
+            "added": "not-run",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": [
+              "added: no generated content the kind accepts"
+            ]
+          },
+          "dependency": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "added: no generated content the kind accepts",
+              "changed: no field change the kind accepts",
+              "removed: no generated content the kind accepts"
+            ]
+          }
+        }
+      }
     },
     {
       "kind": "document",
@@ -139,7 +1198,8 @@
           "label": {
             "ja": "段落",
             "en": "paragraph"
-          }
+          },
+          "at": "/blocks"
         }
       ],
       "countsByElementId": true,
@@ -152,7 +1212,19 @@
           "declaration": "pass",
           "counted": "pass",
           "deterministic": "pass",
-          "no-change": "pass"
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "block": "pass"
+        },
+        "unitChecks": {
+          "block": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          }
         }
       }
     },
@@ -168,14 +1240,16 @@
           "label": {
             "ja": "行",
             "en": "row"
-          }
+          },
+          "at": "/rows"
         },
         {
           "id": "column",
           "label": {
             "ja": "列",
             "en": "column"
-          }
+          },
+          "at": "/columns"
         }
       ],
       "countsByElementId": true,
@@ -188,23 +1262,104 @@
           "declaration": "pass",
           "counted": "pass",
           "deterministic": "pass",
-          "no-change": "pass"
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "row": "pass",
+          "column": "not-run"
+        },
+        "unitChecks": {
+          "row": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "column": {
+            "added": "not-run",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": [
+              "added: no generated content the kind accepts"
+            ]
+          }
         }
       }
     },
     {
       "kind": "review",
       "label": "Code Review",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "structure"
+      "status": "declared",
+      "family": "code",
+      "iconName": "review",
+      "units": [
+        {
+          "id": "file",
+          "label": {
+            "ja": "ファイル",
+            "en": "file"
+          },
+          "at": "/files"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "not-run",
+          "deterministic": "not-run",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "file": "pass"
+        },
+        "unitChecks": {
+          "file": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          }
+        }
+      }
     },
     {
       "kind": "file",
       "label": "File Viewer",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "structure"
+      "status": "declared",
+      "family": "other",
+      "iconName": "file",
+      "units": [
+        {
+          "id": "file",
+          "label": {
+            "ja": "ファイル",
+            "en": "file"
+          }
+        }
+      ],
+      "countsByElementId": true,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "not-run",
+          "deterministic": "not-run",
+          "no-change": "pass",
+          "units": "not-run"
+        },
+        "units": {},
+        "unitChecks": {}
+      }
     },
     {
       "kind": "whiteboard",
@@ -218,14 +1373,16 @@
           "label": {
             "ja": "要素",
             "en": "item"
-          }
+          },
+          "at": "/nodes"
         },
         {
           "id": "connector",
           "label": {
             "ja": "線",
             "en": "connector"
-          }
+          },
+          "at": "/connectors"
         }
       ],
       "countsByElementId": true,
@@ -238,7 +1395,26 @@
           "declaration": "pass",
           "counted": "pass",
           "deterministic": "pass",
-          "no-change": "pass"
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "item": "pass",
+          "connector": "pass"
+        },
+        "unitChecks": {
+          "item": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "connector": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          }
         }
       }
     },
@@ -268,16 +1444,70 @@
           "declaration": "pass",
           "counted": "pass",
           "deterministic": "pass",
-          "no-change": "pass"
+          "no-change": "pass",
+          "units": "not-run"
+        },
+        "units": {
+          "node": "not-run"
+        },
+        "unitChecks": {
+          "node": {
+            "added": "not-run",
+            "changed": "pass",
+            "removed": "not-run",
+            "notes": [
+              "added: no generated content the kind accepts",
+              "removed: no generated content the kind accepts"
+            ]
+          }
         }
       }
     },
     {
       "kind": "design",
       "label": "Design",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "design"
+      "status": "declared",
+      "family": "design",
+      "iconName": "design",
+      "units": [
+        {
+          "id": "layer",
+          "label": {
+            "ja": "レイヤー",
+            "en": "layer"
+          }
+        },
+        {
+          "id": "component-layer",
+          "label": {
+            "ja": "コンポーネントのレイヤー",
+            "en": "component layer"
+          }
+        },
+        {
+          "id": "override",
+          "label": {
+            "ja": "インスタンスの上書き",
+            "en": "instance override"
+          }
+        }
+      ],
+      "countsByElementId": true,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "design",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "not-run"
+        },
+        "units": {},
+        "unitChecks": {}
+      }
     },
     {
       "kind": "slide",
@@ -305,7 +1535,19 @@
           "declaration": "pass",
           "counted": "pass",
           "deterministic": "pass",
-          "no-change": "pass"
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "slide": "pass"
+        },
+        "unitChecks": {
+          "slide": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          }
         }
       }
     },
@@ -321,7 +1563,8 @@
           "label": {
             "ja": "予定",
             "en": "event"
-          }
+          },
+          "at": "/events"
         }
       ],
       "countsByElementId": true,
@@ -334,93 +1577,1341 @@
           "declaration": "pass",
           "counted": "pass",
           "deterministic": "pass",
-          "no-change": "pass"
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "event": "pass"
+        },
+        "unitChecks": {
+          "event": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          }
         }
       }
     },
     {
       "kind": "cad",
       "label": "3D CAD",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "structure"
+      "status": "declared",
+      "family": "cad",
+      "iconName": "cad",
+      "units": [
+        {
+          "id": "feature",
+          "label": {
+            "ja": "形状操作",
+            "en": "feature"
+          },
+          "at": "/features"
+        },
+        {
+          "id": "sketch",
+          "label": {
+            "ja": "スケッチ",
+            "en": "sketch"
+          },
+          "at": "/sketches"
+        },
+        {
+          "id": "profile",
+          "label": {
+            "ja": "断面",
+            "en": "profile"
+          },
+          "at": "/profiles"
+        },
+        {
+          "id": "parameter",
+          "label": {
+            "ja": "寸法",
+            "en": "parameter"
+          },
+          "at": "/parameters"
+        },
+        {
+          "id": "body",
+          "label": {
+            "ja": "ボディ",
+            "en": "body"
+          },
+          "at": "/bodies"
+        },
+        {
+          "id": "part",
+          "label": {
+            "ja": "部品",
+            "en": "part"
+          },
+          "at": "/parts"
+        },
+        {
+          "id": "component",
+          "label": {
+            "ja": "配置",
+            "en": "placed part"
+          },
+          "at": "/components"
+        },
+        {
+          "id": "joint",
+          "label": {
+            "ja": "ジョイント",
+            "en": "joint"
+          },
+          "at": "/joints"
+        },
+        {
+          "id": "view",
+          "label": {
+            "ja": "視点",
+            "en": "view"
+          },
+          "at": "/namedViews"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "feature": "pass",
+          "sketch": "not-run",
+          "profile": "pass",
+          "parameter": "pass",
+          "body": "not-run",
+          "part": "not-run",
+          "component": "not-run",
+          "joint": "not-run",
+          "view": "not-run"
+        },
+        "unitChecks": {
+          "feature": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "sketch": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          },
+          "profile": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "parameter": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "body": {
+            "added": "not-run",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": [
+              "added: no generated content the kind accepts"
+            ]
+          },
+          "part": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          },
+          "component": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          },
+          "joint": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          },
+          "view": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          }
+        }
+      }
     },
     {
       "kind": "bim",
       "label": "Building",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "structure"
+      "status": "declared",
+      "family": "bim",
+      "iconName": "bim",
+      "units": [
+        {
+          "id": "member",
+          "label": {
+            "ja": "部材",
+            "en": "building element"
+          },
+          "at": "/elements"
+        },
+        {
+          "id": "level",
+          "label": {
+            "ja": "階",
+            "en": "level"
+          },
+          "at": "/levels"
+        },
+        {
+          "id": "grid",
+          "label": {
+            "ja": "通り芯",
+            "en": "grid"
+          },
+          "at": "/grids"
+        },
+        {
+          "id": "type",
+          "label": {
+            "ja": "タイプ",
+            "en": "type"
+          },
+          "at": "/types"
+        },
+        {
+          "id": "material",
+          "label": {
+            "ja": "材料",
+            "en": "material"
+          },
+          "at": "/materials"
+        },
+        {
+          "id": "join",
+          "label": {
+            "ja": "取り合い",
+            "en": "join"
+          },
+          "at": "/joins"
+        },
+        {
+          "id": "view",
+          "label": {
+            "ja": "ビュー",
+            "en": "view"
+          },
+          "at": "/views"
+        },
+        {
+          "id": "property-set",
+          "label": {
+            "ja": "属性セット",
+            "en": "property set"
+          },
+          "at": "/propertySets"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "member": "pass",
+          "level": "not-run",
+          "grid": "not-run",
+          "type": "pass",
+          "material": "pass",
+          "join": "not-run",
+          "view": "not-run",
+          "property-set": "not-run"
+        },
+        "unitChecks": {
+          "member": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "level": {
+            "added": "not-run",
+            "changed": "pass",
+            "removed": "not-run",
+            "notes": [
+              "added: no generated content the kind accepts",
+              "removed: no generated content the kind accepts"
+            ]
+          },
+          "grid": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          },
+          "type": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "material": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "join": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "pass",
+            "notes": [
+              "added: no generated content the kind accepts",
+              "changed: no field change the kind accepts"
+            ]
+          },
+          "view": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          },
+          "property-set": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          }
+        }
+      }
     },
     {
       "kind": "character",
       "label": "Character",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "structure"
+      "status": "declared",
+      "family": "other",
+      "iconName": "character",
+      "units": [
+        {
+          "id": "part",
+          "label": {
+            "ja": "パーツ",
+            "en": "part"
+          },
+          "at": "/parts"
+        },
+        {
+          "id": "skeleton",
+          "label": {
+            "ja": "骨格",
+            "en": "skeleton"
+          },
+          "at": "/skeletons"
+        },
+        {
+          "id": "skin",
+          "label": {
+            "ja": "スキン",
+            "en": "skin"
+          },
+          "at": "/skins"
+        },
+        {
+          "id": "morph",
+          "label": {
+            "ja": "モーフ",
+            "en": "morph"
+          },
+          "at": "/morphs"
+        },
+        {
+          "id": "action",
+          "label": {
+            "ja": "動き",
+            "en": "action"
+          },
+          "at": "/actions"
+        },
+        {
+          "id": "prop",
+          "label": {
+            "ja": "小道具",
+            "en": "prop"
+          },
+          "at": "/props"
+        },
+        {
+          "id": "material",
+          "label": {
+            "ja": "材質",
+            "en": "material"
+          },
+          "at": "/materials"
+        },
+        {
+          "id": "asset",
+          "label": {
+            "ja": "素材",
+            "en": "asset"
+          },
+          "at": "/assets"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "part": "pass",
+          "skeleton": "pass",
+          "skin": "not-run",
+          "morph": "pass",
+          "action": "not-run",
+          "prop": "not-run",
+          "material": "pass",
+          "asset": "pass"
+        },
+        "unitChecks": {
+          "part": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "skeleton": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "skin": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "pass",
+            "notes": [
+              "added: no generated content the kind accepts",
+              "changed: no field change the kind accepts"
+            ]
+          },
+          "morph": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "action": {
+            "added": "not-run",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": [
+              "added: no generated content the kind accepts"
+            ]
+          },
+          "prop": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          },
+          "material": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "asset": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          }
+        }
+      }
     },
     {
       "kind": "simulation",
       "label": "Structural analysis",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "structure"
+      "status": "declared",
+      "family": "cad",
+      "iconName": "simulation",
+      "units": [
+        {
+          "id": "load",
+          "label": {
+            "ja": "荷重",
+            "en": "load"
+          },
+          "at": "/loads"
+        },
+        {
+          "id": "constraint",
+          "label": {
+            "ja": "拘束",
+            "en": "constraint"
+          },
+          "at": "/constraints"
+        },
+        {
+          "id": "study",
+          "label": {
+            "ja": "解析",
+            "en": "study"
+          },
+          "at": "/studies"
+        },
+        {
+          "id": "material",
+          "label": {
+            "ja": "材料",
+            "en": "material"
+          },
+          "at": "/materials"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "load": "pass",
+          "constraint": "pass",
+          "study": "pass",
+          "material": "pass"
+        },
+        "unitChecks": {
+          "load": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "constraint": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "study": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "material": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          }
+        }
+      }
     },
     {
       "kind": "construction",
       "label": "Construction schedule",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "structure"
+      "status": "declared",
+      "family": "bim",
+      "iconName": "construction",
+      "units": [
+        {
+          "id": "task",
+          "label": {
+            "ja": "作業",
+            "en": "task"
+          },
+          "at": "/tasks"
+        },
+        {
+          "id": "earthwork",
+          "label": {
+            "ja": "土工",
+            "en": "earthwork"
+          },
+          "at": "/site/earthworks"
+        },
+        {
+          "id": "temporary",
+          "label": {
+            "ja": "仮設",
+            "en": "temporary work"
+          },
+          "at": "/site/temporaries"
+        },
+        {
+          "id": "crane",
+          "label": {
+            "ja": "クレーン",
+            "en": "crane"
+          },
+          "at": "/site/cranes"
+        },
+        {
+          "id": "lift",
+          "label": {
+            "ja": "揚重",
+            "en": "lift"
+          },
+          "at": "/site/lifts"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "task": "pass",
+          "earthwork": "pass",
+          "temporary": "pass",
+          "crane": "pass",
+          "lift": "not-run"
+        },
+        "unitChecks": {
+          "task": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "earthwork": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "temporary": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "crane": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "lift": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "pass",
+            "notes": [
+              "added: no generated content the kind accepts",
+              "changed: no field change the kind accepts"
+            ]
+          }
+        }
+      }
     },
     {
       "kind": "pcb",
       "label": "Circuit board",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "structure"
+      "status": "declared",
+      "family": "cad",
+      "iconName": "circuit",
+      "units": [
+        {
+          "id": "component",
+          "label": {
+            "ja": "部品",
+            "en": "component"
+          },
+          "at": "/components"
+        },
+        {
+          "id": "track",
+          "label": {
+            "ja": "配線",
+            "en": "track"
+          },
+          "at": "/tracks"
+        },
+        {
+          "id": "via",
+          "label": {
+            "ja": "ビア",
+            "en": "via"
+          },
+          "at": "/vias"
+        },
+        {
+          "id": "zone",
+          "label": {
+            "ja": "ベタ",
+            "en": "zone"
+          },
+          "at": "/zones"
+        },
+        {
+          "id": "net",
+          "label": {
+            "ja": "ネット",
+            "en": "net"
+          },
+          "at": "/nets"
+        },
+        {
+          "id": "net-class",
+          "label": {
+            "ja": "ネットクラス",
+            "en": "net class"
+          },
+          "at": "/netClasses"
+        },
+        {
+          "id": "footprint",
+          "label": {
+            "ja": "フットプリント",
+            "en": "footprint"
+          },
+          "at": "/footprints"
+        },
+        {
+          "id": "hole",
+          "label": {
+            "ja": "穴",
+            "en": "hole"
+          },
+          "at": "/holes"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "component": "pass",
+          "track": "pass",
+          "via": "pass",
+          "zone": "pass",
+          "net": "not-run",
+          "net-class": "pass",
+          "footprint": "pass",
+          "hole": "not-run"
+        },
+        "unitChecks": {
+          "component": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "track": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "via": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "zone": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "net": {
+            "added": "not-run",
+            "changed": "pass",
+            "removed": "not-run",
+            "notes": [
+              "added: no generated content the kind accepts",
+              "removed: no generated content the kind accepts"
+            ]
+          },
+          "net-class": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "footprint": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "hole": {
+            "added": "not-run",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": [
+              "added: no generated content the kind accepts"
+            ]
+          }
+        }
+      }
     },
     {
       "kind": "schematic",
       "label": "Schematic",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "structure"
+      "status": "declared",
+      "family": "diagram",
+      "iconName": "circuit",
+      "units": [
+        {
+          "id": "part",
+          "label": {
+            "ja": "部品",
+            "en": "part"
+          },
+          "at": "/parts"
+        },
+        {
+          "id": "wire",
+          "label": {
+            "ja": "配線",
+            "en": "wire"
+          },
+          "at": "/wires"
+        },
+        {
+          "id": "label",
+          "label": {
+            "ja": "ラベル",
+            "en": "label"
+          },
+          "at": "/labels"
+        },
+        {
+          "id": "junction",
+          "label": {
+            "ja": "接続点",
+            "en": "junction"
+          },
+          "at": "/junctions"
+        },
+        {
+          "id": "power",
+          "label": {
+            "ja": "電源",
+            "en": "power"
+          },
+          "at": "/powers"
+        },
+        {
+          "id": "symbol",
+          "label": {
+            "ja": "記号",
+            "en": "symbol"
+          },
+          "at": "/symbols"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "part": "not-run",
+          "wire": "not-run",
+          "label": "not-run",
+          "junction": "not-run",
+          "power": "not-run",
+          "symbol": "pass"
+        },
+        "unitChecks": {
+          "part": {
+            "added": "not-run",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": [
+              "added: no generated content the kind accepts"
+            ]
+          },
+          "wire": {
+            "added": "pass",
+            "changed": "not-run",
+            "removed": "pass",
+            "notes": [
+              "changed: no field change the kind accepts"
+            ]
+          },
+          "label": {
+            "added": "pass",
+            "changed": "not-run",
+            "removed": "pass",
+            "notes": [
+              "changed: no field change the kind accepts"
+            ]
+          },
+          "junction": {
+            "added": "pass",
+            "changed": "not-run",
+            "removed": "pass",
+            "notes": [
+              "changed: no field change the kind accepts"
+            ]
+          },
+          "power": {
+            "added": "pass",
+            "changed": "not-run",
+            "removed": "pass",
+            "notes": [
+              "changed: no field change the kind accepts"
+            ]
+          },
+          "symbol": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          }
+        }
+      }
     },
     {
       "kind": "ladder",
       "label": "Ladder",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "structure"
+      "status": "declared",
+      "family": "diagram",
+      "iconName": "circuit",
+      "units": [
+        {
+          "id": "rung",
+          "label": {
+            "ja": "ラング",
+            "en": "rung"
+          },
+          "at": "/rungs"
+        },
+        {
+          "id": "variable",
+          "label": {
+            "ja": "変数",
+            "en": "variable"
+          },
+          "at": "/variables"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "rung": "pass",
+          "variable": "not-run"
+        },
+        "unitChecks": {
+          "rung": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "variable": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "added: no generated content the kind accepts",
+              "changed: no field change the kind accepts",
+              "removed: no generated content the kind accepts"
+            ]
+          }
+        }
+      }
     },
     {
       "kind": "cosim",
       "label": "Co-simulation",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "structure"
+      "status": "declared",
+      "family": "other",
+      "iconName": "circuit",
+      "units": [
+        {
+          "id": "binding",
+          "label": {
+            "ja": "結び付け",
+            "en": "binding"
+          },
+          "at": "/bindings"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "not-run"
+        },
+        "units": {
+          "binding": "not-run"
+        },
+        "unitChecks": {
+          "binding": {
+            "added": "not-run",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": [
+              "added: no generated content the kind accepts"
+            ]
+          }
+        }
+      }
     },
     {
       "kind": "drawing",
       "label": "Drawing",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "structure"
+      "status": "declared",
+      "family": "cad",
+      "iconName": "drawing",
+      "units": [
+        {
+          "id": "sheet",
+          "label": {
+            "ja": "図面",
+            "en": "sheet"
+          },
+          "at": "/sheets"
+        },
+        {
+          "id": "view",
+          "label": {
+            "ja": "図",
+            "en": "view"
+          },
+          "at": "/views"
+        },
+        {
+          "id": "annotation",
+          "label": {
+            "ja": "注記",
+            "en": "annotation"
+          },
+          "at": "/annotations"
+        },
+        {
+          "id": "source",
+          "label": {
+            "ja": "参照モデル",
+            "en": "source model"
+          },
+          "at": "/sources"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "sheet": "pass",
+          "view": "not-run",
+          "annotation": "pass",
+          "source": "not-run"
+        },
+        "unitChecks": {
+          "sheet": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "view": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          },
+          "annotation": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "source": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          }
+        }
+      }
     },
     {
       "kind": "factory",
       "label": "Factory",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "structure"
+      "status": "declared",
+      "family": "diagram",
+      "iconName": "factory",
+      "units": [
+        {
+          "id": "object",
+          "label": {
+            "ja": "設備",
+            "en": "object"
+          },
+          "at": "/objects"
+        },
+        {
+          "id": "link",
+          "label": {
+            "ja": "搬送",
+            "en": "link"
+          },
+          "at": "/links"
+        },
+        {
+          "id": "product",
+          "label": {
+            "ja": "製品",
+            "en": "product"
+          },
+          "at": "/products"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "object": "pass",
+          "link": "not-run",
+          "product": "pass"
+        },
+        "unitChecks": {
+          "object": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "link": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "pass",
+            "notes": [
+              "added: no generated content the kind accepts",
+              "changed: no field change the kind accepts"
+            ]
+          },
+          "product": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          }
+        }
+      }
     },
     {
       "kind": "workflow-definition",
       "label": "Workflow Definition",
-      "status": "planned",
-      "stage": "D2",
-      "reviewDiff": "structure"
+      "status": "declared",
+      "family": "diagram",
+      "iconName": "workflow",
+      "units": [
+        {
+          "id": "phase",
+          "label": {
+            "ja": "フェーズ",
+            "en": "phase"
+          },
+          "at": "/phases"
+        },
+        {
+          "id": "deliverable",
+          "label": {
+            "ja": "成果物",
+            "en": "deliverable"
+          },
+          "at": "/deliverables"
+        },
+        {
+          "id": "acceptance",
+          "label": {
+            "ja": "受け入れ条件",
+            "en": "acceptance condition"
+          },
+          "at": "/acceptance"
+        },
+        {
+          "id": "gate",
+          "label": {
+            "ja": "ゲート",
+            "en": "gate"
+          },
+          "at": "/gates"
+        }
+      ],
+      "countsByElementId": false,
+      "preview": {
+        "capability": "none"
+      },
+      "reviewDiff": "structure",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "phase": "pass",
+          "deliverable": "not-run",
+          "acceptance": "not-run",
+          "gate": "pass"
+        },
+        "unitChecks": {
+          "phase": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "deliverable": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          },
+          "acceptance": {
+            "added": "not-run",
+            "changed": "not-run",
+            "removed": "not-run",
+            "notes": [
+              "no member to copy"
+            ]
+          },
+          "gate": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          }
+        }
+      }
     }
   ]
 }
