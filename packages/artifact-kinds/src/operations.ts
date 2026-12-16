@@ -67,6 +67,12 @@ export interface KindConformance<C> {
   operations?: readonly OperationRequest[];
   /** Or made from the sample content (for kinds whose vocabulary comes from the Host). */
   operationsFor?(content: C): readonly OperationRequest[];
+  /**
+   * A content with members in the collections `content()` leaves empty, for the display unit
+   * check (docs/deliverable-display-design.md) only: each declared unit is checked on the first of
+   * the sample, its changed sample and this content that has a member of it.
+   */
+  unitContent?(): C | Promise<C>;
   /** Operations that change a place the kind does not open, or why none can. */
   outside: ConformanceSample<readonly OperationRequest[]>;
   /**

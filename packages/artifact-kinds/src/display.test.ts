@@ -4,6 +4,7 @@ import { registerKind, defineKind } from './index';
 import {
   DISPLAY_CONTRACT,
   displayConformanceReport,
+  kindDisplayConformanceReport,
   displayOf,
   displayProblems,
   formatChangeSummary,
@@ -671,5 +672,183 @@ describe('deliverable display: same IDs under object keys', () => {
     const before: O = { groups: { A: { id: 'same', value: 1 }, B: { id: 'same', value: 1 } } };
     const after: O = { groups: { A: { id: 'same', value: 2 }, B: { id: 'same', value: 2 } } };
     expect(formatChangeSummary(summarizeChange(kind, before, after))).toBe('2要素を修正');
+  });
+});
+
+describe('deliverable display: sample changes, companions and unit contents a kind declares', () => {
+  // A tree: every node but the root has exactly one parent, and node IDs are `n<number>`.
+  type T = { rootId: string; nodes: Record<string, { id: string; text: string; kids: string[] }> };
+  const tree = (c: unknown): c is T => {
+    const t = c as T;
+    const ids = Object.keys(t.nodes);
+    const parents = new Map(ids.map((id) => [id, 0]));
+    for (const n of Object.values(t.nodes))
+      for (const k of n.kids) parents.set(k, (parents.get(k) ?? 99) + 1);
+    return (
+      ids.every((id) => /^n\d+$/.test(id) && t.nodes[id].id === id) &&
+      [...parents].every(([id, n]) => n === (id === t.rootId ? 0 : 1))
+    );
+  };
+  const content: T = {
+    rootId: 'n1',
+    nodes: {
+      n1: { id: 'n1', text: 'root', kids: ['n2'] },
+      n2: { id: 'n2', text: 'leaf', kids: [] },
+    },
+  };
+  // A new node gets an ID of the tree's form and hangs under the root.
+  const hang = (copy: unknown, _id: string, whole: unknown) => {
+    const t = whole as T;
+    let n = 1;
+    while (t.nodes[`n${n}`]) n++;
+    t.nodes[t.rootId].kids.push(`n${n}`);
+    return { ...(copy as object), id: `n${n}`, kids: [] };
+  };
+  const nodeUnit = { id: 'node', label: { ja: 'ノード', en: 'node' }, at: '/nodes' };
+  const report = (units: KindDisplay['units']) =>
+    displayConformanceReport(
+      { kind: 't', validate: tree, display: { family: 'diagram', units } },
+      undefined,
+      content,
+    );
+
+  it('a new member that always changes its parent passes only with that companion declared', () => {
+    // Without a way to make a valid new node, adding is not run.
+    expect(report([nodeUnit]).unitChecks.node).toMatchObject({ added: 'not-run' });
+    // The new node is valid, but its parent changes too: 1 added and 1 changed is not "1 added".
+    expect(report([{ ...nodeUnit, sampleMember: hang }]).unitChecks.node).toMatchObject({
+      added: 'fail',
+      changed: 'pass',
+      removed: 'fail',
+    });
+    const declared = report([
+      { ...nodeUnit, sampleMember: hang, companions: [{ unit: 'node', changed: 1 }] },
+    ]);
+    expect(declared.unitChecks.node).toMatchObject({
+      added: 'pass',
+      changed: 'pass',
+      removed: 'pass',
+    });
+    expect(declared.units.node).toBe('pass');
+    // A companion count that does not happen fails.
+    expect(
+      report([{ ...nodeUnit, sampleMember: hang, companions: [{ unit: 'node', changed: 2 }] }])
+        .units.node,
+    ).toBe('fail');
+  });
+
+  it('a member with only references to change is checked with the change the kind declares', () => {
+    type L = { rows: { id: string; to: string; style: 'solid' | 'dashed' }[] };
+    const valid = (c: unknown): c is L =>
+      (c as L).rows.every((r) => r.to === 'x' && ['solid', 'dashed'].includes(r.style));
+    const rows: L = { rows: [{ id: 'a', to: 'x', style: 'solid' }] };
+    const unit = { id: 'row', label: { ja: '行', en: 'row' }, at: '/rows' };
+    const check = (u: NonNullable<KindDisplay['units']>[number]) =>
+      displayConformanceReport(
+        { kind: 'l', validate: valid, display: { family: 'data', units: [u] } },
+        undefined,
+        rows,
+      ).unitChecks.row;
+    expect(check(unit).changed).toBe('not-run');
+    const restyle = (copy: unknown) => ({ ...(copy as object), style: 'dashed' });
+    expect(check({ ...unit, sampleChange: restyle })).toMatchObject({
+      added: 'pass',
+      changed: 'pass',
+      removed: 'pass',
+    });
+    // A declared change the kind does not accept is still not run, never passed.
+    expect(
+      check({ ...unit, sampleChange: (c) => ({ ...(c as object), style: 'wavy' }) }),
+    ).toMatchObject({ changed: 'not-run' });
+  });
+
+  it('a unit the sample leaves empty is checked on the unit content', async () => {
+    type E = { items: { id: string; name: string }[]; notes: { id: string; text: string }[] };
+    const empty: E = { items: [{ id: 'i', name: 'item' }], notes: [] };
+    const withNotes: E = { ...empty, notes: [{ id: 'n', text: 'note' }] };
+    const display: KindDisplay = {
+      family: 'data',
+      units: [
+        { id: 'item', label: { ja: '項目', en: 'item' }, at: '/items' },
+        { id: 'note', label: { ja: '注記', en: 'note' }, at: '/notes' },
+      ],
+    };
+    const kind = { kind: 'e', validate: (c: unknown): c is E => !!c, display };
+    expect(displayConformanceReport(kind, undefined, empty).unitChecks.note.notes).toEqual([
+      'no member to copy',
+    ]);
+    expect(displayConformanceReport(kind, undefined, empty, [withNotes]).units).toEqual({
+      item: 'pass',
+      note: 'pass',
+    });
+    // A unit content the kind does not accept is not used.
+    const strict = { ...kind, validate: (c: unknown): c is E => (c as E).notes.length === 0 };
+    expect(displayConformanceReport(strict, undefined, empty, [withNotes]).units.note).toBe(
+      'not-run',
+    );
+    // The kind's conformance declares it (possibly made asynchronously).
+    const declared = await kindDisplayConformanceReport({
+      ...kind,
+      operations: {
+        declarations: [],
+        adapter: {} as never,
+        conformance: {
+          content: () => structuredClone(empty),
+          unitContent: async () => structuredClone(withNotes),
+          outside: { exempt: 'test' },
+        },
+      },
+    });
+    expect(declared.units).toEqual({ item: 'pass', note: 'pass' });
+  });
+
+  it('registering a kind keeps its sample functions and companions', () => {
+    const registered = registerKind(
+      defineKind<T>({
+        kind: 't',
+        area: 'office',
+        label: 'T',
+        icon: 'T',
+        description: '',
+        creatable: false,
+        create: () => ({ name: 't', content }),
+        validate: tree,
+        display: {
+          family: 'diagram',
+          units: [
+            {
+              ...nodeUnit,
+              sampleMember: hang,
+              sampleChange: (c) => ({ ...(c as object), text: 'renamed' }),
+              companions: [{ unit: 'node', changed: 1 }],
+            },
+          ],
+        },
+      }),
+    );
+    const unit = registered.display!.units![0];
+    expect(typeof unit.sampleChange).toBe('function');
+    expect(unit.companions).toEqual([{ unit: 'node', changed: 1 }]);
+    expect(displayConformanceReport(registered, undefined, content).units.node).toBe('pass');
+  });
+
+  it('a companion must name a unit with members and a count', () => {
+    expect(
+      displayProblems({
+        family: 'diagram',
+        units: [
+          { ...nodeUnit, companions: [{ unit: 'missing', added: 1 }] },
+          {
+            id: 'edge',
+            label: { ja: '線', en: 'edge' },
+            at: '/edges',
+            companions: [{ unit: 'node' }],
+          },
+        ],
+      }),
+    ).toEqual([
+      'unit node: companion missing is not a unit with at',
+      'unit edge: companion node needs whole counts above zero',
+    ]);
   });
 });
