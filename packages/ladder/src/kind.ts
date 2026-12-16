@@ -10,7 +10,26 @@ export const ladderKind = defineKind<LadderDocument>({
     iconName: 'circuit',
     units: [
       { id: 'rung', label: { ja: 'ラング', en: 'rung' }, at: '/rungs' },
-      { id: 'variable', label: { ja: '変数', en: 'variable' }, at: '/variables' },
+      {
+        id: 'variable',
+        label: { ja: '変数', en: 'variable' },
+        at: '/variables',
+        // Named by an IEC identifier, unique without case: the new one takes a free name.
+        sampleMember: (copy, _id, content) => {
+          const variable = copy as LadderDocument['variables'][number];
+          const names = new Set(
+            (content as LadderDocument).variables.map((v) => v.name.toUpperCase()),
+          );
+          let n = 2;
+          while (names.has(`${variable.name}_${n}`.toUpperCase())) n++;
+          return { ...variable, name: `${variable.name}_${n}` };
+        },
+        // The name is what rungs read: the comment changes instead.
+        sampleChange: (copy) => {
+          const variable = copy as LadderDocument['variables'][number];
+          return { ...variable, comment: `${variable.comment ?? ''}(display check)` };
+        },
+      },
     ],
   },
   area: 'engineering',

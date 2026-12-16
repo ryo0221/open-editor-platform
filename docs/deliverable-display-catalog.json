@@ -2250,10 +2250,10 @@
           "track": "pass",
           "via": "pass",
           "zone": "pass",
-          "net": "not-run",
+          "net": "pass",
           "net-class": "pass",
           "footprint": "pass",
-          "hole": "not-run"
+          "hole": "pass"
         },
         "unitChecks": {
           "component": {
@@ -2281,13 +2281,10 @@
             "notes": []
           },
           "net": {
-            "added": "not-run",
+            "added": "pass",
             "changed": "pass",
-            "removed": "not-run",
-            "notes": [
-              "added: no generated content the kind accepts",
-              "removed: no generated content the kind accepts"
-            ]
+            "removed": "pass",
+            "notes": []
           },
           "net-class": {
             "added": "pass",
@@ -2302,12 +2299,10 @@
             "notes": []
           },
           "hole": {
-            "added": "not-run",
+            "added": "pass",
             "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "added: no generated content the kind accepts"
-            ]
+            "notes": []
           }
         }
       }
@@ -2382,53 +2377,43 @@
           "units": "pass"
         },
         "units": {
-          "part": "not-run",
-          "wire": "not-run",
-          "label": "not-run",
-          "junction": "not-run",
-          "power": "not-run",
+          "part": "pass",
+          "wire": "pass",
+          "label": "pass",
+          "junction": "pass",
+          "power": "pass",
           "symbol": "pass"
         },
         "unitChecks": {
           "part": {
-            "added": "not-run",
+            "added": "pass",
             "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "added: no generated content the kind accepts"
-            ]
+            "notes": []
           },
           "wire": {
             "added": "pass",
-            "changed": "not-run",
+            "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "changed: no field change the kind accepts"
-            ]
+            "notes": []
           },
           "label": {
             "added": "pass",
-            "changed": "not-run",
+            "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "changed: no field change the kind accepts"
-            ]
+            "notes": []
           },
           "junction": {
             "added": "pass",
-            "changed": "not-run",
+            "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "changed: no field change the kind accepts"
-            ]
+            "notes": []
           },
           "power": {
             "added": "pass",
-            "changed": "not-run",
+            "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "changed: no field change the kind accepts"
-            ]
+            "notes": []
           },
           "symbol": {
             "added": "pass",
@@ -2478,7 +2463,7 @@
         },
         "units": {
           "rung": "pass",
-          "variable": "not-run"
+          "variable": "pass"
         },
         "unitChecks": {
           "rung": {
@@ -2488,14 +2473,10 @@
             "notes": []
           },
           "variable": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "added: no generated content the kind accepts",
-              "changed: no field change the kind accepts",
-              "removed: no generated content the kind accepts"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           }
         }
       }
@@ -2527,19 +2508,17 @@
           "counted": "pass",
           "deterministic": "pass",
           "no-change": "pass",
-          "units": "not-run"
+          "units": "pass"
         },
         "units": {
-          "binding": "not-run"
+          "binding": "pass"
         },
         "unitChecks": {
           "binding": {
-            "added": "not-run",
+            "added": "pass",
             "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "added: no generated content the kind accepts"
-            ]
+            "notes": []
           }
         }
       }
@@ -2599,9 +2578,9 @@
         },
         "units": {
           "sheet": "pass",
-          "view": "not-run",
+          "view": "pass",
           "annotation": "pass",
-          "source": "not-run"
+          "source": "pass"
         },
         "unitChecks": {
           "sheet": {
@@ -2611,12 +2590,10 @@
             "notes": []
           },
           "view": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "annotation": {
             "added": "pass",
@@ -2625,12 +2602,10 @@
             "notes": []
           },
           "source": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           }
         }
       }
@@ -2682,7 +2657,7 @@
         },
         "units": {
           "object": "pass",
-          "link": "not-run",
+          "link": "pass",
           "product": "pass"
         },
         "unitChecks": {
@@ -2693,13 +2668,10 @@
             "notes": []
           },
           "link": {
-            "added": "not-run",
-            "changed": "not-run",
+            "added": "pass",
+            "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "added: no generated content the kind accepts",
-              "changed: no field change the kind accepts"
-            ]
+            "notes": []
           },
           "product": {
             "added": "pass",
