@@ -284,10 +284,15 @@ function place(
   const units = display?.units ?? [];
   const byId = (id: string | undefined) => units.find((u) => u.id === id);
   const whole = change.kind === 'added' || change.kind === 'removed';
+  const value =
+    change.kind === 'added' ? change.after : change.kind === 'removed' ? change.before : undefined;
+  // A kind diff adds or removes members; the shared structural diff names an added or removed
+  // property by its parent's ID too, so there only a value that is the member itself counts.
+  const ownWhole = whole && (change.domain !== 'structure' || idOf(value) === change.elementId);
   const chosen = display?.unitOf ? byId(display.unitOf(change)) : undefined;
   if (chosen) {
     if (!change.elementId) return [{ unit: SETTING_UNIT, member: change.property, whole: false }];
-    return [{ unit: chosen, member: change.elementId, whole }];
+    return [{ unit: chosen, member: change.elementId, whole: ownWhole }];
   }
   // A kind with its own review diff names members by ID: the unit is the one whose collection
   // holds a member with that ID (in the content after the change, else before it).
@@ -305,14 +310,11 @@ function place(
   }
   // The longest matching `at` wins, so a kind may count members of a nested collection apart.
   let best: { unit: DisplayUnit; member: string; rest: number; depth: number } | undefined;
-  let collection: { unit: DisplayUnit; depth: number } | undefined;
   for (const unit of units) {
     if (!unit.at) continue;
     const depth = segmentsOf(unit.at).length;
     const m = memberUnder(unit.at, change.property, contents);
     if (m && (!best || depth > best.depth)) best = { unit, ...m, depth };
-    if (!m && !unit.sameMembersAs && isCollection(unit.at, change.property))
-      if (!collection || depth > collection.depth) collection = { unit, depth };
   }
   if (best) {
     const target = best.unit.sameMembersAs ? byId(best.unit.sameMembersAs) : undefined;
@@ -320,29 +322,35 @@ function place(
     if (target) return [{ unit: target, member: best.member, whole: false }];
     return [{ unit: best.unit, member: best.member, whole: best.rest === 0 }];
   }
-  // The whole collection added or removed (it was absent before): each of its members counts.
-  const list =
-    change.kind === 'added' ? change.after : change.kind === 'removed' ? change.before : undefined;
-  const listed =
-    collection && list && typeof list === 'object'
-      ? membersOf(list as Collection, collection.unit.memberKey)
-      : [];
-  if (collection && listed.length)
-    return listed.map(([member]) => ({ unit: collection.unit, member, whole: true }));
+  // A collection, or a container holding collections, added or removed whole (absent before or
+  // after): each member of every declared collection inside it counts.
+  const inside =
+    value && typeof value === 'object' ? membersInside(units, change.property, value) : [];
+  if (inside.length) return inside;
   if (!change.elementId) return [{ unit: SETTING_UNIT, member: change.property, whole: false }];
   // The member itself is added or removed only when the added or removed value is that member
   // (the structural diff names an added property by its parent's ID too).
-  const value =
-    change.kind === 'added' ? change.after : change.kind === 'removed' ? change.before : undefined;
-  const own = idOf(value) === change.elementId;
-  const domainWhole = change.domain !== 'structure' && whole;
-  return [{ unit: ELEMENT_UNIT, member: change.elementId, whole: own || domainWhole }];
+  return [{ unit: ELEMENT_UNIT, member: change.elementId, whole: ownWhole }];
 }
-/** Whether a structural property path is the collection itself that `at` names. */
-function isCollection(at: string, property: string): boolean {
-  const pattern = segmentsOf(at);
+/** The members of the declared collections at or below `property`, read from its value. */
+function membersInside(units: readonly DisplayUnit[], property: string, value: object): Placed[] {
   const path = segmentsOf(property);
-  return path.length === pattern.length && pattern.every((p, i) => p === '*' || p === path[i]);
+  const out: Placed[] = [];
+  for (const unit of units) {
+    if (!unit.at || unit.sameMembersAs) continue;
+    const pattern = segmentsOf(unit.at);
+    if (
+      path.length > pattern.length ||
+      !path.every((p, i) => pattern[i] === '*' || pattern[i] === p)
+    )
+      continue;
+    const rest = pattern.slice(path.length);
+    const lists = rest.length ? collectionsAt(value, `/${rest.join('/')}`) : [value as Collection];
+    for (const list of lists)
+      for (const [member] of membersOf(list, unit.memberKey))
+        out.push({ unit, member, whole: true });
+  }
+  return out;
 }
 
 /** Count already-computed review changes in the kind's units. */

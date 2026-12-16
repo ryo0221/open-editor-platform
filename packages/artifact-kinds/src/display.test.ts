@@ -380,3 +380,46 @@ describe('deliverable display: member IDs from object keys and changes listed ap
     expect(formatChangeSummary(summarizeChange(kind, before, after))).toBe('2ノードを修正');
   });
 });
+
+describe('deliverable display: whole members only when the member itself is added', () => {
+  it('a property added to a member chosen by unitOf changes it, not adds it', () => {
+    type F = { id: string; name: string; originalData?: string };
+    const display: KindDisplay = {
+      family: 'other',
+      units: [{ id: 'file', label: { ja: 'ファイル', en: 'file' } }],
+      unitOf: () => 'file',
+    };
+    const kind = { kind: 'f', validate: (c: unknown): c is F => !!c, display };
+    const before: F = { id: 'f1', name: 'a.txt' };
+    const after: F = { ...before, originalData: 'x' };
+    expect(formatChangeSummary(summarizeChange(kind, before, after))).toBe('1ファイルを修正');
+    expect(formatChangeSummary(summarizeChange(kind, after, before))).toBe('1ファイルを修正');
+  });
+
+  it('a container added or removed with collections inside counts their members', () => {
+    type S = {
+      tasks: { id: string }[];
+      site?: { boundary: number[]; earthworks: { id: string }[]; cranes: { id: string }[] };
+    };
+    const display: KindDisplay = {
+      family: 'bim',
+      units: [
+        { id: 'task', label: { ja: '作業', en: 'task' }, at: '/tasks' },
+        { id: 'earthwork', label: { ja: '土工', en: 'earthwork' }, at: '/site/earthworks' },
+        { id: 'crane', label: { ja: 'クレーン', en: 'crane' }, at: '/site/cranes' },
+      ],
+    };
+    const kind = { kind: 's', validate: (c: unknown): c is S => !!c, display };
+    const before: S = { tasks: [] };
+    const after: S = {
+      tasks: [],
+      site: { boundary: [0], earthworks: [{ id: 'e1' }], cranes: [{ id: 'c1' }, { id: 'c2' }] },
+    };
+    expect(formatChangeSummary(summarizeChange(kind, before, after))).toBe(
+      '1土工を追加・2クレーンを追加',
+    );
+    expect(formatChangeSummary(summarizeChange(kind, after, before))).toBe(
+      '1土工を削除・2クレーンを削除',
+    );
+  });
+});
