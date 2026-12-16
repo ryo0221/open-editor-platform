@@ -398,7 +398,7 @@ function place(
     {
       unit: ELEMENT_UNIT,
       member: change.elementId,
-      key: change.domain === 'structure' ? structuralKey(change) : change.elementId,
+      key: change.domain === 'structure' ? structuralKey(change, contents) : change.elementId,
       whole: ownWhole,
     },
   ];
@@ -407,11 +407,18 @@ function place(
  * The shared structural diff names a change by its nearest object with an ID: that object is
  * the one at the last path segment naming that ID (else the ID alone, for the content's root).
  */
-function structuralKey(change: SemanticChange): string {
+function structuralKey(change: SemanticChange, contents?: ChangeContents): string {
   const path = segmentsOf(change.property);
-  for (let i = path.length - 1; i >= 0; i--)
-    if (memberId(unescape(path[i])) === change.elementId && path[i].startsWith('['))
-      return `/${path.slice(0, i + 1).join('/')}`;
+  for (let i = path.length; i > 0; i--) {
+    const prefix = path.slice(0, i);
+    // Read from the contents: an object member under a key carries the ID too.
+    const named = contents
+      ? [contents.after, contents.before].some(
+          (c) => (nodeAt(c, prefix) as { id?: unknown } | undefined)?.id === change.elementId,
+        )
+      : prefix[i - 1].startsWith('[') && memberId(unescape(prefix[i - 1])) === change.elementId;
+    if (named) return `/${prefix.join('/')}`;
+  }
   return change.elementId;
 }
 /** The members of the declared collections at or below `property`, read from its value. */

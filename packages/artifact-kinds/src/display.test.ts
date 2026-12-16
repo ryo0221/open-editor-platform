@@ -642,3 +642,13 @@ describe('deliverable display: unit check samples that keep the content valid', 
     expect(report.unitChecks.variant).toMatchObject({ added: 'pass', removed: 'pass' });
   });
 });
+
+describe('deliverable display: same IDs under object keys', () => {
+  it('objects with the same ID under different keys are counted apart', () => {
+    type O = { groups: Record<string, { id: string; value: number }> };
+    const kind = { kind: 'o', validate: (c: unknown): c is O => !!c };
+    const before: O = { groups: { A: { id: 'same', value: 1 }, B: { id: 'same', value: 1 } } };
+    const after: O = { groups: { A: { id: 'same', value: 2 }, B: { id: 'same', value: 2 } } };
+    expect(formatChangeSummary(summarizeChange(kind, before, after))).toBe('2要素を修正');
+  });
+});
