@@ -5,6 +5,7 @@ import {
 } from '@editor-platform/artifact-kinds/operations';
 import {
   assertAnalysis,
+  calculateRun,
   createAnalysis,
   projectData,
   type AnalysisDocument,
@@ -143,10 +144,21 @@ function example(content: AnalysisDocument, selected: readonly string[]) {
   };
 }
 
+/**
+ * For the display unit check: the sample without scenarios (a new parameter needs a value in every
+ * scenario) and with two runs of it.
+ */
+export async function analysisUnitSample(): Promise<AnalysisDocument> {
+  const d = { ...analysisSample(), scenarios: [] };
+  d.runs = [await calculateRun(d, 'first'), await calculateRun(d, 'second')];
+  return d;
+}
+
 export const analysisOperations: KindOperations<AnalysisDocument> = {
   ...patchOnlyOperations<AnalysisDocument>(ANALYSIS_WRITABLE, analysisChangeProblems),
   conformance: {
     content: analysisSample,
+    unitContent: analysisUnitSample,
     operationsFor: (content) => example(content, [])?.operations ?? [],
     outside: [replaceRequest([{ path: '/inputs/0/name', before: '売上', after: '別の売上' }])],
     example,

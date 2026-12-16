@@ -7,6 +7,7 @@ import {
 import {
   assertEstimate,
   assertRateSources,
+  calculateEstimate,
   createEstimate,
   type EstimateDocument,
 } from '@editor-platform/estimate-core';
@@ -100,6 +101,54 @@ export function estimateSample(): EstimateDocument {
   return d;
 }
 
+/**
+ * The sample with two of each collection the sample leaves empty (adjustments, work rules,
+ * scenarios and calculations), for the display unit check.
+ */
+export async function estimateUnitSample(): Promise<EstimateDocument> {
+  const d = estimateSample();
+  d.adjustments = [
+    {
+      id: 'discount',
+      name: '値引き',
+      kind: 'fixed',
+      value: '-10',
+      basisLineIds: [],
+      reason: '架空の値引き',
+    },
+    {
+      id: 'margin',
+      name: '利益',
+      kind: 'percent',
+      value: '0.1',
+      basisLineIds: ['line-panel'],
+      reason: '架空の利益率',
+    },
+  ];
+  d.workRules = ['組立', '締結'].map((name, i) => ({
+    id: `rule-${i + 1}`,
+    name,
+    setupHours: '0',
+    hoursPerUnit: '1',
+    perUnit: 'count',
+    crewCount: 1,
+    hoursPerDay: '8',
+  }));
+  d.scenarios = ['少なめ', '多め'].map((name, i) => ({
+    id: `case-${i + 1}`,
+    name,
+    quantities: [{ id: 'bolt', value: String(4 + i * 4), reason: '架空の条件' }],
+    rates: [],
+    waste: [],
+    workRules: [],
+  }));
+  d.calculations = [
+    await calculateEstimate(d, 'first'),
+    await calculateEstimate(d, 'second', 'case-1'),
+  ];
+  return d;
+}
+
 /** Add one to the selected (or first) manual quantity with a whole-number value. */
 function example(content: EstimateDocument, selected: readonly string[]) {
   const manual = content.quantities
@@ -122,6 +171,7 @@ export const estimateOperations: KindOperations<EstimateDocument> = {
   ...patchOnlyOperations<EstimateDocument>(ESTIMATE_WRITABLE, estimateChangeProblems),
   conformance: {
     content: estimateSample,
+    unitContent: estimateUnitSample,
     operationsFor: (content) => example(content, [])?.operations ?? [],
     outside: [replaceRequest([{ path: '/currency/code', before: 'JPY', after: 'USD' }])],
     example,

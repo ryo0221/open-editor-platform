@@ -134,13 +134,21 @@ export function registerKind<C>(definition: KindDefinition<C>): RegisteredKind {
               ? {
                   units: deepFreeze(
                     display.units.map((u) => {
-                      // Data is copied; the kind's own sample-member function is kept as is.
+                      // Data is copied; the kind's own sample functions are kept as they are.
                       const copy = JSON.parse(JSON.stringify(u)) as DisplayUnitCopy;
-                      if (u.sampleMember) {
-                        const make = u.sampleMember;
-                        return { ...copy, sampleMember: (c: unknown, id: string) => make(c, id) };
-                      }
-                      return copy;
+                      const { sampleMember: make, sampleChange: change } = u;
+                      return {
+                        ...copy,
+                        ...(make
+                          ? {
+                              sampleMember: (c: unknown, id: string, content: unknown) =>
+                                make(c, id, content),
+                            }
+                          : {}),
+                        ...(change
+                          ? { sampleChange: (c: unknown, content: unknown) => change(c, content) }
+                          : {}),
+                      };
                     }),
                   ),
                 }

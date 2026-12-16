@@ -19,7 +19,23 @@ export const geoKind = defineKind<GeoDocument>({
     iconName: 'map',
     units: [
       { id: 'feature', label: { ja: '地物', en: 'feature' }, at: '/layers/*/features' },
-      { id: 'layer', label: { ja: 'レイヤー', en: 'layer' }, at: '/layers' },
+      {
+        id: 'layer',
+        label: { ja: 'レイヤー', en: 'layer' },
+        at: '/layers',
+        // Feature and row IDs are unique across layers: a new layer's features get their own.
+        sampleMember: (layer, id) => {
+          const l = layer as GeoDocument['layers'][number];
+          return {
+            ...l,
+            features: l.features.map((f) => ({
+              ...f,
+              id: `${f.id}-${id}`,
+              rowId: `${f.rowId}-${id}`,
+            })),
+          };
+        },
+      },
       { id: 'source', label: { ja: '出典', en: 'source' }, at: '/sources' },
     ],
   },

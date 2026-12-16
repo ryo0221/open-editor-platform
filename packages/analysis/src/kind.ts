@@ -13,7 +13,16 @@ export const analysisKind = defineKind<AnalysisDocument>({
       { id: 'input', label: { ja: '入力', en: 'input' }, at: '/inputs' },
       { id: 'parameter', label: { ja: 'パラメータ', en: 'parameter' }, at: '/parameters' },
       { id: 'scenario', label: { ja: 'シナリオ', en: 'scenario' }, at: '/scenarios' },
-      { id: 'output', label: { ja: '出力', en: 'output' }, at: '/outputs' },
+      {
+        id: 'output',
+        label: { ja: '出力', en: 'output' },
+        at: '/outputs',
+        // Its fields name steps and columns; people choose how it is presented.
+        sampleChange: (output) => {
+          const o = output as { presentation: string };
+          return { ...o, presentation: o.presentation === 'table' ? 'chart' : 'table' };
+        },
+      },
       { id: 'block', label: { ja: 'ブロック', en: 'block' }, at: '/blocks' },
       { id: 'run', label: { ja: '実行結果', en: 'run' }, at: '/runs' },
     ],

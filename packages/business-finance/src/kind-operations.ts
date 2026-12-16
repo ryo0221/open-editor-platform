@@ -67,6 +67,31 @@ function example(content: FinanceContent) {
   };
 }
 
+/**
+ * For the display unit check: the example with a money assumption no account books yet and two
+ * opening settlements (the example has none).
+ */
+export function financeUnitSample(): FinanceContent {
+  const d = subscriptionFinanceExample();
+  const money = d.drivers.find((item) => item.id === 'fixed')!;
+  d.drivers.push({ ...structuredClone(money), id: 'rent' });
+  d.openingSettlements = [
+    {
+      id: 'receivable',
+      month: d.calendar.startMonth,
+      amount: { state: 'confirmed', decimal: '100000' },
+      direction: 'in',
+    },
+    {
+      id: 'payable',
+      month: d.calendar.startMonth,
+      amount: { state: 'confirmed', decimal: '50000' },
+      direction: 'out',
+    },
+  ];
+  return d;
+}
+
 export const financeOperations: KindOperations<FinanceContent> = {
   ...editBatchOperations<FinanceContent>(
     FINANCE_EDITS,
@@ -76,6 +101,7 @@ export const financeOperations: KindOperations<FinanceContent> = {
   review: financeProposalDiff,
   conformance: {
     content: subscriptionFinanceExample,
+    unitContent: financeUnitSample,
     operationsFor: (content) => example(content)?.operations ?? [],
     outside: {
       exempt: '事業収支 offers no content.patch; every change goes through its edit batch',

@@ -27,6 +27,7 @@ import { createFmeaArtifact, type FmeaTemplateId } from '../app/fmea-templates';
 export const graphDefinition = structuredGraphKind({
   create: (template = 'relations') => graphTemplates.find((t) => t.id === template)!.create(),
   profileFor: graphProfileFor,
+  sectionTemplate: 'architecture',
 });
 /** Structured Data with the Host's prototype FMEA presets (docs/prototypes/fmea.md). */
 export const dataDefinition: typeof dataKind = {

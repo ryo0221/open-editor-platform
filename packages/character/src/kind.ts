@@ -55,9 +55,44 @@ export const characterKind = defineKind<CharacterDocument>({
     units: [
       { id: 'part', label: { ja: 'パーツ', en: 'part' }, at: '/parts' },
       { id: 'skeleton', label: { ja: '骨格', en: 'skeleton' }, at: '/skeletons' },
-      { id: 'skin', label: { ja: 'スキン', en: 'skin' }, at: '/skins' },
+      {
+        id: 'skin',
+        label: { ja: 'スキン', en: 'skin' },
+        at: '/skins',
+        // One skin per part: the copy binds a part that has none (absent: the check is not run).
+        sampleMember: (copy, _id, content) => {
+          const doc = content as CharacterDocument;
+          const free = doc.parts.find((p) => !doc.skins.some((s) => s.partId === p.id));
+          return free ? { ...(copy as object), partId: free.id } : copy;
+        },
+        // The leaves are references and matrices: move the first bind by 1 mm along x.
+        sampleChange: (copy) => {
+          const skin = copy as CharacterDocument['skins'][number];
+          const [first, ...rest] = skin.inverseBind;
+          if (!first) return copy;
+          const matrix = [...first.matrix];
+          matrix[12] += 1;
+          return { ...skin, inverseBind: [{ ...first, matrix }, ...rest] };
+        },
+      },
       { id: 'morph', label: { ja: 'モーフ', en: 'morph' }, at: '/morphs' },
-      { id: 'action', label: { ja: '動き', en: 'action' }, at: '/actions' },
+      {
+        id: 'action',
+        label: { ja: '動き', en: 'action' },
+        at: '/actions',
+        // Track and key IDs are unique across the document, so the copy's get the new ID too.
+        sampleMember: (copy, id) => {
+          const action = copy as CharacterDocument['actions'][number];
+          return {
+            ...action,
+            tracks: action.tracks.map((t) => ({
+              ...t,
+              id: `${t.id}-${id}`,
+              keys: t.keys.map((k) => ({ ...k, id: `${k.id}-${id}` })),
+            })),
+          };
+        },
+      },
       { id: 'prop', label: { ja: '小道具', en: 'prop' }, at: '/props' },
       { id: 'material', label: { ja: '材質', en: 'material' }, at: '/materials' },
       { id: 'asset', label: { ja: '素材', en: 'asset' }, at: '/assets' },

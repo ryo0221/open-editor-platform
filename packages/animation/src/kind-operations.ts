@@ -6,13 +6,17 @@ import {
   type KindOperations,
 } from '@editor-platform/artifact-kinds/operations';
 import type { AnimationContentV1 } from '@editor-platform/animation-core';
+import { reuseHash } from '@editor-platform/reuse-core';
 import {
   animationLayerLocked2,
   applyAnimationActions2,
   createAnimation2,
   createAnimationLayer2,
+  decodeAnimationBase64,
+  hashAnimationBytes2,
   type AnimationAction2,
   type AnimationContent2,
+  type PublicInput2,
 } from '@editor-platform/animation-core/v2';
 
 type AnimationContent = AnimationContentV1 | AnimationContent2;
@@ -85,6 +89,93 @@ export function animationSample(): AnimationContent2 {
   return content;
 }
 
+/** A 1×1 transparent PNG, for the sample's image assets. */
+const PIXEL_PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+/**
+ * For the display unit check: the sample with two image assets, two retained sources (empty
+ * animations at their exact versions) and two public inputs on the box (the collections the sample
+ * leaves empty).
+ */
+export function animationUnitSample(): AnimationContent2 {
+  const content = animationSample();
+  const contentHash = hashAnimationBytes2(decodeAnimationBase64(PIXEL_PNG));
+  content.assets = ['pixel', 'pixel-2'].map((id) => ({
+    id,
+    contentHash,
+    mediaType: 'image/png' as const,
+    base64: PIXEL_PNG,
+    attribution: '架空の素材',
+    license: 'CC0-1.0',
+  }));
+  content.sources = ['source-a', 'source-b'].map((artifactId) => {
+    const source = createAnimation2();
+    return {
+      ref: {
+        artifactId,
+        versionId: 'v1',
+        compositionId: source.rootCompositionId,
+        contentHash: reuseHash(source),
+      },
+      content: source,
+    };
+  });
+  const root = content.compositions[0];
+  content.publicInputs = (['opacity', 'rotation'] as const).map((property) => ({
+    id: `box-${property}`,
+    name: property === 'opacity' ? '不透明度' : '回転',
+    kind: 'number' as const,
+    default: property === 'opacity' ? 1 : 0,
+    min: property === 'opacity' ? 0 : -360,
+    max: property === 'opacity' ? 1 : 360,
+    target: { compositionId: root.id, layerId: 'box', property },
+  }));
+  return content;
+}
+
+/** A retained source's next version: its root composition renamed, with the new content hash. */
+export function nextSourceVersion(
+  source: AnimationContent2['sources'][number],
+): AnimationContent2['sources'][number] {
+  const content = structuredClone(source.content);
+  const root = content.compositions.find((c) => c.id === content.rootCompositionId);
+  if (root) root.name = `${root.name} (next)`;
+  return {
+    ref: {
+      ...source.ref,
+      versionId: `${source.ref.versionId}-next`,
+      contentHash: reuseHash(content),
+    },
+    content,
+  };
+}
+
+/** The input bound to a number property of its layer that no input or track binds yet. */
+export function withFreeTarget(input: PublicInput2, content: AnimationContent2): PublicInput2 {
+  const { compositionId, layerId } = input.target;
+  const composition = content.compositions.find((c) => c.id === compositionId);
+  const taken = new Set([
+    ...content.publicInputs
+      .filter((i) => i.target.compositionId === compositionId && i.target.layerId === layerId)
+      .map((i) => i.target.property),
+    ...(composition?.tracks.filter((t) => t.layerId === layerId).map((t) => t.property) ?? []),
+  ]);
+  const property = (['opacity', 'rotation', 'scaleX', 'scaleY'] as const).find(
+    (p) => !taken.has(p),
+  );
+  if (!property) return input;
+  const scale = property.startsWith('scale');
+  return {
+    ...input,
+    kind: 'number',
+    default: property === 'rotation' ? 0 : 1,
+    min: property === 'rotation' ? -360 : 0,
+    max: property === 'rotation' ? 360 : scale ? 10 : 1,
+    target: { ...input.target, property },
+  };
+}
+
 /** Add (or remove) "(agent)" at the end of the selected (or first) layer's name. */
 function example(content: AnimationContent, selected: readonly string[]) {
   if (content.schemaVersion !== 2) return undefined;
@@ -123,6 +214,7 @@ export const animationOperations: KindOperations<AnimationContent> = {
   checkChange: animationChangeProblems,
   conformance: {
     content: animationSample,
+    unitContent: animationUnitSample,
     operationsFor: (content) => example(content, [])?.operations ?? [],
     // A type the kind does not open to agents.
     outside: [

@@ -62,6 +62,21 @@ export function fictionMapSample(): FictionMapContent {
   );
 }
 
+/** For the display unit check: the sample with two named views (it has none). */
+export function fictionMapUnitSample(): FictionMapContent {
+  return {
+    ...fictionMapSample(),
+    namedViews: [
+      {
+        id: 'harbor-view',
+        name: '港のまわり',
+        extent: { minX: 100, minY: 200, maxX: 300, maxY: 400 },
+      },
+      { id: 'road-view', name: '街道', extent: { minX: 150, minY: 250, maxX: 450, maxY: 350 } },
+    ].map((view) => ({ ...view, visibleLayerIds: ['land'] })),
+  };
+}
+
 /** Add (or remove) "(agent)" at the end of the selected (or first) feature's name. */
 function example(content: FictionMapContent, selected: readonly string[]) {
   const feature = content.features.find((f) => selected.includes(f.id)) ?? content.features[0];
@@ -122,6 +137,7 @@ export const fictionMapOperations: KindOperations<FictionMapContent> = {
   },
   conformance: {
     content: fictionMapSample,
+    unitContent: fictionMapUnitSample,
     operationsFor: (content) => example(content, [])?.operations ?? [],
     outside: {
       exempt: 'Fiction Map offers no content.patch; every change goes through map.change',
