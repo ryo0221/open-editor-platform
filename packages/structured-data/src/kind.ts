@@ -26,7 +26,13 @@ export const dataKind = defineKind<StructuredData>({
     family: 'sheet',
     units: [
       { id: 'row', label: { ja: '行', en: 'row' }, at: '/rows' },
-      { id: 'column', label: { ja: '列', en: 'column' }, at: '/columns' },
+      {
+        id: 'column',
+        label: { ja: '列', en: 'column' },
+        at: '/columns',
+        // Column names are unique.
+        sampleMember: (column, id) => ({ ...(column as object), name: id }),
+      },
     ],
     // A cell edit names its column ID as the property (kind field); only a column definition is a column.
     unitOf: (change) =>

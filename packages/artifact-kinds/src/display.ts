@@ -75,8 +75,24 @@ export interface DisplayUnit {
    * For the unit check: a valid new member made from a copy of the last one with its new ID
    * already set (for example fresh values for other fields that must be unique). Absent: the
    * copy as it is. The check runs only when the content with it still passes `validate`.
+   * `content` is the content it goes into: read it to pick free values, and add there only what
+   * the new member cannot be without (its settlement entry, its layout, its place in a parent),
+   * which `companions` then declares when it counts. A member keyed by ID in an object may get
+   * another ID in the form the kind requires.
    */
-  sampleMember?(copy: unknown, id: string): unknown;
+  sampleMember?(copy: unknown, id: string, content: unknown): unknown;
+  /**
+   * For the unit check: a copy of a member with one field people edit changed to another value the
+   * kind accepts. Absent: the check changes the member's own texts and numbers, one at a time.
+   * `content` is the content it is in (read it only).
+   */
+  sampleChange?(copy: unknown, content: unknown): unknown;
+  /**
+   * For the unit check: what adding one member always changes besides it, in other units or in
+   * this one (the parent node whose children list gains it, the definition every metric needs),
+   * as exact counts. Removing one member changes the same with added read as removed.
+   */
+  companions?: readonly Readonly<{ unit: string; added?: number; changed?: number }>[];
 }
 
 export interface KindDisplay {
@@ -170,6 +186,13 @@ export function displayProblems(display: KindDisplay): string[] {
         );
       else if (target.at.includes('*'))
         out.push(`unit ${unit.id}: sameMembersAs needs a unit whose at names one collection`);
+    }
+    for (const c of unit.companions ?? []) {
+      const counts = [c.added ?? 0, c.changed ?? 0];
+      if (!(display.units ?? []).some((u) => u.id === c.unit && u.at))
+        out.push(`unit ${unit.id}: companion ${c.unit} is not a unit with at`);
+      if (counts.some((n) => !Number.isInteger(n) || n < 0) || counts.every((n) => n === 0))
+        out.push(`unit ${unit.id}: companion ${c.unit} needs whole counts above zero`);
     }
   }
   if (display.preview && !['outline', 'image', 'none'].includes(display.preview.capability))
@@ -631,17 +654,19 @@ export function unitCheckSamples<C>(
     members.every(([, m]) => idOf(m, key) !== undefined) ||
     !Array.isArray(collectionsAt(content, unit.at)[at]);
   const candidates = members.slice(byId ? -SAMPLE_TRIES : -1).reverse();
-  const first = (make: (list: Collection, member: [string, unknown]) => boolean) => {
+  const first = (
+    make: (list: Collection, member: [string, unknown], whole: C) => boolean,
+  ): C | undefined => {
     for (const member of candidates) {
       const copy = structuredClone(content);
-      if (make(collectionsAt(copy, unit.at!)[at], member) && accepts(copy)) return copy;
+      if (make(collectionsAt(copy, unit.at!)[at], member, copy) && accepts(copy)) return copy;
     }
     return undefined;
   };
   // A new member: a copy of an existing one with a new ID. Tried as it is, then with fields that
   // differ for every member (codes, row IDs) renamed, then with every ID inside it renamed too
   // (and the copy's own references to them).
-  const fresh = (copy: unknown, id: string, variant: number): unknown => {
+  const fresh = (copy: unknown, id: string, variant: number, whole: C): unknown => {
     if (variant >= 1 && copy && typeof copy === 'object' && !Array.isArray(copy))
       for (const [field, value] of Object.entries(copy)) {
         if (field === key || typeof value !== 'string' || members.length < 2) continue;
@@ -650,17 +675,18 @@ export function unitCheckSamples<C>(
           (copy as Record<string, unknown>)[field] = `${value}-display-check`;
       }
     if (variant >= 2) copy = renameInnerIds(copy, id);
-    return unit.sampleMember ? unit.sampleMember(copy, id) : copy;
+    return unit.sampleMember ? unit.sampleMember(copy, id, whole) : copy;
   };
   let added: C | undefined;
   for (const variant of [0, 1, 2]) {
-    added = first((list, [lastId, lastValue]) => {
+    added = first((list, [lastId, lastValue], whole) => {
       const id = `${lastId}-display-check`;
       let copy = structuredClone(lastValue);
       if (idOf(copy, key) !== undefined) (copy as Record<string, unknown>)[key] = id;
-      copy = fresh(copy, id, variant);
+      copy = fresh(copy, id, variant, whole);
       if (Array.isArray(list)) list.push(copy);
-      else list[id] = copy;
+      // A kind with its own form of IDs may give the new member another one.
+      else list[idOf(copy, key) ?? id] = copy;
       return true;
     });
     if (added) break;
@@ -668,6 +694,14 @@ export function unitCheckSamples<C>(
   // A field of one member changed: a text people write (name, title, label, note) first, then
   // other texts and numbers inside it (not IDs or references); the first change the kind accepts.
   const changed = (() => {
+    if (unit.sampleChange)
+      return first((list, [id], whole) => {
+        if (Array.isArray(list)) {
+          const n = list.findIndex((m, i) => (idOf(m, key) ?? String(i)) === id);
+          list[n] = unit.sampleChange!(structuredClone(list[n]), whole);
+        } else list[id] = unit.sampleChange!(structuredClone(list[id]), whole);
+        return true;
+      });
     for (let attempt = 0; attempt < LEAF_TRIES; attempt++) {
       let tried = false;
       const result = first((list, [id]) => {
@@ -758,11 +792,24 @@ function renameInnerIds(copy: unknown, suffix: string): unknown {
   return rename(copy);
 }
 
-const EXPECTED: Record<UnitCheckName, { added: number; changed: number; removed: number }> = {
-  added: { added: 1, changed: 0, removed: 0 },
-  changed: { added: 0, changed: 1, removed: 0 },
-  removed: { added: 0, changed: 0, removed: 1 },
-};
+type Counts = { added: number; changed: number; removed: number };
+/** The exact counts per unit one check expects: the member itself and its declared companions. */
+function expectedCounts(unit: DisplayUnit, name: UnitCheckName): Map<string, Counts> {
+  const out = new Map<string, Counts>();
+  const add = (id: string, n: Partial<Counts>) => {
+    const c = out.get(id) ?? { added: 0, changed: 0, removed: 0 };
+    out.set(id, {
+      added: c.added + (n.added ?? 0),
+      changed: c.changed + (n.changed ?? 0),
+      removed: c.removed + (n.removed ?? 0),
+    });
+  };
+  add(unit.id, { [name]: 1 });
+  if (name !== 'changed')
+    for (const c of unit.companions ?? [])
+      add(c.unit, { [name]: c.added ?? 0, changed: c.changed ?? 0 });
+  return out;
+}
 
 /** One unit's three checks on a content the kind accepts. */
 function unitCheckOf<C>(kind: DisplayKind<C>, unit: DisplayUnit, start: C): UnitCheck {
@@ -783,23 +830,27 @@ function unitCheckOf<C>(kind: DisplayKind<C>, unit: DisplayUnit, start: C): Unit
       continue;
     }
     const summary = summarizeChange(kind, pair.before, pair.after);
-    const mine = summary.units.find((u) => u.unit === unit.id);
-    const want = EXPECTED[name];
-    // Exactly the expected count in this unit, and nothing else added or removed anywhere.
-    const exact =
-      (mine?.added ?? 0) === want.added &&
-      (mine?.changed ?? 0) === want.changed &&
-      (mine?.removed ?? 0) === want.removed;
+    const want = expectedCounts(unit, name);
+    // Exactly the expected counts in this unit and its declared companions.
+    const exact = [...want].every(([id, n]) => {
+      const got = summary.units.find((u) => u.unit === id);
+      return (
+        (got?.added ?? 0) === n.added &&
+        (got?.changed ?? 0) === n.changed &&
+        (got?.removed ?? 0) === n.removed
+      );
+    });
     // Members of collections inside this unit's members (a variant's lanes) come and go with it.
     const inner = new Set(
       (kind.display?.units ?? []).filter((u) => u.at?.startsWith(`${unit.at}/`)).map((u) => u.id),
     );
-    const others = summary.units.filter((u) => u.unit !== unit.id && !inner.has(u.unit));
+    // Nothing else added or removed anywhere.
+    const others = summary.units.filter((u) => !want.has(u.unit) && !inner.has(u.unit));
     const quiet = others.every((u) => u.added === 0 && u.removed === 0) && summary.unlisted === 0;
     result[name] = exact && quiet ? 'pass' : 'fail';
     if (result[name] === 'fail')
       result.notes.push(
-        `${name}: expected ${JSON.stringify(want)} in ${unit.id} and nothing else added or removed, got ${formatChangeSummary(summary, 'en')}`,
+        `${name}: expected ${JSON.stringify(Object.fromEntries(want))} and nothing else added or removed, got ${formatChangeSummary(summary, 'en')}`,
       );
   }
   return result;
@@ -810,12 +861,14 @@ function unitCheckOf<C>(kind: DisplayKind<C>, unit: DisplayUnit, start: C): Unit
  * the review diff is counted exactly once (or is an order change), the same input gives the same
  * summary, an unchanged content gives no change, and every unit counts a member added to or
  * removed from its collection. `content` (the sample's before when absent) is what the no-change
- * and unit checks start from (a unit with no member there is checked on the sample's after).
+ * and unit checks start from (a unit with no member there is checked on the sample's after, then
+ * on `more`, contents with members the sample leaves empty).
  */
 export function displayConformanceReport<C>(
   kind: DisplayKind<C>,
   sample: { before: C; after: C } | undefined,
   content: C | undefined = sample?.before,
+  more: readonly C[] = [],
 ): DisplayConformanceReport {
   const problems: string[] = [];
   const rules: DisplayConformanceReport['rules'] = {
@@ -868,10 +921,20 @@ export function displayConformanceReport<C>(
   const unitChecks: DisplayConformanceReport['unitChecks'] = {};
   // A unit check starts from a content the kind accepts: the given one, else the sample's after
   // (a sample that adds the first member where the before has none).
-  const starts = [content, ...(sample ? [sample.after] : [])].filter((c) => kind.validate(c));
+  // Then the kind's unit content (members in collections the sample leaves empty).
+  const starts = [content, ...(sample ? [sample.after] : []), ...more].filter((c) =>
+    kind.validate(c),
+  );
   for (const unit of kind.display?.units ?? []) {
     if (!unit.at || unit.sameMembersAs) continue;
-    const start = starts.find((c) => unitCheckSamples(c, unit)) ?? starts[0];
+    // The first content with a member to copy where most of the three changes are accepted.
+    let start = starts[0];
+    let made = -1;
+    for (const c of starts) {
+      const pairs = unitCheckSamples(c, unit, (x) => kind.validate(x));
+      const n = pairs ? Object.keys(pairs).length : -1;
+      if (n > made) [start, made] = [c, n];
+    }
     const check: UnitCheck =
       start === undefined
         ? {
@@ -930,8 +993,8 @@ export async function kindDisplayConformanceReport<C>(
   content?: C,
 ): Promise<DisplayConformanceReport> {
   const sample = await displaySampleOf(kind);
-  const base = kind.operations?.conformance
-    ? (kind.operations.conformance as KindConformance<C>).content()
-    : undefined;
-  return displayConformanceReport(kind, sample, sample?.before ?? base ?? content);
+  const samples = kind.operations?.conformance as KindConformance<C> | undefined;
+  const base = samples?.content();
+  const more = samples?.unitContent ? [await samples.unitContent()] : [];
+  return displayConformanceReport(kind, sample, sample?.before ?? base ?? content, more);
 }

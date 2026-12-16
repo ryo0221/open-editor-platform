@@ -83,10 +83,10 @@
           "line": "pass",
           "quantity": "pass",
           "rate": "pass",
-          "adjustment": "not-run",
-          "work-rule": "not-run",
-          "scenario": "not-run",
-          "calculation": "not-run"
+          "adjustment": "pass",
+          "work-rule": "pass",
+          "scenario": "pass",
+          "calculation": "pass"
         },
         "unitChecks": {
           "line": {
@@ -108,36 +108,28 @@
             "notes": []
           },
           "adjustment": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "work-rule": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "scenario": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "calculation": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           }
         }
       }
@@ -222,11 +214,11 @@
         "units": {
           "step": "pass",
           "input": "pass",
-          "parameter": "not-run",
+          "parameter": "pass",
           "scenario": "pass",
-          "output": "not-run",
+          "output": "pass",
           "block": "pass",
-          "run": "not-run"
+          "run": "pass"
         },
         "unitChecks": {
           "step": {
@@ -242,13 +234,10 @@
             "notes": []
           },
           "parameter": {
-            "added": "not-run",
+            "added": "pass",
             "changed": "pass",
-            "removed": "not-run",
-            "notes": [
-              "added: no generated content the kind accepts",
-              "removed: no generated content the kind accepts"
-            ]
+            "removed": "pass",
+            "notes": []
           },
           "scenario": {
             "added": "pass",
@@ -258,11 +247,9 @@
           },
           "output": {
             "added": "pass",
-            "changed": "not-run",
+            "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "changed: no field change the kind accepts"
-            ]
+            "notes": []
           },
           "block": {
             "added": "pass",
@@ -271,12 +258,10 @@
             "notes": []
           },
           "run": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           }
         }
       }
@@ -353,9 +338,9 @@
         "units": {
           "variant": "pass",
           "lane": "pass",
-          "node": "not-run",
-          "edge": "not-run",
-          "route": "not-run",
+          "node": "pass",
+          "edge": "pass",
+          "route": "pass",
           "comparison": "pass"
         },
         "unitChecks": {
@@ -372,29 +357,22 @@
             "notes": []
           },
           "node": {
-            "added": "not-run",
+            "added": "pass",
             "changed": "pass",
-            "removed": "not-run",
-            "notes": [
-              "added: no generated content the kind accepts",
-              "removed: no generated content the kind accepts"
-            ]
+            "removed": "pass",
+            "notes": []
           },
           "edge": {
             "added": "pass",
-            "changed": "not-run",
+            "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "changed: no field change the kind accepts"
-            ]
+            "notes": []
           },
           "route": {
             "added": "pass",
-            "changed": "not-run",
+            "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "changed: no field change the kind accepts"
-            ]
+            "notes": []
           },
           "comparison": {
             "added": "pass",
@@ -475,21 +453,19 @@
           "units": "pass"
         },
         "units": {
-          "driver": "not-run",
+          "driver": "pass",
           "formula": "pass",
-          "account": "not-run",
-          "scenario": "not-run",
-          "opening-settlement": "not-run",
-          "capital-event": "not-run"
+          "account": "pass",
+          "scenario": "pass",
+          "opening-settlement": "pass",
+          "capital-event": "pass"
         },
         "unitChecks": {
           "driver": {
             "added": "pass",
-            "changed": "not-run",
+            "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "changed: no field change the kind accepts"
-            ]
+            "notes": []
           },
           "formula": {
             "added": "pass",
@@ -498,38 +474,28 @@
             "notes": []
           },
           "account": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "added: no generated content the kind accepts",
-              "changed: no field change the kind accepts",
-              "removed: no generated content the kind accepts"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "scenario": {
             "added": "pass",
-            "changed": "not-run",
+            "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "changed: no field change the kind accepts"
-            ]
+            "notes": []
           },
           "opening-settlement": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "capital-event": {
             "added": "pass",
-            "changed": "not-run",
+            "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "changed: no field change the kind accepts"
-            ]
+            "notes": []
           }
         }
       }
@@ -644,27 +610,24 @@
           "units": "pass"
         },
         "units": {
-          "metric": "not-run",
+          "metric": "pass",
           "definition": "pass",
           "population": "pass",
-          "coverage": "not-run",
-          "equivalent-definition": "not-run",
-          "observation": "not-run",
+          "coverage": "pass",
+          "equivalent-definition": "pass",
+          "observation": "pass",
           "evidence": "pass",
-          "display-link": "not-run",
-          "hypothesis": "not-run",
-          "initiative-link": "not-run",
+          "display-link": "pass",
+          "hypothesis": "pass",
+          "initiative-link": "pass",
           "scenario": "pass"
         },
         "unitChecks": {
           "metric": {
-            "added": "not-run",
+            "added": "pass",
             "changed": "pass",
-            "removed": "not-run",
-            "notes": [
-              "added: no generated content the kind accepts",
-              "removed: no generated content the kind accepts"
-            ]
+            "removed": "pass",
+            "notes": []
           },
           "definition": {
             "added": "pass",
@@ -680,28 +643,21 @@
           },
           "coverage": {
             "added": "pass",
-            "changed": "not-run",
+            "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "changed: no field change the kind accepts"
-            ]
+            "notes": []
           },
           "equivalent-definition": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "observation": {
-            "added": "not-run",
-            "changed": "not-run",
+            "added": "pass",
+            "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "added: no generated content the kind accepts",
-              "changed: no field change the kind accepts"
-            ]
+            "notes": []
           },
           "evidence": {
             "added": "pass",
@@ -710,28 +666,22 @@
             "notes": []
           },
           "display-link": {
-            "added": "not-run",
+            "added": "pass",
             "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "added: no generated content the kind accepts"
-            ]
+            "notes": []
           },
           "hypothesis": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "initiative-link": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "scenario": {
             "added": "pass",
@@ -1064,7 +1014,7 @@
         "units": {
           "node": "pass",
           "edge": "pass",
-          "section": "not-run"
+          "section": "pass"
         },
         "unitChecks": {
           "node": {
@@ -1080,12 +1030,10 @@
             "notes": []
           },
           "section": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           }
         }
       }
@@ -1267,7 +1215,7 @@
         },
         "units": {
           "row": "pass",
-          "column": "not-run"
+          "column": "pass"
         },
         "unitChecks": {
           "row": {
@@ -1277,12 +1225,10 @@
             "notes": []
           },
           "column": {
-            "added": "not-run",
+            "added": "pass",
             "changed": "pass",
             "removed": "pass",
-            "notes": [
-              "added: no generated content the kind accepts"
-            ]
+            "notes": []
           }
         }
       }
@@ -1445,20 +1391,17 @@
           "counted": "pass",
           "deterministic": "pass",
           "no-change": "pass",
-          "units": "not-run"
+          "units": "pass"
         },
         "units": {
-          "node": "not-run"
+          "node": "pass"
         },
         "unitChecks": {
           "node": {
-            "added": "not-run",
+            "added": "pass",
             "changed": "pass",
-            "removed": "not-run",
-            "notes": [
-              "added: no generated content the kind accepts",
-              "removed: no generated content the kind accepts"
-            ]
+            "removed": "pass",
+            "notes": []
           }
         }
       }
@@ -2877,8 +2820,8 @@
         },
         "units": {
           "phase": "pass",
-          "deliverable": "not-run",
-          "acceptance": "not-run",
+          "deliverable": "pass",
+          "acceptance": "pass",
           "gate": "pass"
         },
         "unitChecks": {
@@ -2889,20 +2832,16 @@
             "notes": []
           },
           "deliverable": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "acceptance": {
-            "added": "not-run",
-            "changed": "not-run",
-            "removed": "not-run",
-            "notes": [
-              "no member to copy"
-            ]
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
           },
           "gate": {
             "added": "pass",

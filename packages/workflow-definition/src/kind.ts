@@ -44,6 +44,34 @@ const blank = (count: number) =>
     deliverables: [],
     acceptance: [],
   }) as unknown as OwdDefinition;
+/** For the display unit check: two deliverables and two acceptance conditions (blank has none). */
+const withDeliverables = () =>
+  ({
+    ...(blank(1) as object),
+    items: [
+      { id: 'fact', name: '事実', idForm: 'F-{nn}' },
+      { id: 'req', name: '要求', idForm: 'R-{nn}' },
+    ],
+    deliverables: [
+      {
+        id: 'notes',
+        name: 'メモ',
+        form: '文書',
+        outline: [{ heading: '事実', describe: '集めた事実', item: 'fact' }],
+      },
+      {
+        id: 'plan-doc',
+        name: '計画書',
+        form: '文書',
+        outline: [{ heading: '要求', describe: '要求', item: 'req' }],
+        uses: ['notes'],
+      },
+    ],
+    acceptance: [
+      { id: 'notes.ok', text: '事実がある', checkedBy: '人', target: 'notes' },
+      { id: 'plan.ok', text: '要求が事実を引く', checkedBy: '人', target: 'plan-doc' },
+    ],
+  }) as unknown as OwdDefinition;
 /** Propose a gate (with a free name) on the first phase, as an outside tool would. */
 function example(content: OwdDefinition) {
   const gates = ((content as { gates?: { name?: string }[] }).gates ?? []).map((g) => g.name);
@@ -109,6 +137,7 @@ export const workflowDefinitionOperations: KindOperations<OwdDefinition> = {
   // Editor's proposal panel shows the gate changes of the same checked result.
   conformance: {
     content: () => blank(1),
+    unitContent: withDeliverables,
     operations: [
       intentsRequest([
         {
