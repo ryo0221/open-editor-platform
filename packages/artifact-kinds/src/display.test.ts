@@ -220,3 +220,59 @@ describe('deliverable display: entries beside members', () => {
     ).toEqual([expect.stringContaining('sameMembersAs')]);
   });
 });
+
+describe('deliverable display: member IDs from object keys and changes listed apart', () => {
+  it('an object key that looks like an encoded array member keeps its own identity', () => {
+    type G = { nodes: { id: string }[]; presentation: { nodes: Record<string, { x: number }> } };
+    const display: KindDisplay = {
+      family: 'diagram',
+      units: [
+        { id: 'node', label: { ja: 'ノード', en: 'node' }, at: '/nodes' },
+        {
+          id: 'node-layout',
+          label: { ja: '配置', en: 'layout' },
+          at: '/presentation/nodes',
+          sameMembersAs: 'node',
+        },
+      ],
+    };
+    const kind = { kind: 'g', validate: (c: unknown): c is G => !!c, display };
+    const before: G = {
+      nodes: [{ id: 'x' }, { id: '["x"]' }],
+      presentation: { nodes: { x: { x: 0 }, '["x"]': { x: 0 } } },
+    };
+    const after: G = {
+      ...before,
+      presentation: { nodes: { x: { x: 1 }, '["x"]': { x: 1 } } },
+    };
+    expect(formatChangeSummary(summarizeChange(kind, before, after))).toBe('2ノードを修正');
+  });
+
+  it('display-setting changes and raw fallback changes are shown, never dropped as no change', () => {
+    const apart: ProposalDiffAdapter<Deck> = {
+      domain: 'apart',
+      has: () => true,
+      diff: () => ({
+        changes: [],
+        view: [{ domain: 'apart', kind: 'property', elementId: '', property: 'zoom' }],
+        fallback: [
+          { path: 'a', reason: 'unsupported' },
+          { path: 'b', reason: 'unsupported' },
+        ],
+      }),
+    };
+    const kind = {
+      ...deckKind(slides),
+      operations: { declarations: [], adapter: {} as never, review: apart },
+    };
+    const s = summarizeChange(kind, before, after);
+    expect(s.units).toEqual([]);
+    expect(s.unlisted).toBe(2);
+    expect(s.viewChanged).toBe(true);
+    expect(formatChangeSummary(s)).toBe('ほかに2件の変更・表示の設定を変更');
+    expect(formatChangeSummary(s, 'en')).toBe('2 other changes, view settings changed');
+    const report = displayConformanceReport(kind, { before, after });
+    expect(report.rules.counted).toBe('pass');
+    expect(report.rules['no-change']).toBe('fail');
+  });
+});

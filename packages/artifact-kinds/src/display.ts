@@ -1,7 +1,7 @@
 // The deliverable display (docs/deliverable-display-design.md): what a Host needs to show an
 // Artifact of any kind as a card — its family and icon name, and a summary of a change counted in
 // the kind's own units. Headless: no React, no Host workflow or approval state.
-import type { SemanticChange } from '@editor-platform/editor-core';
+import type { DomainDiff, SemanticChange } from '@editor-platform/editor-core';
 import { contentHash } from '@editor-platform/artifact-core';
 import type { KindConformance, KindOperations } from './operations';
 import { prepareOperations, reviewDiffOf } from './operations';
@@ -114,6 +114,13 @@ export interface ChangeSummary {
   units: readonly ChangeSummaryUnit[];
   /** Whether an order changed (not counted in any unit). */
   reordered: boolean;
+  /** Saved display settings (views, layouts) the review diff reports apart: changed or not. */
+  viewChanged: boolean;
+  /**
+   * Changes the review diff reports only as raw paths (its fallback), so no unit counts them. A
+   * Host shows them as other changes; they are never dropped.
+   */
+  unlisted: number;
   /** How many changes the review diff reported. */
   changes: number;
 }
@@ -173,17 +180,44 @@ export function displayOf(kind: {
 
 const segmentsOf = (pointer: string) => pointer.split('/').slice(1);
 /** The member a structural property path names under `at`, or undefined when it is not under it. */
-function memberUnder(at: string, property: string): { member: string; rest: number } | undefined {
+function memberUnder(
+  at: string,
+  property: string,
+  contents?: ChangeContents,
+): { member: string; rest: number } | undefined {
   const pattern = segmentsOf(at);
   const path = segmentsOf(property);
   if (path.length <= pattern.length) return undefined;
   for (const [i, p] of pattern.entries()) if (p !== '*' && p !== path[i]) return undefined;
   const memberAt = pattern.length;
-  return { member: memberId(path[memberAt]), rest: path.length - memberAt - 1 };
+  // An object key is the member ID as it is, even when it looks like an encoded array member
+  // (`["x"]`): only a member of an array is named by its encoded ID.
+  const containers = contents
+    ? [contents.after, contents.before].map((c) => nodeAt(c, path.slice(0, memberAt)))
+    : [];
+  const keyed = containers.some((c) => !!c && typeof c === 'object' && !Array.isArray(c));
+  const raw = unescape(path[memberAt]);
+  return { member: keyed ? raw : memberId(raw), rest: path.length - memberAt - 1 };
 }
-/** A member's ID from its path segment: `["id"]` for an array member matched by ID, else the key. */
-function memberId(segment: string): string {
-  const raw = segment.replace(/~1/g, '/').replace(/~0/g, '~');
+const unescape = (segment: string) => segment.replace(/~1/g, '/').replace(/~0/g, '~');
+/** The value a structural path names (array members by encoded ID or by index). */
+function nodeAt(content: unknown, segments: readonly string[]): unknown {
+  let node = content;
+  for (const segment of segments) {
+    if (!node || typeof node !== 'object') return undefined;
+    const key = unescape(segment);
+    if (Array.isArray(node)) {
+      const id = memberId(key);
+      node =
+        id !== key
+          ? node.find((m) => (m as { id?: unknown } | null)?.id === id)
+          : node[Number(key)];
+    } else node = (node as Record<string, unknown>)[key];
+  }
+  return node;
+}
+/** A member's ID from an array path segment: `["id"]` for a member matched by ID, else the key. */
+function memberId(raw: string): string {
   if (raw.startsWith('[') && raw.endsWith(']')) {
     try {
       const id = JSON.parse(raw.slice(1, -1)) as unknown;
@@ -202,7 +236,17 @@ interface Placed {
   whole: boolean;
 }
 
-function place(display: KindDisplay | undefined, change: SemanticChange): Placed {
+/** The two contents a change was computed from, when the caller has them. */
+export interface ChangeContents {
+  before: unknown;
+  after: unknown;
+}
+
+function place(
+  display: KindDisplay | undefined,
+  change: SemanticChange,
+  contents?: ChangeContents,
+): Placed {
   const units = display?.units ?? [];
   const byId = (id: string | undefined) => units.find((u) => u.id === id);
   const chosen = display?.unitOf ? byId(display.unitOf(change)) : undefined;
@@ -218,7 +262,7 @@ function place(display: KindDisplay | undefined, change: SemanticChange): Placed
   let best: { unit: DisplayUnit; member: string; rest: number; depth: number } | undefined;
   for (const unit of units) {
     if (!unit.at) continue;
-    const m = memberUnder(unit.at, change.property);
+    const m = memberUnder(unit.at, change.property, contents);
     const depth = segmentsOf(unit.at).length;
     if (m && (!best || depth > best.depth)) best = { unit, ...m, depth };
   }
@@ -245,6 +289,8 @@ export function summarizeChanges(
   kind: { kind: string; display?: KindDisplay },
   basis: string,
   changes: readonly SemanticChange[],
+  contents?: ChangeContents,
+  apart: { view?: readonly unknown[]; fallback?: readonly unknown[] } = {},
 ): ChangeSummary {
   const members = new Map<
     string,
@@ -256,7 +302,7 @@ export function summarizeChanges(
       reordered = true;
       continue;
     }
-    const p = place(kind.display, change);
+    const p = place(kind.display, change, contents);
     const key = `${p.unit.id}\u0000${p.member}`;
     const m = members.get(key) ?? { unit: p.unit, member: p.member, added: false, removed: false };
     if (p.whole && change.kind === 'added') m.added = true;
@@ -291,8 +337,20 @@ export function summarizeChanges(
     basis,
     units: Object.freeze(units),
     reordered,
+    viewChanged: (apart.view?.length ?? 0) > 0,
+    unlisted: apart.fallback?.length ?? 0,
     changes: changes.length,
   });
+}
+
+/** Count a whole review diff: its changes, its display-setting changes and its fallback. */
+export function summarizeDiff(
+  kind: { kind: string; display?: KindDisplay },
+  basis: string,
+  diff: DomainDiff,
+  contents?: ChangeContents,
+): ChangeSummary {
+  return summarizeChanges(kind, basis, diff.changes, contents, diff);
 }
 
 /**
@@ -301,13 +359,22 @@ export function summarizeChanges(
  */
 export function summarizeChange<C>(kind: DisplayKind<C>, before: C, after: C): ChangeSummary {
   const diff = reviewDiffOf(kind);
-  return summarizeChanges(kind, diff.domain, diff.diff(before, after).changes);
+  return summarizeDiff(kind, diff.domain, diff.diff(before, after), { before, after });
 }
 
 const WORDS: Readonly<
   Record<
     DisplayLocale,
-    { added: string; changed: string; removed: string; order: string; join: string; none: string }
+    {
+      added: string;
+      changed: string;
+      removed: string;
+      order: string;
+      view: string;
+      unlisted: (n: number) => string;
+      join: string;
+      none: string;
+    }
   >
 > = {
   ja: {
@@ -315,6 +382,8 @@ const WORDS: Readonly<
     changed: '修正',
     removed: '削除',
     order: '並びを変更',
+    view: '表示の設定を変更',
+    unlisted: (n) => `ほかに${n}件の変更`,
     join: '・',
     none: '変更なし',
   },
@@ -323,6 +392,8 @@ const WORDS: Readonly<
     changed: 'changed',
     removed: 'removed',
     order: 'reordered',
+    view: 'view settings changed',
+    unlisted: (n) => `${n} other change${n === 1 ? '' : 's'}`,
     join: ', ',
     none: 'no change',
   },
@@ -343,6 +414,8 @@ export function formatChangeSummary(summary: ChangeSummary, locale: DisplayLocal
       );
     }
   if (summary.reordered) parts.push(w.order);
+  if (summary.unlisted) parts.push(w.unlisted(summary.unlisted));
+  if (summary.viewChanged) parts.push(w.view);
   return parts.length ? parts.join(w.join) : w.none;
 }
 
@@ -375,8 +448,9 @@ export function displayConformanceReport<C>(
   }
   if (!sample) return { rules, problems };
   const diff = reviewDiffOf(kind);
-  const changes = diff.diff(sample.before, sample.after).changes;
-  const one = summarizeChanges(kind, diff.domain, changes);
+  const whole = diff.diff(sample.before, sample.after);
+  const changes = whole.changes;
+  const one = summarizeDiff(kind, diff.domain, whole, sample);
   const two = summarizeChange(kind, sample.before, sample.after);
   rules.deterministic = JSON.stringify(one) === JSON.stringify(two) ? 'pass' : 'fail';
   if (rules.deterministic === 'fail') problems.push('the same change gave a different summary');
@@ -384,25 +458,28 @@ export function displayConformanceReport<C>(
     changes
       .filter((c) => c.kind !== 'order')
       .map((c) => {
-        const p = place(kind.display, c);
+        const p = place(kind.display, c, sample);
         return `${p.unit.id}\u0000${p.member}`;
       }),
   );
   const counted = one.units.reduce((n, u) => n + u.added + u.changed + u.removed, 0);
   const ok =
-    changes.length > 0 &&
     counted === placed.size &&
-    (counted > 0 || one.reordered) &&
+    one.unlisted === whole.fallback.length &&
+    (counted > 0 || one.reordered || one.unlisted > 0 || one.viewChanged) &&
     formatChangeSummary(one) !== WORDS.ja.none;
   rules.counted = ok ? 'pass' : 'fail';
   if (!ok)
     problems.push(
-      changes.length
+      counted !== placed.size
         ? `the summary counts ${counted} members but the diff changes ${placed.size}`
-        : 'the sample does not change anything',
+        : 'the sample change is not shown',
     );
   const same = summarizeChange(kind, sample.before, sample.before);
-  rules['no-change'] = same.units.length === 0 && !same.reordered ? 'pass' : 'fail';
+  rules['no-change'] =
+    same.units.length === 0 && !same.reordered && !same.unlisted && !same.viewChanged
+      ? 'pass'
+      : 'fail';
   if (rules['no-change'] === 'fail') problems.push('an unchanged content gave a change');
   return { rules, problems };
 }
