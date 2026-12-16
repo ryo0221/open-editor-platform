@@ -14,6 +14,30 @@ function call(api, request) {
   const fn = api[request.fn];
   if (typeof fn !== 'function') throw Error('missing-function');
   const args = request.args.map((value) => JSON.parse(JSON.stringify(value)));
+  // A binary preview input crosses as base64 and is given to image() as bytes (a Uint8Array).
+  if (request.fn === 'image' && args[1] && typeof args[1] === 'object') {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    for (const file of Object.values(args[1])) {
+      if (!file || typeof file !== 'object' || typeof file.base64 !== 'string') continue;
+      const text = file.base64.replace(/=+$/, '');
+      const bytes = new Uint8Array(Math.floor((text.length * 3) / 4));
+      let bits = 0;
+      let value = 0;
+      let at = 0;
+      for (let i = 0; i < text.length; i++) {
+        const digit = alphabet.indexOf(text[i]);
+        if (digit < 0) throw Error('threw');
+        value = (value << 6) | digit;
+        bits += 6;
+        if (bits >= 8) {
+          bits -= 8;
+          bytes[at++] = (value >> bits) & 0xff;
+        }
+      }
+      file.data = bytes;
+      delete file.base64;
+    }
+  }
   const result = fn(...args);
   if (result && typeof result.then === 'function') throw Error('invalid-output');
   const text = JSON.stringify(result === undefined ? null : result);
@@ -29,6 +53,7 @@ function evaluate(source, request) {
   const vm = runtime.newContext({
     intrinsics: {
       BaseObjects: true,
+      TypedArrays: true,
       Promise: true,
       Eval: true,
       JSON: true,

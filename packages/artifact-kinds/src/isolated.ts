@@ -14,13 +14,21 @@ import type { VerifiedPackage } from '@editor-platform/extension-runtime/package
 import { reviewDiffOf } from './operations';
 import {
   changedMembers,
+  collectionsAt,
+  membersOf,
   displayProblems,
   summarizeDiff,
   type ChangeSummary,
   type DisplayUnit,
   type KindDisplay,
 } from './display';
-import { PreviewFailed, type KindPreview, type PreviewFailure } from './preview';
+import { Buffer } from 'node:buffer';
+import {
+  PreviewFailed,
+  type KindPreview,
+  type PreviewFailure,
+  type PreviewInputFile,
+} from './preview';
 
 /**
  * An external Editor's display module: the functions it exports, and how to load its source for one
@@ -92,6 +100,25 @@ const REASONS = new Set<PreviewFailure>([
   'busy',
 ]);
 
+/**
+ * The preview inputs as JSON: a binary file (Uint8Array) crosses as base64, and the isolated
+ * runtime gives it to image() as a Uint8Array again.
+ */
+function crossable(inputs: Readonly<Record<string, PreviewInputFile>>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(inputs).map(([name, file]) => [
+      name,
+      file.data instanceof Uint8Array
+        ? {
+            version: file.version,
+            hash: file.hash,
+            base64: Buffer.from(file.data).toString('base64'),
+          }
+        : file,
+    ]),
+  );
+}
+
 async function call(
   module: ExternalDisplayModule,
   fn: IsolatedDisplayFunction,
@@ -136,7 +163,10 @@ export function isolatedKindDisplay(
           ? { outline: (content, locale) => call(module, 'outline', [content, locale], limits) }
           : {}),
         ...(has('image')
-          ? { image: (content, inputs) => call(module, 'image', [content, inputs], limits) }
+          ? {
+              image: (content, inputs) =>
+                call(module, 'image', [content, crossable(inputs)], limits),
+            }
           : {}),
       }
     : has('outline')
@@ -245,6 +275,22 @@ function verify(
   if (any(structural) && !any(semantic)) return 'hides-changes';
   if (!any(structural) && any(semantic)) return 'invents-changes';
   const known = idsIn(contents.after, idsIn(contents.before, new Set()));
+  // Members of declared collections are named by their declared key (memberKey). The shared
+  // structural diff names an array member without `id` by its index, so that index also stands
+  // for the member's key when the structural diff is compared below.
+  const keysAt = new Map<string, Set<string>>();
+  for (const unit of display?.units ?? []) {
+    if (!unit.at) continue;
+    for (const content of [contents.before, contents.after])
+      for (const list of collectionsAt(content, unit.at))
+        for (const [index, [id]] of membersOf(list, unit.memberKey).entries()) {
+          known.add(id);
+          if (unit.memberKey && Array.isArray(list)) {
+            const key = `${unit.id}\u0000${index}`;
+            keysAt.set(key, (keysAt.get(key) ?? new Set()).add(id));
+          }
+        }
+  }
   const named = new Set<string>();
   for (const c of [...semantic.changes, ...semantic.view]) {
     if (!c.elementId) continue;
@@ -253,8 +299,11 @@ function verify(
   }
   for (const { member } of changedMembers(display, semantic.changes, contents)) named.add(member);
   const declared = new Set((display?.units ?? []).map((u) => u.id));
-  for (const { unit, member } of changedMembers(display, structural.changes, contents))
-    if (declared.has(unit) && !named.has(member)) return 'hides-changes';
+  for (const { unit, member } of changedMembers(display, structural.changes, contents)) {
+    if (!declared.has(unit) || named.has(member)) continue;
+    const keys = keysAt.get(`${unit}\u0000${member}`);
+    if (!keys || ![...keys].some((k) => named.has(k))) return 'hides-changes';
+  }
   return undefined;
 }
 
@@ -279,7 +328,8 @@ export async function summarizeExternal(
     return Object.freeze({ ok: false, reason: 'invalid-input' });
   }
   const contents = { before, after };
-  const shared = { ...kind, validate: () => true };
+  // Only the shared structural diff: a review adapter the caller's kind may carry never runs here.
+  const shared = { kind: kind.kind, display: kind.display, validate: () => true };
   const diff = reviewDiffOf(shared);
   const structural = diff.diff(before, after);
   const summary = summarizeDiff(kind, diff.domain, structural, contents);

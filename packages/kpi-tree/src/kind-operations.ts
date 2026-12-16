@@ -7,7 +7,7 @@ import {
 } from '@editor-platform/artifact-kinds/operations';
 import type { EditorCommand } from '@editor-platform/editor-core';
 import { prepareKpiEdit, type KpiContent } from '@editor-platform/kpi-tree-core';
-import { createKpiSample } from './sample';
+import { createKpiSample, createKpiUnitSample } from './sample';
 
 /**
  * KPIツリー operations (docs/agent-operations-design.md K3, O3c): the model's own edit batch
@@ -91,6 +91,7 @@ export const kpiOperations: KindOperations<KpiContent> = {
   review: kpiProposalDiff,
   conformance: {
     content: createKpiSample,
+    unitContent: createKpiUnitSample,
     operationsFor: (content) => example(content, [])?.operations ?? [],
     outside: {
       exempt: 'KPIツリー offers no content.patch; every change goes through its edit batch',

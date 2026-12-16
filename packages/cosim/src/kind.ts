@@ -8,7 +8,27 @@ export const cosimKind = defineKind<CosimDocument>({
   display: {
     family: 'other',
     iconName: 'circuit',
-    units: [{ id: 'binding', label: { ja: '結び付け', en: 'binding' }, at: '/bindings' }],
+    units: [
+      {
+        id: 'binding',
+        label: { ja: '結び付け', en: 'binding' },
+        at: '/bindings',
+        // Each net and variable is bound once: the new binding names a variable and a net of
+        // its own (the sources are read when the simulation runs, not here).
+        sampleMember: (copy, _id, content) => {
+          const doc = content as CosimDocument;
+          const binding = copy as CosimDocument['bindings'][number];
+          let n = 2;
+          while (
+            doc.bindings.some(
+              (b) => b.variable === `${binding.variable}_${n}` || b.net === `${binding.net}_${n}`,
+            )
+          )
+            n++;
+          return { ...binding, variable: `${binding.variable}_${n}`, net: `${binding.net}_${n}` };
+        },
+      },
+    ],
   },
   area: 'engineering',
   label: 'Co-simulation',

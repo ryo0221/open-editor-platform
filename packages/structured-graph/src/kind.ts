@@ -15,6 +15,11 @@ import {
 export interface StructuredGraphKindHost {
   create(template?: string): GraphDocument;
   profileFor(graph: GraphDocument): GraphProfile | undefined;
+  /**
+   * The template whose graph has Sections, when the default one has none: the display unit check
+   * (docs/deliverable-display-design.md) counts Sections on it.
+   */
+  sectionTemplate?: string;
 }
 
 /**
@@ -76,6 +81,9 @@ export const structuredGraphOperations = (
     // No domain diff: Hosts review with the shared structural diff (reviewDiffOf).
     conformance: {
       content: () => host.create(),
+      ...(host.sectionTemplate !== undefined
+        ? { unitContent: () => host.create(host.sectionTemplate) }
+        : {}),
       operationsFor: (content) => example(content, [])?.operations ?? [],
       outside: {
         exempt: 'Structured Graph offers no content.patch; every change goes through Graph intents',
@@ -121,7 +129,19 @@ export const structuredGraphKind = (host: StructuredGraphKindHost) =>
       units: [
         { id: 'node', label: { ja: 'ノード', en: 'node' }, at: '/nodes' },
         { id: 'edge', label: { ja: '線', en: 'edge' }, at: '/edges' },
-        { id: 'section', label: { ja: '区画', en: 'section' }, at: '/sections' },
+        {
+          id: 'section',
+          label: { ja: '区画', en: 'section' },
+          at: '/sections',
+          // A new Section has its frame beside it (its layout, counted with it).
+          sampleMember: (section, id, content) => {
+            const g = content as GraphDocument;
+            const frames = g.presentation?.sections as Record<string, unknown> | undefined;
+            const last = frames && Object.values(frames).at(-1);
+            if (frames && last) frames[id] = structuredClone(last);
+            return section;
+          },
+        },
         // The layout of a node or a section belongs to that node or section.
         {
           id: 'node-layout',

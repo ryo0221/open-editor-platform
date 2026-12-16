@@ -6,8 +6,10 @@ import {
 import {
   applyCharacterOperation,
   blockyFigure,
+  hattedFigure,
   type CharacterDocument,
   type CharacterOperation,
+  type CharacterProp,
 } from '@editor-platform/character-core';
 
 /**
@@ -66,5 +68,28 @@ export const characterOperations: KindOperations<CharacterDocument> = {
     // Replacing the whole document would bypass every per-type rule.
     outside: [editBatchRequest(CHARACTER_EDITS, [{ type: 'replaceDocument', document: {} }])],
     example,
+    unitContent: characterUnitSample,
   },
 };
+
+/**
+ * The per-unit display check's content (#225): the hatted figure (a part without a skin, so a
+ * second skin has a part to bind) with two CAD props, so a prop can be copied and removed.
+ */
+export function characterUnitSample(): CharacterDocument {
+  const doc = hattedFigure().doc;
+  const prop = (id: string, x: number): CharacterProp => ({
+    id,
+    name: id,
+    source: {
+      kind: 'cad',
+      artifactId: `cad-${id}`,
+      versionId: 'v1',
+      contentHash: 'a'.repeat(64),
+    },
+    placement: { translation: [x, 0, 0], rotation: [0, 0, 0, 1] },
+    visible: true,
+  });
+  doc.props.push(prop('crate', 600), prop('barrel', -600));
+  return doc;
+}

@@ -1,5 +1,5 @@
 import { defineKind } from '@editor-platform/artifact-kinds';
-import { animationOperations } from './kind-operations';
+import { animationOperations, nextSourceVersion, withFreeTarget } from './kind-operations';
 import {
   readAnimationV1,
   SCHEMA_V1,
@@ -10,6 +10,7 @@ import {
   createAnimation2,
   readAnimation2,
   type AnimationContent2,
+  type PublicInput2,
 } from '@editor-platform/animation-core/v2';
 
 /** Version 2 content, or version 1 content that still reads. Other domains never reach a reader. */
@@ -56,8 +57,21 @@ export const animationKind = defineKind<AnimationContentV1 | AnimationContent2>(
       },
       { id: 'layer', label: { ja: 'レイヤー', en: 'layer' }, at: '/compositions/*/layers' },
       { id: 'asset', label: { ja: '素材', en: 'asset' }, at: '/assets' },
-      { id: 'source', label: { ja: '出典', en: 'source' }, at: '/sources' },
-      { id: 'public-input', label: { ja: '公開入力', en: 'public input' }, at: '/publicInputs' },
+      {
+        id: 'source',
+        label: { ja: '出典', en: 'source' },
+        at: '/sources',
+        // A retained source changes as a whole: its next version, with the hash of its content.
+        sampleChange: (source) => nextSourceVersion(source as AnimationContent2['sources'][number]),
+      },
+      {
+        id: 'public-input',
+        label: { ja: '公開入力', en: 'public input' },
+        at: '/publicInputs',
+        // One input per layer property: a new one binds a number property no input binds yet.
+        sampleMember: (input, _id, content) =>
+          withFreeTarget(input as PublicInput2, content as AnimationContent2),
+      },
     ],
   },
   area: 'office',
