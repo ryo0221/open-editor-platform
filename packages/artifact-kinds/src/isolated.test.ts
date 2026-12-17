@@ -661,6 +661,35 @@ describe('external change summaries', () => {
     expect(hiddenInner.semantic).toMatchObject({ status: 'unverified', reason: 'hides-changes' });
   });
 
+  it('puts in key order only the arrays the structural diff matches by key', async () => {
+    const keyed = {
+      kind: 'ext.positional',
+      display: isolatedKindDisplay(
+        {
+          family: 'document',
+          units: [
+            { id: 'item', label: { ja: '項目', en: 'item' }, at: '/items', memberKey: 'key' },
+          ],
+        },
+        module('', []),
+      ),
+    };
+    // `values` has no declared key: its members are compared by position, so reversing them is an
+    // edit of the item, which an order claim (for the reordered `tags`) does not cover.
+    const x = { key: 'x', v: 1 };
+    const y = { key: 'y', v: 2 };
+    const t1 = { id: 't1' };
+    const t2 = { id: 't2' };
+    const result = await summarizeExternal(
+      keyed,
+      review("[{ domain: 'ext', kind: 'order', elementId: 'i1', property: 'tags' }]"),
+      { items: [{ key: 'i1', values: [x, y], tags: [t1, t2] }] },
+      { items: [{ key: 'i1', values: [y, x], tags: [t2, t1] }] },
+    );
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.semantic).toMatchObject({ status: 'unverified', reason: 'hides-changes' });
+  });
+
   it('reads structural paths through declared parent keys when it counts', async () => {
     const nested = {
       kind: 'ext.keyed-objects',
