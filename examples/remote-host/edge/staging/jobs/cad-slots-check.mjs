@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { meteredCadJobs } from './cad-shape-local.mjs';
+import { signer } from '../../../store.mjs';
 import { harness } from '../../harness.mjs';
 import { cadPublication, installCadStorage } from './cad-storage-fixture.mjs';
 import { budget } from './limits.mjs';
@@ -97,7 +98,7 @@ test('concurrent CAD clients share a single reservation and a failed authorizati
 });
 
 async function ledger(t) {
-  const { db } = await harness(t);
+  const { db, bucket } = await harness(t, { withBodies: true });
   await installCadStorage(db);
   const caps = limits();
   const ceiling = budget('cad', entries).bytes;
@@ -105,7 +106,7 @@ async function ledger(t) {
   const slots = await cadSlotsFixture(t, caps, { db, now: Date.UTC(2026, 0, 31, 23, 59, 59) });
   const holds = async () =>
     (await db.prepare('SELECT * FROM storage_hold ORDER BY rowid').all()).results;
-  return { db, slots, holds, ceiling };
+  return { db, bucket, slots, holds, ceiling };
 }
 
 test('D1 gates CAD dispatch, refunds known model errors and retains uncertain work', async (t) => {
@@ -151,9 +152,10 @@ test('D1 gates CAD dispatch, refunds known model errors and retains uncertain wo
 });
 
 test('CAD publication binds the model attempt to one owner, actor, request and action', async (t) => {
-  const { slots, holds, ceiling } = await ledger(t);
+  const { db, bucket, slots, holds, ceiling } = await ledger(t);
+  const storage = { db, bucket, sign: signer(Buffer.alloc(32)) };
   const jobs = meteredCadJobs({ entries, slots, model });
-  const pub = cadPublication({ owner: 'one', jobs, slots });
+  const pub = cadPublication({ owner: 'one', jobs, slots, ...storage });
   const user = { owner: 'one', role: 'agent', id: 'one' };
   const plan = { action: 'create', user, request: 'request', writes: [{ body: '原稿' }] };
   await assert.rejects(pub.isolated('two', create), /invalid-reservation/);
@@ -168,9 +170,18 @@ test('CAD publication binds the model attempt to one owner, actor, request and a
   ])
     await assert.rejects(pub.authorize({ ...plan, ...change }), /reservation/);
   await assert.rejects(
-    pub.authorize({ ...plan, writes: ['a'.repeat(ceiling)] }),
+    pub.authorize({
+      ...plan,
+      expected: [],
+      storedBytes: 1,
+      writes: [
+        { collection: 'version', id: 'v', body: JSON.stringify({ content: 'a'.repeat(ceiling) }) },
+      ],
+    }),
     /resource-limit:storage/,
   );
+  assert.deepEqual((await bucket.list()).objects, []);
+  assert.equal(await db.prepare('SELECT count(*) AS n FROM body_object').first('n'), 0);
   await pub.authorize(plan);
   assert.deepEqual(plan.usage, {
     attempt: (await holds())[0].attempt,
@@ -178,7 +189,7 @@ test('CAD publication binds the model attempt to one owner, actor, request and a
   });
   await assert.rejects(pub.authorize(plan), /missing-reservation/);
   await assert.rejects(pub.authorize({ ...plan, action: 'reject' }), /missing-reservation/);
-  const rejection = cadPublication({ owner: 'one', slots });
+  const rejection = cadPublication({ owner: 'one', slots, ...storage });
   await assert.rejects(
     rejection.authorize({
       ...plan,

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 
 import assert from 'node:assert/strict';
 
-export async function harness(t) {
+export async function harness(t, { withBodies = false } = {}) {
   const bundle = await build({
     bundle: true,
     format: 'esm',
@@ -33,18 +33,20 @@ export async function harness(t) {
           },
           durableObjects: { AUTH: { className: 'TestIssuer', useSQLite: true } },
           d1Databases: ['DB'],
+          r2Buckets: withBodies ? ['BODIES'] : [],
         },
       ],
     }),
     resourcePersistencePath,
   };
-  let mf, ns, db;
+  let mf, ns, db, bucket;
   async function start() {
     await mf?.dispose();
     mf = new Miniflare(options);
     ns = await mf.getDurableObjectNamespace('AUTH', 'edge');
 
     db = await mf.getD1Database('DB', 'edge');
+    if (withBodies) bucket = await mf.getR2Bucket('BODIES', 'edge');
   }
   t.after(async () => {
     try {
@@ -65,6 +67,9 @@ export async function harness(t) {
   return {
     call,
     start,
+    get bucket() {
+      return bucket;
+    },
     get db() {
       return db;
     },
