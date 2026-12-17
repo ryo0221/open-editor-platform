@@ -118,6 +118,7 @@ export async function cadSessionFixture(t, origin) {
     begin,
     confirm,
     records,
+    account,
     sign,
     token,
     browser,

@@ -45,7 +45,7 @@ async function fixture(t) {
   };
   const records = cadObservations({ db, account, sign: signer(randomBytes(32)) });
   const begin = () => records.begin(user, view, 'save', 'r', measurement);
-  return { records, begin, account, run };
+  return { records, begin, account, run, db };
 }
 
 test('D1 checks current authority before challenge, at confirmation and at consumption', async (t) => {
@@ -111,6 +111,27 @@ test('confirmation requires a writable in-scope action and the same passkey iden
     await assert.rejects(challenge.finish(identity), /access-changed/);
     assert.equal(await records.take(context), null);
   }
+});
+
+test('opening a new challenge preserves a confirmed decision and logout clears its generation', async (t) => {
+  const { db, begin, records, run } = await fixture(t);
+  await (await begin()).finish();
+  const next = await records.begin(user, view, 'save', 'next', measurement);
+  assert.equal(await records.pending(context), true);
+  assert.equal((await records.take(context)).modelHash, measurement.modelHash);
+  await next.finish();
+  assert.equal(await records.pending({ ...context, requestId: 'next' }), true);
+  await run("DELETE FROM web_session WHERE id='s'");
+  assert.equal(await db.prepare('SELECT 1 FROM cad_confirmation_order').first(), null);
+  assert.equal(await db.prepare('SELECT 1 FROM cad_observation').first(), null);
+});
+
+test('the observation tag authenticates the generation even for the same decision', async (t) => {
+  const { begin, records, run } = await fixture(t);
+  await (await begin()).finish();
+  await (await begin()).finish();
+  await run('UPDATE cad_observation SET generation=generation-1');
+  assert.equal(await records.take(context), null);
 });
 
 test('busy geometry admission preserves one confirmation, revocation after admission prevents launch', async (t) => {
