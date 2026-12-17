@@ -5,9 +5,10 @@ import { fileURLToPath, URL } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { check } from '../../../failure.mjs';
+import { hold, unused } from './accounting.mjs';
 import { toSlots } from './transport.mjs';
 
-export async function cadSlotsFixture(t, limits, now) {
+export async function cadSlotsFixture(t, limits, { now, db } = {}) {
   const bundle = await build({
     entryPoints: [fileURLToPath(new URL('./cad-slots-worker.mjs', import.meta.url))],
     bundle: true,
@@ -28,6 +29,7 @@ export async function cadSlotsFixture(t, limits, now) {
           compatibilityDate: '2026-10-01',
           compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
           bindings: {
+            EXTERNAL_STORAGE: !!db,
             JOB_LIMITS: JSON.stringify(limits),
             ...(now === undefined ? {} : { TEST_NOW: now }),
           },
@@ -63,8 +65,32 @@ export async function cadSlotsFixture(t, limits, now) {
   return {
     restart,
     inspect: () => send({ op: 'inspect' }),
-    reserve: (record) => send({ op: 'reserve', record }),
+    async reserve(record) {
+      const space = await send({ op: 'reserve', record });
+      if (db && record.action !== 'geometry') {
+        try {
+          await hold(db, { ...record, at: space.at }, space);
+        } catch (error) {
+          // A refused D1 hold must not strand an unclaimed execution slot.
+          if (record.action !== 'reject')
+            await send({ op: 'settle', attempt: record.attempt }).catch((e) => {
+              if (e.message !== 'job-not-started') throw e;
+            });
+          throw error;
+        }
+      }
+      return space;
+    },
     claim: (attempt, fingerprint) => send({ op: 'claim', attempt, fingerprint }),
-    settle: ({ attempt }, outcome) => send({ op: 'settle', attempt, outcome }),
+    async settle({ attempt, action }, outcome) {
+      const held = db && action !== 'geometry';
+      try {
+        await send({ op: 'settle', attempt, outcome });
+      } catch (error) {
+        if (held && error.message === 'job-not-started') await unused(db, attempt);
+        throw error;
+      }
+      if (held && outcome.error) await unused(db, attempt);
+    },
   };
 }

@@ -63,7 +63,7 @@ export function meteredCadJobs({
       fingerprint,
       inputBytes,
     };
-    await slots.reserve(record);
+    const space = await slots.reserve(record);
     let outcome;
     try {
       check(await slots.claim(record.attempt, fingerprint), 'not-reserved', 409);
@@ -99,7 +99,7 @@ export function meteredCadJobs({
       outcome = { stopped: true, measurement, error };
       check(!signal?.aborted, 'cancelled', 409);
       check(!error && data, error ?? 'worker-failed', 409);
-      return data;
+      return { record: { ...record, ceiling: space.ceiling }, data };
     } finally {
       await slots.settle(record, outcome).catch((error) => {
         // A claimed reservation that never launched has already been released.
@@ -107,8 +107,10 @@ export function meteredCadJobs({
       });
     }
   }
+  const runModel = (owner, job, signal, requestId) => execute(owner, job, signal, requestId, false);
   return {
-    isolated: (owner, job, signal, requestId) => execute(owner, job, signal, requestId, false),
+    runModel,
+    isolated: async (...args) => (await runModel(...args)).data,
     evaluate: (owner, document, signal, requestId, actor, authorize) =>
       execute(
         owner,
@@ -117,6 +119,6 @@ export function meteredCadJobs({
         requestId,
         true,
         authorize,
-      ),
+      ).then(({ data }) => data),
   };
 }
