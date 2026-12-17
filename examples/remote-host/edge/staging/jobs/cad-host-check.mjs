@@ -29,7 +29,8 @@ import { plateFixture } from './cad-plate-fixture.mjs';
 import { cadReview } from './cad-review.mjs';
 import { buildShapeEvaluator, meteredCadJobs } from './cad-shape-local.mjs';
 import { budget } from './limits.mjs';
-import { limits, storage } from './testing.mjs';
+import { limits } from './testing.mjs';
+import { cadSlotsFixture } from './cad-slots-fixture.mjs';
 
 const origin = 'https://cad.test';
 const kind = 'cad';
@@ -115,7 +116,6 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
   const inputs = { kernel, timeZone: 'UTC' };
   const sdk = await createHeadless(inputs);
   const sessions = await cadSessionFixture(t, origin);
-  const ledger = storage();
   const shape = await buildShapeEvaluator(dir, process.env.CAD_CSP_DIST);
   let cancelOnCompletion;
   const shapeAttempts = [];
@@ -130,13 +130,15 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
   // Additional model attempts for cancellation and logout before publication.
   const caps = limits();
   for (const cap of Object.values(caps)) cap.storageBytes += 2 * budget(kind, entries).bytes;
+  const slots = await cadSlotsFixture(t, caps);
   const jobs = meteredCadJobs({
-    storage: ledger,
-    limits: caps,
+    slots,
     entries,
     async shape(document) {
-      const [{ attempt }] = ledger.get('active');
-      shapeAttempts.push(ledger.get('attempt:' + attempt));
+      const { active, attempts } = await slots.inspect();
+      assert.equal(active.length, 1);
+      assert.equal(active[0].claimed, true);
+      shapeAttempts.push(attempts.find((row) => row.attempt === active[0].attempt));
       const report = await shape(document);
       cancelOnCompletion?.abort();
       return report;
@@ -384,8 +386,9 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
       const last = shapeAttempts.at(-1);
       assert.equal(last.requestId, cancelled.requestId);
       assert.equal(last.action, 'geometry');
-      assert.ok(ledger.get('result:' + last.attempt).measurement.cpuUs > 0);
-      assert.deepEqual(ledger.get('active'), []);
+      const { results, active } = await slots.inspect();
+      assert.ok(results.find((row) => row.attempt === last.attempt).measurement.cpuUs > 0);
+      assert.deepEqual(active, []);
       assert.equal((await invoke('read', { artifactId })).version.versionId, versionId);
     }
     const submit = async (args) => {
@@ -447,14 +450,26 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
       /invalid-input/,
     );
     await observe(action, save, content, result.evaluation.geometryDigest);
-    const beforeSave = ledger.attempts();
+    // The two rejected submissions above use the same request ID and
+    // consume their own model reservations. Compare individual attempts.
+    const beforeSave = new Set((await slots.inspect()).attempts.map((row) => row.attempt));
     saved = await submit(save);
-    assert.equal(ledger.attempts() - beforeSave, 2);
-    assert.equal(shapeAttempts.at(-1).requestId, save.requestId);
-    const attempts = ledger.attempts();
-    assert.ok(attempts > 0);
+    const afterSave = await slots.inspect();
+    const charges = afterSave.attempts.filter((row) => !beforeSave.has(row.attempt));
+    assert.deepEqual(charges.map((row) => row.action).sort(), ['geometry', 'save']);
+    for (const row of charges) {
+      assert.equal(row.requestId, save.requestId);
+      assert.equal(row.charge.wallMs, 30000);
+      assert.equal(
+        row.charge.storageBytes,
+        row.action === 'geometry' ? 0 : budget(kind, entries).bytes,
+      );
+      assert.equal(afterSave.results.find((r) => r.attempt === row.attempt).result, 'completed');
+    }
+    // Restart the scheduler between the committed save and its replay.
+    await slots.restart();
     assert.deepEqual(await submit(save), saved);
-    assert.equal(ledger.attempts(), attempts);
+    assert.deepEqual(await slots.inspect(), afterSave);
     await assert.rejects(call(human, action, { ...save, requestId: randomUUID() }), /stale-source/);
     assert.deepEqual((await invoke('read', { artifactId })).version.content, content);
     await page.getByRole('button', { name: 'Fit view' }).click();
@@ -514,7 +529,7 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
   ])
     assert.equal(await sessions.db.prepare(sql).first('n'), 5);
   assert.deepEqual((await invoke('read', { artifactId })).version.content, view.preview);
-  assert.deepEqual(ledger.get('active'), []);
+  assert.deepEqual((await slots.inspect()).active, []);
   assert.deepEqual(
     (await invoke('history', { artifactId })).items.map((v) => v.versionId),
     [restored.versionId, saved.versionId, accepted.versionId, versionId],

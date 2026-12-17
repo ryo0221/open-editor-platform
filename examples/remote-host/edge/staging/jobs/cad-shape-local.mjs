@@ -30,7 +30,18 @@ export async function buildShapeEvaluator(dir, dist) {
 
 // Use the same slot ledger for model operations and independent shape checks.
 // A shape check never publishes content and consumes no retained storage.
-export function meteredCadJobs({ storage, limits, entries, shape, model = supervise }) {
+export function meteredCadJobs({
+  storage,
+  limits,
+  entries,
+  shape,
+  model = supervise,
+  slots = {
+    reserve: (record) => reserve(storage, limits, record, false, entries),
+    claim: (attempt, fingerprint) => claim(storage, attempt, fingerprint),
+    settle: (record, outcome) => settle(storage, record, outcome, entries),
+  },
+}) {
   async function execute(owner, job, signal, requestId, geometry, authorize) {
     const profile = geometry ? budget('cad', entries) : admission(job, entries);
     check(profile.name === 'heavy' && job.kind === 'cad', 'resource-limit:class', 413);
@@ -52,10 +63,10 @@ export function meteredCadJobs({ storage, limits, entries, shape, model = superv
       fingerprint,
       inputBytes,
     };
-    await reserve(storage, limits, record, false, entries);
+    await slots.reserve(record);
     let outcome;
     try {
-      check(await claim(storage, record.attempt, fingerprint), 'not-reserved', 409);
+      check(await slots.claim(record.attempt, fingerprint), 'not-reserved', 409);
       outcome = { dispatched: false, stopped: true, data: null, error: 'job-not-started' };
       check(!signal?.aborted, 'cancelled', 409);
       if (authorize) {
@@ -90,7 +101,7 @@ export function meteredCadJobs({ storage, limits, entries, shape, model = superv
       check(!error && data, error ?? 'worker-failed', 409);
       return data;
     } finally {
-      await settle(storage, record, outcome, entries).catch((error) => {
+      await slots.settle(record, outcome).catch((error) => {
         // A claimed reservation that never launched has already been released.
         if (outcome?.dispatched !== false || error.message !== 'job-not-started') throw error;
       });
