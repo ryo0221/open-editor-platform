@@ -322,7 +322,7 @@ function collectionsWhere(
   content: unknown,
   at: string,
   keys: readonly StructuralKey[] = [],
-): { where: string; list: unknown[] | Record<string, unknown> }[] {
+): { where: string; pointer: string; list: unknown[] | Record<string, unknown> }[] {
   // `pointer` is the real JSON Pointer (indices), matched against the declared keys; `where`
   // names each parent by its key, so reordering parents does not move their children.
   let level: { where: string; pointer: string; node: unknown }[] = [
@@ -352,7 +352,11 @@ function collectionsWhere(
   }
   return level
     .filter(({ node }) => !!node && typeof node === 'object')
-    .map(({ where, node }) => ({ where, list: node as unknown[] | Record<string, unknown> }));
+    .map(({ where, pointer, node }) => ({
+      where,
+      pointer,
+      list: node as unknown[] | Record<string, unknown>,
+    }));
 }
 
 /** `ambiguous`: the ID names more than one member (in several collections), so a claim about it
@@ -366,26 +370,30 @@ type Fact =
   | 'ambiguous'
   | 'ambiguous-changed';
 /**
- * A value with the members of every keyed array inside it put in key order (by `id` or a declared
- * member key, when all members of the array have distinct ones): two values the same this way
- * differ only in the order of such members.
+ * A value with the members of each keyed array inside it put in key order: the arrays the
+ * structural diff matches by key (the key declared for that place, else `id`, when every member has
+ * a distinct one). Two values the same this way differ only in the order of such members.
+ * `pointer` is the value's real JSON Pointer, matched against the declared keys as the structural
+ * diff matches it.
  */
-function orderFree(value: unknown, names: readonly string[]): unknown {
+function orderFree(value: unknown, keys: readonly StructuralKey[], pointer: string): unknown {
   if (Array.isArray(value)) {
-    const items = value.map((v) => orderFree(v, names));
-    for (const name of names) {
-      const ids = value.map((m) => (m as Record<string, unknown> | null)?.[name]);
-      if (ids.every((id) => typeof id === 'string' && id) && new Set(ids).size === ids.length)
-        return items
-          .map((v, i) => [ids[i] as string, v] as const)
-          .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
-          .map(([, v]) => v);
-    }
+    const items = value.map((v, i) => orderFree(v, keys, `${pointer}/${i}`));
+    const name = keyAt(keys, pointer);
+    const ids = value.map((m) => (m as Record<string, unknown> | null)?.[name]);
+    if (ids.every((id) => typeof id === 'string' && id) && new Set(ids).size === ids.length)
+      return items
+        .map((v, i) => [ids[i] as string, v] as const)
+        .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
+        .map(([, v]) => v);
     return items;
   }
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, orderFree(v, names)]),
+    Object.entries(value as Record<string, unknown>).map(([k, v]) => [
+      k,
+      orderFree(v, keys, `${pointer}/${k.replace(/~/g, '~0').replace(/\//g, '~1')}`),
+    ]),
   );
 }
 /**
@@ -403,24 +411,37 @@ function memberFacts(
   // Entries beside a member (its layout, `sameMembersAs`) change that member; they are not members.
   const beside = [new Map<string, Entry[]>(), new Map<string, Entry[]>()];
   // Each entry is kept with the collection it is in, so a member moved to another parent changes.
-  const names = ['id', ...new Set(keys.map((k) => k.key))];
   // Each entry is kept twice: as it is, and with keyed members in key order (an entry that
   // differs only in the order of members nested in it is reordered, not edited).
-  const add = (into: Map<string, Entry[]>, id: string, where: string, value: unknown) => {
+  const add = (
+    into: Map<string, Entry[]>,
+    id: string,
+    where: string,
+    value: unknown,
+    pointer: string,
+  ) => {
     const seen = into.get(id) ?? [];
     seen.push({
       where,
       exact: canonicalJson(value),
-      loose: canonicalJson(orderFree(value, names)),
+      loose: canonicalJson(orderFree(value, keys, pointer)),
     });
     into.set(id, seen);
   };
   for (const unit of display?.units ?? []) {
     if (!unit.at) continue;
     for (const [side, content] of [contents.before, contents.after].entries())
-      for (const { where, list } of collectionsWhere(content, unit.at, keys))
-        for (const [id, value] of membersOf(list, unit.memberKey))
-          add((unit.sameMembersAs ? beside : sides)[side], id, `${unit.id}${where}`, value);
+      for (const { where, pointer, list } of collectionsWhere(content, unit.at, keys)) {
+        const at = Object.keys(list);
+        for (const [i, [id, value]] of membersOf(list, unit.memberKey).entries())
+          add(
+            (unit.sameMembersAs ? beside : sides)[side],
+            id,
+            `${unit.id}${where}`,
+            value,
+            `${pointer}/${at[i].replace(/~/g, '~0').replace(/\//g, '~1')}`,
+          );
+      }
   }
   const as = (values: Entry[] | undefined, what: 'exact' | 'loose') =>
     (values ?? [])
