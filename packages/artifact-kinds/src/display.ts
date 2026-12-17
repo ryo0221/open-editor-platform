@@ -239,7 +239,7 @@ const segmentsOf = (pointer: string) => pointer.split('/').slice(1);
  */
 let scope:
   | {
-      ids: WeakMap<readonly unknown[], Map<string, Map<string, unknown>>>;
+      ids: WeakMap<readonly unknown[], Map<string, Map<string, number>>>;
       units: WeakMap<object, Map<string, Set<string>>>;
     }
   | undefined;
@@ -252,21 +252,22 @@ function counting<T>(run: () => T): T {
     scope = undefined;
   }
 }
-function memberById(list: readonly unknown[], id: string, key = 'id'): unknown {
+/** Where in the list the first member with this ID under `key` is, or -1. */
+function memberAt(list: readonly unknown[], id: string, key = 'id'): number {
   const of = (m: unknown) => (m as Record<string, unknown> | null)?.[key];
-  if (!scope) return list.find((m) => of(m) === id);
+  if (!scope) return list.findIndex((m) => of(m) === id);
   let byKey = scope.ids.get(list);
   if (!byKey) scope.ids.set(list, (byKey = new Map()));
   let index = byKey.get(key);
   if (!index) {
     index = new Map();
-    for (const m of list) {
+    for (const [i, m] of list.entries()) {
       const v = of(m);
-      if (typeof v === 'string' && !index.has(v)) index.set(v, m);
+      if (typeof v === 'string' && !index.has(v)) index.set(v, i);
     }
     byKey.set(key, index);
   }
-  return index.get(id);
+  return index.get(id) ?? -1;
 }
 /** The member keys a kind declares, as the structural diff takes them. */
 const keysOf = (display: KindDisplay | undefined): StructuralKey[] =>
@@ -336,9 +337,9 @@ function nodeAt(
     const key = unescape(segment);
     if (Array.isArray(node)) {
       const id = memberId(key);
-      const next = id !== key ? memberById(node, id, keyAt(keys, pointer)) : node[Number(key)];
-      pointer += `/${id !== key ? node.indexOf(next) : key}`;
-      node = next;
+      const at = id !== key ? memberAt(node, id, keyAt(keys, pointer)) : Number(key);
+      pointer += `/${at}`;
+      node = at >= 0 ? (node as unknown[])[at] : undefined;
     } else {
       node = (node as Record<string, unknown>)[key];
       pointer += `/${segment}`;

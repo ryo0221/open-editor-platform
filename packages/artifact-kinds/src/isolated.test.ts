@@ -661,6 +661,46 @@ describe('external change summaries', () => {
     expect(hiddenInner.semantic).toMatchObject({ status: 'unverified', reason: 'hides-changes' });
   });
 
+  it('verifies an order claim only for an element the contents hold and a reorder involves', async () => {
+    const keyed = {
+      kind: 'ext.order-ids',
+      display: isolatedKindDisplay(
+        {
+          family: 'document',
+          units: [
+            { id: 'item', label: { ja: '項目', en: 'item' }, at: '/items', memberKey: 'key' },
+          ],
+        },
+        module('', []),
+      ),
+    };
+    const a = { key: 'a', title: 'A' };
+    const b = { key: 'b', title: 'B' };
+    const claim = (id: string) =>
+      review(`[{ domain: 'ext', kind: 'order', elementId: '${id}', property: 'items' }]`);
+    const run = (id: string) =>
+      summarizeExternal(keyed, claim(id), { items: [a, b] }, { items: [b, a] });
+    // The whole document (no element) and a member of the reordered collection: verified.
+    for (const id of ['', 'a']) {
+      const ok = await run(id);
+      if (!ok.ok) throw new Error(ok.reason);
+      expect(ok.semantic).toMatchObject({ status: 'verified' });
+    }
+    // An ID in neither content.
+    const ghost = await run('ghost');
+    if (!ghost.ok) throw new Error(ghost.reason);
+    expect(ghost.semantic).toMatchObject({ status: 'unverified', reason: 'unknown-members' });
+    // An element that exists but no reorder involves.
+    const other = await summarizeExternal(
+      keyed,
+      claim('meta'),
+      { items: [a, b], meta: { id: 'meta' } },
+      { items: [b, a], meta: { id: 'meta' } },
+    );
+    if (!other.ok) throw new Error(other.reason);
+    expect(other.semantic).toMatchObject({ status: 'unverified', reason: 'misreports-changes' });
+  });
+
   it('puts in key order only the arrays the structural diff matches by key', async () => {
     const keyed = {
       kind: 'ext.positional',
