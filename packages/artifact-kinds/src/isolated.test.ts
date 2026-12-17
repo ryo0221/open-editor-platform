@@ -545,6 +545,74 @@ describe('external change summaries', () => {
     });
   });
 
+  it("matches members of a collection by its declared key in OEP's own count", async () => {
+    const keyedKind = {
+      kind: 'ext.keyed',
+      display: isolatedKindDisplay(
+        {
+          family: 'data',
+          units: [
+            { id: 'item', label: { ja: '項目', en: 'item' }, at: '/items', memberKey: 'key' },
+          ],
+        },
+        module('', []),
+      ),
+    };
+    const A = { key: 'a', title: 'A' };
+    const B = { key: 'b', title: 'B' };
+    const X = { key: 'x', title: 'X' };
+    const count = async (b: unknown, a: unknown) => {
+      const r = await summarizeExternal(keyedKind, undefined, b, a);
+      if (!r.ok) throw new Error(r.reason);
+      return formatChangeSummary(r.summary);
+    };
+    expect(await count({ items: [A, B] }, { items: [X, A, B] })).toBe('1項目を追加');
+    expect(await count({ items: [X, A, B] }, { items: [A, B] })).toBe('1項目を削除');
+    expect(await count({ items: [A, B] }, { items: [A, X, B] })).toBe('1項目を追加');
+    expect(await count({ items: [A, X, B] }, { items: [A, B] })).toBe('1項目を削除');
+    expect(await count({ items: [A, B] }, { items: [A, B, X] })).toBe('1項目を追加');
+    expect(await count({ items: [A, B] }, { items: [B, A] })).toBe('並びを変更');
+    // The external module reporting only x's addition is verified, and agrees with the count.
+    const honest = await summarizeExternal(
+      keyedKind,
+      review("[{ domain: 'ext', kind: 'added', elementId: 'x', property: '' }]"),
+      { items: [A, B] },
+      { items: [X, A, B] },
+    );
+    expect(honest).toMatchObject({ ok: true, semantic: { status: 'verified' } });
+    // A member without its key, or two with the same key: no count at all, not a wrong one.
+    for (const bad of [{ items: [A, { title: 'no key' }] }, { items: [A, { ...B, key: 'a' }] }])
+      expect(await summarizeExternal(keyedKind, undefined, { items: [A, B] }, bad)).toEqual({
+        ok: false,
+        reason: 'unkeyed-members',
+      });
+  });
+
+  it('checks the direction of a change to an element outside the declared collections', async () => {
+    const bare = {
+      kind: 'ext.bare',
+      display: isolatedKindDisplay({ family: 'other' }, module('', [])),
+    };
+    const b = { items: [{ id: 'a', title: 'old' }] };
+    const a = { items: [{ id: 'a', title: 'new' }] };
+    const claim = (kind: string) =>
+      summarizeExternal(
+        bare,
+        review(`[{ domain: 'ext', kind: '${kind}', elementId: 'a', property: 'title' }]`),
+        b,
+        a,
+      );
+    expect(await claim('removed')).toMatchObject({
+      ok: true,
+      semantic: { status: 'unverified', reason: 'misreports-changes' },
+    });
+    expect(await claim('added')).toMatchObject({
+      ok: true,
+      semantic: { status: 'unverified', reason: 'misreports-changes' },
+    });
+    expect(await claim('text')).toMatchObject({ ok: true, semantic: { status: 'verified' } });
+  });
+
   it('does not verify a claim about an ID that names members of several collections', async () => {
     const twoUnits = {
       kind: 'ext.two',

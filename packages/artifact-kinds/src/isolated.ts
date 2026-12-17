@@ -281,7 +281,7 @@ export type ExternalSummary =
        */
       semantic?: ExternalSemantic;
     }>
-  | Readonly<{ ok: false; reason: 'invalid-input' | 'too-large' }>;
+  | Readonly<{ ok: false; reason: 'invalid-input' | 'too-large' | 'unkeyed-members' }>;
 
 const MAX_DEPTH = 256;
 /** How deeply a JSON value nests (walked without recursion; stops counting past the limit). */
@@ -414,7 +414,8 @@ function verify(
   if (!any(structural) && any(semantic)) return 'invents-changes';
   const facts = memberFacts(display, contents);
   const changedElements = new Set(structural.changes.map((c) => c.elementId));
-  let known: Set<string> | undefined;
+  let inBefore: Set<string> | undefined;
+  let inAfter: Set<string> | undefined;
   const named = new Set<string>();
   const reordered = structural.changes.some((c) => c.kind === 'order');
   // A member's own edits may be listed beside its addition or removal, never instead of it.
@@ -442,9 +443,18 @@ function verify(
       named.add(c.elementId);
       continue;
     }
-    if (changedElements.has(c.elementId)) continue;
-    known ??= idsIn(contents.after, idsIn(contents.before, new Set()));
-    return c.elementId && !known.has(c.elementId) ? 'unknown-members' : 'misreports-changes';
+    // Outside the declared collections: an element the structural diff changes, in the direction
+    // the two contents show (added only after, removed only before, any other change in both).
+    inBefore ??= idsIn(contents.before, new Set());
+    inAfter ??= idsIn(contents.after, new Set());
+    const was = inBefore.has(c.elementId);
+    const is = inAfter.has(c.elementId);
+    if (c.elementId && !was && !is) return 'unknown-members';
+    if (!changedElements.has(c.elementId)) return 'misreports-changes';
+    const direction =
+      !c.elementId ||
+      (c.kind === 'added' ? !was && is : c.kind === 'removed' ? was && !is : was && is);
+    if (!direction) return 'misreports-changes';
   }
   for (const [id, fact] of facts) {
     if (fact === 'ambiguous-changed') return 'ambiguous-members';
@@ -484,8 +494,22 @@ export async function summarizeExternal(
     after = JSON.parse(a);
     if (depthOf(before) > MAX_DEPTH || depthOf(after) > MAX_DEPTH)
       return Object.freeze({ ok: false, reason: 'too-large' });
+    // Members of a collection declared with a member key are matched by that key. Where one of
+    // them has no key, or two share one, OEP cannot tell which member is which, so it gives no
+    // count rather than a wrong one.
+    const keyed = (kind.display?.units ?? []).filter(
+      (u): u is DisplayUnit & { at: string; memberKey: string } => !!u.at && !!u.memberKey,
+    );
+    for (const unit of keyed)
+      for (const content of [before, after])
+        for (const list of collectionsWhere(content, unit.at).map((c) => c.list))
+          if (Array.isArray(list)) {
+            const ids = list.map((m) => (m as Record<string, unknown> | null)?.[unit.memberKey]);
+            if (ids.some((id) => typeof id !== 'string' || !id) || new Set(ids).size !== ids.length)
+              return Object.freeze({ ok: false, reason: 'unkeyed-members' });
+          }
     // Always the shared structural diff itself: no review adapter the caller's kind carries runs.
-    const diff = structuralDiff<unknown>();
+    const diff = structuralDiff<unknown>(keyed.map((u) => ({ at: u.at, key: u.memberKey })));
     structural = diff.diff(before, after);
     summary = summarizeDiff(kind, diff.domain, structural, { before, after });
   } catch {
