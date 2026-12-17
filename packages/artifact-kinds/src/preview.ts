@@ -113,7 +113,17 @@ export type PreviewFailure =
   | 'invalid-output'
   | 'output-too-large'
   | 'unsafe-svg'
-  | 'time-limit';
+  | 'time-limit'
+  | 'memory-limit'
+  | 'crashed'
+  | 'busy';
+
+/** Thrown by a kind's preview function to fail with a reason other than `threw` (the isolated runtime uses it). */
+export class PreviewFailed extends Error {
+  constructor(readonly reason: PreviewFailure) {
+    super(reason);
+  }
+}
 
 /** How a kind makes its preview (`display.preview`). */
 export interface KindPreview {
@@ -122,9 +132,15 @@ export interface KindPreview {
    * The outline's lines. Absent: the default outline (each unit with a collection, its count and
    * the first members' names).
    */
-  outline?(content: unknown, locale: DisplayLocale): readonly string[];
+  outline?(
+    content: unknown,
+    locale: DisplayLocale,
+  ): readonly (string | { unit?: string; text: string })[] | Promise<unknown>;
   /** For `image`: an SVG of the content. The result is sanitized and size-checked. */
-  image?(content: unknown, inputs: Readonly<Record<string, PreviewInputFile>>): string;
+  image?(
+    content: unknown,
+    inputs: Readonly<Record<string, PreviewInputFile>>,
+  ): string | Promise<unknown>;
   /** The external files the preview reads, by the names the Host passes them under. */
   inputs?: readonly string[];
 }
@@ -272,14 +288,13 @@ export async function renderPreview(
   const started = Date.now();
   let produced: unknown;
   try {
-    produced =
-      format === 'svg'
-        ? preview!.image!(content, Object.freeze(files))
-        : preview?.outline
-          ? preview.outline(content, options.locale ?? 'ja')
-          : defaultOutline(kind.display, content, options.locale ?? 'ja', limits.names);
-  } catch {
-    return fail('failed', 'threw', hash);
+    produced = await (format === 'svg'
+      ? preview!.image!(content, Object.freeze(files))
+      : preview?.outline
+        ? preview.outline(content, options.locale ?? 'ja')
+        : defaultOutline(kind.display, content, options.locale ?? 'ja', limits.names));
+  } catch (error) {
+    return fail('failed', error instanceof PreviewFailed ? error.reason : 'threw', hash);
   }
   if (Date.now() - started > limits.timeMs) return fail('failed', 'time-limit', hash);
   if (format === 'svg') {

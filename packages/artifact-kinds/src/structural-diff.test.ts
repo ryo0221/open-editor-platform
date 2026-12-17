@@ -104,4 +104,49 @@ describe('agent-operations-design K4 structural diff', () => {
     );
     expect(review).toMatchObject({ status: 'ready', domain: 'structure' });
   });
+
+  it('matches members through an index: 36,000 reordered and changed members in well under 2 s', () => {
+    const items = (n: number, tag: string) =>
+      Array.from({ length: n }, (_, i) => ({ id: `item-${i}`, title: `${tag} ${i}` }));
+    const before = { items: items(36_000, 'b') };
+    const after = { items: items(36_000, 'a').reverse() };
+    const started = Date.now();
+    const result = diff.diff(before, after);
+    // A search per member took about 5 s here; with the index it is a few hundred milliseconds.
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(result.changes).toHaveLength(36_001);
+    expect(result.changes.at(-1)).toMatchObject({ kind: 'order' });
+  });
+
+  it('matches members by a declared key at the declared collections only', () => {
+    const keyed = structuralDiff<unknown>([{ at: '/groups/*/items', key: 'key' }]);
+    const before = {
+      groups: [{ items: [{ key: 'a', v: 1 }] }],
+      others: [{ items: [{ key: 'a', v: 1 }] }],
+    };
+    const after = {
+      groups: [
+        {
+          items: [
+            { key: 'x', v: 0 },
+            { key: 'a', v: 1 },
+          ],
+        },
+      ],
+      others: [
+        {
+          items: [
+            { key: 'x', v: 0 },
+            { key: 'a', v: 1 },
+          ],
+        },
+      ],
+    };
+    const changes = keyed.diff(before, after).changes;
+    // The declared collection: one member added by key. Elsewhere: still by position.
+    expect(changes.filter((c) => c.property.startsWith('/groups'))).toMatchObject([
+      { kind: 'added', elementId: 'x' },
+    ]);
+    expect(changes.filter((c) => c.property.startsWith('/others')).length).toBeGreaterThan(1);
+  });
 });

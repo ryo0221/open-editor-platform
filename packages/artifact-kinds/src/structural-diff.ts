@@ -12,10 +12,11 @@ type Json = unknown;
 const plain = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
 const escape = (k: string) => k.replace(/~/g, '~0').replace(/\//g, '~1');
-const idOf = (v: unknown) => (plain(v) && typeof v.id === 'string' && v.id ? v.id : undefined);
-/** Members matched by `id` when all of them have distinct IDs. */
-function idsOf(list: readonly unknown[]): string[] | undefined {
-  const ids = list.map(idOf);
+const idOf = (v: unknown, key = 'id') =>
+  plain(v) && typeof v[key] === 'string' && v[key] ? (v[key] as string) : undefined;
+/** Members matched by their key (`id` unless declared otherwise) when all have distinct keys. */
+function idsOf(list: readonly unknown[], key = 'id'): string[] | undefined {
+  const ids = list.map((v) => idOf(v, key));
   if (ids.some((id) => id === undefined)) return undefined;
   return new Set(ids).size === ids.length ? (ids as string[]) : undefined;
 }
@@ -46,12 +47,34 @@ const into = (place: Place, segment: string, beforeAt?: string, afterAt?: string
     : {}),
 });
 
+/**
+ * A declared member key: arrays at `at` (a JSON Pointer where `*` matches any one segment) match
+ * their members by `key` instead of `id`.
+ */
+export interface StructuralKey {
+  at: string;
+  key: string;
+}
+const segments = (pointer: string) => (pointer === '' ? [] : pointer.split('/').slice(1));
+/** The member key of the array at `pointer` (a JSON Pointer with indices): declared, else `id`. */
+export function keyAt(keys: readonly StructuralKey[], pointer: string | undefined): string {
+  if (pointer === undefined || !keys.length) return 'id';
+  const path = segments(pointer);
+  for (const { at, key } of keys) {
+    const pattern = segments(at);
+    if (pattern.length === path.length && pattern.every((p, i) => p === '*' || p === path[i]))
+      return key;
+  }
+  return 'id';
+}
+
 function compare(
   before: Json | typeof ABSENT,
   after: Json | typeof ABSENT,
   place: Place,
   element: string,
   out: SemanticChange[],
+  keys: readonly StructuralKey[] = [],
 ) {
   const change = (kind: SemanticChange['kind'], b: unknown, a: unknown, id = element) => {
     const at = [
@@ -83,25 +106,30 @@ function compare(
   }
   if (canonicalJson(before) === canonicalJson(after)) return;
   if (Array.isArray(before) && Array.isArray(after)) {
-    const beforeIds = idsOf(before);
-    const afterIds = idsOf(after);
+    const key = keyAt(keys, place.after ?? place.before);
+    const beforeIds = idsOf(before, key);
+    const afterIds = idsOf(after, key);
     if (beforeIds && afterIds) {
       const seg = (id: string) => escape(`[${JSON.stringify(id)}]`);
+      // Indexed once, so matching members is linear in the number of members.
+      const beforeAt = new Map(beforeIds.map((id, i) => [id, i]));
+      const afterHas = new Set(afterIds);
       for (const [i, id] of beforeIds.entries())
-        if (!afterIds.includes(id))
-          compare(before[i], ABSENT, into(place, seg(id), String(i)), id, out);
+        if (!afterHas.has(id))
+          compare(before[i], ABSENT, into(place, seg(id), String(i)), id, out, keys);
       for (const [i, id] of afterIds.entries()) {
-        const at = beforeIds.indexOf(id);
+        const at = beforeAt.get(id) ?? -1;
         compare(
           at < 0 ? ABSENT : before[at],
           after[i],
           into(place, seg(id), at < 0 ? undefined : String(at), String(i)),
           id,
           out,
+          keys,
         );
       }
-      const kept = afterIds.filter((id) => beforeIds.includes(id));
-      const keptBefore = beforeIds.filter((id) => afterIds.includes(id));
+      const kept = afterIds.filter((id) => beforeAt.has(id));
+      const keptBefore = beforeIds.filter((id) => afterHas.has(id));
       if (kept.some((id, i) => id !== keptBefore[i])) change('order', beforeIds, afterIds);
       return;
     }
@@ -113,19 +141,21 @@ function compare(
         into(place, String(i), String(i), String(i)),
         element,
         out,
+        keys,
       );
     return;
   }
   if (plain(before) && plain(after)) {
     const id = idOf(after) ?? element;
-    const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].sort();
-    for (const k of keys)
+    const names = [...new Set([...Object.keys(before), ...Object.keys(after)])].sort();
+    for (const k of names)
       compare(
         Object.hasOwn(before, k) ? before[k] : ABSENT,
         Object.hasOwn(after, k) ? after[k] : ABSENT,
         into(place, escape(k), escape(k), escape(k)),
         id,
         out,
+        keys,
       );
     return;
   }
@@ -139,13 +169,13 @@ function hasId(value: unknown, id: string): boolean {
 }
 
 /** The structural diff adapter for any JSON content. */
-export function structuralDiff<C>(): ProposalDiffAdapter<C> {
+export function structuralDiff<C>(keys: readonly StructuralKey[] = []): ProposalDiffAdapter<C> {
   return {
     domain: STRUCTURAL_DOMAIN,
     has: (content, id) => hasId(content, id),
     diff: (before, after) => {
       const changes: SemanticChange[] = [];
-      compare(before, after, { key: '', before: '', after: '' }, '', changes);
+      compare(before, after, { key: '', before: '', after: '' }, '', changes, keys);
       return { changes, view: [], fallback: [] };
     },
   };

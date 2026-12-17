@@ -16,7 +16,8 @@
     "./editor-host": "./src/editor-host.ts",
     "./package-store": "./src/package-store.ts",
     "./shared-draft": "./src/shared-draft.ts",
-    "./shared-edit": "./src/shared-edit.ts"
+    "./shared-edit": "./src/shared-edit.ts",
+    "./display-isolation": "./src/display-isolation.ts"
   },
   "dependencies": {
     "@editor-platform/artifact-core": "*",
