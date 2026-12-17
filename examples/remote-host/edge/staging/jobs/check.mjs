@@ -7,32 +7,12 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Buffer } from 'node:buffer';
-import { limits, supervise } from './testing.mjs';
+import { limits, storage, supervise } from './testing.mjs';
 import { admission, claim, reserve, settle, maxBytes, maxWall } from './limits.mjs';
 import { executor } from '../executor.mjs';
 import { maintain, inspectJob } from './maintenance.mjs';
 import { run } from './run.mjs';
 const { structuredClone } = globalThis;
-function storage() {
-  let rows = new Map(),
-    last = Promise.resolve();
-  return {
-    get: (key) => structuredClone(rows.get(key)),
-    transaction(fn) {
-      const work = last.then(async () => {
-        const next = structuredClone(rows);
-        const result = await fn({
-          get: (key) => next.get(key),
-          put: (key, value) => next.set(key, value),
-        });
-        rows = next;
-        return result;
-      });
-      last = work.catch(() => {});
-      return work;
-    },
-  };
-}
 const record = (owner = 'one', at = Date.now()) => ({
   attempt: randomUUID(),
   owner,

@@ -52,13 +52,16 @@ def guard(child, data, start):
             return "resource-limit:memory"
 
 
-def restrict():
+def restrict(cad=False):
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     resource.setrlimit(resource.RLIMIT_CPU, (CPU, CPU + 1))
     resource.setrlimit(resource.RLIMIT_FSIZE, (IO_LIMIT + 1, IO_LIMIT + 1))
     # V8 reserves virtual space at startup. Bound committed data separately.
     resource.setrlimit(resource.RLIMIT_AS, (768 * MIB * SCALE, 768 * MIB * SCALE))
-    resource.setrlimit(resource.RLIMIT_DATA, (320 * MIB * SCALE, 320 * MIB * SCALE))
+    # V8 counts its reserved Wasm code pages towards RLIMIT_DATA. Keep
+    # the shape process below the heavy RSS cap even with this reservation.
+    data_limit = (896 if cad else 320 * SCALE) * MIB
+    resource.setrlimit(resource.RLIMIT_DATA, (data_limit, data_limit))
     lib = ctypes.CDLL("libseccomp.so.2")
     lib.seccomp_init.restype = ctypes.c_void_p
     ctx = ctypes.c_void_p(lib.seccomp_init(0x7FFF0000))  # SCMP_ACT_ALLOW
@@ -73,18 +76,32 @@ def restrict():
     lib.seccomp_release(ctx)
 
 
-def supervise(data, entry="/job/worker.mjs", node="/usr/local/bin/node"):
+def supervise(data, entry="/job/worker.mjs", node="/usr/local/bin/node", *, cad_dir=None):
     if not data or len(data) > IO_LIMIT:
         raise ValueError("invalid-input")
     start = time.monotonic_ns()
     error = None
     result = None
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        command = [node, "--v8-pool-size=1", "--no-addons",
+                   f"--max-old-space-size={160 * SCALE}"]
+        if cad_dir is None:
+            command.extend(["--jitless", entry])
+        else:
+            # A separate Host-selected evaluator needs WebAssembly. Keep the same
+            # CPU, RSS, address space, I/O and seccomp limits as the model job.
+            command.extend(["--disallow-code-generation-from-strings",
+                            "--disable-wasm-trap-handler", "--wasm-max-mem-pages=3072",
+                            "--wasm-num-compilation-tasks=1", "--no-wasm-tier-up",
+                            "--no-wasm-async-compilation",
+                            "--wasm-max-code-space-size-mb=64",
+                            "--wasm-max-initial-code-space-reservation=32",
+                            "--permission", "--allow-fs-read=" + cad_dir, entry, cad_dir])
         child = subprocess.Popen(
-            [node, "--jitless", "--v8-pool-size=1", "--no-addons",
-             f"--max-old-space-size={160 * SCALE}", entry],
+            command,
             env={"MALLOC_ARENA_MAX": "1", "UV_THREADPOOL_SIZE": "1", "TZ": "UTC"},
-            preexec_fn=restrict, stdin=subprocess.PIPE, stdout=out, stderr=err,
+            preexec_fn=lambda: restrict(cad_dir is not None),
+            stdin=subprocess.PIPE, stdout=out, stderr=err,
             start_new_session=True, close_fds=True)
         try:
             error = guard(child, data, start)

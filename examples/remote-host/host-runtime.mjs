@@ -40,6 +40,8 @@ export function hostRuntime({
   // Only trusted Host configuration can add a review dependency. A verifier
   // without its identity would let a proof survive a change of distribution.
   for (const entry of entries) {
+    if (entry.kind === 'cad')
+      check(entry.jobClass === 'heavy' && entry.reviewKey, 'invalid-review-configuration');
     if (entry.reviewKey !== undefined || entry.verifyResult !== undefined)
       check(
         typeof entry.reviewKey === 'string' &&
@@ -418,6 +420,8 @@ export function hostRuntime({
           head: { ...h },
           version: globalThis.structuredClone(v),
           reviewKey: entry.reviewKey,
+          signal,
+          requestId: args.requestId,
         })) === true,
         'unverified-result',
         409,
