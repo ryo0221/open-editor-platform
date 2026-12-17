@@ -37,6 +37,9 @@ describe('kind display catalog', () => {
       const host = hostKinds[i]!;
       const sample = await displaySampleOf(host);
       if (!sample) continue;
+      if (entry.validate)
+        for (const content of [sample.before, sample.after, {}])
+          expect(entry.validate(content), entry.kind).toBe(host.validate(content));
       expect(summarizeCatalogChange(entry, sample.before, sample.after), entry.kind).toEqual(
         summarizeChange(host, sample.before, sample.after),
       );

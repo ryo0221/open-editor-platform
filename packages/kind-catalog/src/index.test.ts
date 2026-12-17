@@ -22,6 +22,17 @@ describe('built-in kind display catalog', () => {
     expect(catalogKindOf('example.unknown')).toBeUndefined();
   });
 
+  it('validates content only for kinds whose validity needs no Host input', () => {
+    const without = catalogKinds()
+      .filter((k) => !k.validate)
+      .map((k) => k.kind);
+    expect(without).toEqual(['structured-graph']);
+    for (const entry of catalogKinds()) {
+      expect(entry.validate?.(null) ?? false, entry.kind).toBe(false);
+      expect(entry.validate?.('text') ?? false, entry.kind).toBe(false);
+    }
+  });
+
   it('is frozen', () => {
     expect(Object.isFrozen(catalogKinds())).toBe(true);
     for (const entry of catalogKinds()) expect(Object.isFrozen(entry)).toBe(true);
@@ -39,6 +50,8 @@ describe('built-in kind display catalog', () => {
         continue;
       }
       if (!sample) continue;
+      expect(entry.validate?.(sample.before), entry.kind).toBe(true);
+      expect(entry.validate?.(sample.after), entry.kind).toBe(true);
       const summary = summarizeCatalogChange(entry, sample.before, sample.after);
       expect(summary.kind, entry.kind).toBe(entry.kind);
       expect(formatChangeSummary(summary), entry.kind).not.toBe('');
