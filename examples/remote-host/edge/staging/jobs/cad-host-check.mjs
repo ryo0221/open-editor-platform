@@ -121,7 +121,7 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
   const shapeAttempts = [];
   const fixture = {
     ...cadReview({
-      observed: sessions.records.take,
+      records: sessions.records,
       evaluate: (...args) => jobs.evaluate(...args),
     }),
     starter: 'plate',

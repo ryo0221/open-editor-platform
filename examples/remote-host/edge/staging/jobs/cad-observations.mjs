@@ -111,6 +111,17 @@ export function cadObservations({ db, account, sign }) {
     };
   }
 
+  // Avoid reserving heavy work for an absent or stale confirmation. This
+  // read grants no authority: take repeats the live check inside DELETE.
+  async function pending(context) {
+    if (context.reviewKey !== reviewKey) return false;
+    const row = await db
+      .prepare(`SELECT 1 FROM cad_observation WHERE binding=? AND session IN (${live})`)
+      .bind(bindingOf(context), context.owner, context.actor, context.artifactId)
+      .first();
+    return !!row;
+  }
+
   async function take(context) {
     if (context.reviewKey !== reviewKey) return null;
     const binding = bindingOf(context);
@@ -126,5 +137,5 @@ export function cadObservations({ db, account, sign }) {
       return null;
     return { modelHash: row.modelHash, geometryDigest: row.geometryDigest };
   }
-  return { begin, take };
+  return { begin, pending, take };
 }

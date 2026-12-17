@@ -31,7 +31,7 @@ export async function buildShapeEvaluator(dir, dist) {
 // Use the same slot ledger for model operations and independent shape checks.
 // A shape check never publishes content and consumes no retained storage.
 export function meteredCadJobs({ storage, limits, entries, shape, model = supervise }) {
-  async function execute(owner, job, signal, requestId, geometry) {
+  async function execute(owner, job, signal, requestId, geometry, authorize) {
     const profile = geometry ? budget('cad', entries) : admission(job, entries);
     check(profile.name === 'heavy' && job.kind === 'cad', 'resource-limit:class', 413);
     // Dispatch the exact input reserved, even if the caller changes its copy.
@@ -56,11 +56,15 @@ export function meteredCadJobs({ storage, limits, entries, shape, model = superv
     let outcome;
     try {
       check(await claim(storage, record.attempt, fingerprint), 'not-reserved', 409);
-      if (signal?.aborted) {
-        outcome = { dispatched: false, stopped: true, data: null, error: 'job-not-started' };
-        check(false, 'cancelled', 409);
+      outcome = { dispatched: false, stopped: true, data: null, error: 'job-not-started' };
+      check(!signal?.aborted, 'cancelled', 409);
+      if (authorize) {
+        check((await authorize()) === true, 'unverified-result', 409);
+        check(!signal?.aborted, 'cancelled', 409);
       }
       const payload = JSON.parse(serialized);
+      // From dispatch onward, a lost reply must retain the slot.
+      outcome = undefined;
       const start = Date.now();
       const {
         error: reported,
@@ -87,14 +91,21 @@ export function meteredCadJobs({ storage, limits, entries, shape, model = superv
       return data;
     } finally {
       await settle(storage, record, outcome, entries).catch((error) => {
-        // A cancelled reservation which never launched has already been released.
+        // A claimed reservation that never launched has already been released.
         if (outcome?.dispatched !== false || error.message !== 'job-not-started') throw error;
       });
     }
   }
   return {
     isolated: (owner, job, signal, requestId) => execute(owner, job, signal, requestId, false),
-    evaluate: (owner, document, signal, requestId, actor) =>
-      execute(owner, { kind: 'cad', task: 'geometry', document, actor }, signal, requestId, true),
+    evaluate: (owner, document, signal, requestId, actor, authorize) =>
+      execute(
+        owner,
+        { kind: 'cad', task: 'geometry', document, actor },
+        signal,
+        requestId,
+        true,
+        authorize,
+      ),
   };
 }

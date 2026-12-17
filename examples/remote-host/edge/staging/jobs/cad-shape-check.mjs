@@ -227,11 +227,20 @@ test('a review is specific to the final model, its geometry, the distribution an
   const result = { ...review, contentHash: hash, reviewKey: key };
   let reply = result;
   const { verifyResult } = cadReview({
-    observed: (context) => {
-      assert.deepEqual(context, expected);
-      return review;
+    records: {
+      pending(context) {
+        assert.deepEqual(context, expected);
+        return true;
+      },
+      take(context) {
+        assert.deepEqual(context, expected);
+        return review;
+      },
     },
-    evaluate: async () => reply,
+    evaluate: async (owner, document, signal, requestId, actor, authorize) => {
+      assert.equal(await authorize(), true);
+      return reply;
+    },
   });
   assert.equal(await verifyResult(request), true);
   for (const field of Object.keys(result)) {
@@ -241,6 +250,8 @@ test('a review is specific to the final model, its geometry, the distribution an
   reply = result;
   assert.equal(await verifyResult({ ...request, reviewKey: 'different' }), false);
   assert.equal(await verifyResult({ ...request, action: 'prepare' }), false);
+  assert.equal(await verifyResult({ ...request, proof: undefined }), false);
+  assert.equal(await verifyResult({ ...request, requestId: undefined }), false);
 });
 
 const entries = [{ kind: 'cad', jobClass: 'heavy' }];
@@ -316,6 +327,30 @@ test('missing measurements retain the slot, oversized and cancelled inputs never
   await assert.rejects(evaluate('one', {}), /execution-unconfirmed/);
   await assert.rejects(evaluate('one', {}), /concurrency/);
   assert.equal(calls, 1);
+});
+
+test('cancellation during authorization releases the slot but a lost worker reply retains it', async (t) => {
+  const ledger = storage();
+  const shape = t.mock.fn(async () => {
+    throw Error('lost reply');
+  });
+  const { evaluate } = meteredCadJobs({ storage: ledger, limits: limits(), entries, shape });
+  const controller = new globalThis.AbortController();
+  await assert.rejects(
+    evaluate('one', {}, controller.signal, 'r', 'human/one', async () => {
+      controller.abort();
+      return true;
+    }),
+    /cancelled/,
+  );
+  assert.equal(shape.mock.callCount(), 0);
+  assert.deepEqual(ledger.get('active'), []);
+  await assert.rejects(
+    evaluate('one', {}, undefined, 'next', 'human/one', async () => true),
+    /execution-unconfirmed/,
+  );
+  assert.equal(shape.mock.callCount(), 1);
+  assert.equal(ledger.get('active').length, 1);
 });
 
 test('a changed loader or Wasm fails even with the correct document profile', async (t) => {

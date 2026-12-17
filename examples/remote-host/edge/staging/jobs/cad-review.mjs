@@ -4,11 +4,12 @@ import { check } from '../../../failure.mjs';
 const reviewKey = distributionKey(cadCspBuild);
 const digest = /^sha256:[0-9a-f]{64}$/;
 
-// Both callbacks belong to the Host. The first reads a trusted observation
-// keyed to this review. The second independently evaluates the final model.
-export function cadReview({ observed, evaluate }) {
+// The Host owns both the confirmation records and the metered evaluator.
+export function cadReview({ records, evaluate }) {
   check(
-    typeof observed === 'function' && typeof evaluate === 'function',
+    typeof records?.pending === 'function' &&
+      typeof records.take === 'function' &&
+      typeof evaluate === 'function',
     'invalid-review-configuration',
   );
   return {
@@ -34,7 +35,7 @@ export function cadReview({ observed, evaluate }) {
         !['accept', 'save', 'undo'].includes(action)
       )
         return false;
-      const review = await observed({
+      const context = {
         owner,
         actor,
         proof,
@@ -44,22 +45,32 @@ export function cadReview({ observed, evaluate }) {
         versionId: head.versionId,
         contentHash: version.contentHash,
         reviewKey,
-      });
-      if (
-        !review ||
-        typeof review.geometryDigest !== 'string' ||
-        !digest.test(review.geometryDigest) ||
-        typeof review.modelHash !== 'string' ||
-        !/^[0-9a-f]{64}$/.test(review.modelHash)
-      )
-        return false;
-      const { modelHash, geometryDigest } = review;
-      const result = await evaluate(owner, version.content, signal, requestId, actor);
+      };
+      if (!(await records.pending(context))) return false;
+
+      // Consume only after admission, immediately before dispatch. Never
+      // reinsert a spent confirmation, even if the worker fails.
+      let review;
+      async function authorize() {
+        const row = await records.take(context);
+        if (
+          !row ||
+          typeof row.geometryDigest !== 'string' ||
+          !digest.test(row.geometryDigest) ||
+          typeof row.modelHash !== 'string' ||
+          !/^[0-9a-f]{64}$/.test(row.modelHash)
+        )
+          return false;
+        review = row;
+        return true;
+      }
+      const result = await evaluate(owner, version.content, signal, requestId, actor, authorize);
       return (
+        !!review &&
         result?.reviewKey === reviewKey &&
-        result.contentHash === version.contentHash &&
-        result.modelHash === modelHash &&
-        result.geometryDigest === geometryDigest
+        result.contentHash === context.contentHash &&
+        result.modelHash === review.modelHash &&
+        result.geometryDigest === review.geometryDigest
       );
     },
   };
