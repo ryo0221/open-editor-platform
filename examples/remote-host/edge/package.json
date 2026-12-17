@@ -7,7 +7,7 @@
     "test:mcp": "npm --prefix .. run build && node --test mcp-check.mjs",
     "build:staging": "npm --prefix .. run build && node staging/build.mjs",
     "test:staging": "npm run build:staging && node --test staging/check.mjs staging/bindings-check.mjs staging/authority-check.mjs staging/jobs/check.mjs",
-    "test:cad:host": "npm --prefix .. run build && node --test staging/jobs/cad-shape-check.mjs staging/jobs/cad-host-check.mjs",
+    "test:cad:host": "npm --prefix .. run build && node --test staging/jobs/cad-shape-check.mjs staging/jobs/cad-observations-check.mjs staging/jobs/cad-host-check.mjs",
     "test:cad": "npm --prefix .. run build && node --test staging/jobs/cad-check.mjs",
     "test:write": "npm --prefix .. run build && node --test write-check.mjs"
   },

@@ -420,6 +420,7 @@ export function hostRuntime({
           head: { ...h },
           version: globalThis.structuredClone(v),
           reviewKey: entry.reviewKey,
+          proof: args.proof,
           signal,
           requestId: args.requestId,
         })) === true,
