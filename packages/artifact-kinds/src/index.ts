@@ -8,6 +8,7 @@ import { declarationsOf, kindOperationProblems, type KindOperations } from './op
 import { displayProblems, type KindDisplay } from './display';
 
 export * from './display';
+export * from './preview';
 
 type DisplayUnitCopy = NonNullable<KindDisplay['units']>[number];
 
@@ -152,7 +153,17 @@ export function registerKind<C>(definition: KindDefinition<C>): RegisteredKind {
                   ),
                 }
               : {}),
-            ...(display.preview ? { preview: Object.freeze({ ...display.preview }) } : {}),
+            ...(display.preview
+              ? {
+                  preview: Object.freeze({
+                    ...display.preview,
+                    // The input names are copied, so the caller's array cannot change the declaration.
+                    ...(display.preview.inputs
+                      ? { inputs: Object.freeze([...display.preview.inputs]) }
+                      : {}),
+                  }),
+                }
+              : {}),
           }),
         }
       : {}),
