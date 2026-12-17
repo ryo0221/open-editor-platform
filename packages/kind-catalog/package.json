@@ -1,0 +1,41 @@
+{
+  "name": "@editor-platform/kind-catalog",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@editor-platform/analysis": "*",
+    "@editor-platform/animation": "*",
+    "@editor-platform/artifact-kinds": "*",
+    "@editor-platform/bim": "*",
+    "@editor-platform/business-finance": "*",
+    "@editor-platform/business-process": "*",
+    "@editor-platform/cad": "*",
+    "@editor-platform/character": "*",
+    "@editor-platform/construction": "*",
+    "@editor-platform/cosim": "*",
+    "@editor-platform/design": "*",
+    "@editor-platform/document": "*",
+    "@editor-platform/drawing": "*",
+    "@editor-platform/estimate": "*",
+    "@editor-platform/factory": "*",
+    "@editor-platform/fiction-map": "*",
+    "@editor-platform/geo-inspector": "*",
+    "@editor-platform/kpi-tree": "*",
+    "@editor-platform/ladder": "*",
+    "@editor-platform/mindmap": "*",
+    "@editor-platform/pcb": "*",
+    "@editor-platform/react-ui": "*",
+    "@editor-platform/review-surfaces": "*",
+    "@editor-platform/schedule": "*",
+    "@editor-platform/schematic": "*",
+    "@editor-platform/simulation": "*",
+    "@editor-platform/slide": "*",
+    "@editor-platform/structured-data": "*",
+    "@editor-platform/structured-graph": "*",
+    "@editor-platform/whiteboard": "*"
+  }
+}

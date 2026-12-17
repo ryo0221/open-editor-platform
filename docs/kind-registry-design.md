@@ -140,7 +140,7 @@ export function hostKind<C>(definition: KindDefinition<C>, parts: HostKindParts<
 - office → engineering
 - engineering → office（engineering → core は可）
 
-共同編集の Host は `collaboration-adapters` から Office・Engineering の codec を登録します。この Host 向けのパッケージを core・Office・Engineering のパッケージから参照すると検査に失敗します。Office のテンプレートは `collaboration-office` の操作変換を使います。
+共同編集の Host は `collaboration-adapters` から Office・Engineering の codec を登録します。成果物の表示目録 `kind-catalog` も両方の種類を組み立てる Host 向けのパッケージです。これらの Host 向けのパッケージを core・Office・Engineering のパッケージから参照すると検査に失敗します。Office のテンプレートは `collaboration-office` の操作変換を使います。
 
 あわせて次を確認します。
 
