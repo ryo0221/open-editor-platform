@@ -15,18 +15,22 @@ function pinned(name, digest) {
   return bytes;
 }
 
+// Separate the Host's scope from schema validation and OCCT's own checks.
+export function supportsShapeInput(document, { id, buildHash }) {
+  return (
+    document.kernelProfile.id === id &&
+    document.kernelProfile.buildHash === buildHash &&
+    document.parts.length === 0 &&
+    document.components.length === 0 &&
+    document.assets.length === 0 &&
+    !document.features.some((f) => f.type === 'imported')
+  );
+}
+
 async function evaluate(build) {
   const document = JSON.parse(readFileSync(0, 'utf8'));
   const buildHash = 'sha256:' + build.wasmSha256;
-  if (
-    validateCad(document).length ||
-    document.kernelProfile.id !== build.id ||
-    document.kernelProfile.buildHash !== buildHash ||
-    document.parts.length ||
-    document.components.length ||
-    document.assets.length ||
-    document.features.some((f) => f.type === 'imported')
-  )
+  if (validateCad(document).length || !supportsShapeInput(document, { id: build.id, buildHash }))
     return null;
   const active = document.bodies.filter((b) => b.state === 'active');
   if (!active.length) return null;
@@ -41,7 +45,18 @@ async function evaluate(build) {
   );
   const oc = await factory({ wasmBinary, print() {}, printErr() {} });
   const modelHash = cadContentHash(document);
-  const { evaluation, meshes } = await evaluateCad(oc, document, modelHash);
+  const result = await evaluateCad(oc, document, modelHash);
+  if (!completeShape(result, active, modelHash, buildHash)) return null;
+  return {
+    contentHash: await contentHash(document),
+    modelHash,
+    reviewKey: build.reviewKey,
+    geometryDigest: result.evaluation.geometryDigest,
+    bodyCount: active.length,
+  };
+}
+
+export function completeShape({ evaluation, meshes }, active, modelHash, buildHash) {
   if (
     evaluation.status !== 'ok' ||
     evaluation.reference ||
@@ -51,7 +66,7 @@ async function evaluate(build) {
     Object.keys(evaluation.bodies).length !== active.length ||
     meshes.length !== active.length
   )
-    return null;
+    return false;
   const byId = new Map(meshes.map((m) => [m.bodyId, m]));
   for (const { id, kind } of active) {
     const body = evaluation.bodies[id];
@@ -68,15 +83,9 @@ async function evaluate(build) {
       !mesh.positions.every(Number.isFinite) ||
       mesh.indices.some((i) => i >= mesh.positions.length / 3)
     )
-      return null;
+      return false;
   }
-  return {
-    contentHash: await contentHash(document),
-    modelHash,
-    reviewKey: build.reviewKey,
-    geometryDigest: evaluation.geometryDigest,
-    bodyCount: active.length,
-  };
+  return true;
 }
 
 export async function runShape(build) {

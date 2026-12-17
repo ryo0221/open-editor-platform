@@ -29,6 +29,7 @@ import { checkNative } from './cad-browser-check.mjs';
 import { plateFixture } from './cad-plate-fixture.mjs';
 import { cadReview } from './cad-review.mjs';
 import { buildShapeEvaluator, meteredCadJobs } from './cad-shape-local.mjs';
+import { budget } from './limits.mjs';
 import { limits, storage } from './testing.mjs';
 
 const origin = 'https://cad.test';
@@ -137,6 +138,8 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
   const observed = new Map();
   const ledger = storage();
   const shape = await buildShapeEvaluator(dir, process.env.CAD_CSP_DIST);
+  let cancelOnCompletion;
+  const shapeAttempts = [];
   const fixture = {
     ...cadReview({
       observed: (context) => observed.get(store.sign(context)),
@@ -145,7 +148,22 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
     starter: 'plate',
   };
   const entries = [...catalog, fixture];
-  const jobs = meteredCadJobs({ storage: ledger, limits: limits(), entries, shape });
+  // Even the cancelled acceptance reserves a full model attempt. Provision
+  // that extra attempt only for this scenario, retaining the time ceilings.
+  const caps = limits();
+  for (const cap of Object.values(caps)) cap.storageBytes += budget(kind, entries).bytes;
+  const jobs = meteredCadJobs({
+    storage: ledger,
+    limits: caps,
+    entries,
+    async shape(document) {
+      const [{ attempt }] = ledger.get('active');
+      shapeAttempts.push(ledger.get('attempt:' + attempt));
+      const report = await shape(document);
+      cancelOnCompletion?.abort();
+      return report;
+    },
+  });
   const { isolated } = jobs;
   const options = {
     origin,
@@ -239,6 +257,20 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
       acceptedDigest = result.evaluation.geometryDigest;
       await observe(action, versionId, content, 'sha256:' + '0'.repeat(64));
       await assert.rejects(call(human, action, accept), /unverified-result/);
+      // A late cancellation must discard the worker's reply before the
+      // mismatched review can be reported or the commit guard runs.
+      cancelOnCompletion = new globalThis.AbortController();
+      const cancelled = { ...accept, requestId: randomUUID() };
+      await assert.rejects(
+        call({ ...human, signal: cancelOnCompletion.signal }, action, cancelled),
+        /cancelled/,
+      );
+      cancelOnCompletion = undefined;
+      const last = shapeAttempts.at(-1);
+      assert.equal(last.requestId, cancelled.requestId);
+      assert.equal(last.action, 'geometry');
+      assert.ok(ledger.get('result:' + last.attempt).measurement.cpuUs > 0);
+      assert.deepEqual(ledger.get('active'), []);
       assert.equal((await invoke('read', { artifactId })).version.versionId, versionId);
     }
     await observe(
@@ -304,7 +336,10 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
       }),
       /invalid-input/,
     );
+    const beforeSave = ledger.attempts();
     saved = await submit(save);
+    assert.equal(ledger.attempts() - beforeSave, 2);
+    assert.equal(shapeAttempts.at(-1).requestId, save.requestId);
     const attempts = ledger.attempts();
     assert.ok(attempts > 0);
     assert.deepEqual(await submit(save), saved);

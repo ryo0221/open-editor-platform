@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import process from 'node:process';
+import { createHash } from 'node:crypto';
 import { copyFile, appendFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -42,15 +43,158 @@ test('structural validation alone cannot authorize an ambiguous edge after a cut
   const { model, dir } = await plateFixture(t);
   const evaluate = await buildShapeEvaluator(dir, process.env.CAD_CSP_DIST);
   const ambiguous = pin(model.f12Fillet('split'));
-  assert.deepEqual(model.validateCad(ambiguous), []);
-  for (const document of [
-    ambiguous,
-    model.f03Revolve(),
-    { ...pin(model.f03Revolve()), assets: [{}] },
-  ]) {
+  const foreignId = pin(model.f03Revolve());
+  foreignId.kernelProfile.id = 'foreign';
+  const foreignBuild = pin(model.f03Revolve());
+  foreignBuild.kernelProfile.buildHash = 'sha256:' + '0'.repeat(64);
+  assert.equal(model.supportsShapeInput(ambiguous, kernel), true);
+  assert.equal(model.supportsShapeInput(foreignId, kernel), false);
+  assert.equal(model.supportsShapeInput(foreignBuild, kernel), false);
+  for (const document of [ambiguous, foreignId, foreignBuild]) {
+    assert.deepEqual(model.validateCad(document), []);
     const result = await evaluate(document);
     assert.equal(result.error, 'unverified-result');
     assert.equal(result.data, null);
+  }
+});
+
+test('valid drawings, imported STEP bodies and versioned assembly references are excluded before evaluation', async (t) => {
+  const { model, dir } = await plateFixture(t);
+  const evaluate = await buildShapeEvaluator(dir, process.env.CAD_CSP_DIST);
+  const base = pin(model.f03Revolve());
+  const asset = (id, kind, mediaType) => ({
+    id,
+    kind,
+    mediaType,
+    byteLength: id.length,
+    sha256: 'sha256:' + createHash('sha256').update(id).digest('hex'),
+  });
+  const drawing = model.applyCadOperation(base, {
+    type: 'setUnderlays',
+    assets: [asset('drawing', 'texture-png', 'image/png')],
+    underlays: [
+      {
+        id: 'front-view',
+        name: 'Front',
+        view: 'front',
+        assetId: 'drawing',
+        pixels: [400, 200],
+        mmPerPixel: 0.5,
+        originMm: [-50, 80],
+        opacity: 0.6,
+      },
+    ],
+  });
+  const imported = model.importedPartDocument(
+    kernel,
+    { name: 'bracket', kind: 'solid', product: { id: 'bracket', description: 'Bracket' } },
+    {
+      source: asset('cad', 'source-step', 'model/step'),
+      brep: asset('brep', 'normalized-brep', 'model/x-occt-brep'),
+    },
+    { sourceUnit: 'mm', scaleToMm: 1 },
+  );
+  const { parts, components } = model.r2bParts(kernel).assembly;
+  // Keep a local solid so an empty-body check cannot mask the external references.
+  const assembly = model.applyCadOperation(base, { type: 'insertComponents', parts, components });
+  for (const [name, document] of Object.entries({ drawing, imported, assembly })) {
+    assert.deepEqual(model.validateCad(document), [], name);
+    assert.ok(
+      document.bodies.some((b) => b.state === 'active'),
+      name,
+    );
+    assert.deepEqual(
+      { id: document.kernelProfile.id, buildHash: document.kernelProfile.buildHash },
+      kernel,
+      name,
+    );
+    const report = await evaluate(document);
+    assert.equal(report.error, 'unverified-result', name);
+    assert.equal(report.data, null, name);
+  }
+  // The schema couples parts to components and imports to assets. Exercise
+  // each policy check independently, without passing partial models to OCCT.
+  assert.equal(model.supportsShapeInput(base, kernel), true);
+  for (const [key, value] of Object.entries({
+    parts,
+    components,
+    assets: drawing.assets,
+    features: imported.features,
+  })) {
+    assert.equal(model.supportsShapeInput({ ...base, [key]: value }, kernel), false, key);
+  }
+});
+
+test('the final shape check rejects references, incomplete results and damage on the second body', async (t) => {
+  const { model } = await plateFixture(t);
+  const active = [
+    { id: 'a', kind: 'sheet' },
+    { id: 'b', kind: 'solid' },
+  ];
+  const body = {
+    areaMm2: 1,
+    bounds: [
+      [0, 0, 0],
+      [1, 1, 1],
+    ],
+  };
+  const mesh = {
+    positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+    indices: new Uint32Array([0, 1, 2]),
+  };
+  const ok = {
+    evaluation: {
+      status: 'ok',
+      contentHash: 'model',
+      buildHash: kernel.buildHash,
+      bodies: { a: { ...body, kind: 'sheet' }, b: { ...body, kind: 'solid', volumeMm3: 1 } },
+    },
+    meshes: active.map(({ id }) => ({ ...mesh, bodyId: id })),
+  };
+  const verify = (result) => model.completeShape(result, active, 'model', kernel.buildHash);
+  assert.equal(verify(ok), true);
+  for (const change of [
+    { status: 'error' },
+    { reference: {} },
+    { assembly: {} },
+    { contentHash: 'other' },
+    { buildHash: 'other' },
+    { bodies: { ...ok.evaluation.bodies, extra: body } },
+  ])
+    assert.equal(
+      verify({ ...ok, evaluation: { ...ok.evaluation, ...change } }),
+      false,
+      Object.keys(change)[0],
+    );
+  for (const change of [
+    { kind: 'sheet' },
+    { areaMm2: 0 },
+    { areaMm2: Infinity },
+    { volumeMm3: -1 },
+    { volumeMm3: NaN },
+    {
+      bounds: [
+        [0, 0, 0],
+        [1, 1, Infinity],
+      ],
+    },
+  ]) {
+    const result = globalThis.structuredClone(ok);
+    Object.assign(result.evaluation.bodies.b, change);
+    assert.equal(verify(result), false, Object.keys(change)[0]);
+  }
+  assert.equal(verify({ ...ok, meshes: [...ok.meshes, mesh] }), false);
+  for (const change of [
+    { bodyId: 'a' },
+    { indices: [] },
+    { indices: [0, 1] },
+    { indices: [0, 1, 3] },
+    { positions: [] },
+    { positions: [0, 0, 0, 1, 0, 0, 0, 1, NaN] },
+  ]) {
+    const result = globalThis.structuredClone(ok);
+    Object.assign(result.meshes[1], change);
+    assert.equal(verify(result), false, Object.keys(change)[0]);
   }
 });
 
@@ -92,10 +236,24 @@ test('a review is specific to the final model, its geometry, the distribution an
   }
   reply = result;
   assert.equal(await verifyResult({ ...request, reviewKey: 'different' }), false);
+  assert.equal(await verifyResult({ ...request, action: 'prepare' }), false);
 });
 
 const entries = [{ kind: 'cad', jobClass: 'heavy' }];
 const metrics = { cpuUs: 100, peakKiB: 234, processingMs: 1, outputBytes: 2 };
+test('both CAD jobs require the heavy profile from the trusted catalog', async () => {
+  const jobs = meteredCadJobs({
+    storage: storage(),
+    limits: limits(),
+    entries: [{ kind: 'cad', jobClass: 'light' }],
+  });
+  await assert.rejects(jobs.evaluate('one', {}), /resource-limit:class/);
+  await assert.rejects(
+    jobs.isolated('one', { kind: 'cad', task: 'create' }),
+    /resource-limit:class/,
+  );
+});
+
 test('model and geometry share one owner slot and two heavy reservations, including failed evaluation', async () => {
   const ledger = storage();
   const cap = limits();
@@ -192,13 +350,19 @@ test('the Host rejects over-budget geometry even when the worker reports success
 test('the shape process allows Wasm but denies sockets, writes, child processes and JS code generation', async (t) => {
   const { dir } = await plateFixture(t);
   const probe = join(dir, 'isolation.mjs');
+  // Outside the permitted distribution, alongside the executable itself.
+  await writeFile(join(dir, 'private.txt'), 'outside');
   await writeFile(
     probe,
     `
     import {createSocket} from 'node:dgram';
+    import {readFileSync} from 'node:fs';
+    let outside = 'read';
+    try { readFileSync(new URL('./private.txt', import.meta.url)); }
+    catch (error) { outside = error.code; }
     const sock = createSocket('udp4');
     sock.once('error', e => console.log(JSON.stringify({
-      code: e.code,
+      code: e.code, outside,
       wasm: typeof WebAssembly,
       write: process.permission.has('fs.write'),
       spawn: process.permission.has('child'),
@@ -207,9 +371,10 @@ test('the shape process allows Wasm but denies sockets, writes, child processes 
     sock.bind(0, '127.0.0.1', () => { sock.close(); console.log('{}'); });
   `,
   );
-  const result = await superviseShape({}, probe, dir);
+  const result = await superviseShape({}, probe, process.env.CAD_CSP_DIST);
   assert.deepEqual(result.data, {
     code: 'EPERM',
+    outside: 'ERR_ACCESS_DENIED',
     wasm: 'object',
     write: false,
     spawn: false,
