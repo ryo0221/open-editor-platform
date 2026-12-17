@@ -15,7 +15,7 @@ import { cadObservations, installObservations } from './cad-observations.mjs';
 const subject = 'synthetic';
 const { Request } = globalThis;
 export async function cadSessionFixture(t, origin) {
-  const { db, call } = await harness(t);
+  const { db, call, bucket } = await harness(t, { withBodies: true });
   await installCadStorage(db);
   await installObservations(db);
   const browser = await virtualBrowser(t);
@@ -57,7 +57,7 @@ export async function cadSessionFixture(t, origin) {
   const views = new Map();
   function host(inputs, createHost, { jobs, slots, beforePublish }) {
     async function dispatch(user, action, args, signal) {
-      const publication = cadPublication({ owner: user.owner, jobs, slots });
+      const publication = cadPublication({ owner: user.owner, jobs, slots, db, bucket, sign });
       const request = stageRequests({
         async call(op, plan, status, owner) {
           if (op === 'publish') {
@@ -71,7 +71,8 @@ export async function cadSessionFixture(t, origin) {
         inputs,
         openStore,
         secret,
-        createHost: (stage) => createHost({ ...stage, isolated: publication.isolated }),
+        createHost: (stage) =>
+          createHost({ ...stage, isolated: publication.isolated, loadBody: publication.loadBody }),
       });
       return request(user, action, args, signal);
     }
@@ -122,6 +123,7 @@ export async function cadSessionFixture(t, origin) {
   }
   return {
     db,
+    bucket,
     host,
     delegate,
     begin,

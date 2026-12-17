@@ -1,6 +1,6 @@
 // Offline integration only. The browser driver observes the actual Worker
 // independently of the web request. Never accept a client-supplied mesh.
-import { Buffer } from 'node:buffer';
+import { checkBodyPlan, checkStoredBodies, checkOrphan } from './cad-bodies-check.mjs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { z } from 'zod';
@@ -178,9 +178,9 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
       {
         jobs,
         slots,
-        beforePublish(plan) {
-          expectedBytes.set(plan.usage.attempt, Buffer.byteLength(JSON.stringify(plan.writes)));
-          return beforePublish?.(plan.action);
+        async beforePublish(plan) {
+          expectedBytes.set(plan.usage.attempt, await checkBodyPlan(sessions, plan));
+          return beforePublish?.(plan.action, plan.usage.attempt);
         },
       },
     );
@@ -195,23 +195,22 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
   const invoke = await connect(t, sessions, dispatch);
   assert.equal((await invoke('catalog', { kind })).jobClass, 'heavy');
   const { artifactId, versionId } = await invoke('create', { kind, requestId: randomUUID() });
-  const propose = (base, width) =>
-    invoke('prepare', {
-      artifactId,
-      versionId: base,
-      requestId: randomUUID(),
-      summary: 'Width ' + width + ' mm',
-      operations: [
-        {
-          id: 'cad.edits',
-          version: '1.0.0',
-          input: {
-            edits: JSON.stringify([{ type: 'setParameter', parameterId: 'W', value: width }]),
-          },
+  const proposal = (base, width) => ({
+    artifactId,
+    versionId: base,
+    requestId: randomUUID(),
+    summary: 'Width ' + width + ' mm',
+    operations: [
+      {
+        id: 'cad.edits',
+        version: '1.0.0',
+        input: {
+          edits: JSON.stringify([{ type: 'setParameter', parameterId: 'W', value: width }]),
         },
-      ],
-    });
-  const { proposalId } = await propose(versionId, 100);
+      },
+    ],
+  });
+  const { proposalId } = await invoke('prepare', proposal(versionId, 100));
   const status = await invoke('status', { artifactId, proposalId });
   const ticket = ticketOf(status.editor);
   await assert.rejects(call({ ...human, csrf: '' }, 'view', { ticket }), { status: 403 });
@@ -593,7 +592,7 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
   await t.test(
     'owner rejection settles only the signed writes and replays without a new hold',
     async () => {
-      const another = await propose(restored.versionId, 120);
+      const another = await invoke('prepare', proposal(restored.versionId, 120));
       const pending = await invoke('status', { artifactId, proposalId: another.proposalId });
       const ticket = ticketOf(pending.editor);
       const { proof } = await call(fresh, 'view', { ticket });
@@ -617,6 +616,48 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
       assert.deepEqual(await call(fresh, 'reject', reject), decision);
       assert.deepEqual(await storage(), holds);
       assert.deepEqual(await slots.inspect(), after);
+    },
+  );
+
+  const agent = await sessions.verify({
+    resource: 'https://mcp.example/mcp',
+    token: sessions.token,
+  });
+  const read = () => dispatch(agent, 'read', { artifactId });
+  await t.test(
+    'CAD versions and proposals use signed references and reject changed or missing bodies',
+    async () => {
+      await checkStoredBodies(sessions, agent.owner, accepted.versionId, restored.versionId, read);
+      assert.deepEqual((await read()).version.content, view.preview);
+    },
+  );
+  await t.test(
+    'revocation after R2 upload leaves only the unpublished proposal eligible for collection',
+    async () => {
+      const keys = new Set((await sessions.bucket.list()).objects.map((o) => o.key));
+      const pending = proposal(restored.versionId, 115);
+      let attempt;
+      beforePublish = async (action, id) => {
+        assert.equal(action, 'prepare');
+        attempt = id;
+        await sessions.delegate(false);
+      };
+      try {
+        await assert.rejects(dispatch(agent, 'prepare', pending), /access-or-version-changed/);
+      } finally {
+        beforePublish = undefined;
+        await sessions.delegate(true);
+      }
+      assert.ok(attempt);
+      assert.equal(
+        await sessions.db
+          .prepare('SELECT revision FROM host_event WHERE request=?')
+          .bind(pending.requestId)
+          .first(),
+        null,
+      );
+      await checkOrphan(sessions, attempt, keys);
+      assert.deepEqual((await read()).version.content, view.preview);
     },
   );
 });
