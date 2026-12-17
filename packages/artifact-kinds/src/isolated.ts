@@ -13,7 +13,6 @@ import {
 import { canonicalJson } from '@editor-platform/artifact-core';
 import { structuralDiff } from './structural-diff';
 import {
-  collectionsAt,
   membersOf,
   displayProblems,
   summarizeDiff,
@@ -271,6 +270,35 @@ function idsIn(content: unknown, out: Set<string>, depth = 0): Set<string> {
   return out;
 }
 
+/**
+ * The collections a declared `at` names, each with where it is: the path with every `*` replaced
+ * by the key of the parent it went through (an array parent by its `id`, else its index).
+ */
+function collectionsWhere(
+  content: unknown,
+  at: string,
+): { where: string; list: unknown[] | Record<string, unknown> }[] {
+  let level: { where: string; node: unknown }[] = [{ where: '', node: content }];
+  for (const segment of at.split('/').slice(1)) {
+    const key = segment.replace(/~1/g, '/').replace(/~0/g, '~');
+    level = level.flatMap(({ where, node }) => {
+      if (!node || typeof node !== 'object') return [];
+      if (key !== '*') {
+        const next = (node as Record<string, unknown>)[key];
+        return next === undefined ? [] : [{ where: `${where}/${segment}`, node: next }];
+      }
+      return Object.entries(node as Record<string, unknown>).map(([k, v]) => {
+        const id = (v as { id?: unknown } | null)?.id;
+        const name = Array.isArray(node) && typeof id === 'string' ? `[${JSON.stringify(id)}]` : k;
+        return { where: `${where}/${encodeURIComponent(name)}`, node: v };
+      });
+    });
+  }
+  return level
+    .filter(({ node }) => !!node && typeof node === 'object')
+    .map(({ where, node }) => ({ where, list: node as unknown[] | Record<string, unknown> }));
+}
+
 /** `ambiguous`: the ID names more than one member (in several collections), so a claim about it
  * cannot be checked; `ambiguous-changed` when those members differ between the contents. */
 type Fact = 'added' | 'removed' | 'changed' | 'unchanged' | 'ambiguous' | 'ambiguous-changed';
@@ -286,17 +314,18 @@ function memberFacts(
   const sides = [new Map<string, string[]>(), new Map<string, string[]>()];
   // Entries beside a member (its layout, `sameMembersAs`) change that member; they are not members.
   const beside = [new Map<string, string[]>(), new Map<string, string[]>()];
-  const add = (into: Map<string, string[]>, id: string, value: unknown) => {
+  // Each entry is kept with the collection it is in, so a member moved to another parent changes.
+  const add = (into: Map<string, string[]>, id: string, where: string, value: unknown) => {
     const seen = into.get(id) ?? [];
-    seen.push(canonicalJson(value));
+    seen.push(`${where}\u0000${canonicalJson(value)}`);
     into.set(id, seen);
   };
   for (const unit of display?.units ?? []) {
     if (!unit.at) continue;
     for (const [side, content] of [contents.before, contents.after].entries())
-      for (const list of collectionsAt(content, unit.at))
+      for (const { where, list } of collectionsWhere(content, unit.at))
         for (const [id, value] of membersOf(list, unit.memberKey))
-          add((unit.sameMembersAs ? beside : sides)[side], id, value);
+          add((unit.sameMembersAs ? beside : sides)[side], id, `${unit.id}${where}`, value);
   }
   const key = (values: string[] | undefined) => (values ?? []).sort().join('\u0000');
   const [before, after] = sides;

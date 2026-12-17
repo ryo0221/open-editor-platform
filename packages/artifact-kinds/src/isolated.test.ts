@@ -500,6 +500,52 @@ describe('external change summaries', () => {
     expect(moved).toMatchObject({ ok: true, semantic: { status: 'verified' } });
   });
 
+  it('counts a member moved to another parent as changed', async () => {
+    const grouped = {
+      kind: 'ext.groups',
+      display: isolatedKindDisplay(
+        {
+          family: 'document',
+          units: [{ id: 'item', label: { ja: '項目', en: 'item' }, at: '/groups/*/items' }],
+        },
+        module('', []),
+      ),
+    };
+    const item = { id: 'x', title: 'Same' };
+    const b = {
+      groups: [
+        { id: 'g1', items: [item] },
+        { id: 'g2', items: [] },
+      ],
+    };
+    const a = {
+      groups: [
+        { id: 'g1', items: [] },
+        { id: 'g2', items: [item] },
+      ],
+    };
+    const honest = await summarizeExternal(
+      grouped,
+      review("[{ domain: 'ext', kind: 'move', elementId: 'x', property: 'group' }]"),
+      b,
+      a,
+    );
+    expect(honest).toMatchObject({ ok: true, semantic: { status: 'verified' } });
+    const unnamed = await summarizeExternal(
+      grouped,
+      module(
+        "export function review() { return { changes: [], view: [], fallback: [{ path: '/meta', reason: 'x' }] }; }",
+        ['review'],
+      ),
+      b,
+      a,
+    );
+    expect(unnamed).toMatchObject({
+      ok: true,
+      semantic: { status: 'unverified', reason: 'hides-changes' },
+    });
+  });
+
   it('does not verify a claim about an ID that names members of several collections', async () => {
     const twoUnits = {
       kind: 'ext.two',
