@@ -505,7 +505,17 @@ function verify(
   let inBefore: Set<string> | undefined;
   let inAfter: Set<string> | undefined;
   const named = new Set<string>();
-  const reordered = structural.changes.some((c) => c.kind === 'order');
+  const orders = structural.changes.filter((c) => c.kind === 'order');
+  const reordered = orders.length > 0;
+  // What a reorder names: the element holding the reordered members, and those members.
+  const inReorder = new Set(
+    orders.flatMap((c) => [
+      c.elementId,
+      ...[c.before, c.after].flatMap((ids) =>
+        Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [],
+      ),
+    ]),
+  );
   // A member's own edits may be listed beside its addition or removal, never instead of it.
   const whole = new Set(
     [...semantic.changes, ...semantic.view]
@@ -518,7 +528,19 @@ function verify(
     // it names a member only when the member differs in nothing but the order of what it holds.
     if (c.kind === 'order') {
       if (!reordered) return 'misreports-changes';
-      if (fact === 'reordered') named.add(c.elementId);
+      // A whole-document reorder names no element; any other must name one the contents hold
+      // that a reorder found in them involves.
+      if (!c.elementId) continue;
+      if (fact === 'ambiguous' || fact === 'ambiguous-changed') return 'ambiguous-members';
+      if (fact === 'reordered') {
+        named.add(c.elementId);
+        continue;
+      }
+      inBefore ??= idsIn(contents.before, new Set());
+      inAfter ??= idsIn(contents.after, new Set());
+      if (!fact && !inBefore.has(c.elementId) && !inAfter.has(c.elementId))
+        return 'unknown-members';
+      if (!inReorder.has(c.elementId)) return 'misreports-changes';
       continue;
     }
     if (fact === 'ambiguous' || fact === 'ambiguous-changed') return 'ambiguous-members';
