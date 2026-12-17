@@ -447,6 +447,59 @@ describe('external change summaries', () => {
     expect(reorder).toMatchObject({ ok: true, semantic: { status: 'verified' } });
   });
 
+  it('needs an added or removed member reported as such, and counts a layout change as an edit', async () => {
+    const added = await summarizeExternal(
+      kind,
+      review("[{ domain: 'ext', kind: 'text', elementId: 'a', property: 'title' }]"),
+      { items: [] },
+      { items: [{ id: 'a', title: 'New' }] },
+    );
+    expect(added).toMatchObject({
+      ok: true,
+      semantic: { status: 'unverified', reason: 'misreports-changes' },
+    });
+    // Its fields may be listed beside the addition.
+    const listed = await summarizeExternal(
+      kind,
+      review(
+        "[{ domain: 'ext', kind: 'added', elementId: 'a', property: '' }, { domain: 'ext', kind: 'text', elementId: 'a', property: 'title' }]",
+      ),
+      { items: [] },
+      { items: [{ id: 'a', title: 'New' }] },
+    );
+    expect(listed).toMatchObject({ ok: true, semantic: { status: 'verified' } });
+
+    const graph = {
+      kind: 'ext.graph',
+      display: isolatedKindDisplay(
+        {
+          family: 'diagram',
+          units: [
+            { id: 'node', label: { ja: 'ノード', en: 'node' }, at: '/nodes' },
+            {
+              id: 'node-layout',
+              label: { ja: 'ノードの配置', en: 'node layout' },
+              at: '/presentation/nodes',
+              sameMembersAs: 'node',
+            },
+          ],
+        },
+        module('', []),
+      ),
+    };
+    const at = (x: number) => ({
+      nodes: [{ id: 'n1', label: 'A' }],
+      presentation: { nodes: { n1: { x, y: 0 } } },
+    });
+    const moved = await summarizeExternal(
+      graph,
+      review("[{ domain: 'ext', kind: 'move', elementId: 'n1', property: 'position' }]"),
+      at(0),
+      at(10),
+    );
+    expect(moved).toMatchObject({ ok: true, semantic: { status: 'verified' } });
+  });
+
   it('does not verify a claim about an ID that names members of several collections', async () => {
     const twoUnits = {
       kind: 'ext.two',
@@ -517,11 +570,11 @@ describe('external change summaries', () => {
   });
 
   it('allows a semantic diff to count differently from the structural one', async () => {
-    // One semantic change naming both members (a grouped edit) is still verified.
+    // More changes than the structural diff counts (a split edit, fields beside an addition) are still verified.
     const grouped = await summarizeExternal(
       kind,
       review(
-        "[{ domain: 'ext', kind: 'text', elementId: 'a', property: 'title' }, { domain: 'ext', kind: 'text', elementId: 'b', property: 'title' }, { domain: 'ext', kind: 'field', elementId: 'a', property: 'rank' }]",
+        "[{ domain: 'ext', kind: 'text', elementId: 'a', property: 'title' }, { domain: 'ext', kind: 'added', elementId: 'b', property: '' }, { domain: 'ext', kind: 'text', elementId: 'b', property: 'title' }, { domain: 'ext', kind: 'field', elementId: 'a', property: 'rank' }]",
       ),
       before,
       after,

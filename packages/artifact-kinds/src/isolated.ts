@@ -284,22 +284,28 @@ function memberFacts(
   contents: { before: unknown; after: unknown },
 ): Map<string, Fact> {
   const sides = [new Map<string, string[]>(), new Map<string, string[]>()];
+  // Entries beside a member (its layout, `sameMembersAs`) change that member; they are not members.
+  const beside = [new Map<string, string[]>(), new Map<string, string[]>()];
+  const add = (into: Map<string, string[]>, id: string, value: unknown) => {
+    const seen = into.get(id) ?? [];
+    seen.push(canonicalJson(value));
+    into.set(id, seen);
+  };
   for (const unit of display?.units ?? []) {
-    if (!unit.at || unit.sameMembersAs) continue;
+    if (!unit.at) continue;
     for (const [side, content] of [contents.before, contents.after].entries())
       for (const list of collectionsAt(content, unit.at))
-        for (const [id, value] of membersOf(list, unit.memberKey)) {
-          const seen = sides[side].get(id) ?? [];
-          seen.push(canonicalJson(value));
-          sides[side].set(id, seen);
-        }
+        for (const [id, value] of membersOf(list, unit.memberKey))
+          add((unit.sameMembersAs ? beside : sides)[side], id, value);
   }
+  const key = (values: string[] | undefined) => (values ?? []).sort().join('\u0000');
   const [before, after] = sides;
   const facts = new Map<string, Fact>();
   for (const id of new Set([...before.keys(), ...after.keys()])) {
     const b = before.get(id);
     const a = after.get(id);
-    const same = !!b && !!a && b.sort().join('\u0000') === a.sort().join('\u0000');
+    const same =
+      !!b && !!a && key(b) === key(a) && key(beside[0].get(id)) === key(beside[1].get(id));
     facts.set(
       id,
       (b?.length ?? 0) > 1 || (a?.length ?? 0) > 1
@@ -344,6 +350,12 @@ function verify(
   let known: Set<string> | undefined;
   const named = new Set<string>();
   const reordered = structural.changes.some((c) => c.kind === 'order');
+  // A member's own edits may be listed beside its addition or removal, never instead of it.
+  const whole = new Set(
+    [...semantic.changes, ...semantic.view]
+      .filter((c) => c.kind === 'added' || c.kind === 'removed')
+      .map((c) => c.elementId),
+  );
   for (const c of [...semantic.changes, ...semantic.view]) {
     // An order claim needs an order change in the contents, and never covers a member's edit.
     if (c.kind === 'order') {
@@ -358,7 +370,7 @@ function verify(
           ? fact === 'added'
           : c.kind === 'removed'
             ? fact === 'removed'
-            : fact !== 'unchanged';
+            : fact === 'changed' || (fact !== 'unchanged' && whole.has(c.elementId));
       if (!holds) return 'misreports-changes';
       named.add(c.elementId);
       continue;
