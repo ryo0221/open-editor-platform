@@ -28,8 +28,9 @@ export const knownCrossings = [
   'slide -> character', // the shared H.264 writer at character/video
 ];
 
-// This public Host catalogue composes the two editor areas. Neither area may import it.
-const dependencyArea = (dir) => dir === 'collaboration-adapters' ? 'host' : packageArea(dir);
+// These public Host catalogues compose the two editor areas. Neither area may import them.
+const hostCatalogues = ['collaboration-adapters', 'kind-catalog'];
+const dependencyArea = (dir) => (hostCatalogues.includes(dir) ? 'host' : packageArea(dir));
 
 /** Every `@editor-platform/*` dependency or peer dependency that leaves its area. */
 export function areaCrossings(root) {

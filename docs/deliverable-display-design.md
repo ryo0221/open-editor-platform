@@ -118,6 +118,15 @@ OEP には承認・工程・業務の状態の言葉を入れません。どの 
 - 外部 Editor は `display@0-draft` アドオンで同じ宣言を渡します。宣言はデータだけ（`family`・`iconName`・`units`・`preview: { capability, inputs }`）で、任意の表示モジュール `module: { entry, sha256, exports }` は `review`・`outline`・`image` を export する ES モジュールです。モジュールはパッケージの固定（pin）と自身のハッシュの両方で、登録のときと呼び出しのたびに確かめ、隔離環境でだけ動かします（`externalKindDisplay`）。返す表示はモジュールのバイト列を持たず、呼び出しごとに検証済みのパッケージから新しい複製を読みます。登録の後に pin が取り消されたり差し替えられたりすると、プレビューも意味差分も `revoked` で止まり、OEP の構造差分の要約だけが残ります。呼び出しの読み込み時に加えて、実行の待ち行列を出る直前（モジュールが動き出す前）と、実行を終えて結果を返す直前にも、pin が立っていて読み込んだバイト列が今も照合済みのものと同じかを確かめます。待っている間や実行中に失効した呼び出しは動かさないか、結果を捨てて `revoked` を返します。実行中の呼び出しをその場で強制停止することまではしません（時間と資源の上限で止まるまで動き、結果は捨てます）。Host が持つ表示結果の控え（キャッシュ）の失効は D4 で扱います。要約の件数は OEP の構造差分から数え、モジュールの差分は照らし合わせた補助です。宣言の無い外部 Editor も、構造差分と基本情報（名前・分類 other）で表示できます。
 - 実例：`extension-sample` のタスク一覧（`example.tasks`、`@editor-platform/extension-sample/display-sample`）。Host はこの種類のためのコードを書かずに、パッケージだけからプレビュー（SVG・要点）と要約（「1タスクを追加・1タスクを修正」）を出します（[プレビューの一覧](deliverable-display-preview.md)の外部 Editor の行）。
 
+### 組み込みの種類の表示目録 `@editor-platform/kind-catalog`
+
+DOM も Host のデータも無いところ（Host のサーバーなど）で組み込みの種類を表示・要約するための一覧です。Host は種類ごとの対応表を自分で持たず、`catalogKindOf(kind)` で種類を引き、`summarizeCatalogChange(entry, before, after)` で要約を求めます。要約は、その種類を登録した Host の `summarizeChange` と同じ数え方です（種類自身の review 差分、無ければ共通の構造差分）。一覧に無い種類（外部 Editor・未知の種類）は `undefined` で、Host は外部 Editor の経路か、構造差分と基本情報で表示します。
+
+- 一覧は Playground の組み込みの種類と同じで、Playground の試験（`apps/playground/src/kinds/kind-catalog.test.ts`）が種類・分類・単位・review 差分と、各種類の見本の要約が一致することを確かめます。種類を足すとこの一覧にも足すまで試験が通りません。
+- 一覧は中身を作ったり確かめたりしません。Host の入力（テンプレート・Profile・時間帯・カーネル）は作成・検証・操作・見本にだけ使われ、表示と要約には使われないので、一覧はそれらを持ちません（読まれたら例外になります）。作成・検証・編集には Host 自身の種類を使います。
+- Office と Engineering の両方を組み立てるので Host 側のパッケージです。core・Office・Engineering のパッケージから参照すると境界の検査に失敗します。
+- 要約は中身の大きさに比例する同期処理です。大きな中身は Host がリクエストや画面のスレッドの外で求めます。
+
 ## Host 側の約束（参考）
 
 OEP の範囲外ですが、共通表示を正しく使うために Host が守ることです。
