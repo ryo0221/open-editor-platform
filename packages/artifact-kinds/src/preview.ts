@@ -116,7 +116,8 @@ export type PreviewFailure =
   | 'time-limit'
   | 'memory-limit'
   | 'crashed'
-  | 'busy';
+  | 'busy'
+  | 'revoked';
 
 /** Thrown by a kind's preview function to fail with a reason other than `threw` (the isolated runtime uses it). */
 export class PreviewFailed extends Error {

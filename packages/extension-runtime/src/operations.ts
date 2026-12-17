@@ -5,6 +5,7 @@
  * browser loads the package. Limits bound the declaration (manifest complexity) separately from
  * one input (provider output).
  */
+import { displayAddonProblems } from './display-addon';
 import { canonicalJson } from '@editor-platform/artifact-core';
 import { keepHighestProblems } from '@editor-platform/editor-core/keep-highest';
 import { citationsDeclarationProblems, referencesDeclarationProblems } from './citation-addons';
@@ -203,7 +204,8 @@ export function parseAddons(input: unknown): ManifestAddons {
         k !== 'references' &&
         k !== 'citations' &&
         k !== 'history' &&
-        k !== 'items',
+        k !== 'items' &&
+        k !== 'display',
     )
   )
     throw new Error('Unsupported add-ons');
@@ -213,7 +215,8 @@ export function parseAddons(input: unknown): ManifestAddons {
     input.references === undefined &&
     input.citations === undefined &&
     input.history === undefined &&
-    input.items === undefined
+    input.items === undefined &&
+    input.display === undefined
   )
     throw new Error('Unsupported add-ons');
   if (input.operations !== undefined) {
@@ -282,6 +285,10 @@ export function parseAddons(input: unknown): ManifestAddons {
   if (input.items !== undefined) {
     const problems = itemsDeclarationProblems(input.items);
     if (problems.length) throw new Error(`Invalid items add-on: ${problems[0]}`);
+  }
+  if (input.display !== undefined) {
+    const problems = displayAddonProblems(input.display);
+    if (problems.length) throw new Error(`Invalid display add-on: ${problems[0]}`);
   }
   const copy = JSON.parse(canonicalJson(input)) as ManifestAddons;
   return deepFreeze(copy);

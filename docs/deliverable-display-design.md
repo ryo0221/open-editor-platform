@@ -1,6 +1,6 @@
 # 成果物の共通表示（設計）
 
-状態：D1・D2・D3a・D3b 実装済み（`display` の型・`summarizeChange`・`formatChangeSummary`・適合試験と、全 31 種類の単位を載せた[種類ごとの一覧](deliverable-display-support.md)、`renderPreview`・SVG の無害化と[種類ごとのプレビュー](deliverable-display-preview.md)）と外部 Editor の隔離（下の「外部 Editor のプレビューの隔離」）。D3c 以降は提案。対象は、Host が成果物を「カード」として人に見せるときに必要な、種類・変更要約・プレビュー・開く先の共通の宣言と関数です。
+状態：D1・D2・D3 実装済み（`display` の型・`summarizeChange`・`formatChangeSummary`・適合試験と、全 31 種類の単位を載せた[種類ごとの一覧](deliverable-display-support.md)、`renderPreview`・SVG の無害化と[種類ごとのプレビュー](deliverable-display-preview.md)）、外部 Editor の隔離（下の「外部 Editor のプレビューの隔離」）と `display@0-draft` アドオン）。D4 以降は Host 側。対象は、Host が成果物を「カード」として人に見せるときに必要な、種類・変更要約・プレビュー・開く先の共通の宣言と関数です。
 
 Host は Editor ごとの表示処理を持たず、OEP の宣言だけを読んで、どの種類の成果物も同じ形で見せられるようにします。新しい Editor は OEP に登録するだけで、Host のコードを変えずにカードに出ます。
 
@@ -115,7 +115,8 @@ OEP には承認・工程・業務の状態の言葉を入れません。どの 
 ## 5. 目録と外部 Editor
 
 - 目録に種類ごとの `display`（分類・単位・プレビューの能力・適合試験の結果）を足します。
-- 外部 Editor は `display@0-draft` アドオンで同じ宣言と `summarize`・`renderPreview` を渡します。宣言の無い外部 Editor も、構造差分と基本情報（名前・分類 other）で表示できます。
+- 外部 Editor は `display@0-draft` アドオンで同じ宣言を渡します。宣言はデータだけ（`family`・`iconName`・`units`・`preview: { capability, inputs }`）で、任意の表示モジュール `module: { entry, sha256, exports }` は `review`・`outline`・`image` を export する ES モジュールです。モジュールはパッケージの固定（pin）と自身のハッシュの両方で、登録のときと呼び出しのたびに確かめ、隔離環境でだけ動かします（`externalKindDisplay`）。返す表示はモジュールのバイト列を持たず、呼び出しごとに検証済みのパッケージから新しい複製を読みます。登録の後に pin が取り消されたり差し替えられたりすると、プレビューも意味差分も `revoked` で止まり、OEP の構造差分の要約だけが残ります。呼び出しの読み込み時に加えて、実行の待ち行列を出る直前（モジュールが動き出す前）と、実行を終えて結果を返す直前にも、pin が立っていて読み込んだバイト列が今も照合済みのものと同じかを確かめます。待っている間や実行中に失効した呼び出しは動かさないか、結果を捨てて `revoked` を返します。実行中の呼び出しをその場で強制停止することまではしません（時間と資源の上限で止まるまで動き、結果は捨てます）。Host が持つ表示結果の控え（キャッシュ）の失効は D4 で扱います。要約の件数は OEP の構造差分から数え、モジュールの差分は照らし合わせた補助です。宣言の無い外部 Editor も、構造差分と基本情報（名前・分類 other）で表示できます。
+- 実例：`extension-sample` のタスク一覧（`example.tasks`、`@editor-platform/extension-sample/display-sample`）。Host はこの種類のためのコードを書かずに、パッケージだけからプレビュー（SVG・要点）と要約（「1タスクを追加・1タスクを修正」）を出します（[プレビューの一覧](deliverable-display-preview.md)の外部 Editor の行）。
 
 ## Host 側の約束（参考）
 
@@ -160,7 +161,7 @@ OEP の範囲外ですが、共通表示を正しく使うために Host が守�
 4. D3：3 つの PR に分けます。
    - D3a：`renderPreview`・既定の要点・上限・SVG の無害化・入力の版の宣言と `previewMatches`、全種類のプレビューの適合試験（[一覧](deliverable-display-preview.md)）。
    - D3b：外部 Editor の `summarize`・差分・`renderPreview` を隔離環境（既存の共有編集の codec と同じ、別プロセスの QuickJS）で動かし、上限と拒否を試験で確かめる。
-   - D3c：`display@0-draft` アドオンと `extension-sample` の実例。
+   - D3c：`display@0-draft` アドオン（宣言の形の確かめ、表示モジュールのハッシュの固定）と `extension-sample` の実例。
 
 video の種類の登録はこの設計の完成条件に含めず、別に進めます。
 

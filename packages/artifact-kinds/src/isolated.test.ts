@@ -3,6 +3,7 @@ import { contentHash } from '@editor-platform/artifact-core';
 import { runIsolatedDisplay } from '@editor-platform/extension-runtime/display-isolation';
 import {
   checkedExternalDiff,
+  displayModule,
   externalDisplayProblems,
   isolatedKindDisplay,
   summarizeExternal,
@@ -25,10 +26,8 @@ const declaration: ExternalDisplayDeclaration = {
   units: [{ id: 'item', label: { ja: '項目', en: 'item' }, at: '/items' }],
 };
 const doc = { items: [{ id: 'a', title: 'First' }] };
-const module = (source: string, exports: ExternalDisplayModule['exports'] = ['outline']) => ({
-  source,
-  exports,
-});
+const module = (source: string, exports: ExternalDisplayModule['exports'] = ['outline']) =>
+  displayModule(source, exports);
 const external = (source: string, exports?: ExternalDisplayModule['exports'], d = declaration) =>
   ({
     kind: 'ext.sample',

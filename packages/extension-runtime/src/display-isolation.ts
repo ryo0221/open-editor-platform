@@ -48,7 +48,8 @@ export type IsolatedFailure =
   | 'output-too-large'
   | 'missing-function'
   | 'crashed'
-  | 'busy';
+  | 'busy'
+  | 'revoked';
 export type IsolatedResult =
   | Readonly<{ ok: true; value: unknown }>
   | Readonly<{ ok: false; reason: IsolatedFailure }>;
@@ -162,13 +163,17 @@ function dispatch(source: string, request: unknown, wallMs: number): Promise<Iso
 /**
  * Call one display function of an external module (an ES module exporting `review(before, after)`,
  * `outline(content, locale)` and/or `image(content, inputs)`). `args` are copied as JSON. A Host
- * may tighten `limits`, never loosen them.
+ * may tighten `limits`, never loosen them. `stillTrusted`, when given, is asked when the call
+ * leaves the queue (just before the module starts) and again when it has finished (just before
+ * the result is handed back): if the module is no longer trusted at either point, or the check
+ * fails, the call does not start or its result is dropped, and the outcome is `revoked`.
  */
 export function runIsolatedDisplay(
   source: string | Uint8Array,
   fn: IsolatedDisplayFunction,
   args: readonly unknown[],
   limits?: Partial<DisplayIsolationLimits>,
+  stillTrusted?: () => boolean | Promise<boolean>,
 ): Promise<IsolatedResult> {
   const l = tighter(limits);
   let text: string;
@@ -204,8 +209,20 @@ export function runIsolatedDisplay(
     limits: { memoryBytes: l.memoryBytes, cpuMs: l.cpuMs, outputBytes: l.outputBytes },
   };
   queued++;
+  const trusted = async () => {
+    if (!stillTrusted) return true;
+    try {
+      return (await stillTrusted()) === true;
+    } catch {
+      return false;
+    }
+  };
   const next = tail
-    .then(() => dispatch(text, request, l.wallMs))
+    .then(async () => {
+      if (!(await trusted())) return failure('revoked');
+      const result = await dispatch(text, request, l.wallMs);
+      return (await trusted()) ? result : failure('revoked');
+    })
     .catch(() => failure('crashed'))
     .finally(() => {
       queued--;

@@ -10,6 +10,8 @@ import {
   type DisplayIsolationLimits,
   type IsolatedDisplayFunction,
 } from '@editor-platform/extension-runtime/display-isolation';
+import { admittedDisplayModule } from '@editor-platform/extension-runtime/display-addon';
+import type { VerifiedPackage } from '@editor-platform/extension-runtime/package';
 import { canonicalJson } from '@editor-platform/artifact-core';
 import { keyAt, structuralDiff, type StructuralKey } from './structural-diff';
 import {
@@ -28,11 +30,33 @@ import {
   type PreviewInputFile,
 } from './preview';
 
-/** An external Editor's display module: an ES module source and the functions it exports. */
+/**
+ * An external Editor's display module: the functions it exports, and how to load its source for one
+ * call. `load` runs before every call, so a module from a package re-checks the package pin and its
+ * own hash each time (a revoked or replaced package stops at once) and hands out a fresh copy that
+ * no caller can change under a later call.
+ */
 export interface ExternalDisplayModule {
-  source: string | Uint8Array;
   /** Which of `review(before, after)`, `outline(content, locale)`, `image(content, inputs)` it has. */
-  exports: readonly IsolatedDisplayFunction[];
+  readonly exports: readonly IsolatedDisplayFunction[];
+  load(): Promise<string | Uint8Array> | string | Uint8Array;
+  /**
+   * Whether the source `load` gave is still the trusted one. Asked again when the call leaves the
+   * queue and when it has finished; a call whose module was revoked or replaced meanwhile does
+   * not start, or its result is dropped (`revoked`).
+   */
+  stillTrusted?(source: string | Uint8Array): Promise<boolean> | boolean;
+}
+/** A module from source a Host already holds (tests, or a Host's own pinned copy). */
+export function displayModule(
+  source: string | Uint8Array,
+  exports: readonly IsolatedDisplayFunction[],
+): ExternalDisplayModule {
+  const owned = typeof source === 'string' ? source : Uint8Array.from(source);
+  return Object.freeze({
+    exports: Object.freeze([...exports]),
+    load: () => (typeof owned === 'string' ? owned : Uint8Array.from(owned)),
+  });
 }
 /** The display an external Editor declares as data (no functions: those run isolated). */
 export interface ExternalDisplayDeclaration {
@@ -98,6 +122,7 @@ const REASONS = new Set<PreviewFailure>([
   'output-too-large',
   'crashed',
   'busy',
+  'revoked',
 ]);
 
 /**
@@ -125,7 +150,20 @@ async function call(
   args: readonly unknown[],
   limits?: Partial<DisplayIsolationLimits>,
 ): Promise<unknown> {
-  const result = await runIsolatedDisplay(module.source, fn, args, limits);
+  let source: string | Uint8Array;
+  try {
+    source = await module.load();
+  } catch {
+    throw new PreviewFailed('revoked');
+  }
+  const check = module.stillTrusted?.bind(module);
+  const result = await runIsolatedDisplay(
+    source,
+    fn,
+    args,
+    limits,
+    check ? () => check(source) : undefined,
+  );
   if (result.ok) return result.value;
   throw new PreviewFailed(
     REASONS.has(result.reason as PreviewFailure) ? (result.reason as PreviewFailure) : 'threw',
@@ -615,4 +653,50 @@ export async function summarizeExternal(
     });
   }
   return Object.freeze({ ok: true, summary, semantic });
+}
+
+const bytesOf = (s: string | Uint8Array) =>
+  typeof s === 'string'
+    ? Buffer.from(s, 'utf8')
+    : Buffer.from(s.buffer, s.byteOffset, s.byteLength);
+const sameBytes = (a: string | Uint8Array, b: string | Uint8Array) => bytesOf(a).equals(bytesOf(b));
+
+/**
+ * The display of a verified external package that declares `display@0-draft`: its declaration,
+ * checked with the same rules as a built-in kind, and its display module (pinned by the package and
+ * by its own hash) running only in the isolated runtime. Undefined when the package declares no
+ * display; a Host then shows the kind as `other` with structural counts.
+ */
+export async function externalKindDisplay(
+  verified: VerifiedPackage,
+  limits?: Partial<DisplayIsolationLimits>,
+): Promise<{ display: KindDisplay; module?: ExternalDisplayModule } | undefined> {
+  const addon = verified.manifest.addons?.display;
+  if (!addon) return undefined;
+  // Checked once now (a package that is already revoked or whose module was swapped is refused
+  // here), and again before every call: the module object holds no bytes, only the right to load
+  // them from the verified package while its pin still stands.
+  const first = await admittedDisplayModule(verified);
+  const module: ExternalDisplayModule | undefined = first
+    ? Object.freeze({
+        exports: Object.freeze([...first.exports]),
+        load: async () => {
+          const current = await admittedDisplayModule(verified);
+          if (!current) throw new Error('Untrusted display module');
+          return current.source;
+        },
+        // The pin still stands and the module's bytes are still the ones this call loaded.
+        stillTrusted: async (loaded: string | Uint8Array) => {
+          const current = await admittedDisplayModule(verified);
+          return !!current && sameBytes(current.source, loaded);
+        },
+      })
+    : undefined;
+  const { version: _version, module: _module, ...declaration } = addon;
+  const display = isolatedKindDisplay(
+    declaration as ExternalDisplayDeclaration,
+    module ?? displayModule('', []),
+    limits,
+  );
+  return Object.freeze(module ? { display, module } : { display });
 }

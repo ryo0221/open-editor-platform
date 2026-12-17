@@ -36,3 +36,9 @@ Design: [deliverable-display-design.md](deliverable-display-design.md), section 
 | drawing | outline | 2 lines: 図面 2件：地板、注記 | PASS |
 | factory | outline | 3 lines: 設備 9件：Housing supply、Machining cell、Buffer ほか | PASS |
 | workflow-definition | outline | 0 lines: — | PASS |
+
+External Editors (from their package alone; display module run in the isolated runtime):
+
+| Kind | Preview | On the sample | Check |
+| --- | --- | --- | --- |
+| example.tasks (extension-sample) | image | svg 339 bytes | PASS |

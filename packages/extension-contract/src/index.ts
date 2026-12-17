@@ -221,6 +221,38 @@ export interface SharedExtensionCodec<T> {
   validateAnchor?(content: T, target: string): boolean;
   migrate?(oldPin: string, content: unknown): T;
 }
+/**
+ * `display@0-draft` (docs/deliverable-display-design.md section 5): how a Host shows an Artifact of
+ * this package's kind as a deliverable card. Data only: the family, icon, the units a change is
+ * counted in and the preview the package can make. The optional module (separately pinned like the
+ * shared codec) exports `review(before, after)`, `outline(content, locale)` and/or
+ * `image(content, inputs)`; a Host runs it only in the isolated display runtime.
+ */
+export const DISPLAY_ADDON = 'display@0-draft' as const;
+export const DISPLAY_MODULE_EXPORTS = ['review', 'outline', 'image'] as const;
+export type DisplayModuleExport = (typeof DISPLAY_MODULE_EXPORTS)[number];
+export interface DisplayAddonUnit {
+  readonly id: string;
+  readonly label: Readonly<{ ja: string; en: string }>;
+  readonly at?: string;
+  readonly sameMembersAs?: string;
+  readonly memberKey?: string;
+}
+export interface DisplayAddonDeclaration {
+  readonly version: typeof DISPLAY_ADDON;
+  readonly family: string;
+  readonly iconName?: string;
+  readonly units?: readonly DisplayAddonUnit[];
+  readonly preview?: Readonly<{
+    capability: 'outline' | 'image' | 'none';
+    inputs?: readonly string[];
+  }>;
+  readonly module?: Readonly<{
+    entry: string;
+    sha256: string;
+    exports: readonly DisplayModuleExport[];
+  }>;
+}
 export interface ManifestAddons {
   collaboration?: CollaborationDeclaration;
   operations?: Readonly<{
@@ -232,6 +264,7 @@ export interface ManifestAddons {
   citations?: CitationsAddonDeclaration;
   history?: Readonly<{ version: typeof HISTORY_ADDON; keepHighest: readonly string[] }>;
   items?: Readonly<{ version: ItemsAddonVersion; collections: readonly ItemsCollection[] }>;
+  display?: DisplayAddonDeclaration;
 }
 /**
  * Package code for declared operations. `checkInput` covers rules the schema cannot express
