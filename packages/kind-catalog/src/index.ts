@@ -2,8 +2,8 @@
 // show and summarize a deliverable of any built-in kind without a DOM and without Host data. A Host
 // that shows deliverables on a server (a list of changed deliverables, a card) reads this list
 // instead of keeping its own table of kinds, so a kind added to the platform shows with no Host
-// change. Creating, validating and editing content still need the Host's own kinds (their Host
-// inputs); this list carries none of that.
+// change. Creating and editing content still need the Host's own kinds (their Host inputs); this
+// list validates content only for kinds that need no Host input to do so.
 import {
   displayOf,
   registerKind,
@@ -100,6 +100,13 @@ export interface CatalogKind {
   readonly description: string;
   /** The kind's display declaration as registered (frozen), when it declares one. */
   readonly display?: KindDisplay;
+  /**
+   * Whether stored content is this kind's content, when the kind can tell without Host inputs.
+   * Absent for a kind whose Host inputs decide validity (KindHostInput.affects has `validate`): the
+   * Host checks such content with its own kind. A Host that stores content under a kind name of its
+   * own checks here that the content really is this kind's before it shows a summary.
+   */
+  readonly validate?: (content: unknown) => boolean;
   /** The registered kind, for the shared display functions. Its create/validate are not usable. */
   readonly registered: Pick<RegisteredKind, 'kind' | 'display' | 'operations'>;
 }
@@ -107,6 +114,9 @@ export interface CatalogKind {
 const catalog: readonly CatalogKind[] = Object.freeze(
   definitions.map((definition) => {
     const registered = registerKind(definition);
+    const hostValidated = registered.hostInputs?.some((input) =>
+      input.affects.includes('validate'),
+    );
     return Object.freeze({
       kind: registered.kind,
       area: registered.area,
@@ -114,6 +124,7 @@ const catalog: readonly CatalogKind[] = Object.freeze(
       icon: registered.icon,
       description: registered.description,
       ...(registered.display ? { display: registered.display } : {}),
+      ...(hostValidated ? {} : { validate: (content: unknown) => registered.validate(content) }),
       registered: Object.freeze({
         kind: registered.kind,
         ...(registered.display ? { display: registered.display } : {}),
