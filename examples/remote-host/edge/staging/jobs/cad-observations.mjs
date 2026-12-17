@@ -6,14 +6,23 @@ import { cadCspBuild, distributionKey } from '../../../../../scripts/cad-kernel/
 const reviewKey = distributionKey(cadCspBuild);
 const isHash = (value) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 export async function installObservations(db) {
-  await db
-    .prepare(
-      `CREATE TABLE cad_observation(
-    session TEXT PRIMARY KEY REFERENCES web_session(id) ON DELETE CASCADE,
-    binding TEXT NOT NULL, modelHash TEXT NOT NULL, geometryDigest TEXT NOT NULL, tag TEXT NOT NULL
-  ) STRICT`,
-    )
-    .run();
+  // Keep the last successful generation after take deletes the observation.
+  // Logout removes both rows. Merely opening a challenge cannot invalidate
+  // another tab's decision.
+  await db.batch([
+    db.prepare(`CREATE TABLE cad_confirmation_order(
+      session TEXT PRIMARY KEY REFERENCES web_session(id) ON DELETE CASCADE,
+      issued INTEGER NOT NULL, confirmed INTEGER NOT NULL CHECK(confirmed<=issued)
+    ) STRICT`),
+    db.prepare(`CREATE TABLE cad_observation(
+      session TEXT PRIMARY KEY REFERENCES cad_confirmation_order(session) ON DELETE CASCADE,
+      generation INTEGER NOT NULL, binding TEXT NOT NULL, modelHash TEXT NOT NULL,
+      geometryDigest TEXT NOT NULL, tag TEXT NOT NULL
+    ) STRICT`),
+    db.prepare(`CREATE TRIGGER cad_confirmed AFTER INSERT ON cad_observation BEGIN
+      UPDATE cad_confirmation_order SET confirmed=NEW.generation WHERE session=NEW.session;
+    END`),
+  ]);
 }
 
 // A session can have one pending confirmation. Replacing it fails closed
@@ -81,11 +90,17 @@ export function cadObservations({ db, account, sign }) {
       proof: view.proof,
       requestId,
     });
-    // Freeze the measurement and decision before issuing the challenge.
-    const tag = sign('cad-observation', binding, modelHash, geometryDigest);
-    // A previously viewed tab may have outlived its session. Recheck again
-    // in the insert, since the passkey interaction can take time.
-    check(await db.prepare(live).bind(owner, actor, artifactId).first(), 'access-changed', 403);
+    // Order challenges in D1 across Host instances, before requesting a signature.
+    const generation = await db
+      .prepare(
+        `INSERT INTO cad_confirmation_order(session,issued,confirmed)
+        SELECT id,1,0 FROM (${live}) WHERE 1
+        ON CONFLICT(session) DO UPDATE SET issued=issued+1 RETURNING issued`,
+      )
+      .bind(owner, actor, artifactId)
+      .first('issued');
+    check(Number.isSafeInteger(generation), 'access-changed', 403);
+    const tag = sign('cad-observation', binding, modelHash, geometryDigest, generation);
     const request = await account.begin(owner, tag, 'login');
     const challenge = request.options.challenge;
     return {
@@ -97,14 +112,16 @@ export function cadObservations({ db, account, sign }) {
           'access-changed',
           403,
         );
+        // Recheck authority and ordering in the same statement that advances
+        // confirmed via the insert trigger, even when the previous row was spent.
         const row = await db
           .prepare(
-            `INSERT INTO cad_observation
-          SELECT id,?,?,?,? FROM (${live}) WHERE 1
-          ON CONFLICT(session) DO UPDATE SET binding=excluded.binding,modelHash=excluded.modelHash,
-            geometryDigest=excluded.geometryDigest,tag=excluded.tag RETURNING session`,
+            `INSERT OR REPLACE INTO cad_observation
+            SELECT id,?,?,?,?,? FROM (${live})
+            JOIN cad_confirmation_order ON session=id
+            WHERE confirmed < ?1 RETURNING session`,
           )
-          .bind(binding, modelHash, geometryDigest, tag, owner, actor, artifactId)
+          .bind(generation, binding, modelHash, geometryDigest, tag, owner, actor, artifactId)
           .first();
         check(row, 'access-changed', 403);
       },
@@ -129,11 +146,15 @@ export function cadObservations({ db, account, sign }) {
     const row = await db
       .prepare(
         `DELETE FROM cad_observation WHERE binding=? AND session IN (${live})
-      RETURNING modelHash,geometryDigest,tag`,
+      RETURNING modelHash,geometryDigest,tag,generation`,
       )
       .bind(binding, context.owner, context.actor, context.artifactId)
       .first();
-    if (!row || row.tag !== sign('cad-observation', binding, row.modelHash, row.geometryDigest))
+    if (
+      !row ||
+      row.tag !==
+        sign('cad-observation', binding, row.modelHash, row.geometryDigest, row.generation)
+    )
       return null;
     return { modelHash: row.modelHash, geometryDigest: row.geometryDigest };
   }

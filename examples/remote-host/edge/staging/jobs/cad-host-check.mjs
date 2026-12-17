@@ -289,6 +289,45 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
         assert.equal(await recordCount(), 0);
       },
     );
+    for (const consume of [false, true]) {
+      const state = consume ? 'consumed' : 'pending';
+      await t.test(
+        `a late tab cannot replace or revive a decision after a newer one is ${state}`,
+        async (t) => {
+          const newer = { ...accept, requestId: randomUUID() };
+          const newerContext = { ...context, requestId: newer.requestId };
+          const old = await sessions.begin(action, accept, measurement);
+          const { account } = sessions;
+          const complete = account.complete;
+          let newerConfirmed = false;
+          // Pause A after the passkey revision commits but before its D1 insert.
+          // B uses the new revision and the same authenticated session.
+          t.mock.method(
+            account,
+            'complete',
+            async (...args) => {
+              const identity = await complete(...args);
+              await sessions.confirm(action, newer, measurement);
+              assert.equal(await records.pending(newerContext), true);
+              if (consume) assert.equal((await records.take(newerContext)).modelHash, hash);
+              newerConfirmed = true;
+              return identity;
+            },
+            { times: 1 },
+          );
+          const assertion = await browser.sign(old.request);
+          const error = await old.finish(assertion).catch((failure) => failure);
+          assert.equal(newerConfirmed, true);
+          assert.equal(await records.pending(newerContext), !consume);
+          assert.equal(await records.take(context), null);
+          if (!consume) assert.equal((await records.take(newerContext)).modelHash, hash);
+          assert.equal(await records.take(newerContext), null);
+          assert.equal(await recordCount(), 0);
+          assert.equal(error?.message, 'access-changed');
+          assert.equal(error.status, 403);
+        },
+      );
+    }
     await t.test('confirmation detects replacement, tampering and loss of access', async () => {
       await sessions.confirm(action, { ...accept, requestId: 'another' }, measurement);
       await sessions.confirm(action, accept, measurement);
