@@ -416,6 +416,8 @@ describe('external change summaries', () => {
         "[{ domain: 'ext', kind: 'text', elementId: 'a', property: 'title' }, { domain: 'ext', kind: 'text', elementId: 'items', property: 'title' }]",
         'unknown-members',
       ],
+      // An order claim where nothing was reordered, standing in for a member's edit.
+      ["[{ domain: 'ext', kind: 'order', elementId: 'a', property: '' }]", 'misreports-changes'],
       // A setting change (no element) where only a member changed.
       [
         "[{ domain: 'ext', kind: 'text', elementId: 'a', property: 'title' }, { domain: 'ext', kind: 'property', elementId: '', property: 'theme' }]",
@@ -435,6 +437,14 @@ describe('external change summaries', () => {
       edited,
     );
     expect(honest).toMatchObject({ ok: true, semantic: { status: 'verified' } });
+    const swapped = { items: [...two.items].reverse() };
+    const reorder = await summarizeExternal(
+      kind,
+      review("[{ domain: 'ext', kind: 'order', elementId: '', property: 'items' }]"),
+      two,
+      swapped,
+    );
+    expect(reorder).toMatchObject({ ok: true, semantic: { status: 'verified' } });
   });
 
   it('does not verify a claim about an ID that names members of several collections', async () => {

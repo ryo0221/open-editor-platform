@@ -343,7 +343,13 @@ function verify(
   const changedElements = new Set(structural.changes.map((c) => c.elementId));
   let known: Set<string> | undefined;
   const named = new Set<string>();
+  const reordered = structural.changes.some((c) => c.kind === 'order');
   for (const c of [...semantic.changes, ...semantic.view]) {
+    // An order claim needs an order change in the contents, and never covers a member's edit.
+    if (c.kind === 'order') {
+      if (!reordered) return 'misreports-changes';
+      continue;
+    }
     const fact = facts.get(c.elementId);
     if (fact === 'ambiguous' || fact === 'ambiguous-changed') return 'ambiguous-members';
     if (fact) {
@@ -352,9 +358,7 @@ function verify(
           ? fact === 'added'
           : c.kind === 'removed'
             ? fact === 'removed'
-            : c.kind === 'order'
-              ? true
-              : fact !== 'unchanged';
+            : fact !== 'unchanged';
       if (!holds) return 'misreports-changes';
       named.add(c.elementId);
       continue;
