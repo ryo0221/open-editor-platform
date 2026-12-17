@@ -5,10 +5,10 @@ import { createHash, randomBytes } from 'node:crypto';
 import { openStore, signer } from '../../../store.mjs';
 import { check } from '../../../failure.mjs';
 import { harness } from '../../harness.mjs';
-import { setup } from '../../schema.mjs';
+import { installCadStorage, cadPublication } from './cad-storage-fixture.mjs';
 import { stageRequests } from '../../stage.mjs';
 import { reviewWeb } from '../../review-web.mjs';
-import { ceremonies, install } from '../../passkeys/ceremony.mjs';
+import { ceremonies } from '../../passkeys/ceremony.mjs';
 import { virtualBrowser } from '../../passkeys/virtual.mjs';
 import { cadObservations, installObservations } from './cad-observations.mjs';
 
@@ -16,8 +16,7 @@ const subject = 'synthetic';
 const { Request } = globalThis;
 export async function cadSessionFixture(t, origin) {
   const { db, call } = await harness(t);
-  await setup(db);
-  await install(db);
+  await installCadStorage(db);
   await installObservations(db);
   const browser = await virtualBrowser(t);
   await browser.attach();
@@ -56,16 +55,26 @@ export async function cadSessionFixture(t, origin) {
 
   // Retain the authenticated context of successful views inside the driver.
   const views = new Map();
-  function host(inputs, createHost, beforePublish) {
-    const dispatch = stageRequests({
-      call,
-      origin,
-      inputs,
-      openStore,
-      secret,
-      createHost,
-      beforePublish,
-    });
+  function host(inputs, createHost, { jobs, slots, beforePublish }) {
+    async function dispatch(user, action, args, signal) {
+      const publication = cadPublication({ owner: user.owner, jobs, slots });
+      const request = stageRequests({
+        async call(op, plan, status, owner) {
+          if (op === 'publish') {
+            await publication.authorize(plan);
+            await beforePublish?.(plan);
+            check(!signal?.aborted, 'cancelled', 409);
+          }
+          return call(op, plan, status, owner);
+        },
+        origin,
+        inputs,
+        openStore,
+        secret,
+        createHost: (stage) => createHost({ ...stage, isolated: publication.isolated }),
+      });
+      return request(user, action, args, signal);
+    }
     const web = reviewWeb({
       db,
       account,

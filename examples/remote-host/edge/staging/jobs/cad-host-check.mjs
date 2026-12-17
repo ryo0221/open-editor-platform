@@ -1,5 +1,6 @@
 // Offline integration only. The browser driver observes the actual Worker
 // independently of the web request. Never accept a client-supplied mesh.
+import { Buffer } from 'node:buffer';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { z } from 'zod';
@@ -127,10 +128,7 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
     starter: 'plate',
   };
   const entries = [...catalog, fixture];
-  // Additional model attempts for cancellation and logout before publication.
-  const caps = limits();
-  for (const cap of Object.values(caps)) cap.storageBytes += 2 * budget(kind, entries).bytes;
-  const slots = await cadSlotsFixture(t, caps);
+  const slots = await cadSlotsFixture(t, limits(), { db: sessions.db });
   const jobs = meteredCadJobs({
     slots,
     entries,
@@ -144,12 +142,10 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
       return report;
     },
   });
-  const { isolated } = jobs;
   const options = {
     origin,
     sdk,
     inputs,
-    isolated,
     contentHash,
     matchesPrepared,
     ownerEditor: true,
@@ -164,11 +160,29 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
       /invalid-review-configuration/,
     );
   let beforePublish;
+  const expectedBytes = new Map();
+  const storage = async () =>
+    (
+      await sessions.db
+        .prepare(
+          `SELECT h.attempt, h.state, h.charged, h.ceiling, e.bytes, e.revision, p.action
+       FROM storage_hold h LEFT JOIN storage_event e USING(attempt,subject)
+       LEFT JOIN host_event p USING(subject,revision) ORDER BY h.attempt`,
+        )
+        .all()
+    ).results;
   const setup = (catalogEntries) =>
     sessions.host(
       inputs,
       (stage) => hostRuntime({ ...options, ...stage, entries: catalogEntries }),
-      (action) => beforePublish?.(action),
+      {
+        jobs,
+        slots,
+        beforePublish(plan) {
+          expectedBytes.set(plan.usage.attempt, Buffer.byteLength(JSON.stringify(plan.writes)));
+          return beforePublish?.(plan.action);
+        },
+      },
     );
   const normal = setup();
   const { post: call, login, dispatch } = setup(entries);
@@ -181,19 +195,23 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
   const invoke = await connect(t, sessions, dispatch);
   assert.equal((await invoke('catalog', { kind })).jobClass, 'heavy');
   const { artifactId, versionId } = await invoke('create', { kind, requestId: randomUUID() });
-  const base = { artifactId, versionId };
-  const { proposalId } = await invoke('prepare', {
-    ...base,
-    requestId: randomUUID(),
-    summary: 'Width 100 mm',
-    operations: [
-      {
-        id: 'cad.edits',
-        version: '1.0.0',
-        input: { edits: JSON.stringify([{ type: 'setParameter', parameterId: 'W', value: 100 }]) },
-      },
-    ],
-  });
+  const propose = (base, width) =>
+    invoke('prepare', {
+      artifactId,
+      versionId: base,
+      requestId: randomUUID(),
+      summary: 'Width ' + width + ' mm',
+      operations: [
+        {
+          id: 'cad.edits',
+          version: '1.0.0',
+          input: {
+            edits: JSON.stringify([{ type: 'setParameter', parameterId: 'W', value: width }]),
+          },
+        },
+      ],
+    });
+  const { proposalId } = await propose(versionId, 100);
   const status = await invoke('status', { artifactId, proposalId });
   const ticket = ticketOf(status.editor);
   await assert.rejects(call({ ...human, csrf: '' }, 'view', { ticket }), { status: 403 });
@@ -466,10 +484,14 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
       );
       assert.equal(afterSave.results.find((r) => r.attempt === row.attempt).result, 'completed');
     }
+    const holds = await storage();
+    const modelAttempt = charges.find((row) => row.action === 'save').attempt;
+    assert.equal(holds.find((row) => row.action === 'save').attempt, modelAttempt);
     // Restart the scheduler between the committed save and its replay.
     await slots.restart();
     assert.deepEqual(await submit(save), saved);
     assert.deepEqual(await slots.inspect(), afterSave);
+    assert.deepEqual(await storage(), holds);
     await assert.rejects(call(human, action, { ...save, requestId: randomUUID() }), /stale-source/);
     assert.deepEqual((await invoke('read', { artifactId })).version.content, content);
     await page.getByRole('button', { name: 'Fit view' }).click();
@@ -511,7 +533,15 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
     assert.equal(action, 'undo');
     await call(human, 'exit', {});
   };
+  const previousHolds = await storage();
   await assert.rejects(call(human, 'undo', undo), /access-or-version-changed/);
+  const rollback = (await storage()).filter(
+    (row) => !previousHolds.some((h) => h.attempt === row.attempt),
+  );
+  assert.equal(rollback.length, 1);
+  assert.equal(rollback[0].state, 'reserved');
+  assert.equal(rollback[0].charged, budget(kind, entries).bytes);
+  assert.equal(rollback[0].revision, null);
   beforePublish = undefined;
   await assert.rejects(call(human, 'view', { ticket: editTicket }), { status: 401 });
   assert.equal((await invoke('read', { artifactId })).version.versionId, saved.versionId);
@@ -528,10 +558,65 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
     "SELECT count(*) AS n FROM host_entry WHERE collection='receipt'",
   ])
     assert.equal(await sessions.db.prepare(sql).first('n'), 5);
+  const rows = await storage();
+  const settled = rows
+    .filter((row) => row.state === 'settled')
+    .sort((a, b) => a.revision - b.revision);
+  assert.deepEqual(
+    settled.map((row) => row.action),
+    ['create', 'prepare', 'accept', 'save', 'undo'],
+  );
+  for (const row of settled) {
+    assert.equal(row.charged, expectedBytes.get(row.attempt));
+    assert.equal(row.bytes, row.charged);
+    assert.ok(row.charged > 0 && row.charged < row.ceiling);
+  }
+  assert.deepEqual(
+    rows.find((row) => row.attempt === rollback[0].attempt),
+    rollback[0],
+  );
+  const { attempts } = await slots.inspect();
+  assert.deepEqual(
+    rows.map((row) => row.attempt).sort(),
+    attempts
+      .filter((row) => row.action !== 'geometry')
+      .map((row) => row.attempt)
+      .sort(),
+  );
   assert.deepEqual((await invoke('read', { artifactId })).version.content, view.preview);
   assert.deepEqual((await slots.inspect()).active, []);
   assert.deepEqual(
     (await invoke('history', { artifactId })).items.map((v) => v.versionId),
     [restored.versionId, saved.versionId, accepted.versionId, versionId],
+  );
+
+  await t.test(
+    'owner rejection settles only the signed writes and replays without a new hold',
+    async () => {
+      const another = await propose(restored.versionId, 120);
+      const pending = await invoke('status', { artifactId, proposalId: another.proposalId });
+      const ticket = ticketOf(pending.editor);
+      const { proof } = await call(fresh, 'view', { ticket });
+      const reject = { ticket, proof, versionId: restored.versionId, requestId: randomUUID() };
+      const before = await slots.inspect();
+      const decision = await call(fresh, 'reject', reject);
+      assert.equal(decision.versionId, restored.versionId);
+      const after = await slots.inspect();
+      assert.deepEqual(after.results, before.results);
+      assert.deepEqual(after.active, []);
+      assert.equal(after.attempts.length, before.attempts.length + 1);
+      const attempt = after.attempts.find((row) => row.requestId === reject.requestId);
+      const storageBytes = expectedBytes.get(attempt.attempt);
+      assert.deepEqual(attempt.charge, { wallMs: 0, storageBytes });
+      const holds = await storage();
+      const row = holds.find((h) => h.attempt === attempt.attempt);
+      assert.equal(row.state, 'settled');
+      assert.equal(row.action, 'reject');
+      assert.equal(row.ceiling, storageBytes);
+      assert.equal(row.charged, storageBytes);
+      assert.deepEqual(await call(fresh, 'reject', reject), decision);
+      assert.deepEqual(await storage(), holds);
+      assert.deepEqual(await slots.inspect(), after);
+    },
   );
 });
