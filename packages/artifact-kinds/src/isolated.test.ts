@@ -620,6 +620,76 @@ describe('external change summaries', () => {
     expect(result.semantic).toMatchObject({ status: 'verified' });
   });
 
+  it('lets an order claim cover a parent that differs only in the order of its members', async () => {
+    const nested = {
+      kind: 'ext.nested-order',
+      display: isolatedKindDisplay(
+        {
+          family: 'document',
+          units: [
+            {
+              id: 'group',
+              label: { ja: 'グループ', en: 'group' },
+              at: '/groups',
+              memberKey: 'key',
+            },
+            { id: 'item', label: { ja: '項目', en: 'item' }, at: '/groups/*/items' },
+          ],
+        },
+        module('', []),
+      ),
+    };
+    const a = { id: 'a', title: 'A' };
+    const b = { id: 'b', title: 'B' };
+    const before = { groups: [{ key: 'g1', items: [a, b] }] };
+    const reordered = { groups: [{ key: 'g1', items: [b, a] }] };
+    const orderOf = "[{ domain: 'ext', kind: 'order', elementId: 'g1', property: 'items' }]";
+    const result = await summarizeExternal(nested, review(orderOf), before, reordered);
+    if (!result.ok) throw new Error(result.reason);
+    expect(formatChangeSummary(result.summary)).toBe('並びを変更');
+    expect(result.semantic).toMatchObject({ status: 'verified' });
+    // The order claim does not cover an edit beside the reorder.
+    const edited = { groups: [{ key: 'g1', title: 'new', items: [b, a] }] };
+    const hidden = await summarizeExternal(nested, review(orderOf), before, edited);
+    if (!hidden.ok) throw new Error(hidden.reason);
+    expect(hidden.semantic).toMatchObject({ status: 'unverified', reason: 'hides-changes' });
+    // Nor an edit of a member it holds.
+    const inner = { groups: [{ key: 'g1', items: [b, { id: 'a', title: 'A2' }] }] };
+    const hiddenInner = await summarizeExternal(nested, review(orderOf), before, inner);
+    if (!hiddenInner.ok) throw new Error(hiddenInner.reason);
+    expect(hiddenInner.semantic).toMatchObject({ status: 'unverified', reason: 'hides-changes' });
+  });
+
+  it('reads structural paths through declared parent keys when it counts', async () => {
+    const nested = {
+      kind: 'ext.keyed-objects',
+      display: isolatedKindDisplay(
+        {
+          family: 'document',
+          units: [
+            {
+              id: 'group',
+              label: { ja: 'グループ', en: 'group' },
+              at: '/groups',
+              memberKey: 'key',
+            },
+            { id: 'item', label: { ja: '項目', en: 'item' }, at: '/groups/*/items' },
+          ],
+        },
+        module('', []),
+      ),
+    };
+    // Object members named `a` and `["a"]` stay two members.
+    const result = await summarizeExternal(
+      nested,
+      undefined,
+      { groups: [{ key: 'g1', items: { a: { t: 1 }, '["a"]': { t: 1 } } }] },
+      { groups: [{ key: 'g1', items: { a: { t: 2 }, '["a"]': { t: 2 } } }] },
+    );
+    if (!result.ok) throw new Error(result.reason);
+    expect(formatChangeSummary(result.summary)).toBe('2項目を修正');
+  });
+
   it('checks the direction of a change to an element outside the declared collections', async () => {
     const bare = {
       kind: 'ext.bare',

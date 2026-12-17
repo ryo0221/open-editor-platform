@@ -357,7 +357,37 @@ function collectionsWhere(
 
 /** `ambiguous`: the ID names more than one member (in several collections), so a claim about it
  * cannot be checked; `ambiguous-changed` when those members differ between the contents. */
-type Fact = 'added' | 'removed' | 'changed' | 'unchanged' | 'ambiguous' | 'ambiguous-changed';
+type Fact =
+  | 'added'
+  | 'removed'
+  | 'changed'
+  | 'reordered'
+  | 'unchanged'
+  | 'ambiguous'
+  | 'ambiguous-changed';
+/**
+ * A value with the members of every keyed array inside it put in key order (by `id` or a declared
+ * member key, when all members of the array have distinct ones): two values the same this way
+ * differ only in the order of such members.
+ */
+function orderFree(value: unknown, names: readonly string[]): unknown {
+  if (Array.isArray(value)) {
+    const items = value.map((v) => orderFree(v, names));
+    for (const name of names) {
+      const ids = value.map((m) => (m as Record<string, unknown> | null)?.[name]);
+      if (ids.every((id) => typeof id === 'string' && id) && new Set(ids).size === ids.length)
+        return items
+          .map((v, i) => [ids[i] as string, v] as const)
+          .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
+          .map(([, v]) => v);
+    }
+    return items;
+  }
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, orderFree(v, names)]),
+  );
+}
 /**
  * What happened to each member of the declared collections, read from the two contents
  * themselves: present only after (added), only before (removed), in both and different (changed),
@@ -368,13 +398,21 @@ function memberFacts(
   contents: { before: unknown; after: unknown },
 ): Map<string, Fact> {
   const keys = declaredKeys(display);
-  const sides = [new Map<string, string[]>(), new Map<string, string[]>()];
+  type Entry = { where: string; exact: string; loose: string };
+  const sides = [new Map<string, Entry[]>(), new Map<string, Entry[]>()];
   // Entries beside a member (its layout, `sameMembersAs`) change that member; they are not members.
-  const beside = [new Map<string, string[]>(), new Map<string, string[]>()];
+  const beside = [new Map<string, Entry[]>(), new Map<string, Entry[]>()];
   // Each entry is kept with the collection it is in, so a member moved to another parent changes.
-  const add = (into: Map<string, string[]>, id: string, where: string, value: unknown) => {
+  const names = ['id', ...new Set(keys.map((k) => k.key))];
+  // Each entry is kept twice: as it is, and with keyed members in key order (an entry that
+  // differs only in the order of members nested in it is reordered, not edited).
+  const add = (into: Map<string, Entry[]>, id: string, where: string, value: unknown) => {
     const seen = into.get(id) ?? [];
-    seen.push(`${where}\u0000${canonicalJson(value)}`);
+    seen.push({
+      where,
+      exact: canonicalJson(value),
+      loose: canonicalJson(orderFree(value, names)),
+    });
     into.set(id, seen);
   };
   for (const unit of display?.units ?? []) {
@@ -384,7 +422,13 @@ function memberFacts(
         for (const [id, value] of membersOf(list, unit.memberKey))
           add((unit.sameMembersAs ? beside : sides)[side], id, `${unit.id}${where}`, value);
   }
-  const key = (values: string[] | undefined) => (values ?? []).sort().join('\u0000');
+  const as = (values: Entry[] | undefined, what: 'exact' | 'loose') =>
+    (values ?? [])
+      .map((v) => JSON.stringify([v.where, v[what]]))
+      .sort()
+      .join(',');
+  const key = (values: Entry[] | undefined) => as(values, 'exact');
+  const loose = (values: Entry[] | undefined) => as(values, 'loose');
   const [before, after] = sides;
   const facts = new Map<string, Fact>();
   for (const id of new Set([...before.keys(), ...after.keys()])) {
@@ -392,6 +436,8 @@ function memberFacts(
     const a = after.get(id);
     const same =
       !!b && !!a && key(b) === key(a) && key(beside[0].get(id)) === key(beside[1].get(id));
+    const sameButOrder =
+      !!b && !!a && loose(b) === loose(a) && loose(beside[0].get(id)) === loose(beside[1].get(id));
     facts.set(
       id,
       (b?.length ?? 0) > 1 || (a?.length ?? 0) > 1
@@ -404,7 +450,9 @@ function memberFacts(
             ? 'removed'
             : same
               ? 'unchanged'
-              : 'changed',
+              : sameButOrder
+                ? 'reordered'
+                : 'changed',
     );
   }
   return facts;
@@ -444,12 +492,14 @@ function verify(
       .map((c) => c.elementId),
   );
   for (const c of [...semantic.changes, ...semantic.view]) {
-    // An order claim needs an order change in the contents, and never covers a member's edit.
+    const fact = facts.get(c.elementId);
+    // An order claim needs an order change in the contents, and never covers a member's edit:
+    // it names a member only when the member differs in nothing but the order of what it holds.
     if (c.kind === 'order') {
       if (!reordered) return 'misreports-changes';
+      if (fact === 'reordered') named.add(c.elementId);
       continue;
     }
-    const fact = facts.get(c.elementId);
     if (fact === 'ambiguous' || fact === 'ambiguous-changed') return 'ambiguous-members';
     if (fact) {
       const holds =
@@ -457,7 +507,9 @@ function verify(
           ? fact === 'added'
           : c.kind === 'removed'
             ? fact === 'removed'
-            : fact === 'changed' || (fact !== 'unchanged' && whole.has(c.elementId));
+            : fact === 'changed' ||
+              fact === 'reordered' ||
+              (fact !== 'unchanged' && whole.has(c.elementId));
       if (!holds) return 'misreports-changes';
       named.add(c.elementId);
       continue;
