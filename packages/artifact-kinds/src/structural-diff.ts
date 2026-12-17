@@ -56,7 +56,8 @@ export interface StructuralKey {
   key: string;
 }
 const segments = (pointer: string) => (pointer === '' ? [] : pointer.split('/').slice(1));
-function keyAt(keys: readonly StructuralKey[], pointer: string | undefined): string {
+/** The member key of the array at `pointer` (a JSON Pointer with indices): declared, else `id`. */
+export function keyAt(keys: readonly StructuralKey[], pointer: string | undefined): string {
   if (pointer === undefined || !keys.length) return 'id';
   const path = segments(pointer);
   for (const { at, key } of keys) {

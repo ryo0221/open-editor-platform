@@ -589,6 +589,38 @@ describe('external change summaries', () => {
       });
   });
 
+  it('names a parent by its declared key, so reordering parents does not move their children', async () => {
+    const nested = {
+      kind: 'ext.nested',
+      display: isolatedKindDisplay(
+        {
+          family: 'document',
+          units: [
+            {
+              id: 'group',
+              label: { ja: 'グループ', en: 'group' },
+              at: '/groups',
+              memberKey: 'key',
+            },
+            { id: 'item', label: { ja: '項目', en: 'item' }, at: '/groups/*/items' },
+          ],
+        },
+        module('', []),
+      ),
+    };
+    const g1 = { key: 'g1', items: [{ id: 'a', title: 'A' }] };
+    const g2 = { key: 'g2', items: [{ id: 'b', title: 'B' }] };
+    const result = await summarizeExternal(
+      nested,
+      review("[{ domain: 'ext', kind: 'order', elementId: '', property: 'groups' }]"),
+      { groups: [g1, g2] },
+      { groups: [g2, g1] },
+    );
+    if (!result.ok) throw new Error(result.reason);
+    expect(formatChangeSummary(result.summary)).toBe('並びを変更');
+    expect(result.semantic).toMatchObject({ status: 'verified' });
+  });
+
   it('checks the direction of a change to an element outside the declared collections', async () => {
     const bare = {
       kind: 'ext.bare',

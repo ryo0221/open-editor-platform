@@ -11,7 +11,7 @@ import {
   type IsolatedDisplayFunction,
 } from '@editor-platform/extension-runtime/display-isolation';
 import { canonicalJson } from '@editor-platform/artifact-core';
-import { structuralDiff } from './structural-diff';
+import { keyAt, structuralDiff, type StructuralKey } from './structural-diff';
 import {
   membersOf,
   displayProblems,
@@ -270,6 +270,12 @@ function idsIn(content: unknown, out: Set<string>, depth = 0): Set<string> {
   return out;
 }
 
+/** The member keys the declared units name, as the structural diff takes them. */
+const declaredKeys = (display: KindDisplay | undefined): StructuralKey[] =>
+  (display?.units ?? []).flatMap((u) =>
+    u.at && u.memberKey ? [{ at: u.at, key: u.memberKey }] : [],
+  );
+
 /**
  * The collections a declared `at` names, each with where it is: the path with every `*` replaced
  * by the key of the parent it went through (an array parent by its `id`, else its index).
@@ -277,20 +283,32 @@ function idsIn(content: unknown, out: Set<string>, depth = 0): Set<string> {
 function collectionsWhere(
   content: unknown,
   at: string,
+  keys: readonly StructuralKey[] = [],
 ): { where: string; list: unknown[] | Record<string, unknown> }[] {
-  let level: { where: string; node: unknown }[] = [{ where: '', node: content }];
+  // `pointer` is the real JSON Pointer (indices), matched against the declared keys; `where`
+  // names each parent by its key, so reordering parents does not move their children.
+  let level: { where: string; pointer: string; node: unknown }[] = [
+    { where: '', pointer: '', node: content },
+  ];
   for (const segment of at.split('/').slice(1)) {
     const key = segment.replace(/~1/g, '/').replace(/~0/g, '~');
-    level = level.flatMap(({ where, node }) => {
+    level = level.flatMap(({ where, pointer, node }) => {
       if (!node || typeof node !== 'object') return [];
       if (key !== '*') {
         const next = (node as Record<string, unknown>)[key];
-        return next === undefined ? [] : [{ where: `${where}/${segment}`, node: next }];
+        return next === undefined
+          ? []
+          : [{ where: `${where}/${segment}`, pointer: `${pointer}/${segment}`, node: next }];
       }
+      const memberKey = Array.isArray(node) ? keyAt(keys, pointer) : undefined;
       return Object.entries(node as Record<string, unknown>).map(([k, v]) => {
-        const id = (v as { id?: unknown } | null)?.id;
-        const name = Array.isArray(node) && typeof id === 'string' ? `[${JSON.stringify(id)}]` : k;
-        return { where: `${where}/${encodeURIComponent(name)}`, node: v };
+        const id = memberKey ? (v as Record<string, unknown> | null)?.[memberKey] : undefined;
+        const name = typeof id === 'string' ? `[${JSON.stringify(id)}]` : k;
+        return {
+          where: `${where}/${encodeURIComponent(name)}`,
+          pointer: `${pointer}/${k.replace(/~/g, '~0').replace(/\//g, '~1')}`,
+          node: v,
+        };
       });
     });
   }
@@ -311,6 +329,7 @@ function memberFacts(
   display: KindDisplay | undefined,
   contents: { before: unknown; after: unknown },
 ): Map<string, Fact> {
+  const keys = declaredKeys(display);
   const sides = [new Map<string, string[]>(), new Map<string, string[]>()];
   // Entries beside a member (its layout, `sameMembersAs`) change that member; they are not members.
   const beside = [new Map<string, string[]>(), new Map<string, string[]>()];
@@ -323,7 +342,7 @@ function memberFacts(
   for (const unit of display?.units ?? []) {
     if (!unit.at) continue;
     for (const [side, content] of [contents.before, contents.after].entries())
-      for (const { where, list } of collectionsWhere(content, unit.at))
+      for (const { where, list } of collectionsWhere(content, unit.at, keys))
         for (const [id, value] of membersOf(list, unit.memberKey))
           add((unit.sameMembersAs ? beside : sides)[side], id, `${unit.id}${where}`, value);
   }
@@ -462,16 +481,17 @@ export async function summarizeExternal(
     const keyed = (kind.display?.units ?? []).filter(
       (u): u is DisplayUnit & { at: string; memberKey: string } => !!u.at && !!u.memberKey,
     );
+    const keyedAt = declaredKeys(kind.display);
     for (const unit of keyed)
       for (const content of [before, after])
-        for (const list of collectionsWhere(content, unit.at).map((c) => c.list))
+        for (const list of collectionsWhere(content, unit.at, keyedAt).map((c) => c.list))
           if (Array.isArray(list)) {
             const ids = list.map((m) => (m as Record<string, unknown> | null)?.[unit.memberKey]);
             if (ids.some((id) => typeof id !== 'string' || !id) || new Set(ids).size !== ids.length)
               return Object.freeze({ ok: false, reason: 'unkeyed-members' });
           }
     // Always the shared structural diff itself: no review adapter the caller's kind carries runs.
-    const diff = structuralDiff<unknown>(keyed.map((u) => ({ at: u.at, key: u.memberKey })));
+    const diff = structuralDiff<unknown>(keyedAt);
     structural = diff.diff(before, after);
     summary = summarizeDiff(kind, diff.domain, structural, { before, after });
   } catch {
