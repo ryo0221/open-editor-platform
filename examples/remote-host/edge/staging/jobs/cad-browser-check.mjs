@@ -5,8 +5,10 @@ import { gzipSync } from 'node:zlib';
 import { browserAssets } from '../../../canvas/build.mjs';
 import { virtualBrowser } from '../../passkeys/virtual.mjs';
 
-export async function checkNative(t, { content, kernel, wasm, loader, shapes, review }) {
-  const { context, page } = await virtualBrowser(t);
+export async function checkNative(t, { content, kernel, wasm, loader, shapes, review, browser }) {
+  const { context, page } = browser
+    ? { context: browser.context, page: await browser.context.newPage() }
+    : await virtualBrowser(t);
   const entry = fileURLToPath(new URL('cad-surface-check.jsx', import.meta.url));
   const { js, css } = await browserAssets(entry);
   const worker = await browserAssets('@editor-platform/cad-kernel-occt/worker');

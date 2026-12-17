@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { z } from 'zod';
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import process from 'node:process';
 import test from 'node:test';
 import { fileURLToPath, URL } from 'node:url';
@@ -19,10 +19,9 @@ import {
   contentHash,
   matchesPrepared,
 } from '../../../../../work/remote-host/sdk/index.js';
-import { check } from '../../../failure.mjs';
+import { cadSessionFixture } from './cad-session-fixture.mjs';
 import { hostRuntime } from '../../../host-runtime.mjs';
 import { web } from '../../../protocol.mjs';
-import { openStore } from '../../../store.mjs';
 import { streamEndpoint } from '../../../stream.mjs';
 import { catalog } from '../../../templates.mjs';
 import { checkNative } from './cad-browser-check.mjs';
@@ -38,20 +37,19 @@ const kernel = profileOf(cadCspBuild);
 const reviewKey = distributionKey(cadCspBuild);
 const ticketOf = (link) => new URL(link).hash.slice(1);
 
-async function connect(t, store, author, call) {
-  const resource = origin + '/mcp';
-  const token = randomUUID();
+async function connect(t, { sign, token, verify }, dispatch) {
+  const resource = 'https://mcp.example/mcp';
   const endpoint = streamEndpoint({
     resource,
-    sign: store.sign,
+    sign,
+    verify,
+    dispatch,
     withWeb: true,
-    verify: async (request) =>
-      request.token === token ? globalThis.structuredClone(author) : null,
-    tools: () => new Set(['catalog', 'create', 'read', 'prepare', 'status', 'history']),
-    async dispatch(reader, name, args, signal) {
-      const result = await call({ role: 'agent', token: reader.id, signal }, name, args);
-      if (name === 'create') author.scope.push(result.artifactId);
-      return result;
+    tools: (user) => {
+      const tools = new Set(['catalog', 'read', 'status', 'history']);
+      if (user.create) tools.add('create');
+      if (user.prepare) tools.add('prepare');
+      return tools;
     },
   });
   const client = new Client({ name: 'offline', version: '1' });
@@ -116,42 +114,22 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
   const { model, dir } = await plateFixture(t);
   const inputs = { kernel, timeZone: 'UTC' };
   const sdk = await createHeadless(inputs);
-  const store = openStore(':memory:', randomBytes(32));
-  t.after(() => store.close());
-  const human = { role: 'human', token: randomUUID() };
-  const owner = { id: 'owner', owner: 'owner', scope: '*' };
-  const author = {
-    id: randomUUID(),
-    owner: owner.id,
-    create: true,
-    scope: [],
-    expires: Date.now() + 300000,
-  };
-  let active = true;
-  function authorize(role, token) {
-    if (role === 'human' && token === human.token) return owner;
-    check(active && role === 'agent' && token === author.id, 'forbidden', 403);
-    return author;
-  }
-  authorize.scopedCreate = true;
-  authorize.active = (matches) => active && matches(author);
-  const observed = new Map();
+  const sessions = await cadSessionFixture(t, origin);
   const ledger = storage();
   const shape = await buildShapeEvaluator(dir, process.env.CAD_CSP_DIST);
   let cancelOnCompletion;
   const shapeAttempts = [];
   const fixture = {
     ...cadReview({
-      observed: (context) => observed.get(store.sign(context)),
+      observed: sessions.records.take,
       evaluate: (...args) => jobs.evaluate(...args),
     }),
     starter: 'plate',
   };
   const entries = [...catalog, fixture];
-  // Even the cancelled acceptance reserves a full model attempt. Provision
-  // that extra attempt only for this scenario, retaining the time ceilings.
+  // Additional model attempts for cancellation and logout before publication.
   const caps = limits();
-  for (const cap of Object.values(caps)) cap.storageBytes += budget(kind, entries).bytes;
+  for (const cap of Object.values(caps)) cap.storageBytes += 2 * budget(kind, entries).bytes;
   const jobs = meteredCadJobs({
     storage: ledger,
     limits: caps,
@@ -167,8 +145,6 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
   const { isolated } = jobs;
   const options = {
     origin,
-    store,
-    authorize,
     sdk,
     inputs,
     isolated,
@@ -185,10 +161,22 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
       () => hostRuntime({ ...options, entries: [entry] }),
       /invalid-review-configuration/,
     );
-  const normal = hostRuntime(options);
-  assert.ok(!(await normal(human, 'catalog', {})).kinds.includes(kind));
-  const call = hostRuntime({ ...options, entries });
-  const invoke = await connect(t, store, author, call);
+  let beforePublish;
+  const setup = (catalogEntries) =>
+    sessions.host(
+      inputs,
+      (stage) => hostRuntime({ ...options, ...stage, entries: catalogEntries }),
+      (action) => beforePublish?.(action),
+    );
+  const normal = setup();
+  const { post: call, login, dispatch } = setup(entries);
+  const human = await login();
+  const reader = await sessions.verify({
+    resource: 'https://mcp.example/mcp',
+    token: sessions.token,
+  });
+  assert.ok(!(await normal.dispatch(reader, 'catalog', {})).kinds.includes(kind));
+  const invoke = await connect(t, sessions, dispatch);
   assert.equal((await invoke('catalog', { kind })).jobClass, 'heavy');
   const { artifactId, versionId } = await invoke('create', { kind, requestId: randomUUID() });
   const base = { artifactId, versionId };
@@ -206,41 +194,125 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
   });
   const status = await invoke('status', { artifactId, proposalId });
   const ticket = ticketOf(status.editor);
+  await assert.rejects(call({ ...human, csrf: '' }, 'view', { ticket }), { status: 403 });
+  await assert.rejects(call({ ...human, cookie: '' }, 'view', { ticket }), { status: 401 });
   const view = await call(human, 'view', { ticket });
   assert.equal(view.review.status, 'pending');
   assert.equal(view.content.parameters[0].value, 80);
   assert.equal(view.preview.parameters[0].value, 100);
   const accept = { ticket, proof: view.proof, versionId, requestId: randomUUID() };
   // The same signed ticket can reach a Host where this kind is no longer enabled.
-  await assert.rejects(normal(human, 'accept', accept), {
+  await assert.rejects(normal.post(human, 'accept', accept), {
     message: 'unsupported-template',
     status: 400,
   });
-  const switched = hostRuntime({
-    ...options,
-    entries: [{ ...fixture, reviewKey: 'another-build' }],
-  });
+  const switched = setup([{ ...fixture, reviewKey: 'another-build' }]).post;
   await assert.rejects(switched(human, 'accept', accept), /review-required/);
   await assert.rejects(call(human, 'accept', accept), /unverified-result/);
-  active = false;
+  await sessions.delegate(false);
   await assert.rejects(call(human, 'accept', accept), /not-pending/);
-  active = true;
+  await sessions.delegate(true);
   assert.equal((await invoke('read', { artifactId })).version.versionId, versionId);
   let accepted, saved;
   let acceptedDigest;
-  const observe = async (action, versionId, content, geometryDigest) => {
-    const key = store.sign({
-      owner: owner.owner,
-      actor: 'human/' + owner.id,
+  const observe = async (action, decision, content, geometryDigest) => {
+    await sessions.confirm(action, decision, {
+      contentHash: await contentHash(content),
+      modelHash: model.cadContentHash(content),
+      geometryDigest,
+    });
+  };
+  const editTicket = ticketOf(status.editEditor);
+  const recordCount = () =>
+    sessions.db.prepare('SELECT count(*) AS n FROM cad_observation').first('n');
+  await assert.rejects(
+    call(human, 'accept', { ...accept, geometryDigest: 'sha256:' + '0'.repeat(64) }),
+    /invalid-input/,
+  );
+  async function checkConfirmations(content, hash) {
+    const action = 'accept';
+    const { db, records, browser } = sessions;
+    const { id, subject } = await db.prepare('SELECT id,subject FROM web_session').first();
+    const measurement = {
+      contentHash: await contentHash(content),
+      modelHash: hash,
+      geometryDigest: acceptedDigest,
+    };
+    const context = {
+      owner: subject,
+      actor: 'human/' + id,
       action,
       artifactId,
       versionId,
-      contentHash: await contentHash(content),
+      contentHash: measurement.contentHash,
       reviewKey,
+      proof: accept.proof,
+      requestId: accept.requestId,
+    };
+    await t.test(
+      'a different challenge cannot confirm a decision, and logout clears a pending record',
+      async () => {
+        const other = await login();
+        const otherView = await call(other, 'view', { ticket });
+        const decision = { ...accept, proof: otherView.proof };
+        const first = await sessions.begin(action, decision, measurement);
+        const second = await sessions.begin(
+          action,
+          { ...decision, requestId: randomUUID() },
+          measurement,
+        );
+        const assertion = await browser.sign(first.request);
+        await assert.rejects(second.finish(assertion));
+        assert.equal(await recordCount(), 0);
+        await first.finish(assertion);
+        assert.equal(await recordCount(), 1);
+        await call(other, 'exit', {});
+        assert.equal(await recordCount(), 0);
+        await assert.rejects(sessions.begin(action, decision, measurement), /access-changed/);
+      },
+    );
+    await t.test(
+      'a verified passkey assertion confirms one exact decision for one consumer',
+      async () => {
+        const pending = await sessions.begin(action, accept, measurement);
+        assert.equal(await recordCount(), 0);
+        const assertion = await browser.sign(pending.request);
+        await pending.finish(assertion);
+        await assert.rejects(pending.finish(assertion));
+        for (const field of Object.keys(context)) {
+          assert.equal(await records.take({ ...context, [field]: 'different' }), null, field);
+        }
+        const attempts = await Promise.all([records.take(context), records.take(context)]);
+        assert.deepEqual(attempts.filter(Boolean), [
+          { modelHash: hash, geometryDigest: acceptedDigest },
+        ]);
+        assert.equal(await recordCount(), 0);
+      },
+    );
+    await t.test('confirmation detects replacement, tampering and loss of access', async () => {
+      await sessions.confirm(action, { ...accept, requestId: 'another' }, measurement);
+      await sessions.confirm(action, accept, measurement);
+      assert.equal(await recordCount(), 1);
+      assert.equal(await records.take({ ...context, requestId: 'another' }), null);
+      await db
+        .prepare('UPDATE cad_observation SET geometryDigest=?')
+        .bind('sha256:' + '0'.repeat(64))
+        .run();
+      assert.equal(await records.take(context), null);
+      assert.equal(await recordCount(), 0);
+      await sessions.confirm(action, accept, measurement);
+      const pending = await sessions.begin(action, accept, measurement);
+      const assertion = await browser.sign(pending.request);
+      await db.prepare('UPDATE entitlement SET enabled=0 WHERE subject=?').bind(subject).run();
+      try {
+        await assert.rejects(pending.finish(assertion), /access-changed/);
+        assert.equal(await records.take(context), null);
+      } finally {
+        await db.prepare('UPDATE entitlement SET enabled=1 WHERE subject=?').bind(subject).run();
+      }
     });
-    observed.set(key, { modelHash: model.cadContentHash(content), geometryDigest });
-  };
-  const editTicket = ticketOf(status.editEditor);
+  }
+
   async function review(page, action) {
     const { content, results } = await page.evaluate(() => ({
       content: globalThis.partFixture.read(),
@@ -255,17 +327,21 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
     assert.ok(Math.abs(result.evaluation.bodies.plate.volumeMm3 - model.f02Volume(width)) < 1e-6);
     if (action === 'accept') {
       acceptedDigest = result.evaluation.geometryDigest;
-      await observe(action, versionId, content, 'sha256:' + '0'.repeat(64));
+      await checkConfirmations(content, hash);
+      await observe(action, accept, content, 'sha256:' + '0'.repeat(64));
       await assert.rejects(call(human, action, accept), /unverified-result/);
+      assert.equal(await recordCount(), 0);
       // A late cancellation must discard the worker's reply before the
       // mismatched review can be reported or the commit guard runs.
       cancelOnCompletion = new globalThis.AbortController();
       const cancelled = { ...accept, requestId: randomUUID() };
+      await observe(action, cancelled, content, 'sha256:' + '0'.repeat(64));
       await assert.rejects(
         call({ ...human, signal: cancelOnCompletion.signal }, action, cancelled),
         /cancelled/,
       );
       cancelOnCompletion = undefined;
+      assert.equal(await recordCount(), 0);
       const last = shapeAttempts.at(-1);
       assert.equal(last.requestId, cancelled.requestId);
       assert.equal(last.action, 'geometry');
@@ -273,12 +349,6 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
       assert.deepEqual(ledger.get('active'), []);
       assert.equal((await invoke('read', { artifactId })).version.versionId, versionId);
     }
-    await observe(
-      action,
-      action === 'accept' ? versionId : accepted.versionId,
-      content,
-      result.evaluation.geometryDigest,
-    );
     const submit = async (args) => {
       // Intercept only this same-origin request in the offline test browser.
       // The owner session stays with the driver, outside the page.
@@ -307,6 +377,7 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
     };
     if (action === 'accept') {
       assert.deepEqual(content, view.preview);
+      await observe(action, accept, content, acceptedDigest);
       accepted = await submit(accept);
       return;
     }
@@ -336,6 +407,7 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
       }),
       /invalid-input/,
     );
+    await observe(action, save, content, result.evaluation.geometryDigest);
     const beforeSave = ledger.attempts();
     saved = await submit(save);
     assert.equal(ledger.attempts() - beforeSave, 2);
@@ -360,7 +432,13 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
       path: fileURLToPath(new URL('../../../../../work/cad-owner-mobile.png', import.meta.url)),
     });
   }
-  await checkNative(t, { content: view.preview, kernel, ...files, review });
+  await checkNative(t, {
+    content: view.preview,
+    kernel,
+    ...files,
+    review,
+    browser: sessions.browser,
+  });
   const latest = await call(human, 'view', { ticket: editTicket });
   assert.equal(latest.undoVersion, accepted.versionId);
   // Undo targets the same immutable model verified on acceptance, now
@@ -372,8 +450,30 @@ test('offline MCP proposal, owner review, native dimension save and undo', async
     requestId: randomUUID(),
   };
   await assert.rejects(call(human, 'undo', undo), /unverified-result/);
-  await observe('undo', saved.versionId, view.preview, acceptedDigest);
-  const restored = await call(human, 'undo', undo);
+  await observe('undo', undo, view.preview, acceptedDigest);
+  // Revoke this session after the matching shape has been verified, just
+  // before the guarded D1 batch. Neither the head nor its receipt can advance.
+  beforePublish = async (action) => {
+    assert.equal(action, 'undo');
+    await call(human, 'exit', {});
+  };
+  await assert.rejects(call(human, 'undo', undo), /access-or-version-changed/);
+  beforePublish = undefined;
+  await assert.rejects(call(human, 'view', { ticket: editTicket }), { status: 401 });
+  assert.equal((await invoke('read', { artifactId })).version.versionId, saved.versionId);
+  const fresh = await login();
+  const again = await call(fresh, 'view', { ticket: editTicket });
+  assert.notEqual(again.proof, undo.proof);
+  await assert.rejects(call(fresh, 'undo', undo), /review-required/);
+  const retry = { ...undo, proof: again.proof };
+  await observe('undo', retry, view.preview, acceptedDigest);
+  const restored = await call(fresh, 'undo', retry);
+  assert.equal(await recordCount(), 0);
+  for (const sql of [
+    'SELECT count(*) AS n FROM host_event',
+    "SELECT count(*) AS n FROM host_entry WHERE collection='receipt'",
+  ])
+    assert.equal(await sessions.db.prepare(sql).first('n'), 5);
   assert.deepEqual((await invoke('read', { artifactId })).version.content, view.preview);
   assert.deepEqual(ledger.get('active'), []);
   assert.deepEqual(

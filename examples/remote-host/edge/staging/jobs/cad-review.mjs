@@ -15,12 +15,30 @@ export function cadReview({ observed, evaluate }) {
     kind: 'cad',
     jobClass: 'heavy',
     reviewKey,
-    async verifyResult({ owner, actor, action, head, version, reviewKey: key, signal, requestId }) {
-      if (key !== reviewKey || head.kind !== 'cad' || !['accept', 'save', 'undo'].includes(action))
+    async verifyResult({
+      owner,
+      actor,
+      action,
+      head,
+      version,
+      reviewKey: key,
+      signal,
+      requestId,
+      proof,
+    }) {
+      if (
+        !proof ||
+        !requestId ||
+        key !== reviewKey ||
+        head.kind !== 'cad' ||
+        !['accept', 'save', 'undo'].includes(action)
+      )
         return false;
       const review = await observed({
         owner,
         actor,
+        proof,
+        requestId,
         action,
         artifactId: head.artifactId,
         versionId: head.versionId,

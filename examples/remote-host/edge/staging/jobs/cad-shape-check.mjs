@@ -206,6 +206,8 @@ test('a review is specific to the final model, its geometry, the distribution an
   const expected = {
     owner: 'one',
     actor: 'human/one',
+    proof: 'proof',
+    requestId: 'save-1',
     action: 'save',
     artifactId: 'part',
     versionId: 'v1',
@@ -215,6 +217,8 @@ test('a review is specific to the final model, its geometry, the distribution an
   const request = {
     owner: 'one',
     actor: 'human/one',
+    proof: 'proof',
+    requestId: 'save-1',
     action: 'save',
     head,
     version: { contentHash: hash, content: {} },
