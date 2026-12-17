@@ -6,6 +6,7 @@ import type { DomainDiff, SemanticChange } from '@editor-platform/editor-core';
 import { contentHash } from '@editor-platform/artifact-core';
 import type { KindConformance, KindOperations } from './operations';
 import { prepareOperations, reviewDiffOf } from './operations';
+import { keyAt, type StructuralKey } from './structural-diff';
 
 /** Version of this display contract; a Host records it with every summary it shows. */
 export const DISPLAY_CONTRACT = 'deliverable-display@1' as const;
@@ -238,7 +239,7 @@ const segmentsOf = (pointer: string) => pointer.split('/').slice(1);
  */
 let scope:
   | {
-      ids: WeakMap<readonly unknown[], Map<string, unknown>>;
+      ids: WeakMap<readonly unknown[], Map<string, Map<string, unknown>>>;
       units: WeakMap<object, Map<string, Set<string>>>;
     }
   | undefined;
@@ -251,19 +252,27 @@ function counting<T>(run: () => T): T {
     scope = undefined;
   }
 }
-function memberById(list: readonly unknown[], id: string): unknown {
-  if (!scope) return list.find((m) => (m as { id?: unknown } | null)?.id === id);
-  let index = scope.ids.get(list);
+function memberById(list: readonly unknown[], id: string, key = 'id'): unknown {
+  const of = (m: unknown) => (m as Record<string, unknown> | null)?.[key];
+  if (!scope) return list.find((m) => of(m) === id);
+  let byKey = scope.ids.get(list);
+  if (!byKey) scope.ids.set(list, (byKey = new Map()));
+  let index = byKey.get(key);
   if (!index) {
     index = new Map();
     for (const m of list) {
-      const v = (m as { id?: unknown } | null)?.id;
+      const v = of(m);
       if (typeof v === 'string' && !index.has(v)) index.set(v, m);
     }
-    scope.ids.set(list, index);
+    byKey.set(key, index);
   }
   return index.get(id);
 }
+/** The member keys a kind declares, as the structural diff takes them. */
+const keysOf = (display: KindDisplay | undefined): StructuralKey[] =>
+  (display?.units ?? []).flatMap((u) =>
+    u.at && u.memberKey ? [{ at: u.at, key: u.memberKey }] : [],
+  );
 /** Whether a unit's collections in `side` hold a member with this ID. */
 function unitHolds(side: unknown, unit: DisplayUnit, id: string): boolean {
   if (!scope || !side || typeof side !== 'object')
@@ -289,6 +298,7 @@ function memberUnder(
   at: string,
   property: string,
   contents?: ChangeContents,
+  keys: readonly StructuralKey[] = [],
 ): { member: string; rest: number; collection: string } | undefined {
   const pattern = segmentsOf(at);
   const path = segmentsOf(property);
@@ -298,7 +308,7 @@ function memberUnder(
   // An object key is the member ID as it is, even when it looks like an encoded array member
   // (`["x"]`): only a member of an array is named by its encoded ID.
   const containers = contents
-    ? [contents.after, contents.before].map((c) => nodeAt(c, path.slice(0, memberAt)))
+    ? [contents.after, contents.before].map((c) => nodeAt(c, path.slice(0, memberAt), keys))
     : [];
   const keyed = containers.some((c) => !!c && typeof c === 'object' && !Array.isArray(c));
   const raw = unescape(path[memberAt]);
@@ -309,16 +319,30 @@ function memberUnder(
   };
 }
 const unescape = (segment: string) => segment.replace(/~1/g, '/').replace(/~0/g, '~');
-/** The value a structural path names (array members by encoded ID or by index). */
-function nodeAt(content: unknown, segments: readonly string[]): unknown {
+/**
+ * The value a structural path names (array members by encoded ID — their declared member key,
+ * else `id` — or by index).
+ */
+function nodeAt(
+  content: unknown,
+  segments: readonly string[],
+  keys: readonly StructuralKey[] = [],
+): unknown {
   let node = content;
+  // The real JSON Pointer (indices) so far, which the declared member keys are matched against.
+  let pointer = '';
   for (const segment of segments) {
     if (!node || typeof node !== 'object') return undefined;
     const key = unescape(segment);
     if (Array.isArray(node)) {
       const id = memberId(key);
-      node = id !== key ? memberById(node, id) : node[Number(key)];
-    } else node = (node as Record<string, unknown>)[key];
+      const next = id !== key ? memberById(node, id, keyAt(keys, pointer)) : node[Number(key)];
+      pointer += `/${id !== key ? node.indexOf(next) : key}`;
+      node = next;
+    } else {
+      node = (node as Record<string, unknown>)[key];
+      pointer += `/${segment}`;
+    }
   }
   return node;
 }
@@ -418,6 +442,7 @@ function place(
   contents?: ChangeContents,
 ): Placed[] {
   const units = display?.units ?? [];
+  const keys = keysOf(display);
   const byId = (id: string | undefined) => units.find((u) => u.id === id);
   const whole = change.kind === 'added' || change.kind === 'removed';
   const value =
@@ -452,7 +477,7 @@ function place(
   for (const unit of units) {
     if (!unit.at) continue;
     const depth = segmentsOf(unit.at).length;
-    const m = memberUnder(unit.at, change.property, contents);
+    const m = memberUnder(unit.at, change.property, contents, keys);
     if (m && (!best || depth > best.depth)) best = { unit, ...m, depth };
   }
   if (best) {
@@ -484,7 +509,10 @@ function place(
     {
       unit: ELEMENT_UNIT,
       member: change.elementId,
-      key: change.domain === 'structure' ? structuralKey(change, contents) : change.elementId,
+      key:
+        change.domain === 'structure'
+          ? structuralKey(change, contents, keysOf(display))
+          : change.elementId,
       whole: ownWhole,
     },
   ];
@@ -493,15 +521,28 @@ function place(
  * The shared structural diff names a change by its nearest object with an ID: that object is
  * the one at the last path segment naming that ID (else the ID alone, for the content's root).
  */
-function structuralKey(change: SemanticChange, contents?: ChangeContents): string {
+function structuralKey(
+  change: SemanticChange,
+  contents?: ChangeContents,
+  keys: readonly StructuralKey[] = [],
+): string {
   const path = segmentsOf(change.property);
   for (let i = path.length; i > 0; i--) {
     const prefix = path.slice(0, i);
     // Read from the contents: an object member under a key carries the ID too.
     const named = contents
-      ? [contents.after, contents.before].some(
-          (c) => (nodeAt(c, prefix) as { id?: unknown } | undefined)?.id === change.elementId,
-        )
+      ? [contents.after, contents.before].some((c) => {
+          const node = nodeAt(c, prefix, keys) as { id?: unknown } | undefined;
+          if (node?.id === change.elementId) return true;
+          // A member matched by its declared key is named by that key.
+          const last = unescape(prefix[i - 1]);
+          return (
+            node !== undefined &&
+            memberId(last) !== last &&
+            memberId(last) === change.elementId &&
+            Array.isArray(nodeAt(c, prefix.slice(0, -1), keys))
+          );
+        })
       : prefix[i - 1].startsWith('[') && memberId(unescape(prefix[i - 1])) === change.elementId;
     if (named) return `/${prefix.join('/')}`;
   }
