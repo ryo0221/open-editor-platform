@@ -141,6 +141,21 @@ export function measured(m, kind, entries = catalog) {
     m.outputBytes <= budget(kind, entries).bytes + 1
   );
 }
+// Recheck the ledger inside the same transaction that would release the slot.
+export async function abandonRefusal(tx, active, pause, { generation, attempt }, proof) {
+  if (!pause) return 'not-paused';
+  if (pause !== generation) return 'wrong-generation';
+  const row = active.find((x) => x.attempt === attempt);
+  const record = await tx.get('attempt:' + attempt);
+  if (!record || record.attempt !== attempt) return 'unknown-attempt';
+  if (await tx.get('recovery:' + attempt)) return 'already-released';
+  const prior = await tx.get('result:' + attempt);
+  if (!row) return prior ? 'already-released' : 'unknown-attempt';
+  if (row.owner !== record.owner) return 'unknown-attempt';
+  if (row.claimed !== true || prior?.attempt !== attempt || prior.result !== 'unconfirmed')
+    return 'not-unconfirmed';
+  if (proof?.attempt !== attempt || proof.stopped !== true) return 'stop-unconfirmed';
+}
 export async function settle(storage, record, outcome, entries = catalog) {
   const { attempt, at } = record;
   const m = outcome?.measurement;

@@ -26,7 +26,7 @@ async function until(deadline, op) {
   }
 }
 
-async function confirmStop(machine, deadline) {
+export async function confirmStop(machine, deadline = Date.now() + stopBudget) {
   for (;;) {
     if (
       machine.running === false &&

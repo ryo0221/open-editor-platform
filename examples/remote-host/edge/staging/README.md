@@ -90,7 +90,7 @@ npm --prefix .. run test:browser
 2. リポジトリの**外**に専用の非公開ディレクトリを作る。独立に確認した許可接頭辞、専用の D1・非公開 R2 Standard バケットと専用ホスト、登録クライアントを次の形の JSON で置き、その絶対パスを POLICY とする。接頭辞自体を配備予定の名前から推測しない。ここには secret を入れない。
 3. `node bindings.mjs render "$POLICY"` で同じディレクトリに auth.json、mcp.json、web.json を新規生成する。テンプレートは直接配備しない。設定の変更時は新しいディレクトリで生成し直す。
 4. `node bindings.mjs pre "$POLICY"` で3本を再照合する。別環境の上書き、追加 binding、Service、KV、指定外の R2、指定外の Container、他の Worker の DO は全て拒否する。許可接頭辞内でも未使用の資源を足さない。事前検査はローカルでの照合。D1 の実 ID と名前の対応は管理者が台帳とも照合する。
-5. 承認後のみ、外部設定を Wrangler の --config に指定し、専用 DB に migrations/0001.sql、0002.sql、0003.sql、0004.sql を順に適用、auth の SQLite クラス作成と Container・定期処理・鍵設定、mcp と web の順に行う。手動の binding 追加や別の設定を重ねない。配備権限を対象資源に限定し、公開トラフィックは止めておく。
+5. 承認後のみ、外部設定を Wrangler の --config に指定し、専用 DB に migrations/0001.sql、0002.sql、0003.sql、0004.sql、0005.sql を順に適用、auth の SQLite クラス作成と Container・定期処理・鍵設定、mcp と web の順に行う。手動の binding 追加や別の設定を重ねない。配備権限を対象資源に限定し、公開トラフィックは止めておく。
 6. 読み取り用の CLOUDFLARE_API_TOKEN を環境だけに設定し、`node bindings.mjs post "$POLICY"` を実行する。D1、DO の namespace、Container アプリの名前・関連付け・方式、各スクリプトの schedules と settings.bindings を API で読み戻す。未取得、未解決、名前・種類・接続先の不一致、余分な項目で停止。値をログに出さない。結果が不明ならアクセスを開かず、直前の検証済み設定へ戻す。
 
 ```json

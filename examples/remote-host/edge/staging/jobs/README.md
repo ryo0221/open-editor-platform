@@ -46,7 +46,7 @@ auth の Workers Logs で同じ呼出しの `job-phase` を追う。start（起�
 
 ## 受付停止・照合・再開
 
-更新時は **受付停止 → 実行中と未確定が0件であることを確認 → 配備 → 読み戻し → 再開** の順。初回は[設定と検査の順序](../README.md#設定と検査の順序)に従い、専用 DB に 0004.sql を含む全移行を順に適用し、外部試用を閉じた状態で非公開の検査を行う。
+更新時は **受付停止 → 実行中と未確定が0件であることを確認 → 配備 → 読み戻し → 再開** の順。初回は[設定と検査の順序](../README.md#設定と検査の順序)に従い、専用 DB に 0005.sql を含む全移行を順に適用し、外部試用を閉じた状態で非公開の検査を行う。
 
 運用者は管理経路から対象の D1 にだけ指示を書き込む。DB の管理権限は通常利用者やクライアントに渡さない。公開の管理エンドポイントはない。auth の Cron Trigger（毎分）が未応答の指示を1件読み、SLOTS の取引で処理する。空でも1日1,440回の定期起動と D1 の照会を見込む。配備直後の反映遅延や読取失敗時は応答が揃うまで進めない。旧版に戻す場合も SLOTS の namespace・台帳・定期処理を維持する。
 
@@ -54,7 +54,7 @@ auth の Workers Logs で同じ呼出しの `job-phase` を追う。start（起�
 2. pause の reply の pause 値を今回の停止世代として控える。新規の実行・保存予約はここから拒否する。処理中の要求は完了を待つ。status を新規に発行し、同じ停止世代で active が空であることを確認する。過去の応答や時刻から空と推測しない。
 3. 残った試行だけを、停止世代と active 内の attempt で reconcile する。予約後に起動権を取得していなければ、遅延した起動を同じ取引で無効化して not-started とする。配送失敗の確定時にもこの場合だけ自動で枠を返す。
 4. 起動権を取得済みで未確定のまま残った場合は、対象 Job が応答前に残した同一試行の計測が必要。running が検査前後とも false で inspect() が null であることを再確認し、SLOTS が該当枠と停止世代を再照合する。stopped なら復旧記録を追記して枠だけ戻す。日・月の予約は返却しない。元の未確定記録は残り、成果物の公開も再実行も行わない。
-5. unconfirmed は停止または計測を裏付けられない状態。refused は世代・対象の不一致など。どちらも解放の根拠にはできない。計測の永続化前に Job 自体が消失した場合も枠を維持し、配備を見送る。残った利用可能な枠で運用を続ける場合は配備中止を確認してから resume する。resume は残件を解除しない。
+5. unconfirmed は停止または計測を裏付けられない状態。refused は世代・対象の不一致など。通常の復旧ではどちらも解放の根拠にはできない。計測の永続化前に Job 自体が消失した場合も枠を維持し、配備を見送る。残った利用可能な枠で運用を続ける場合は配備中止を確認してから resume する。resume は残件を解除しない。
 6. 再度 status で停止世代と残件0を確認し、運用者間で配備中の再開を禁止する。更新後は binding と定期処理を読み戻し、改めて同じ停止世代・残件0を確認してから resume を発行し、resumed と pause が null であることを確認する。
 
 以下は各段階の SQL。まとめて実行せず、? には直前に確認した値をバインドする。操作の結果は毎回 SELECT で照合する。
@@ -66,6 +66,21 @@ INSERT INTO slot_command(op) VALUES ('status') RETURNING seq;
 INSERT INTO slot_command(op, generation, attempt) VALUES ('reconcile', ?, ?) RETURNING seq;
 INSERT INTO slot_command(op, generation) VALUES ('resume', ?) RETURNING seq;
 ```
+
+### 例外処置（運用者のみ）
+
+通常の復旧は **pause → status → reconcile → resume**。計測前に停止し、reconcile でも unconfirmed のまま残る試行について、個別に解放が承認された場合に限り abandon を使う。自動処理や通常の配備手順には組み込まない。0005.sql と対応する auth の適用後、受付を停止したまま最新の status で停止世代と対象の attempt を照合し、管理経路から1件だけ発行する。
+
+```sql
+INSERT INTO slot_command(op, generation, attempt) VALUES ('abandon', ?, ?) RETURNING seq;
+SELECT seq, op, generation, attempt, requested, reply FROM slot_command WHERE seq = ?;
+```
+
+対象は active 内の claimed が true で、元の result が unconfirmed の試行に限る。対象 Job で通常と同じ30秒の期限内に running が検査前後とも false、inspect() が null であることを改めて確認する。停止を強制する操作ではない。SLOTS は取引内で停止世代と対象を再確認する。
+
+- abandoned ならその枠だけを解放し、SLOTS の `recovery:<attempt>` に `{ by: 'operator', reason: 'abandoned-unmeasured', at, generation }` を保存する。元の unconfirmed と日・月の予約、D1 の保存予約は維持する。再実行も公開もしない。D1 の指示と応答も監査用に残す。
+- refused の場合は reason を確認する。受付中は not-paused、世代違いは wrong-generation、対象不明は unknown-attempt、起動権未取得や未確定記録の欠落は not-unconfirmed、停止を確認できなければ stop-unconfirmed。解放済みの試行への新しい abandon は already-released で拒否し、同じ停止世代での reconcile は released を返す。
+- status で対象だけが消えたことを確認し、通常の再開手順に戻る。応答が不明な間は同じ seq を照会する。
 
 ## 配備権限と実機で残る検査
 

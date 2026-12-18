@@ -1,5 +1,6 @@
 import { check } from '../../../failure.mjs';
-import { measured } from './limits.mjs';
+import { abandonRefusal, measured } from './limits.mjs';
+import { confirmStop } from './run.mjs';
 
 // Only the scheduled handler calls this. Never accept a command from an HTTP
 // request. Retrying after a lost D1 acknowledgement must not repeat a transition.
@@ -22,7 +23,11 @@ export async function poll(db, submit) {
 
 // Read the terminal receipt from this attempt's own Job. No caller-supplied
 // measurements, identifiers of other jobs, executable input or result content.
-export async function inspectJob(machine, storage, attempt) {
+export async function inspectJob(machine, storage, attempt, stopOnly = false) {
+  if (stopOnly) {
+    await confirmStop(machine);
+    return { attempt, stopped: true };
+  }
   const receipt = await storage.get('receipt');
   if (
     receipt?.attempt !== attempt ||
@@ -41,13 +46,14 @@ export async function maintain(storage, command, inspect) {
   let receipt;
   // Never perform a network call inside a retryable storage transaction.
   if (
-    op === 'reconcile' &&
+    (op === 'reconcile' || op === 'abandon') &&
     generation &&
     (await storage.get('pause')) === generation &&
-    (await storage.get('active'))?.some((x) => x.attempt === attempt && x.claimed)
+    (await storage.get('active'))?.some((x) => x.attempt === attempt && x.claimed === true) &&
+    (op !== 'abandon' || (await storage.get('result:' + attempt))?.result === 'unconfirmed')
   ) {
     try {
-      receipt = await inspect(attempt);
+      receipt = await inspect(attempt, op === 'abandon');
     } catch {
       receipt = null;
     }
@@ -65,13 +71,27 @@ export async function maintain(storage, command, inspect) {
     check(!last || last.seq < seq, 'maintenance-conflict', 409);
     let pause = (await tx.get('pause')) ?? null;
     let active = (await tx.get('active')) ?? [];
-    let result = 'refused';
+    let result = 'refused',
+      reason;
     if (op === 'pause') {
       pause = pause ?? seq;
       await tx.put('pause', pause);
       result = 'paused';
     } else if (op === 'status') result = 'status';
-    else if (pause && pause === generation) {
+    else if (op === 'abandon') {
+      reason = await abandonRefusal(tx, active, pause, command, receipt);
+      if (!reason) {
+        await tx.put('recovery:' + attempt, {
+          by: 'operator',
+          reason: 'abandoned-unmeasured',
+          at: Date.now(),
+          generation,
+        });
+        active = active.filter((x) => x.attempt !== attempt);
+        await tx.put('active', active);
+        result = 'abandoned';
+      }
+    } else if (pause && pause === generation) {
       if (op === 'resume') {
         pause = null;
         await tx.put('pause', null);
@@ -80,12 +100,14 @@ export async function maintain(storage, command, inspect) {
         const row = active.find((x) => x.attempt === attempt);
         const record = await tx.get('attempt:' + attempt);
         const prior = await tx.get('result:' + attempt);
-        if (
+        const recovery = await tx.get('recovery:' + attempt);
+        if (!row && recovery?.reason === 'abandoned-unmeasured') result = 'released';
+        else if (
           row &&
           record?.attempt === attempt &&
           record.owner === row.owner &&
           (!prior || prior.result === 'unconfirmed') &&
-          !(await tx.get('recovery:' + attempt))
+          !recovery
         ) {
           const unstarted = row.claimed === false && !prior;
           const confirmed =
@@ -110,6 +132,7 @@ export async function maintain(storage, command, inspect) {
     const reply = {
       seq,
       result,
+      ...(reason && { reason }),
       pause,
       active: active.map(({ attempt, claimed }) => ({ attempt, claimed })),
       at: Date.now(),
