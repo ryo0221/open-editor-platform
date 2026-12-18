@@ -12,7 +12,9 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { virtualBrowser } from '../passkeys/virtual.mjs';
 import { identity } from './identity.mjs';
 import { invitation } from './invite.mjs';
-import { supervise, limits } from './jobs/testing.mjs';
+import { maintain, inspectJob } from './jobs/maintenance.mjs';
+import { reserve, claim, settle } from './jobs/limits.mjs';
+import { supervise, limits, storage } from './jobs/testing.mjs';
 import { bundles, output } from './build.mjs';
 const { Response, Request } = globalThis;
 const auth = 'https://trial-auth.sandbox.workers.dev',
@@ -83,7 +85,7 @@ async function setup(t, local, execute = supervise, ready = () => true) {
   const db = await mf.getD1Database('DB', 'auth');
   const sql = (
     await Promise.all(
-      ['0001', '0002', '0003', '0004'].map((id) =>
+      ['0001', '0002', '0003', '0004', '0005'].map((id) =>
         readFile(new URL('./migrations/' + id + '.sql', import.meta.url), 'utf8'),
       ),
     )
@@ -1153,19 +1155,8 @@ for (const local of [false, true])
     },
   );
 
-test('operator mailbox drains SLOTS and recovers a stopped job with a lost destroy acknowledgement exactly once', async (t) => {
-  const { mf, db, send, tasks } = await setup(t, true, async () =>
-    Response.json(
-      {
-        cpuUs: 1000,
-        processingMs: 1,
-        peakKiB: 1000,
-        outputBytes: 14,
-        data: { ok: true },
-      },
-      { headers: { 'x-test-destroy': 'lost' } },
-    ),
-  );
+async function mailbox(t, execute) {
+  const { mf, db, send, tasks } = await setup(t, true, execute);
   const worker = await mf.getWorker('auth');
   const tick = async () => {
     const result = await worker.scheduled({ cron: '* * * * *' });
@@ -1194,6 +1185,142 @@ test('operator mailbox drains SLOTS and recovers a stopped job with a lost destr
         job: { kind: 'slide', task: 'create', actor: 'agent/test' },
       }),
     });
+  return { db, send, tasks, post, tick, command, submit };
+}
+
+test('abandon refuses unsafe releases and only frees the selected owner without refunding reservations', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.UTC(2026, 11, 14) });
+  const db = storage();
+  const job = (owner) => ({ owner, attempt: randomUUID(), at: Date.now(), action: 'create' });
+  const one = job('one'),
+    two = job('two');
+  const { attempt } = one;
+  await reserve(db, limits(), one);
+  await reserve(db, limits(), two);
+  await claim(db, attempt);
+  await assert.rejects(settle(db, one, undefined), /execution-unconfirmed/);
+  const original = db.get('result:' + attempt);
+  const budgets = () =>
+    Object.keys(limits()).map((group) =>
+      db.get(
+        [
+          'budget',
+          group,
+          group.startsWith('person') ? one.owner : '*',
+          group.endsWith('Day') ? '2026-12-14' : '2026-12',
+        ].join(':'),
+      ),
+    );
+  const reserved = budgets();
+  assert.ok(reserved.every((b) => b.wallMs > 0 && b.storageBytes > 0));
+  let seq = 0;
+  const stopped = { running: false, inspect: async () => null };
+  const jobStorage = { kv: { put: () => {} } };
+  const inspect = (machine) => (id, stopOnly) => inspectJob(machine, jobStorage, id, stopOnly);
+  async function refused(reason, generation, id = attempt, probe = inspect(stopped)) {
+    const before = db.get('active');
+    const reply = await maintain(db, { op: 'abandon', attempt: id, generation, seq: ++seq }, probe);
+    assert.equal(reply.result, 'refused');
+    assert.equal(reply.reason, reason);
+    assert.deepEqual(db.get('active'), before);
+    assert.equal(db.get('recovery:' + id), undefined);
+  }
+  await refused('not-paused', 1);
+  const { pause } = await maintain(db, { op: 'pause', seq: ++seq });
+  await refused('wrong-generation', pause + 1);
+  await refused('unknown-attempt', pause, randomUUID());
+  await refused('not-unconfirmed', pause, two.attempt);
+  await claim(db, two.attempt);
+  await refused('not-unconfirmed', pause, two.attempt);
+  await refused('stop-unconfirmed', pause, attempt, async () => ({
+    attempt: two.attempt,
+    stopped: true,
+    launchBlocked: true,
+  }));
+  await refused('stop-unconfirmed', pause, attempt, async () => ({
+    attempt,
+    stopped: false,
+    launchBlocked: true,
+  }));
+  await refused('stop-unconfirmed', pause, attempt, async () => ({ attempt, stopped: true }));
+  for (const machine of [
+    { ...stopped, running: true },
+    { ...stopped, inspect: async () => ({}) },
+    { ...stopped, inspect: () => new Promise(() => {}) },
+    {
+      ...stopped,
+      async inspect() {
+        this.running = true;
+        return null;
+      },
+    },
+  ]) {
+    const pending = refused('stop-unconfirmed', pause, attempt, inspect(machine));
+    await new Promise((resolve) => globalThis.setImmediate(resolve));
+    t.mock.timers.tick(30000);
+    await pending;
+  }
+  // The pause must still hold when the transaction commits, even with valid proof.
+  await refused('not-paused', pause, attempt, async () => {
+    await db.transaction((tx) => tx.put('pause', null));
+    return { attempt, stopped: true, launchBlocked: true };
+  });
+  const { pause: generation } = await maintain(db, { op: 'pause', seq: ++seq });
+  const cmd = { op: 'abandon', attempt, generation, seq: ++seq };
+  const reply = await maintain(db, cmd, inspect(stopped));
+  assert.equal(reply.result, 'abandoned');
+  assert.deepEqual(reply.active, [{ attempt: two.attempt, claimed: true }]);
+  const audit = { by: 'operator', reason: 'abandoned-unmeasured', at: Date.now(), generation };
+  assert.deepEqual(db.get('recovery:' + attempt), audit);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(await maintain(db, cmd), reply);
+  const repeat = await maintain(db, { ...cmd, seq: ++seq });
+  assert.equal(repeat.result, 'refused');
+  assert.equal(repeat.reason, 'already-released');
+  const after = await maintain(db, { ...cmd, op: 'reconcile', seq: ++seq });
+  assert.equal(after.result, 'released');
+  assert.deepEqual(db.get('recovery:' + attempt), audit);
+  assert.deepEqual(db.get('result:' + attempt), original);
+  assert.deepEqual(budgets(), reserved);
+  await maintain(db, { op: 'resume', generation, seq: ++seq });
+  await assert.rejects(reserve(db, limits(), job('two')), /concurrency/);
+  await reserve(db, limits(), job('one'));
+});
+
+test('operator mailbox can abandon an unmeasured Job without changing its D1 storage hold', async (t) => {
+  const { db, post, command, submit } = await mailbox(
+    t,
+    async () => new Response(null, { status: 503 }),
+  );
+  assert.equal((await submit()).status, 503);
+  const { pause, active } = await command('pause');
+  const [{ attempt }] = active;
+  await assert.rejects(post('abandon', pause), /CHECK/);
+  await assert.rejects(post('abandon', null, attempt), /CHECK/);
+  const hold = () => db.prepare('SELECT * FROM storage_hold WHERE attempt=?').bind(attempt).first();
+  const before = await hold();
+  assert.equal(before.state, 'reserved');
+  assert.equal((await command('reconcile', pause, attempt)).result, 'unconfirmed');
+  assert.equal((await command('abandon', pause, attempt)).result, 'abandoned');
+  assert.deepEqual(await hold(), before);
+  assert.equal((await command('reconcile', pause, attempt)).result, 'released');
+  assert.equal((await command('abandon', pause, attempt)).reason, 'already-released');
+  assert.deepEqual((await command('status')).active, []);
+});
+
+test('operator mailbox drains SLOTS and recovers a stopped job with a lost destroy acknowledgement exactly once', async (t) => {
+  const { send, tasks, post, tick, command, submit } = await mailbox(t, async () =>
+    Response.json(
+      {
+        cpuUs: 1000,
+        processingMs: 1,
+        peakKiB: 1000,
+        outputBytes: 14,
+        data: { ok: true },
+      },
+      { headers: { 'x-test-destroy': 'lost' } },
+    ),
+  );
   assert.equal((await send(auth + '/maintenance', { method: 'POST', body: '{}' })).status, 403);
   await tick();
   assert.equal((await submit()).status, 503);

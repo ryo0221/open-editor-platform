@@ -13,14 +13,17 @@ import { name, send, toSlots } from './transport.mjs';
 const fingerprint = (job) => createHash('sha256').update(JSON.stringify(job)).digest('hex');
 export class Job extends DurableObject {
   async fetch(request) {
-    const { job, attempt } = await request.json();
+    const { job, attempt, stopOnly } = await request.json();
     check(this.ctx.id.equals(this.env.JOBS.idFromName(attempt)), 'invalid-attempt');
-    if (!job) return json(await inspectJob(containerFor(this.ctx), this.ctx.storage, attempt));
+    if (!job)
+      return json(await inspectJob(containerFor(this.ctx), this.ctx.storage, attempt, stopOnly));
     const response = await toSlots(this.env.SLOTS, {
       claim: attempt,
       fingerprint: fingerprint(job),
     });
     if (!response.ok) return json({ error: 'not-reserved' }, 409);
+    // Keep this synchronous through machine.start() so abandon cannot interleave.
+    if (this.ctx.storage.kv.get('launch-blocked')) return json({ error: 'launch-blocked' }, 409);
     const outcome = await run(containerFor(this.ctx), job);
     // Keep only evidence for recovery, even if the response to SLOTS is lost.
     if (outcome.measurement)
@@ -40,8 +43,8 @@ export class Slots extends DurableObject {
       const input = await request.json();
       if (input.command)
         return json(
-          await maintain(storage, input.command, async (attempt) => {
-            const response = await send(this.env.JOBS, attempt, { attempt });
+          await maintain(storage, input.command, async (attempt, stopOnly) => {
+            const response = await send(this.env.JOBS, attempt, { attempt, stopOnly });
             return response.ok ? response.json() : null;
           }),
         );
