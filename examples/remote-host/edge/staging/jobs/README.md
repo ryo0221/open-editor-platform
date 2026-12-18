@@ -76,7 +76,9 @@ INSERT INTO slot_command(op, generation, attempt) VALUES ('abandon', ?, ?) RETUR
 SELECT seq, op, generation, attempt, requested, reply FROM slot_command WHERE seq = ?;
 ```
 
-対象は active 内の claimed が true で、元の result が unconfirmed の試行に限る。対象 Job で通常と同じ30秒の期限内に running が検査前後とも false、inspect() が null であることを改めて確認する。停止を強制する操作ではない。SLOTS は取引内で停止世代と対象を再確認する。
+対象は active 内の claimed が true で、元の result が unconfirmed の試行に限る。停止確認の前に対象 Job のストレージに起動禁止の印（`launch-blocked`）を残す。起動権の取得応答が遅れて届いても、起動直前にこの印を確認して実行を拒否する。停止確認に失敗した場合も印は残り、枠は解放しない。すでに動いている処理を強制停止することはない。
+
+対象 Job で通常と同じ30秒の期限内に running が検査前後とも false、inspect() が null であることを改めて確認する。SLOTS は取引内で停止世代と対象、起動禁止と停止の両方を再確認する。
 
 - abandoned ならその枠だけを解放し、SLOTS の `recovery:<attempt>` に `{ by: 'operator', reason: 'abandoned-unmeasured', at, generation }` を保存する。元の unconfirmed と日・月の予約、D1 の保存予約は維持する。再実行も公開もしない。D1 の指示と応答も監査用に残す。
 - refused の場合は reason を確認する。受付中は not-paused、世代違いは wrong-generation、対象不明は unknown-attempt、起動権未取得や未確定記録の欠落は not-unconfirmed、停止を確認できなければ stop-unconfirmed。解放済みの試行への新しい abandon は already-released で拒否し、同じ停止世代での reconcile は released を返す。

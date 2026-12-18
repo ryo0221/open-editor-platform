@@ -22,6 +22,8 @@ export class Job extends DurableObject {
       fingerprint: fingerprint(job),
     });
     if (!response.ok) return json({ error: 'not-reserved' }, 409);
+    // Keep this synchronous through machine.start() so abandon cannot interleave.
+    if (this.ctx.storage.kv.get('launch-blocked')) return json({ error: 'launch-blocked' }, 409);
     const outcome = await run(containerFor(this.ctx), job);
     // Keep only evidence for recovery, even if the response to SLOTS is lost.
     if (outcome.measurement)

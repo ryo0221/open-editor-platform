@@ -1,6 +1,7 @@
 import { build } from 'esbuild';
 import { fileURLToPath, pathToFileURL, URL } from 'node:url';
 import { test } from 'node:test';
+import { registerHooks } from 'node:module';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
@@ -513,6 +514,66 @@ test('recovery after interruption consumes neither new claims nor extra budget a
   await assert.rejects(reserve(db, cap, record('three', b.at)), /globalDay/);
   await reserve(db, limits(), record('three'));
   await assert.rejects(maintain(db, cmd(3, b.attempt)), /maintenance-conflict/);
+});
+
+test('abandon prevents a Job from starting when its successful claim reply arrives after release', async (t) => {
+  const hook = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier === 'cloudflare:workers')
+        return { url: 'data:text/javascript,export class DurableObject {}', shortCircuit: true };
+      return next(specifier, context);
+    },
+  });
+  const { Job } = await import('./objects.mjs').finally(() => hook.deregister());
+  const db = storage(),
+    a = record();
+  const { attempt } = a;
+  const claimed = Promise.withResolvers(),
+    reply = Promise.withResolvers();
+  const job = { task: 'prepare', kind: 'slide' };
+  a.fingerprint = createHash('sha256').update(JSON.stringify(job)).digest('hex');
+  await reserve(db, limits(), a);
+  const handler = new Job();
+  const vm = machine();
+  const start = t.mock.method(vm, 'start');
+  const rows = new Map();
+  const put = (key, value) => rows.set(key, value);
+  handler.ctx = {
+    id: { equals: (id) => id === attempt },
+    container: vm,
+    storage: { put, kv: { get: (key) => rows.get(key), put } },
+  };
+  handler.env = {
+    JOBS: { idFromName: (id) => id },
+    SLOTS: {
+      idFromName: (id) => id,
+      get: () => ({
+        async fetch(url, { body }) {
+          const input = JSON.parse(body);
+          claimed.resolve(await claim(db, input.claim, input.fingerprint));
+          return reply.promise;
+        },
+      }),
+    },
+  };
+  const send = (input) => handler.fetch({ json: async () => ({ attempt, ...input }) });
+  const pending = send({ job });
+  assert.equal(await claimed.promise, true);
+  await assert.rejects(settle(db, a, undefined), /execution-unconfirmed/);
+  const { pause } = await maintain(db, { op: 'pause', seq: 1 });
+  const released = await maintain(
+    db,
+    { op: 'abandon', seq: 2, generation: pause, attempt },
+    async (id, stopOnly) => (await send({ attempt: id, stopOnly })).json(),
+  );
+  assert.equal(released.result, 'abandoned');
+  assert.deepEqual(released.active, []);
+  await maintain(db, { op: 'resume', seq: 3, generation: pause });
+  await reserve(db, limits(), record(a.owner));
+  reply.resolve({ ok: true });
+  const response = await pending;
+  assert.equal(start.mock.callCount(), 0);
+  assert.equal(response.status, 409);
 });
 
 test('a claimed slot survives missing, mismatched or unverifiable shutdown evidence', async () => {

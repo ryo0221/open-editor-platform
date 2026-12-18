@@ -154,7 +154,8 @@ export async function abandonRefusal(tx, active, pause, { generation, attempt },
   if (row.owner !== record.owner) return 'unknown-attempt';
   if (row.claimed !== true || prior?.attempt !== attempt || prior.result !== 'unconfirmed')
     return 'not-unconfirmed';
-  if (proof?.attempt !== attempt || proof.stopped !== true) return 'stop-unconfirmed';
+  if (proof?.attempt !== attempt || proof.stopped !== true || proof.launchBlocked !== true)
+    return 'stop-unconfirmed';
 }
 export async function settle(storage, record, outcome, entries = catalog) {
   const { attempt, at } = record;

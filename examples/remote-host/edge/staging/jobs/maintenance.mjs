@@ -25,8 +25,11 @@ export async function poll(db, submit) {
 // measurements, identifiers of other jobs, executable input or result content.
 export async function inspectJob(machine, storage, attempt, stopOnly = false) {
   if (stopOnly) {
+    // A successful claim reply may still be in flight. Block that launch on
+    // this attempt's Job before inspecting, even if the inspection later fails.
+    storage.kv.put('launch-blocked', true);
     await confirmStop(machine);
-    return { attempt, stopped: true };
+    return { attempt, stopped: true, launchBlocked: true };
   }
   const receipt = await storage.get('receipt');
   if (

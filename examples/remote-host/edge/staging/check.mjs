@@ -1215,7 +1215,8 @@ test('abandon refuses unsafe releases and only frees the selected owner without 
   assert.ok(reserved.every((b) => b.wallMs > 0 && b.storageBytes > 0));
   let seq = 0;
   const stopped = { running: false, inspect: async () => null };
-  const inspect = (machine) => (id, stopOnly) => inspectJob(machine, db, id, stopOnly);
+  const jobStorage = { kv: { put: () => {} } };
+  const inspect = (machine) => (id, stopOnly) => inspectJob(machine, jobStorage, id, stopOnly);
   async function refused(reason, generation, id = attempt, probe = inspect(stopped)) {
     const before = db.get('active');
     const reply = await maintain(db, { op: 'abandon', attempt: id, generation, seq: ++seq }, probe);
@@ -1234,8 +1235,14 @@ test('abandon refuses unsafe releases and only frees the selected owner without 
   await refused('stop-unconfirmed', pause, attempt, async () => ({
     attempt: two.attempt,
     stopped: true,
+    launchBlocked: true,
   }));
-  await refused('stop-unconfirmed', pause, attempt, async () => ({ attempt, stopped: false }));
+  await refused('stop-unconfirmed', pause, attempt, async () => ({
+    attempt,
+    stopped: false,
+    launchBlocked: true,
+  }));
+  await refused('stop-unconfirmed', pause, attempt, async () => ({ attempt, stopped: true }));
   for (const machine of [
     { ...stopped, running: true },
     { ...stopped, inspect: async () => ({}) },
@@ -1256,7 +1263,7 @@ test('abandon refuses unsafe releases and only frees the selected owner without 
   // The pause must still hold when the transaction commits, even with valid proof.
   await refused('not-paused', pause, attempt, async () => {
     await db.transaction((tx) => tx.put('pause', null));
-    return { attempt, stopped: true };
+    return { attempt, stopped: true, launchBlocked: true };
   });
   const { pause: generation } = await maintain(db, { op: 'pause', seq: ++seq });
   const cmd = { op: 'abandon', attempt, generation, seq: ++seq };
