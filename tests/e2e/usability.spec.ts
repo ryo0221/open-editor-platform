@@ -652,6 +652,8 @@ test('#44 Host Save reveals the invalid hidden record while retaining a differen
     'Retained first record',
   );
   await page.keyboard.press('Control+s');
+  // Host Save queues the IndexedDB write; reloading before it lands drops the retained draft.
+  await expect(page.locator('.save-status')).toHaveText('Saved locally');
   await page.reload();
   // Reload resolves before the asynchronous local library restores the active artifact.
   await expect(page.getByLabel('Artifact name', { exact: true })).toHaveValue('relations');
