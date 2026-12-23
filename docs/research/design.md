@@ -3,7 +3,7 @@
 | 項目                    | 内容                                                                                                                  |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Editor / kind / package | Research Editor / `research` / `@editor-platform/research-core`（pure）・`@editor-platform/research`（Surface・kind） |
-| 版・更新日              | 0.5（独立レビュー3回目の反映）/ 2026-12-24                                                                            |
+| 版・更新日              | 0.6（独立レビュー4回目の反映）/ 2026-12-24                                                                            |
 | 担当                    | 実装: Claude（作業役）。レビュー: 独立レビュアー（作業役と別の文脈）と Codex レビュー。受け入れ判断: リポジトリ所有者 |
 | 対象                    | [Issue #276](https://github.com/ryo0221/open-editor-platform/issues/276)                                              |
 | 段階                    | 設計。実装・検証は未実施（[設計レビュー記録](../verification/research-editor/design-review.md)）                      |
@@ -232,7 +232,7 @@ interface NamedView {
 
 - 要素の ID は `^[A-Za-z0-9_-]{1,64}$`。次の要素の ID は Artifact 内で型をまたいで一意: 仮説、質問票、質問、参加者、回答票、回答、インタビュー、記録、発言、根拠、コード、テーマ、配置、発見、ジャーニー、ステージ、ジャーニー項目、ペルソナ、主張、施策、指標、名前付き集計。
 - 例外: **選択肢ID** は同じ `lineageId` の質問の中で一意で、全体の一意性の対象外。新版は選択肢IDをそのまま引き継ぎ、同じIDは同じ選択肢を表す（文言の変更は許す）。`lineageId` も全体の一意性の対象外（同じ版の中では一意）。属性キーは `^[a-z][a-z0-9_]{0,31}$`。
-- 新規IDは UI・提案側が `crypto.randomUUID()` で作り、編集の入力として渡す（command は pure）。保持版のどこかで別の種類の要素に使われた ID、または削除された ID を新しい要素に使えない。UI の編集はこの照合を準備する時点で行う（`prepareResearchEdit(content, edits, retainedVersions)`、KPIツリーの `prepareKpiEdit` と同じ形）。外部提案・headless の経路（`editBatchOperations`）は保持版を受け取らないため、現在の content との重複だけを apply 時に拒否し、保持版との照合は版の確定前（`beforeVersion`）と復元時（`restore`）の `assertResearchHistory` が行う。照合に失敗した draft は版として確定できず、理由（再利用されたID）を表示する。利用者は提案の採用を Undo して戻せる（R10 の負例）。
+- 新規IDは UI・提案側が `crypto.randomUUID()` で作り、編集の入力として渡す（command は pure）。ID の再利用は「同一性」で判定する。各要素の同一性 = 要素の種類＋種類ごとの同一性の値（質問票: 状態が確定なら内容全体、質問: `lineageId` と `type`、回答票: 参加者と版、回答: 質問、記録: 内容全体、発言: 発話者と本文、根拠: 出典、配置: 根拠とテーマ、その他の種類: 種類だけ）。保持版のいずれかと現在の content に同じ ID があれば、同一性が一致しなければならない。一致すれば復元・削除の Undo・同じ要素の再追加として受け付け、一致しなければ（別の種類、別の出典の根拠など）「IDが以前の別の要素と同じです」で拒否する。同一性が種類だけの要素（発見・施策・テーマなど）は、同じ種類の新しい要素に削除済みIDを使うことを復元と区別できないため受け付ける（他の成果物の参照は保存版を持つので結び直しは起きない）。KPIツリーの意味の照合と同じ考え方。UI の編集はこの照合を準備する時点で行う（`prepareResearchEdit(content, edits, retainedVersions)`、KPIツリーの `prepareKpiEdit` と同じ形）。外部提案・headless の経路（`editBatchOperations`）は保持版を受け取らないため、現在の content との重複だけを apply 時に拒否し、保持版との照合は版の確定前（`beforeVersion`）と復元時（`restore`）の `assertResearchHistory` が行う。照合に失敗した draft は版として確定できず、理由（再利用されたID）を表示する。利用者は提案の採用を Undo して戻せる（R10 の負例）。復元と、版の保存後の削除の Undo は照合を通る（R05 の正例）。
 - 確定版の質問票と記録は、保持版と現在の draft の両方に残っている限り内容が同じでなければならない（確定後・追加後の変更を版の比較でも拒否。削除は §5 の表に従う）。
 
 | 参照                                                   | 参照先                                              | 不変条件                                                                                                                                                                                                 |
@@ -274,7 +274,7 @@ interface NamedView {
 | 参加者                 | 回答票・インタビューがあれば拒否                                                                                                                                                                                                                  |
 | 回答票                 | 根拠が参照していれば拒否。回答票ごとの削除だけで、回答単位の削除・値の変更は非対応。既存の回答票の put は `answers[].excluded` の変更だけを受け付け、それ以外の変更は拒否する（UI・headless・提案のすべて）                                       |
 | インタビュー           | 根拠が参照していれば拒否。参照がなければ記録もまとめて削除（1編集）                                                                                                                                                                               |
-| 記録（Transcript）     | 不変。訂正は新しい記録の追加（`supersedesId`）とインタビューの切替を1編集で行う                                                                                                                                                                   |
+| 記録（Transcript）     | 単独の削除は拒否（記録はインタビューの削除と一緒にだけ消える）。不変。訂正は新しい記録の追加（`supersedesId`）とインタビューの切替を1編集で行う                                                                                                   |
 | 根拠                   | 配置・発見・ジャーニー・ペルソナが参照していれば拒否。「参照も外して削除」は外す件数を表示して確定する1編集。支持が0件になる発見は同じ編集で `hypothesis` に戻す。根拠が0件になる観察・自己申告のジャーニー項目が出る場合は拒否し、その項目を示す |
 | コード                 | 根拠から外して削除（件数表示、1編集）                                                                                                                                                                                                             |
 | テーマ                 | 発見が参照していれば拒否。参照がなければ配置もまとめて削除し、根拠は未分類に戻る（1編集）                                                                                                                                                         |
@@ -288,11 +288,11 @@ interface NamedView {
 
 ## 6. 分析の定義（決定的、保存しない）
 
-**質問の互換**: 選んだすべての版にその系統の質問があること（ない版があれば「選んだ版に質問がありません」で拒否。クロス軸の系統も同じ）。版の間で、同じ `lineageId` で `type` が同じ、single/multi は選択肢IDの集合が同じ、scale は min/max が同じ、number は unit が同じ。文言だけの違いは「版によって文言が違います」と注記して集計できる。互換でない版を一緒に選ぶと集計を拒否する。同じ参加者が選んだ複数の版に回答していれば拒否する。
+**質問の互換**: 選んだすべての版にその系統の質問があること（ない版があれば「選んだ版に質問がありません」で拒否。クロス軸の系統も同じ）。版の間で、同じ `lineageId` で `type` が同じ、single/multi は選択肢IDの集合が同じ、scale は min/max が同じ、number は unit が同じ。文言だけの違いは「版によって文言が違います」と注記して集計できる。互換でない版を一緒に選ぶと集計を拒否する。ここまでは確定版の内容だけで決まるので、名前付き集計の保存時に検査する（§5）。同じ参加者が選んだ複数の版に回答している場合は回答によって後から起こりうるため、保存の不変条件にはせず集計の時点で拒否する: ダッシュボードはその条件で「集計できません（参加者 P.. が複数の版に回答）」を表示し、発見の定量の裏付けは名前付き集計に同じ注記を付け、固定参照の作成は `error` で断る（作成済みの参照は保存版の図を持つので変わらない）。R04 に単体試験。
 
 **集計**（条件 = 系統、版、属性フィルタ、分母 `base`）
 
-- 対象 = 属性フィルタに合う参加者の、選んだ版の回答票。フィルタに合うのに選んだ版の回答票がない参加者は「回答票なし」として別に数え、対象に入れない。属性が未設定の参加者は、その属性のフィルタに合わない。
+- 対象 = 属性フィルタに合う参加者の、選んだ版の回答票。フィルタに合うのに選んだ版の回答票がない参加者は「回答票なし」として別に数え、対象に入れない。属性が未設定の参加者は、その属性のフィルタに合わない。1つのフィルタの値は「いずれか」、複数のフィルタは「すべて」で組み合わせる（ペルソナの条件も同じ）。
 - 各回答票の当該質問は、`excluded` があれば除外（除外は「聞かれた」には数える）、そうでなく `missing` または回答がなければ欠損（理由別、回答なしは「記録なし」）、それ以外は有効。
 - 分母: `base:'valid'` は有効の件数、`base:'target'` は対象の件数（除外・欠損を含む）。
 - single・scale: 選択肢（定義順）・尺度の点（小さい順）ごとの件数と分母に対する割合。
@@ -350,7 +350,7 @@ interface NamedView {
 
 - `research-core`: model、validation（`researchProblem`、`assertResearchContent`、`assertResearchHistory`）、edits（`prepareResearchEdit`）、analysis、csv、transcript の貼り付け、sample。React/DOM 非依存。
 - `research`: `ResearchSurface`（props: `content`、`readOnly`、`inputs`、`execute(edits)`（拒否は理由の文字列を返す）、`onSelection(id)`、`onDownload(fileName, text)`、`EditorWorkspaceProps<ResearchView>`（`workspace`・`onWorkspaceRequest`・`onWorkspaceTransition`。`ResearchView` は `questionnaire`・`interview`・`affinity`・`matrix`・`dashboard`・`journey`・`persona`・`priority`））、package CSS（`.research-*`、container に閉じる）、`./kind`（`researchKind`、operations、display units）、`./sample`。
-- 通常Host（Playground）: `researchKind` を office の種類に登録し、`hostKind` で `session:'local'`、`sharedSessions:false`、`nativeReuse:()=>false`、`comments:false`、`commentsButton:'disabled'`、`flushBeforeReadOnly:true`、`pendingInputs`、`beforeVersion`・`restore` で `assertResearchHistory`。`strictCapture` は付随データ（Geo の resources 等）を持たないため使わない。KPIツリー固有の別タブ保護（`putIfUnchanged`）には加えない。別のタブが保存した版を上書きしうるのは他の種類と同じ既存の Playground の制限で、Research が追加で保証するものではない（検証報告に制限として記載）。native JSON の保存・版・restore・import/export は Playground の既存経路。
+- 通常Host（Playground）: `researchKind` を office の種類に登録し、`hostKind` で `session:'local'`、`sharedSessions:false`、`nativeReuse:()=>false`、`comments:false`、`commentsButton:'disabled'`、`flushBeforeReadOnly:true`、`pendingInputs`、`beforeVersion`・`restore` で `assertResearchHistory`。`strictCapture` は付随データ（Geo の resources 等）を持たないため使わない。版を確定するときの同一性の検査は `beforeVersion` の `assertResearchHistory` が行う。KPIツリー固有の別タブ保護（`putIfUnchanged`）には加えない。別のタブが保存した版を上書きしうるのは他の種類と同じ既存の Playground の制限で、Research が追加で保証するものではない（検証報告に制限として記載）。native JSON の保存・版・restore・import/export は Playground の既存経路。
 - 独立Host: `tests/fixtures/research`（public API と package CSS だけ、自前の `EditorSession`・保存失敗の模擬・read-only 切替・ダウンロード）、`vite.research.config.ts`、`playwright.research.config.ts`、Playwright suite `research.embed`。
 - 保存失敗: Host の既存表示（未保存・retry）。遅延した保存結果は新しい draft を上書きしない（既存の StorageAdapter 経路）。
 - CSV（UTF-8、BOM可、RFC 4180、`parseCsvText`）:
@@ -388,12 +388,12 @@ interface NamedView {
 | R17 | 非対応能力の入口無効                                                                             | N07, N09           | unit（hostKind hooks）・e2e（コメント・共有）                                                                                                                                                                                                                                                                         |
 | R18 | 検証の再現・回帰                                                                                 | N13                | lint/typecheck/unit/build/tooling/e2e:affected                                                                                                                                                                                                                                                                        |
 | R19 | 文書・API・能力の一致                                                                            | N14                | README・status・検証報告                                                                                                                                                                                                                                                                                              |
+| R20 | 代表シナリオ（全8ビュー横断）                                                                    | N01–N11            | e2e `research-playground.spec.ts`                                                                                                                                                                                                                                                                                     |
 | R21 | 質問票・インタビューの操作（§3 の各操作、確定版の変更拒否、記録の貼り付け書式）                  | N04                | unit（各 edit builder と貼り付けの解析）＋e2e                                                                                                                                                                                                                                                                         |
 | R22 | アフィニティ・マトリクスの操作（移動・別テーマへの追加・統合・発見の作成と反証の確認のリセット） | N04, N08           | unit＋e2e                                                                                                                                                                                                                                                                                                             |
 | R23 | ジャーニーの規則（感情の lane、観察・自己申告の根拠、推定の理由）と操作                          | N02, N04           | unit＋e2e                                                                                                                                                                                                                                                                                                             |
 | R24 | ペルソナの該当人数・セグメント外の表示と操作                                                     | N02, N04           | unit＋e2e                                                                                                                                                                                                                                                                                                             |
 | R25 | 施策優先順位の並び・未評価の一覧・指標と操作                                                     | N02, N04           | unit＋e2e                                                                                                                                                                                                                                                                                                             |
-| R20 | 代表シナリオ（全8ビュー横断）                                                                    | N01–N11            | e2e `research-playground.spec.ts`                                                                                                                                                                                                                                                                                     |
 
 N10 の旧schemaの読み取りは、schema 1 が最初の版のため N/A（未知の schema は拒否する負例だけを確認する）。N12〜N14 は全段階に適用する。C02、C04–C06、C08、C09 は非対応のため N/A（入口が無効である根拠を検証報告に書く）。
 
