@@ -23,7 +23,7 @@ export interface FemMesherBuild {
 export interface StudyRunRequest {
   type: 'run';
   candidate?: boolean;
-  topology?: { fraction: number; iterations: number; threshold: number };
+  topology?: import('./reconstruction').TopologyOptions;
   doc: SimulationDocument;
   cad: CadDocument;
   cadContentHash: string;

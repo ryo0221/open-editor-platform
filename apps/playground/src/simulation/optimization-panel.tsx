@@ -124,6 +124,14 @@ export function OptimizationPanel({
   );
   const [objective, setObjective] = useState(metrics[0]);
   const [fraction, setFraction] = useState(0.65),
+    [automatic, setAutomatic] = useState(true),
+    [tolerance, setTolerance] = useState(0.01),
+    [filterRadius, setFilterRadius] = useState(0),
+    [minimumWall, setMinimumWall] = useState(0),
+    [fit, setFit] = useState(false),
+    [deviation, setDeviation] = useState(0.1),
+    [volumeTolerance, setVolumeTolerance] = useState(1),
+    [simplify, setSimplify] = useState(false),
     [threshold, setThreshold] = useState(0.5),
     [iterations, setIterations] = useState(50);
   const [busy, setBusy] = useState(false),
@@ -211,6 +219,26 @@ export function OptimizationPanel({
         setFraction(Number(fraction));
         setThreshold(Number(threshold));
         setIterations(iterations);
+        const o = data.options;
+        if (
+          ![
+            o.tolerance ?? 0.01,
+            o.filterRadius ?? 0,
+            o.minimumWall ?? 0,
+            o.deviation ?? 0.1,
+            o.volumeTolerance ?? 1,
+          ].every((v) => Number.isFinite(v) && v >= 0) ||
+          (o.tolerance ?? 0.01) > 1
+        )
+          throw Error('許容差・半径・肉厚を確認してください。');
+        setFit(o.fit === true);
+        setDeviation(o.deviation ?? 0.1);
+        setVolumeTolerance(o.volumeTolerance ?? 1);
+        setAutomatic(o.automatic === true);
+        setSimplify(o.simplify === true);
+        setTolerance(o.tolerance ?? 0.01);
+        setFilterRadius(o.filterRadius ?? 0);
+        setMinimumWall(o.minimumWall ?? 0);
       } else if (data.studyId === study.id && data.search?.kind === 'pattern') {
         const search = data.search;
         if (
@@ -327,7 +355,22 @@ export function OptimizationPanel({
       } else {
         const done = await evaluate(
           spawn,
-          { ...request, topology: { fraction, threshold, iterations } },
+          {
+            ...request,
+            topology: {
+              fraction,
+              threshold,
+              iterations,
+              automatic,
+              tolerance,
+              filterRadius,
+              minimumWall,
+              simplify,
+              fit,
+              deviation,
+              volumeTolerance,
+            },
+          },
           signal,
           setProgress,
         );
@@ -380,6 +423,7 @@ export function OptimizationPanel({
         analysisVersion: pin.versionId,
         analysisHash: pin.contentHash,
         label,
+        recheck: topology?.recheck,
         operation,
       });
       openCad(source.artifactId);
@@ -502,6 +546,33 @@ export function OptimizationPanel({
         ) : (
           <>
             {number('体積率', fraction, setFraction, 0.01, 0.99, 0.01)}
+            <label>
+              <input
+                type="checkbox"
+                checked={automatic}
+                onChange={(e) => setAutomatic(e.target.checked)}
+              />
+              体積率から自動調整
+            </label>
+            {number('体積率の許容差', tolerance, setTolerance, 0, 1, 0.001)}
+            {number('フィルター半径 (mm)', filterRadius, setFilterRadius, 0, 10000, 0.1)}
+            {number('検査肉厚 (mm)', minimumWall, setMinimumWall, 0, 10000, 0.1)}
+            <label>
+              <input
+                type="checkbox"
+                checked={simplify}
+                onChange={(e) => setSimplify(e.target.checked)}
+              />
+              上限超過時に平面を簡略化
+            </label>
+            <label>
+              <input type="checkbox" checked={fit} onChange={(e) => setFit(e.target.checked)} />
+              平面・円筒・スプライン復元を試す
+            </label>
+            {(fit || simplify) &&
+              number('形状許容差 (mm)', deviation, setDeviation, 0, 10000, 0.01)}
+            {(fit || simplify) &&
+              number('体積許容差 (mm³)', volumeTolerance, setVolumeTolerance, 0, 1e9, 0.01)}
             {number('密度しきい値', threshold, setThreshold, 0.01, 0.99, 0.01)}
             {number('反復上限', iterations, setIterations, 1, 500)}
             <small>荷重・拘束の要素を残し、閉じた外皮を別の立体として追加します。</small>
@@ -556,15 +627,67 @@ export function OptimizationPanel({
       )}
       {topology?.shell && (
         <>
-          <ShellPreview shell={topology.shell} />
+          <ShellPreview shell={topology.shell} thickness={topology.thickness} />
           <p>
-            目標体積率 {(topology.options.fraction * 100).toFixed(1)}% · 再構成後{' '}
-            {(
-              (100 * facetVolume(topology.shell) * topology.options.fraction) /
-              topology.volume
-            ).toFixed(1)}
-            %（{facetVolume(topology.shell).toFixed(1)} mm³）
+            立体 {topology.bodies} · 内殻 {topology.cavities} · しきい値{' '}
+            {topology.threshold.toPrecision(6)}
           </p>
+          <p>
+            目標体積率 {(topology.options.fraction * 100).toFixed(1)}% · 連続密度{' '}
+            {(topology.continuousFraction * 100).toFixed(2)}% · 外皮{' '}
+            {(100 * topology.fraction).toFixed(2)}%（{facetVolume(topology.shell).toFixed(1)} mm³）
+          </p>
+          <p>
+            再構成後 OCCT {((topology.cadFraction ?? 0) * 100).toFixed(2)}%（
+            {topology.cadVolume?.toFixed(2)} mm³）· 差 {((topology.cadDelta ?? 0) * 100).toFixed(2)}{' '}
+            ポイント
+          </p>
+          {topology.diagnostic && (
+            <p role="alert">
+              {topology.diagnostic} · 探索した最小差 {(topology.error * 100).toFixed(3)} ポイント
+            </p>
+          )}
+          {topology.fit && (
+            <p>
+              {topology.fit.kind} · 偏差上限 {topology.fit.deviation} mm · 体積差{' '}
+              {topology.fit.delta} mm³
+            </p>
+          )}
+          {topology.fitError && <p>曲面復元を見送り、三角形を保持しました。{topology.fitError}</p>}
+          {topology.reduction && (
+            <p>
+              {topology.reduction.before} → {topology.reduction.after} 面 · 偏差{' '}
+              {topology.reduction.maxDeviation} mm · 体積差 {topology.reduction.delta} mm³
+            </p>
+          )}
+          {topology.thickness && (
+            <p>
+              面中心の法線検査 · 赤（薄肉）{topology.thickness.thin.length} 面 · 黄（不明）
+              {topology.thickness.unknown.length} 面。最小肉厚の保証はありません。
+            </p>
+          )}
+          {topology.recheck && (
+            <details>
+              <summary>再解析の面対応</summary>
+              {[...topology.recheck.constraints, ...topology.recheck.loads].map(
+                (item) =>
+                  'targets' in item && (
+                    <p key={item.id}>
+                      {item.name} → {item.targets.length} 面（
+                      {item.targets.map((t) => t.ref.name.join('/')).join('、')}）
+                    </p>
+                  ),
+              )}
+            </details>
+          )}
+          {topology.recheck ? (
+            <p>
+              採用・保存後、このセッションで解析の作成元「再解析 {topology.bodyId}
+              」を選択してください。荷重と拘束の面対応を確認して再実行してください。
+            </p>
+          ) : (
+            <p>荷重・拘束を再指定してください（{topology.transferError}）。</p>
+          )}
         </>
       )}
       {topology?.shell && (
@@ -572,10 +695,7 @@ export function OptimizationPanel({
           type="button"
           onClick={() =>
             preview(
-              insertFacetSolid(
-                topology.shell!,
-                'topo-' + topology.meshHash.slice(7, 19) + '-' + Math.round(threshold * 10000),
-              ),
+              insertFacetSolid(topology.shell!, topology.bodyId),
               '材料配置 · ' + topology.shell!.triangles.length + ' 面の立体を追加',
             )
           }

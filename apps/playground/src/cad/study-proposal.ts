@@ -6,7 +6,10 @@ import {
 } from '@editor-platform/cad-core';
 
 // In-memory handoff only. No operation is read from imported Study JSON.
+type Recheck = import('@editor-platform/simulation-core').SimulationDocument;
+export const rechecks = new Map<string, Recheck>();
 export interface StudyProposal {
+  recheck?: Recheck;
   cadId: string;
   versionId: string;
   baseHash: string;

@@ -18,6 +18,7 @@ export function optimizeMaterial(
     fraction: number;
     iterations: number;
     preserve?: number[];
+    filterRadius?: number;
   },
 ) {
   const { mesh, material, solver } = input;
@@ -53,6 +54,33 @@ export function optimizeMaterial(
   const volume = gradients.map((gs) => gs.reduce((sum, g) => sum + g.det, 0) / (6 * gs.length));
   if (volume.some((v) => !(v > 0))) throw Error('mesh-quality');
   const total = volume.reduce((a, b) => a + b, 0);
+  const radius = options.filterRadius ?? 0;
+  if (!Number.isFinite(radius) || radius < 0) throw Error('filter-radius');
+  // Volume-weighted sensitivity filter in physical mm. Restrict the sweep by centroid x.
+  const centers = volume.map((_, i) =>
+    [0, 1, 2].map((k) =>
+      [0, 1, 2, 3].reduce((s, j) => s + mesh.nodes[mesh.elements[npe * i + j] * 3 + k] / 4, 0),
+    ),
+  );
+  const order = volume.map((_, i) => i).sort((a, b) => centers[a][0] - centers[b][0]);
+  let left = 0,
+    entries = 0;
+  const weights = volume.map(() => [] as [number, number][]);
+  if (radius)
+    for (const i of order) {
+      const p = centers[i];
+      while (centers[order[left]][0] < p[0] - radius) left++;
+      for (let k = left; k < n; k++) {
+        const j = order[k],
+          q = centers[j];
+        if (q[0] > p[0] + radius) break;
+        const w = radius - Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+        if (w > 0) {
+          if (++entries > 2000000) throw Error('filter-size');
+          weights[i].push([j, w * volume[j]]);
+        }
+      }
+    }
   const target = total * fraction;
   const retained = volume.reduce((sum, v, e) => (fixed.has(e) ? sum + v : sum), 0);
   const minimum = 0.01;
@@ -79,7 +107,7 @@ export function optimizeMaterial(
     history.push(compliance);
     if (step === iterations || change < 1e-3) break;
     // -dC/d(rho_e) per unit volume = 3 rho_e² (epsilon : D : epsilon).
-    const sensitivity = gradients.map(
+    const raw = gradients.map(
       (gs, e) =>
         gs.reduce((sum, { dN, det }) => {
           const grad = (i: number, j: number) =>
@@ -95,6 +123,17 @@ export function optimizeMaterial(
         (6 * gs.length * volume[e]),
     );
     // Optimality criteria with a move limit. Bisect the volume multiplier in log space.
+    const sensitivity = radius
+      ? weights.map((row, i) => {
+          let sum = 0,
+            weight = 0;
+          for (const [j, w] of row) {
+            sum += w * density[j] * raw[j];
+            weight += w;
+          }
+          return sum / (density[i] * weight);
+        })
+      : raw;
     const peak = sensitivity.reduce((a, b) => Math.max(a, b), 0);
     if (!(peak > 0 && Number.isFinite(peak))) throw Error('topology-energy');
     let low = -60,
@@ -117,6 +156,7 @@ export function optimizeMaterial(
   }
   return {
     density,
+    total,
     history,
     converged: change < 1e-3,
     volume: volume.reduce((s, v, e) => s + v * density[e], 0),

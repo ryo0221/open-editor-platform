@@ -25,3 +25,33 @@ it('refuses infeasible volume and failed inner solves', () => {
     ),
   ).toThrow('topology-solver');
 });
+
+for (const type of ['tet4', 'tet10'] as const)
+  it(
+    'filters sensitivities in mm on three ' + type + ' resolutions',
+    () => {
+      const rows = [];
+      for (const k of [2, 3, 4]) {
+        const mesh = boxTetMesh({ type, size: [40, 10, 10], divisions: [2 * k, k, 1] });
+        const pair = [0, 9].map((filterRadius) =>
+          optimizeMaterial(
+            { ...beam, mesh },
+            { fraction: 0.65, iterations: 8, preserve: [0], filterRadius },
+          ),
+        );
+        const [raw, filtered] = pair;
+        for (const out of pair) {
+          expect(out.volume).toBeCloseTo(2600, 6);
+          expect(out.density[0]).toBe(1);
+          expect(out.history.at(-1)!).toBeLessThan(out.history[0]);
+        }
+        const difference =
+          filtered.density.reduce((sum, x, i) => sum + Math.abs(x - raw.density[i]), 0) /
+          filtered.density.length;
+        expect(difference).toBeGreaterThan(0.001);
+        rows.push([type, k, raw.history.at(-1), filtered.history.at(-1), difference]);
+      }
+      if (process.env.CAD_VERIFY) process.stderr.write(JSON.stringify(rows)+'\n');
+    },
+    180000,
+  );

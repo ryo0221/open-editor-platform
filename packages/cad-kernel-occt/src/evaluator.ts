@@ -1,3 +1,4 @@
+import {fitFacets,facetRegions} from '@editor-platform/cad-core';
 import {
   atShare,
   bezierCurve,
@@ -4200,46 +4201,116 @@ export async function evaluateCad(
           throw new CadKernelError('input-tolerance', f.id);
     switch (f.type) {
       case 'facetSolid': {
-        const sewing = own(
-          new oc.BRepBuilderAPI_Sewing(
-            doc.kernelProfile.linearToleranceMm,
-            true,
-            true,
-            true,
-            false,
-          ),
-        );
-        const facets: unknown[] = [];
-        for (const triangle of f.args.triangles) {
-          const polygon = own(new oc.BRepBuilderAPI_MakePolygon_1());
-          for (const index of triangle) polygon.Add_1(pnt(...f.args.vertices[index]));
-          polygon.Close();
-          if (!polygon.IsDone()) throw new CadKernelError('sew-not-closed', f.id);
-          const face = own(new oc.BRepBuilderAPI_MakeFace_15(own(polygon.Wire()), true));
-          if (!face.IsDone()) throw new CadKernelError('sew-not-closed', f.id);
-          const original = own(face.Face());
-          facets.push(original);
-          sewing.Add(original);
+        const fit = f.args.fit ? fitFacets(f.args, ...f.args.fit) : undefined;
+        if (fit?.kind === 'cylinder' || fit?.kind === 'box') {
+          const { w, d, h } = fit;
+          const cylinder = fit.kind === 'cylinder';
+          const shape = own(
+            cylinder
+              ? own(new oc.BRepPrimAPI_MakeCylinder_1(fit.radius, h)).Shape()
+              : own(new oc.BRepPrimAPI_MakeBox_2(w, d, h)).Shape(),
+          );
+          return place(
+            named(
+              shape,
+              by([
+                [(c) => at(c[2], h, h), 'top'],
+                [(c) => at(c[2], 0, h), 'bottom'],
+                [(c) => !cylinder && at(c[0], 0, w), '-x'],
+                [(c) => !cylinder && at(c[0], w, w), '+x'],
+                [(c) => !cylinder && at(c[1], 0, d), '-y'],
+                [() => true, cylinder ? 'side' : '+y'],
+              ]),
+            ),
+            [0, 0, 0, 1],
+            cylinder ? fit.center : fit.origin,
+          );
         }
-        sewing.Perform(own(new oc.Message_ProgressRange_1()));
-        const shell = own(sewing.SewedShape());
-        if (
-          (shell as { ShapeType(): { value: number } }).ShapeType().value !==
-            oc.TopAbs_ShapeEnum.TopAbs_SHELL.value ||
-          freeEdges(shell).size ||
-          shapeMap(shell, 'TopAbs_FACE').Size() !== f.args.triangles.length
-        )
-          throw new CadKernelError('sew-not-closed', f.id);
-        const maker = own(new oc.BRepBuilderAPI_MakeSolid_3(own(oc.TopoDS.Shell_1(shell))));
+        const patches: unknown[] = [];
+        if (fit?.kind === 'spline') {
+          const { poles } = fit;
+          const top = [poles[0][0], poles[3][0], poles[3][3], poles[0][3]];
+          const base = top.map(([x, y]) => [x, y, fit.origin[2]] as Vec3);
+          const polygonFace = (points: Vec3[]) => {
+            const polygon = own(new oc.BRepBuilderAPI_MakePolygon_1());
+            for (const p of points) polygon.Add_1(pnt(...p));
+            polygon.Close();
+            const made = own(new oc.BRepBuilderAPI_MakeFace_15(own(polygon.Wire()), true));
+            if (!made.IsDone()) throw new CadKernelError('sew-not-closed', f.id);
+            return own(made.Face());
+          };
+          patches.push(polygonFace(base.slice().reverse()));
+          for (let i = 0; i < 4; i++) {
+            const j = (i + 1) % 4;
+            patches.push(polygonFace([base[i], base[j], top[j], top[i]]));
+          }
+          patches.push(
+            gordonFace(f, {
+              poles,
+              degree: 3,
+              uKnots: [0, 1],
+              vKnots: [0, 1],
+              uMults: [4, 4],
+              vMults: [4, 4],
+              gapMm: 0,
+              deviationMm: fit.deviation,
+            }).face,
+          );
+        }
+        const maker = own(new oc.BRepBuilderAPI_MakeSolid_1());
+        const images: unknown[] = [];
+        for (const indices of patches.length ? [[0, 1, 2, 3, 4, 5]] : facetRegions(f.args)[0]) {
+          const sewing = own(
+            new oc.BRepBuilderAPI_Sewing(
+              doc.kernelProfile.linearToleranceMm,
+              true,
+              true,
+              true,
+              false,
+            ),
+          );
+          const facets: unknown[] = [];
+          for (const index of indices) {
+            if (patches.length) {
+              facets.push(patches[index]);
+              sewing.Add(patches[index]);
+              continue;
+            }
+            const triangle = f.args.triangles[index];
+            const polygon = own(new oc.BRepBuilderAPI_MakePolygon_1());
+            for (const index of triangle) polygon.Add_1(pnt(...f.args.vertices[index]));
+            polygon.Close();
+            if (!polygon.IsDone()) throw new CadKernelError('sew-not-closed', f.id);
+            const face = own(new oc.BRepBuilderAPI_MakeFace_15(own(polygon.Wire()), true));
+            if (!face.IsDone()) throw new CadKernelError('sew-not-closed', f.id);
+            const original = own(face.Face());
+            facets.push(original);
+            sewing.Add(original);
+          }
+          sewing.Perform(own(new oc.Message_ProgressRange_1()));
+          const shell = own(sewing.SewedShape());
+          if (
+            (shell as { ShapeType(): { value: number } }).ShapeType().value !==
+              oc.TopAbs_ShapeEnum.TopAbs_SHELL.value ||
+            freeEdges(shell).size ||
+            shapeMap(shell, 'TopAbs_FACE').Size() !== indices.length
+          )
+            throw new CadKernelError('sew-not-closed', f.id);
+          maker.Add(own(oc.TopoDS.Shell_1(shell)));
+          facets.forEach((original, i) => {
+            images[indices[i]] = sewing.IsModifiedSubShape(original)
+              ? own(sewing.ModifiedSubShape(original))
+              : original;
+          });
+        }
         if (!maker.IsDone()) throw new CadKernelError('sew-not-closed', f.id);
         const result = named(own(maker.Solid()), () => null);
-        // Carry each original triangle through sewing history, independent of OCCT's map ordering.
-        facets.forEach((original, index) => {
-          const image = sewing.IsModifiedSubShape(original)
-            ? own(sewing.ModifiedSubShape(original))
-            : original;
+        images.forEach((image, index) => {
           const pos = result.faces.FindIndex(image);
-          if (pos > 0) result.names[pos - 1] = ['facet:' + index];
+          if (pos > 0)
+            result.names[pos - 1] = [
+              patches.length ? ['bottom', '-y', '+x', '+y', '-x', 'top'][index] : 'facet:' + index,
+            ];
         });
         return result;
       }

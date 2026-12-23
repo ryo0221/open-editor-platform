@@ -2594,31 +2594,48 @@ test('optimize a saved bar, review the candidate in CAD and undo its adoption', 
   expect(await length()).toBe(60);
 });
 
-test('SIMP reconstructs a named solid from the verified mesh and one undo removes it', async ({
-  page,
-}) => {
-  test.skip(!process.env.FEM_MESHER_DIST, 'Netgen build required');
-  test.setTimeout(900000);
-  const surface = await savedStudyBar(page);
-  const panel = surface.locator('.simulation-optimization');
-  await panel.getByLabel('方式').selectOption('topology');
-  await panel.getByLabel('体積率').fill('0.8');
-  await panel.getByLabel('反復上限').fill('150');
-  await panel.getByRole('button', { name: '最適化を実行' }).click();
-  const review = panel.getByRole('button', { name: '再構成をCADで確認' });
-  await expect(review).toBeVisible({ timeout: 600000 });
-  await expect(panel.getByRole('img')).toBeVisible();
-  await panel.screenshot({ path: test.info().outputPath('topology.png') });
-  await review.click();
-  await cadReady(page);
-  const proposal = page.getByLabel('最適化候補', { exact: true });
-  await proposal.getByRole('button', { name: 'CADに採用' }).click();
-  await expect(proposal).toHaveCount(0, { timeout: 180000 });
-  const feature = async () =>
-    ((await nativeArtifact(page)).draft.content as CadDocument).features.filter(
-      (f) => f.type === 'facetSolid',
-    );
-  expect(await feature()).toHaveLength(1);
-  await undoStudyAdoption(page);
-  expect(await feature()).toHaveLength(0);
-});
+for (const reject of [false, true])
+  test(
+    'SIMP reconstructs a named solid and ' + (reject ? 'rejects it' : 'one undo removes it'),
+    async ({ page }) => {
+      test.skip(!process.env.FEM_MESHER_DIST, 'Netgen build required');
+      test.setTimeout(900000);
+      const surface = await savedStudyBar(page);
+      const panel = surface.locator('.simulation-optimization');
+      await panel.getByLabel('方式').selectOption('topology');
+      await panel.getByLabel('体積率', { exact: true }).fill('0.8');
+      await panel.getByLabel('反復上限').fill('150');
+      await panel.getByRole('button', { name: '最適化を実行' }).click();
+      const review = panel.getByRole('button', { name: '再構成をCADで確認' });
+      await expect(review).toBeVisible({ timeout: 600000 });
+      await expect(panel.getByRole('img')).toBeVisible();
+      await expect(panel).toContainText('目標体積率 80.0%');
+      await expect(panel).toContainText('再構成後 OCCT 79.60%');
+      await expect(panel).toContainText('再解析の面対応');
+      await expect(panel).toContainText('再解析');
+      expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      const volume = panel.getByText(/再構成後 OCCT/);
+      await volume.scrollIntoViewIfNeeded();
+      await expect(volume).toBeInViewport();
+      await page.screenshot({ path: test.info().outputPath('topology.png') });
+      await review.click();
+      await cadReady(page);
+      const proposal = page.getByLabel('最適化候補', { exact: true });
+      const action = proposal.getByRole('button', { name: reject ? '却下' : 'CADに採用' });
+      await action.scrollIntoViewIfNeeded();
+      await expect(action).toBeInViewport({ ratio: 0.95 });
+      await action.click();
+      await expect(proposal).toHaveCount(0, { timeout: 180000 });
+      const feature = async () =>
+        ((await nativeArtifact(page)).draft.content as CadDocument).features.filter(
+          (f) => f.type === 'facetSolid',
+        );
+      if (reject) {
+        expect(await feature()).toHaveLength(0);
+        return;
+      }
+      expect(await feature()).toHaveLength(1);
+      await undoStudyAdoption(page);
+      expect(await feature()).toHaveLength(0);
+    },
+  );

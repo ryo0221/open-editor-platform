@@ -1,3 +1,4 @@
+import {rechecks} from '../cad/study-proposal';
 /**
  * R3e-4: the CAD versions a structural analysis analyses (docs/cad/r3-analysis.md, Native model:
  * one solid body of one saved CAD version, fixed by version and content hash). The Playground
@@ -20,6 +21,7 @@ export interface SimulationSourceChoice {
   bodyId: string;
   /** For the picker: the Artifact's name, the version's place and the body's name. */
   label: string;
+  recheck?:SimulationDocument;
   content: CadDocument;
 }
 
@@ -41,6 +43,26 @@ export function simulationSourceChoices(
       const content = v.content;
       if (!isCadDocument(content) || content.parts?.length || importsGeometry(content)) continue;
       // CR5e: a sheet too, analysed as a shell of the thickness the analysis gives it.
+      const next = rechecks.size ? rechecks.get(cadContentHash(content)) : undefined;
+      if (
+        next &&
+        next.source.artifactId === r.id &&
+        content.bodies.some((b) => b.id === next.source.bodyId && b.state === 'active')
+      )
+        out.push({
+          artifactId: r.id,
+          versionId: v.versionId,
+          bodyId: next.source.bodyId,
+          content,
+          label:
+            r.name +
+            ' · v' +
+            (i + 1) +
+            ' · 再解析 ' +
+            next.source.bodyId +
+            '（荷重・拘束を引き継ぐ）',
+          recheck: { ...structuredClone(next), source: { ...next.source, versionId: v.versionId } },
+        });
       for (const body of content.bodies)
         if (body.state === 'active')
           out.push({
@@ -65,7 +87,7 @@ export function simulationVersionChoices(
   doc: SimulationDocument,
 ): SimulationSourceChoice[] {
   return simulationSourceChoices(records.filter((r) => r.id === doc.source.artifactId)).filter(
-    (c) => c.bodyId === doc.source.bodyId && c.versionId !== doc.source.versionId,
+    (c) => !c.recheck && c.bodyId === doc.source.bodyId && c.versionId !== doc.source.versionId,
   );
 }
 

@@ -524,3 +524,42 @@ describe('CadCoordinator stored-size admission (CAD23)', () => {
     expect(session.canUndo).toBe(false);
   });
 });
+
+import { insertFacetSolid, type FacetShell, type Vec3 } from './index';
+
+it('adopts two separated solids or an analytic fit as one reversible operation', async () => {
+  for (const fit of [true, false]) {
+    const shell: FacetShell = { vertices: [], triangles: [] };
+    for (const x of fit ? [0] : [0, 20]) {
+      const start = shell.vertices.length;
+      for (const z of [0, 5])
+        shell.vertices.push([x, 0, z], [x + 5, 0, z], [x + 5, 5, z], [x, 5, z]);
+      for (const [a, b, c, d] of [
+        [0, 3, 2, 1],
+        [4, 5, 6, 7],
+        [0, 1, 5, 4],
+        [1, 2, 6, 5],
+        [2, 3, 7, 6],
+        [3, 0, 4, 7],
+      ])
+        for (const t of [
+          [a, b, c],
+          [a, c, d],
+        ])
+          shell.triangles.push(t.map((j) => start + j) as Vec3);
+    }
+    if (fit) shell.fit = [0.01, 0.01];
+    const { coordinator, kernel, session } = setup();
+    const before = cadContentHash(session.content),
+      n = session.content.bodies.length;
+    const ready = coordinator.prepare(insertFacetSolid(shell, 'recovered'));
+    await kernel.finish();
+    const proposal = await ready;
+    if (proposal.status !== 'ready') throw Error(proposal.status);
+    expect(coordinator.apply(proposal.ticket).status).toBe('applied');
+    expect(session.content.bodies.length).toBe(n + (fit ? 1 : 2));
+    session.undo();
+    expect(cadContentHash(session.content)).toBe(before);
+    expect(session.canUndo).toBe(false);
+  }
+});

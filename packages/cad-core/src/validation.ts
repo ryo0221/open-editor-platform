@@ -1,3 +1,4 @@
+import {fitFacets} from './surface-fit';
 import { facetProblem, type FacetShell } from './facets';
 import {
   geometryMaterialPreset,
@@ -1413,9 +1414,19 @@ function validateFeature(
   if (!record(a)) return void c.error('feature-args', ap);
   switch (f.type) {
     case 'facetSolid': {
-      c.keys(a, ['vertices', 'triangles'], ap);
-      const problem = facetProblem(a as unknown as FacetShell);
-      if (problem) c.error(problem, ap);
+      c.keys(a, ['vertices', 'triangles'], ap, ['fit']);
+      const shell = a as unknown as FacetShell;
+      const problem = facetProblem(shell, true);
+      if (problem) return void c.error(problem, ap);
+      if (a.fit !== undefined) {
+        if (!Array.isArray(a.fit) || a.fit.length !== 2)
+          return void c.error('fit-tolerance', ap);
+        try {
+          fitFacets(shell, a.fit[0], a.fit[1]);
+        } catch {
+          c.error('fit-tolerance', ap);
+        }
+      }
       return;
     }
     case 'box':

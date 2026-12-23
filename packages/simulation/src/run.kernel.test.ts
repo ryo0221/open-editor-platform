@@ -1,4 +1,15 @@
-import { topologyResult } from './reconstruction';
+import { reanalysis } from './reanalysis';
+import { type MappingRow } from '@editor-platform/simulation-core';
+import { boxTetMesh } from '@editor-platform/geometry-fem';
+import {
+  inspectThickness,
+  simplifyFacets,
+  fitFacets,
+  type FacetShell,
+  type Vec3,
+  f01Empty,
+} from '@editor-platform/cad-core';
+import { topologyResult, selectShell, materialShell } from './reconstruction';
 import type { ElasticInput } from '@editor-platform/geometry-fem';
 import { insertFacetSolid } from '@editor-platform/cad-core';
 import {
@@ -171,6 +182,124 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
     }
   }, 600000);
 
+  it('classifies voids and disjoint regions and regenerates fitted solids', async () => {
+    const box = (size: number, offset: number) => {
+      const mesh = boxTetMesh({ type: 'tet4', size: [size, size, size], divisions: [1, 1, 1] });
+      const s = materialShell(mesh, Array(6).fill(1), 0.5);
+      for (const p of s.vertices) for (let k = 0; k < 3; k++) p[k] += offset;
+      return s;
+    };
+    const combine = (inner: boolean) => {
+      const a = box(10, 0),
+        b = box(2, inner ? 4 : 12);
+      for (const t of b.triangles) {
+        if (inner) t.reverse();
+        a.triangles.push(t.map((j) => j + a.vertices.length) as Vec3);
+      }
+      a.vertices.push(...b.vertices);
+      return a;
+    };
+    async function check(s: FacetShell, volumes: number[]) {
+      const input = f01Empty();
+      const op = insertFacetSolid(s, 'part');
+      const built = applyCadOperation(input, op),
+        doc = JSON.parse(JSON.stringify(built));
+      expect(cadContentHash(doc)).toBe(cadContentHash(built));
+      const { evaluation, meshes } = await evaluateCad(oc, doc, cadContentHash(doc));
+      if (evaluation.status !== 'ok') throw Error(JSON.stringify(evaluation));
+      expect(Object.keys(evaluation.bodies)).toHaveLength(volumes.length);
+      volumes.forEach((vol, i) => {
+        const id = i ? 'part-' + i : 'part';
+        const body = evaluation.bodies[id];
+        if (body?.kind !== 'solid') throw Error('solid');
+        expect(body.volumeMm3).toBeCloseTo(vol, 4);
+        const table = meshes.find((m) => m.bodyId === id && !m.lod)!.topology;
+        expect(table.faces.every((f) => f.name)).toBe(true);
+      });
+    }
+    await check(combine(true), [992]);
+    await check(combine(false), [1000, 8]);
+    const plateMesh = boxTetMesh({ type: 'tet4', size: [10, 10, 2], divisions: [5, 5, 1] });
+    const plate = materialShell(plateMesh, Array(150).fill(1), 0.5);
+    const reduced = simplifyFacets(plate, new Set(), 100);
+    await check(reduced.shell, [200]);
+    const thickness = inspectThickness(reduced.shell, 2.1);
+    expect(thickness.thin.length).toBeGreaterThan(0);
+    expect(thickness.thin.every((i) => Math.abs(thickness.values[i]! - 2) < 1e-8)).toBe(true);
+    const flat = box(10, 0);
+    flat.fit = [1e-6, 1e-6];
+    await check(flat, [1000]);
+    const cyl: FacetShell = {
+      vertices: [
+        [0, 0, 0],
+        [0, 0, 10],
+      ],
+      triangles: [],
+      fit: [0.1, 20],
+    };
+    const n = 32;
+    for (let i = 0; i < n; i++) {
+      const t = (i * Math.PI * 2) / n,
+        x = 5 * Math.cos(t),
+        y = 5 * Math.sin(t);
+      cyl.vertices.push([x, y, 0], [x, y, 10]);
+      const a = 2 + 2 * i,
+        b = 2 + 2 * ((i + 1) % n);
+      cyl.triangles.push([0, b, a], [1, a + 1, b + 1], [a, b, b + 1], [a, b + 1, a + 1]);
+    }
+    expect(() => fitFacets(cyl, 0.001, 20)).toThrow('fit-tolerance');
+    await check(cyl, [250 * Math.PI]);
+    const grid = boxTetMesh({ type: 'tet4', size: [9, 9, 3], divisions: [3, 3, 1] });
+    const patch = materialShell(grid, Array(54).fill(1), 0.5);
+    for (const p of patch.vertices) if (p[2] === 3 && p[0] % 9 && p[1] % 9) p[2] += 0.3;
+    patch.fit = [0.4, 10];
+    const fit = fitFacets(patch, ...patch.fit);
+    expect(fit.kind).toBe('spline');
+    expect(fit.faces.length).toBe(patch.triangles.length);
+    await check(patch, [fit.volume]);
+  }, 240000);
+
+  it('rechecks split face loads on a reconstructed bar without analysing the overlapping source', async () => {
+    const { cad, doc } = optimizationFixture();
+    const mesh = boxTetMesh({ type: 'tet4', size: [60, 20, 20], divisions: [3, 1, 1] });
+    const field = selectShell(mesh, Array(18).fill(1), new Set(), 24000, {
+      threshold: 0.5,
+      fraction: 1,
+      iterations: 1,
+    });
+    const result = applyCadOperation(cad, insertFacetSolid(field.shell, 'output'));
+    const table = await tableOf(result, 'output');
+    const source = {
+      ...doc.source,
+      versionId: 'v2',
+      bodyId: 'output',
+      contentHash: cadContentHash(result),
+    };
+    const mapping: MappingRow[] = ['fix-left', 'tip-load'].map((owner, i) => ({
+      owner,
+      path: owner,
+      kind: 'face',
+      status: 'resolved',
+      analysis: [i],
+      stage: 'mesh',
+    }));
+    const transfer = (rows: MappingRow[]) =>
+      reanalysis(source, doc, 'static', rows, field.origins, table, 'output-placement');
+    expect(() => transfer([])).toThrow('missing-target');
+    expect(() => transfer([{ ...mapping[0], status: 'ambiguous' }, mapping[1]])).toThrow(
+      'ambiguous-target',
+    );
+    const next = transfer(mapping);
+    expect(next.constraints[0].targets.length).toBe(2);
+    expect(next.bodies).toBeUndefined();
+    const again = await runStudy(next, result, cadContentHash(result), 'static', table, env());
+    expect(again.status.status, JSON.stringify([again.failure, again.status.reasons])).toBe(
+      'verified',
+    );
+    expect(again.levels.every((level) => level.checks.every((c) => c.pass))).toBe(true);
+    const undone = await runStudy(next, cad, cadContentHash(cad), 'static', table, env());
+    expect(undone.status.status).toBe('failed');
+  }, 300000);
   it('reconstructs a verified axial bar from Netgen densities into a separate OCCT solid', async () => {
     const { cad, doc } = optimizationFixture();
     const table = await tableOf(cad, 'bar');
@@ -183,18 +312,60 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
     });
     expect(run.status.status, JSON.stringify(run.status.reasons)).toBe('verified');
     const start = performance.now();
-    const field = topologyResult(input!, { fraction: 0.8, threshold: 0.5, iterations: 150 });
+    const field = topologyResult(input!, {
+      fraction: 0.8,
+      threshold: 0.5,
+      iterations: 150,
+      automatic: true,
+      tolerance: 0.01,
+    });
     const solveMs = performance.now() - start;
     expect(field.history.at(-1)!).toBeLessThan(field.history[0]);
     expect(field.shell, field.diagnostic).toBeDefined();
     const op = insertFacetSolid(field.shell!, 'output');
     const result = applyCadOperation(cad, op);
-    const { evaluation } = await evaluateCad(oc, result, cadContentHash(result));
+    const { evaluation, meshes } = await evaluateCad(oc, result, cadContentHash(result));
     if (evaluation.status !== 'ok') throw Error(evaluation.code);
     const b = evaluation.bodies.output;
     if (b?.kind !== 'solid') throw Error('no solid');
     expect(b.volumeMm3).toBeGreaterThan(0);
     expect(b.volumeMm3).toBeLessThan(60 * 20 * 20);
+
+    if (!field.shell) throw Error(field.diagnostic);
+    const raw = selectShell(
+      input!.mesh,
+      field.density,
+      new Set(field.preserve),
+      field.designVolume,
+      { ...field.options, automatic: false },
+    );
+    expect(raw.fraction).toBeCloseTo(0.909, 2);
+    expect(Math.abs(b.volumeMm3 / 24000 - 0.8)).toBeLessThanOrEqual(0.01);
+    if (process.env.CAD_VERIFY)
+      process.stderr.write(
+        JSON.stringify({
+          threshold: field.threshold,
+          shell: field.fraction,
+          volume: b.volumeMm3,
+          raw: raw.fraction,
+          facets: field.shell.triangles.length,
+        }) + '\n',
+      );
+    const target = meshes.find((m) => m.bodyId === 'output' && !m.lod)!.topology;
+    const next = reanalysis(
+      { ...doc.source, versionId: 'v2', bodyId: 'output', contentHash: cadContentHash(result) },
+      doc,
+      'static',
+      run.mapping,
+      field.origins,
+      target,
+      'output-placement',
+    );
+    expect(next.runs).toBeUndefined();
+    const again = await runStudy(next, result, cadContentHash(result), 'static', target, env());
+    // The clipped bar contains slivers. Refuse it before solving; never reuse the original result.
+    expect(again.failure?.code).toBe('mesh-quality');
+    expect(again.status.status).toBe('failed');
     if (process.env.CAD_STUDY_TIMINGS === '1')
       process.stderr.write(
         JSON.stringify({

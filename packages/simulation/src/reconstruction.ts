@@ -1,4 +1,13 @@
-import { facetProblem, type FacetShell, type Vec3 } from '@editor-platform/cad-core';
+import {
+  fitFacets,
+  facetRegions,
+  facetVolume,
+  simplifyFacets,
+  inspectThickness,
+  facetProblem,
+  type FacetShell,
+  type Vec3,
+} from '@editor-platform/cad-core';
 import {
   checkFemMesh,
   optimizeMaterial,
@@ -13,12 +22,15 @@ import {
 /** Piecewise linear isosurface of the corner-averaged element field.
  * Clip exterior faces as well, so material reaching the design boundary closes.
  * Each intersection is shared by mesh edge identity, never by proximity. */
-export function materialShell(
+function extract(
   mesh: FemMesh,
   density: ArrayLike<number>,
   threshold: number,
   protectedCells: ReadonlySet<number> = new Set(),
-): FacetShell {
+  simplify = false,
+  deviation = 1e-7,
+  volumeTolerance = 1e-5,
+) {
   checkFemMesh(mesh);
   const stride = nodesPerElement(mesh.type),
     n = mesh.elements.length / stride;
@@ -56,12 +68,24 @@ export function materialShell(
     ids.set(key, vertices.length);
     return vertices.push(p) - 1;
   }
-  function emit(loop: number[]) {
+  const origins: number[] = [],
+    locked = new Set<number>();
+  function emit(loop: number[], tag = -1, lock = false) {
+    if (lock) for (const j of loop) locked.add(j);
+    for (let i = 2; i < loop.length; i++) origins.push(tag);
     for (let i = 2; i < loop.length; i++) triangles.push([loop[0], loop[i - 1], loop[i]]);
-    if (triangles.length > 8192) throw Error('facet-count');
+    if (triangles.length > (simplify ? 65536 : 8192))
+      throw Error(
+        'facet-count: ≥' +
+          triangles.length +
+          ' faces / ' +
+          vertices.length +
+          ' vertices; limit 8192. メッシュを粗くしてください',
+      );
   }
-  const boundary = new Set(
-    Array.from(mesh.boundary.elements, (e, i) => 4 * e + mesh.boundary.localFaces[i]),
+  const boundary = new Map<number, number>();
+  mesh.boundary.elements.forEach((e, i) =>
+    boundary.set(4 * e + mesh.boundary.localFaces[i], mesh.boundary.tags[i]),
   );
   for (let e = 0; e < n; e++) {
     const cut = new Map<number, number>();
@@ -83,7 +107,7 @@ export function materialShell(
       }
       // Reverse the clipped face's new edge on the cap.
       if (start !== undefined && end !== undefined) cut.set(start, end);
-      if (exposed) emit(loop);
+      if (exposed) emit(loop, boundary.get(e * 4 + f), protectedCells.has(e));
     }
     if (cut.size) {
       const loop: number[] = [];
@@ -98,17 +122,106 @@ export function materialShell(
       emit(loop);
     }
   }
-  const shell = { vertices, triangles };
+  if (!triangles.length) throw Error('facet-empty: しきい値を下げてください');
+  const shell: FacetShell = { vertices, triangles };
+  if (simplify && (triangles.length > 8192 || vertices.length > 8192)) {
+    const {
+      shell: small,
+      kept,
+      ...reduction
+    } = simplifyFacets(shell, locked, 8192, deviation, volumeTolerance);
+    return { shell: small, origins: kept.map((i) => origins[i]), reduction };
+  }
   const issue = facetProblem(shell);
   if (issue) throw Error(issue);
-  return shell;
+  return { shell, origins, reduction: undefined };
 }
 
-export type TopologyResult = ReturnType<typeof topologyResult>;
-export function topologyResult(
-  input: ElasticInput,
-  options: { fraction: number; iterations: number; threshold: number },
+export function materialShell(
+  mesh: FemMesh,
+  density: ArrayLike<number>,
+  threshold: number,
+  protectedCells?: ReadonlySet<number>,
+): FacetShell {
+  return extract(mesh, density, threshold, protectedCells).shell;
+}
+export interface TopologyOptions {
+  fraction: number;
+  iterations: number;
+  threshold: number;
+  automatic?: boolean;
+  tolerance?: number;
+  filterRadius?: number;
+  minimumWall?: number;
+  simplify?: boolean;
+  fit?: boolean;
+  deviation?: number;
+  volumeTolerance?: number;
+}
+export function selectShell(
+  mesh: FemMesh,
+  density: ArrayLike<number>,
+  preserve: Set<number>,
+  total: number,
+  options: TopologyOptions,
 ) {
+  const tolerance = options.tolerance ?? 0.01;
+  if (
+    !(
+      tolerance >= 0 &&
+      tolerance <= 1 &&
+      total > 0 &&
+      options.threshold > 0 &&
+      options.threshold < 1
+    )
+  )
+    throw Error('volume-settings');
+  let low = 0,
+    high = 1,
+    reason = 'volume-unreachable';
+  let best:
+    | (ReturnType<typeof extract> & { threshold: number; fraction: number; error: number })
+    | undefined;
+  for (let i = 0; i < (options.automatic ? 24 : 1); i++) {
+    const threshold = i === 0 ? options.threshold : i < 16 ? (low + high) / 2 : (i - 15) / 9;
+    try {
+      const candidate = extract(
+        mesh,
+        density,
+        threshold,
+        preserve,
+        options.simplify,
+        options.deviation,
+        options.volumeTolerance,
+      );
+      const fraction = facetVolume(candidate.shell) / total,
+        error = Math.abs(fraction - options.fraction);
+      if (!best || error < best.error) best = { ...candidate, threshold, fraction, error };
+      if (error <= tolerance) break;
+      if (fraction > options.fraction) low = threshold;
+      else high = threshold;
+    } catch (e) {
+      reason = (e as Error).message;
+      if (reason.startsWith('facet-empty')) high = threshold;
+      else if (reason === 'threshold-on-vertex') low = threshold + 1e-9;
+      else if (i < 16) high = threshold;
+    }
+  }
+  if (!best) throw Error(reason);
+  return {
+    ...best,
+    diagnostic:
+      best.error > tolerance ? '目標許容差外（保護領域・有効な外皮の制約） ' + reason : undefined,
+  };
+}
+export type TopologyResult = ReturnType<typeof topologyResult>;
+export function topologyResult(input: ElasticInput, options: TopologyOptions) {
+  if (
+    ![options.minimumWall ?? 0, options.volumeTolerance ?? 0, options.deviation ?? 0].every(
+      (x) => Number.isFinite(x) && x >= 0,
+    )
+  )
+    throw Error('topology-tolerance');
   const { mesh } = input;
   const tags = new Set([
     ...input.constraints.flatMap((c) => c.faces),
@@ -135,19 +248,53 @@ export function topologyResult(
   const out = optimizeMaterial(input, { ...options, preserve: [...preserve] });
   const metadata = {
     meshHash,
+    recheck: undefined as import('@editor-platform/simulation-core').SimulationDocument | undefined,
+    transferError: undefined as string | undefined,
+    preserve: [...preserve],
     options,
     converged: out.converged,
     history: out.history,
     volume: out.volume,
+    designVolume: out.total,
+    continuousFraction: out.volume / out.total,
+    cadVolume: undefined as number | undefined,
+    cadFraction: undefined as number | undefined,
+    cadDelta: undefined as number | undefined,
     density: Array.from(out.density),
   };
   if (!out.converged)
     return { ...metadata, diagnostic: 'topology-not-converged', shell: undefined };
   try {
+    const selected = selectShell(mesh, out.density, preserve, out.total, options);
+    const regions = facetRegions(selected.shell);
+    let fit: ReturnType<typeof fitFacets> | undefined, fitError: string | undefined;
+    if (options.fit)
+      try {
+        if (regions.length !== 1 || regions[0].length !== 1) throw Error('fit-multiple-shells');
+        const limits: [number, number] = [options.deviation ?? 0.1, options.volumeTolerance ?? 1];
+        fit = fitFacets(selected.shell, ...limits);
+        if (
+          selected.error <= (options.tolerance ?? 0.01) &&
+          Math.abs(fit.volume / out.total - options.fraction) > (options.tolerance ?? 0.01)
+        ) {
+          fit = undefined;
+          throw Error('fit-volume-fraction');
+        }
+        selected.shell.fit = limits;
+      } catch (e) {
+        fitError = (e as Error).message;
+      }
     return {
       ...metadata,
-      shell: materialShell(mesh, out.density, options.threshold, preserve),
-      diagnostic: undefined,
+      ...selected,
+      fit,
+      fitError,
+      bodyId: 'topo-' + meshHash.slice(7, 19) + '-' + Math.round(selected.threshold * 1e8),
+      bodies: regions.length,
+      cavities: regions.reduce((n, r) => n + r.length - 1, 0),
+      thickness: options.minimumWall
+        ? inspectThickness(selected.shell, options.minimumWall)
+        : undefined,
     };
   } catch (e) {
     return { ...metadata, diagnostic: (e as Error).message, shell: undefined };
