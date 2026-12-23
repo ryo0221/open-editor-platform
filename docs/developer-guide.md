@@ -160,12 +160,14 @@ npm run test:e2e:compare -- work/e2e/branch.json work/e2e/main.json
 
 夜間の全件実行は[`scripts/e2e/nightly.mjs`](../scripts/e2e/nightly.mjs)の4つのグループに分かれ、別々のクラウド環境で同時に流します。4コアでそれぞれ約1.5時間です（2026-11-22にmain 96878abで`--trace off`で測定）。
 
-| グループ | 内容                                                                                           | 目安 |
-| -------- | ---------------------------------------------------------------------------------------------- | ---- |
-| 1        | `office`と`engineering`                                                                        | 63分 |
-| 2        | 名前付きスイート、`tests/e2e`の外にspecがあるスイート、`character-playground`                  | 67分 |
-| 3        | `cad-playground`の車1台分（テスト名`(CR7b`〜`(CR7g`）、`simulation-playground`、`drawing-sets` | 89分 |
-| 4        | `cad-playground`の残り（時計など）                                                             | 72分 |
+| グループ | 内容                                                                                                                   | 目安     |
+| -------- | ---------------------------------------------------------------------------------------------------------------------- | -------- |
+| 1        | `office`と`engineering`                                                                                                | 63分     |
+| 2        | 名前付きスイート、`tests/e2e`の外にspecがあるスイート、`character-playground`、`simulation-playground`、`drawing-sets` | 80〜95分 |
+| 3        | `cad-playground`の車1台分（テスト名`(CR7b`〜`(CR7g`）                                                                  | 45〜80分 |
+| 4        | `cad-playground`の残り（時計など）                                                                                     | 72分     |
+
+`simulation-playground`と`drawing-sets`は2026-12-24にグループ3から2へ移しました。車と同じ環境では、遅い晩に2時間の上限を超えたためです（12-22の晩110分、12-23の晩は120分でCR5f-11の途中で止まりました）。
 
 ```sh
 npm run test:e2e:nightly -- 2 --setup --previous work/e2e/nightly/failures-2.txt

@@ -11,7 +11,8 @@ import { runErrors, testStatuses } from './compare.mjs';
 import { femMesherBuild } from '../fem-mesher/build.mjs';
 
 // The nightly full browser run, in four groups that each fit in about 90 minutes on a
-// 4-core cloud machine (measured 2026-11-22 on main 96878ab with --trace off). The groups
+// 4-core cloud machine (measured 2026-11-22 on main 96878ab with --trace off; simulation and
+// drawing sets moved from group 3 to group 2 on 2026-12-24 after group 3 hit the 2-hour cap). The groups
 // start at the same time on separate machines; each writes a Markdown summary.
 //
 //   node scripts/e2e/nightly.mjs <group> [--setup] [--previous <failures.txt>] [--out <dir>]
@@ -106,6 +107,13 @@ export function nightlyGroups(root) {
           suite: 'engineering-heavy',
           args: ['tests/e2e/character-playground.spec.ts'],
         },
+        // In group 3 beside the car this step pushed the group past the 2-hour cap on a slow
+        // night (12-22: 110 min, 12-23: stopped at 120 in CR5f-11); group 2 had about 55 min.
+        {
+          name: 'simulation-drawing',
+          suite: 'engineering-heavy',
+          args: ['tests/e2e/simulation-playground.spec.ts', 'tests/e2e/drawing-sets.spec.ts'],
+        },
       ],
     },
     3: {
@@ -115,11 +123,6 @@ export function nightlyGroups(root) {
           name: 'cad-playground-car',
           suite: 'engineering-heavy',
           args: [cadPlayground, '--grep', cadCar],
-        },
-        {
-          name: 'simulation-drawing',
-          suite: 'engineering-heavy',
-          args: ['tests/e2e/simulation-playground.spec.ts', 'tests/e2e/drawing-sets.spec.ts'],
         },
       ],
     },
