@@ -1,4 +1,4 @@
-import { conditionFacets, refineFacets } from './facet-mesh';
+import { conditionFacets, refineFacets, referenceReport, type FacetReference } from './facet-mesh';
 import type {
   CadDocument,
   CadSpotWeldPoints,
@@ -117,6 +117,8 @@ import {
  * goes in a Worker, in Node tests or on a Host; this module holds no module of its own.
  */
 export interface RunEnvironment {
+  /** Trusted offline levels for one immutable, untransformed planar solid. */
+  reference?: FacetReference;
   /** Worker-local copy of each resolved static level, used only after verification. */
   onStaticInput?(input: ElasticInput): void;
   /** The analysis surface of the source body (the kernel's `evaluateCad` `analysisSurface`). */
@@ -237,6 +239,7 @@ export interface RunLevel {
     deviation: number;
     worst?: number[];
     fixedNodes?: number;
+    referenceHash?: string;
     volume: number;
     radius: number;
     angle: number;
@@ -796,6 +799,7 @@ export async function runStudy(
 
     await step('mesh');
     let report: MeshReport;
+    let exact: MeshReport | undefined;
     try {
       const sizing: MesherSettings = {
         type: 'tet10',
@@ -803,7 +807,53 @@ export async function runStudy(
         minSize: settings.minSize,
         grading: settings.grading,
       };
-      const original = conditioned ? undefined : env.mesh(surface, sizing);
+      const useReference =
+        doc.mesh.facetToleranceMm === 0 &&
+        env.reference &&
+        study.kind === 'linear-static' &&
+        !doc.mesh.local.length &&
+        !preparation.removeFaces.length &&
+        !preparation.removeHolesBelow &&
+        !preparation.removeFilletsBelow &&
+        !doc.masses?.length &&
+        !doc.overrides?.length;
+      if (useReference && env.reference) {
+        const body = cad.bodies.find((b) => b.id === doc.source.bodyId);
+        const placed = cad.features.find((f) => f.id === body?.resultFeatureId);
+        const facet =
+          placed?.type === 'transform'
+            ? cad.features.find((f) => f.id === placed.inputFeatureIds[0])
+            : undefined;
+        if (
+          facet?.type === 'facetSolid' &&
+          !facet.args.fit &&
+          JSON.stringify(facet.args.vertices) === JSON.stringify(env.reference.shell.vertices)
+        ) {
+          const present = new Set(surface.faces);
+          const rows = buildMapping(
+            doc,
+            table,
+            surface.history,
+            { faces: (t) => present.has(t), edges: () => false },
+            context,
+          );
+          if (
+            !mappingReady(rows) ||
+            rows.some((row) => row.kind !== 'face' || !row.analysis.length)
+          )
+            return failed('mapping', 'reference requires resolved faces', level);
+          exact = referenceReport(
+            env.reference,
+            level,
+            surface,
+            facet.args,
+            new Set(rows.flatMap((r) => r.analysis)),
+          );
+          if (level && exact.mesh.elements.length / 10 <= levels[level - 1].elements)
+            return failed('mesh-quality', 'reference refinement stalled', level);
+        }
+      }
+      const original = conditioned ? undefined : (exact ?? env.mesh(surface, sizing));
       if (
         !conditioned &&
         level === 0 &&
@@ -815,6 +865,7 @@ export async function runStudy(
         !preparation.removeFilletsBelow &&
         !doc.masses?.length &&
         !doc.overrides?.length &&
+        !exact &&
         original &&
         meshShapeQuality(original.mesh).below.length
       ) {
@@ -1261,6 +1312,7 @@ export async function runStudy(
         deviation: conditioned?.deviation ?? 0,
         worst: conditioned?.worst,
         fixedNodes: conditioned?.protectedCount,
+        ...(exact && env.reference?.sourceHash ? { referenceHash: env.reference.sourceHash } : {}),
         volume: femVolume(mesh),
         radius: shape.minRadiusRatio,
         angle: shape.minDihedralDeg,
@@ -1289,6 +1341,9 @@ export async function runStudy(
           name: 'quality',
           pass: report.minJacobian >= curvedJacobianMin,
           detail:
+            (exact
+              ? `constrained reference, plane error ${env.reference!.levels[level].planeErrorMm} mm, area error ${env.reference!.levels[level].areaErrorMm2} mm²; `
+              : '') +
             (conditioned
               ? `facet remesh, deviation ${conditioned.deviation} mm, volume ${conditioned.target + conditioned.delta} mm³, `
               : '') +

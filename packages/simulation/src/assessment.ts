@@ -1,5 +1,16 @@
+import { simulationInputHash, type SimulationDocument } from '@editor-platform/simulation-core';
 import { principalOf, type FemMesh } from '@editor-platform/geometry-fem';
 import type { RunLevel, StudyRun } from './run';
+
+// The number of completed refinements may differ across boundary trials.
+// Retain the actual level settings in each result, and reset on any physical input change.
+export function boundaryStudyKey(doc: SimulationDocument, studyId: string) {
+  const copy = structuredClone(doc);
+  copy.mesh.facetToleranceMm = 0;
+  const study = copy.studies.find((s) => s.id === studyId);
+  if (study) study.convergence.levels = 2;
+  return studyId + simulationInputHash(copy);
+}
 
 // Flat, bounded trace for the versioned result. Coordinates in mm, stress in MPa.
 export function peakTrace(mesh: FemMesh, vm: Float64Array, stress: Float64Array, u: Float64Array) {
@@ -87,8 +98,38 @@ function principalStable(run: StudyRun, tol: number) {
   );
 }
 
+// A failed stress convergence check does not invalidate a separately
+// converged displacement. Never use a failed quality or equilibrium check.
+function displacementReady(run: StudyRun, tol: number) {
+  const [a, b] = run.levels.slice(-2);
+  if (!a || !b || run.failure || !b.trace) return false;
+  const ok =
+    run.status.status === 'verified' ||
+    (run.status.status === 'reference' &&
+      run.status.reasons.length > 0 &&
+      run.status.reasons.every((reason) => reason.startsWith('convergence:')));
+  const x = a.metrics['max-displacement'],
+    y = b.metrics['max-displacement'];
+  return (
+    ok &&
+    [a, b].every((l) => l.checks?.every((c) => c.pass) ?? run.status.status === 'verified') &&
+    x != null &&
+    y != null &&
+    Number.isFinite(x) &&
+    Number.isFinite(y) &&
+    Math.abs(x - y) <= tol * Math.max(Math.abs(x), Math.abs(y))
+  );
+}
+
 export function compareBoundaries(runs: StudyRun[], tol: number) {
-  const ref = runs.find((r) => r.levels[0]?.settings.facetToleranceMm === 0 && stable(r, tol));
+  const exact = runs.filter(
+    (r) =>
+      r.levels.length >= 2 &&
+      r.levels.every((l) => l.settings.facetToleranceMm === 0 && !l.boundaryAudit?.deviation),
+  );
+  const ref = exact.find((r) => stable(r, tol));
+  const displacementRef = exact.find((r) => displacementReady(r, tol))?.levels.at(-1);
+
   return runs.map((r) => {
     const level = r.levels.at(-1);
     const principalConverged = stable(r, tol) && principalStable(r, tol);
@@ -100,9 +141,15 @@ export function compareBoundaries(runs: StudyRun[], tol: number) {
       principalConverged &&
       (!level?.boundaryAudit?.deviation ||
         (principalDeltaMPa !== null &&
-          Math.abs(principalDeltaMPa) <= tol * Math.abs(level.trace![4])));
-    const delta = (key: 'max-von-mises' | 'max-displacement') =>
-      ref && stable(r, tol) ? level!.metrics[key]! - ref.levels.at(-1)!.metrics[key]! : null;
+          Math.abs(principalDeltaMPa) <= tol * Math.abs(ref!.levels.at(-1)!.trace![4])));
+    const displacementDeltaMm =
+      displacementRef && displacementReady(r, tol)
+        ? level!.metrics['max-displacement']! - displacementRef.metrics['max-displacement']!
+        : null;
+    const stressDeltaMPa =
+      ref && stable(r, tol)
+        ? level!.metrics['max-von-mises']! - ref.levels.at(-1)!.metrics['max-von-mises']!
+        : null;
     const reference = ref?.levels.at(-1);
     const relative = (difference: number | null, value?: number) => {
       if (
@@ -115,8 +162,8 @@ export function compareBoundaries(runs: StudyRun[], tol: number) {
       return value === 0 ? (difference === 0 ? 0 : null) : Math.abs(difference / value);
     };
     const relativeToReference = {
-      vonMises: relative(delta('max-von-mises'), reference?.metrics['max-von-mises']),
-      displacement: relative(delta('max-displacement'), reference?.metrics['max-displacement']),
+      vonMises: relative(stressDeltaMPa, reference?.metrics['max-von-mises']),
+      displacement: relative(displacementDeltaMm, displacementRef?.metrics['max-displacement']),
       principal: relative(principalDeltaMPa, reference?.trace?.[4]),
     };
     const peakShiftMm =
@@ -125,6 +172,12 @@ export function compareBoundaries(runs: StudyRun[], tol: number) {
         : null;
     return {
       relativeToReference,
+      withinTolerance: Object.fromEntries(
+        Object.entries(relativeToReference).map(([metric, value]) => [
+          metric,
+          value === null ? null : value <= tol,
+        ]),
+      ),
       peakShiftMm,
       limit: level?.settings.facetToleranceMm,
       status: r.status,
@@ -132,8 +185,8 @@ export function compareBoundaries(runs: StudyRun[], tol: number) {
       levels: r.levels,
       principalDeltaMPa,
       principalReady,
-      stressDeltaMPa: delta('max-von-mises'),
-      displacementDeltaMm: delta('max-displacement'),
+      stressDeltaMPa,
+      displacementDeltaMm,
     };
   });
 }

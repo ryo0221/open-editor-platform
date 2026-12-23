@@ -26,7 +26,10 @@ export function femDevelopmentMesher(dist = process.env.FEM_MESHER_DIST, spec = 
     routes.set('/fem-mesher/fem-mesher.wasm', path.join(dist, spec.wasm));
     if (existsSync(path.join(dist, 'NOTICE.txt')))
       routes.set('/fem-mesher/NOTICE.txt', path.join(dist, 'NOTICE.txt'));
+    const reference = process.env.FEM_REFERENCE_BUNDLE;
+    if (reference) routes.set('/fem-mesher/reference.json', reference);
     build = {
+      ...(reference ? { referenceHash: sha256(reference) } : {}),
       buildHash: `sha256:${sha}`,
       moduleUrl: '/fem-mesher/fem-mesher.mjs',
       wasmUrl: '/fem-mesher/fem-mesher.wasm',
@@ -35,7 +38,11 @@ export function femDevelopmentMesher(dist = process.env.FEM_MESHER_DIST, spec = 
   const serve = (req, res, next) => {
     const file = routes.get((req.url ?? '').split('?')[0]);
     if (!file) return next();
-    const type = { '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8' };
+    const type = {
+      '.json': 'application/json',
+      '.wasm': 'application/wasm',
+      '.txt': 'text/plain; charset=utf-8',
+    };
     res.setHeader('Content-Type', type[path.extname(file)] ?? 'text/javascript');
     createReadStream(file).pipe(res);
   };

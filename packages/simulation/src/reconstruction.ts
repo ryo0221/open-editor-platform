@@ -135,13 +135,20 @@ function extract(
     return {
       shell: small,
       origins: kept.map((i) => origins[i]),
+      lockedFaces: kept.map((i) => triangles[i].every((j) => locked.has(j))),
       reduction,
       wallBefore: minimumWall ? inspectThickness(shell, minimumWall, 2) : undefined,
     };
   }
   const issue = facetProblem(shell);
   if (issue) throw Error(issue);
-  return { shell, origins, reduction: undefined, wallBefore: undefined };
+  return {
+    shell,
+    origins,
+    lockedFaces: triangles.map((t) => t.every((j) => locked.has(j))),
+    reduction: undefined,
+    wallBefore: undefined,
+  };
 }
 
 export function materialShell(
@@ -187,7 +194,11 @@ export function selectShell(
     high = 1,
     reason = 'volume-unreachable';
   let best:
-    | (ReturnType<typeof extract> & { threshold: number; fraction: number; error: number })
+    | (ReturnType<typeof extract> & {
+        threshold: number;
+        fraction: number;
+        error: number;
+      })
     | undefined;
   for (let i = 0; i < (options.automatic ? 24 : 1); i++) {
     const threshold = i === 0 ? options.threshold : i < 16 ? (low + high) / 2 : (i - 15) / 9;
@@ -272,7 +283,11 @@ export function topologyResult(input: ElasticInput, options: TopologyOptions) {
     density: Array.from(out.density),
   };
   if (!out.converged)
-    return { ...metadata, diagnostic: 'topology-not-converged', shell: undefined };
+    return {
+      ...metadata,
+      diagnostic: 'topology-not-converged',
+      shell: undefined,
+    };
   try {
     const selected = selectShell(mesh, out.density, preserve, out.total, options);
     const regions = facetRegions(selected.shell);
@@ -281,7 +296,26 @@ export function topologyResult(input: ElasticInput, options: TopologyOptions) {
       try {
         if (regions.length !== 1 || regions[0].length !== 1) throw Error('fit-multiple-shells');
         const limits: [number, number] = [options.deviation ?? 0.1, options.volumeTolerance ?? 1];
-        fit = fitFacets(selected.shell, ...limits);
+        const candidate = fitFacets(selected.shell, ...limits);
+        // A changed analytic or curved patch must not replace a preserved load/support facet.
+        if (
+          candidate.deviation > 1e-9 &&
+          selected.shell.triangles.some((_, i) => {
+            if (!selected.lockedFaces[i]) return false;
+            const face = candidate.faces[i];
+            if (candidate.kind === 'spline') return face === 'top';
+            if (candidate.kind === 'cylinder') return face === 'side';
+            if (!face.startsWith('patch:')) return false;
+            const net = candidate.patches![Number(face.slice(6))];
+            return (
+              Math.hypot(
+                ...net[0][0].map((q, k) => q + net[3][3][k] - net[0][3][k] - net[3][0][k]),
+              ) > 1e-9
+            );
+          })
+        )
+          throw Error('fit-protected-face');
+        fit = candidate;
         if (
           selected.error <= (options.tolerance ?? 0.01) &&
           Math.abs(fit.volume / out.total - options.fraction) > (options.tolerance ?? 0.01)

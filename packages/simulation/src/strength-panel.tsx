@@ -50,15 +50,10 @@ export function StrengthPanel({
       boundary.relativeToReference.displacement <= tolerance &&
       (s.mode !== 'brittle' ||
         (boundary.relativeToReference.principal != null &&
-          boundary.relativeToReference.principal <= tolerance)) &&
-      boundary.stressDeltaMPa != null &&
-      Math.abs(boundary.stressDeltaMPa) <=
-        tolerance * Math.abs(last?.metrics['max-von-mises'] ?? 0) &&
-      boundary.displacementDeltaMm != null &&
-      Math.abs(boundary.displacementDeltaMm) <=
-        tolerance * Math.abs(last?.metrics['max-displacement'] ?? 0));
+          boundary.relativeToReference.principal <= tolerance)));
   const reconstructed = doc.mesh.facetToleranceMm !== undefined;
   const holds = [
+    ...(growth.suspect ? ['suspected-singularity'] : []),
     ...(!reliable ? ['unverified-analysis'] : []),
     ...(growth.unresolved ? ['unresolved-peak'] : []),
     ...(!boundaryReady ? ['boundary-unverified'] : []),
@@ -81,6 +76,7 @@ export function StrengthPanel({
     source: doc.source,
     s,
     result,
+    builds: run?.builds,
     holds,
     tolerance,
     relativeDenominator: 'absolute unadjusted reference; 0/0 = 0, nonzero/0 = unavailable',
@@ -151,19 +147,31 @@ export function StrengthPanel({
       {growth.steps.map((step, i) => (
         <p key={i}>
           段階 {i + 2} ·{' '}
-          {{ moved: 'ピーク移動', stalled: '局所寸法が停滞', refined: '局所寸法が縮小' }[step]} ·
-          移動 {growth.drift[i].toPrecision(4)} mm
+          {
+            {
+              moved: 'ピーク移動',
+              stalled: '局所寸法が停滞',
+              refined: '局所寸法が縮小',
+            }[step]
+          }{' '}
+          · 移動 {growth.drift[i].toPrecision(4)} mm
         </p>
       ))}
       {comparison.map((c, i) => (
         <p key={i}>
-          {c.stressDeltaMPa !== null && (
+          {(c.stressDeltaMPa !== null || c.displacementDeltaMm !== null) && (
             <>
               基準値に対する差（基準0で差がある場合は未評価）
               {Object.entries(c.relativeToReference).map(([key, value]) => (
                 <span key={key}>
                   {' '}
-                  {key}{' '}
+                  {
+                    {
+                      vonMises: 'ミーゼス応力',
+                      displacement: '変位',
+                      principal: '最大主応力',
+                    }[key]
+                  }{' '}
                   {value === null
                     ? '未評価'
                     : (value * 100).toFixed(3) +
@@ -171,13 +179,16 @@ export function StrengthPanel({
                       (value <= tolerance ? '範囲内' : '許容差外')}
                 </span>
               ))}{' '}
-              · ピーク移動 {c.peakShiftMm?.toPrecision(4)} mm ·{' '}
+              · ピーク移動{' '}
+              {c.peakShiftMm === null ? '未評価' : c.peakShiftMm.toPrecision(4) + ' mm'} ·{' '}
             </>
           )}
           上限 {rows[i].limit} mm · {c.status.status} ·{' '}
           {c.reason?.detail ?? c.levels.at(-1)?.checks.find((x) => x.name === 'quality')?.detail} ·{' '}
           {c.stressDeltaMPa === null
-            ? '境界の影響未評価'
+            ? c.displacementDeltaMm === null
+              ? '境界の影響未評価'
+              : `応力の境界影響は未評価、変位差 ${c.displacementDeltaMm} mm`
             : `ミーゼス応力差 ${c.stressDeltaMPa} MPa / 変位差 ${c.displacementDeltaMm} mm / 最大主応力差 ${c.principalDeltaMPa === null ? '未評価' : c.principalDeltaMPa + ' MPa'}`}
         </p>
       ))}
@@ -247,7 +258,11 @@ export function StrengthPanel({
               aria-label="強度単位"
               value={s.unit}
               onChange={(e) =>
-                set({ ...s, applicable: false, unit: e.target.value as Strength['unit'] })
+                set({
+                  ...s,
+                  applicable: false,
+                  unit: e.target.value as Strength['unit'],
+                })
               }
             >
               <option>MPa</option>

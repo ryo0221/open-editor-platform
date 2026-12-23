@@ -1,3 +1,4 @@
+import { boundaryStudyKey } from './assessment';
 import { StrengthPanel } from './strength-panel';
 /**
  * R3e-4a: the structural analysis Surface's settings (docs/cad/r3-analysis.md, 代表操作1): what is
@@ -2575,8 +2576,8 @@ export function SimulationSurface({
                     />,
                   )}
                   <p className="simulation-note">
-                    初段の品質不足時に荷重面・拘束面と体積を保ち、解析用の表面を調整します。 0
-                    で無効になります。CAD 自体は変更しません。
+                    0
+                    mmでは元の境界を維持し、対応する基準メッシュがあれば使用します。正の値では荷重面・拘束面と体積を保って解析境界を調整できます。保存CADは変更しません。
                   </p>
                 </>
               )}
@@ -3084,10 +3085,7 @@ export function SimulationSurface({
             )}
             {study?.kind === 'linear-static' && (
               <StrengthPanel
-                key={
-                  study.id +
-                  simulationInputHash({ ...doc, mesh: { ...doc.mesh, facetToleranceMm: 0 } })
-                }
+                key={boundaryStudyKey(doc, study.id)}
                 doc={doc}
                 id={study.id}
                 run={lastRun?.hash === hash ? lastRun.run : undefined}

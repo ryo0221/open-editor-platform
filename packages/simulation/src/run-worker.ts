@@ -98,6 +98,22 @@ scope.onmessage = async (event) => {
       loadVerifiedBuild(r.kernel),
       loadVerifiedMesher(r.mesher),
     ]);
+    let reference: import('./facet-mesh').FacetReference | undefined;
+    if (r.mesher.referenceHash && r.doc.mesh.facetToleranceMm === 0 && kind === 'linear-static') {
+      const response = await fetch('/fem-mesher/reference.json', { credentials: 'same-origin' });
+      if (!response.ok) throw Error('reference-unavailable');
+      const bytes = await response.arrayBuffer();
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+      if (
+        Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('') !==
+        r.mesher.referenceHash
+      )
+        throw Error('reference-digest');
+      reference = {
+        ...JSON.parse(new TextDecoder().decode(bytes)),
+        sourceHash: r.mesher.referenceHash,
+      };
+    }
     let table = r.table;
     if (r.candidate) {
       const evaluated = await evaluateCad(oc, r.cad, r.cadContentHash, { features });
@@ -115,6 +131,7 @@ scope.onmessage = async (event) => {
       r.studyId,
       table,
       {
+        reference,
         onStaticInput: (input) => {
           if (r.topology) resolved = input;
         },

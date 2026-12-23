@@ -655,7 +655,10 @@ export function OptimizationPanel({
                 <>
                   {' '}
                   · 継ぎ目の法線角上限 {topology.fit.seams.angleBoundDeg.toFixed(3)}° · 稜線{' '}
-                  {topology.fit.seams.ridge} 本
+                  {topology.fit.seams.ridge} 本 · 接線一致 {topology.fit.seams.tangent} /{' '}
+                  {topology.fit.seams.smooth} · 許容 {topology.fit.seams.toleranceDeg.toFixed(3)}° ·
+                  最大角の辺 {topology.fit.seams.worstEdge.join('–')} (t=
+                  {topology.fit.seams.worstT.toFixed(3)}) · 再フィット {topology.fit.seams.refit}
                 </>
               )}
             </p>
@@ -663,7 +666,7 @@ export function OptimizationPanel({
           {topology.fitError && <p>曲面復元を見送り、三角形を保持しました。{topology.fitError}</p>}
           {topology.reduction && (
             <p>
-              {topology.reduction.before} → {topology.reduction.after} 面 · 偏差 殻{' '}
+              {topology.reduction.before} → {topology.reduction.after} 面 · 殻{' '}
               {topology.reduction.topology.shells} · 貫通穴 {topology.reduction.topology.handles} ·
               偏差上限 {topology.reduction.maxDeviation} mm · 体積差 {topology.reduction.delta} mm³
             </p>
@@ -683,7 +686,7 @@ export function OptimizationPanel({
                 shell={w.tessellation}
                 thickness={{
                   thin: w.thin,
-                  unknown: w.regions.filter((r) => r.lowerBoundMm === null).map((r) => r.face),
+                  unknown: w.unverified,
                 }}
               />
               <p>
@@ -705,7 +708,8 @@ export function OptimizationPanel({
               <p>
                 OCCT立体 {i + 1} · 最小実測 {w.minimumHit?.distance ?? '不明'} mm · 位置{' '}
                 {w.minimumHit?.point.join(', ')} · 方向 {w.minimumHit?.direction.join(', ')} ·
-                測定幅 {w.spread} mm · 薄肉 {w.thin.length} 面 · 未評価 {w.unknown.length}{' '}
+                測定幅 {w.spread} mm · 薄肉 {w.thin.length} 面 · 下限未確定{' '}
+                {w.unverifiedAreaMm2.toPrecision(5)} mm² · 測定不能 {w.unknown.length}{' '}
                 面（測定幅は誤差上限ではありません）
               </p>
             </details>

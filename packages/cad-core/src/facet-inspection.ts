@@ -28,7 +28,7 @@ function probe(s: FacetShell) {
     return { low, high, children: [build(ids.slice(0, mid)), build(ids.slice(mid))] };
   };
   const tree = build(faces.map((_, i) => i));
-  return (i: number, p: Vec3) => {
+  const cast = (i: number, p: Vec3) => {
     const d = normals[i].map((x) => -x) as Vec3;
     let hit = -1,
       best = Infinity;
@@ -76,6 +76,61 @@ function probe(s: FacetShell) {
       direction: d,
     };
   };
+  // Clip candidate exit triangles against the three side planes of the
+  // prism swept by the source face along its inward normal. Signed depth
+  // is affine, so its minimum on each clipped polygon is at a vertex.
+  let remaining = 2_000_000;
+  const bound = (i: number, best: number) => {
+    if (!Number.isFinite(best) || remaining <= 0) return null;
+    const source = faces[i],
+      n = normals[i],
+      origin = source[0];
+    const sides = source.map((a, k) => cross(n, sub(source[(k + 1) % 3], a)));
+    let value = best,
+      seen = false;
+    const lo = n.map(
+      (_, k) => Math.min(...source.map((p) => p[k])) - Math.max(0, n[k] * best) - 1e-8,
+    );
+    const hi = n.map(
+      (_, k) => Math.max(...source.map((p) => p[k])) - Math.min(0, n[k] * best) + 1e-8,
+    );
+    function visit(node: Branch) {
+      if (
+        --remaining < 0 ||
+        value <= 0 ||
+        lo.some((x, k) => x > node.high[k] || hi[k] < node.low[k])
+      )
+        return;
+      if (node.children) {
+        node.children.forEach(visit);
+        return;
+      }
+      for (const j of node.ids!) {
+        if (i === j || dot(n, normals[j]) >= 0) continue;
+        let poly = faces[j];
+        for (const [k, side] of sides.entries()) {
+          const out: Vec3[] = [];
+          for (const [m, a] of poly.entries()) {
+            const b = poly[(m + 1) % poly.length];
+            const x = dot(side, sub(a, source[k])) + 1e-10,
+              y = dot(side, sub(b, source[k])) + 1e-10;
+            if (x >= 0) out.push(a);
+            if (x < 0 !== y < 0) out.push(mix(a, b, x / (x - y)));
+          }
+          poly = out;
+          if (!poly.length) break;
+        }
+        if (!poly.length) continue;
+        const distances = poly.map((x) => dot(sub(origin, x), n));
+        if (Math.max(...distances) <= 0) continue;
+        seen = true;
+        value = Math.min(value, ...distances);
+      }
+    }
+    visit(tree);
+    return remaining >= 0 && seen && value > 0 ? value : null;
+  };
+  return Object.assign(cast, { bound });
 }
 function mix(a: Vec3, b: Vec3, f = 0.5) {
   return a.map((x, k) => x * (1 - f) + f * b[k]) as Vec3;
@@ -91,26 +146,6 @@ export function inspectThickness(s: FacetShell, minimum: number, depth = 0) {
   let samples = 0,
     minimumHit: ReturnType<typeof cast> | null = null,
     spread = 0;
-  // For a closed, oriented tessellation, an exit along the inward normal
-  // lies on an outward-facing triangle. Its signed depth is affine over
-  // that triangle. Include even remote triangles to keep the bound conservative.
-  const normals =
-    depth && s.triangles.length <= 1024
-      ? s.triangles.map((t) => normal(t.map((i) => s.vertices[i])))
-      : [];
-  const lower = (i: number) => {
-    if (!normals.length) return null;
-    const p = s.vertices[s.triangles[i][0]],
-      n = normals[i];
-    let value = Infinity;
-    for (const [j, m] of normals.entries()) {
-      if (dot(n, m) >= 0) continue;
-      const depths = s.triangles[j].map((v) => dot(sub(p, s.vertices[v]), n));
-      if (Math.max(...depths) <= 0) continue;
-      value = Math.min(value, ...depths);
-    }
-    return value > 0 && Number.isFinite(value) ? value : null;
-  };
   const regions: {
     face: number;
     center: Vec3;
@@ -180,7 +215,7 @@ export function inspectThickness(s: FacetShell, minimum: number, depth = 0) {
     );
     if (depth > 0) {
       const [a, b, c] = t.map((j) => s.vertices[j]);
-      const bound = uncertain ? null : lower(i);
+      const bound = uncertain ? null : cast.bound(i, best);
       regions.push({
         face: i,
         center: mix(mix(a, b), c, 1 / 3),
@@ -208,13 +243,21 @@ export function inspectThickness(s: FacetShell, minimum: number, depth = 0) {
     unknown,
     values,
     regions,
+    unverified: regions
+      .filter((r) => r.reason !== 'bounded' && r.reason !== 'thin')
+      .map((r) => r.face),
+    unverifiedAreaMm2: regions.reduce((sum, r) => {
+      if (r.reason === 'bounded' || r.reason === 'thin') return sum;
+      const [a, b, c] = s.triangles[r.face].map((j) => s.vertices[j]);
+      return sum + Math.hypot(...cross(sub(b, a), sub(c, a))) / 2;
+    }, 0),
     minimumHit: minimumHit as ReturnType<typeof cast> | null,
     samples,
     spread,
   };
 }
 export function inspectCadWall(
-  m: { indices: Uint32Array; positions: Float32Array; origin: Vec3 },
+  m: { indices: Uint32Array; positions: Float32Array; origin: Vec3; faceIds: Uint32Array },
   minimum: number,
 ) {
   const vertices = Array.from(
@@ -225,8 +268,11 @@ export function inspectCadWall(
     { length: m.indices.length / 3 },
     (_, i) => Array.from(m.indices.subarray(3 * i, 3 * i + 3)) as Vec3,
   );
+  if (m.faceIds.length !== triangles.length) throw Error('wall-face-mapping');
+  const report = inspectThickness({ vertices, triangles }, minimum, 3);
   return {
-    ...inspectThickness({ vertices, triangles }, minimum, 3),
+    ...report,
+    regions: report.regions.map((region) => ({ ...region, cadFace: m.faceIds[region.face] })),
     tessellation: { vertices, triangles },
   };
 }
@@ -339,8 +385,9 @@ export function simplifyFacets(
   if (original.shells !== topology.shells || original.handles !== topology.handles)
     throw Error('simplification-topology');
   if (minimumWall > 0) {
-    const wall = inspectThickness(shell, minimumWall);
-    if (wall.thin.length || wall.unknown.length) throw Error('simplification-tolerance: wall');
+    const wall = inspectThickness(shell, minimumWall, 2);
+    if (wall.thin.length || wall.unknown.length || wall.unverified.length)
+      throw Error('simplification-tolerance: wall');
   }
   const delta = Math.abs(facetVolume(shell) - facetVolume(s));
   if (!(delta <= volumeTolerance && maxDeviation <= tolerance))

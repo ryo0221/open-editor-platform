@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest';
-import { assess, trend, type Strength, stable, compareBoundaries } from './assessment';
+import {
+  boundaryStudyKey,
+  assess,
+  trend,
+  type Strength,
+  stable,
+  compareBoundaries,
+} from './assessment';
 import type { StudyRun } from './run';
 import { simulationInputHash, optimizationFixture } from '@editor-platform/simulation-core';
 const s: Strength = {
@@ -97,4 +104,32 @@ it('withholds a stationary peak under stalled refinement and distinguishes migra
   run.levels[2].trace![0] = 20;
   expect(trend(run.levels).steps).toEqual(['refined', 'moved']);
   expect(stable(run, 0.02)).toBe(false);
+});
+it.each(['yield', 'brittle'] as const)('checks both sides and equality of the %s limit', (mode) => {
+  for (const strength of [199, 200, 201]) {
+    const result = assess(
+      { ...s, mode, strength },
+      mode === 'yield' ? 100 : 75,
+      mode === 'yield' ? 125 : 100,
+      0,
+      true,
+    );
+    expect(result.factor).toBeCloseTo(strength / 100, 10);
+    expect(result.margin).toBeCloseTo(strength / 200 - 1, 10);
+    expect(result.result).toBe(strength < 200 ? '指定基準未達' : '指定基準内');
+  }
+});
+
+it('retains trials across level counts but invalidates them on material and tolerance changes', () => {
+  const { doc } = optimizationFixture();
+  const key = () => boundaryStudyKey(doc, doc.studies[0].id);
+  const baseline = key();
+  doc.mesh.facetToleranceMm = 0.3;
+  doc.studies[0].convergence.levels = 3;
+  expect(key()).toBe(baseline);
+  doc.studies[0].convergence.tolerance /= 2;
+  expect(key()).not.toBe(baseline);
+  doc.studies[0].convergence.tolerance *= 2;
+  doc.materials[0].youngsModulus *= 2;
+  expect(key()).not.toBe(baseline);
 });

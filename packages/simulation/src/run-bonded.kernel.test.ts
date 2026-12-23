@@ -1,3 +1,6 @@
+import { boxTetMesh } from '@editor-platform/geometry-fem';
+import { insertFacetSolid } from '@editor-platform/cad-core';
+import { materialShell } from './reconstruction';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -20,6 +23,7 @@ import { meshSurfaceReport, type FemMesherModule } from '@editor-platform/fem-me
 import {
   applySimulationOperation,
   emptySimulation,
+  validateSimulation,
   simulationMaterialPresets,
   type SimulationDocument,
 } from '@editor-platform/simulation-core';
@@ -118,8 +122,7 @@ describe.skipIf(!available)('a bonded study with the kernel and Netgen (R3j-4b)'
     mesh: (surface, settings) => meshSurfaceReport(fem, surface, settings),
   });
 
-  const setup = async () => {
-    const cad = twoBars();
+  const setup = async (cad = twoBars()) => {
     const evaluated = await evaluateCad(oc, cad, cadContentHash(cad));
     const tables = new Map<string, CadTopologyTable>(
       evaluated.meshes.map((m) => [m.bodyId, m.topology]),
@@ -186,7 +189,21 @@ describe.skipIf(!available)('a bonded study with the kernel and Netgen (R3j-4b)'
   };
 
   it('transfers 500 N through the saved serial joint on both meshes', async () => {
-    const { cad, doc, tables } = await setup();
+    let rebuilt = emptyCad({ id: 'fixture-kernel', buildHash: 'sha256:' + '0'.repeat(64) });
+    for (const [id, x] of [
+      ['left', 0],
+      ['right', 100],
+    ] as const) {
+      const shell = materialShell(
+        boxTetMesh({ type: 'tet4', size: [100, 20, 20], divisions: [1, 1, 1] }),
+        Array(6).fill(1),
+        0.5,
+      );
+      for (const point of shell.vertices) point[0] += x;
+      shell.fit = [1e-6, 1e-6];
+      rebuilt = applyCadOperation(rebuilt, insertFacetSolid(shell, id));
+    }
+    const { cad, doc, tables } = await setup(rebuilt);
     doc.materials[0].poissonsRatio = 0;
     const E = doc.materials[0].youngsModulus;
     const load = doc.loads[0];
@@ -428,6 +445,19 @@ describe.skipIf(!available)('a bonded study with the kernel and Netgen (R3j-4b)'
     const { cad, doc, tables } = await setup();
     const run = (d: SimulationDocument) =>
       runStudy(d, cad, cadContentHash(cad), 'static', tables.get('left')!, env(), tables);
+    expect(validateSimulation(doc)).toHaveLength(0);
+    for (const unsupported of [{ friction: 0.3 }, { separation: true }]) {
+      const invalid = structuredClone(doc);
+      Object.assign(invalid.bonds![0], unsupported);
+      expect(validateSimulation(invalid).some((d) => d.path.includes('bonds'))).toBe(true);
+    }
+    const ambiguous = structuredClone(doc);
+    const pair = ambiguous.bonds![0];
+    pair.on.push(...pair.follower);
+    expect(validateSimulation(ambiguous).some((d) => d.code === 'bond-side-body')).toBe(true);
+    const lost = structuredClone(doc);
+    Object.assign(lost.bonds![0].follower[0], { body: 'removed' });
+    expect(validateSimulation(lost).length).toBeGreaterThan(0);
     // Without the bond the right bar is held by nothing.
     const unbonded = structuredClone(doc);
     delete unbonded.bonds;

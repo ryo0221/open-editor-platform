@@ -6,7 +6,7 @@ import {
   type MeshReport,
   type MesherSettings,
 } from '@editor-platform/fem-mesher';
-import { tet10Edges, tetShape, shapeQualityMin } from '@editor-platform/geometry-fem';
+import { femVolume, tet10Edges, tetShape, shapeQualityMin } from '@editor-platform/geometry-fem';
 
 type Tet = [number, number, number, number];
 const sub = (a: Vec3, b: Vec3) => a.map((x, i) => x - b[i]) as Vec3;
@@ -428,4 +428,112 @@ export function planarFlips(shell: FacetShell, locked: Set<number>) {
     if (swaps.length === count) break;
   }
   return { faces, swaps };
+}
+
+/** Offline constrained mesh, generated from a verified facet feature. The
+ * Host is responsible for authenticating the archive before passing it on. */
+export interface FacetReference {
+  sourceHash?: string;
+  shell: FacetShell;
+  protected: number[];
+  levels: {
+    nodes: number[];
+    boundary: number;
+    triangles: number[];
+    tags: number[];
+    tets: number[];
+    planeErrorMm: number;
+    areaErrorMm2: number;
+  }[];
+}
+export function referenceReport(
+  input: FacetReference,
+  level: number,
+  s: CadAnalysisSurface,
+  shell: FacetShell,
+  protectedTags: Set<number>,
+) {
+  const { tags } = sourceFaces(s, shell);
+  if (
+    JSON.stringify([input.shell.vertices, input.shell.triangles]) !==
+    JSON.stringify([shell.vertices, shell.triangles])
+  )
+    throw Error('reference-source');
+  const locked = new Set(input.protected);
+  if (tags.some((tag, i) => protectedTags.has(tag) && !locked.has(i)))
+    throw Error('reference-target');
+  const l = input.levels[level];
+  if (
+    !l ||
+    !(
+      l.planeErrorMm >= 0 &&
+      l.planeErrorMm <= 1e-9 &&
+      l.areaErrorMm2 >= 0 &&
+      l.areaErrorMm2 <= 1e-8
+    )
+  )
+    throw Error('reference-boundary');
+  const { nodes, boundary, triangles, tets } = l;
+  if (
+    !Number.isSafeInteger(boundary) ||
+    boundary < 4 ||
+    boundary > nodes.length / 3 ||
+    !nodes.every(Number.isFinite) ||
+    nodes.length % 3 ||
+    tets.length % 4 ||
+    triangles.length !== l.tags.length * 3 ||
+    ![tets, triangles, l.tags].every((a) =>
+      a.every((n) => Number.isSafeInteger(n) && n >= 0 && n < 2147483647),
+    )
+  )
+    throw Error('reference-data');
+  const points = new Float64Array(nodes);
+  const faces = Uint32Array.from(l.tags, (i) => tags[i]);
+  const areas = new Map<number, number>();
+  for (const [k, j] of l.tags.entries()) {
+    if (tags[j] === undefined) throw Error('reference-tag');
+    const t = shell.triangles[j],
+      n = unit(normal(t, shell.vertices)),
+      o = shell.vertices[t[0]];
+    const v = triangles.slice(3 * k, 3 * k + 3).map((i) => point(points, i));
+    if (v.some((x) => Math.abs(dot(n, sub(x, o))) > 1e-9)) throw Error('reference-plane');
+    const area = dot(n, cross(sub(v[1], v[0]), sub(v[2], v[0]))) / 2;
+    if (!(area > 0)) throw Error('reference-winding');
+    if (locked.has(j)) {
+      for (const x of v)
+        for (let i = 0; i < 3; i++) {
+          const a = shell.vertices[t[i]],
+            b = shell.vertices[t[(i + 1) % 3]];
+          if (dot(n, cross(sub(b, a), sub(x, a))) < -1e-8) throw Error('reference-target-point');
+        }
+      areas.set(j, (areas.get(j) ?? 0) + area);
+    }
+  }
+  for (const j of locked)
+    if (!(Math.abs((areas.get(j) ?? 0) - s.measures.faceAreas[tags[j]]) < 1e-8))
+      throw Error('reference-target-area');
+  const surface = {
+    points: points.slice(0, boundary * 3),
+    triangles: new Uint32Array(triangles),
+    faces,
+    shapeFaces: s.shapeFaces,
+    shapeEdges: 0,
+    edges: { offsets: new Uint32Array([0]), nodes: new Uint32Array() },
+  };
+  checkSurface(surface);
+  const report = assembleReport(
+    surface,
+    {
+      points,
+      triangles: new Int32Array(triangles),
+      triangleFaces: new Int32Array(faces),
+      tets: new Int32Array(tets),
+    },
+    'tet10',
+  );
+  if (
+    !(Math.abs(femVolume(report.mesh) - facetVolume(shell)) < 1e-8 * Math.abs(facetVolume(shell)))
+  )
+    throw Error('reference-volume');
+  return report;
 }
