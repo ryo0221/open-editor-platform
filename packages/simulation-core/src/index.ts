@@ -11,3 +11,4 @@ export {
 export * from './mapping';
 export * from './status';
 export * from './optimization';
+export {optimizationFixture} from './study-fixture';

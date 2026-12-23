@@ -154,6 +154,7 @@ export type CadTrimTool =
   | { featureId: string };
 /** Box `origin` is its local minimum corner, cylinder origin its base centre (+Z axis), sphere origin its centre. */
 export type CadFeature =
+  | (FeatureBase & { type: 'facetSolid'; inputFeatureIds: []; args: import('./facets').FacetShell })
   | (FeatureBase & {
       type: 'box';
       inputFeatureIds: [];

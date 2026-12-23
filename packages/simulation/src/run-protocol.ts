@@ -22,6 +22,8 @@ export interface FemMesherBuild {
 }
 export interface StudyRunRequest {
   type: 'run';
+  candidate?: boolean;
+  topology?: { fraction: number; iterations: number; threshold: number };
   doc: SimulationDocument;
   cad: CadDocument;
   cadContentHash: string;
@@ -44,6 +46,6 @@ export interface StudyCancelRequest {
 }
 export type StudyRunMessage =
   | { type: 'progress'; progress: RunProgress }
-  | { type: 'done'; run: StudyRun }
+  | { type: 'done'; run: StudyRun; topology?: import('./reconstruction').TopologyResult }
   /** The run could not start (a build did not load or verify) or threw unexpectedly. */
   | { type: 'error'; message: string };

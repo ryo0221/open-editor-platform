@@ -398,16 +398,8 @@ export async function prepareOptimization(
 ) {
   if (cadContentHash(coordinator.content) !== study.cad.contentHash)
     throw Error('optimization-stale');
-  const p = study.points[index];
-  if (p?.status !== 'success') throw Error('optimization-point');
-  const req = optimizationCandidate(study, base, p.values);
-  if (
-    req.contentHash !== p.contentHash ||
-    !verified(req, p.run) ||
-    !Number.isFinite(score(study, p))
-  )
-    throw Error('optimization-point');
-  const prepared = await coordinator.prepare(operation(study.search, p.values));
+  const { op, req } = optimizationProposal(study, index, base);
+  const prepared = await coordinator.prepare(op);
   if (prepared.status === 'ready' && cadContentHash(prepared.candidate) !== req.contentHash)
     throw Error('optimization-stale');
   return prepared;
@@ -457,4 +449,21 @@ export function reconstructMaterial(
     meanDensityError: Math.max(0, error / s.elements),
     candidate: optimizationCandidate(study, base, study.points[index].values),
   };
+}
+
+export function optimizationProposal(
+  study: OptimizationStudy,
+  index: number,
+  base: OptimizationBase,
+) {
+  const p = study.points[index];
+  if (p?.status !== 'success') throw Error('optimization-point');
+  const req = optimizationCandidate(study, base, p.values);
+  if (
+    req.contentHash !== p.contentHash ||
+    !verified(req, p.run) ||
+    !Number.isFinite(score(study, p))
+  )
+    throw Error('optimization-point');
+  return { op: operation(study.search, p.values), req };
 }

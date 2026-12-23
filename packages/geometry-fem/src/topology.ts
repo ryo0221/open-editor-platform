@@ -1,8 +1,15 @@
-import { assembleStiffness, prepareElastic, shapeGradients, type ElasticInput } from './elastic';
+import { nodesPerElement } from './fem';
+import {
+  gaussPoints,
+  assembleStiffness,
+  prepareElastic,
+  shapeGradients,
+  type ElasticInput,
+} from './elastic';
 import { pcg } from './sparse';
 
 /**
- * Small-strain compliance minimisation on straight tet4s. The continuous field guides
+ * Small-strain compliance minimisation on tet4 and tet10 meshes. The continuous field guides
  * reconstruction only. The reconstructed CAD needs its own verified analysis.
  */
 export function optimizeMaterial(
@@ -15,9 +22,9 @@ export function optimizeMaterial(
 ) {
   const { mesh, material, solver } = input;
   const { fraction, iterations, preserve = [] } = options;
-  const n = mesh.elements.length / 4;
+  const npe = nodesPerElement(mesh.type);
+  const n = mesh.elements.length / npe;
   if (
-    mesh.type !== 'tet4' ||
     !Number.isInteger(n) ||
     !n ||
     input.thermal ||
@@ -39,9 +46,11 @@ export function optimizeMaterial(
   for (const e of fixed)
     if (!Number.isInteger(e) || e < 0 || e >= n) throw Error('unknown-element');
   const gradients = Array.from({ length: n }, (_, e) =>
-    shapeGradients(mesh, e, 4, [0.25, 0.25, 0.25]),
+    mesh.type === 'tet4'
+      ? [shapeGradients(mesh, e, npe, [0.25, 0.25, 0.25])]
+      : gaussPoints.map((p) => shapeGradients(mesh, e, npe, p)),
   );
-  const volume = gradients.map((g) => g.det / 6);
+  const volume = gradients.map((gs) => gs.reduce((sum, g) => sum + g.det, 0) / (6 * gs.length));
   if (volume.some((v) => !(v > 0))) throw Error('mesh-quality');
   const total = volume.reduce((a, b) => a + b, 0);
   const target = total * fraction;
@@ -70,17 +79,21 @@ export function optimizeMaterial(
     history.push(compliance);
     if (step === iterations || change < 1e-3) break;
     // -dC/d(rho_e) per unit volume = 3 rho_e² (epsilon : D : epsilon).
-    const sensitivity = gradients.map(({ dN }, e) => {
-      const grad = (i: number, j: number) =>
-        dN.reduce((sum, d, a) => sum + d[j] * u[3 * mesh.elements[4 * e + a] + i], 0);
-      let trace = 0,
-        norm = 0;
-      for (let i = 0; i < 3; i++) {
-        trace += grad(i, i);
-        for (let j = 0; j < 3; j++) norm += ((grad(i, j) + grad(j, i)) / 2) ** 2;
-      }
-      return 3 * density[e] ** 2 * (lambda * trace ** 2 + 2 * mu * norm);
-    });
+    const sensitivity = gradients.map(
+      (gs, e) =>
+        gs.reduce((sum, { dN, det }) => {
+          const grad = (i: number, j: number) =>
+            dN.reduce((sum, d, a) => sum + d[j] * u[3 * mesh.elements[npe * e + a] + i], 0);
+          let trace = 0,
+            norm = 0;
+          for (let i = 0; i < 3; i++) {
+            trace += grad(i, i);
+            for (let j = 0; j < 3; j++) norm += ((grad(i, j) + grad(j, i)) / 2) ** 2;
+          }
+          return sum + det * 3 * density[e] ** 2 * (lambda * trace ** 2 + 2 * mu * norm);
+        }, 0) /
+        (6 * gs.length * volume[e]),
+    );
     // Optimality criteria with a move limit. Bisect the volume multiplier in log space.
     const peak = sensitivity.reduce((a, b) => Math.max(a, b), 0);
     if (!(peak > 0 && Number.isFinite(peak))) throw Error('topology-energy');

@@ -1,3 +1,14 @@
+import { topologyResult } from './reconstruction';
+import type { ElasticInput } from '@editor-platform/geometry-fem';
+import { insertFacetSolid } from '@editor-platform/cad-core';
+import {
+  optimizeCad,
+  optimizationFixture,
+  simulationContentHash,
+  optimizationProposal,
+  bestOptimizationPoint,
+} from '@editor-platform/simulation-core';
+import { evaluateOptimizationCandidate } from './optimization';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -5,6 +16,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import {
+  applyCadOperation,
   cadContentHash,
   topologyRefOf,
   type CadDocument,
@@ -102,6 +114,99 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
     doc.studies[0]!.convergence.tolerance = 0.05;
     return { cad, doc, table };
   };
+
+  it('optimizes an axial bar on fresh OCCT tables and Netgen meshes and replays the verified minimum', async () => {
+    const { cad, doc } = optimizationFixture();
+    const base = { cad, analysis: doc, analysisId: 'analysis', analysisVersion: 'v1' };
+    const result = await optimizeCad(
+      {
+        schemaVersion: 1,
+        cad: doc.source,
+        analysis: {
+          artifactId: 'analysis',
+          versionId: 'v1',
+          contentHash: simulationContentHash(doc),
+        },
+        studyId: 'static',
+        minimize: 'max-displacement',
+        limits: [],
+        search: {
+          kind: 'pattern',
+          seed: 42,
+          samples: 1,
+          rounds: 1,
+          variables: [{ parameterId: 'L', min: 54, max: 66, unit: 'mm' }],
+        },
+      },
+      base,
+      async (batch) => {
+        const replies = [];
+        for (const item of batch) {
+          const started = performance.now();
+          const table = await tableOf(item.cad, 'bar');
+          const reply = await evaluateOptimizationCandidate(item, table, env());
+          if (reply.status === 'success' && process.env.CAD_STUDY_TIMINGS === '1')
+            process.stderr.write(
+              JSON.stringify({
+                values: item.values,
+                ms: performance.now() - started,
+                levels: reply.run.levels,
+              }) + '\n',
+            );
+          expect(reply.status).toBe('success');
+          replies.push(reply);
+        }
+        return replies;
+      },
+    );
+    expect(result.points).toHaveLength(3);
+    const point = bestOptimizationPoint(result)!;
+    expect(point.values).toEqual([54]);
+    const { req } = optimizationProposal(result, result.points.indexOf(point), base);
+    expect(req.contentHash).toBe(point.contentHash);
+    if (point.status === 'success') {
+      const metrics = point.run.levels.at(-1)!.metrics;
+      expect(metrics['reaction-force']).toBeCloseTo(500, 4);
+      expect(metrics['max-displacement']! / ((500 * 54) / (400 * 210000))).toBeCloseTo(1, 1);
+    }
+  }, 600000);
+
+  it('reconstructs a verified axial bar from Netgen densities into a separate OCCT solid', async () => {
+    const { cad, doc } = optimizationFixture();
+    const table = await tableOf(cad, 'bar');
+    let input: ElasticInput | undefined;
+    const run = await runStudy(doc, cad, cadContentHash(cad), 'static', table, {
+      ...env(),
+      onStaticInput: (v) => {
+        input = v;
+      },
+    });
+    expect(run.status.status, JSON.stringify(run.status.reasons)).toBe('verified');
+    const start = performance.now();
+    const field = topologyResult(input!, { fraction: 0.8, threshold: 0.5, iterations: 150 });
+    const solveMs = performance.now() - start;
+    expect(field.history.at(-1)!).toBeLessThan(field.history[0]);
+    expect(field.shell, field.diagnostic).toBeDefined();
+    const op = insertFacetSolid(field.shell!, 'output');
+    const result = applyCadOperation(cad, op);
+    const { evaluation } = await evaluateCad(oc, result, cadContentHash(result));
+    if (evaluation.status !== 'ok') throw Error(evaluation.code);
+    const b = evaluation.bodies.output;
+    if (b?.kind !== 'solid') throw Error('no solid');
+    expect(b.volumeMm3).toBeGreaterThan(0);
+    expect(b.volumeMm3).toBeLessThan(60 * 20 * 20);
+    if (process.env.CAD_STUDY_TIMINGS === '1')
+      process.stderr.write(
+        JSON.stringify({
+          solveMs,
+          brepMs: performance.now() - start - solveMs,
+          iterations: field.history.length - 1,
+          elements: field.density.length,
+          triangles: field.shell!.triangles.length,
+          volume: b.volumeMm3,
+        }) + '\n',
+      );
+  }, 600000);
 
   // VS4b (TS-2211, ST-608 #1): the plate's own analysis surface through the browser wind tunnel.
   it('runs a wind tunnel past the F02 plate on its kernel surface', async () => {
