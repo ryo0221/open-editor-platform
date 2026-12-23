@@ -10,3 +10,4 @@ export {
 } from './fixtures';
 export * from './mapping';
 export * from './status';
+export * from './optimization';

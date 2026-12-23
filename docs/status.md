@@ -52,6 +52,8 @@ KPIツリーは通常Playgroundで合成サンプルの編集、版の保存、�
 
 ## 試験的な実装と未受入の範囲
 
+- [CAD最適化Study](cad-optimization.md) は単一部品の線形静解析を使うHost向けAPIです。寸法探索と、既存の切削工具に対応する等体積領域の組合せに限定しています。
+
 - Video の WebM/Opus 実験は機能gateが FAIL/BLOCKED（16/16）のままです。codec採用・
   通常Hostへの配布・別環境での受け入れを意味しません。private build入力を指定しない
   通常buildでは追加Video runtimeは無効で、実験用の外部依存・生成runtimeは同梱しません。

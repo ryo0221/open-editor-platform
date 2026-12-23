@@ -107,6 +107,7 @@ export type CadOperation =
       features: CadFeature[];
       bodies?: CadNewBody[];
     }
+  | { type: 'setDimensions'; dimensions: { parameterId: string; value: number }[] }
   /** A literal `value`, or an `expression` over other parameters. */
   | ({ type: 'setParameter'; parameterId: string } & (
       | { value: number }
@@ -524,15 +525,26 @@ function apply(
       }
       return next;
     }
+    case 'setDimensions':
     case 'setParameter': {
-      const i = next.parameters.findIndex((p) => p.id === op.parameterId);
-      if (i < 0) fail('target-missing');
-      const { id, name, type } = next.parameters[i];
-      next.parameters[i] =
-        'expression' in op
-          ? { id, name, type, expression: op.expression }
-          : { id, name, type, value: op.value };
-      const changed = dependentParameters(next.parameters, [id]);
+      const edits = op.type === 'setDimensions' ? op.dimensions : [op];
+      const ids = edits.map((e) => e.parameterId);
+      if (!ids.length || new Set(ids).size !== ids.length) fail('invalid-dimensions');
+      for (const edit of edits) {
+        const i = next.parameters.findIndex((p) => p.id === edit.parameterId);
+        if (i < 0) fail('target-missing');
+        const { id, name, type } = next.parameters[i];
+        if (
+          op.type === 'setDimensions' &&
+          (type !== 'length' || next.parameters[i].value === undefined)
+        )
+          fail('invalid-dimensions');
+        next.parameters[i] =
+          'expression' in edit
+            ? { id, name, type, expression: edit.expression }
+            : { id, name, type, value: edit.value };
+      }
+      const changed = dependentParameters(next.parameters, ids);
       resolveSketches(
         next,
         new Set(
