@@ -89,3 +89,4 @@ export * from './car-look-detail';
 export * from './car-look-colour';
 export * from './car-look-final';
 export * from './spring-fixtures';
+export * from './facets';

@@ -1,3 +1,4 @@
+import {OptimizationPanel} from './optimization-panel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cadContentHash, type CadDocument } from '@editor-platform/cad-core';
 import {
@@ -201,6 +202,7 @@ function useSourceShape(
  * draft afterwards and owns Undo/Redo. The analysed CAD version is read from the record.
  */
 export default function SimulationHost({
+  openCad,
   session,
   shared,
   readOnly,
@@ -210,6 +212,7 @@ export default function SimulationHost({
   persist,
   persistRecord,
 }: {
+  openCad(id:string):void;
   session: EditorDraftPort<SimulationDocument>;
   shared: boolean;
   readOnly: boolean;
@@ -429,6 +432,15 @@ export default function SimulationHost({
       recordRuns={!shared}
       registerInput={registerInput}
       runner={runner}
+      optimizationPanel={!shared&&!readOnly&&kept&&current&&cad&&at>=0?study=>{
+       const hash=simulationContentHash(doc);
+       const saved=[...current.versions].reverse().find(v=>v.contentHash===hash);
+       return <OptimizationPanel key={[hash,study.id,saved?.versionId].join('/')} study={study} base={{cad:kept,analysis:doc,analysisId:current.id,analysisVersion:saved?.versionId??''}} openCad={openCad}
+        unavailable={runner.unavailable} spawn={()=>new StudyWorker()} request={'code' in kernel||!mesher||shape?.status!=='ok'?undefined:{
+         type:'run',doc,cad:kept,cadContentHash:doc.source.contentHash,studyId:study.id,table:shape.mesh.topology,kernel:kernel.build,
+         mesher:{...mesher,moduleUrl:new URL(mesher.moduleUrl,location.href).href,wasmUrl:new URL(mesher.wasmUrl,location.href).href}
+        }}/>;
+      }:undefined}
     />
   );
 }

@@ -14,6 +14,7 @@ import {
   type CadTopologyRef,
 } from '@editor-platform/cad-core';
 import {
+  optimizationFixture,
   applySimulationOperation,
   f98SealSimulation,
   showerStudy,
@@ -2531,4 +2532,93 @@ test('edit F29 in the CAD screens, switch its analysis to the new version and so
   const saved = (await nativeArtifact(page)).draft.content as SimulationDocument;
   expect(saved.spotWelds).toHaveLength(rows.length);
   expect(saved.studies.map((s) => s.id)).toEqual(['roof-study']);
+});
+
+async function savedStudyBar(page: Page) {
+  const { cad, doc } = optimizationFixture();
+  const surface = await analysePlate(page, cad);
+  await expect(surface.getByText('Click faces in the view to select them.')).toBeVisible({
+    timeout: 90000,
+  });
+  const empty = await nativeArtifact(page);
+  doc.source = (empty.draft.content as SimulationDocument).source;
+  await importJson(page, 'bar-analysis.json', {
+    ...empty,
+    name: 'Bar optimization',
+    draft: { ...empty.draft, content: doc },
+  });
+  await expect(page.getByLabel('Artifact name')).toHaveValue('Bar optimization');
+  await save(page, 1);
+  await surface.getByText('CAD 最適化', { exact: true }).click();
+  return surface;
+}
+
+async function undoStudyAdoption(page: Page) {
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  const mobile = !(await undo.isVisible());
+  if (mobile)
+    await page.getByRole('button', { name: 'More artifact actions', exact: true }).click();
+  await undo.click();
+  if (mobile) await page.keyboard.press('Escape');
+  await cadReady(page);
+}
+
+test('optimize a saved bar, review the candidate in CAD and undo its adoption', async ({
+  page,
+}) => {
+  test.skip(!process.env.FEM_MESHER_DIST, 'Netgen build required');
+  test.setTimeout(600000);
+  const surface = await savedStudyBar(page);
+  await surface.getByLabel('初期点数').fill('1');
+  const run = surface.getByRole('button', { name: '最適化を実行' });
+  await expect(run).toBeEnabled({ timeout: 90000 });
+  await run.click();
+  const review = surface.getByRole('button', { name: '最良候補をCADで確認' });
+  await expect(review).toBeVisible({ timeout: 360000 });
+  await surface
+    .locator('.simulation-optimization')
+    .screenshot({ path: test.info().outputPath('study.png') });
+  const download = page.waitForEvent('download');
+  await surface.getByRole('button', { name: 'Study を保存' }).click();
+  expect((await download).suggestedFilename()).toBe('cad-study.json');
+  await review.click();
+  await cadReady(page);
+  const proposal = page.getByLabel('最適化候補', { exact: true });
+  await expect(proposal).toContainText('L = 54 mm');
+  await proposal.getByRole('button', { name: 'CADに採用' }).click();
+  await expect(proposal).toHaveCount(0, { timeout: 90000 });
+  const length = async () =>
+    ((await nativeArtifact(page)).draft.content as CadDocument).parameters[0].value;
+  expect(await length()).toBe(54);
+  await undoStudyAdoption(page);
+  expect(await length()).toBe(60);
+});
+
+test('SIMP reconstructs a named solid from the verified mesh and one undo removes it', async ({
+  page,
+}) => {
+  test.skip(!process.env.FEM_MESHER_DIST, 'Netgen build required');
+  test.setTimeout(900000);
+  const surface = await savedStudyBar(page);
+  const panel = surface.locator('.simulation-optimization');
+  await panel.getByLabel('方式').selectOption('topology');
+  await panel.getByLabel('体積率').fill('0.8');
+  await panel.getByLabel('反復上限').fill('150');
+  await panel.getByRole('button', { name: '最適化を実行' }).click();
+  const review = panel.getByRole('button', { name: '再構成をCADで確認' });
+  await expect(review).toBeVisible({ timeout: 600000 });
+  await expect(panel.getByRole('img')).toBeVisible();
+  await panel.screenshot({ path: test.info().outputPath('topology.png') });
+  await review.click();
+  await cadReady(page);
+  const proposal = page.getByLabel('最適化候補', { exact: true });
+  await proposal.getByRole('button', { name: 'CADに採用' }).click();
+  await expect(proposal).toHaveCount(0, { timeout: 180000 });
+  const feature = async () =>
+    ((await nativeArtifact(page)).draft.content as CadDocument).features.filter(
+      (f) => f.type === 'facetSolid',
+    );
+  expect(await feature()).toHaveLength(1);
+  await undoStudyAdoption(page);
+  expect(await feature()).toHaveLength(0);
 });

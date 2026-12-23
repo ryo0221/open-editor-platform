@@ -188,6 +188,7 @@ export const simulationMarkColors = {
 } as const;
 
 export interface SimulationSurfaceProps {
+  optimizationPanel?:(study:SimulationStaticStudy)=>ReactNode;
   doc: SimulationDocument;
   /** The analysed version, as the picker named it, and the body's name; undefined if not kept. */
   source?: { label: string; bodyName: string };
@@ -1542,6 +1543,7 @@ let resultSeq = 0;
 const fmtMm = (x: number) => String(Number(x.toPrecision(4)));
 
 export function SimulationSurface({
+  optimizationPanel,
   doc,
   source,
   shape,
@@ -2044,6 +2046,7 @@ export function SimulationSurface({
             )}
           </div>
           <div className="simulation-panel">
+            {study?.kind==='linear-static'&&optimizationPanel?.(study)}
             {!!ok && (!!ok.others?.length || !!doc.bodies?.length || !!ok.sheet) && (
               <BodiesPanel
                 doc={doc}

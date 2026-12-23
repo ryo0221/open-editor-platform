@@ -1,4 +1,5 @@
-import { useCallback, useContext, useEffect, useMemo, useRef } from 'react';
+import {proposals,reviewOperation} from './study-proposal';
+import { useCallback, useContext, useState, useEffect, useMemo, useRef } from 'react';
 import { canonicalJson } from '@editor-platform/artifact-core';
 import { CadSurface, cadInputState, createCadBinding } from '@editor-platform/cad';
 import '@editor-platform/cad/style.css';
@@ -48,6 +49,23 @@ export default function CadHost({
   /** Opens another Artifact (a part, to edit it and save a new version). */
   openArtifact(id: string): void;
 }) {
+  const [proposal,setProposal]=useState(()=>proposals.get(artifact.id));
+  const [message,setMessage]=useState('');
+  const [applying,setApplying]=useState(false);
+  function dismiss(){
+    proposals.delete(artifact.id);setProposal(undefined);
+  }
+  async function accept(){
+    if(!proposal||readOnly||shared||applying)return;
+    setApplying(true);
+    try{
+      const pinned=(id:string,version:string,hash:string)=>records().find(r=>r.id===id)?.versions.some(v=>v.versionId===version&&v.contentHash===hash);
+      if(!pinned(artifact.id,proposal.versionId,proposal.baseHash)||!pinned(proposal.analysisId,proposal.analysisVersion,proposal.analysisHash))throw Error('参照した保存版がありません。');
+      const op=reviewOperation(proposal,session.content);
+      if(!await controller.run(op))throw Error('CADの検査に失敗しました。診断を確認してください。');
+      dismiss();
+    }catch(e){setMessage((e as Error).message)}finally{setApplying(false)}
+  }
   const access = useRef({ readOnly, generation: 0 });
   if (access.current.readOnly !== readOnly)
     access.current = { readOnly, generation: access.current.generation + 1 };
@@ -157,6 +175,12 @@ export default function CadHost({
   );
   return (
     <EditorExportGuardContext.Provider value={guardExport}>
+      {proposal&&!shared&&<aside aria-label="最適化候補" style={{padding:12,background:'var(--panel,white)',border:'1px solid var(--line,#aaa)'}}>
+        <strong>最適化候補</strong> {proposal.label}
+        <button type="button" disabled={readOnly||applying} onClick={()=>void accept()}>CADに採用</button>
+        <button type="button" disabled={applying} onClick={dismiss}>却下</button>
+        {message&&<p role="alert">{message}</p>}
+      </aside>}
       <CadSurface
         controller={controller}
         assembly={binding.assembly}

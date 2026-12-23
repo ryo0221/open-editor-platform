@@ -14,6 +14,7 @@ function SimulationSurface({ host }: HostSurfaceProps<SimulationDocument>) {
   return (
     <Suspense fallback={<p className="empty-state">Loading Structural analysis…</p>}>
       <SimulationHost
+        openCad={(id)=>host.activate(id)}
         session={draft}
         shared={shared}
         readOnly={host.readOnly}

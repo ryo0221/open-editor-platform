@@ -116,6 +116,8 @@ import {
  * goes in a Worker, in Node tests or on a Host; this module holds no module of its own.
  */
 export interface RunEnvironment {
+  /** Worker-local copy of each resolved static level, used only after verification. */
+  onStaticInput?(input: ElasticInput): void;
   /** The analysis surface of the source body (the kernel's `evaluateCad` `analysisSurface`). */
   surface(cad: CadDocument, request: CadAnalysisSurfaceRequest): Promise<CadAnalysisSurfaceResult>;
   /** Netgen on that surface (`meshSurfaceReport`); throws `MesherError`. */
@@ -1106,6 +1108,7 @@ export async function runStudy(
       solver: study.solver,
     };
     try {
+      env.onStaticInput?.(input);
       r = env.remote ? await env.remote.solve(input) : solveElastic(input);
     } catch (e) {
       if (e instanceof RunRefusal) return failed(e.code, e.message, level);
@@ -1204,7 +1207,11 @@ export async function runStudy(
   const last = levels[levels.length - 1]!;
   return {
     studyId,
-    status: studyStatus({ study, checks: last.checks, levels: levels.map((l) => l.metrics) }),
+    status: studyStatus({
+      study,
+      checks: study.kind === 'linear-static' ? levels.flatMap((l) => l.checks) : last.checks,
+      levels: levels.map((l) => l.metrics),
+    }),
     levels,
     mapping,
     fields,

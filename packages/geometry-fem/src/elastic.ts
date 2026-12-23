@@ -904,11 +904,20 @@ export function elasticStress(
 }
 
 /** The stiffness matrix K (N/mm) of an isotropic linear elastic solid, 3 DOFs per node. */
-export function assembleStiffness(mesh: FemMesh, material: ElasticMaterial): CsrMatrix {
+export function assembleStiffness(
+  mesh: FemMesh,
+  material: ElasticMaterial,
+  elementScale?: Float64Array,
+): CsrMatrix {
   const { youngsModulus: E, poissonsRatio: nu } = material;
   const npe = nodesPerElement(mesh.type);
   const n = mesh.nodes.length / 3;
   const m = mesh.elements.length / npe;
+  if (
+    elementScale &&
+    (elementScale.length !== m || elementScale.some((v) => !(v > 0 && Number.isFinite(v))))
+  )
+    throw new ElasticError('material', 'positive stiffness per element required');
   const dofs = 3 * n;
   const conn = (e: number) => mesh.elements.subarray(e * npe, (e + 1) * npe);
   const K = new CsrMatrix(csrPattern(dofs, m, (e) => conn(e), npe));
@@ -921,7 +930,7 @@ export function assembleStiffness(mesh: FemMesh, material: ElasticMaterial): Csr
     ke.fill(0);
     for (const g of gaussPoints) {
       const { dN, det } = shapeGradients(mesh, e, npe, g);
-      const w = det * gaussWeight;
+      const w = det * gaussWeight * (elementScale?.[e] ?? 1);
       for (let a = 0; a < npe; a++) {
         const ga = dN[a]!;
         for (let b = 0; b < npe; b++) {

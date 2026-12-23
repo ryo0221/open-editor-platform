@@ -5,7 +5,8 @@
  */
 import { evaluateCad, FeatureCache, loadVerifiedBuild } from '@editor-platform/cad-kernel-occt';
 import { meshSurfaceReport, type FemMesherModule } from '@editor-platform/fem-mesher';
-import { FrdError } from '@editor-platform/geometry-fem';
+import { topologyResult } from './reconstruction';
+import { FrdError, type ElasticInput } from '@editor-platform/geometry-fem';
 import {
   ComputeHostError,
   computeEquilibriumTolerance,
@@ -90,13 +91,26 @@ scope.onmessage = async (event) => {
       loadVerifiedBuild(r.kernel),
       loadVerifiedMesher(r.mesher),
     ]);
+    let table = r.table;
+    if (r.candidate) {
+      const evaluated = await evaluateCad(oc, r.cad, r.cadContentHash, { features });
+      const body = evaluated.meshes.find(
+        (m) => m.bodyId === r.doc.source.bodyId && !m.beforeFailure && !m.lod,
+      );
+      if (evaluated.evaluation.status !== 'ok' || !body) throw Error('candidate-geometry');
+      table = body.topology;
+    }
+    let resolved: ElasticInput | undefined;
     const run = await runStudy(
       r.doc,
       r.cad,
       r.cadContentHash,
       r.studyId,
-      r.table,
+      table,
       {
+        onStaticInput: (input) => {
+          if (r.topology) resolved = input;
+        },
         builds: {
           kernel: r.kernel.buildHash,
           mesher: r.mesher.buildHash,
@@ -171,7 +185,11 @@ scope.onmessage = async (event) => {
       },
       r.bodyTables ? new Map(Object.entries(r.bodyTables)) : undefined,
     );
-    scope.postMessage({ type: 'done', run });
+    const topology =
+      r.topology && resolved && run.status.status === 'verified'
+        ? topologyResult(resolved, r.topology)
+        : undefined;
+    scope.postMessage({ type: 'done', run, topology });
   } catch (e) {
     scope.postMessage({ type: 'error', message: e instanceof Error ? e.message : String(e) });
   } finally {

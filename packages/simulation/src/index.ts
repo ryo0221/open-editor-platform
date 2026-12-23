@@ -9,3 +9,6 @@ export * from './nagi-crash';
 export * from './brake';
 export * from './exhaust';
 export * from './aero-film';
+export * from './optimization';
+export * from './reconstruction';
+export { recordRunOp } from './run-record';

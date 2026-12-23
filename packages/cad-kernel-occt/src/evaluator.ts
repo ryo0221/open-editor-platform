@@ -4199,6 +4199,50 @@ export async function evaluateCad(
         if (toleranceLimit(id) > doc.kernelProfile.maxResultLinearToleranceMm)
           throw new CadKernelError('input-tolerance', f.id);
     switch (f.type) {
+      case 'facetSolid': {
+        const sewing = own(
+          new oc.BRepBuilderAPI_Sewing(
+            doc.kernelProfile.linearToleranceMm,
+            true,
+            true,
+            true,
+            false,
+          ),
+        );
+        const facets: unknown[] = [];
+        for (const triangle of f.args.triangles) {
+          const polygon = own(new oc.BRepBuilderAPI_MakePolygon_1());
+          for (const index of triangle) polygon.Add_1(pnt(...f.args.vertices[index]));
+          polygon.Close();
+          if (!polygon.IsDone()) throw new CadKernelError('sew-not-closed', f.id);
+          const face = own(new oc.BRepBuilderAPI_MakeFace_15(own(polygon.Wire()), true));
+          if (!face.IsDone()) throw new CadKernelError('sew-not-closed', f.id);
+          const original = own(face.Face());
+          facets.push(original);
+          sewing.Add(original);
+        }
+        sewing.Perform(own(new oc.Message_ProgressRange_1()));
+        const shell = own(sewing.SewedShape());
+        if (
+          (shell as { ShapeType(): { value: number } }).ShapeType().value !==
+            oc.TopAbs_ShapeEnum.TopAbs_SHELL.value ||
+          freeEdges(shell).size ||
+          shapeMap(shell, 'TopAbs_FACE').Size() !== f.args.triangles.length
+        )
+          throw new CadKernelError('sew-not-closed', f.id);
+        const maker = own(new oc.BRepBuilderAPI_MakeSolid_3(own(oc.TopoDS.Shell_1(shell))));
+        if (!maker.IsDone()) throw new CadKernelError('sew-not-closed', f.id);
+        const result = named(own(maker.Solid()), () => null);
+        // Carry each original triangle through sewing history, independent of OCCT's map ordering.
+        facets.forEach((original, index) => {
+          const image = sewing.IsModifiedSubShape(original)
+            ? own(sewing.ModifiedSubShape(original))
+            : original;
+          const pos = result.faces.FindIndex(image);
+          if (pos > 0) result.names[pos - 1] = ['facet:' + index];
+        });
+        return result;
+      }
       case 'box': {
         const size = f.args.size.map(len) as Vec3;
         const box = own(own(new oc.BRepPrimAPI_MakeBox_2(...size)).Shape());

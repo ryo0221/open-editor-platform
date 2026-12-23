@@ -1,3 +1,4 @@
+import { facetProblem, type FacetShell } from './facets';
 import {
   geometryMaterialPreset,
   geometryTextureLimits,
@@ -1160,6 +1161,7 @@ const arityOk = (type: unknown, n: number) => {
 };
 /** Input counts `[min, max]`: a Boolean has its target and 1–256 tools. */
 const featureArity: Record<string, [number, number]> = {
+  facetSolid: [0, 0],
   box: [0, 0],
   cylinder: [0, 0],
   sphere: [0, 0],
@@ -1410,6 +1412,12 @@ function validateFeature(
   const ap = `${path}.args`;
   if (!record(a)) return void c.error('feature-args', ap);
   switch (f.type) {
+    case 'facetSolid': {
+      c.keys(a, ['vertices', 'triangles'], ap);
+      const problem = facetProblem(a as unknown as FacetShell);
+      if (problem) c.error(problem, ap);
+      return;
+    }
     case 'box':
     case 'cylinder':
     case 'sphere':

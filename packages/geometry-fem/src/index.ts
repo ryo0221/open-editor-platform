@@ -26,3 +26,4 @@ export * from './radiation';
 export * from './heat-fixtures';
 export * from './calculix-heat';
 export * from './fatigue';
+export * from './topology';

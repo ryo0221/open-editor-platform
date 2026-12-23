@@ -23,6 +23,7 @@ const operationKeys: Record<
     optional: ['parameters', 'profiles', 'sketches', 'bodies'],
     ids: [],
   },
+  setDimensions: { required: ['type', 'dimensions'], ids: [] },
   setParameter: {
     required: ['type', 'parameterId'],
     optional: ['value', 'expression'],
@@ -157,6 +158,21 @@ export function assertCadOperation(op: unknown): asserts op is CadOperation {
   )
     throw new Error('operation-schema');
   if (schema.ids.some((k) => !cadId(op[k]))) throw new Error('operation-schema');
+  if (op.type === 'setDimensions') {
+    if (
+      !Array.isArray(op.dimensions) ||
+      !op.dimensions.length ||
+      !op.dimensions.every(
+        (d) =>
+          record(d) &&
+          Object.keys(d).length === 2 &&
+          cadId(d.parameterId) &&
+          Number.isFinite(d.value),
+      )
+    )
+      throw new Error('operation-schema');
+    return;
+  }
   const ok =
     op.type === 'insertFeatures'
       ? ['features', 'parameters', 'profiles', 'sketches', 'bodies'].every(
@@ -431,6 +447,7 @@ export interface CadCommandOptions {
 }
 const labels: Record<CadOperationType, string> = {
   insertFeatures: 'Add features',
+  setDimensions: 'Change dimensions',
   setParameter: 'Change dimension',
   updateFeature: 'Edit feature',
   updateProfile: 'Edit profile',

@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { setImmediate } from 'node:timers';
 import {
+  insertFacetSolid,
   applyCadOperation,
   cadContentHash,
   f02Plate,
@@ -245,6 +246,36 @@ describe.skipIf(!dist)('OCCT kernel host with the development build', () => {
     });
     await handle({ type: 'init', build: { buildHash, moduleUrl: '', wasmUrl: '' } });
   }, 300_000);
+
+  it('sews a non-axis-aligned topology shell into a measurable solid', async () => {
+    const op = insertFacetSolid(
+      {
+        vertices: [
+          [0, 0, 0],
+          [6, 0, 0],
+          [1, 4, 0],
+          [2, 1, 5],
+        ],
+        triangles: [
+          [1, 2, 3],
+          [0, 3, 2],
+          [0, 1, 3],
+          [0, 2, 1],
+        ],
+      },
+      'optimized',
+    );
+    const cad = applyCadOperation(f01Empty(), op);
+    const { evaluation: r, meshes } = await evaluateCad(oc, cad, cadContentHash(cad));
+    if (r.status !== 'ok') throw Error(JSON.stringify(r));
+    expect(meshes[0].topology.faces.map((face) => face.name?.[0]).sort()).toEqual([
+      'facet:0',
+      'facet:1',
+      'facet:2',
+      'facet:3',
+    ]);
+    expect(solid(r.bodies.optimized).volumeMm3).toBeCloseTo(20, 7);
+  });
 
   it("gives a BRep export's box as the union of its bodies' boxes, as measured on the file (#1250)", async () => {
     // TS-2469: two spheres apart; the box once measured on the written compound.

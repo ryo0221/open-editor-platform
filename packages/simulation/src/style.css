@@ -279,3 +279,34 @@
   stroke: var(--muted, #667085);
   stroke-width: 1;
 }
+.simulation-optimization {
+  min-width: 0;
+  border: 1px solid var(--line, #d0d5dd);
+  border-radius: 8px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.simulation-optimization summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.simulation-optimization > :not(summary) {
+  margin-top: 10px;
+}
+.simulation-optimization .simulation-item {
+  font-variant-numeric: tabular-nums;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.simulation-optimization input,
+.simulation-optimization select,
+.simulation-optimization fieldset {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 480px) {
+  .simulation-optimization .simulation-field,
+  .simulation-optimization .simulation-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
