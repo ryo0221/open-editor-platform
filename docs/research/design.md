@@ -135,7 +135,7 @@ CSV: UTF-8/BOM、引用符/改行、header mapping preview、participant/questio
 | R4 capability | CSV、headless/固定参照adapter | C03/C07、stale/ABA/cancel/read access、外部reader、固定版と現在権限、loss・formula注入 |
 | R5 回帰・文書 | tests/e2e、docs/status・guide、検証報告 | N12–14、lint/file policy/tooling/typecheck/unit/build、該当desktop/mobile・独立Host・関連Editor回帰、条件ごとの証拠と独立review |
 
-具体的な受入fixture: 同一E02をインタビュー→アフィニティ→matrix→finding→施策へ遷移してID一致。E04を反証として保持し、削除を試みた際の拒否とUndo。Q01の度数1/3/2/3/1・valid n=10・欠損2・対象12、平均3.1、版混在を拒否。未質問/無言及/反証の区別。悪意あるCSV/HTML、権限失効した古い表示・proposal、同ownerの後段input拒否、ABA、遅延保存/二重確定時にcontent/version/history不変。read-only全入口と欠落参照を検証する。
+具体的な受入fixture: 同一E02をインタビュー→アフィニティ→matrix→finding→施策へ遷移してID一致。E04を反証として保持し、削除を試みた際の拒否とUndo。Q01の度数1/3/2/3/1・valid n=10・欠損2・対象12、平均3.0、版混在を拒否。未質問/無言及/反証の区別。悪意あるCSV/HTML、権限失効した古い表示・proposal、同ownerの後段input拒否、ABA、遅延保存/二重確定時にcontent/version/history不変。read-only全入口と欠落参照を検証する。
 
 全N01–N14適用部と宣言CのPASSがlocal受入条件。R0時点は実装もテストもNOT RUN。非対応機能のみ理由付きN/A。検証報告を別に作り、Gitにraw log/screenshotを含めない。設計PRでは実アプリテストの成功を主張しない。
 
