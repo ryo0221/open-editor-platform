@@ -144,9 +144,13 @@ describe('structural analysis sources (R3e-4a)', () => {
     const local = makeArtifact('simulation', 1, undefined, simulationSourceChoices([plate])[0]);
     const shared = { ...local, simulationSources: undefined };
     expect(() => sharedSimulationExport(shared, [])).toThrow(/CAD/);
-    const changed = { ...plate, versions: plate.versions.map((version) => ({
-      ...version, content: f02Plate('edge'),
-    })) };
+    const changed = {
+      ...plate,
+      versions: plate.versions.map((version) => ({
+        ...version,
+        content: f02Plate('edge'),
+      })),
+    };
     expect(() => sharedSimulationExport(shared, [changed])).toThrow(/CAD/);
     for (const library of [[plate], [local]]) {
       const exported = sharedSimulationExport(shared, library);
@@ -265,4 +269,33 @@ describe('switching the analysed CAD version (R3e-5b)', () => {
     expect(mergeSimulationSources(latest, saved).simulationSources).toHaveLength(2);
     expect(mergeSimulationSources({}, {})).toEqual({});
   });
+});
+
+import { rechecks } from '../cad/study-proposal';
+import { optimizationFixture } from '@editor-platform/simulation-core';
+
+it('offers the transferred analysis only for the exact saved CAD body, never a changed draft', async () => {
+  const { cad, doc } = optimizationFixture();
+  const record = await stored('cad', 'Bar', cad);
+  doc.source.artifactId = record.id;
+  doc.source.versionId = 'pending';
+  rechecks.set(doc.source.contentHash, doc);
+  try {
+    const choices = simulationSourceChoices([record]);
+    const transfer = choices.find((c) => c.recheck);
+    expect(transfer).toBeDefined();
+    const created = makeArtifact('simulation', 1, undefined, transfer);
+    const content = created.draft.content as SimulationDocument;
+    expect(content.source.versionId).toBe(record.versions[0].versionId);
+    expect(content.loads).toEqual(doc.loads);
+    expect(content.runs).toBeUndefined();
+    validateSimulationSources(created);
+    const changed = applyCadOperation(cad, { type: 'setParameter', parameterId: 'L', value: 55 });
+    const other = await stored('cad', 'Bar', changed);
+    expect(simulationSourceChoices([{ ...other, id: record.id }]).some((c) => c.recheck)).toBe(
+      false,
+    );
+  } finally {
+    rechecks.delete(doc.source.contentHash);
+  }
 });

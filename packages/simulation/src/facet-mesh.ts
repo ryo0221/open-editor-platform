@@ -1,0 +1,344 @@
+import { facetProblem, facetVolume, type FacetShell, type Vec3 } from '@editor-platform/cad-core';
+import type { CadAnalysisSurface } from '@editor-platform/cad-kernel-occt';
+import {
+  assembleReport,
+  checkSurface,
+  type MeshReport,
+  type MesherSettings,
+} from '@editor-platform/fem-mesher';
+import { tet10Edges, tetShape, shapeQualityMin } from '@editor-platform/geometry-fem';
+
+type Tet = [number, number, number, number];
+const sub = (a: Vec3, b: Vec3) => a.map((x, i) => x - b[i]) as Vec3;
+const add = (a: Vec3, b: Vec3) => a.map((x, i) => x + b[i]) as Vec3;
+const mul = (a: Vec3, b: number) => a.map((x) => x * b) as Vec3;
+const dot = (a: Vec3, b: Vec3) => a.reduce((r, x, k) => r + x * b[k], 0);
+const cross = ([a, b, c]: Vec3, [x, y, z]: Vec3): Vec3 => [
+  b * z - c * y,
+  c * x - a * z,
+  a * y - b * x,
+];
+const norm = (a: Vec3) => Math.hypot(...a);
+const dist = (a: Vec3, b: Vec3) => norm(sub(a, b));
+const unit = (a: Vec3) => mul(a, 1 / norm(a));
+const normal = ([i, j, k]: Vec3, q: Vec3[]) => cross(sub(q[j], q[i]), sub(q[k], q[i]));
+const directions: Vec3[] = [];
+for (let x = -1; x <= 1; x++)
+  for (let y = -1; y <= 1; y++)
+    for (let z = -1; z <= 1; z++) if (x || y || z) directions.push(unit([x, y, z]));
+const point = (points: Float64Array, i: number): Vec3 => [
+  points[3 * i],
+  points[3 * i + 1],
+  points[3 * i + 2],
+];
+const shape = (t: Tet, q: Vec3[]) => tetShape(t.map((i) => q[i]) as [Vec3, Vec3, Vec3, Vec3]);
+function chainsOf(chains: number[][]) {
+  const offsets = [0];
+  for (const c of chains) offsets.push(offsets.at(-1)! + c.length);
+  return { nodes: new Uint32Array(chains.flat()), offsets: new Uint32Array(offsets) };
+}
+
+/** Recover the exact unsplit CAD facets by name and history. Only the original
+ * untransformed polyhedron is eligible. Never infer a tag from distance. */
+function sourceFaces(s: CadAnalysisSurface, shell: FacetShell) {
+  const { vertices: p, triangles: f } = shell;
+  const tags = Array<number>(f.length).fill(-1);
+  if (s.shapeFaces !== f.length || s.bodyTopology.faces.length !== f.length)
+    throw Error('facet-face-count');
+  s.bodyTopology.faces.forEach(({ name }, i) => {
+    const h = s.history.faces[i],
+      j = Number(name?.[0]?.slice(6));
+    if (
+      name?.length !== 1 ||
+      name[0] !== 'facet:' + j ||
+      tags[j] !== -1 ||
+      h.deleted ||
+      h.images.length !== 1 ||
+      h.reversed
+    )
+      throw Error('facet-history');
+    tags[j] = h.images[0];
+  });
+  if (new Set(tags).size !== f.length) throw Error('facet-tags');
+  const ids = new Map(p.map((v, i) => [v.join(), i]));
+  const vertex = (i: number) => {
+    const j = ids.get(point(s.points, i).join());
+    if (j === undefined) throw Error('facet-placement');
+    return j;
+  };
+  const chains = Array.from({ length: s.shapeEdges }, (_, i) => {
+    const a = s.edges.offsets[i],
+      b = s.edges.offsets[i + 1];
+    if (b - a < 2) throw Error('facet-chain');
+    return [vertex(s.edges.nodes[a]), vertex(s.edges.nodes[b - 1])];
+  });
+  const corners = tags.map(() => new Set<number>());
+  s.faces.forEach((tag, i) => {
+    for (let k = 0; k < 3; k++) corners[tag].add(s.triangles[3 * i + k]);
+  });
+  for (const [j, tag] of tags.entries()) {
+    const t = f[j],
+      found = new Set([...corners[tag]].map((i) => ids.get(point(s.points, i).join())));
+    const area = norm(normal(t, p)) / 2;
+    if (
+      !t.every((v) => found.has(v)) ||
+      Math.abs(area - s.measures.faceAreas[tag]) > 1e-7 * Math.max(1, area)
+    )
+      throw Error('facet-geometry');
+  }
+  return { tags, chains };
+}
+
+export function conditionFacets(
+  s: CadAnalysisSurface,
+  shell: FacetShell,
+  protectedTags: Set<number>,
+  tolerance: number,
+  settings: MesherSettings,
+  mesh: (s: CadAnalysisSurface, settings: MesherSettings) => MeshReport,
+) {
+  const { vertices: p, triangles: f } = shell;
+  const { tags, chains } = sourceFaces(s, shell);
+  const locked = new Set(f.filter((_, i) => protectedTags.has(tags[i])).flat());
+  const inc = p.map(() => [] as number[]);
+  f.forEach((t, i) => t.forEach((j) => inc[j].push(i)));
+  const N = f.map((t) => unit(normal(t, p)));
+  const q = p.map((a) => [...a] as Vec3);
+  // Maximise the minimum normalised triangle area around each free vertex.
+  // Reserve part of the allowed distance for volume conditioning.
+  const limit = (tolerance * 5) / 6;
+  const tri = (i: number) => {
+    const t = f[i];
+    return (
+      (Math.sqrt(12) * norm(normal(t, q))) /
+      t.reduce((sum, x, k) => sum + dist(q[x], q[t[(k + 1) % 3]]) ** 2, 0)
+    );
+  };
+  for (let it = 0; it < 8; it++) {
+    for (let i = 0; i < p.length; i++) {
+      if (locked.has(i)) continue;
+      const score = () => Math.min(...inc[i].map(tri));
+      let best = score();
+      if (best > 0.22) continue;
+      const orig = q[i];
+      let pick = orig;
+      for (const d of [0.17, 0.065, 0.025, 0.01, 0.004])
+        for (const dir of directions) {
+          let c = add(orig, mul(dir, d));
+          if (dist(c, p[i]) > limit) c = add(p[i], mul(unit(sub(c, p[i])), limit));
+          q[i] = c;
+          if (inc[i].some((k) => dot(normal(f[k], q), N[k]) < 0.7 * norm(normal(f[k], q))))
+            continue;
+          const a = score();
+          if (a > best) {
+            pick = c;
+            best = a;
+          }
+        }
+      q[i] = pick;
+    }
+  }
+  const surface = {
+    ...s,
+    points: new Float64Array(q.flat()),
+    triangles: new Uint32Array(f.flat()),
+    faces: new Uint32Array(tags),
+    edges: chainsOf(chains),
+    midpoints: { points: new Float64Array(), pairs: new Uint32Array() },
+  };
+  const problem = facetProblem({ vertices: q, triangles: f });
+  if (problem) throw Error(problem);
+  checkSurface(surface);
+  const m = mesh(surface, settings).mesh;
+  const tet = Array.from(
+    { length: m.elements.length / 10 },
+    (_, i) => Array.from(m.elements.slice(i * 10, i * 10 + 4)) as Tet,
+  );
+  const count = tet.reduce((a, t) => Math.max(a, ...t), 0) + 1;
+  for (let i = q.length; i < count; i++) q.push(point(m.nodes, i));
+  const star = q.map(() => [] as number[]);
+  tet.forEach((t, i) => t.forEach((j) => star[j].push(i)));
+  const quality = (i: number) => {
+    const a = shape(tet[i], q);
+    return Math.min(
+      a.radiusRatio,
+      (a.dihedralDeg * shapeQualityMin.radiusRatio) / shapeQualityMin.dihedralDeg,
+    );
+  };
+  for (let it = 0; it < 12; it++) {
+    const qual = tet.map((_, i) => quality(i)),
+      bad = qual
+        .map((_, i) => i)
+        .filter((i) => qual[i] < 0.058)
+        .sort((a, b) => qual[a] - qual[b]);
+    if (!bad.length) break;
+    for (const j of new Set(bad.flatMap((i) => tet[i]))) {
+      if (locked.has(j)) continue;
+      const base = q[j],
+        min = () => Math.min(...star[j].map(quality));
+      let best = base,
+        score = min();
+      if (score >= 0.058) continue;
+      for (const step of [0.25, 0.1, 0.04, 0.015, 0.005, 0.001]) {
+        for (const dir of directions) {
+          q[j] = add(base, mul(dir, step));
+          if (
+            j < p.length &&
+            (dist(point(surface.points, j), q[j]) > tolerance / 6 ||
+              inc[j].some((i) => dot(normal(f[i], q), N[i]) <= 0))
+          )
+            continue;
+          const value = min();
+          if (value > score) {
+            score = value;
+            best = q[j];
+            if (score > 0.06) break;
+          }
+        }
+        if (score > 0.06) break;
+      }
+      q[j] = best;
+    }
+  }
+  // Orthogonal projection onto the original volume constraint. Each face
+  // shares its barycentric coordinates with the original one, so the largest
+  // vertex displacement bounds the deviation over the entire surface.
+  const target = facetVolume(shell),
+    current = () => facetVolume({ vertices: q, triangles: f });
+  for (let it = 0; it < 3; it++) {
+    const grad = inc.map(
+      (fs, i): Vec3 =>
+        locked.has(i)
+          ? [0, 0, 0]
+          : mul(
+              fs.reduce<Vec3>((a, j) => add(a, normal(f[j], q)), [0, 0, 0]),
+              1 / 6,
+            ),
+    );
+    const denom = grad.reduce((x, g) => x + dot(g, g), 0);
+    if (!denom) break;
+    const scale = (target - current()) / denom;
+    grad.forEach((g, i) => (q[i] = add(q[i], mul(g, scale))));
+  }
+  const deviation = Math.max(...p.map((a, i) => dist(q[i], a)));
+  const delta = current() - target;
+  if (
+    !(deviation <= tolerance && Math.abs(delta) <= target * 1e-9) ||
+    f.some((t, i) => dot(normal(t, q), N[i]) <= 0) ||
+    [...locked].some((i) => dist(q[i], p[i]) !== 0)
+  )
+    throw Error('facet-tolerance');
+  // Reject inversions before assembleReport normalizes Netgen winding.
+  if (tet.some((t) => !(shape(t, q).radiusRatio > 0))) throw Error('facet-inversion');
+  const invalid = facetProblem({ vertices: q.slice(0, p.length), triangles: f });
+  if (invalid) throw Error(invalid);
+  const longest = Math.max(
+    ...f.map((t) => Math.max(...t.map((v, k) => dist(p[v], p[t[(k + 1) % 3]])))),
+  );
+  return { q, tet, faces: f, tags, chains, longest, deviation, delta, target, surface };
+}
+
+/** Bisect the whole edge star, including tagged boundary triangles and edge
+ * chains. A split is atomic and only admissible if both children of every
+ * incident tetrahedron retain the standard quality limits. */
+export function refineFacets(
+  base: ReturnType<typeof conditionFacets>,
+  limit: number,
+  maxElements: number,
+) {
+  const { surface } = base;
+  const q = base.q.slice(),
+    tet = base.tet.slice(),
+    faces = base.faces.slice(),
+    tags = base.tags.slice();
+  const star = q.map(() => new Set<number>()),
+    bd = q.map(() => new Set<number>());
+  tet.forEach((t, i) => t.forEach((j) => star[j].add(i)));
+  faces.forEach((t, i) => t.forEach((j) => bd[j].add(i)));
+  const edge = new Map<number, { i: number; j: number; d: number }>();
+  const key = (i: number, j: number) => Math.min(i, j) * 2 ** 26 + Math.max(i, j);
+  for (const t of tet)
+    for (const [a, b] of tet10Edges) {
+      const i = Math.min(t[a], t[b]),
+        j = Math.max(t[a], t[b]),
+        d = dist(q[i], q[j]);
+      if (d > limit) edge.set(key(i, j), { i, j, d });
+    }
+  const mids = new Map<number, number>();
+  for (const { i, j } of [...edge.values()].sort((a, b) => b.d - a.d)) {
+    const ring = [...star[i]].filter((k) => star[j].has(k));
+    const mid = q.length;
+    q.push(mul(add(q[i], q[j]), 0.5));
+    const children = <T extends Vec3 | Tet>(t: T) =>
+      [i, j].map((x) => t.map((y) => (x === y ? mid : y)) as T);
+    if (
+      ring
+        .flatMap((k) => children(tet[k]))
+        .some((t) => {
+          const a = shape(t, q);
+          return !(
+            a.radiusRatio >= shapeQualityMin.radiusRatio &&
+            a.dihedralDeg >= shapeQualityMin.dihedralDeg
+          );
+        })
+    ) {
+      q.pop();
+      continue;
+    }
+    if (tet.length + ring.length > maxElements) throw Error('facet-mesh-limit');
+    mids.set(key(i, j), mid);
+    function split<T extends Vec3 | Tet>(
+      cells: T[],
+      st: Set<number>[],
+      ring: number[],
+      boundary = false,
+    ) {
+      st.push(new Set());
+      for (const k of ring) {
+        const [a, b] = children(cells[k]);
+        cells[k].forEach((x) => st[x].delete(k));
+        cells[k] = a;
+        a.forEach((x) => st[x].add(k));
+        b.forEach((x) => st[x].add(cells.length));
+        cells.push(b);
+        if (boundary) tags.push(tags[k]);
+      }
+    }
+    split(tet, star, ring);
+    split(
+      faces,
+      bd,
+      [...bd[i]].filter((k) => bd[j].has(k)),
+      true,
+    );
+  }
+  const chains = base.chains.map(([a, b]) => {
+    const middle = mids.get(key(a, b));
+    return middle === undefined ? [a, b] : [a, middle, b];
+  });
+  // Put boundary nodes first as required by assembleReport.
+  const ids = new Map<number, number>();
+  for (const t of faces) for (const v of t) if (!ids.has(v)) ids.set(v, ids.size);
+  const np = ids.size;
+  for (let i = 0; i < q.length; i++) if (!ids.has(i)) ids.set(i, ids.size);
+  const index = (v: number) => ids.get(v)!;
+  const points = new Float64Array([...ids.keys()].flatMap((i) => q[i]));
+  const input = {
+    ...surface,
+    points: points.slice(0, 3 * np),
+    triangles: new Uint32Array(faces.flat().map(index)),
+    faces: new Uint32Array(tags),
+    edges: chainsOf(chains.map((c) => c.map(index))),
+  };
+  checkSurface(input);
+  return assembleReport(
+    input,
+    {
+      points,
+      tets: new Int32Array(tet.flat().map(index)),
+      triangles: new Int32Array(input.triangles),
+      triangleFaces: new Int32Array(tags),
+    },
+    'tet10',
+  );
+}

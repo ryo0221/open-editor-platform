@@ -52,7 +52,7 @@ KPIツリーは通常Playgroundで合成サンプルの編集、版の保存、�
 
 ## 試験的な実装と未受入の範囲
 
-- [CAD最適化Study](cad-optimization.md) では単一部品の線形静解析から寸法探索と材料配置を実行できます。立体化は単一の閉じた三角形外皮に対応します。
+- [CAD最適化Study](cad-optimization.md) では単一部品の線形静解析から寸法探索と材料配置を実行できます。立体化では内殻と独立した立体を区別し、体積率、形状偏差と肉厚の検査結果を確認できます。
 
 - Video の WebM/Opus 実験は機能gateが FAIL/BLOCKED（16/16）のままです。codec採用・
   通常Hostへの配布・別環境での受け入れを意味しません。private build入力を指定しない

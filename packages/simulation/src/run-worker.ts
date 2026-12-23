@@ -1,3 +1,5 @@
+import { applyCadOperation, cadContentHash, insertFacetSolid } from '@editor-platform/cad-core';
+import { reanalysis } from './reanalysis';
 /**
  * R3e-4c: the browser Worker that runs one study (docs/cad/r3-analysis.md: heavy work in a
  * Worker). It loads the CAD kernel build and the Netgen build, each verified by its SHA-256,
@@ -189,6 +191,41 @@ scope.onmessage = async (event) => {
       r.topology && resolved && run.status.status === 'verified'
         ? topologyResult(resolved, r.topology)
         : undefined;
+    if (topology?.shell) {
+      const id = topology.bodyId;
+      const op = insertFacetSolid(topology.shell, id);
+      const cad = applyCadOperation(r.cad, op),
+        hash = cadContentHash(cad);
+      const { evaluation, meshes } = await evaluateCad(oc, cad, hash, { features });
+      if (evaluation.status !== 'ok' || op.type !== 'insertFeatures')
+        throw Error('reconstruction-kernel');
+      let volume = 0;
+      for (const b of op.bodies ?? []) {
+        const solid = evaluation.bodies[b.id];
+        if (solid?.kind !== 'solid') throw Error('reconstruction-solid');
+        volume += solid.volumeMm3;
+      }
+      topology.cadVolume = volume;
+      topology.cadFraction = volume / topology.designVolume;
+      topology.cadDelta = topology.cadFraction - topology.options.fraction;
+      if (Math.abs(topology.cadDelta) > (topology.options.tolerance ?? 0.01))
+        topology.diagnostic ??= 'OCCT 体積が許容差外です';
+      try {
+        const target = meshes.find((m) => m.bodyId === id && !m.beforeFailure && !m.lod);
+        if (!target || topology.bodies !== 1) throw Error('select-body');
+        topology.recheck = reanalysis(
+          { ...r.doc.source, bodyId: id, versionId: 'pending', contentHash: hash },
+          r.doc,
+          r.studyId,
+          run.mapping,
+          topology.origins,
+          target.topology,
+          id + '-placement',
+        );
+      } catch (e) {
+        topology.transferError = (e as Error).message;
+      }
+    }
     scope.postMessage({ type: 'done', run, topology });
   } catch (e) {
     scope.postMessage({ type: 'error', message: e instanceof Error ? e.message : String(e) });

@@ -252,8 +252,10 @@ export function makeArtifact(
           ? { template: dataTemplate }
           : source;
   const { name, content, extras } = kindRegistry.get(kind)!.create(count, options);
+  const transfer =
+    kind === 'simulation' && source && 'recheck' in source ? source.recheck : undefined;
   return {
-    ...createArtifact<Content>(kind, name, content as Content),
+    ...createArtifact<Content>(kind, name, transfer ?? (content as Content)),
     annotations: [],
     ...(extras as Partial<StoredArtifact>),
   };

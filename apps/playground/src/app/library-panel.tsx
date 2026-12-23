@@ -243,7 +243,7 @@ export function LibraryPanel({
             >
               {sources.map((c, i) => (
                 <option
-                  key={`${c.artifactId}/${c.versionId}/${'bodyId' in c ? c.bodyId : ''}`}
+                  key={`${c.artifactId}/${c.versionId}/${'bodyId' in c ? c.bodyId : ''}${'recheck' in c ? '/recheck' : ''}`}
                   value={i}
                 >
                   {c.label}

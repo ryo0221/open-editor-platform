@@ -1,14 +1,17 @@
+import { facetRegions, subsetShell } from './shells';
+export { facetRegions, subsetShell } from './shells';
 import type { Vec3 } from './model';
 import type { CadOperation } from './operations';
 
 export interface FacetShell {
+  fit?: [number, number];
   vertices: Vec3[];
   triangles: Vec3[];
 }
 
 /** Validate before allocating OCCT objects. A closed shell has exactly two
  * opposite uses of every edge and a single connected fan at every vertex. */
-export function facetProblem(shell: FacetShell): string | undefined {
+export function facetProblem(shell: FacetShell, singleBody = false): string | undefined {
   const { vertices, triangles } = shell;
   if (
     !Array.isArray(vertices) ||
@@ -69,28 +72,46 @@ export function facetProblem(shell: FacetShell): string | undefined {
     }
     if (fan.size) return 'facet-pinched';
   }
-  const seen = new Set([0]);
-  for (const i of seen) for (const j of neighbors[i]) seen.add(j);
-  if (seen.size !== triangles.length) return 'facet-disconnected';
   if (!(volume6 > 1e-9)) return 'facet-orientation';
+  try {
+    const regions = facetRegions(shell);
+    if (singleBody && regions.length !== 1) return 'facet-disconnected';
+    if (shell.fit && (regions.length !== 1 || regions[0].length !== 1))
+      return 'fit-multiple-shells';
+  } catch (e) {
+    return (e as Error).message;
+  }
 }
 export function insertFacetSolid(shell: FacetShell, id: string): CadOperation {
   const problem = facetProblem(shell);
   if (problem) throw Error(problem);
+  const regions = facetRegions(shell);
+  const parts = regions.map((r, i) => ({
+    id: i ? id + '-' + i : id,
+    args:
+      regions.length === 1
+        ? shell
+        : subsetShell(
+            shell,
+            r.flat().sort((a, b) => a - b),
+          ),
+  }));
   return {
     type: 'insertFeatures',
-    features: [
-      { id: id + '-shape', type: 'facetSolid', name: 'Topology', inputFeatureIds: [], args: shell },
-    ],
-    bodies: [
-      {
-        id,
-        name: 'Topology',
-        sourceFeatureId: id + '-shape',
-        placementFeatureId: id + '-placement',
-        appearance: { color: '#269584', opacity: 1 },
-      },
-    ],
+    features: parts.map((p) => ({
+      id: p.id + '-shape',
+      type: 'facetSolid',
+      name: 'Topology',
+      inputFeatureIds: [],
+      args: p.args,
+    })),
+    bodies: parts.map((p) => ({
+      id: p.id,
+      name: 'Topology',
+      sourceFeatureId: p.id + '-shape',
+      placementFeatureId: p.id + '-placement',
+      appearance: { color: '#269584', opacity: 1 },
+    })),
   };
 }
 

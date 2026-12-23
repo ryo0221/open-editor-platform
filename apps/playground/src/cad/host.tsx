@@ -1,4 +1,4 @@
-import {proposals,reviewOperation} from './study-proposal';
+import {rechecks,proposals,reviewOperation} from './study-proposal';
 import { useCallback, useContext, useState, useEffect, useMemo, useRef } from 'react';
 import { canonicalJson } from '@editor-platform/artifact-core';
 import { CadSurface, cadInputState, createCadBinding } from '@editor-platform/cad';
@@ -63,6 +63,7 @@ export default function CadHost({
       if(!pinned(artifact.id,proposal.versionId,proposal.baseHash)||!pinned(proposal.analysisId,proposal.analysisVersion,proposal.analysisHash))throw Error('参照した保存版がありません。');
       const op=reviewOperation(proposal,session.content);
       if(!await controller.run(op))throw Error('CADの検査に失敗しました。診断を確認してください。');
+      if(proposal.recheck&&proposal.recheck.source.contentHash===proposal.resultHash)rechecks.set(proposal.resultHash,proposal.recheck);
       dismiss();
     }catch(e){setMessage((e as Error).message)}finally{setApplying(false)}
   }

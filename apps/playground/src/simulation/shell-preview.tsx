@@ -2,7 +2,13 @@ import { useMemo } from 'react';
 import type { FacetShell } from '@editor-platform/cad-core';
 
 /** Orthographic preview for reviewing a proposed shell before entering CAD. */
-export function ShellPreview({ shell }: { shell: FacetShell }) {
+export function ShellPreview({
+  shell,
+  thickness,
+}: {
+  shell: FacetShell;
+  thickness?: { thin: number[]; unknown: number[] };
+}) {
   const drawing = useMemo(() => {
     const points = shell.vertices.map(([x, y, z]) => [
       (x - y) / Math.sqrt(2),
@@ -22,7 +28,7 @@ export function ShellPreview({ shell }: { shell: FacetShell }) {
         .map((x) => x.toFixed(2))
         .join(',');
     };
-    const faces = shell.triangles.flatMap((face) => {
+    const faces = shell.triangles.flatMap((face, index) => {
       const [a, b, c] = face.map((i) => points[i]);
       const u = b.map((x, k) => x - a[k]),
         v = c.map((x, k) => x - a[k]);
@@ -38,12 +44,16 @@ export function ShellPreview({ shell }: { shell: FacetShell }) {
         {
           z: a[2] + b[2] + c[2],
           path: face.map(project).join(' '),
-          fill: 'hsl(171 55% ' + Math.round(38 + light * 24) + '%)',
+          fill: thickness?.thin.includes(index)
+            ? '#dc2626'
+            : thickness?.unknown.includes(index)
+              ? '#eab308'
+              : 'hsl(171 55% ' + Math.round(38 + light * 24) + '%)',
         },
       ];
     });
     return faces.sort((a, b) => a.z - b.z);
-  }, [shell]);
+  }, [shell, thickness]);
   return (
     <svg
       viewBox="0 0 300 192"

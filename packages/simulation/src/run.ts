@@ -1,3 +1,4 @@
+import { conditionFacets, refineFacets } from './facet-mesh';
 import type {
   CadDocument,
   CadSpotWeldPoints,
@@ -576,6 +577,7 @@ export async function runStudy(
   const loads = study.loadIds.map((id) => doc.loads.find((l) => l.id === id)!);
   const constraints = study.constraintIds.map((id) => doc.constraints.find((c) => c.id === id)!);
 
+  let conditioned: ReturnType<typeof conditionFacets> | undefined;
   for (let level = 0; level < settingsList.length; level++) {
     const settings = settingsList[level]!;
     const step = (s: RunProgress['step']) =>
@@ -774,12 +776,73 @@ export async function runStudy(
     await step('mesh');
     let report: MeshReport;
     try {
-      report = env.mesh(surface, {
+      const sizing: MesherSettings = {
         type: 'tet10',
         size: settings.size,
         minSize: settings.minSize,
         grading: settings.grading,
-      });
+      };
+      const original = conditioned ? undefined : env.mesh(surface, sizing);
+      if (
+        !conditioned &&
+        level === 0 &&
+        study.kind === 'linear-static' &&
+        doc.mesh.facetToleranceMm &&
+        !doc.mesh.local.length &&
+        !preparation.removeFaces.length &&
+        !preparation.removeHolesBelow &&
+        !preparation.removeFilletsBelow &&
+        !doc.masses?.length &&
+        !doc.overrides?.length &&
+        original &&
+        meshShapeQuality(original.mesh).below.length
+      ) {
+        // Only a direct, unmodified facet feature can be matched back to every CAD triangle.
+        const body = cad.bodies.find((b) => b.id === doc.source.bodyId);
+        const placed = cad.features.find((f) => f.id === body?.resultFeatureId);
+        const feature =
+          placed?.type === 'transform'
+            ? cad.features.find((f) => f.id === placed.inputFeatureIds[0])
+            : undefined;
+        if (feature?.type === 'facetSolid' && !feature.args.fit) {
+          const present = new Set(surface.faces);
+          const rows = buildMapping(
+            doc,
+            table,
+            surface.history,
+            { faces: (t) => present.has(t), edges: () => false },
+            context,
+          );
+          if (
+            !mappingReady(rows) ||
+            rows.some((row) => row.kind !== 'face' || !row.analysis.length)
+          )
+            return failed('mapping', 'facet remeshing requires resolved surface targets', level);
+          try {
+            conditioned = conditionFacets(
+              surface,
+              feature.args,
+              new Set(rows.flatMap((r) => r.analysis)),
+              doc.mesh.facetToleranceMm,
+              sizing,
+              (s, h) => env.mesh(s, h),
+            );
+          } catch (e) {
+            return failed('mesh-quality', 'facet remesh: ' + (e as Error).message, level);
+          }
+        }
+      }
+      if (conditioned) {
+        // The original facets can already be much smaller than the requested global size.
+        // Refine the same approximation at each level instead of moving the boundary again.
+        const limit =
+          level === 0
+            ? settings.size
+            : Math.min(settings.size, (conditioned.longest * settings.size) / doc.mesh.size);
+        report = refineFacets(conditioned, limit, limits.elements);
+        if (level && report.mesh.elements.length / 10 <= levels[level - 1].elements)
+          return failed('mesh-quality', 'no admissible refinement of facet mesh', level);
+      } else report = original!;
     } catch (e) {
       return failed('mesh', e instanceof Error ? e.message : String(e), level);
     }
@@ -1158,6 +1221,9 @@ export async function runStudy(
           name: 'quality',
           pass: report.minJacobian >= curvedJacobianMin,
           detail:
+            (conditioned
+              ? `facet remesh, deviation ${conditioned.deviation} mm, volume ${conditioned.target + conditioned.delta} mm³, `
+              : '') +
             `min radius ratio ${shape.minRadiusRatio}, min dihedral ${shape.minDihedralDeg}°, ` +
             `min Jacobian ratio ${report.minJacobian}, ${report.straightened} mid nodes straightened`,
         },
