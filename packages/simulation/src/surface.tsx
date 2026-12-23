@@ -1,3 +1,4 @@
+import { StrengthPanel } from './strength-panel';
 /**
  * R3e-4a: the structural analysis Surface's settings (docs/cad/r3-analysis.md, 代表操作1): what is
  * analysed, its material, the mesh settings and the static study. Every edit is one
@@ -95,6 +96,7 @@ import {
 import { shownMesh } from './aero-view';
 import {
   downloadVtu,
+  fmt,
   ResultPanel,
   RunPanel,
   useResultDisplay,
@@ -104,6 +106,7 @@ import {
 import { aeroSolverBuild } from './run-protocol';
 import { YawSweep } from './aero-sweep';
 import {
+  resultGradient,
   bondedBodies,
   readAt,
   runResult,
@@ -188,7 +191,7 @@ export const simulationMarkColors = {
 } as const;
 
 export interface SimulationSurfaceProps {
-  optimizationPanel?:(study:SimulationStaticStudy)=>ReactNode;
+  optimizationPanel?: (study: SimulationStaticStudy) => ReactNode;
   doc: SimulationDocument;
   /** The analysed version, as the picker named it, and the body's name; undefined if not kept. */
   source?: { label: string; bodyName: string };
@@ -1852,10 +1855,12 @@ export function SimulationSurface({
     const length = Math.max(b.hi[0]! - b.lo[0]!, b.hi[1]! - b.lo[1]!, b.hi[2]! - b.lo[2]!);
     return length > 0 ? length : undefined;
   };
+  const reconstructed = doc.mesh.facetToleranceMm !== undefined;
+  const [includeContext, setIncludeContext] = useState(!reconstructed);
   const otherViews = useMemo<SimulationViewBody[]>(
     () =>
       (ok?.others ?? []).flatMap((o) =>
-        o.mesh
+        o.mesh && (includeContext || pickBodies.has(o.bodyId))
           ? [
               {
                 mesh: o.mesh,
@@ -1866,7 +1871,7 @@ export function SimulationSurface({
             ]
           : [],
       ),
-    [ok, marks, pickBodies],
+    [ok, marks, pickBodies, includeContext],
   );
   /**
    * References for the selected faces, or undefined with the reason shown: a face without a name,
@@ -2005,7 +2010,12 @@ export function SimulationSurface({
           )}
         </header>
         <div className="simulation-body">
-          <div className="simulation-view" ref={viewHost}>
+          <div
+            className={
+              reconstructed ? 'simulation-view simulation-view-reconstructed' : 'simulation-view'
+            }
+            ref={viewHost}
+          >
             <SimulationViewport
               mesh={resultShown ? display.shown!.mesh : ok?.mesh}
               colors={resultShown ? display.shown!.colors : undefined}
@@ -2030,6 +2040,34 @@ export function SimulationSurface({
                     : undefined
               }
             />
+            {resultShown &&
+              display.scalar &&
+              !display.scalar.classes &&
+              study?.kind === 'linear-static' && (
+                <div className="simulation-legend-bar">
+                  <div className="simulation-range">
+                    <strong>
+                      {display.scalar.label} ({display.scalar.unit})
+                    </strong>
+                    <span>Deformation ×{fmt(display.scale)}</span>
+                  </div>
+                  <span className="simulation-gradient" style={{ background: resultGradient }} />
+                  <div className="simulation-range">
+                    <span>{fmt(display.range[0])}</span>
+                    <span>{fmt(display.range[1])}</span>
+                  </div>
+                </div>
+              )}
+            {!resultShown && !!ok?.others?.some((o) => o.mesh && !pickBodies.has(o.bodyId)) && (
+              <label className="simulation-note">
+                <input
+                  type="checkbox"
+                  checked={includeContext}
+                  onChange={(e) => setIncludeContext(e.target.checked)}
+                />{' '}
+                Show bodies outside the analysis
+              </label>
+            )}
             {!resultShown && (
               <p className="simulation-note simulation-legend">
                 <span style={{ color: simulationMarkColors.selection }}>■</span> selected{' '}
@@ -2046,7 +2084,7 @@ export function SimulationSurface({
             )}
           </div>
           <div className="simulation-panel">
-            {study?.kind==='linear-static'&&optimizationPanel?.(study)}
+            {study?.kind === 'linear-static' && optimizationPanel?.(study)}
             {!!ok && (!!ok.others?.length || !!doc.bodies?.length || !!ok.sheet) && (
               <BodiesPanel
                 doc={doc}
@@ -2510,6 +2548,17 @@ export function SimulationSurface({
                   commit={(minSize) => setMesh({ minSize })}
                 />,
               )}
+              {study?.kind === 'linear-static' && (
+                <label>
+                  <input
+                    type="checkbox"
+                    disabled={readOnly}
+                    checked={!!doc.mesh.refinePeak}
+                    onChange={(e) => setMesh({ refinePeak: e.target.checked })}
+                  />
+                  ピーク応力周辺を次段で細分化（3段以上推奨）
+                </label>
+              )}
               {doc.mesh.facetToleranceMm !== undefined && (
                 <>
                   {field(
@@ -2526,8 +2575,8 @@ export function SimulationSurface({
                     />,
                   )}
                   <p className="simulation-note">
-                    初段の品質不足時に荷重面・拘束面と体積を保ち、解析用の表面を調整します。
-                    0 で無効になります。CAD 自体は変更しません。
+                    初段の品質不足時に荷重面・拘束面と体積を保ち、解析用の表面を調整します。 0
+                    で無効になります。CAD 自体は変更しません。
                   </p>
                 </>
               )}
@@ -3031,6 +3080,18 @@ export function SimulationSurface({
                 runner={runner}
                 readOnly={readOnly}
                 inputKey={JSON.stringify([doc.source, doc.bodies ?? null, study])}
+              />
+            )}
+            {study?.kind === 'linear-static' && (
+              <StrengthPanel
+                key={
+                  study.id +
+                  simulationInputHash({ ...doc, mesh: { ...doc.mesh, facetToleranceMm: 0 } })
+                }
+                doc={doc}
+                id={study.id}
+                run={lastRun?.hash === hash ? lastRun.run : undefined}
+                tolerance={study.convergence.tolerance}
               />
             )}
             {recordRuns && (

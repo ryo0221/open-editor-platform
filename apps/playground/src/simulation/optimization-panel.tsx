@@ -662,10 +662,20 @@ export function OptimizationPanel({
           )}
           {topology.thickness && (
             <p>
-              面中心の法線検査 · 赤（薄肉）{topology.thickness.thin.length} 面 · 黄（不明）
+              簡略化前 {topology.wallBefore?.minimumHit?.distance ?? '—'} mm · 曲面化前{' '}
+              {topology.thickness.minimumHit?.distance ?? '—'} mm · 赤（薄肉）
+              {topology.thickness.thin.length} 面 · 黄（不明）
               {topology.thickness.unknown.length} 面。最小肉厚の保証はありません。
             </p>
           )}
+          {topology.cadWall?.map((w, i) => (
+            <p key={i}>
+              OCCT立体 {i + 1} · 最小実測 {w.minimumHit?.distance ?? '不明'} mm · 位置{' '}
+              {w.minimumHit?.point.join(', ')} · 方向 {w.minimumHit?.direction.join(', ')} · 測定幅{' '}
+              {w.spread} mm · 薄肉 {w.thin.length} 面 · 未評価 {w.unknown.length}{' '}
+              面（測定幅は誤差上限ではありません）
+            </p>
+          ))}
           {topology.recheck && (
             <details>
               <summary>再解析の面対応</summary>
@@ -673,8 +683,11 @@ export function OptimizationPanel({
                 (item) =>
                   'targets' in item && (
                     <p key={item.id}>
-                      {item.name} → {item.targets.length} 面（
-                      {item.targets.map((t) => t.ref.name.join('/')).join('、')}）
+                      {item.name} → {item.targets.length} 件（
+                      {item.targets
+                        .map((t) => [t.body ?? topology.bodyId, t.kind, ...t.ref.name].join('/'))
+                        .join('、')}
+                      ）
                     </p>
                   ),
               )}
@@ -682,8 +695,8 @@ export function OptimizationPanel({
           )}
           {topology.recheck ? (
             <p>
-              採用・保存後、このセッションで解析の作成元「再解析 {topology.bodyId}
-              」を選択してください。荷重と拘束の面対応を確認して再実行してください。
+              採用・保存後、解析の作成元「再解析 {topology.bodyId}
+              」を選択してください。荷重と拘束の対応を確認してください。形状準備・局所細分化・接続条件は再指定、付加質量と材料上書きは自動転送対象外です。
             </p>
           ) : (
             <p>荷重・拘束を再指定してください（{topology.transferError}）。</p>

@@ -1,4 +1,4 @@
-import {rechecks} from '../cad/study-proposal';
+import { savedRecheck } from '../cad/study-proposal';
 /**
  * R3e-4: the CAD versions a structural analysis analyses (docs/cad/r3-analysis.md, Native model:
  * one solid body of one saved CAD version, fixed by version and content hash). The Playground
@@ -21,7 +21,7 @@ export interface SimulationSourceChoice {
   bodyId: string;
   /** For the picker: the Artifact's name, the version's place and the body's name. */
   label: string;
-  recheck?:SimulationDocument;
+  recheck?: SimulationDocument;
   content: CadDocument;
 }
 
@@ -43,10 +43,13 @@ export function simulationSourceChoices(
       const content = v.content;
       if (!isCadDocument(content) || content.parts?.length || importsGeometry(content)) continue;
       // CR5e: a sheet too, analysed as a shell of the thickness the analysis gives it.
-      const next = rechecks.size ? rechecks.get(cadContentHash(content)) : undefined;
+      const next = savedRecheck(r.id, cadContentHash(content));
       if (
         next &&
         next.source.artifactId === r.id &&
+        (next.bodies ?? []).every((x) =>
+          content.bodies.some((b) => b.id === x.bodyId && b.state === 'active'),
+        ) &&
         content.bodies.some((b) => b.id === next.source.bodyId && b.state === 'active')
       )
         out.push({
@@ -176,15 +179,20 @@ export function localSimulationSource(
   record: Pick<StoredArtifact, 'id' | 'simulationSources'> | undefined,
   library: readonly StoredArtifact[],
 ): CadDocument | undefined {
-  const saved = library.find((a) => a.id === pin.artifactId && a.kind === 'cad')
+  const saved = library
+    .find((a) => a.id === pin.artifactId && a.kind === 'cad')
     ?.versions.find((v) => v.versionId === pin.versionId)?.content;
   const localDraft = library.find((a) => a.id === record?.id && a.kind === 'simulation');
-  const kept = simulationSourceOf(record, { source: pin }) ?? simulationSourceOf(localDraft, { source: pin });
+  const kept =
+    simulationSourceOf(record, { source: pin }) ?? simulationSourceOf(localDraft, { source: pin });
   const source = kept ?? saved;
-  return isCadDocument(source) && !importsGeometry(source) && !source.parts.length &&
+  return isCadDocument(source) &&
+    !importsGeometry(source) &&
+    !source.parts.length &&
     cadContentHash(source) === pin.contentHash &&
     source.bodies.some((body) => body.id === pin.bodyId && body.state === 'active')
-    ? source : undefined;
+    ? source
+    : undefined;
 }
 
 /** Resolves the source for each exported version and refuses an incomplete native file. */

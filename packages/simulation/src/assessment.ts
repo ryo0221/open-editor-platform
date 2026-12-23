@@ -1,0 +1,162 @@
+import { principalOf, type FemMesh } from '@editor-platform/geometry-fem';
+import type { RunLevel, StudyRun } from './run';
+
+// Flat, bounded trace for the versioned result. Coordinates in mm, stress in MPa.
+export function peakTrace(mesh: FemMesh, vm: Float64Array, stress: Float64Array, u: Float64Array) {
+  let peak = 0,
+    tension = -Infinity,
+    compression = Infinity;
+  for (let i = 0; i < vm.length; i++) {
+    if (vm[i] > vm[peak]) peak = i;
+    const [hi, , lo] = principalOf(stress, 6 * i);
+    tension = Math.max(tension, hi);
+    compression = Math.min(compression, lo);
+  }
+  const xyz = (i: number) => Array.from(mesh.nodes.subarray(i * 3, i * 3 + 3));
+  const p = xyz(peak),
+    near = new Set<number>();
+  for (let j = 0; j < mesh.elements.length; j += 10) {
+    const cell = mesh.elements.subarray(j, j + 10);
+    if (cell.includes(peak)) cell.forEach((i) => near.add(i));
+  }
+  near.delete(peak);
+  const dist = (i: number) => Math.hypot(...xyz(i).map((x, k) => x - p[k]));
+  const neighbors = [...near].sort((a, b) => dist(a) - dist(b));
+  const h = neighbors.reduce((r, i) => Math.max(r, dist(i)), 0);
+  return [
+    ...p,
+    h,
+    tension,
+    compression,
+    Math.hypot(...u.subarray(peak * 3, peak * 3 + 3)),
+    ...neighbors.slice(0, 8).flatMap((i) => [...xyz(i), vm[i]]),
+  ];
+}
+export function trend(levels: RunLevel[]) {
+  const samples = levels.filter((l) => l.trace);
+  const drift = samples
+    .slice(1)
+    .map((l, i) => Math.hypot(...l.trace!.slice(0, 3).map((x, k) => x - samples[i].trace![k])));
+  const tail = samples.slice(-3);
+  const suspect =
+    tail.length === 3 &&
+    tail
+      .slice(1)
+      .every(
+        (l, i) =>
+          l.trace![3] < tail[i].trace![3] &&
+          l.metrics['max-von-mises']! > 1.02 * tail[i].metrics['max-von-mises']! &&
+          Math.hypot(...l.trace!.slice(0, 3).map((x, k) => x - tail[i].trace![k])) <=
+            tail[i].trace![3],
+      );
+  return { drift, suspect };
+}
+export function stable(run: StudyRun, tolerance: number) {
+  const [a, b] = run.levels.slice(-2);
+  return (
+    run.status.status === 'verified' &&
+    !!b?.trace &&
+    !trend(run.levels).suspect &&
+    (['max-von-mises', 'max-displacement'] as const).every(
+      (k) =>
+        Math.abs(b.metrics[k]! - a.metrics[k]!) <=
+        tolerance * Math.max(Math.abs(a.metrics[k]!), Math.abs(b.metrics[k]!)),
+    )
+  );
+}
+function principalStable(run: StudyRun, tol: number) {
+  const a = run.levels.at(-2)?.trace?.[4];
+  const b = run.levels.at(-1)?.trace?.[4];
+  return (
+    a != null &&
+    b != null &&
+    Number.isFinite(a) &&
+    Number.isFinite(b) &&
+    Math.abs(a - b) <= tol * Math.max(Math.abs(a), Math.abs(b))
+  );
+}
+
+export function compareBoundaries(runs: StudyRun[], tol: number) {
+  const ref = runs.find((r) => r.levels[0]?.settings.facetToleranceMm === 0 && stable(r, tol));
+  return runs.map((r) => {
+    const level = r.levels.at(-1);
+    const principalConverged = stable(r, tol) && principalStable(r, tol);
+    const principalDeltaMPa =
+      ref && principalConverged && principalStable(ref, tol)
+        ? level!.trace![4] - ref.levels.at(-1)!.trace![4]
+        : null;
+    const principalReady =
+      principalConverged &&
+      (!level?.boundaryAudit?.deviation ||
+        (principalDeltaMPa !== null &&
+          Math.abs(principalDeltaMPa) <= tol * Math.abs(level.trace![4])));
+    const delta = (key: 'max-von-mises' | 'max-displacement') =>
+      ref && stable(r, tol) ? level!.metrics[key]! - ref.levels.at(-1)!.metrics[key]! : null;
+    return {
+      limit: level?.settings.facetToleranceMm,
+      status: r.status,
+      reason: r.failure,
+      levels: r.levels,
+      principalDeltaMPa,
+      principalReady,
+      stressDeltaMPa: delta('max-von-mises'),
+      displacementDeltaMm: delta('max-displacement'),
+    };
+  });
+}
+export interface Strength {
+  mode: 'yield' | 'brittle' | 'crack';
+  strength: number;
+  unit: 'MPa' | 'GPa' | 'MPa√m';
+  required: number;
+  source: string;
+  conditions: string;
+  applicable: boolean;
+  halfCrackMm: number;
+  widthMm: number;
+  forceN: number;
+  depthMm: number;
+}
+export function assess(s: Strength, vm: number, max: number, min: number, ready: boolean) {
+  const positive = (v: number) => Number.isFinite(v) && v > 0;
+  if (
+    !ready ||
+    !s.applicable ||
+    !s.source.trim() ||
+    !s.conditions.trim() ||
+    !positive(s.strength) ||
+    !positive(s.required) ||
+    ![vm, max, min].every(Number.isFinite) ||
+    vm < 0 ||
+    min > max
+  )
+    return { result: '判定保留' };
+  if (!['yield', 'brittle', 'crack'].includes(s.mode) || !['MPa', 'GPa', 'MPa√m'].includes(s.unit))
+    return { result: '適用外' };
+  const resistance = s.strength * (s.unit === 'GPa' ? 1000 : 1);
+  let demand = vm;
+  if (s.mode === 'crack') {
+    // Central through crack 2a, full strip width W, remote uniform tension.
+    const { halfCrackMm: a, widthMm: w, depthMm: t, forceN: f } = s;
+    if (s.unit !== 'MPa√m' || ![a, w, t, f].every(positive) || (2 * a) / w > 0.5)
+      return { result: '適用外' };
+    const Y = 1 / Math.sqrt(Math.cos((Math.PI * a) / w));
+    demand = ((Y * f) / (w * t)) * Math.sqrt((Math.PI * a) / 1000);
+  } else {
+    if (s.unit === 'MPa√m') return { result: '単位不一致' };
+    if (s.mode === 'brittle') {
+      if (max <= 0 || -min > max) return { result: '引張スクリーニング適用外' };
+      demand = max;
+    }
+  }
+  if (!positive(demand) || !positive(resistance / demand))
+    return { result: '評価不能（ゼロ応力または範囲外）' };
+  const factor = resistance / demand;
+  return {
+    result: factor >= s.required ? '指定基準内' : '指定基準未達',
+    demand,
+    resistance,
+    factor,
+    margin: factor / s.required - 1,
+  };
+}

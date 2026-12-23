@@ -7,57 +7,182 @@ function normal([a, b, c]: Vec3[]) {
     l = Math.hypot(...v);
   return v.map((x) => x / l) as Vec3;
 }
-/** Inward ray from each triangle centroid. Oblique or absent opposite walls are uncertain. */
-export function inspectThickness(s: FacetShell, minimum: number) {
-  if (!Number.isFinite(minimum) || minimum < 0) throw Error('minimum-thickness');
+function probe(s: FacetShell) {
   const faces = s.triangles.map((t) => t.map((i) => s.vertices[i])),
     normals = faces.map(normal);
-  const thin: number[] = [],
-    unknown: number[] = [],
-    values: (number | null)[] = [];
-  for (const [i, f] of faces.entries()) {
-    const p = [0, 1, 2].map((k) => (f[0][k] + f[1][k] + f[2][k]) / 3) as Vec3;
+  type Branch = { low: number[]; high: number[]; children?: Branch[]; ids?: number[] };
+  const build = (ids: number[]): Branch => {
+    const low = [Infinity, Infinity, Infinity],
+      high = [-Infinity, -Infinity, -Infinity];
+    for (const id of ids)
+      for (const p of faces[id])
+        for (let k = 0; k < 3; k++) {
+          low[k] = Math.min(low[k], p[k]);
+          high[k] = Math.max(high[k], p[k]);
+        }
+    if (ids.length <= 12) return { low, high, ids };
+    const dims = high.map((x, k) => x - low[k]),
+      axis = dims.indexOf(Math.max(...dims));
+    ids.sort((a, b) => faces[a][0][axis] - faces[b][0][axis]);
+    const mid = ids.length >> 1;
+    return { low, high, children: [build(ids.slice(0, mid)), build(ids.slice(mid))] };
+  };
+  const tree = build(faces.map((_, i) => i));
+  return (i: number, p: Vec3) => {
     const d = normals[i].map((x) => -x) as Vec3;
     let hit = -1,
       best = Infinity;
-    for (let j = 0; j < faces.length; j++) {
-      if (i === j) continue;
-      const [a, b, c] = faces[j],
-        n = normals[j],
-        den = dot(d, n);
-      if (den <= 1e-9) continue;
-      const t = dot(sub(a, p), n) / den;
-      if (t < 1e-8 || t >= best) continue;
-      const q: Vec3 = [p[0] + t * d[0], p[1] + t * d[1], p[2] + t * d[2]];
-      if (
-        dot(cross(sub(b, a), sub(q, a)), n) < -1e-9 ||
-        dot(cross(sub(c, b), sub(q, b)), n) < -1e-9 ||
-        dot(cross(sub(a, c), sub(q, c)), n) < -1e-9
-      )
-        continue;
-      best = t;
-      hit = j;
+    function query(branch: Branch) {
+      let near = 0,
+        far = best;
+      for (let k = 0; k < 3; k++) {
+        const a = branch.low[k] - p[k] - 1e-8,
+          b = branch.high[k] - p[k] + 1e-8;
+        if (!d[k]) {
+          if (a > 0 || b < 0) return;
+          continue;
+        }
+        near = Math.max(near, Math.min(a / d[k], b / d[k]));
+        far = Math.min(far, Math.max(a / d[k], b / d[k]));
+        if (far < near) return;
+      }
+      if (branch.children) {
+        branch.children.forEach(query);
+        return;
+      }
+      for (const j of branch.ids!) {
+        if (i === j) continue;
+        const [a, b, c] = faces[j],
+          n = normals[j],
+          den = dot(d, n);
+        if (den <= 1e-9) continue;
+        const t = dot(sub(a, p), n) / den;
+        if (t < 1e-8 || t >= best) continue;
+        const q: Vec3 = [p[0] + t * d[0], p[1] + t * d[1], p[2] + t * d[2]];
+        if (
+          dot(cross(sub(b, a), sub(q, a)), n) < -1e-9 ||
+          dot(cross(sub(c, b), sub(q, b)), n) < -1e-9 ||
+          dot(cross(sub(a, c), sub(q, c)), n) < -1e-9
+        )
+          continue;
+        best = t;
+        hit = j;
+      }
     }
-    if (hit < 0 || dot(d, normals[hit]) < 0.95) {
-      unknown.push(i);
-      values.push(null);
-    } else {
-      values.push(best);
-      if (best < minimum - 1e-8) thin.push(i);
+    query(tree);
+    return {
+      distance: hit < 0 || !(dot(d, normals[hit]) >= 0.95) ? null : best,
+      point: p,
+      direction: d,
+    };
+  };
+}
+function mix(a: Vec3, b: Vec3, f = 0.5) {
+  return a.map((x, k) => x * (1 - f) + f * b[k]) as Vec3;
+}
+/** Sample actual triangles, not an extrapolation of centroid values.
+ * Spread is a sampling indicator, not a certified bound on unsampled regions. */
+export function inspectThickness(s: FacetShell, minimum: number, depth = 0) {
+  if (!Number.isFinite(minimum) || minimum < 0) throw Error('minimum-thickness');
+  const cast = probe(s),
+    thin: number[] = [],
+    unknown: number[] = [],
+    values: (number | null)[] = [];
+  let samples = 0,
+    minimumHit: ReturnType<typeof cast> | null = null,
+    spread = 0;
+  const budget = Math.min(300000, Math.max(10000, 24 * s.triangles.length));
+  for (const [i, t] of s.triangles.entries()) {
+    let best = Infinity,
+      uncertain = false;
+    function visit([a, b, c]: Vec3[], level: number) {
+      if (samples >= budget) {
+        uncertain = true;
+        return;
+      }
+      const center = mix(mix(a, b), c, 1 / 3);
+      const probes = level ? [center, ...[a, b, c].map((q) => mix(q, center, 0.06))] : [center];
+      const distances: number[] = [];
+      for (const p of probes) {
+        if (samples >= budget) {
+          uncertain = true;
+          break;
+        }
+        samples++;
+        const hit = cast(i, p);
+        if (hit.distance === null) {
+          uncertain = true;
+          continue;
+        }
+        distances.push(hit.distance);
+        best = Math.min(best, hit.distance);
+        if (hit.distance < (minimumHit?.distance ?? Infinity)) minimumHit = hit;
+      }
+      if (!level || !distances.length) return;
+      const diff = Math.max(...distances) - Math.min(...distances);
+      spread = Math.max(spread, diff);
+      if (diff > Math.max(1e-6, minimum * 0.01) || uncertain) {
+        if (level === 1) {
+          uncertain = true;
+          return;
+        }
+        const x = mix(a, b),
+          y = mix(b, c),
+          z = mix(c, a);
+        for (const tri of [
+          [a, x, z],
+          [b, y, x],
+          [c, z, y],
+          [x, y, z],
+        ])
+          visit(tri, level - 1);
+      }
     }
+    visit(
+      t.map((j) => s.vertices[j]),
+      depth,
+    );
+    values.push(best === Infinity ? null : best);
+    if (uncertain) unknown.push(i);
+    if (best < minimum - 1e-8) thin.push(i);
   }
-  return { thin, unknown, values };
+  return {
+    thin,
+    unknown,
+    values,
+    minimumHit: minimumHit as ReturnType<typeof cast> | null,
+    samples,
+    spread,
+  };
+}
+export function inspectCadWall(
+  m: { indices: Uint32Array; positions: Float32Array; origin: Vec3 },
+  minimum: number,
+) {
+  const vertices = Array.from(
+    { length: m.positions.length / 3 },
+    (_, i) => m.origin.map((x, k) => x + m.positions[3 * i + k]) as Vec3,
+  );
+  const triangles = Array.from(
+    { length: m.indices.length / 3 },
+    (_, i) => Array.from(m.indices.subarray(3 * i, 3 * i + 3)) as Vec3,
+  );
+  return inspectThickness({ vertices, triangles }, minimum, 3);
 }
 
-/** Collapse only interior vertices of a planar fan. The link condition and
- * unchanged normals prevent bridging holes, folding triangles or removing ribs. */
+/** An oriented fan projected on a common plane covers the same polygon
+ * before and after collapse. Its height range bounds both directed errors.
+ * Curved fans cannot share edited vertices. */
 export function simplifyFacets(
   s: FacetShell,
   locked: Set<number>,
   limit = 8192,
   tolerance = 1e-7,
   volumeTolerance = 1e-5,
+  minimumWall = 0,
 ) {
+  let castWall: ReturnType<typeof probe> | undefined;
+  const protectedRing = new Set<number>();
   const before = s.triangles.length;
   if (before > 65536 || s.vertices.length > 65536) throw Error('simplification-budget');
   const faces = s.triangles.slice(),
@@ -68,29 +193,44 @@ export function simplifyFacets(
     maxDeviation = 0;
   for (const [v, fan] of incident.entries()) {
     if (before - removed.size <= limit && remaining <= limit) break;
-    if (locked.has(v) || fan.size < 3) continue;
+    if (protectedRing.has(v) || locked.has(v) || fan.size < 3) continue;
     const ring = [...fan],
       first = normal(faces[ring[0]].map((j) => s.vertices[j]));
     const around = (j: number) =>
       new Set([...incident[j]].flatMap((i) => faces[i]).filter((k) => k !== j));
     const neighbors = around(v);
-    if (ring.some((i) => dot(normal(faces[i].map((j) => s.vertices[j])), first) < 1 - 1e-13))
+    const heights = [
+      0,
+      ...[...neighbors].map((j) => dot(sub(s.vertices[j], s.vertices[v]), first)),
+    ];
+    const offset = Math.max(...heights) - Math.min(...heights);
+    const curved = offset > 1e-9;
+    if (
+      offset > tolerance ||
+      ring.some((i) => dot(normal(faces[i].map((j) => s.vertices[j])), first) < 0.98)
+    )
       continue;
-    const offset = Math.max(
-      ...[...neighbors].map((j) => Math.abs(dot(sub(s.vertices[j], s.vertices[v]), first))),
-    );
-    if (offset > Math.min(1e-9, tolerance)) continue;
+    if (curved && [...neighbors].some((j) => protectedRing.has(j) || locked.has(j))) continue;
     for (const u of neighbors) {
       const other = around(u);
       if ([...neighbors].filter((k) => other.has(k)).length !== 2) continue;
       const next = ring.map((i) => faces[i].map((j) => (j === v ? u : j)) as Vec3);
       if (
         next.some(
-          (t) =>
-            new Set(t).size === 3 && !(dot(normal(t.map((j) => s.vertices[j])), first) > 1 - 1e-12),
+          (t) => new Set(t).size === 3 && !(dot(normal(t.map((j) => s.vertices[j])), first) > 0.98),
         )
       )
         continue;
+      if (curved) {
+        const cast = (castWall ??= probe(s));
+        const safe = ring.every((i) => {
+          const [a, b, c] = s.triangles[i].map((j) => s.vertices[j]);
+          const h = cast(i, mix(mix(a, b), c, 1 / 3)).distance;
+          return h !== null && h > minimumWall + 2 * offset;
+        });
+        if (!safe) continue;
+        neighbors.forEach((j) => protectedRing.add(j));
+      }
       ring.forEach((i, k) => {
         faces[i].forEach((j) => incident[j].delete(i));
         faces[i] = next[k];
@@ -115,6 +255,10 @@ export function simplifyFacets(
   const shell = subsetShell({ vertices: s.vertices, triangles: faces }, kept);
   const issue = facetProblem(shell);
   if (issue) throw Error(issue);
+  if (maxDeviation > 1e-9 && minimumWall > 0) {
+    const wall = inspectThickness(shell, minimumWall);
+    if (wall.thin.length || wall.unknown.length) throw Error('simplification-tolerance: wall');
+  }
   const delta = Math.abs(facetVolume(shell) - facetVolume(s));
   if (!(delta <= volumeTolerance && maxDeviation <= tolerance))
     throw Error('simplification-tolerance');

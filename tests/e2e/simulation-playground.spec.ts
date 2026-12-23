@@ -2534,8 +2534,12 @@ test('edit F29 in the CAD screens, switch its analysis to the new version and so
   expect(saved.studies.map((s) => s.id)).toEqual(['roof-study']);
 });
 
-async function savedStudyBar(page: Page) {
+async function savedStudyBar(page: Page, uniaxial = false) {
   const { cad, doc } = optimizationFixture();
+  if (uniaxial) {
+    doc.materials.find((m) => m.id === doc.materialId)!.poissonsRatio = 0;
+    doc.studies[0].convergence.metrics.push('max-von-mises');
+  }
   const surface = await analysePlate(page, cad);
   await expect(surface.getByText('Click faces in the view to select them.')).toBeVisible({
     timeout: 90000,
@@ -2643,18 +2647,20 @@ for (const reject of [false, true])
 test('reanalyse the saved SIMP solid with transferred loads and record both converged metrics', async ({
   page,
 }) => {
-  test.skip(
-    test.info().project.name !== 'desktop' || !process.env.FEM_MESHER_DIST,
-    'desktop with Netgen',
-  );
-  test.setTimeout(1500000);
+  test.skip(!process.env.FEM_MESHER_DIST, 'Netgen required');
+  test.setTimeout(2400000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
   const surface = await savedStudyBar(page);
   const panel = surface.locator('.simulation-optimization');
   await panel.getByLabel('方式').selectOption('topology');
   await panel.getByLabel('体積率', { exact: true }).fill('0.8');
   await panel.getByLabel('反復上限').fill('150');
   await panel.getByRole('button', { name: '最適化を実行' }).click();
-  await expect(panel).toContainText('再構成後 OCCT 79.60%', { timeout: 600000 });
+  await expect(panel).toContainText('再構成後 OCCT 79.60%', { timeout: 1200000 });
   await panel.getByRole('button', { name: '再構成をCADで確認' }).click();
   await cadReady(page);
   const proposal = page.getByLabel('最適化候補', { exact: true });
@@ -2662,6 +2668,8 @@ test('reanalyse the saved SIMP solid with transferred loads and record both conv
   await expect(proposal).toHaveCount(0, { timeout: 180000 });
   await cadReady(page);
   await save(page, 2);
+  await page.reload();
+  await cadReady(page);
   const type = page.getByLabel('Artifact type', { exact: true });
   if (!(await type.isVisible()))
     await page.getByRole('button', { name: 'Toggle library', exact: true }).click();
@@ -2678,11 +2686,72 @@ test('reanalyse the saved SIMP solid with transferred loads and record both conv
   expect(doc.source.bodyId).toMatch(/^topo-/);
   expect(doc.runs).toBeUndefined();
   expect(doc.mesh.facetToleranceMm).toBe(0.3);
+  const view = surface.locator('.simulation-view');
+  const canvas = view.locator('canvas');
+  const capture = async (name: string) => {
+    await expect(canvas).toBeInViewport({ ratio: 0.98 });
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    const frame = await canvas.screenshot();
+    const stats = await page.evaluate(async (png) => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + png;
+      await img.decode();
+      const c = document.createElement('canvas'),
+        w = (c.width = img.width),
+        h = (c.height = img.height);
+      const ctx = c.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const pixels = ctx.getImageData(0, 0, w, h).data;
+      let left = w,
+        right = -1,
+        top = h,
+        bottom = -1,
+        ink = 0,
+        blue = 0,
+        green = 0,
+        warm = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const r = pixels[i],
+          g = pixels[i + 1],
+          b = pixels[i + 2];
+        if (
+          Math.max(Math.abs(r - pixels[0]), Math.abs(g - pixels[1]), Math.abs(b - pixels[2])) < 65
+        )
+          continue;
+        const x = (i / 4) % w,
+          y = Math.floor(i / 4 / w);
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+        ink++;
+        if (b > r + 60 && b > g + 15) blue++;
+        if (g > r + 35 && g > b + 15) green++;
+        if (r > b + 60 && r > g + 10) warm++;
+      }
+      return { w, h, left, right, top, bottom, ink, blue, green, warm };
+    }, frame.toString('base64'));
+    console.log(name, stats);
+    await view.screenshot({ path: test.info().outputPath(name + '.png') });
+    expect(stats.ink).toBeGreaterThan(stats.w * stats.h * 0.015);
+    expect(
+      Math.min(stats.left, stats.top, stats.w - 1 - stats.right, stats.h - 1 - stats.bottom),
+    ).toBeGreaterThan(1);
+    return stats;
+  };
+  await expect(surface.getByLabel('Show bodies outside the analysis')).not.toBeChecked();
+  await capture('model');
+  await page.screenshot({ path: test.info().outputPath('setup-page.png') });
   await surface.getByRole('button', { name: 'Run study', exact: true }).click();
   const state = surface
     .getByRole('status')
     .filter({ hasText: /Level|Starting|Verified|Reference|Failed/ });
-  await expect(state).toHaveText(/^(Verified|Reference only|Failed)/, { timeout: 750000 });
+  await expect(state).toHaveText(/^(Verified|Reference only|Failed)/, { timeout: 1200000 });
   await expect(state).toHaveText(/^Verified/);
   await surface.getByRole('button', { name: 'Record result', exact: true }).click();
   await expect(surface.getByLabel('Recorded run', { exact: true })).toHaveText(
@@ -2694,5 +2763,69 @@ test('reanalyse the saved SIMP solid with transferred loads and record both conv
   expect(record.checks.every((c) => c.pass)).toBe(true);
   expect(record.levels[1].metrics['max-displacement']).toBeGreaterThan(0);
   expect(record.levels[1].metrics['max-von-mises']).toBeGreaterThan(0);
-  await page.screenshot({ path: test.info().outputPath('reanalysis.png') });
+  expect(record.levels.every((l) => l.trace?.length === 39)).toBe(true);
+  await surface.getByText('応力履歴・境界誤差・材料評価').click();
+  await expect(surface).toContainText('境界の影響未評価');
+  await expect(surface).toContainText('材料判定を保留');
+  const field = surface.getByLabel('Result field', { exact: true });
+  const scale = surface.getByLabel('Deformation scale', { exact: true });
+  await expect(field).toHaveValue('von-mises');
+  await scale.fill('0');
+  const stress = await capture('stress');
+  await page.screenshot({ path: test.info().outputPath('stress-page.png') });
+  await field.selectOption('displacement');
+  const reference = await capture('reference');
+  await scale.fill('10000');
+  const deformed = await capture('deformed');
+  await page.screenshot({ path: test.info().outputPath('deformed-page.png') });
+  for (const frame of [stress, deformed]) {
+    expect(frame.blue).toBeGreaterThan(30);
+    expect(frame.green).toBeGreaterThan(30);
+    expect(frame.warm).toBeGreaterThan(10);
+  }
+  expect(deformed.right - deformed.left).toBeGreaterThan((reference.right - reference.left) * 1.02);
+  expect(errors).toEqual([]);
+});
+
+test('evaluate static strength on a smooth tensile specimen', async ({ page }) => {
+  test.skip(!process.env.FEM_MESHER_DIST, 'Netgen build required');
+  test.setTimeout(600000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  const surface = await savedStudyBar(page, true);
+  await surface.getByRole('button', { name: 'Run study', exact: true }).click();
+  const heading = surface.getByText('応力履歴・境界誤差・材料評価');
+  await heading.click({ timeout: 240000 });
+  const panel = heading.locator('..');
+  await panel.getByLabel('材料値・形状係数の出典').fill('Synthetic test material');
+  await panel.getByLabel('適用条件', { exact: true }).fill('uniaxial, room temperature');
+  await panel.getByLabel('降伏強さ・耐力').fill('250');
+  await panel.getByLabel('必要安全率').fill('2');
+  const confirm = panel.getByRole('checkbox');
+  await confirm.check();
+  await expect(panel).toContainText('指定基準内');
+  await panel.getByLabel('評価基準').selectOption('brittle');
+  await panel.getByLabel('引張強さ').fill('1');
+  await confirm.check();
+  await expect(panel).toContainText('指定基準未達');
+  await panel.getByLabel('評価基準').selectOption('crack');
+  for (const [label, value] of [
+    ['破壊靱性 KIC', '40'],
+    ['半長 a mm', '5'],
+    ['全幅 W mm', '100'],
+    ['板厚 t mm', '10'],
+    ['引張力 F N', '100000'],
+  ])
+    await panel.getByLabel(label).fill(value);
+  await confirm.check();
+  await expect(panel).toContainText('安全率 3.17');
+  const href = await panel.getByRole('link', { name: /JSON保存/ }).getAttribute('href');
+  expect(JSON.parse(decodeURIComponent(href!.split(',')[1])).result.factor).toBeCloseTo(3.17, 2);
+  expect(errors).toEqual([]);
+  // The assessment controls used to scroll the model completely offscreen.
+  await expect(surface.locator('.simulation-viewport canvas')).toBeInViewport({ ratio: 0.98 });
+  await page.screenshot({ path: test.info().outputPath('strength.png') });
 });

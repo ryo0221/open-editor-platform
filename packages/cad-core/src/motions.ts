@@ -301,7 +301,7 @@ const perpendicular = (v: Vec3): Vec3 =>
   unit(cross(v, Math.abs(v[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
 type Quat = [number, number, number, number];
 /** A key's camera orientation (x right, y up, z from the target to the camera) as a quaternion. */
-function keyFrame(view: Vec3, upHint: Vec3): Quat {
+export function keyFrame(view: Vec3, upHint: Vec3): Quat {
   const b = unit(view);
   let r = cross(unit(upHint), b);
   if (Math.hypot(...r) < 1e-9) r = perpendicular(b);
