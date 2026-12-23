@@ -1,154 +1,369 @@
-# Research Editor 設計提案
+# Research Editor 設計
 
-| 項目 | 内容 |
-|---|---|
-| Editor / kind / package | Research Editor / `research`（仮）/ `@editor-platform/research` |
-| 版・更新日 | 0.1 / 2026-12-24 |
-| 担当 | 実装担当未定、独立レビュアーによる設計レビュー |
-| 対象 | [Issue #276](https://github.com/ryo0221/open-editor-platform/issues/276) |
-| 段階 | 設計提案。実装・検証・公開は未実施 |
+| 項目                    | 内容                                                                                                                  |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Editor / kind / package | Research Editor / `research` / `@editor-platform/research-core`（pure）・`@editor-platform/research`（Surface・kind） |
+| 版・更新日              | 0.2（設計レビュー反映）/ 2026-12-24                                                                                   |
+| 対象                    | [Issue #276](https://github.com/ryo0221/open-editor-platform/issues/276)                                              |
+| 段階                    | 設計。実装・検証は未実施（[設計レビュー記録](../verification/research-editor/design-review.md)）                      |
 
-[開発ガイド](../editor-development.md)・[受け入れ条件](../editor-acceptance.md)・[固定参照](../artifact-references.md)に従う。
+[開発ガイド](../editor-development.md)・[受け入れ条件](../editor-acceptance.md)・[固定参照](../artifact-references.md)に従う。0.1（PR #277）からの変更点と理由はレビュー記録にまとめる。
 
 ## 1. 目的、利用者、境界
 
-UXリサーチャー、PM、コンサルタント、業務改善担当が、質問設計、聞き取り・回答の取り込み、分類・比較、根拠付き発見、施策と検証指標の整理を一つの調査として行う。研究目的と観察、解釈、仮説を区別する。頻度だけで重要性を断定せず反例・未調査・サンプルの偏りを保持する。
+UXリサーチャー、PM、コンサルタント、業務改善担当が、質問設計、聞き取り・回答の取り込み、分類・比較、根拠付き発見、施策と検証指標の整理を一つの調査（1 Artifact）として行う。観察（原文・回答）、解釈（コード・テーマ）、発見、施策を区別し、頻度だけで重要性を断定せず、反証・少数意見・欠損・未観測を保持する。
 
-正常操作例: (1) 質問票の確定版を使った回答のCSV取り込み、(2) 発言範囲を選択→コード付与→テーマに分類→マトリクスへ切替、(3) 支持・反証を添えて発見を作り施策・検証指標へ接続→固定版から根拠を再表示。
-拒否例: (1) 出典不明の発言範囲、質問版不一致や不正選択肢、(2) stale proposalや閲覧失効した外部出典、(3) 依存のある根拠の黙示削除、欠損をゼロとして集計する操作、read-onlyの変更。
+既存Editorとの差: Dataのレコード／Chart、Documentの本文、Whiteboardのcanvas、Graphの関係だけでは、質問版と回答の対応、原文範囲と分類・発見・反証の意味、集計の分母と条件、同一IDのビュー間同期を保証できない。そのため独立した research native model を一つ持ち、8つのビューはその投影とする。ビューは別Artifactでも別正本でもない。Dataの表・Chartなど汎用の表示部品が適合する箇所は public API を再利用する（§2）。
 
-Dataのレコード／Chart、Documentのtext、Whiteboardのcanvas、Graphの関係表示だけでは質問版と回答の対応、原文範囲と分類・発見・反証の意味、集計母数と条件、同一IDのビュー間同期を保証できない。独立した小さなresearch native modelと投影を採用する。既存Editorのpublic UI・集計/図形primitiveが適合する場合に再利用し、他domain contentをresearchの別正本としない。汎用canvas/表/文書エンジンの複製禁止。
+正常操作例: (1) 確定した質問票の回答CSVを取り込み集計する、(2) 発言範囲を選択して根拠を作りコードを付け、テーマへ分類してマトリクスで比較する、(3) 支持・反証を添えて発見を作り、施策と検証指標へ接続し、施策から原文まで遡る。
+拒否例: (1) 出典範囲と引用文が一致しない根拠、確定版でない質問票への回答、選択肢にない値、(2) 古い提案の採用、読取権限を失った参照の表示、(3) 依存のある根拠の黙示削除、欠損をゼロとして数える集計、read-only中の変更。
 
-Host: 認証、組織・アクセス、永続化、録音・音声認識、外部アンケート配信・回答収集、AI実行・費用・承認、匿名化運用、プロジェクト/要求管理はHost。OEPは入力済みデータの編集、決定的集計、提案の採否、固定参照アダプタを担当。製品固有の名称・工程・SpecGraph等をnative modelに依存させない。
+**OEPの責務**: 入力済みデータのローカル編集、決定的な集計・判定、native検証、提案の preview/apply/reject、CSV入出力、保存版を図として渡す固定参照 adapter。
+**Hostの責務**: 認証、組織・権限、永続化、録音・音声認識（文字起こし）、外部アンケートの配信・回答収集、AI実行・費用・承認、匿名化運用、PIIの扱いの判断、プロジェクト・要求管理。製品固有の名称・工程は native model に入れない。公開サンプルは合成データのみ。
 
-## 2. 画面設計（8ビュー）
+## 2. 再利用するものと新しく作るもの
 
-全画面で左ナビに8ビュー、上部に調査名・対象版・保存状態・検索/フィルタ、中央に各投影、右に選択対象の詳細と出典（狭幅ではdrawer）。同じ選択IDをビュー切替で可能な限り保持。権限失効・欠落時は根拠未確認を明示し、内容・名前・件数を漏らさない。各画面は独立したartifactではない。
+| 必要なもの                                  | 使う既存部品（public entry）                                                                                                                                                        | 新規に作るもの                      |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| 種類の登録・作成・検証・表示単位            | `@editor-platform/artifact-kinds`（`defineKind`、`display.units`）                                                                                                                  | `researchKind`                      |
+| Headless・外部提案・差分レビュー            | `@editor-platform/artifact-kinds/operations`（`editBatchOperations`、`entriesDiff`、conformance）                                                                                   | `research.edits`（put/remove 一括） |
+| 履歴・Undo/Redo・transaction                | `@editor-platform/editor-core`（`EditorSession`、`EditorCommand`、`EditorInputs`）                                                                                                  | なし                                |
+| ビュー切替（IME・drag中の保留、入力の確定） | `@editor-platform/editor-ui`（`useEditorWorkspace`、`useEditorInput`、`CommitInput`、`IconButton`、`Menu`、`Dialog`）                                                               | 8ビューのタブ／狭幅メニュー         |
+| CSV の解析・出力と式の無害化                | `@editor-platform/structured-data/model`（`parseCsvText`、`csvField`）                                                                                                              | 回答・参加者の列対応と検証          |
+| 集計図                                      | `@editor-platform/structured-data/charts`（`chartSvg`）に集計表を一時 Data として渡す                                                                                               | 集計表                              |
+| 固定参照（図）                              | `@editor-platform/artifact-references`（`ReferenceAdapter`、`svgReferenceProjection`）、`@editor-platform/reference-adapters`（`nativeReferenceAdapters`）、Playground の参照元一覧 | `researchReferenceAdapter`（§8）    |
+| 通常Host                                    | Playground の `hostKind`（`session:'local'`、`sharedSessions:false`、`nativeReuse:false`、`beforeVersion`、`restore`、`exports.download`）、native import（`app/native.ts`）        | 登録と hooks                        |
+| 独立Host                                    | KPIツリーと同じ形（`tests/fixtures/<kind>`、`vite.<kind>.config.ts`、Playwright suite）                                                                                             | `tests/fixtures/research`           |
 
-| View | 中央の情報と操作 | 根拠／状態 |
-|---|---|---|
-| 質問票 | 質問グループ、並べ替え、質問型（自由記述、単一/複数選択、尺度、数値）、必須/選択肢/仮説。回答前の改訂 | 回答済み質問はスナップショットを固定、新版を発行。回答を旧版と再対応させない |
-| インタビュー | 参加者一覧、発言者・時刻付き記録、範囲選択→Evidence作成／コード付与。原文・要約を区別 | セッションID、source revision、原文位置・引用文。出典へ復帰、変更時に要再確認 |
-| アフィニティ | テーマ列、根拠カード、D&D移動、複数タグ、テーマ統合、未分類、反証 | 同一Evidence IDを利用。同じ発言を複製計上しない |
-| 分析マトリクス | 行=参加者、列=テーマ。支持/反証/両方/観測なし、セルから根拠。属性filter | 未質問と無言及と明示否定を区別。人数と発言数を分ける |
-| 集計 | 回答分布、クロス表、欠損、母数、尺度、重複回答ルール、フィルタ。明示の分析条件 | 回答済み/対象/欠損/無効を表示、複数選択の合計100%超明示 |
-| ジャーニー | ステージ列、行=行動・接点・感情・ペイン・機会。ステージ順と根拠カード | 感情は観察/自己申告/推定を区別。推定には注記、空欄は未観測 |
-| ペルソナ | セグメント、目標・行動・ニーズ・課題・反例、根拠カード | 実在個人の断定でなく仮説。サンプル数、代表性の限界 |
-| 施策優先順位 | impact×effort matrix、施策一覧、確信度、指標・基準値・目標、発見へのリンク | 人が入力した評価と測定値を区別。点数の根拠・尺度・未評価を表示 |
+作らないもの: 汎用の表・canvas・文書エンジン、第二の履歴、汎用ジョブ、独自の提案機構、共同編集codec、template/reuse adapter、新しい Region 型。
 
-同一の合成調査「申請業務の使いやすさ」を全画面のレビューfixtureとする。対象は12名（P01–P12）、質問Q01満足度1–5、Q02困難な点、Q03改善希望、インタビュー4名（P01–P04）。Q01回答10名、欠損2名、度数1:1、2:3、3:2、4:3、5:1。例: P01「同じ内容を何度も入力する」(E01)、P02「承認がどこで止まったか分からない」(E02)、P03「通知が多く重要なものを見落とす」(E03)、P04「承認状況は確認できている」(E04・E02の反証)。発見I01入力の重複、I02進捗の把握（反例あり）、I03通知の負担。施策A01入力の再利用、A02進捗の可視化、A03通知設定。定量値と定性例は異なる観測として扱い、因果を断定しない。
+## 3. 8ビュー
 
-画面イメージは設計資料であり、実装済み画面ではない。生成された画像はリポジトリの資産方針に従いGit外に保管する。本文のfixtureと8ビュー定義がレビューの正本。
+共通の枠: 上部に調査名と保存状態（Hostの表示）。左に8ビューのナビ（幅 720px 未満では上部の「ビュー」選択）。中央に投影、右に選択した要素の詳細と「根拠をたどる」（幅 720px 未満では下部の折りたたみ）。選択は要素IDで持ち、ビューを切り替えても同じIDが表示されていれば保持する。ビューの選択・検索・スクロールは content に入れない。
 
-[画面イメージ再生成ソース](render-mockups.py)は設計専用の静的描画例（実装・runtime依存ではない）。Python 3.12、Pillow 13.0.0、Noto Sans CJK JPのRegular/Bold TTCを準備し、リポジトリ外の出力先を指定する。
+| View                 | 表示項目                                                                                                          | 代表操作（編集対象）                                                                                                                                                                 | 操作後の状態                                                                                                   |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| 1 質問票             | 調査の目的・仮説、質問票の版（下書き/確定）、質問（文、型、必須、選択肢・尺度・数値範囲、関係する仮説）、回答件数 | 質問の追加・編集・並べ替え・削除（下書き版の `questions`）、仮説の追加、版の確定（`state: published`）、確定版から新しい下書き版を作る                                               | 確定版は変更・削除不可。回答は確定版だけを指す。新版の質問は同じ `lineageId` を引き継ぐ                        |
+| 2 インタビュー       | 参加者一覧（仮名・属性）、記録（発話者・時刻・原文）、記録の版、根拠の一覧とコード                                | 参加者・インタビューの追加、記録の貼り付け（新しい記録の版）、発言範囲を選んで根拠を作る、根拠にコードを付ける・外す、根拠の削除                                                     | 根拠は記録の版・発言ID・範囲・引用文を固定。記録の新版では旧根拠は「旧版」と表示され、明示操作でだけ付け替える |
+| 3 アフィニティマップ | テーマ列と根拠カード（参加者・引用・支持/反証）、未分類                                                           | カードをテーマへ移動（drag、またはキーボードで「移動先」選択）、支持/反証の切替、テーマの追加・名前変更・統合・削除                                                                  | 1件の根拠は1テーマに1回だけ載る（同じ組の重複なし）。統合は根拠の重複をまとめて1編集                           |
+| 4 分析マトリクス     | 行=参加者、列=テーマ。セル=支持/反証/両方/言及なし/未質問/判定不能、根拠数。属性フィルタ。列ごとの人数と根拠数    | セルを選んで根拠を表示・原文へ移動、テーマの「関係する質問」を設定（未質問の判定に使う）                                                                                             | セル状態は導出のみ（保存しない）。人数と発言数を分けて数える                                                   |
+| 5 集計ダッシュボード | 質問（系統）ごとの回答分布、有効回答数・対象数・欠損（理由別）・除外、平均等、クロス集計、自由記述回答の一覧      | 集計条件（版、属性フィルタ、クロス軸、分母）の変更、条件を名前付きで保存、回答CSV・参加者CSVの取り込み（preview後に確定）、回答の除外・除外解除、自由記述回答から根拠を作る、CSV出力 | 集計値は保存しない。保存されるのは明示保存した条件（NamedView）と回答・除外だけ                                |
+| 6 ジャーニーマップ   | ステージ列×行（行動・接点・感情・課題・機会）、感情の値と根拠の種類（観察/自己申告/推定）、根拠数                 | ジャーニー・ステージの追加・並べ替え、項目の追加・編集・削除、根拠の付け外し                                                                                                         | 空欄は「未観測」と表示。推定の感情は注記を必須にする                                                           |
+| 7 ペルソナ           | 名前、セグメント条件、該当人数（導出）、目標・行動・ニーズ・課題・反例、限界、根拠                                | ペルソナの追加、条件・主張・限界の編集、根拠と反例の付け外し                                                                                                                         | 該当人数は参加者から導出。セグメント外の参加者の根拠には注記。常に「仮説」と表示                               |
+| 8 施策優先順位       | 影響×工数の図、施策一覧（発見、確信度、根拠数、指標・基準値・目標、状態）、未評価                                 | 施策の追加・編集、発見への接続、影響・工数（1–5）・確信度の設定、指標の追加、状態の変更、「根拠をたどる」                                                                            | 未評価は図の外に一覧。合成スコアは作らない                                                                     |
 
-```sh
-python docs/research/render-mockups.py --output /tmp/research-mockups
+「根拠をたどる」: 施策 → 発見 → 支持・反証の根拠 → 原文（インタビューの該当発言を強調）または回答（ダッシュボードの該当回答を強調）。どのビューからでも同じパネルを使う。
+
+## 4. 能力matrix
+
+| 能力                                   | 状態              | 範囲／理由                                                                                                           |
+| -------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Viewer / local編集                     | 対応              | 8ビュー、N01–N14                                                                                                     |
+| Text編集・IME                          | 対応（C01）       | plain text の入力欄（`useEditorInput`）。合成 composition とブラウザの実IMEを別々に記録する                          |
+| Selection                              | 対応              | 要素ID単位の選択（`host.select`）。発言内の範囲は native の Evidence が持ち、`ElementAddress` の region には入れない |
+| Annotation（共通コメント）             | 非対応            | 根拠範囲は domain model が持つ。Hostのコメント欄は無効（`commentsButton:'disabled'`）                                |
+| 外部提案 / headless                    | 対応（C03）       | `research.edits`。UIと同じ validator。preview無変更、apply時に base revision・権限を再検証、1 Undo                   |
+| Shared editing                         | 非対応            | shared入口を登録しない（`sharedSessions:false`）。codecを作る必要があり今回の範囲外                                  |
+| Template / linked reuse / token        | 非対応            | `nativeReuse:false`、template domain に登録しない。調査ごとの内容で再利用の単位が未定                                |
+| Native JSON                            | 対応（N10）       | schema 1、draft と全保持版の検証                                                                                     |
+| 外部形式                               | 対応（C07）       | UTF-8 CSV。取り込み: 参加者、回答。出力: 回答、集計表、施策。Office・音声・動画・PDF・xlsx は非対応                  |
+| 固定参照（成果物間）                   | 対応              | 保存版を図として Document・Slide・Design・Whiteboard へ（既存の固定参照 UI）。更新連動（follow）と値の引用は非対応   |
+| 他Artifactを根拠にする                 | 非対応            | 根拠の出典は同じ調査内の記録と回答だけ。外部ファイルは Host が記録・回答として取り込む                               |
+| React/TSX bridge、大容量asset、offline | 非対応            | 登録しない。録音などの大容量は Host                                                                                  |
+| Browser                                | 対応（C10の範囲） | desktop Chromium・mobile viewport（Playwright）・keyboard/focus。実機、他browser、screen reader は宣言しない         |
+
+## 5. Native model（schema 1）
+
+```ts
+interface ResearchContent {
+  schemaVersion: 1;
+  study: {
+    title: string;
+    purpose: string;
+    hypotheses: { id; text }[];
+    attributes: { key; label }[];
+  };
+  questionSets: QuestionSet[];
+  participants: Participant[];
+  responses: Response[];
+  interviews: Interview[];
+  transcripts: Transcript[];
+  evidence: Evidence[];
+  codes: { id; label }[];
+  themes: { id; label; questionLineageIds: string[] }[];
+  placements: { id; evidenceId; themeId; stance: 'supports' | 'counters' }[];
+  findings: Finding[];
+  journeys: Journey[];
+  personas: Persona[];
+  actions: Action[];
+  namedViews: NamedView[];
+}
+interface QuestionSet {
+  id;
+  label;
+  state: 'draft' | 'published';
+  supersedesId?: string;
+  questions: Question[];
+}
+interface Question {
+  id;
+  lineageId;
+  text;
+  required: boolean;
+  hypothesisIds: string[];
+  type: 'text' | 'single' | 'multi' | 'scale' | 'number';
+  options?: { id; label }[]; // single / multi（2–50件）
+  scale?: { min: number; max: number; minLabel?: string; maxLabel?: string }; // 整数、max-min 1–10
+  range?: { min?: number; max?: number; unit?: string }; // number
+}
+interface Participant {
+  id;
+  pseudonym;
+  attributes: Record<string, string>;
+} // key は study.attributes
+interface Response {
+  id;
+  participantId;
+  questionSetId;
+  answers: Answer[];
+}
+type Answer = { id; questionId; excluded?: { reason } } & (
+  | { value: string | number | string[] } // text / single / scale・number / multi
+  | { missing: 'skipped' | 'not-applicable' | 'unknown' }
+);
+interface Interview {
+  id;
+  participantId;
+  title;
+  questionSetId?: string;
+  transcriptId: string;
+}
+interface Transcript {
+  id;
+  interviewId;
+  supersedesId?: string;
+  segments: Segment[];
+}
+interface Segment {
+  id;
+  speaker: 'participant' | 'interviewer';
+  startMs?: number;
+  endMs?: number;
+  text;
+}
+interface Evidence {
+  id;
+  codeIds: string[];
+  note: string;
+  source:
+    | { kind: 'segment'; transcriptId; segmentId; start; end; quote }
+    | { kind: 'answer'; answerId; start; end; quote };
+}
+interface Finding {
+  id;
+  statement;
+  themeIds: string[];
+  supportIds: string[];
+  counterIds: string[];
+  state: 'hypothesis' | 'supported' | 'needs-review';
+  counterChecked: boolean;
+  qualification: string;
+}
+interface Journey {
+  id;
+  label;
+  personaId?: string;
+  stages: { id; label }[];
+  entries: {
+    id;
+    stageId;
+    lane: 'action' | 'touchpoint' | 'emotion' | 'pain' | 'opportunity';
+    text;
+    emotion?: -2 | -1 | 0 | 1 | 2;
+    basis: 'observed' | 'self-reported' | 'inferred';
+    evidenceIds: string[];
+  }[];
+}
+interface Persona {
+  id;
+  name;
+  criteria: { attribute; values: string[] }[];
+  claims: {
+    id;
+    kind: 'goal' | 'behavior' | 'need' | 'pain' | 'counterexample';
+    text;
+    evidenceIds: string[];
+  }[];
+  limitations: string;
+}
+interface Action {
+  id;
+  title;
+  findingIds: string[];
+  impact?: 1 | 2 | 3 | 4 | 5;
+  effort?: 1 | 2 | 3 | 4 | 5;
+  confidence: 'low' | 'medium' | 'high' | 'unknown';
+  rationale;
+  state: 'idea' | 'planned' | 'testing' | 'done' | 'dropped';
+  measures: {
+    id;
+    name;
+    unit;
+    baseline?: { value: number; basis: 'measured' | 'estimated' };
+    target?: number;
+  }[];
+}
+interface NamedView {
+  id;
+  label;
+  lineageId;
+  questionSetIds: string[];
+  filters: { attribute; values: string[] }[];
+  crossBy?: { attribute: string } | { lineageId: string };
+  base: 'valid' | 'target';
+}
 ```
 
-8枚の1440×900 PNGを生成する。同じ環境での再生成結果8枚は初回出力とbyte一致を確認済み。実ブラウザのEditor操作・アクセシビリティ・アプリの検証結果ではない。
+### ID と参照
 
-## 3. 能力matrix
+- ID は `^[A-Za-z0-9_-]{1,64}$`、Artifact 内で型をまたいで一意（入れ子の質問・回答・発言・ステージ・項目・主張・指標を含む）。新規IDは UI・提案側が `crypto.randomUUID()` で作り command の入力として渡す（command は pure）。
+- 保持版のどこかで別の型に使われた ID を新しい要素に使えない（`assertResearchHistory`、保存時に Host が保持版と照合）。削除したIDが別の要素へ再接続されることはない。
+- `lineageId` は版をまたいで同じ質問を表す（ID の一意性の対象外。同じ版の中では一意）。`study.attributes` のキーは `^[a-z][a-z0-9_]{0,31}$`。
 
-| 能力 | 状態 | 範囲／制約 |
-|---|---|---|
-| Viewer / local編集 | 実装予定 | 8ビュー、N01–N14、public Surface |
-| Text / native IME | 実装予定 | plain text、C01、OS native IMEは別途実測 |
-| Selection / annotation | 実装予定 | element selection、Evidence範囲はdomain anchor。共通annotation UIは初期非対応 |
-| 外部proposal / headless | 実装予定 | data-only command、preview/apply/reject、C03 |
-| Shared editing | 非対応（後続） | shared入口/codecを登録せず理由付き拒否、S01–S06は追加設計 |
-| Template / linked reuse / token | 非対応（後続） | 未登録、creation/reuse入口を有効にしない |
-| Native JSON | 実装予定 | schema 1、N10、draft＋retained versions検証 |
-| 外部形式 | 実装予定 | UTF-8 CSV import（回答）/ export（回答・集計・施策）、C07。Office、音声/video、PDF、xlsxは非対応 |
-| 固定版参照 | 実装予定 | researchの保存済み版から発見・集計図/値を公開するadapter（既存固定参照契約）。Host能力なしでは不可。follow/reuseは非対応 |
-| React/TSX bridge | 非対応 | 登録なし |
-| Large asset / offline | 非対応 | 大容量録音等はHost。local保存と失敗retryはN10の範囲 |
-| Browser/accessibility | 実装予定 | desktop Chromium・mobile viewport・keyboard/focus; 実機、他browser、screen readerは別宣言・未検証 |
+| 参照                                                   | 参照先                                      | 不変条件                                                                                                                          |
+| ------------------------------------------------------ | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Response.participantId / questionSetId                 | Participant / 確定版 QuestionSet            | 参加者×版で回答票は1件。下書き版への回答は不可                                                                                    |
+| Answer.questionId                                      | 同じ版の Question                           | 回答票の中で質問ごとに1件。値は型・選択肢・尺度・範囲に一致。`required` の質問の `missing` は許すが集計で欠損として数える         |
+| Interview.participantId / questionSetId / transcriptId | Participant / QuestionSet / 自分の最新記録  | 記録の `interviewId` は自分。`supersedesId` は同じインタビューの古い記録（循環なし）                                              |
+| Evidence.source                                        | Transcript・Segment または text 型の Answer | `speaker:'participant'` の発言だけ。`start<end` は UTF-16 単位の半開区間で、surrogate pair を切らず、`quote` が範囲の文字列と一致 |
+| Evidence.codeIds                                       | Code                                        | 重複なし                                                                                                                          |
+| Placement                                              | Evidence・Theme                             | (evidenceId, themeId) は一意                                                                                                      |
+| Finding.supportIds / counterIds / themeIds             | Evidence / Evidence / Theme                 | 重複なし、同じ根拠を支持と反証に同時に入れない。`supportIds` が空なら `state` は `hypothesis` のみ                                |
+| Journey.personaId、entry.stageId、evidenceIds          | Persona、同じジャーニーのステージ、Evidence | 推定（`inferred`）の感情は `text`（推定の理由）を空にできない                                                                     |
+| Persona.criteria.attribute                             | study.attributes                            | values は1件以上                                                                                                                  |
+| Action.findingIds                                      | Finding                                     | 重複なし                                                                                                                          |
+| NamedView.lineageId / questionSetIds / crossBy         | Question の系統 / 確定版                    | 選んだ版の当該系統が互換（§6）                                                                                                    |
 
-## 4. Native model（schema 1、概念型）
+数値は finite。時刻は整数ms、非負、`startMs<=endMs`。文字数上限: 発言 20,000、その他の文字列 4,000（UTF-16）。件数上限: 参加者 5,000、質問票 100（各質問 200）、回答票 20,000（回答の合計 200,000）、記録 2,000（発言の合計 20,000）、根拠 20,000、コード・テーマ各 500、配置 50,000、発見・施策各 2,000、ジャーニー・ペルソナ各 200。JSON全体 16 MiB。超過は保存・取り込み前に拒否し、途中保存しない。未知の field・schema・型は拒否。
 
-```text
-ResearchContent { schemaVersion:1, study, questions[], questionSets[],
-  participants[], interviews[], sourceRevisions[], answers[], evidence[],
-  codes[], themes[], codingLinks[], findings[], journeys[], personas[],
-  actions[], namedViews[] }
-QuestionSet {id, questionSnapshots[], publishedAt?}
-Participant {id, pseudonym, attributes} // 個人識別情報なし
-Interview {id, participantId, sourceRevisionId, questionSetId?}
-SourceRevision {id, ordered segments[{id,speakerLabel,startMs?,endMs?,text}], supersedes?}
-Answer {id, participantId, questionSetId, questionId, value | missingReason}
-Evidence {id, source: {sourceRevisionId,segmentId,start,end,quote}
-  | {answerId}, reviewState}
-CodingLink {id, evidenceId, codeId, themeId?, stance}
-Finding {id, statement, supportEvidenceIds[], counterEvidenceIds[],
-  qualification, confidence, state}
-Journey {id, stages[{id,label,order}], entries[{id,stageId,kind,text,evidenceIds[],basis}]}
-Persona {id, segmentCriteria, claims[{id,kind,text,evidenceIds[],counterIds[]}], limitations}
-Action {id, findingIds[], title, impact?, effort?, confidence?,
-  rationale, measures[{id,name,unit,baseline?,target?}], state}
-NamedView {id, kind, filters, grouping, sort, savedLayout?}
-```
+### 削除と変更の挙動
 
-IDは永続UUID、型ごとでなくartifact内global一意、削除しても再発行しない。QuestionSetは質問の不変スナップショット（質問ID＋snapshot ID）、回答は確定版・質問IDに拘束。Answerは参加者×質問版×質問について1件、更新は明示取替/旧版保存。Study revisionはArtifact envelopeのschemaVersionと別。初版readerのみ、未知schemaは拒否。将来のmigrationはpure・明示で旧version bytes/hashを保持。Import新Artifact IDの場合はartifact参照の再結合、domain内IDは保持。別artifactへのfragment移植は未対応。
+| 対象                 | 削除・変更                                                                                                                             |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 確定版の質問票・質問 | 変更・削除不可。回答票がない確定版の質問票だけ削除できる                                                                               |
+| 下書き版の質問       | 自由に編集・削除（回答・名前付き集計の参照はない）                                                                                     |
+| 参加者               | 回答票・インタビューがあれば拒否                                                                                                       |
+| 回答票・回答         | 根拠が参照していれば拒否                                                                                                               |
+| インタビュー         | 根拠が参照していれば拒否。参照がなければ記録もまとめて削除（1編集）                                                                    |
+| 記録（Transcript）   | 版は不変。訂正は新しい記録の追加（`supersedesId`）とインタビューの切替を1編集で行う                                                    |
+| 根拠                 | 配置・発見・ジャーニー・ペルソナが参照していれば拒否。「参照も外して削除」は外す件数を表示して確定する1編集                            |
+| コード               | 根拠から外して削除（件数表示、1編集）                                                                                                  |
+| テーマ               | 発見が参照していれば拒否。参照がなければ配置もまとめて削除し、根拠は未分類に戻る（1編集）                                              |
+| 統合（テーマA→B）    | Aの配置をBへ移し、同じ根拠の重複はまとめる。発見の themeIds の A は B へ置き換える。Aを削除（1編集）                                   |
+| 発見                 | 施策が参照していれば拒否                                                                                                               |
+| ペルソナ             | ジャーニーが参照していれば拒否                                                                                                         |
+| 名前付き集計         | 削除できる。他の成果物の固定参照は保存版の図を持つので影響しない                                                                       |
+| 旧版の記録を指す根拠 | 「旧版」と表示。付け替えは新しい記録で同じ引用文が1か所だけ見つかる場合に preview して確定。見つからない・複数なら手動で範囲を選び直す |
 
-SourceRevisionはimmutableな出典テキスト、訂正は新revisionへの明示置換。start/endはUTF-16 code unitの半開区間、surrogate pairを切らず quote一致を検証。時間は整数ms、非負・start<=end、未知はnull/省略。既存Evidenceは旧revisionを参照し続け、新revisionの採用はpreview/reviewで行う。旧根拠を現版に黙って移さない。Evidenceの削除に依存（coding/finding/他ビュー）があれば理由付き拒否または明示依存解除のatomic transaction。参加者・質問・sourceも参照がある場合は拒否／アーカイブのみ。空状態、未分類、未評価、未質問、未回答は明示状態。
+## 6. 分析の定義（決定的、保存しない）
 
-Scale/numberはfinite、質問型/範囲/option IDと一致。重複ID・dangling ref・重複関連・source mismatch・不正enum・未知version・不正JSONを拒否。Findingのsupport/counterは重複なし、根拠0件なら仮説以外の状態にできない。反証なしを「反証なしと確認済み」と同一視しない。Journey/Persona/Actionの根拠はID参照のみ。集計は明示filterと質問版、対象participant集合、valid回答数、missing数、無効件数、multi-selectの分母を返す。未回答除外/含有の切替を表示し、異なる尺度版の混合は拒否。順位は明示尺度（impact・effort 1–5、confidence low/medium/high/unknown）、未評価はプロット外、既定の合成スコアなし。位置の編集は行/列・順序で保存し、優先順位は意味値から導出。
+**質問の互換**: 同じ `lineageId` で `type` が同じ、single/multi は選択肢IDの集合が同じ、scale は min/max が同じ、number は unit が同じ。文言だけの違いは「版によって文言が違います」と注記して集計できる。互換でない版を一緒に選ぶと集計を拒否する。同じ参加者が選んだ複数の版に回答していれば拒否する。
 
-上限案（レビューで固定）: total native JSON 16 MiB、participant 5,000、質問set 100・各質問200、answer 100,000（全体byte制約が優先）、segment 20,000、evidence 20,000、code/theme 500ずつ、codingLink 50,000、finding/action 各2,000、journey/persona 各200、文字はsegment 20,000・その他4,000 code unit、map depth 16。輸入時にbyte/record/文字を先に制限、途中保存なし。外部assetは初期native bytesとして保持せずHostの固定版参照を通す場合はID/version/hashと明示許可。任意URL取得・埋め込みなし。失効/欠落は非表示と診断、exportを拒否。
+**集計**（条件 = 系統、版、属性フィルタ、分母）: 対象 = 条件に合う参加者の、選んだ版の回答票。各回答票の当該質問について、値あり→有効、`excluded`→除外、`missing` または回答なし→欠損（理由別、回答なしは「記録なし」）。
 
-NamedViewは明示保存した分析条件のみ。選択・検索・スクロール・panel・draft入力はprivate。導出chart/cacheは再生成しnativeに保存しない。
+- single・scale: 選択肢・尺度の点ごとの件数。割合の分母は `base`（有効 n、または対象 n）。
+- multi: 選択肢ごとの件数。割合の分母は回答者数で、合計が100%を超えることを表示。
+- scale・number: 平均・中央値・最小・最大（有効のみ）。
+- text: 有効件数と回答一覧。
+- クロス集計: 行 = 属性値（未設定は「（属性なし）」）または別の質問の選択肢（同じ回答票。欠損は「（欠損）」行）、列 = 対象の質問の選択肢・尺度。セルは件数と行の割合。
+- fixture 検算: Q01 対象12、有効10、欠損2、度数 1:1、2:3、3:2、4:3、5:1、平均 3.0。
 
-## 5. 操作と履歴
+**マトリクスのセル**（参加者 p × テーマ t）: 根拠の参加者は記録→インタビュー、回答→回答票から導出。p の根拠が t に支持のみ→支持、反証のみ→反証、両方→両方。根拠がない場合、t の関係する質問（系統）を p が聞かれている（インタビューの質問票、または回答票の版に含まれる）なら「言及なし」、関係する質問があるのに聞かれていなければ「未質問」、関係する質問が設定されていなければ「判定不能」。
 
-| 操作 | Command / read set | Atomic / Undo | 拒否・取消 |
-|---|---|---|---|
-| 質問票確定・改版 | publishQuestionSet、旧版/質問 | 1編集、旧版維持 | 重複/型不正 |
-| CSV取込 | importAnswers、participant/質問snapshot/既存answer | staging preview→全行atomic、Undo1回 | CSV不正・未知ID・重複・上限、Cancel無変更 |
-| 根拠抽出・タグ付け | createEvidence/assignCoding、source revision/対象ID | 範囲選択自体はprivate、確定1編集 | stale/quote不一致 |
-| テーマ移動/統合 | moveCoding/mergeThemes、関係全体 | drag preview、確定1編集、重複排除 | missing/ref conflict |
-| 発見・反証・施策 | updateFinding/updateAction、参照先 | 1編集、参照検証 | 根拠なし確定・不正尺度 |
-| Journey/Persona更新 | upsertStage/Claim、根拠と順序 | 1編集 | 不正ID、根拠失効 |
-| NamedView保存 | setNamedView、対象/条件 | 保存だけ1編集 | 知らない型・非対応集計 |
-| 外部提案 | data-only bounded op、base revision・read set | preview無変更、apply1編集 | stale、権限、取消、未知op |
+**ペルソナ**: 該当人数 = 条件すべてを満たす参加者の数。条件外の参加者の根拠には「セグメント外」と表示。
 
-pure commandは入力を変更せず結果全体をvalidatorで検査。既存EditorSessionのUndo/RedoとEditorInputsを利用。typing mergeKeyは同じfieldの連続入力のみ、移動・IME・確定で区切る。dirty/composing/非同期確認が残る保存・移動・出力は既存input boundaryでguard。複数dirty入力は同一ownerのatomic transaction、prepare副作用なし、成功消費をfinalize前に行う。失敗/Cancelはdraft/hash/history不変。text anchorはdomain SourceRevision内で固定、既存ElementAddressはelement単位で使用しtime regionを偽装しない。旧根拠はoutdated表示、孤立時は診断し別IDへ付替えない。
+**施策優先順位**: 影響と工数が両方ある施策だけを図に置く。並びは影響の降順、同じなら工数の昇順、同じなら作成順。合成スコアは作らない。
 
-UI/shortcut/paste/headless/proposalすべてHost submissionで権限再検証。ExternalOperationRequestは既存契約、PreviewとApplyでread-set/base revision/権限/固定版を照合、ABA・取消・遅延結果は世代で拒否。AI実行はHost。Sharedは初期非対応、local fallback禁止。
+## 7. 操作と履歴
 
-## 6. Surface / Host / 保存・互換
+全ての編集は `research.edits`（put / remove の一括）を pure command に変換し、適用後の content 全体を validator で検査する。UI の各操作はこの一括を組み立てる関数（`researchEdits.*`）を通る。headless と提案も同じ一括。
 
-`packages/research/src/model.ts`・`commands.ts`・`validation.ts`・`analysis.ts` はReact/DOM非依存、public `@editor-platform/research/model`等を実際のexportsで宣言。Surfaceはpublic props {content, execute, selection,onSelectionChange, readOnly, layout, referenceConnection?}（型は現行coreを確認）、package CSS、独立container。通常HostのKind/Content/factory/validContent/lifecycle/Surface、Vite独立entry・build、testsを追加。closed unionは宣言機能のみ拡張、既存kind/schema変更なし。
+| 操作                             | 一括の中身                      | Undo                                   | 拒否                                                                                         |
+| -------------------------------- | ------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------- |
+| 質問の編集・並べ替え             | 下書き版の put                  | 1編集                                  | 確定版、型と選択肢の不整合                                                                   |
+| 版の確定・新版                   | 版の put（状態）／新版の put    | 1編集                                  | 質問0件、既に確定                                                                            |
+| 回答CSV・参加者CSV               | 回答票・参加者の put を全行     | preview後に1編集                       | 列不足、未知ID、型・選択肢不一致、重複、上限。1行でも誤りがあれば全体を拒否、Cancel は無変更 |
+| 根拠作成・コード                 | 根拠の put                      | 1編集                                  | 引用文不一致、面接者の発言、旧版の記録                                                       |
+| 配置・統合                       | 配置・テーマ・発見の put/remove | drag中はpreview、確定で1編集           | 存在しない対象                                                                               |
+| 発見・施策・ジャーニー・ペルソナ | 対象の put                      | 1編集（連続入力は入力欄の確定まで1つ） | 根拠なしの supported、不正な値                                                               |
+| 名前付き集計                     | NamedView の put/remove         | 1編集                                  | 互換でない版                                                                                 |
+| 外部提案                         | 同じ一括                        | apply で1編集                          | base revision 不一致、read-only、検証失敗                                                    |
 
-Artifact Core/Host StorageAdapterでdraft更新と確定versionを区別、parent/hashを保存、restoreは通常command。失敗は未保存＋retry、遅延完了が新draftを上書きしない。Native importはdraft＋全retained versionsのdomain＋canonical SHA-256、重複ID、asset、サイズ、schemaを検査してatomic admission。旧schemaなし（将来migration対象）。Read-onlyでも許可された選択・フィルタ・元資料移動は可能。keyboard、focus復帰、 accessible names、狭幅drawer、touch、clipboard plain text/CSVのみ、IME composition保護。
+- 文字入力は `useEditorInput` の入力欄が持ち、Enter・blur・ビュー切替で確定する。IME変換中の Enter は確定しない。入力が未確定のままの保存・Undo・ビュー切替は既存の入力境界が先に確定させる（未確定入力の拒否文言は hooks.pendingInputs）。
+- 選択・フィルタ・検索・drag の途中・開いているパネルは content と履歴に入れない。
+- Read-only では編集UIを無効にし、command 入口（Host の execute、headless、提案の apply）でも拒否する。選択・フィルタ・根拠をたどる・CSV出力・保存版の閲覧はできる。
+- AI はHostが実行し、結果は `research.edits` の提案として届く。
 
-固定参照は既存artifact-referencesのdomain adapterを追加する設計。exact artifact/version/hash/element＋指標/条件、現在アクセス、保存版のみ、preview/再検証。出力先Document/Slideの機能別unionをレビューし、未接続の出力入口を無効化。権限失効で保持projectionも隠し、固定版の閲覧/出力もHostで検証。外部sourceを保持する際は既存閉包検証・read-set・制限に従う。不可能なら初期はnative/CSV出力のみに縮小する設計変更をレビューする。Host製品の要求仕様への接続はpublic element referenceを利用する想定でOEP内に要求管理を作らない。
+## 8. Surface・Host・保存・形式
 
-CSV: UTF-8/BOM、引用符/改行、header mapping preview、participant/questionSet/question/value列、型/欠損・分母を固定、行エラーで全体拒否。CSVはnative完全性を保証しない（根拠範囲、関係、履歴、複数値等はlossを明示、複数値は定義済みJSON配列セル）。exportは表計算formula injection対策（先頭=,+,-,@等の危険な文字列を安全化、数値型は数値）、警告と実reader確認。HTML/SVGの持込、音声/video、Office入出力、実行可能ファイルは拒否。
+- `research-core`: model、validation（`researchProblem`／`assertResearchContent`／`assertResearchHistory`）、edits、analysis、csv、sample。React/DOM 非依存。
+- `research`: `ResearchSurface`（props: `content`、`readOnly`、`inputs`、`execute(edits)`、`onSelection(id)`、`view?`／`onViewRequest?`）、package CSS（`.research-*`、container に閉じる）、`./kind`（`researchKind`、operations、display units）、`./sample`。
+- 通常Host（Playground）: `researchKind` を office の種類に登録、`hostKind`（`session:'local'`、`sharedSessions:false`、`nativeReuse:()=>false`、`comments:false`、`commentsButton:'disabled'`、`flushBeforeReadOnly`、`pendingInputs`、`beforeVersion`・`restore` で `assertResearchHistory`、`exports.download` で CSV 出力）。native JSON の保存・版・restore・import/export は Playground の既存経路。
+- 独立Host: `tests/fixtures/research`（public API と package CSS だけ、自前の `EditorSession`・保存失敗の模擬・read-only 切替）、`vite.research.config.ts`、Playwright suite `research.embed`。
+- 保存失敗: Host の既存表示（未保存・retry）。遅延した保存結果は新しい draft を上書きしない（既存の StorageAdapter 経路）。
+- CSV（UTF-8、BOM可、RFC 4180、`parseCsvText`）:
+  - 参加者: `participant_id, pseudonym, <属性キー>...`（未知の属性キー列は拒否）。
+  - 回答（縦持ち）: `response_id, participant_id, question_set_id, question_id, value, missing`。multi は選択肢IDの JSON 配列、scale/number は数値、`missing` は `skipped|not-applicable|unknown`。同じ回答票の行は版と参加者が一致すること。既存の回答票IDは拒否（追加のみ）。
+  - 出力: 回答（同じ形）、集計表（条件と分母を先頭行に書く）、施策（指標を含む）。`csvField` で式の無害化。CSV は根拠・配置・履歴を含まない（loss として出力ダイアログに表示）。
+- 固定参照（`researchReferenceAdapter`、domain `research`、`modes:['fixed']`）: 対象 `{kind:'research-aggregate', viewId:<NamedView id>}`（集計図と n・欠損の注記）、`{kind:'research-findings', viewId:'findings'}`（発見の一覧と支持・反証の数）、`{kind:'research-priority', viewId:'actions'}`（影響×工数の図）。保存版だけを読み、存在しない名前付き集計は `missing-target`、不正な保存版は `error`。権限・版の検証、失効時の非表示は既存の参照 Host が行う。Playground の参照元一覧に Research を追加する。
 
-## 7. 安全性・performance
+## 9. 安全性・performance
 
-合成データのみ公開。Participantは仮名ID、連絡先や録音同意の管理はHost、PIIが含まれうる自由記述の公開・export・AI送信はHostの明示権限と確認。匿名化と仮名化を混同しない。削除要求とimmutable履歴の保持期間、バックアップ・権限取消はHost運用として別途決める。untrusted文字列はtextとして描画、HTML/eval/任意URLなし。外部提案内の指示文はデータ扱い。新しい第三者依存は必要性・license/provenanceをレビュー。
+- 文字列はすべて text として描画（HTML・eval・URL取得なし）。CSV は `csvField` で式を無害化。提案内の文章はデータ。
+- 参加者は仮名ID。連絡先・録音同意・匿名化はHost。新しい第三者依存は追加しない。
+- 測定の仮budget（未測定、OEP全体の性能受け入れ停止を解除しない）: 1,000名×20問・根拠5,000・テーマ30で、集計 p95 300 ms、ビュー切替 p95 200 ms、編集 p95 100 ms（desktop Chromium、5 warmup＋30回）。
 
-固定fixture small=12名/10回答/4記録、medium=1000名×20問/5,000根拠/30テーマ、最大はbyte上限。測定案はmediumでフィルタ集計p95 300ms、ビュー切替p95 200ms、command p95 100ms、initial load 2s（対象desktop Chromium、環境/CPU/RAM固定、5 warmup＋30 repetition、失敗は別記・除外せず、maxも記録）。仮budgetであり測定未実施、現行の性能測定停止とrelease gateを解除しない。
+## 10. 要求と受け入れ条件・検証の対応
 
-## 8. 実装・検証計画
+| #   | 要求（Issue #276）                             | 受け入れ条件       | 検証（予定）                                             |
+| --- | ---------------------------------------------- | ------------------ | -------------------------------------------------------- |
+| R01 | 8ビューを1つの native model の投影にする       | N01, N07           | e2e: 同じ根拠を全ビューで確認・編集                      |
+| R02 | 原文・解釈・発見・施策の区別、トレーサビリティ | N02, N08           | unit: 参照検証／e2e: 施策→原文                           |
+| R03 | 反証・少数意見・欠損・未観測の区別             | N02                | unit: マトリクス状態・集計の欠損／e2e: セル表示          |
+| R04 | 集計条件・分母・版                             | N02                | unit: fixture 検算、互換拒否、multi の分母               |
+| R05 | 安定ID・参照・削除時の挙動                     | N02, N04           | unit: §5 の表の各行                                      |
+| R06 | Command・Undo/Redo・atomic                     | N04, N05           | unit＋e2e                                                |
+| R07 | Immutable version・draft・保存失敗             | N03, N10           | e2e（Playground）・unit（history）                       |
+| R08 | Native import の検証                           | N10                | unit＋e2e（壊れたJSONの拒否）                            |
+| R09 | Read-only を全入口で                           | N09                | e2e: button/shortcut/paste、unit: headless・提案         |
+| R10 | 外部提案 preview/apply/reject・stale           | C03                | unit（operations conformance）＋e2e（Playground の提案） |
+| R11 | CSV 入出力・式の無害化・loss                   | C07                | unit＋e2e（取り込み preview・Cancel・出力の再読込）      |
+| R12 | 固定参照                                       | 固定参照の既存条件 | unit（adapter）＋e2e（Document へ挿入）                  |
+| R13 | 独立Host・public API                           | N06                | e2e（research.embed）・build                             |
+| R14 | Keyboard・focus・mobile・狭幅                  | N11, C10           | e2e desktop/mobile、スクリーンショット確認               |
+| R15 | 日本語入力                                     | C01                | e2e（composition）＋実IME確認の記録                      |
+| R16 | Untrusted content                              | N12                | unit（HTML文字列・CSV式）                                |
+| R17 | 非対応能力の入口無効                           | N07, N09           | unit（hostKind hooks）・e2e（コメント・共有）            |
+| R18 | 検証の再現・回帰                               | N13                | lint/typecheck/unit/build/tooling/e2e:affected           |
+| R19 | 文書・API・能力の一致                          | N14                | README・status・検証報告                                 |
+| R20 | 代表シナリオ（全8ビュー横断）                  | N01–N11            | e2e `research-playground.spec.ts`                        |
 
-| 段階 | 主な変更対象 | 条件／scenario |
-|---|---|---|
-| R0 設計レビュー | 本文、合成fixture、8ビュー | N01、能力matrix、モデル・境界・画面確認 |
-| R1 Pure model | research model/validation/commands/analysis、unit | N02–05/N09–10、正常/異常/上限/Undo、集計の分母、支持反証、quote・質問版・IDの不変、CSV atomic |
-| R2 8ビュー Surface | public entry、package CSS/独立Host | N06/N08/N11/C01/C03、全ビュー横断の編集・根拠往復、keyboard/mobile、IMEとdirty guard |
-| R3 通常Host | factory、lifecycle、native codec | N03/N07/N09/N10、作成→編集→保存→reload→export/import、immutable hash・read-only・失敗/retry |
-| R4 capability | CSV、headless/固定参照adapter | C03/C07、stale/ABA/cancel/read access、外部reader、固定版と現在権限、loss・formula注入 |
-| R5 回帰・文書 | tests/e2e、docs/status・guide、検証報告 | N12–14、lint/file policy/tooling/typecheck/unit/build、該当desktop/mobile・独立Host・関連Editor回帰、条件ごとの証拠と独立review |
+N12〜N14 は全段階に適用する。C02、C04–C06、C08、C09 は非対応のため N/A（入口が無効である根拠を検証報告に書く）。
 
-具体的な受入fixture: 同一E02をインタビュー→アフィニティ→matrix→finding→施策へ遷移してID一致。E04を反証として保持し、削除を試みた際の拒否とUndo。Q01の度数1/3/2/3/1・valid n=10・欠損2・対象12、平均3.0、版混在を拒否。未質問/無言及/反証の区別。悪意あるCSV/HTML、権限失効した古い表示・proposal、同ownerの後段input拒否、ABA、遅延保存/二重確定時にcontent/version/history不変。read-only全入口と欠落参照を検証する。
+## 11. 実装順序
 
-全N01–N14適用部と宣言CのPASSがlocal受入条件。R0時点は実装もテストもNOT RUN。非対応機能のみ理由付きN/A。検証報告を別に作り、Gitにraw log/screenshotを含めない。設計PRでは実アプリテストの成功を主張しない。
+| 段階          | 変更対象                                                                          | 依存 | 完了の確認           | 失敗時                                                                          |
+| ------------- | --------------------------------------------------------------------------------- | ---- | -------------------- | ------------------------------------------------------------------------------- |
+| I1 pure model | `packages/research-core`（model・validation・edits・analysis・csv・sample）、unit | なし | R02–R08, R11 の unit | validator を直し、§5 の表と矛盾しないことを先に確認                             |
+| I2 Surface    | `packages/research`（8ビュー、CSS、kind、operations、display units）、独立Host    | I1   | R01, R13–R15 の e2e  | ビューの操作が設計と違う場合は設計を改訂して再レビュー                          |
+| I3 通常Host   | Playground 登録・hooks・CSV出力・参照元一覧、`reference-adapters` に adapter      | I2   | R07–R12, R17         | 既存の kind の回帰（kind-catalog・display-coverage・operations-coverage）を直す |
+| I4 検証・文書 | e2e（desktop/mobile/embed）、文書、status、検証報告                               | I3   | 全R、N01–N14         | FAIL は記録し原因を直して再検証。NOT RUN を残さない                             |
 
-## 9. レビューで決めること
-- kind/package命名、既存public primitiveの具体的再利用可否（非公開importを禁止）。
-- 初期の全8ビューの最小操作と上限、固定参照adapterの既存union接続、CSV format詳細、公開版の匿名化運用はHost側と別合意。
-- local先行、shared/templates/配信/録音/AI/統計的推定は明示後続。実装で条件を都合よく縮めない。
-- UIはオリジナルの設計例。外部製品UIの模倣・画像転用なし。実装中に操作設計の変更が必要ならN01/N04/N08/N11と該当Cを再レビュー。
+1つの実装PR（I1〜I4）とし、独立したレビュアーが最新HEADを確認してからマージする。
+
+## 12. 決定事項
+
+- kind `research`、package は core と Surface の2つ（KPIツリーと同じ形）、領域 office。
+- 固定参照は図（3対象）だけ。値の引用・更新連動・他Artifactを根拠にすることは非対応（§4）。
+- 共同編集・template・reuse は非対応。入口を無効にする。
+- 未決事項なし。実装中に操作設計を変える場合は本書を改訂し再レビューする。

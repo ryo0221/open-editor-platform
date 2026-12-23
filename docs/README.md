@@ -23,7 +23,7 @@
 
 ## 開発・設計
 
-インタビュー・ヒアリング・アンケートの定性／定量分析（設計提案）：[Research Editor](research/design.md)。8ビューと共通モデル、根拠追跡、Host境界、画面資料の再生成方法を記載。実装済みの能力ではありません。
+インタビュー・ヒアリング・アンケートの定性／定量分析（設計）：[Research Editor](research/design.md)。8ビューと共通モデル、根拠追跡、Host境界、要求と検証の対応を記載。[設計レビュー](verification/research-editor/design-review.md)。
 
 計算領域の設計：[共通計算](calculation/design.md)・[分析ノート](analysis-notebook/design.md)・[見積・積算・工程](design-estimation/design.md)。初期設計の検証記録と現在の実装記録は区別します。
 Slideの動き・書き出し・文書からの作成の設計：[スライドの動きと書き出し](slide-motion-design.md)。
