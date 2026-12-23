@@ -20,7 +20,10 @@ export interface StudyProposal {
   label: string;
   operation: CadOperation;
 }
-export const proposals = new Map<string, StudyProposal>();
+type StepProposal = Omit<StudyProposal, 'resultHash' | 'operation' | 'recheck'> & {
+  step: Uint8Array;
+};
+export const proposals = new Map<string, StudyProposal | StepProposal>();
 export function reviewOperation(p: StudyProposal, doc: CadDocument) {
   if (cadContentHash(doc) !== p.baseHash) throw Error('CADの下書きが基準版から変更されています。');
   const op = structuredClone(p.operation);

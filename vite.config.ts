@@ -1,3 +1,4 @@
+import { roundingHost } from './scripts/dev/round-host.mjs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { officeMermaidHtml } from './scripts/dev/office-mermaid-html.mjs';
@@ -18,6 +19,7 @@ export default defineConfig({
     cadDevelopmentKernel(),
     femDevelopmentMesher(),
     simulationReferenceHost(),
+    roundingHost(),
     playgroundMangaSample(),
   ],
   worker: { format: 'es', plugins: () => [dependencySecurity('worker')] },

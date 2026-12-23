@@ -189,7 +189,19 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
   it.skipIf(!process.env.CAD_ROUNDED_DIR)(
     'reads all volume-compensated SIMP variants with the editor STEP reader',
     () => {
-      for (const name of ['bar', 'tight', 'fine', 'coarse']) {
+      const fixtures: Record<string, number> = process.env.CAD_AUTO_ROUND
+        ? {
+            '1440': 19104.372229797067,
+            '390': 19104.372229797067,
+            aj0: 960,
+            aj1: 2500,
+            bj0: 960,
+            bj1: 2500,
+          }
+        : Object.fromEntries(
+            ['bar', 'tight', 'fine', 'coarse'].map((name) => [name, 19104.372229797067]),
+          );
+      for (const [name, expected] of Object.entries(fixtures)) {
         const bytes = readFileSync(path.join(process.env.CAD_ROUNDED_DIR!, name + '.step'));
         const loaded = importStep(oc, new Uint8Array(bytes), 'sha256:' + cadKernelBuild.wasmSha256);
         if (loaded.status !== 'ok') throw Error(JSON.stringify(loaded));
@@ -197,7 +209,7 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
         if (body.kind !== 'solid') throw Error('expected a solid');
         expect(source.sha256).toBe('sha256:' + createHash('sha256').update(bytes).digest('hex'));
         expect(loaded.report.scaleToMm).toBe(1);
-        expect(Math.abs(body.volumeMm3 - 19104.372229797067)).toBeLessThan(0.01);
+        expect(Math.abs(body.volumeMm3 - expected)).toBeLessThan(0.01);
         if (process.env.CAD_VERIFY)
           process.stderr.write(JSON.stringify({ name, source, body }) + '\n');
       }

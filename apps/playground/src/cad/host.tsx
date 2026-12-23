@@ -3,7 +3,7 @@ import { useCallback, useContext, useState, useEffect, useMemo, useRef } from 'r
 import { canonicalJson } from '@editor-platform/artifact-core';
 import { CadSurface, cadInputState, createCadBinding } from '@editor-platform/cad';
 import '@editor-platform/cad/style.css';
-import type { CadDocument, CadSession } from '@editor-platform/cad-core';
+import { cadContentHash,type CadDocument,type CadSession } from '@editor-platform/cad-core';
 import KernelWorker from '@editor-platform/cad-kernel-occt/worker?worker';
 import type { EditorInputs, EditorSession } from '@editor-platform/editor-core';
 import { EditorExportGuardContext } from '@editor-platform/editor-ui';
@@ -61,6 +61,12 @@ export default function CadHost({
     try{
       const pinned=(id:string,version:string,hash:string)=>records().find(r=>r.id===id)?.versions.some(v=>v.versionId===version&&v.contentHash===hash);
       if(!pinned(artifact.id,proposal.versionId,proposal.baseHash)||!pinned(proposal.analysisId,proposal.analysisVersion,proposal.analysisHash))throw Error('参照した保存版がありません。');
+      if('step' in proposal){
+        if(cadContentHash(session.content)!==proposal.baseHash)throw Error('CADの下書きが基準版から変更されています。');
+        if(!await controller.prepareStepImport('rounded.step',proposal.step))throw Error('STEPの読み込みに失敗しました。');
+        dismiss();
+        return;
+      }
       const op=reviewOperation(proposal,session.content);
       if(!await controller.run(op))throw Error('CADの検査に失敗しました。診断を確認してください。');
       if(proposal.recheck&&proposal.recheck.source.contentHash===proposal.resultHash)rememberRecheck(proposal.recheck);
@@ -178,7 +184,7 @@ export default function CadHost({
     <EditorExportGuardContext.Provider value={guardExport}>
       {proposal&&!shared&&<aside aria-label="最適化候補" style={{padding:12,background:'var(--panel,white)',border:'1px solid var(--line,#aaa)'}}>
         <strong>最適化候補</strong> {proposal.label}
-        <button type="button" disabled={readOnly||applying} onClick={()=>void accept()}>CADに採用</button>
+        <button type="button" disabled={readOnly||applying} onClick={()=>void accept()}>{'step' in proposal?'STEPを確認':'CADに採用'}</button>
         <button type="button" disabled={applying} onClick={dismiss}>却下</button>
         {message&&<p role="alert">{message}</p>}
       </aside>}

@@ -1,3 +1,4 @@
+import { downloadBlob } from './download-blob';
 import type { FictionMapContent } from '@editor-platform/fiction-map/model';
 import { isPreparedDesignPageCommand } from '@editor-platform/design/page-proposals';
 import type { EstimateDocument } from '@editor-platform/estimate-core';
@@ -328,14 +329,7 @@ export function mockExternalRuntime(
 export function downloadText(name: string, text: string, mime = 'text/plain') {
   downloadBlob(name, new Blob([text], { type: mime }));
 }
-export function downloadBlob(name: string, blob: Blob) {
-  const url = URL.createObjectURL(blob),
-    a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+export { downloadBlob };
 export function downloadFile(file: FileContent) {
   downloadBlob(file.name, new Blob([originalBytes(file)], { type: file.mime }));
 }

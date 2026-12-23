@@ -330,6 +330,9 @@ export function topologyResult(input: ElasticInput, options: TopologyOptions) {
     return {
       ...metadata,
       ...selected,
+      protectedFaces: selected.origins.flatMap((tag, i) =>
+        tags.has(tag) || (nodes.size > 0 && selected.lockedFaces[i]) ? [i] : [],
+      ),
       fit,
       fitError,
       bodyId: 'topo-' + meshHash.slice(7, 19) + '-' + Math.round(selected.threshold * 1e8),

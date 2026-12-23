@@ -594,3 +594,73 @@ CHROMIUM_PATH=/usr/bin/chromium node scripts/fem-mesher/round-check.mjs "$out"
 
 study.html は再読込したSTEPの表示用三角形とピーク位置を示す。
 1440×1100と390×844のChromiumで切替・保留表示・JSONダウンロードを検査した。
+
+### 操作パネルからの最小隅Rと異形断面の対照試験
+
+隅Rを付けた新設計を評価する。#268の上限0 mmの元形状試験は前節のまま保持した。
+#269、#270の比較に使う基準は、同じ再設計の未調整STEP。元の尖った形状の応力を置き換えない。
+#271〜#275は上記の対照試験の範囲で、今回のSTEPへの接合や解析条件の自動転送はない。
+
+- OCCTの同一平面統合後、各稜線の向きと両側外向き法線の外積で凹凸を分類。
+  凹稜線に指定半径を適用し、補正候補の凸稜線を最大12本試す。単一稜線の補正半径は
+  体積の差がゼロになるように求根する。再読込後の閉立体、体積差（相対1e−7、絶対下限1e−6 mm³）、
+  内向き円筒の本数と半径、保護三角形と立体の共通面積、オイラー標数を検査した。
+  R1のL字1本、U字2本、貫通角穴4本、回転移動したL字・U字、L字の端面保護が通過した。
+  負半径、全三角形保護、矩形両端のない断面への曲面置換は拒否した。
+- 5 mm押出のL字・U字は体積960、2,500 mm³。R1.00とR1.01を比較した。
+  それぞれの断面で体積を維持し、再設計後に両端の境界条件を設定。
+  これらは形状と荷重の既知解を持つ独立した対照例で、最適化を再実行した試験には含めない。
+  Netgenの曲面2次四面体とNGSolveの2次変位、E=210,000 MPa、ν=0、
+  一端固定、反対側に一様引張500 N。最大要素寸法4、2.5、1.6 mmの計12解析。
+  主応力・ミーゼス応力・端変位を500/断面積とその一軸伸びの理論値に対して2%以内で照合。
+  安全率は前節と同じ別々の仮想材料。境界差はR1.00の最終段を分母とする絶対相対差。
+
+|断面・半径|ミーゼス MPa|最大主 MPa|最終変化率 ミーゼス / 主|境界差 ミーゼス / 主|降伏 / 脆性引張安全率|
+|---|---|---|---|---|---|
+|L 1.00|2.615316|2.615183|0.03791% / 0.03593%|基準|95.591 / 95.596|
+|L 1.01|2.615437|2.615048|0.01043% / 0.00235%|0.00464% / 0.00516%|95.586 / 95.601|
+|U 1.00|1.002731|1.002542|0.00623% / 0.00546%|基準|249.319 / 249.366|
+|U 1.01|1.004445|1.004283|0.01620% / 0.03255%|0.17091% / 0.17366%|248.894 / 248.934|
+
+矩形両端の曲面再設計は向きと寸法を入力から取得し、正規化した断面を実寸へ戻して曲率を検査。
+回転・移動と1.2倍の拡大を加えたSIMP立体は33,012.35521 mm³、標本最小R1.31287 mm。
+Playwrightで実際のReactパネルとローカル計算処理を単独起動し、1440 pxと390 pxで
+STEPダウンロードとCAD確認コールバックのバイト一致、JSONのハッシュ、プレビュー、
+条件を変更したときの結果失効を検査。CADの確認ダイアログ以降は別途STEP読込と単体試験で検査。
+全画面を通した新規Study作成からUndoまでの一連のブラウザー試験は未実施。
+
+前節のPython環境と生成済みの /tmp/manufactured を使用する。
+
+```sh
+set -e
+export OPENBLAS_NUM_THREADS=1
+dir=/tmp/auto-round
+python3 scripts/fem-mesher/round-fixtures.py "$dir"
+/tmp/fenv/bin/python scripts/fem-mesher/round-control.py "$dir"/[ab]j[01].step > "$dir/controls.jsonl"
+python3 scripts/fem-mesher/round-pairs.py "$dir" < "$dir/controls.jsonl" > "$dir/pairs.json"
+CHROMIUM_PATH=/usr/bin/chromium node scripts/fem-mesher/round-ui.mjs /tmp/simp-reference.json "$dir"
+CAD_VERIFY=1 CAD_AUTO_ROUND=1 CAD_ROUNDED_DIR="$dir" node_modules/.bin/vitest run packages/simulation/src/run.kernel.test.ts -t 'reads all volume'
+out="$dir/analysis"
+python3 scripts/fem-mesher/round-replay.py "$dir/1440.step" /tmp/manufactured "$out"
+python3 scripts/fem-mesher/round-shape.py /tmp/simp-reference.json "$out"
+for h in 1 2 3; do
+  /tmp/fenv/bin/python scripts/fem-mesher/round-solve.py "$out/bar.step" "$h" > "$out/bar$h.json"
+done
+node scripts/fem-mesher/round-report.mjs "$out"
+CHROMIUM_PATH=/usr/bin/chromium node scripts/fem-mesher/round-check.mjs "$out"
+```
+
+操作パネルから出力した基準STEPのSHA-256は
+`a2c05d40c12762549fb501f479abe88489980a06463461782bdf479c1e1fc1b0`。
+このファイルの再読込後の制御点から3段階を再計算。最終反力−500.000000 N、
+相対残差3.984e−11、ミーゼス3.004061 MPa（変化0.278%）、最大主3.011661 MPa
+（0.608%）、最大変位0.000506064 mm。自由面の標本最小半径1.094056 mm。
+元外皮の頂点からの最大距離2.757238 mm。前節の再設計基準との制御点成分差は
+最大1.002e−12 mm。曲面次数・ノット・重複度も照合した上で、前節の0.05、0.1、0.3 mmの
+各3段階の保存済み結果と再比較した。基準の降伏／脆性引張安全率83.22／83.01。
+0.05 mmの比較では応力差1.116%／1.118%、安全率82.30／82.09。
+0.1、0.3 mmの比較は2%超過のため保留。両画面幅でレポートの保存JSONと表示を照合した。
+
+変更範囲のESLint、ファイル容量、型検査、PlaygroundのViteビルド、関連6ファイル37件と
+OCCTのSTEP読込試験が通過。共通ツールは226件中222件で、上記の4件が引き続き失敗した。
+全単体試験、全Hostビルド、実機でのモバイル検証は行っていない。
