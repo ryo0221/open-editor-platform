@@ -24,8 +24,15 @@ export function reanalysis(
   doc.schemaVersion = base.schemaVersion;
   doc.materialId = base.materialId;
   doc.materials = structuredClone(base.materials);
-  doc.mesh = { ...structuredClone(base.mesh), local: [] };
-  doc.studies = [structuredClone(study)];
+  doc.mesh = {
+    ...structuredClone(base.mesh),
+    local: [],
+    facetToleranceMm: Math.min(0.3, base.mesh.minSize / 10),
+  };
+  const recheck = structuredClone(study);
+  for (const metric of ['max-displacement', 'max-von-mises'] as const)
+    if (!recheck.convergence.metrics.includes(metric)) recheck.convergence.metrics.push(metric);
+  doc.studies = [recheck];
   doc.loads = structuredClone(base.loads.filter((l) => study.loadIds.includes(l.id)));
   doc.constraints = structuredClone(
     base.constraints.filter((l) => study.constraintIds.includes(l.id)),

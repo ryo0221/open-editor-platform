@@ -293,9 +293,10 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
     expect(next.constraints[0].targets.length).toBe(2);
     expect(next.bodies).toBeUndefined();
     const again = await runStudy(next, result, cadContentHash(result), 'static', table, env());
-    expect(again.status.status, JSON.stringify([again.failure, again.status.reasons])).toBe(
-      'verified',
-    );
+    // Split targets transfer correctly, but peak stress is mesh sensitive at the fixed end.
+    expect(again.status.status).toBe('reference');
+    expect(again.status.reasons).toEqual([expect.stringContaining('convergence: max-von-mises')]);
+    expect(again.levels).toHaveLength(2);
     expect(again.levels.every((level) => level.checks.every((c) => c.pass))).toBe(true);
     const undone = await runStudy(next, cad, cadContentHash(cad), 'static', table, env());
     expect(undone.status.status).toBe('failed');
@@ -363,9 +364,25 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
     );
     expect(next.runs).toBeUndefined();
     const again = await runStudy(next, result, cadContentHash(result), 'static', target, env());
-    // The clipped bar contains slivers. Refuse it before solving; never reuse the original result.
-    expect(again.failure?.code).toBe('mesh-quality');
-    expect(again.status.status).toBe('failed');
+    if (process.env.CAD_VERIFY)
+      process.stderr.write(
+        JSON.stringify({ levels: again.levels, status: again.status, failure: again.failure }) +
+          '\n',
+      );
+    expect(again.status.status, JSON.stringify([again.failure, again.status.reasons])).toBe(
+      'verified',
+    );
+    expect(again.levels).toHaveLength(2);
+    expect(again.levels[1].elements).toBeGreaterThan(again.levels[0].elements);
+    for (const level of again.levels) {
+      expect(level.checks.every((c) => c.pass)).toBe(true);
+      expect(level.checks.find((c) => c.name === 'quality')?.detail).toContain('facet remesh');
+      expect(level.metrics['reaction-force']).toBeCloseTo(500, 3);
+      expect(level.metrics['max-von-mises']).toBeGreaterThan(0);
+      expect(level.metrics['max-displacement']).toBeGreaterThan(0);
+    }
+    for (const metric of ['max-displacement', 'max-von-mises'] as const)
+      expect(again.status.changes[metric]).toBeLessThanOrEqual(0.02);
     if (process.env.CAD_STUDY_TIMINGS === '1')
       process.stderr.write(
         JSON.stringify({

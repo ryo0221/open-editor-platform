@@ -2510,6 +2510,27 @@ export function SimulationSurface({
                   commit={(minSize) => setMesh({ minSize })}
                 />,
               )}
+              {doc.mesh.facetToleranceMm !== undefined && (
+                <>
+                  {field(
+                    '再メッシュ時の最大偏差',
+                    'mm',
+                    <NumberInput
+                      label="Facet remesh tolerance (mm)"
+                      value={doc.mesh.facetToleranceMm}
+                      min={0}
+                      max={0.3}
+                      step={0.01}
+                      disabled={readOnly}
+                      commit={(facetToleranceMm) => setMesh({ facetToleranceMm })}
+                    />,
+                  )}
+                  <p className="simulation-note">
+                    初段の品質不足時に荷重面・拘束面と体積を保ち、解析用の表面を調整します。
+                    0 で無効になります。CAD 自体は変更しません。
+                  </p>
+                </>
+              )}
               <p className="simulation-note" aria-label="Smallest size note">
                 The smallest size also sets how finely the shape is tessellated before meshing (a
                 chord within a fiftieth of it): a small one adds many nodes on curved faces, even

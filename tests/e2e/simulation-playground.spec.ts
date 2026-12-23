@@ -2639,3 +2639,60 @@ for (const reject of [false, true])
       expect(await feature()).toHaveLength(0);
     },
   );
+
+test('reanalyse the saved SIMP solid with transferred loads and record both converged metrics', async ({
+  page,
+}) => {
+  test.skip(
+    test.info().project.name !== 'desktop' || !process.env.FEM_MESHER_DIST,
+    'desktop with Netgen',
+  );
+  test.setTimeout(1500000);
+  const surface = await savedStudyBar(page);
+  const panel = surface.locator('.simulation-optimization');
+  await panel.getByLabel('方式').selectOption('topology');
+  await panel.getByLabel('体積率', { exact: true }).fill('0.8');
+  await panel.getByLabel('反復上限').fill('150');
+  await panel.getByRole('button', { name: '最適化を実行' }).click();
+  await expect(panel).toContainText('再構成後 OCCT 79.60%', { timeout: 600000 });
+  await panel.getByRole('button', { name: '再構成をCADで確認' }).click();
+  await cadReady(page);
+  const proposal = page.getByLabel('最適化候補', { exact: true });
+  await proposal.getByRole('button', { name: 'CADに採用' }).click();
+  await expect(proposal).toHaveCount(0, { timeout: 180000 });
+  await cadReady(page);
+  await save(page, 2);
+  const type = page.getByLabel('Artifact type', { exact: true });
+  if (!(await type.isVisible()))
+    await page.getByRole('button', { name: 'Toggle library', exact: true }).click();
+  await type.selectOption('simulation');
+  const part = page.getByLabel('Part to analyse', { exact: true });
+  const choice = part.locator('option').filter({ hasText: '荷重・拘束を引き継ぐ' });
+  await expect(choice).toHaveCount(1);
+  await part.selectOption((await choice.getAttribute('value')) as string);
+  await page.getByRole('button', { name: '＋ New artifact' }).click();
+  await expect(surface.getByText('Click faces in the view to select them.')).toBeVisible({
+    timeout: 180000,
+  });
+  const doc = (await nativeArtifact(page)).draft.content as SimulationDocument;
+  expect(doc.source.bodyId).toMatch(/^topo-/);
+  expect(doc.runs).toBeUndefined();
+  expect(doc.mesh.facetToleranceMm).toBe(0.3);
+  await surface.getByRole('button', { name: 'Run study', exact: true }).click();
+  const state = surface
+    .getByRole('status')
+    .filter({ hasText: /Level|Starting|Verified|Reference|Failed/ });
+  await expect(state).toHaveText(/^(Verified|Reference only|Failed)/, { timeout: 750000 });
+  await expect(state).toHaveText(/^Verified/);
+  await surface.getByRole('button', { name: 'Record result', exact: true }).click();
+  await expect(surface.getByLabel('Recorded run', { exact: true })).toHaveText(
+    /^Verified, 2 levels/,
+  );
+  const record = ((await nativeArtifact(page)).draft.content as SimulationDocument).runs![0];
+  expect(record.status).toBe('verified');
+  expect(record.inputs.cadContentHash).toBe(doc.source.contentHash);
+  expect(record.checks.every((c) => c.pass)).toBe(true);
+  expect(record.levels[1].metrics['max-displacement']).toBeGreaterThan(0);
+  expect(record.levels[1].metrics['max-von-mises']).toBeGreaterThan(0);
+  await page.screenshot({ path: test.info().outputPath('reanalysis.png') });
+});

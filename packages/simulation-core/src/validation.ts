@@ -343,7 +343,9 @@ export function validateSimulation(value: unknown): SimulationDiagnostic[] {
   } else if (!record(prep)) add('preparation', '$.preparation');
 
   const mesh = value.mesh;
-  if (record(mesh) && keys(mesh, '$.mesh', ['order', 'size', 'minSize', 'grading', 'local'])) {
+  if (record(mesh) && keys(mesh, '$.mesh', ['order', 'size', 'minSize', 'grading', 'local'], ['facetToleranceMm'])) {
+    if ('facetToleranceMm' in mesh && (!finite(mesh.facetToleranceMm) || mesh.facetToleranceMm < 0 || mesh.facetToleranceMm > 0.3))
+      add('value', '$.mesh.facetToleranceMm');
     if (mesh.order !== 2) add('unsupported-mesh-order', '$.mesh.order');
     positive(mesh.size, '$.mesh.size', L.lengthMm);
     positive(mesh.minSize, '$.mesh.minSize', L.lengthMm);

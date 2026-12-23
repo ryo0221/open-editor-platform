@@ -181,6 +181,8 @@ export interface SimulationPreparation {
 }
 
 export interface SimulationMeshSettings {
+  /** Maximum boundary displacement for volume-preserving facet mesh repair. Zero disables it. */
+  facetToleranceMm?: number;
   order: 2;
   /** Target element size (mm), the smallest it may go, and growth between neighbours (≥ 1). */
   size: number;
