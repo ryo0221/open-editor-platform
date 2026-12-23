@@ -769,7 +769,10 @@ export async function runStudy(
     const focus = doc.mesh.refinePeak ? levels.at(-1)?.trace : undefined;
     const faceSizes = levelFaceSizes(localFaces, settings);
     if (focus && !conditioned && peakFace >= 0 && !faceSizes.some((s) => s.face === peakFace))
-      faceSizes.push({ face: peakFace, maxEdgeMm: Math.max(settings.minSize, settings.size / 2) });
+      faceSizes.push({
+        face: peakFace,
+        maxEdgeMm: Math.max(settings.minSize, Math.min(settings.size / 2, focus[3] * 0.65)),
+      });
     const result = await env.surface(cad, {
       bodyId: doc.source.bodyId,
       deflectionMm: runDeflectionMm(settings.minSize),
@@ -805,7 +808,7 @@ export async function runStudy(
         !conditioned &&
         level === 0 &&
         study.kind === 'linear-static' &&
-        doc.mesh.facetToleranceMm &&
+        doc.mesh.facetToleranceMm !== undefined &&
         !doc.mesh.local.length &&
         !preparation.removeFaces.length &&
         !preparation.removeHolesBelow &&
@@ -883,14 +886,28 @@ export async function runStudy(
     // Element shape (docs/cad/r3-analysis.md, meshingと品質): one element below the limits stops
     // the run; curved tet10s are also judged by their Jacobian (straightened below the minimum).
     const shape = meshShapeQuality(mesh);
-    if (shape.below.length || !(report.minJacobian > 0))
+    if (shape.below.length || !(report.minJacobian > 0)) {
+      const samples = shape.below.slice(0, 5).map((e) => {
+        const vertices = Array.from(mesh.elements.slice(10 * e, 10 * e + 4), (n) =>
+          Array.from(mesh.nodes.slice(3 * n, 3 * n + 3)),
+        );
+        const edges = vertices.flatMap((p, i) =>
+          vertices.slice(i + 1).map((q) => Math.hypot(...p.map((x, k) => x - q[k]))),
+        );
+        return {
+          element: e,
+          centre: vertices[0].map((_, k) => vertices.reduce((s, v) => s + v[k] / 4, 0)),
+          shortestMm: Math.min(...edges),
+          longestMm: Math.max(...edges),
+        };
+      });
       return failed(
         'mesh-quality',
         `${shape.below.length} elements below radius ratio ${shapeQualityMin.radiusRatio} or ` +
-          `dihedral ${shapeQualityMin.dihedralDeg}°; min Jacobian ratio ${report.minJacobian}, radius ${shape.minRadiusRatio}, angle ${shape.minDihedralDeg}, volume ${femVolume(mesh)}, facet adjustment ${conditioned?.deviation ?? 0} mm`,
+          `dihedral ${shapeQualityMin.dihedralDeg}°; min Jacobian ratio ${report.minJacobian}, radius ${shape.minRadiusRatio}, angle ${shape.minDihedralDeg}, volume ${femVolume(mesh)}, facet adjustment ${conditioned?.deviation ?? 0} mm; planar flips ${conditioned?.swaps.length ?? 0}; examples ${JSON.stringify(samples)}`,
         level,
       );
-
+    }
     await step('mapping');
     const facesMeshed = new Set(mesh.boundary.tags);
     mapping = buildMapping(

@@ -4,6 +4,7 @@ import {
   facetVolume,
   simplifyFacets,
   inspectThickness,
+  type inspectCadWall,
   facetProblem,
   type FacetShell,
   type Vec3,
@@ -255,7 +256,7 @@ export function topologyResult(input: ElasticInput, options: TopologyOptions) {
   const out = optimizeMaterial(input, { ...options, preserve: [...preserve] });
   const metadata = {
     meshHash,
-    cadWall: undefined as ReturnType<typeof inspectThickness>[] | undefined,
+    cadWall: undefined as ReturnType<typeof inspectCadWall>[] | undefined,
     recheck: undefined as import('@editor-platform/simulation-core').SimulationDocument | undefined,
     transferError: undefined as string | undefined,
     preserve: [...preserve],

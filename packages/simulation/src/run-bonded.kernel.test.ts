@@ -185,6 +185,49 @@ describe.skipIf(!available)('a bonded study with the kernel and Netgen (R3j-4b)'
     return { cad, doc, tables };
   };
 
+  it('transfers 500 N through the saved serial joint on both meshes', async () => {
+    const { cad, doc, tables } = await setup();
+    doc.materials[0].poissonsRatio = 0;
+    const E = doc.materials[0].youngsModulus;
+    const load = doc.loads[0];
+    if (load.kind !== 'force') throw Error('force');
+    load.force = [500, 0, 0];
+    doc.studies[0].convergence = { levels: 2, metrics: ['max-displacement'], tolerance: 0.02 };
+    const saved = JSON.parse(JSON.stringify(doc));
+    const restored = JSON.parse(JSON.stringify(cad));
+    const { meshes } = await evaluateCad(oc, restored, cadContentHash(restored));
+    const reloaded = new Map(meshes.map((m) => [m.bodyId, m.topology]));
+    expect([...reloaded.keys()].sort()).toEqual([...tables.keys()].sort());
+    const run = await runStudy(
+      saved,
+      restored,
+      cadContentHash(restored),
+      'static',
+      reloaded.get('left')!,
+      env(),
+      reloaded,
+    );
+    expect(run.failure, JSON.stringify(run.failure)).toBeUndefined();
+    expect(run.levels).toHaveLength(2);
+    for (const level of run.levels) {
+      expect(level.checks.every((c) => c.pass)).toBe(true);
+      expect(level.metrics['reaction-force']).toBeCloseTo(500, 3);
+      expect(level.metrics['max-displacement']).toBeCloseTo((500 * 200) / (400 * E), 7);
+    }
+    if (run.fields?.kind !== 'bonded-static') throw Error('missing joint');
+    for (const { fields } of run.fields.bodies) {
+      if ('kind' in fields) throw Error('solid required');
+      let count = 0;
+      for (let i = 0; i < fields.mesh.nodes.length / 3; i++) {
+        if (Math.abs(fields.mesh.nodes[3 * i] - 100) > 1e-7) continue;
+        count++;
+        expect(fields.displacement[3 * i]).toBeCloseTo((500 * 100) / (400 * E), 7);
+        // Constant axial traction on the entire 20 x 20 section.
+        expect(fields.stress[6 * i] * 400).toBeCloseTo(500, 2);
+      }
+      expect(count).toBeGreaterThan(2);
+    }
+  }, 600000);
   it('bends two bonded bars as one cantilever, each body with its own result', async () => {
     const { cad, doc, tables } = await setup();
     const run = await runStudy(

@@ -49,7 +49,17 @@ export function trend(levels: RunLevel[]) {
           Math.hypot(...l.trace!.slice(0, 3).map((x, k) => x - tail[i].trace![k])) <=
             tail[i].trace![3],
       );
-  return { drift, suspect };
+  const steps = drift.map((d, i) => {
+    const a = samples[i].trace!,
+      b = samples[i + 1].trace!;
+    if (d > a[3]) return 'moved';
+    if (!(b[3] < a[3] * (1 - 1e-8))) return 'stalled';
+    return 'refined';
+  });
+  const unresolved =
+    !!levels.at(-1)?.settings.refinePeak &&
+    (steps.length < 2 || steps.slice(-2).some((s) => s !== 'refined'));
+  return { drift, suspect, steps, unresolved };
 }
 export function stable(run: StudyRun, tolerance: number) {
   const [a, b] = run.levels.slice(-2);
@@ -57,6 +67,7 @@ export function stable(run: StudyRun, tolerance: number) {
     run.status.status === 'verified' &&
     !!b?.trace &&
     !trend(run.levels).suspect &&
+    !trend(run.levels).unresolved &&
     (['max-von-mises', 'max-displacement'] as const).every(
       (k) =>
         Math.abs(b.metrics[k]! - a.metrics[k]!) <=
@@ -92,7 +103,29 @@ export function compareBoundaries(runs: StudyRun[], tol: number) {
           Math.abs(principalDeltaMPa) <= tol * Math.abs(level.trace![4])));
     const delta = (key: 'max-von-mises' | 'max-displacement') =>
       ref && stable(r, tol) ? level!.metrics[key]! - ref.levels.at(-1)!.metrics[key]! : null;
+    const reference = ref?.levels.at(-1);
+    const relative = (difference: number | null, value?: number) => {
+      if (
+        difference === null ||
+        value === undefined ||
+        !Number.isFinite(difference) ||
+        !Number.isFinite(value)
+      )
+        return null;
+      return value === 0 ? (difference === 0 ? 0 : null) : Math.abs(difference / value);
+    };
+    const relativeToReference = {
+      vonMises: relative(delta('max-von-mises'), reference?.metrics['max-von-mises']),
+      displacement: relative(delta('max-displacement'), reference?.metrics['max-displacement']),
+      principal: relative(principalDeltaMPa, reference?.trace?.[4]),
+    };
+    const peakShiftMm =
+      reference?.trace && level?.trace && stable(r, tol)
+        ? Math.hypot(...level.trace.slice(0, 3).map((x, i) => x - reference.trace![i]))
+        : null;
     return {
+      relativeToReference,
+      peakShiftMm,
       limit: level?.settings.facetToleranceMm,
       status: r.status,
       reason: r.failure,

@@ -63,6 +63,8 @@ it('keeps mesh convergence independent of the boundary comparison', () => {
     compareBoundaries([make(0, 100, values), adjusted], 0.02)[1];
   const mismatch = compare([110, 110, 110]);
   expect(mismatch).toMatchObject({
+    relativeToReference: { vonMises: 0, principal: 10 / 110, displacement: 0 },
+    peakShiftMm: 0,
     principalDeltaMPa: -10,
     principalReady: false,
     stressDeltaMPa: 0,
@@ -76,4 +78,23 @@ it('keeps mesh convergence independent of the boundary comparison', () => {
   trial.levels.forEach((l, i) => (l.metrics['max-von-mises'] = 100 + 10 * i));
   expect(trend(trial.levels).suspect).toBe(true);
   expect(stable(trial, 0.02)).toBe(false);
+});
+
+it('withholds a stationary peak under stalled refinement and distinguishes migration', () => {
+  const sample = (r: number, x: number) => ({
+    trace: [x, 0, 0, r, 105, -10, 0],
+    metrics: { 'max-von-mises': 100, 'max-displacement': 0.1 },
+    settings: { refinePeak: true, facetToleranceMm: 0 },
+  });
+  const run = {
+    levels: [sample(4, 0), sample(2, 0), sample(2, 0)],
+    status: { status: 'verified' },
+  } as unknown as StudyRun;
+  expect(trend(run.levels).steps).toEqual(['refined', 'stalled']);
+  expect(stable(run, 0.02)).toBe(false);
+  run.levels[2].trace![3] = 1;
+  expect(stable(run, 0.02)).toBe(true);
+  run.levels[2].trace![0] = 20;
+  expect(trend(run.levels).steps).toEqual(['refined', 'moved']);
+  expect(stable(run, 0.02)).toBe(false);
 });

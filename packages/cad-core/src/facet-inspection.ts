@@ -91,12 +91,42 @@ export function inspectThickness(s: FacetShell, minimum: number, depth = 0) {
   let samples = 0,
     minimumHit: ReturnType<typeof cast> | null = null,
     spread = 0;
+  // For a closed, oriented tessellation, an exit along the inward normal
+  // lies on an outward-facing triangle. Its signed depth is affine over
+  // that triangle. Include even remote triangles to keep the bound conservative.
+  const normals =
+    depth && s.triangles.length <= 1024
+      ? s.triangles.map((t) => normal(t.map((i) => s.vertices[i])))
+      : [];
+  const lower = (i: number) => {
+    if (!normals.length) return null;
+    const p = s.vertices[s.triangles[i][0]],
+      n = normals[i];
+    let value = Infinity;
+    for (const [j, m] of normals.entries()) {
+      if (dot(n, m) >= 0) continue;
+      const depths = s.triangles[j].map((v) => dot(sub(p, s.vertices[v]), n));
+      if (Math.max(...depths) <= 0) continue;
+      value = Math.min(value, ...depths);
+    }
+    return value > 0 && Number.isFinite(value) ? value : null;
+  };
+  const regions: {
+    face: number;
+    center: Vec3;
+    reason: string;
+    sampleMinimum: number | null;
+    lowerBoundMm: number | null;
+  }[] = [];
   const budget = Math.min(300000, Math.max(10000, 24 * s.triangles.length));
   for (const [i, t] of s.triangles.entries()) {
     let best = Infinity,
       uncertain = false;
+    let exhausted = false,
+      missing = false;
     function visit([a, b, c]: Vec3[], level: number) {
       if (samples >= budget) {
+        exhausted = true;
         uncertain = true;
         return;
       }
@@ -105,12 +135,14 @@ export function inspectThickness(s: FacetShell, minimum: number, depth = 0) {
       const distances: number[] = [];
       for (const p of probes) {
         if (samples >= budget) {
+          exhausted = true;
           uncertain = true;
           break;
         }
         samples++;
         const hit = cast(i, p);
         if (hit.distance === null) {
+          missing = true;
           uncertain = true;
           continue;
         }
@@ -121,7 +153,11 @@ export function inspectThickness(s: FacetShell, minimum: number, depth = 0) {
       if (!level || !distances.length) return;
       const diff = Math.max(...distances) - Math.min(...distances);
       spread = Math.max(spread, diff);
-      if (diff > Math.max(1e-6, minimum * 0.01) || uncertain) {
+      if (
+        diff > Math.max(1e-6, minimum * 0.01) ||
+        uncertain ||
+        (level === depth && level > 1 && Math.abs(best - minimum) <= minimum * 0.02)
+      ) {
         if (level === 1) {
           uncertain = true;
           return;
@@ -142,6 +178,27 @@ export function inspectThickness(s: FacetShell, minimum: number, depth = 0) {
       t.map((j) => s.vertices[j]),
       depth,
     );
+    if (depth > 0) {
+      const [a, b, c] = t.map((j) => s.vertices[j]);
+      const bound = uncertain ? null : lower(i);
+      regions.push({
+        face: i,
+        center: mix(mix(a, b), c, 1 / 3),
+        sampleMinimum: Number.isFinite(best) ? best : null,
+        lowerBoundMm: bound,
+        reason: exhausted
+          ? 'budget'
+          : missing
+            ? 'no-opposite'
+            : uncertain
+              ? 'depth'
+              : best < minimum - 1e-8
+                ? 'thin'
+                : bound !== null && bound >= minimum
+                  ? 'bounded'
+                  : 'sample-only',
+      });
+    }
     values.push(best === Infinity ? null : best);
     if (uncertain) unknown.push(i);
     if (best < minimum - 1e-8) thin.push(i);
@@ -150,6 +207,7 @@ export function inspectThickness(s: FacetShell, minimum: number, depth = 0) {
     thin,
     unknown,
     values,
+    regions,
     minimumHit: minimumHit as ReturnType<typeof cast> | null,
     samples,
     spread,
@@ -167,12 +225,33 @@ export function inspectCadWall(
     { length: m.indices.length / 3 },
     (_, i) => Array.from(m.indices.subarray(3 * i, 3 * i + 3)) as Vec3,
   );
-  return inspectThickness({ vertices, triangles }, minimum, 3);
+  return {
+    ...inspectThickness({ vertices, triangles }, minimum, 3),
+    tessellation: { vertices, triangles },
+  };
 }
 
 /** An oriented fan projected on a common plane covers the same polygon
  * before and after collapse. Its height range bounds both directed errors.
  * Curved fans cannot share edited vertices. */
+function shellTopology(s: FacetShell) {
+  const parent = s.vertices.map((_, i) => i);
+  const root = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  };
+  for (const [a, b, c] of s.triangles) {
+    parent[root(b)] = root(a);
+    parent[root(c)] = root(a);
+  }
+  const shells = new Set(s.triangles.map(([a]) => root(a))).size;
+  // Closed orientable triangulations have 3F=2E.
+  const euler = new Set(s.triangles.flat()).size - s.triangles.length / 2;
+  return { shells, handles: shells - euler / 2 };
+}
 export function simplifyFacets(
   s: FacetShell,
   locked: Set<number>,
@@ -255,12 +334,25 @@ export function simplifyFacets(
   const shell = subsetShell({ vertices: s.vertices, triangles: faces }, kept);
   const issue = facetProblem(shell);
   if (issue) throw Error(issue);
-  if (maxDeviation > 1e-9 && minimumWall > 0) {
+  const original = shellTopology(s),
+    topology = shellTopology(shell);
+  if (original.shells !== topology.shells || original.handles !== topology.handles)
+    throw Error('simplification-topology');
+  if (minimumWall > 0) {
     const wall = inspectThickness(shell, minimumWall);
     if (wall.thin.length || wall.unknown.length) throw Error('simplification-tolerance: wall');
   }
   const delta = Math.abs(facetVolume(shell) - facetVolume(s));
   if (!(delta <= volumeTolerance && maxDeviation <= tolerance))
     throw Error('simplification-tolerance');
-  return { shell, kept, before, after: shell.triangles.length, maxDeviation, delta };
+  return {
+    shell,
+    kept,
+    before,
+    after: shell.triangles.length,
+    maxDeviation,
+    delta,
+    topology,
+    relativeVolumeError: delta / Math.abs(facetVolume(s)),
+  };
 }

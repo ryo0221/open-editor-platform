@@ -2767,6 +2767,24 @@ test('reanalyse the saved SIMP solid with transferred loads and record both conv
   await surface.getByText('応力履歴・境界誤差・材料評価').click();
   await expect(surface).toContainText('境界の影響未評価');
   await expect(surface).toContainText('材料判定を保留');
+  const assessment = surface.locator('.simulation-strength');
+  await assessment.getByLabel('材料値・形状係数の出典').fill('Synthetic SIMP test material');
+  await assessment.getByLabel('適用条件', { exact: true }).fill('linear static, 20°C');
+  await assessment.getByLabel('必要安全率').fill('2');
+  for (const [mode, label] of [
+    ['yield', '降伏強さ・耐力'],
+    ['brittle', '引張強さ'],
+  ]) {
+    await assessment.getByLabel('評価基準').selectOption(mode);
+    await assessment.getByLabel(label).fill('250');
+    await assessment.getByRole('checkbox').check();
+    const href = await assessment.getByRole('link', { name: /JSON保存/ }).getAttribute('href');
+    const snapshot = JSON.parse(decodeURIComponent(href!.split(',')[1]));
+    expect(snapshot.holds).toContain('boundary-unverified');
+    expect(snapshot.result.result).toBe('判定保留');
+    expect(snapshot.result.factor).toBeUndefined();
+  }
+  await expect(assessment.locator('option[value="crack"]')).toBeDisabled();
   const field = surface.getByLabel('Result field', { exact: true });
   const scale = surface.getByLabel('Deformation scale', { exact: true });
   await expect(field).toHaveValue('von-mises');

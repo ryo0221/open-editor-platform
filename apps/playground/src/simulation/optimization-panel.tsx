@@ -651,13 +651,21 @@ export function OptimizationPanel({
             <p>
               {topology.fit.kind} · 偏差上限 {topology.fit.deviation} mm · 体積差{' '}
               {topology.fit.delta} mm³
+              {topology.fit.seams && (
+                <>
+                  {' '}
+                  · 継ぎ目の法線角上限 {topology.fit.seams.angleBoundDeg.toFixed(3)}° · 稜線{' '}
+                  {topology.fit.seams.ridge} 本
+                </>
+              )}
             </p>
           )}
           {topology.fitError && <p>曲面復元を見送り、三角形を保持しました。{topology.fitError}</p>}
           {topology.reduction && (
             <p>
-              {topology.reduction.before} → {topology.reduction.after} 面 · 偏差{' '}
-              {topology.reduction.maxDeviation} mm · 体積差 {topology.reduction.delta} mm³
+              {topology.reduction.before} → {topology.reduction.after} 面 · 偏差 殻{' '}
+              {topology.reduction.topology.shells} · 貫通穴 {topology.reduction.topology.handles} ·
+              偏差上限 {topology.reduction.maxDeviation} mm · 体積差 {topology.reduction.delta} mm³
             </p>
           )}
           {topology.thickness && (
@@ -669,12 +677,38 @@ export function OptimizationPanel({
             </p>
           )}
           {topology.cadWall?.map((w, i) => (
-            <p key={i}>
-              OCCT立体 {i + 1} · 最小実測 {w.minimumHit?.distance ?? '不明'} mm · 位置{' '}
-              {w.minimumHit?.point.join(', ')} · 方向 {w.minimumHit?.direction.join(', ')} · 測定幅{' '}
-              {w.spread} mm · 薄肉 {w.thin.length} 面 · 未評価 {w.unknown.length}{' '}
-              面（測定幅は誤差上限ではありません）
-            </p>
+            <details key={i}>
+              <summary>OCCT立体 {i + 1} の肉厚検査</summary>
+              <ShellPreview
+                shell={w.tessellation}
+                thickness={{
+                  thin: w.thin,
+                  unknown: w.regions.filter((r) => r.lowerBoundMm === null).map((r) => r.face),
+                }}
+              />
+              <p>
+                赤は薄肉、黄は下限未確定。下限は表示三角形の法線方向のみ。面ごとの結果はJSONに記録します。
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  downloadBlob(
+                    'wall-' + i + '.json',
+                    new Blob([JSON.stringify({ minimumMm: topology.options.minimumWall, ...w })], {
+                      type: 'application/json',
+                    }),
+                  )
+                }
+              >
+                肉厚検査JSON
+              </button>
+              <p>
+                OCCT立体 {i + 1} · 最小実測 {w.minimumHit?.distance ?? '不明'} mm · 位置{' '}
+                {w.minimumHit?.point.join(', ')} · 方向 {w.minimumHit?.direction.join(', ')} ·
+                測定幅 {w.spread} mm · 薄肉 {w.thin.length} 面 · 未評価 {w.unknown.length}{' '}
+                面（測定幅は誤差上限ではありません）
+              </p>
+            </details>
           ))}
           {topology.recheck && (
             <details>

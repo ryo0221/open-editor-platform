@@ -161,3 +161,19 @@ it('bounds both directions on a curved grid over 8192 facets and refuses an impo
   expect(result.shell.triangles.length).toBeLessThanOrEqual(8192);
   expect(() => selectShell(mesh, field, new Set(), 2025, { ...opt, minimumWall: 2 })).toThrow();
 }, 180000);
+
+it('reports directional lower bounds separately from sampled wall distances', async () => {
+  const { inspectThickness } = await import('@editor-platform/cad-core');
+  const { boxTetMesh } = await import('@editor-platform/geometry-fem');
+  const { materialShell } = await import('./reconstruction');
+  const plate = materialShell(
+    boxTetMesh({ type: 'tet4', size: [10, 10, 2], divisions: [1, 1, 1] }),
+    Array(6).fill(1),
+    0.5,
+  );
+  const exact = inspectThickness(plate, 2, 3);
+  expect(exact.thin).toHaveLength(0);
+  expect(exact.regions.filter((r) => r.lowerBoundMm === 2)).toHaveLength(4);
+  expect(inspectThickness(plate, 2.01, 3).thin).toHaveLength(4);
+  expect(inspectThickness(plate, 1.99, 3).thin).toHaveLength(0);
+});

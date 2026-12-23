@@ -176,7 +176,16 @@ type Fit = Omit<ReturnType<typeof aligned>, 'kind'> & {
   kind: 'box' | 'cylinder' | 'spline' | 'patches';
   rotation?: Quaternion;
   patches?: Record<number, Vec3[][]>;
-  seams?: { ridge: number; smooth: number; maxAngleDeg: number; gap: number };
+  seams?: {
+    ridge: number;
+    smooth: number;
+    maxAngleDeg: number;
+    gap: number;
+    angleBoundDeg: number;
+    worstEdge: number[];
+    worstT: number;
+    intervals: number;
+  };
 };
 export function fitFacets(s: FacetShell, mm: number, mm3: number): Fit {
   if (![mm, mm3].every((x) => Number.isFinite(x) && x >= 0)) throw Error('fit-tolerance');
@@ -233,7 +242,16 @@ export function fitFacets(s: FacetShell, mm: number, mm3: number): Fit {
   const edges = new Map<string, number>();
   let deviation = 0,
     change = 0;
-  const seams = { ridge: 0, smooth: 0, maxAngleDeg: 0, gap: 0 };
+  const seams = {
+    ridge: 0,
+    smooth: 0,
+    maxAngleDeg: 0,
+    gap: 0,
+    angleBoundDeg: 0,
+    worstEdge: [] as number[],
+    worstT: 0,
+    intervals: 0,
+  };
   const used = new Set<number>();
   const owner = s.triangles.map((_, i) => i);
   const corners = new Map<number, number[]>();
@@ -288,7 +306,7 @@ export function fitFacets(s: FacetShell, mm: number, mm3: number): Fit {
       deviation = Math.max(deviation, error);
     }
   // Bilinear boundaries are straight. Their endpoint errors bound the
-  // entire seam gap. Compare patch normals at both ends and the midpoint.
+  // entire seam gap. The unnormalised normal varies linearly on each edge.
   const frames = new Map<number, Map<number, { point: Vec3; normal: Vec3 }>>();
   for (const [index, ids] of corners) {
     const net = patches[index];
@@ -319,20 +337,45 @@ export function fitFacets(s: FacetShell, mm: number, mm3: number): Fit {
     for (const id of [a, b]) {
       seams.gap = Math.max(seams.gap, Math.hypot(...sub(frame(i, id).point, frame(j, id).point)));
     }
-    for (const t of [0, 0.5, 1]) {
-      const at = (k: number) => {
-        const x = frame(k, a).normal,
-          y = frame(k, b).normal;
-        return unit(x.map((q, d) => q * (1 - t) + t * y[d]) as Vec3);
+    if (ridge) continue;
+    const at = (k: number, t: number) => {
+      const x = frame(k, a).normal,
+        y = frame(k, b).normal;
+      return unit(x.map((q, d) => q * (1 - t) + t * y[d]) as Vec3);
+    };
+    const angle = (x: Vec3, y: Vec3) =>
+      (Math.atan2(Math.hypot(...cross(x, y)), dot(x, y)) * 180) / Math.PI;
+    // On a nondegenerate affine normal segment the unit directions lie
+    // on the shorter spherical arc. Bound the relative angle by arc lengths.
+    function visit(l: number, r: number, depth: number) {
+      if (++seams.intervals > 300000) throw Error('fit-seam-budget');
+      const mid = (l + r) / 2;
+      const sample = (t: number) => {
+        const value = angle(at(i, t), at(j!, t));
+        if (!Number.isFinite(value) || value > (Math.acos(0.95) * 180) / Math.PI)
+          throw Error('fit-normal: ' + i);
+        if (value > seams.maxAngleDeg) {
+          seams.maxAngleDeg = value;
+          seams.worstEdge = [a, b];
+          seams.worstT = t;
+        }
+        return value;
       };
-      const cosine = dot(at(i), at(j));
-      if (!Number.isFinite(cosine) || (!ridge && cosine < 0.95)) throw Error('fit-normal: ' + i);
-      if (!ridge)
-        seams.maxAngleDeg = Math.max(
-          seams.maxAngleDeg,
-          (Math.acos(Math.min(1, cosine)) * 180) / Math.PI,
-        );
+      const left = sample(l),
+        right = sample(r),
+        center = sample(mid);
+      const arc = angle(at(i, l), at(i, r)) + angle(at(j!, l), at(j!, r));
+      const bound = Math.min(left, right) + arc;
+      if (
+        bound > (Math.acos(0.95) * 180) / Math.PI ||
+        bound > Math.max(left, right, center) + 0.5
+      ) {
+        if (!depth) throw Error('fit-seam-unresolved');
+        visit(l, mid, depth - 1);
+        visit(mid, r, depth - 1);
+      } else seams.angleBoundDeg = Math.max(seams.angleBoundDeg, bound);
     }
+    visit(0, 1, 14);
   }
   if (seams.gap > mm) throw Error('fit-seam-gap');
   if (!used.size) throw Error('fit-tolerance: no admissible patch');

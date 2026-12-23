@@ -1,7 +1,7 @@
 import { compareBoundaries, trend } from './assessment';
 import { reanalysis } from './reanalysis';
 import { type MappingRow } from '@editor-platform/simulation-core';
-import { boxTetMesh } from '@editor-platform/geometry-fem';
+import { boxTetMesh, localFaces } from '@editor-platform/geometry-fem';
 import {
   inspectCadWall,
   inspectThickness,
@@ -275,6 +275,7 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
     expect(inspectThickness(dent, 1.6).thin).toHaveLength(0);
     const measured = await wall(dent, 1.6);
     expect(measured.minimumHit!.distance).toBeCloseTo(1.5, 1);
+    expect(measured.regions.some((r) => r.reason === 'thin' || r.reason === 'depth')).toBe(true);
     expect(measured.thin.length).toBeGreaterThan(0);
     const grid = boxTetMesh({ type: 'tet4', size: [9, 9, 2], divisions: [3, 3, 1] });
     const curved = materialShell(grid, Array(54).fill(1), 0.5);
@@ -289,6 +290,82 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
       );
   }, 180000);
 
+  it('keeps a tunnel, cavity and overhang through reduction and OCCT reload', async () => {
+    const mesh = boxTetMesh({ type: 'tet4', size: [42, 42, 4], divisions: [42, 42, 4] });
+    const density = Array.from({ length: 42 * 42 * 4 * 6 }, (_, e) => {
+      const cell = Math.floor(e / 6),
+        x = cell % 42,
+        y = Math.floor(cell / 42) % 42,
+        z = Math.floor(cell / 1764);
+      const hole = x >= 5 && x < 9 && y >= 5 && y < 9;
+      const cavity = x >= 20 && x < 24 && y >= 20 && y < 24 && z > 0 && z < 3;
+      return hole || cavity || (x >= 39 && z < 3) ? 0 : 1;
+    });
+    // Boundary of the occupied cells, with an analytic volume. Cancel
+    // internal faces before applying the same reducer as the SIMP path.
+    const free = new Map<string, Vec3>();
+    density.forEach((keep, e) => {
+      if (!keep) return;
+      for (const ids of localFaces) {
+        const face = ids.map((k) => mesh.elements[4 * e + k]) as Vec3;
+        const key = face
+          .slice()
+          .sort((a, b) => a - b)
+          .join();
+        if (!free.delete(key)) free.set(key, face);
+      }
+    });
+    const index = new Map<number, number>();
+    const triangles = [...free.values()].map(
+      (face) =>
+        face.map((n) => {
+          if (!index.has(n)) index.set(n, index.size);
+          return index.get(n)!;
+        }) as Vec3,
+    );
+    const source = {
+      triangles,
+      vertices: [...index.keys()].map(
+        (n) => Array.from(mesh.nodes.slice(n * 3, n * 3 + 3)) as Vec3,
+      ),
+    };
+    const locked = new Set<number>();
+    source.vertices.forEach(([x], i) => {
+      if (x === 0) locked.add(i);
+    });
+    const reduced = simplifyFacets(source, locked, 8192, 0, 0.00001);
+    expect(reduced.before).toBeGreaterThan(8192);
+    expect(reduced.topology).toEqual({ shells: 2, handles: 1 });
+    expect(reduced.maxDeviation).toBe(0);
+    expect(reduced.delta).toBeLessThan(1e-6);
+    const cad = applyCadOperation(f01Empty(), insertFacetSolid(reduced.shell, 'overhang'));
+    const saved = JSON.parse(JSON.stringify(cad));
+    const output = await evaluateCad(oc, saved, cadContentHash(saved), {
+      analysisSurface: { bodyId: 'overhang', deflectionMm: 0.1, clampDeflection: true },
+    });
+    if (output.evaluation.status !== 'ok') throw Error(output.evaluation.code);
+    const surface = output.analysisSurface;
+    if (!surface || !('surface' in surface)) throw Error('missing analysis surface');
+    const report = meshSurfaceReport(fem, surface.surface, {
+      type: 'tet10',
+      size: 3,
+      minSize: 0.5,
+      grading: 1.5,
+    });
+    expect(report.mesh.elements.length).toBeGreaterThan(0);
+    const solid = output.evaluation.bodies.overhang;
+    if (solid?.kind !== 'solid') throw Error('missing solid');
+    expect(solid.volumeMm3).toBeCloseTo(density.reduce<number>((a, b) => a + b, 0) / 6, 5);
+    if (process.env.CAD_VERIFY)
+      process.stderr.write(
+        JSON.stringify({
+          before: reduced.before,
+          after: reduced.after,
+          volume: solid.volumeMm3,
+          tets: report.mesh.elements.length / 10,
+        }) + '\n',
+      );
+  }, 900000);
   it('sews a curved over-budget shell after constrained reduction', async () => {
     const mesh = boxTetMesh({ type: 'tet4', size: [45, 45, 1], divisions: [45, 45, 1] });
     for (let i = 0; i < mesh.nodes.length; i += 3) {
@@ -409,6 +486,9 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
     const restored = fitFacets(folded, ...folded.fit);
     expect(restored.kind).toBe('patches');
     expect(restored.seams?.gap).toBeLessThan(1e-8);
+    expect(restored.seams!.angleBoundDeg).toBeGreaterThanOrEqual(
+      restored.seams!.maxAngleDeg - 1e-8,
+    );
     expect(restored.seams?.ridge).toBeGreaterThan(0);
     await check(folded, [restored.volume]);
     const grid = boxTetMesh({ type: 'tet4', size: [9, 9, 3], divisions: [3, 3, 1] });
