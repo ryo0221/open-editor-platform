@@ -3,7 +3,7 @@
 | 項目                    | 内容                                                                                                                  |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Editor / kind / package | Research Editor / `research` / `@editor-platform/research-core`（pure）・`@editor-platform/research`（Surface・kind） |
-| 版・更新日              | 0.9（独立レビュー7回目の反映）/ 2026-12-24                                                                            |
+| 版・更新日              | 1.0（独立レビュー8回目の反映）/ 2026-12-24                                                                            |
 | 担当                    | 実装: Claude（作業役）。レビュー: 独立レビュアー（作業役と別の文脈）と Codex レビュー。受け入れ判断: リポジトリ所有者 |
 | 対象                    | [Issue #276](https://github.com/ryo0221/open-editor-platform/issues/276)                                              |
 | 段階                    | 設計。実装・検証は未実施（[設計レビュー記録](../verification/research-editor/design-review.md)）                      |
@@ -231,7 +231,7 @@ interface NamedView {
 ### ID と参照
 
 - 要素の ID は `^[A-Za-z0-9_-]{1,64}$`。次の要素の ID は Artifact 内で型をまたいで一意: 仮説、質問票、質問、参加者、回答票、回答、インタビュー、記録、発言、根拠、コード、テーマ、配置、発見、ジャーニー、ステージ、ジャーニー項目、ペルソナ、主張、施策、指標、名前付き集計。
-- 例外: **選択肢ID** は同じ `lineageId` の質問の中で一意で、全体の一意性の対象外。新版は選択肢IDをそのまま引き継ぎ、同じIDは同じ選択肢を表す（文言の変更は許す）。`lineageId` も全体の一意性の対象外（同じ版の中では一意）。属性キーは `^[a-z][a-z0-9_]{0,31}$`。
+- 例外: **選択肢ID** は1つの質問の中で一意で、全体の一意性の対象外。同じ系統の版の間で同じ選択肢IDは同じ選択肢を表す。新版は選択肢IDをそのまま引き継ぎ、同じIDは同じ選択肢を表す（文言の変更は許す）。`lineageId` も全体の一意性の対象外（同じ版の中では一意）。属性キーは `^[a-z][a-z0-9_]{0,31}$`。
 - 新規IDは UI・提案側が `crypto.randomUUID()` で作り、編集の入力として渡す（command は pure）。ID の再利用は「同一性」で判定する。各要素の同一性 = 要素の種類＋種類ごとの同一性の値（質問票: 種類だけ、質問: `lineageId`、回答票: 参加者・版・各回答の質問と値または欠損理由（`excluded` は含めない）、回答: 回答票と質問、記録: 内容全体、インタビュー: 参加者、発言: 発話者と本文、根拠: 出典、配置: 根拠とテーマ、その他の種類: 種類だけ）。保持版のいずれかと現在の content に同じ ID があれば、同一性が一致しなければならない。一致すれば復元・削除の Undo・同じ要素の再追加として受け付け、一致しなければ（別の種類、別の出典の根拠など）「IDが以前の別の要素と同じです」で拒否する。同一性が種類だけの要素（発見・施策・テーマなど）は、同じ種類の新しい要素に削除済みIDを使うことを復元と区別できないため受け付ける（他の成果物の参照は保存版を持つので結び直しは起きない）。KPIツリーの意味の照合と同じ考え方。UI の編集はこの照合を準備する時点で行う（`prepareResearchEdit(content, edits, retainedVersions)`、KPIツリーの `prepareKpiEdit` と同じ形）。外部提案・headless の経路（`editBatchOperations`）は保持版を受け取らないため、現在の content との重複だけを apply 時に拒否し、保持版との照合は版の確定前（`beforeVersion`）と復元時（`restore`）の `assertResearchHistory` が行う。照合に失敗した draft は版として確定できず、理由（再利用されたID）を表示する。利用者は提案の採用を Undo して戻せる（R10 の負例）。復元と、版の保存後の削除の Undo は照合を通る（R05 の正例）。
 - 下書き版の質問は `type` を含めて自由に変えられる（系統の互換は集計時に §6 で判定）。
 - 移動など同一性の値（配置の根拠・テーマ、根拠の出典）を変える編集は、古い要素の remove と新しいIDの要素の put で表す。同じIDの put で同一性を変えると拒否する。
@@ -309,15 +309,15 @@ interface NamedView {
 
 **マトリクスのセル**（参加者 p × テーマ t）: 根拠の参加者は記録→インタビュー、回答→回答票から導出。p の根拠が t に支持のみ→支持、反証のみ→反証、両方→両方。根拠がない場合、t の関係する質問（系統）を p が聞かれていれば「言及なし」、関係する質問があるのに聞かれていなければ「未質問」、関係する質問が設定されていなければ「判定不能」。「聞かれた」= その系統を含む質問票を持つインタビューがある、または p の回答票にその系統の回答があり `missing:'not-applicable'` でない（いずれも p 自身のインタビュー・回答票に限る）。
 
-**少数意見**: テーマごとに支持の人数 S（支持または両方の参加者）と反証の人数 C（反証または両方の参加者）を数える。両方が1以上で数が異なるとき、少ない側だけの状態のセル（支持のみ、または反証のみ）に「少数意見」を付け、両方のセルには付けない。根拠のある参加者が1名だけのテーマ（重複なしで数える）には「1名のみ」と表示する。どちらの場合もセルや根拠を隠さない。
+**少数意見**: マトリクスの属性フィルタを通った参加者（表示している行）だけで、テーマごとに支持の人数 S（支持または両方の参加者）と反証の人数 C（反証または両方の参加者）を数える。両方が1以上で数が異なるとき、少ない側だけの状態のセル（支持のみ、または反証のみ）に「少数意見」を付け、両方のセルには付けない。根拠のある参加者が1名だけのテーマ（重複なしで数える）には「1名のみ」と表示する。どちらの場合もセルや根拠を隠さない。列ごとの支持人数・反証人数・根拠数も同じく表示している行だけで数える。
 
 **発見の表示**: 状態 `hypothesis`=仮説、`supported`=根拠で支持（支持1件以上、反証を確認済み）、`needs-review`=要再確認（利用者が付ける。旧版の根拠や新しい反証があるとき用）。反証の欄は「反証 n件」「反証を確認済み（反証なし）」（反証0件で counterChecked）・「反証を確認済み」（反証あり）「反証は未確認」を区別する。`qualification` は限定条件（対象・条件の範囲）。
 
-**必須の質問**: `required` の質問の欠損は回答として受け付け、ダッシュボードで「必須の欠損 n件」と表示する（収集時の検査は Host の責務）。
+**必須の質問**: `required` の質問の欠損は回答として受け付け、ダッシュボードで「必須の欠損 n件」（`missing` と記録なしの合計。除外は含めない）と表示する（収集時の検査は Host の責務）。
 
 **ペルソナ**: 該当人数 = 条件すべてを満たす参加者の数。条件外の参加者の根拠には「セグメント外」と表示。
 
-**施策優先順位**: 影響と工数が両方ある施策だけを図に置く。一覧の並びは影響の降順、同じなら工数の昇順、同じなら配列の順。合成スコアは作らない。
+**施策優先順位**: 影響と工数が両方ある施策だけを図に置く。一覧の並びは影響の降順、同じなら工数の昇順、同じなら配列の順。影響・工数のどちらかがない施策は「未評価」として一覧の最後に配列の順で並べる。合成スコアは作らない。
 
 ## 7. 操作と履歴
 
@@ -327,22 +327,22 @@ interface NamedView {
 
 - `{ type: 'study', study }`: `study` 全体を置き換える（目的・仮説・属性）。
 - `{ type: 'put', collection, item }`: top-level の要素を ID で追加・置換する。`collection` は `questionSets`・`participants`・`responses`・`interviews`・`transcripts`・`evidence`・`codes`・`themes`・`placements`・`findings`・`journeys`・`personas`・`actions`・`namedViews`。入れ子（質問、回答、発言、ステージ・項目、主張、指標）は親を丸ごと put する。新規は末尾に追加、置換は位置を保つ。
-- `{ type: 'remove', collection, id }`
+- `{ type: 'remove', collection, id }`: §5 の削除表のまとめて消す挙動（インタビュー→その記録、テーマ→その配置、コード→根拠から外す）は、この1つの remove が行う（UI・headless・提案のすべて）。`remove transcripts` は常に拒否。既に存在しない ID（同じ一括の前の要素で消えたものを含む）の remove は拒否。根拠の「参照も外して削除」は、参照する要素の put を先に並べてから根拠を remove する一括として UI が組み立てる。
 - `{ type: 'order', collection, ids }`: その collection の全IDの並べ替え。`questionSets`・`themes`・`journeys`・`personas`・`actions` だけで、他の collection は拒否。入れ子の並べ替えは親の put。
 
-| 操作                             | 一括の中身                      | Undo                                   | 拒否                                                                                         |
-| -------------------------------- | ------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------- |
-| 質問の編集・並べ替え             | 下書き版の put                  | 1編集                                  | 確定版、型と選択肢の不整合                                                                   |
-| 版の確定・新版                   | 版の put（状態）／新版の put    | 1編集                                  | 質問0件、既に確定                                                                            |
-| 回答CSV・参加者CSV               | 回答票・参加者の put を全行     | preview後に1編集                       | 列不足、未知ID、型・選択肢不一致、重複、上限。1行でも誤りがあれば全体を拒否、Cancel は無変更 |
-| 根拠作成・コード                 | 根拠・コードの put              | 1編集                                  | 引用文不一致、面接者の発言、旧版の記録                                                       |
-| 配置・統合                       | 配置・テーマ・発見の put/remove | drag中はpreview、確定で1編集           | 存在しない対象、統合の立場の食い違い                                                         |
-| 発見・施策・ジャーニー・ペルソナ | 対象の put                      | 1編集（文字入力は入力欄の確定まで1つ） | §5 の不変条件                                                                                |
-| 名前付き集計                     | NamedView の put/remove         | 1編集                                  | 互換でない版                                                                                 |
-| 外部提案                         | 同じ一括                        | apply で1編集                          | base revision 不一致、read-only、検証失敗、上限超過                                          |
+| 操作                             | 一括の中身                      | Undo                                   | 拒否                                                                                                                          |
+| -------------------------------- | ------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| 質問の編集・並べ替え             | 下書き版の put                  | 1編集                                  | 確定版、型と選択肢の不整合                                                                                                    |
+| 版の確定・新版                   | 版の put（状態）／新版の put    | 1編集                                  | 質問0件、既に確定                                                                                                             |
+| 回答CSV・参加者CSV               | 回答票・参加者の put を全行     | preview後に1編集                       | 列不足、未知ID、型・選択肢不一致、重複、上限。1行でも誤りがあれば全体を拒否、Cancel は無変更                                  |
+| 根拠作成・コード                 | 根拠・コードの put              | 1編集                                  | 引用文不一致、面接者の発言、新しい根拠（一括の前にない ID）の出典が置き換えられた記録（全経路。既存の旧版の根拠は有効なまま） |
+| 配置・統合                       | 配置・テーマ・発見の put/remove | drag中はpreview、確定で1編集           | 存在しない対象、統合の立場の食い違い                                                                                          |
+| 発見・施策・ジャーニー・ペルソナ | 対象の put                      | 1編集（文字入力は入力欄の確定まで1つ） | §5 の不変条件                                                                                                                 |
+| 名前付き集計                     | NamedView の put/remove         | 1編集                                  | 互換でない版                                                                                                                  |
+| 外部提案                         | 同じ一括                        | apply で1編集                          | base revision 不一致、read-only、検証失敗、上限超過                                                                           |
 
 - `prepareResearchEdit` 自体には要素数の上限を設けない（CSV の取り込みは1編集で最大5,000行の回答票を put する）。件数・byte の上限は §5 の content の上限で検査する。
-- 新しい反証の規則（一括の結果に対する検査で、`prepareResearchEdit` が UI・headless・提案のすべてで行う）: 発見ごとに、一括の前の content のその発見の `counterIds` になかった ID（新しい発見ではすべての ID）を新しい反証とする。同じ一括で remove された根拠と引用文が同じ根拠への置き換え（付け替え）は除く。新しい反証があれば、結果の `counterChecked` は false、`state` は `supported` 以外でなければならない。UI で反証を加える操作はこれに合わせて `counterChecked:false` にし、`supported` なら `needs-review` にする。
+- 新しい反証の規則（一括の結果に対する検査で、`prepareResearchEdit` が UI・headless・提案のすべてで行う）: 発見ごとに、一括の前の content のその発見の `counterIds` になかった ID（新しい発見ではすべての ID）を新しい反証とする。付け替えは除く: 一括の前にその発見の `counterIds` にあった根拠 E1 が同じ一括で remove され、その位置を引用文が同じ根拠 E2 が置き換えた場合だけ。新しい反証があれば、結果の `counterChecked` は false、`state` は `supported` 以外でなければならない。UI で反証を加える操作はこれに合わせて `counterChecked:false` にし、`supported` なら `needs-review` にする。
 - 提案・headless の上限は既存の `editBatchOperations` のまま（1つの `research.edits` 操作は 64 要素・edits 文字列 20,000 字まで、1提案は既存の上限どおり複数の操作を持てる。提案の採用は既存の契約どおり全操作をまとめて1つの transaction・1 Undo）。大きな取り込み（CSV、長い記録）は UI だけの操作で、提案では扱わない（上限超過は理由付きで拒否）。
 - 提案の差分（`entriesDiff`）は、根の項目（id `''`、`study` と各 collection のID順）と、要素ごとの項目 `collection:id`。入れ子の変更は親の項目の properties の差として示す。表示単位（`display.units`）は根の項目「調査の設定」と、top-level の collection ごとに1つ: 質問票、参加者、回答票、インタビュー、記録、根拠、コード、テーマ、配置、発見、ジャーニー、ペルソナ、施策、名前付き集計。
 - 文字入力は `useEditorInput` の入力欄が持ち、Enter（複数行は Ctrl/⌘+Enter）・blur・ビュー切替で確定し、Esc で取り消す。IME変換中の Enter は確定しない。入力が未確定のままの保存・Undo・ビュー切替は既存の入力境界が先に確定させるか、拒否文言（`pendingInputs`）を出す。
@@ -352,9 +352,9 @@ interface NamedView {
 
 ## 8. Surface・Host・保存・形式
 
-- `research-core`: model、validation（`researchProblem`、`assertResearchContent`、`assertResearchHistory`）、edits（`prepareResearchEdit`）、analysis、csv、transcript の貼り付け、sample。React/DOM 非依存。
+- `research-core`: model、validation（`researchProblem`、`assertResearchContent`、`assertResearchHistory`、`assertResearchVersions`）、edits（`prepareResearchEdit`）、analysis、csv、transcript の貼り付け、sample。React/DOM 非依存。
 - `research`: `ResearchSurface`（props: `content`、`readOnly`、`inputs`、`execute(edits)`（拒否は理由の文字列を返す）、`onSelection(id)`、`onDownload(fileName, text)`、`EditorWorkspaceProps<ResearchView>`（`workspace`・`onWorkspaceRequest`・`onWorkspaceTransition`。`ResearchView` は `questionnaire`・`interview`・`affinity`・`matrix`・`dashboard`・`journey`・`persona`・`priority`））、package CSS（`.research-*`、container に閉じる）、`./kind`（`researchKind`、operations、display units）、`./sample`。
-- 通常Host（Playground）: `researchKind` を office の種類に登録し、`hostKind` で `session:'local'`、`sharedSessions:false`、`nativeReuse:()=>false`、`comments:false`、`commentsButton:'disabled'`、`flushBeforeReadOnly:true`、`pendingInputs`、`beforeVersion`・`restore` で `assertResearchHistory`。`strictCapture` は使わない。この flag は版の取り込みで付随データや固定参照の写しを厳密に照合するためのもので、Research の版は draft の content だけを確定し、その draft を `beforeVersion` の `assertResearchHistory` がそのまま検査する。`kinds/office/records.ts` に `recordKind(researchKind, { storedVersionHashes: true, reusableAdapter: noReusable, verifyStored, importExtras })` を登録する。`verifyStored`・`importExtras` は draft と全保持版の content を検証し、保持版どうしの同一性を照合する（R08/N10）。draft と保持版を比べる検査（同一性、確定版の質問票の内容、記録の内容）は UI の編集の準備・`beforeVersion`・`restore` だけで行う（開く・import では行わない）ので、提案で再利用されたIDを含む draft も再読込後に開ける。その draft は版として確定できず、理由とIDが表示される。その間は UI の編集の準備でも同じ理由で拒否されるため、編集画面に理由とIDを表示し、利用者は該当の要素を削除するか保存版を復元して戻す（R10 の負例に再読込と、確定版の質問票を消して別の内容で戻す提案を含める）。KPIツリー固有の別タブ保護（`putIfUnchanged`）には加えない。別のタブが保存した版を上書きしうるのは他の種類と同じ既存の Playground の制限で、Research が追加で保証するものではない（検証報告に制限として記載）。native JSON の保存・版・restore・import/export は Playground の既存経路。
+- 通常Host（Playground）: `researchKind` を office の種類に登録し、`hostKind` で `session:'local'`、`sharedSessions:false`、`nativeReuse:()=>false`、`comments:false`、`commentsButton:'disabled'`、`flushBeforeReadOnly:true`、`pendingInputs`、`beforeVersion`・`restore` で `assertResearchHistory`。`strictCapture` は使わない。この flag は版の取り込みで付随データや固定参照の写しを厳密に照合するためのもので、Research の版は draft の content だけを確定し、その draft を `beforeVersion` の `assertResearchHistory` がそのまま検査する。`kinds/office/records.ts` に `recordKind(researchKind, { storedVersionHashes: true, reusableAdapter: noReusable, verifyStored, importExtras })` を登録する。`verifyStored`・`importExtras` は `assertResearchVersions`（draft と全保持版の content の検証と、保持版どうしの同一性・確定版・記録の照合。draft とは比べない）を呼ぶ（R08/N10）。draft と保持版を比べる検査（同一性、確定版の質問票の内容、記録の内容）は UI の編集の準備・`beforeVersion`・`restore` だけで行う（開く・import では行わない）ので、提案で再利用されたIDを含む draft も再読込後に開ける。その draft は版として確定できず、理由とIDが表示される。その間は UI の編集の準備でも同じ理由で拒否されるため、編集画面に理由とIDを表示し、利用者は該当の要素を削除するか保存版を復元して戻す（R10 の負例に再読込と、確定版の質問票を消して別の内容で戻す提案を含める）。KPIツリー固有の別タブ保護（`putIfUnchanged`）には加えない。別のタブが保存した版を上書きしうるのは他の種類と同じ既存の Playground の制限で、Research が追加で保証するものではない（検証報告に制限として記載）。native JSON の保存・版・restore・import/export は Playground の既存経路。
 - 独立Host: `tests/fixtures/research`（public API と package CSS だけ、自前の `EditorSession`・保存失敗の模擬・read-only 切替・ダウンロード）、`vite.research.config.ts`、`playwright.research.config.ts`、Playwright suite `research.embed`。
 - 保存失敗: Host の既存表示（未保存・retry）。遅延した保存結果は新しい draft を上書きしない（既存の StorageAdapter 経路）。
 - CSV（UTF-8、BOM可、RFC 4180、`parseCsvText`）:
@@ -375,7 +375,7 @@ interface NamedView {
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | R01 | 8ビューを1つの native model の投影にする                                                                                                     | N01, N07           | e2e: 同じ根拠を全ビューで確認・編集                                                                                                                                                                                                                                                                                   |
 | R02 | 原文・解釈・発見・施策の区別、トレーサビリティ                                                                                               | N02, N08           | unit: 参照検証／e2e: 施策→原文、並べ替え・削除・再読込後の選択の追跡（N08）                                                                                                                                                                                                                                           |
-| R03 | 反証・少数意見・欠損・未観測の区別                                                                                                           | N02                | unit: マトリクス6状態・少数意見・発見の反証表示（新しい反証で確認済みが外れる）・集計の欠損／e2e: セル表示                                                                                                                                                                                                            |
+| R03 | 反証・少数意見・欠損・未観測の区別                                                                                                           | N02                | unit: マトリクス6状態・少数意見・発見の反証表示（新しい反証で確認済みが外れる）・集計の欠損、属性フィルタ後の少数意見／e2e: セル表示                                                                                                                                                                                  |
 | R04 | 集計条件・分母・版                                                                                                                           | N02                | unit: §6 の fixture 検算（target/valid、除外、multi、中央値、クロス、回答票なし、互換拒否）                                                                                                                                                                                                                           |
 | R05 | 安定ID・参照・削除時の挙動                                                                                                                   | N02, N04           | unit: §5 の表の各行、保持版との照合、回答票の put は除外だけ（headless・提案でも）、下書きで保存した質問票の確定、復元と保存後の削除の Undo が通る                                                                                                                                                                    |
 | R06 | Command・Undo/Redo・atomic                                                                                                                   | N04, N05           | unit＋e2e                                                                                                                                                                                                                                                                                                             |
