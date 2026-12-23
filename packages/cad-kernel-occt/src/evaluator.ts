@@ -4222,7 +4222,7 @@ export async function evaluateCad(
                 [() => true, cylinder ? 'side' : '+y'],
               ]),
             ),
-            [0, 0, 0, 1],
+            fit.rotation ?? [0, 0, 0, 1],
             cylinder ? fit.center : fit.origin,
           );
         }
@@ -4259,7 +4259,8 @@ export async function evaluateCad(
         }
         const maker = own(new oc.BRepBuilderAPI_MakeSolid_1());
         const images: unknown[] = [];
-        for (const indices of patches.length ? [[0, 1, 2, 3, 4, 5]] : facetRegions(f.args)[0]) {
+        for (const group of patches.length ? [[0, 1, 2, 3, 4, 5]] : facetRegions(f.args)[0]) {
+          const indices=group.filter(i=>!fit?.patches||!fit.faces[i].startsWith('patch:')||fit.patches[i]);
           const sewing = own(
             new oc.BRepBuilderAPI_Sewing(
               doc.kernelProfile.linearToleranceMm,
@@ -4275,6 +4276,11 @@ export async function evaluateCad(
               facets.push(patches[index]);
               sewing.Add(patches[index]);
               continue;
+            }
+            const poles=fit?.patches?.[index];
+            if(poles&&fit){
+              const face=gordonFace(f,{poles,degree:3,uKnots:[0,1],vKnots:[0,1],uMults:[4,4],vMults:[4,4],gapMm:0,deviationMm:fit.deviation}).face;
+              facets.push(face);sewing.Add(face);continue;
             }
             const triangle = f.args.triangles[index];
             const polygon = own(new oc.BRepBuilderAPI_MakePolygon_1());
@@ -4309,7 +4315,7 @@ export async function evaluateCad(
           const pos = result.faces.FindIndex(image);
           if (pos > 0)
             result.names[pos - 1] = [
-              patches.length ? ['bottom', '-y', '+x', '+y', '-x', 'top'][index] : 'facet:' + index,
+              patches.length ? ['bottom', '-y', '+x', '+y', '-x', 'top'][index] : fit?.faces[index] ?? 'facet:' + index,
             ];
         });
         return result;

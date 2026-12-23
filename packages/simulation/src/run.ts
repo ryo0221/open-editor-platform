@@ -228,7 +228,20 @@ export interface RunFailure {
   level?: number;
 }
 
+import { femVolume } from '@editor-platform/geometry-fem';
+import { peakTrace } from './assessment';
 export interface RunLevel {
+  trace?: number[];
+  boundaryAudit?: {
+    limit: number;
+    deviation: number;
+    worst?: number[];
+    fixedNodes?: number;
+    volume: number;
+    radius: number;
+    angle: number;
+    targets: { owner: string; faces: number[] }[];
+  };
   settings: SimulationMeshSettings;
   nodes: number;
   elements: number;
@@ -577,6 +590,7 @@ export async function runStudy(
   const loads = study.loadIds.map((id) => doc.loads.find((l) => l.id === id)!);
   const constraints = study.constraintIds.map((id) => doc.constraints.find((c) => c.id === id)!);
 
+  let peakFace = -1;
   let conditioned: ReturnType<typeof conditionFacets> | undefined;
   for (let level = 0; level < settingsList.length; level++) {
     const settings = settingsList[level]!;
@@ -752,13 +766,17 @@ export async function runStudy(
       continue;
     }
     await step('surface');
+    const focus = doc.mesh.refinePeak ? levels.at(-1)?.trace : undefined;
+    const faceSizes = levelFaceSizes(localFaces, settings);
+    if (focus && !conditioned && peakFace >= 0 && !faceSizes.some((s) => s.face === peakFace))
+      faceSizes.push({ face: peakFace, maxEdgeMm: Math.max(settings.minSize, settings.size / 2) });
     const result = await env.surface(cad, {
       bodyId: doc.source.bodyId,
       deflectionMm: runDeflectionMm(settings.minSize),
       clampDeflection: true,
       maxEdgeMm: settings.size,
       minEdgeMm: settings.minSize,
-      faceSizes: levelFaceSizes(localFaces, settings),
+      faceSizes,
       preparation,
     });
     if (!('surface' in result)) return failed('surface', result.code, level);
@@ -839,7 +857,7 @@ export async function runStudy(
           level === 0
             ? settings.size
             : Math.min(settings.size, (conditioned.longest * settings.size) / doc.mesh.size);
-        report = refineFacets(conditioned, limit, limits.elements);
+        report = refineFacets(conditioned, limit, limits.elements, focus);
         if (level && report.mesh.elements.length / 10 <= levels[level - 1].elements)
           return failed('mesh-quality', 'no admissible refinement of facet mesh', level);
       } else report = original!;
@@ -869,7 +887,7 @@ export async function runStudy(
       return failed(
         'mesh-quality',
         `${shape.below.length} elements below radius ratio ${shapeQualityMin.radiusRatio} or ` +
-          `dihedral ${shapeQualityMin.dihedralDeg}°; min Jacobian ratio ${report.minJacobian}`,
+          `dihedral ${shapeQualityMin.dihedralDeg}°; min Jacobian ratio ${report.minJacobian}, radius ${shape.minRadiusRatio}, angle ${shape.minDihedralDeg}, volume ${femVolume(mesh)}, facet adjustment ${conditioned?.deviation ?? 0} mm`,
         level,
       );
 
@@ -1199,7 +1217,40 @@ export async function runStudy(
       );
     }
     const bad = loadChecks.filter((c) => !c.ok);
+    const trace = peakTrace(mesh, r.vonMises, r.stress, r.displacement);
+    let nearest = Infinity;
+    if (doc.mesh.refinePeak)
+      mesh.boundary.elements.forEach((e, i) => {
+        for (let k = 0; k < 4; k++) {
+          if (k === mesh.boundary.localFaces[i]) continue;
+          const j = 3 * mesh.elements[10 * e + k];
+          const distance = Math.hypot(
+            mesh.nodes[j] - trace[0],
+            mesh.nodes[j + 1] - trace[1],
+            mesh.nodes[j + 2] - trace[2],
+          );
+          if (distance < nearest) {
+            nearest = distance;
+            peakFace = surface.history.faces.findIndex((f) =>
+              f.images.includes(mesh.boundary.tags[i]),
+            );
+          }
+        }
+      });
     levels.push({
+      trace,
+      boundaryAudit: {
+        limit: doc.mesh.facetToleranceMm ?? 0,
+        deviation: conditioned?.deviation ?? 0,
+        worst: conditioned?.worst,
+        fixedNodes: conditioned?.protectedCount,
+        volume: femVolume(mesh),
+        radius: shape.minRadiusRatio,
+        angle: shape.minDihedralDeg,
+        targets: mapping
+          .filter((m) => m.kind === 'face')
+          .map((m) => ({ owner: m.owner, faces: m.analysis })),
+      },
       settings,
       nodes,
       elements,

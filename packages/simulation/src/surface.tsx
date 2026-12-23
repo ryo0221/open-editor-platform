@@ -1,3 +1,4 @@
+import { StrengthPanel } from './strength-panel';
 /**
  * R3e-4a: the structural analysis Surface's settings (docs/cad/r3-analysis.md, 代表操作1): what is
  * analysed, its material, the mesh settings and the static study. Every edit is one
@@ -188,7 +189,7 @@ export const simulationMarkColors = {
 } as const;
 
 export interface SimulationSurfaceProps {
-  optimizationPanel?:(study:SimulationStaticStudy)=>ReactNode;
+  optimizationPanel?: (study: SimulationStaticStudy) => ReactNode;
   doc: SimulationDocument;
   /** The analysed version, as the picker named it, and the body's name; undefined if not kept. */
   source?: { label: string; bodyName: string };
@@ -2046,7 +2047,7 @@ export function SimulationSurface({
             )}
           </div>
           <div className="simulation-panel">
-            {study?.kind==='linear-static'&&optimizationPanel?.(study)}
+            {study?.kind === 'linear-static' && optimizationPanel?.(study)}
             {!!ok && (!!ok.others?.length || !!doc.bodies?.length || !!ok.sheet) && (
               <BodiesPanel
                 doc={doc}
@@ -2510,6 +2511,17 @@ export function SimulationSurface({
                   commit={(minSize) => setMesh({ minSize })}
                 />,
               )}
+              {study?.kind === 'linear-static' && (
+                <label>
+                  <input
+                    type="checkbox"
+                    disabled={readOnly}
+                    checked={!!doc.mesh.refinePeak}
+                    onChange={(e) => setMesh({ refinePeak: e.target.checked })}
+                  />
+                  ピーク応力周辺を次段で細分化（3段以上推奨）
+                </label>
+              )}
               {doc.mesh.facetToleranceMm !== undefined && (
                 <>
                   {field(
@@ -2526,8 +2538,8 @@ export function SimulationSurface({
                     />,
                   )}
                   <p className="simulation-note">
-                    初段の品質不足時に荷重面・拘束面と体積を保ち、解析用の表面を調整します。
-                    0 で無効になります。CAD 自体は変更しません。
+                    初段の品質不足時に荷重面・拘束面と体積を保ち、解析用の表面を調整します。 0
+                    で無効になります。CAD 自体は変更しません。
                   </p>
                 </>
               )}
@@ -3031,6 +3043,18 @@ export function SimulationSurface({
                 runner={runner}
                 readOnly={readOnly}
                 inputKey={JSON.stringify([doc.source, doc.bodies ?? null, study])}
+              />
+            )}
+            {study?.kind === 'linear-static' && (
+              <StrengthPanel
+                key={
+                  study.id +
+                  simulationInputHash({ ...doc, mesh: { ...doc.mesh, facetToleranceMm: 0 } })
+                }
+                doc={doc}
+                id={study.id}
+                run={lastRun?.hash === hash ? lastRun.run : undefined}
+                tolerance={study.convergence.tolerance}
               />
             )}
             {recordRuns && (

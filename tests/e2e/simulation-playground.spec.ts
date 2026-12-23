@@ -2534,8 +2534,12 @@ test('edit F29 in the CAD screens, switch its analysis to the new version and so
   expect(saved.studies.map((s) => s.id)).toEqual(['roof-study']);
 });
 
-async function savedStudyBar(page: Page) {
+async function savedStudyBar(page: Page, uniaxial = false) {
   const { cad, doc } = optimizationFixture();
+  if (uniaxial) {
+    doc.materials.find((m) => m.id === doc.materialId)!.poissonsRatio = 0;
+    doc.studies[0].convergence.metrics.push('max-von-mises');
+  }
   const surface = await analysePlate(page, cad);
   await expect(surface.getByText('Click faces in the view to select them.')).toBeVisible({
     timeout: 90000,
@@ -2662,6 +2666,8 @@ test('reanalyse the saved SIMP solid with transferred loads and record both conv
   await expect(proposal).toHaveCount(0, { timeout: 180000 });
   await cadReady(page);
   await save(page, 2);
+  await page.reload();
+  await cadReady(page);
   const type = page.getByLabel('Artifact type', { exact: true });
   if (!(await type.isVisible()))
     await page.getByRole('button', { name: 'Toggle library', exact: true }).click();
@@ -2694,5 +2700,50 @@ test('reanalyse the saved SIMP solid with transferred loads and record both conv
   expect(record.checks.every((c) => c.pass)).toBe(true);
   expect(record.levels[1].metrics['max-displacement']).toBeGreaterThan(0);
   expect(record.levels[1].metrics['max-von-mises']).toBeGreaterThan(0);
+  expect(record.levels.every((l) => l.trace?.length === 39)).toBe(true);
+  await surface.getByText('応力履歴・境界誤差・材料評価').click();
+  await expect(surface).toContainText('境界の影響未評価');
+  await expect(surface).toContainText('材料判定を保留');
   await page.screenshot({ path: test.info().outputPath('reanalysis.png') });
+});
+
+test('evaluate static strength on a smooth tensile specimen', async ({ page }) => {
+  test.skip(!process.env.FEM_MESHER_DIST, 'Netgen build required');
+  test.setTimeout(600000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  const surface = await savedStudyBar(page, true);
+  await surface.getByRole('button', { name: 'Run study', exact: true }).click();
+  const heading = surface.getByText('応力履歴・境界誤差・材料評価');
+  await heading.click({ timeout: 240000 });
+  const panel = heading.locator('..');
+  await panel.getByLabel('材料値・形状係数の出典').fill('Synthetic test material');
+  await panel.getByLabel('適用条件', { exact: true }).fill('uniaxial, room temperature');
+  await panel.getByLabel('降伏強さ・耐力').fill('250');
+  await panel.getByLabel('必要安全率').fill('2');
+  const confirm = panel.getByRole('checkbox');
+  await confirm.check();
+  await expect(panel).toContainText('指定基準内');
+  await panel.getByLabel('評価基準').selectOption('brittle');
+  await panel.getByLabel('引張強さ').fill('1');
+  await confirm.check();
+  await expect(panel).toContainText('指定基準未達');
+  await panel.getByLabel('評価基準').selectOption('crack');
+  for (const [label, value] of [
+    ['破壊靱性 KIC', '40'],
+    ['半長 a mm', '5'],
+    ['全幅 W mm', '100'],
+    ['板厚 t mm', '10'],
+    ['引張力 F N', '100000'],
+  ])
+    await panel.getByLabel(label).fill(value);
+  await confirm.check();
+  await expect(panel).toContainText('安全率 3.17');
+  const href = await panel.getByRole('link', { name: /JSON保存/ }).getAttribute('href');
+  expect(JSON.parse(decodeURIComponent(href!.split(',')[1])).result.factor).toBeCloseTo(3.17, 2);
+  expect(errors).toEqual([]);
+  await page.screenshot({ path: test.info().outputPath('strength.png') });
 });

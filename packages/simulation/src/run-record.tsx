@@ -42,6 +42,7 @@ export function recordRunOp(
     },
     levels: run.levels.map((l) => ({
       size: l.settings.size,
+      ...(l.trace ? { trace: l.trace.slice() } : {}),
       nodes: l.nodes,
       elements: l.elements,
       metrics: { ...l.metrics },
@@ -133,6 +134,28 @@ export function RecordPanel({
           ? `${statusText[status!]}, ${recorded.levels.length} level${recorded.levels.length === 1 ? '' : 's'}: ${finest.metrics['first-frequency'] !== undefined ? `first frequency ${fmt(finest.metrics['first-frequency'])} Hz` : finest.metrics['max-temperature'] !== undefined ? `max T ${fmt(finest.metrics['max-temperature'])} K, max |q| ${fmt(finest.metrics['max-heat-flux'])} kW/m²` : `max |u| ${fmt(finest.metrics['max-displacement'])} mm, max σvM ${fmt(finest.metrics['max-von-mises'])} MPa`}${current ? '' : ' (out of date: the analysis, its CAD version or a build changed since it was recorded)'}`
           : 'No run is recorded for this study.'}
       </p>
+      {recorded?.levels.map(
+        (l, i) =>
+          l.trace && (
+            <details key={i}>
+              <summary>
+                保存段階 {i + 1} · {l.size} mm · 最大 {fmt(l.metrics['max-von-mises'])} MPa · 変位{' '}
+                {fmt(l.metrics['max-displacement'])} mm
+              </summary>
+              <p>
+                ピーク位置 {l.trace.slice(0, 3).join(', ')} mm · 局所半径 {l.trace[3]} mm
+              </p>
+              {l.trace.slice(7).map(
+                (_, k) =>
+                  k % 4 === 0 && (
+                    <p key={k}>
+                      {l.trace!.slice(7 + k, 10 + k).join(', ')} mm · {l.trace![10 + k]} MPa
+                    </p>
+                  ),
+              )}
+            </details>
+          ),
+      )}
       {prepared && (
         <div className="simulation-actions">
           <button

@@ -138,3 +138,26 @@ it('reduces a real over-budget grid to the storage limit without changing its vo
   const doc = applyCadOperation(f01Empty(), insertFacetSolid(selected.shell, 'reduced'));
   expect(cadContentHash(JSON.parse(JSON.stringify(doc)))).toBe(cadContentHash(doc));
 }, 240000);
+
+it('bounds both directions on a curved grid over 8192 facets and refuses an impossible wall', () => {
+  const mesh = boxTetMesh({ type: 'tet4', size: [45, 45, 1], divisions: [45, 45, 1] });
+  for (let i = 0; i < mesh.nodes.length; i += 3) {
+    const x = mesh.nodes[i] - 22,
+      y = mesh.nodes[i + 1] - 22;
+    mesh.nodes[i + 2] += 0.0003 * (x * x + y * y);
+  }
+  const field = Array(45 * 45 * 6).fill(1);
+  const opt = {
+    threshold: 0.5,
+    fraction: 1,
+    iterations: 1,
+    simplify: true,
+    deviation: 0.005,
+    volumeTolerance: 1,
+  };
+  const result = selectShell(mesh, field, new Set(), 2025, opt);
+  expect(result.reduction?.maxDeviation).toBeGreaterThan(0);
+  expect(result.reduction?.maxDeviation).toBeLessThanOrEqual(0.005);
+  expect(result.shell.triangles.length).toBeLessThanOrEqual(8192);
+  expect(() => selectShell(mesh, field, new Set(), 2025, { ...opt, minimumWall: 2 })).toThrow();
+}, 180000);

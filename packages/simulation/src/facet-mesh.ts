@@ -220,7 +220,10 @@ export function conditionFacets(
     const scale = (target - current()) / denom;
     grad.forEach((g, i) => (q[i] = add(q[i], mul(g, scale))));
   }
-  const deviation = Math.max(...p.map((a, i) => dist(q[i], a)));
+  const offsets = p.map((a, i) => dist(q[i], a));
+  const deviation = Math.max(...offsets);
+  const worst = p[offsets.indexOf(deviation)];
+  const protectedCount = locked.size;
   const delta = current() - target;
   if (
     !(deviation <= tolerance && Math.abs(delta) <= target * 1e-9) ||
@@ -235,7 +238,20 @@ export function conditionFacets(
   const longest = Math.max(
     ...f.map((t) => Math.max(...t.map((v, k) => dist(p[v], p[t[(k + 1) % 3]])))),
   );
-  return { q, tet, faces: f, tags, chains, longest, deviation, delta, target, surface };
+  return {
+    q,
+    tet,
+    faces: f,
+    tags,
+    chains,
+    longest,
+    deviation,
+    worst,
+    protectedCount,
+    delta,
+    target,
+    surface,
+  };
 }
 
 /** Bisect the whole edge star, including tagged boundary triangles and edge
@@ -245,6 +261,7 @@ export function refineFacets(
   base: ReturnType<typeof conditionFacets>,
   limit: number,
   maxElements: number,
+  focus?: number[],
 ) {
   const { surface } = base;
   const q = base.q.slice(),
@@ -262,7 +279,14 @@ export function refineFacets(
       const i = Math.min(t[a], t[b]),
         j = Math.max(t[a], t[b]),
         d = dist(q[i], q[j]);
-      if (d > limit) edge.set(key(i, j), { i, j, d });
+      if (
+        d > limit ||
+        (focus &&
+          d > focus[3] / 2 &&
+          Math.min(dist(q[i], focus.slice(0, 3) as Vec3), dist(q[j], focus.slice(0, 3) as Vec3)) <
+            2 * focus[3])
+      )
+        edge.set(key(i, j), { i, j, d });
     }
   const mids = new Map<number, number>();
   for (const { i, j } of [...edge.values()].sort((a, b) => b.d - a.d)) {

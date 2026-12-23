@@ -1,4 +1,9 @@
-import { applyCadOperation, cadContentHash, insertFacetSolid } from '@editor-platform/cad-core';
+import {
+  inspectCadWall,
+  applyCadOperation,
+  cadContentHash,
+  insertFacetSolid,
+} from '@editor-platform/cad-core';
 import { reanalysis } from './reanalysis';
 /**
  * R3e-4c: the browser Worker that runs one study (docs/cad/r3-analysis.md: heavy work in a
@@ -205,6 +210,8 @@ scope.onmessage = async (event) => {
         if (solid?.kind !== 'solid') throw Error('reconstruction-solid');
         volume += solid.volumeMm3;
       }
+      if (topology.fit && Math.abs(volume - topology.fit.volume) > Math.max(1e-6, 1e-6 * volume))
+        throw Error('fit-kernel-volume');
       topology.cadVolume = volume;
       topology.cadFraction = volume / topology.designVolume;
       topology.cadDelta = topology.cadFraction - topology.options.fraction;
@@ -212,7 +219,12 @@ scope.onmessage = async (event) => {
         topology.diagnostic ??= 'OCCT 体積が許容差外です';
       try {
         const target = meshes.find((m) => m.bodyId === id && !m.beforeFailure && !m.lod);
-        if (!target || topology.bodies !== 1) throw Error('select-body');
+        if (!target || !resolved) throw Error('select-body');
+        const outputs = meshes.filter(
+          (m) => !m.lod && !m.beforeFailure && op.bodies?.some((b) => b.id === m.bodyId),
+        );
+        if (topology.options.minimumWall)
+          topology.cadWall = outputs.map((m) => inspectCadWall(m, topology.options.minimumWall!));
         topology.recheck = reanalysis(
           { ...r.doc.source, bodyId: id, versionId: 'pending', contentHash: hash },
           r.doc,
@@ -221,6 +233,12 @@ scope.onmessage = async (event) => {
           topology.origins,
           target.topology,
           id + '-placement',
+          {
+            shell: topology.shell,
+            names: topology.fit?.faces,
+            tables: new Map(outputs.map((m) => [m.bodyId, m.topology])),
+            mesh: resolved.mesh,
+          },
         );
       } catch (e) {
         topology.transferError = (e as Error).message;

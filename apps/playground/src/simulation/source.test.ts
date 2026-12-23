@@ -299,3 +299,26 @@ it('offers the transferred analysis only for the exact saved CAD body, never a c
     rechecks.delete(doc.source.contentHash);
   }
 });
+
+import { rememberRecheck, savedRecheck } from '../cad/study-proposal';
+import { vi } from 'vitest';
+it('restores a validated transfer after reload only for its artifact and content', () => {
+  const { doc } = optimizationFixture();
+  const { artifactId, contentHash } = doc.source;
+  let saved = '';
+  vi.stubGlobal('localStorage', {
+    setItem: (_key: string, data: string) => (saved = data),
+    getItem: () => saved,
+  });
+  try {
+    expect(rememberRecheck(doc)).toBe(true);
+    rechecks.clear();
+    expect(savedRecheck(artifactId, contentHash)).toEqual(doc);
+    expect(savedRecheck('other', contentHash)).toBeUndefined();
+    expect(savedRecheck(artifactId, 'changed')).toBeUndefined();
+    saved = '{"source":null}';
+    expect(savedRecheck(artifactId, contentHash)).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

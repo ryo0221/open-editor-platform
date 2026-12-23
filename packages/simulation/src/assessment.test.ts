@@ -1,0 +1,63 @@
+import { expect, it } from 'vitest';
+import { assess, trend, type Strength, stable, compareBoundaries } from './assessment';
+import type { StudyRun } from './run';
+import { simulationInputHash, optimizationFixture } from '@editor-platform/simulation-core';
+const s: Strength = {
+  mode: 'yield',
+  unit: 'MPa',
+  strength: 250,
+  required: 2,
+  conditions: '20°C isotropic tension',
+  source: 'synthetic',
+  applicable: true,
+  halfCrackMm: 5,
+  widthMm: 100,
+  depthMm: 10,
+  forceN: 100000,
+};
+it('uses independent static limits and refuses unverified and incomplete assessments', () => {
+  expect(assess(s, 125, 125, 0, true)).toMatchObject({
+    factor: 2,
+    margin: 0,
+    result: '指定基準内',
+  });
+  expect(assess({ ...s, strength: 0.25, unit: 'GPa' }, 126, 126, 0, true).result).toBe(
+    '指定基準未達',
+  );
+  expect(assess({ ...s, mode: 'brittle' }, 90, 100, -10, true).factor).toBe(2.5);
+  expect(assess({ ...s, mode: 'brittle' }, 120, -5, -120, true).factor).toBeUndefined();
+  expect(assess(s, 100, 100, 0, false).factor).toBeUndefined();
+  expect(assess(s, 0, 0, 0, true).factor).toBeUndefined();
+  expect(assess({ ...s, source: '' }, 1, 1, 0, true).factor).toBeUndefined();
+  const { doc } = optimizationFixture(),
+    hash = simulationInputHash(doc);
+  doc.materials[0].youngsModulus *= 2;
+  expect(simulationInputHash(doc)).not.toBe(hash);
+});
+it('uses nominal tension and metres for the central crack and rejects unsupported ratios', () => {
+  const crack: Strength = { ...s, mode: 'crack', strength: 40, unit: 'MPa√m' };
+  const result = assess(crack, 1200, 1200, 0, true);
+  expect(result.demand).toBeCloseTo(12.611, 2);
+  expect(result.factor).toBeCloseTo(3.17, 2);
+  expect(assess({ ...crack, widthMm: 12 }, 1, 1, 0, true).factor).toBeUndefined();
+  expect(assess({ ...crack, applicable: false }, 1, 1, 0, true).factor).toBeUndefined();
+});
+it('keeps mesh convergence independent of the boundary comparison', () => {
+  const make = (limit: number, v: number) =>
+    ({
+      levels: [4, 2, 1].map((h, i) => ({
+        trace: [0, 0, 0, h, 0, 0, 0],
+        metrics: { 'max-von-mises': v, 'max-displacement': 0.1 },
+        settings: { facetToleranceMm: limit },
+        nodes: i + 1,
+      })),
+      status: { status: 'verified' },
+    }) as unknown as StudyRun;
+  const ref = make(0, 100),
+    trial = make(0.3, 106);
+  expect(compareBoundaries([trial], 0.02)[0].stressDeltaMPa).toBeNull();
+  expect(compareBoundaries([ref, trial], 0.02)[1].stressDeltaMPa).toBe(6);
+  trial.levels.forEach((l, i) => (l.metrics['max-von-mises'] = 100 + 10 * i));
+  expect(trend(trial.levels).suspect).toBe(true);
+  expect(stable(trial, 0.02)).toBe(false);
+});

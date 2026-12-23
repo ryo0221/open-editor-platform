@@ -30,6 +30,7 @@ function extract(
   simplify = false,
   deviation = 1e-7,
   volumeTolerance = 1e-5,
+  minimumWall = 0,
 ) {
   checkFemMesh(mesh);
   const stride = nodesPerElement(mesh.type),
@@ -129,12 +130,17 @@ function extract(
       shell: small,
       kept,
       ...reduction
-    } = simplifyFacets(shell, locked, 8192, deviation, volumeTolerance);
-    return { shell: small, origins: kept.map((i) => origins[i]), reduction };
+    } = simplifyFacets(shell, locked, 8192, deviation, volumeTolerance, minimumWall);
+    return {
+      shell: small,
+      origins: kept.map((i) => origins[i]),
+      reduction,
+      wallBefore: minimumWall ? inspectThickness(shell, minimumWall, 2) : undefined,
+    };
   }
   const issue = facetProblem(shell);
   if (issue) throw Error(issue);
-  return { shell, origins, reduction: undefined };
+  return { shell, origins, reduction: undefined, wallBefore: undefined };
 }
 
 export function materialShell(
@@ -193,6 +199,7 @@ export function selectShell(
         options.simplify,
         options.deviation,
         options.volumeTolerance,
+        options.minimumWall,
       );
       const fraction = facetVolume(candidate.shell) / total,
         error = Math.abs(fraction - options.fraction);
@@ -248,6 +255,7 @@ export function topologyResult(input: ElasticInput, options: TopologyOptions) {
   const out = optimizeMaterial(input, { ...options, preserve: [...preserve] });
   const metadata = {
     meshHash,
+    cadWall: undefined as ReturnType<typeof inspectThickness>[] | undefined,
     recheck: undefined as import('@editor-platform/simulation-core').SimulationDocument | undefined,
     transferError: undefined as string | undefined,
     preserve: [...preserve],
@@ -293,7 +301,7 @@ export function topologyResult(input: ElasticInput, options: TopologyOptions) {
       bodies: regions.length,
       cavities: regions.reduce((n, r) => n + r.length - 1, 0),
       thickness: options.minimumWall
-        ? inspectThickness(selected.shell, options.minimumWall)
+        ? inspectThickness(selected.shell, options.minimumWall, 2)
         : undefined,
     };
   } catch (e) {
