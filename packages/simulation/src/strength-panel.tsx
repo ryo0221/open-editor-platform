@@ -117,6 +117,23 @@ export function StrengthPanel({
                 移動 {growth.drift[i - 1] ?? 0} mm · 最大 {l.metrics['max-von-mises']} MPa ·
                 ピーク位置の変位 {l.trace[6]} mm
               </p>
+              <p>
+                最大主応力 {l.trace[4]} MPa{' '}
+                {l.boundaryAudit?.principalPoint &&
+                  '位置 (' +
+                    l.boundaryAudit.principalPoint.map((x) => x.toPrecision(5)).join(', ') +
+                    ') mm'}
+              </p>
+              {[l.boundaryAudit?.misesEdge, l.boundaryAudit?.principalEdge].map(
+                (edge, k) =>
+                  edge && (
+                    <p key={k}>
+                      {k ? '最大主応力' : 'ミーゼス応力'}のピークから入り隅（辺{' '}
+                      {edge.vertices.join('–')}、内角 {edge.angleDeg.toFixed(2)}°）まで{' '}
+                      {edge.distanceMm.toPrecision(4)} mm
+                    </p>
+                  ),
+              )}
               <p>近傍 (x,y,z mm, σvM MPa)</p>
               {l.trace.slice(7).map(
                 (_, k) =>
@@ -144,6 +161,11 @@ export function StrengthPanel({
       <p>
         上限0 mmの収束解を基準に比較します。各実行後に比較に追加してから上限を変更してください。
       </p>
+      {growth.nearCorner && (
+        <p>
+          ミーゼス応力のピーク近傍に入り隅があります。応力特異性の有無は形状と細分化履歴から検討してください。
+        </p>
+      )}
       {growth.steps.map((step, i) => (
         <p key={i}>
           段階 {i + 2} ·{' '}

@@ -13,13 +13,20 @@ export function boundaryStudyKey(doc: SimulationDocument, studyId: string) {
 }
 
 // Flat, bounded trace for the versioned result. Coordinates in mm, stress in MPa.
-export function peakTrace(mesh: FemMesh, vm: Float64Array, stress: Float64Array, u: Float64Array) {
+export function stressPeaks(
+  mesh: FemMesh,
+  vm: Float64Array,
+  stress: Float64Array,
+  u: Float64Array,
+) {
   let peak = 0,
+    principal = 0,
     tension = -Infinity,
     compression = Infinity;
   for (let i = 0; i < vm.length; i++) {
     if (vm[i] > vm[peak]) peak = i;
     const [hi, , lo] = principalOf(stress, 6 * i);
+    if (hi > tension) principal = i;
     tension = Math.max(tension, hi);
     compression = Math.min(compression, lo);
   }
@@ -34,7 +41,7 @@ export function peakTrace(mesh: FemMesh, vm: Float64Array, stress: Float64Array,
   const dist = (i: number) => Math.hypot(...xyz(i).map((x, k) => x - p[k]));
   const neighbors = [...near].sort((a, b) => dist(a) - dist(b));
   const h = neighbors.reduce((r, i) => Math.max(r, dist(i)), 0);
-  return [
+  const trace = [
     ...p,
     h,
     tension,
@@ -42,6 +49,7 @@ export function peakTrace(mesh: FemMesh, vm: Float64Array, stress: Float64Array,
     Math.hypot(...u.subarray(peak * 3, peak * 3 + 3)),
     ...neighbors.slice(0, 8).flatMap((i) => [...xyz(i), vm[i]]),
   ];
+  return { trace, principalPoint: xyz(principal) };
 }
 export function trend(levels: RunLevel[]) {
   const samples = levels.filter((l) => l.trace);
@@ -67,10 +75,16 @@ export function trend(levels: RunLevel[]) {
     if (!(b[3] < a[3] * (1 - 1e-8))) return 'stalled';
     return 'refined';
   });
+  // A plateau at a re-entrant edge is not evidence of resolution when the
+  // local mesh has stopped changing, even for a global refinement study.
+  const nearCorner = tail.some((l) => {
+    const audit = l.boundaryAudit;
+    return audit?.misesEdge && audit.misesEdge.distanceMm <= l.trace![3];
+  });
   const unresolved =
-    !!levels.at(-1)?.settings.refinePeak &&
+    (nearCorner || !!levels.at(-1)?.settings.refinePeak) &&
     (steps.length < 2 || steps.slice(-2).some((s) => s !== 'refined'));
-  return { drift, suspect, steps, unresolved };
+  return { drift, suspect, steps, unresolved, nearCorner };
 }
 export function stable(run: StudyRun, tolerance: number) {
   const [a, b] = run.levels.slice(-2);

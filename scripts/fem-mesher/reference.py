@@ -195,7 +195,7 @@ def generate(data, level):
     )
 
 
-def split(mesh, point, h):
+def split(mesh, point, h, radius=1.0, budget=17000):
     p = np.array(mesh["nodes"]).reshape(-1, 3).tolist()
     tet = np.array(mesh["tets"]).reshape(-1, 4).tolist()
     tri = np.array(mesh["triangles"]).reshape(-1, 3).tolist()
@@ -206,7 +206,9 @@ def split(mesh, point, h):
     for i, t in enumerate(tet):
         for j in t:
             star[j].add(i)
-        if not any(sum((x - y) ** 2 for x, y in zip(p[j], point)) < 1 for j in t):
+        if not any(
+            sum((x - y) ** 2 for x, y in zip(p[j], point)) < radius**2 for j in t
+        ):
             continue
         for a, b in combinations(sorted(t), 2):
             length = sum((x - y) ** 2 for x, y in zip(p[a], p[b]))
@@ -216,7 +218,7 @@ def split(mesh, point, h):
         for j in t:
             bd[j].add(i)
     for a, b in sorted(candidates, key=candidates.get, reverse=True):
-        if len(tet) >= 17000:
+        if len(tet) >= budget:
             break
         cells = sorted(star[a] & star[b])
         if not cells:

@@ -186,6 +186,66 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
     return { cad, doc, table };
   };
 
+  it.skipIf(!process.env.CAD_ZOOM_INPUT)(
+    'continues the saved SIMP solid at the migrated peak',
+    async () => {
+      const { result, next } = JSON.parse(readFileSync(process.env.CAD_ZOOM_INPUT!, 'utf8'));
+      const reference = process.env.CAD_ZOOM_MESH
+        ? JSON.parse(readFileSync(process.env.CAD_ZOOM_MESH, 'utf8'))
+        : undefined;
+      const saved = JSON.parse(JSON.stringify(result));
+      const restored = JSON.parse(JSON.stringify(next)) as SimulationDocument;
+      restored.mesh.facetToleranceMm = reference ? 0 : 0.3;
+      if (!reference) restored.mesh.refinePeak = true;
+      restored.studies[0].convergence.levels = 3;
+      const runtime = env();
+      const trial = await runStudy(
+        restored,
+        saved,
+        cadContentHash(saved),
+        'static',
+        await tableOf(saved, 'output'),
+        {
+          ...runtime,
+          reference,
+          builds: {
+            ...runtime.builds,
+            mesher: reference ? 'tetgen-0.8.4' : runtime.builds.mesher,
+            solver: 'geometry-fem/SuperLU',
+          },
+          remote: {
+            name: 'local SciPy',
+            limits: { nodes: 75000, elements: 40000 },
+            solve: async (input) => direct(input),
+          },
+        },
+      );
+      if (process.env.CAD_VERIFY)
+        process.stderr.write(
+          JSON.stringify({ ...trial, fields: undefined, mapping: undefined }) + '\n',
+        );
+      expect(trial.failure, JSON.stringify(trial.failure)).toBeUndefined();
+      expect(trial.levels).toHaveLength(3);
+      for (const l of trial.levels) {
+        expect(l.checks.every((c) => c.pass)).toBe(true);
+        expect(l.metrics['reaction-force']).toBeCloseTo(500, 4);
+        expect(l.boundaryAudit?.volume).toBeCloseTo(19104.372229797067, 5);
+        if (!reference) {
+          expect(l.boundaryAudit?.deviation).toBeGreaterThan(0);
+          expect(l.boundaryAudit?.deviation).toBeLessThanOrEqual(0.3);
+          continue;
+        }
+        expect(l.boundaryAudit?.misesEdge).toBeDefined();
+        expect(l.boundaryAudit?.principalEdge).toBeDefined();
+        expect(l.boundaryAudit?.deviation).toBe(0);
+        expect(l.checks.find((c) => c.name === 'quality')?.detail).toContain(
+          'constrained reference',
+        );
+      }
+    },
+    1800000,
+  );
+
   it('optimizes an axial bar on fresh OCCT tables and Netgen meshes and replays the verified minimum', async () => {
     const { cad, doc } = optimizationFixture();
     const base = { cad, analysis: doc, analysisId: 'analysis', analysisVersion: 'v1' };
@@ -834,8 +894,14 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
         });
         expect(prepared.status, prepared.stderr).toBe(0);
         const reference = JSON.parse(prepared.stdout);
-        if (process.env.CAD_EXACT_OUTPUT)
+        if (process.env.CAD_EXACT_OUTPUT) {
           writeFileSync(process.env.CAD_EXACT_OUTPUT, prepared.stdout, { flag: 'wx' });
+          writeFileSync(
+            process.env.CAD_EXACT_OUTPUT + '.input.json',
+            JSON.stringify({ result, next }),
+            { flag: 'wx' },
+          );
+        }
         const saved = JSON.parse(JSON.stringify(result));
         const restored = JSON.parse(JSON.stringify(next)) as SimulationDocument;
         restored.mesh.facetToleranceMm = 0;

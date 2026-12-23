@@ -537,3 +537,40 @@ export function referenceReport(
     throw Error('reference-volume');
   return report;
 }
+
+/** Closest re-entrant edge of a closed, outward oriented faceted solid.
+ * Measure the distance to the segment, not to its infinite extension.
+ * A sharp corner is a diagnostic, not by itself proof of singularity. */
+export function nearestReentrant(shell: FacetShell, point: Vec3) {
+  const p = shell.vertices;
+  const normals = shell.triangles.map((t) => unit(normal(t, p)));
+  const owner = new Map<string, number>();
+  let best: { vertices: [number, number]; angleDeg: number; distanceMm: number } | undefined;
+  for (const [i, t] of shell.triangles.entries()) {
+    for (let k = 0; k < 3; k++) {
+      const a = t[k],
+        b = t[(k + 1) % 3],
+        j = owner.get(b + ',' + a);
+      if (j === undefined) {
+        owner.set(a + ',' + b, i);
+        continue;
+      }
+      const e = sub(p[b], p[a]);
+      const angleDeg =
+        180 -
+        (Math.atan2(dot(unit(e), cross(normals[i], normals[j])), dot(normals[i], normals[j])) *
+          180) /
+          Math.PI;
+      if (!(angleDeg > 180 + 1e-6)) continue;
+      const s = Math.min(1, Math.max(0, dot(sub(point, p[a]), e) / dot(e, e)));
+      const distanceMm = dist(point, add(p[a], mul(e, s)));
+      if (
+        !best ||
+        distanceMm < best.distanceMm - 1e-10 ||
+        (Math.abs(distanceMm - best.distanceMm) <= 1e-10 && angleDeg > best.angleDeg)
+      )
+        best = { vertices: [Math.min(a, b), Math.max(a, b)], angleDeg, distanceMm };
+    }
+  }
+  return best;
+}

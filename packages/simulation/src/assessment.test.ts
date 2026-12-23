@@ -133,3 +133,18 @@ it('retains trials across level counts but invalidates them on material and tole
   doc.materials[0].youngsModulus *= 2;
   expect(key()).not.toBe(baseline);
 });
+
+it('does not use a stationary sharp-edge plateau for strength even without explicit local refinement', () => {
+  const run = {
+    status: { status: 'verified' },
+    levels: [2, 1, 1].map((h) => ({
+      settings: { facetToleranceMm: 0 },
+      trace: [0, 0, 0, h, 10, 0, 0],
+      metrics: { 'max-von-mises': 10, 'max-displacement': 0.5 },
+      boundaryAudit: { misesEdge: { distanceMm: 0, angleDeg: 270, vertices: [1, 2] } },
+    })),
+  } as unknown as StudyRun;
+  expect(trend(run.levels)).toMatchObject({ nearCorner: true, unresolved: true });
+  expect(stable(run, 0.02)).toBe(false);
+  expect(compareBoundaries([run], 0.02)[0].stressDeltaMPa).toBeNull();
+});

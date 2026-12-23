@@ -1,4 +1,10 @@
-import { conditionFacets, refineFacets, referenceReport, type FacetReference } from './facet-mesh';
+import {
+  nearestReentrant,
+  conditionFacets,
+  refineFacets,
+  referenceReport,
+  type FacetReference,
+} from './facet-mesh';
 import type {
   CadDocument,
   CadSpotWeldPoints,
@@ -231,7 +237,7 @@ export interface RunFailure {
 }
 
 import { femVolume } from '@editor-platform/geometry-fem';
-import { peakTrace } from './assessment';
+import { stressPeaks } from './assessment';
 export interface RunLevel {
   trace?: number[];
   boundaryAudit?: {
@@ -240,6 +246,9 @@ export interface RunLevel {
     worst?: number[];
     fixedNodes?: number;
     referenceHash?: string;
+    principalPoint?: number[];
+    principalEdge?: ReturnType<typeof nearestReentrant>;
+    misesEdge?: ReturnType<typeof nearestReentrant>;
     volume: number;
     radius: number;
     angle: number;
@@ -1285,7 +1294,7 @@ export async function runStudy(
       );
     }
     const bad = loadChecks.filter((c) => !c.ok);
-    const trace = peakTrace(mesh, r.vonMises, r.stress, r.displacement);
+    const { trace, principalPoint } = stressPeaks(mesh, r.vonMises, r.stress, r.displacement);
     let nearest = Infinity;
     if (doc.mesh.refinePeak)
       mesh.boundary.elements.forEach((e, i) => {
@@ -1308,6 +1317,17 @@ export async function runStudy(
     levels.push({
       trace,
       boundaryAudit: {
+        principalPoint,
+        ...(exact && env.reference
+          ? {
+              principalEdge: nearestReentrant(env.reference.shell, [
+                principalPoint[0],
+                principalPoint[1],
+                principalPoint[2],
+              ]),
+              misesEdge: nearestReentrant(env.reference.shell, [trace[0], trace[1], trace[2]]),
+            }
+          : {}),
         limit: doc.mesh.facetToleranceMm ?? 0,
         deviation: conditioned?.deviation ?? 0,
         worst: conditioned?.worst,
