@@ -152,7 +152,9 @@ export function StrengthPanel({
           {!boundaryReady && (
             <p>近似境界の影響が未評価または許容差外のため材料判定を保留します。</p>
           )}
-          {s.mode === 'brittle' && !principalStable && <p>最大主応力の収束が未確認です。</p>}
+          {s.mode === 'brittle' && !boundary?.principalReady && (
+            <p>最大主応力の収束または境界差が未確認、もしくは許容差外のため判定を保留します。</p>
+          )}
           <p>
             材料 {doc.materialId} ·
             静的な単一材料の個別評価。総合安全性、疲労、混合モード、降伏後は対象外。
