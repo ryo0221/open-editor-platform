@@ -64,10 +64,32 @@ export function stable(run: StudyRun, tolerance: number) {
     )
   );
 }
+function principalStable(run: StudyRun, tol: number) {
+  const a = run.levels.at(-2)?.trace?.[4];
+  const b = run.levels.at(-1)?.trace?.[4];
+  return (
+    a != null &&
+    b != null &&
+    Number.isFinite(a) &&
+    Number.isFinite(b) &&
+    Math.abs(a - b) <= tol * Math.max(Math.abs(a), Math.abs(b))
+  );
+}
+
 export function compareBoundaries(runs: StudyRun[], tol: number) {
   const ref = runs.find((r) => r.levels[0]?.settings.facetToleranceMm === 0 && stable(r, tol));
   return runs.map((r) => {
     const level = r.levels.at(-1);
+    const principalConverged = stable(r, tol) && principalStable(r, tol);
+    const principalDeltaMPa =
+      ref && principalConverged && principalStable(ref, tol)
+        ? level!.trace![4] - ref.levels.at(-1)!.trace![4]
+        : null;
+    const principalReady =
+      principalConverged &&
+      (!level?.boundaryAudit?.deviation ||
+        (principalDeltaMPa !== null &&
+          Math.abs(principalDeltaMPa) <= tol * Math.abs(level.trace![4])));
     const delta = (key: 'max-von-mises' | 'max-displacement') =>
       ref && stable(r, tol) ? level!.metrics[key]! - ref.levels.at(-1)!.metrics[key]! : null;
     return {
@@ -75,6 +97,8 @@ export function compareBoundaries(runs: StudyRun[], tol: number) {
       status: r.status,
       reason: r.failure,
       levels: r.levels,
+      principalDeltaMPa,
+      principalReady,
       stressDeltaMPa: delta('max-von-mises'),
       displacementDeltaMm: delta('max-displacement'),
     };

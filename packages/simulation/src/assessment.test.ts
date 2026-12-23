@@ -43,10 +43,11 @@ it('uses nominal tension and metres for the central crack and rejects unsupporte
   expect(assess({ ...crack, applicable: false }, 1, 1, 0, true).factor).toBeUndefined();
 });
 it('keeps mesh convergence independent of the boundary comparison', () => {
-  const make = (limit: number, v: number) =>
+  const make = (limit: number, v: number, principal = [0, 0, 0]) =>
     ({
       levels: [4, 2, 1].map((h, i) => ({
-        trace: [0, 0, 0, h, 0, 0, 0],
+        trace: [0, 0, 0, h, principal[i], 0, 0],
+        boundaryAudit: { deviation: limit },
         metrics: { 'max-von-mises': v, 'max-displacement': 0.1 },
         settings: { facetToleranceMm: limit },
         nodes: i + 1,
@@ -57,6 +58,21 @@ it('keeps mesh convergence independent of the boundary comparison', () => {
     trial = make(0.3, 106);
   expect(compareBoundaries([trial], 0.02)[0].stressDeltaMPa).toBeNull();
   expect(compareBoundaries([ref, trial], 0.02)[1].stressDeltaMPa).toBe(6);
+  const adjusted = make(0.3, 100, [100, 100, 100]);
+  const compare = (values: number[]) =>
+    compareBoundaries([make(0, 100, values), adjusted], 0.02)[1];
+  const mismatch = compare([110, 110, 110]);
+  expect(mismatch).toMatchObject({
+    principalDeltaMPa: -10,
+    principalReady: false,
+    stressDeltaMPa: 0,
+    displacementDeltaMm: 0,
+  });
+  const brittle = { ...s, mode: 'brittle' as const, strength: 105, required: 1 };
+  expect(assess(brittle, 100, 100, 0, mismatch.principalReady).factor).toBeUndefined();
+  expect(compare([101, 101, 101]).principalReady).toBe(true);
+  expect(compare([110, 110, 100]).principalReady).toBe(false);
+  expect(compareBoundaries([adjusted], 0.02)[0].principalReady).toBe(false);
   trial.levels.forEach((l, i) => (l.metrics['max-von-mises'] = 100 + 10 * i));
   expect(trend(trial.levels).suspect).toBe(true);
   expect(stable(trial, 0.02)).toBe(false);

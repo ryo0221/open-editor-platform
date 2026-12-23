@@ -40,12 +40,6 @@ export function StrengthPanel({
   const trace = last?.trace;
   const growth = trend(run?.levels ?? []);
   const reliable = !!run && stable(run, tolerance) && !doc.overrides?.length && !!doc.materialId;
-  const previous = run?.levels.at(-2)?.trace;
-  const principalStable =
-    trace &&
-    previous &&
-    Math.abs(trace[4] - previous[4]) <=
-      tolerance * Math.max(Math.abs(trace[4]), Math.abs(previous[4]));
   const adjusted = !!last?.boundaryAudit?.deviation;
   const boundary = comparison.at(-1);
   const boundaryReady =
@@ -62,7 +56,7 @@ export function StrengthPanel({
         last!.metrics['max-von-mises']!,
         trace[4],
         trace[5],
-        reliable && boundaryReady && (s.mode !== 'brittle' || !!principalStable),
+        reliable && boundaryReady && (s.mode !== 'brittle' || !!boundary?.principalReady),
       )
     : undefined;
   const snapshot = {
@@ -140,7 +134,7 @@ export function StrengthPanel({
           {c.reason?.detail ?? c.levels.at(-1)?.checks.find((x) => x.name === 'quality')?.detail} ·{' '}
           {c.stressDeltaMPa === null
             ? '境界の影響未評価'
-            : `差 ${c.stressDeltaMPa} MPa / ${c.displacementDeltaMm} mm`}
+            : `ミーゼス応力差 ${c.stressDeltaMPa} MPa / 変位差 ${c.displacementDeltaMm} mm / 最大主応力差 ${c.principalDeltaMPa === null ? '未評価' : c.principalDeltaMPa + ' MPa'}`}
         </p>
       ))}
       {run && (
