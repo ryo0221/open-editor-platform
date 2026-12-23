@@ -343,3 +343,51 @@
   font-variant-numeric: tabular-nums;
   line-height: 1.6;
 }
+
+/* Keep the canvas and the controls in the same viewport. Short landscape
+   windows retain document scrolling so neither pane becomes unreachable. */
+.simulation-surface {
+  box-sizing: border-box;
+  overflow: visible;
+}
+.simulation-view,
+.simulation-panel {
+  min-width: 0;
+}
+.simulation-view .simulation-legend-bar {
+  padding: 6px 4px;
+}
+@media (min-height: 600px) {
+  .simulation-surface {
+    height: 100%;
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow: auto;
+  }
+  .simulation-body {
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .simulation-panel {
+    align-self: stretch;
+    align-content: start;
+    overflow: auto;
+    padding: 2px;
+  }
+  .simulation-view {
+    position: static;
+  }
+  .simulation-view .simulation-viewport {
+    min-height: min(420px, 56dvh);
+  }
+  .simulation-view-reconstructed .simulation-viewport {
+    min-height: 60dvh;
+  }
+}
+@media (max-width: 760px) and (min-height: 600px) {
+  .simulation-body {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .simulation-view .simulation-viewport {
+    min-height: min(300px, 30dvh);
+  }
+}

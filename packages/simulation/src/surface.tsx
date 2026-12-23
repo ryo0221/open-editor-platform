@@ -96,6 +96,7 @@ import {
 import { shownMesh } from './aero-view';
 import {
   downloadVtu,
+  fmt,
   ResultPanel,
   RunPanel,
   useResultDisplay,
@@ -105,6 +106,7 @@ import {
 import { aeroSolverBuild } from './run-protocol';
 import { YawSweep } from './aero-sweep';
 import {
+  resultGradient,
   bondedBodies,
   readAt,
   runResult,
@@ -1853,10 +1855,12 @@ export function SimulationSurface({
     const length = Math.max(b.hi[0]! - b.lo[0]!, b.hi[1]! - b.lo[1]!, b.hi[2]! - b.lo[2]!);
     return length > 0 ? length : undefined;
   };
+  const reconstructed = doc.mesh.facetToleranceMm !== undefined;
+  const [includeContext, setIncludeContext] = useState(!reconstructed);
   const otherViews = useMemo<SimulationViewBody[]>(
     () =>
       (ok?.others ?? []).flatMap((o) =>
-        o.mesh
+        o.mesh && (includeContext || pickBodies.has(o.bodyId))
           ? [
               {
                 mesh: o.mesh,
@@ -1867,7 +1871,7 @@ export function SimulationSurface({
             ]
           : [],
       ),
-    [ok, marks, pickBodies],
+    [ok, marks, pickBodies, includeContext],
   );
   /**
    * References for the selected faces, or undefined with the reason shown: a face without a name,
@@ -2006,7 +2010,12 @@ export function SimulationSurface({
           )}
         </header>
         <div className="simulation-body">
-          <div className="simulation-view" ref={viewHost}>
+          <div
+            className={
+              reconstructed ? 'simulation-view simulation-view-reconstructed' : 'simulation-view'
+            }
+            ref={viewHost}
+          >
             <SimulationViewport
               mesh={resultShown ? display.shown!.mesh : ok?.mesh}
               colors={resultShown ? display.shown!.colors : undefined}
@@ -2031,6 +2040,34 @@ export function SimulationSurface({
                     : undefined
               }
             />
+            {resultShown &&
+              display.scalar &&
+              !display.scalar.classes &&
+              study?.kind === 'linear-static' && (
+                <div className="simulation-legend-bar">
+                  <div className="simulation-range">
+                    <strong>
+                      {display.scalar.label} ({display.scalar.unit})
+                    </strong>
+                    <span>Deformation ×{fmt(display.scale)}</span>
+                  </div>
+                  <span className="simulation-gradient" style={{ background: resultGradient }} />
+                  <div className="simulation-range">
+                    <span>{fmt(display.range[0])}</span>
+                    <span>{fmt(display.range[1])}</span>
+                  </div>
+                </div>
+              )}
+            {!resultShown && !!ok?.others?.some((o) => o.mesh && !pickBodies.has(o.bodyId)) && (
+              <label className="simulation-note">
+                <input
+                  type="checkbox"
+                  checked={includeContext}
+                  onChange={(e) => setIncludeContext(e.target.checked)}
+                />{' '}
+                Show bodies outside the analysis
+              </label>
+            )}
             {!resultShown && (
               <p className="simulation-note simulation-legend">
                 <span style={{ color: simulationMarkColors.selection }}>■</span> selected{' '}
