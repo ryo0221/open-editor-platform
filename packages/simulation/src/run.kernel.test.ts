@@ -40,7 +40,7 @@ import {
   type CadTopologyRef,
   type CadTopologyTable,
 } from '@editor-platform/cad-core';
-import { evaluateCad } from '@editor-platform/cad-kernel-occt';
+import { evaluateCad, importStep } from '@editor-platform/cad-kernel-occt';
 import { meshSurfaceReport, type FemMesherModule } from '@editor-platform/fem-mesher';
 import {
   aeroStudy,
@@ -186,6 +186,24 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
     return { cad, doc, table };
   };
 
+  it.skipIf(!process.env.CAD_ROUNDED_DIR)(
+    'reads all volume-compensated SIMP variants with the editor STEP reader',
+    () => {
+      for (const name of ['bar', 'tight', 'fine', 'coarse']) {
+        const bytes = readFileSync(path.join(process.env.CAD_ROUNDED_DIR!, name + '.step'));
+        const loaded = importStep(oc, new Uint8Array(bytes), 'sha256:' + cadKernelBuild.wasmSha256);
+        if (loaded.status !== 'ok') throw Error(JSON.stringify(loaded));
+        const { body, source } = loaded.report;
+        if (body.kind !== 'solid') throw Error('expected a solid');
+        expect(source.sha256).toBe('sha256:' + createHash('sha256').update(bytes).digest('hex'));
+        expect(loaded.report.scaleToMm).toBe(1);
+        expect(Math.abs(body.volumeMm3 - 19104.372229797067)).toBeLessThan(0.01);
+        if (process.env.CAD_VERIFY)
+          process.stderr.write(JSON.stringify({ name, source, body }) + '\n');
+      }
+    },
+    180000,
+  );
   it.skipIf(!process.env.CAD_ZOOM_INPUT)(
     'continues the saved SIMP solid at the migrated peak',
     async () => {
