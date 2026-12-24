@@ -29,12 +29,18 @@ export interface DraftLoad {
   direction: [number, number, number] | null;
   span?: [number, number];
 }
+export interface DraftFixture {
+  role: string | null;
+  /** Null while the text does not plainly say the face is fixed (a negation, a condition). */
+  kind: 'fixed' | null;
+  span?: [number, number];
+}
 export interface RequirementDraft {
   sourceText: string;
   objective: DesignRequirement['objective'] | null;
   constraints: DraftConstraint[];
   loads: DraftLoad[];
-  fixtures: { role: string | null; kind: 'fixed' }[];
+  fixtures: DraftFixture[];
   material: {
     name: string | null;
     youngsModulusMPa: number | null;
@@ -123,6 +129,34 @@ const vague =
 const unitsIn = (text: string) =>
   [...(halfWidth(text).match(/[a-zA-Zµμ][a-zA-Zµμ/³²^0-9]*/g) ?? [])] as string[];
 
+/** The words a text names a protected face by, per role. */
+export type FaceLabels = { role: string; words: string[] }[];
+export const defaultFaceLabels: FaceLabels = [
+  { role: 'mount-face', words: ['取付面', '取り付け面', '取付け面'] },
+  { role: 'load-face', words: ['荷重面'] },
+];
+/** The part of the text around a span, up to the nearest of these marks on each side. */
+const around = (text: string, [from, to]: [number, number], marks: string) => {
+  const p = points(text);
+  let a = from;
+  let b = to;
+  while (a > 0 && !marks.includes(p[a - 1]!)) a--;
+  while (b < p.length && !marks.includes(p[b]!)) b++;
+  return p.slice(a, b).join('');
+};
+/** The clause (between commas) and the sentence a span stands in. */
+const clauseOf = (text: string, span: [number, number]) => around(text, span, '、，,。．\n；;');
+const sentenceOf = (text: string, span: [number, number]) => around(text, span, '。．\n');
+/** What stands right after a span and still belongs to its value: its unit and bound words. */
+const trailing = (text: string, [, to]: [number, number]) =>
+  /^\s*[a-zA-Zµμ/³²^\d]*\s*(?:以下|以内|以上|未満|超|程度|前後|くらい|ぐらい|ほど|倍)*/.exec(
+    points(text).slice(to).join(''),
+  )?.[0] ?? '';
+// A fixture the text takes back, makes conditional or only considers is not a fixture yet.
+const unfixed =
+  /せず|しない|ない|なし|無し|解除|外[すしさ]|自由|フリー|場合|とき|時は|なら|もし|条件|かもしれ|予定|検討|未定/;
+const fixing = /固定|拘束|fix/i;
+
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -139,6 +173,8 @@ const isVector = (v: unknown): v is [number, number, number] =>
 export function parseRequirementDraft(
   sourceText: string,
   raw: unknown,
+  /** The words the faces go by; a face or a direction the text does not say is not taken. */
+  labels: FaceLabels = defaultFaceLabels,
 ): { draft?: RequirementDraft; issues: RequirementIssue[] } {
   const issues: RequirementIssue[] = [];
   const length = points(sourceText).length;
@@ -193,7 +229,10 @@ export function parseRequirementDraft(
         open(field, 'ambiguous', `${v.value} ${unit} は原文のどこにあるか示されていません`);
       return { value: null };
     }
-    if (!bounded && /以下|以内|以上|未満|超/.test(said)) {
+    // The words around a short span count too: `約` before it, `未満` or the unit after it.
+    const whole = said + trailing(sourceText, at!);
+    const clause = clauseOf(sourceText, at!);
+    if (!bounded && /以下|以内|以上|未満|超/.test(whole)) {
       open(field, 'ambiguous', `「${said}」は範囲で、1つの値ではありません`);
       return { value: null, span: at };
     }
@@ -201,14 +240,14 @@ export function parseRequirementDraft(
       open(field, 'conflict', `原文「${said}」に ${v.value} がありません`);
       return { value: null, span: at };
     }
-    if (said !== undefined && vague.test(said)) {
-      open(field, 'ambiguous', `「${said}」は値が定まりません`);
+    if (said !== undefined && (vague.test(whole) || vague.test(clause))) {
+      open(field, 'ambiguous', `「${vague.test(whole) ? whole : clause}」は値が定まりません`);
       return { value: null, span: at };
     }
     // The unit is read from the text as well: 275 MPa returned as 275 GPa is not what it says.
     const named = halfWidth(unit).trim();
-    if (said !== undefined && named && named !== '1' && !unitsIn(said).includes(named)) {
-      if (named !== '倍' || !said.includes('倍')) {
+    if (said !== undefined && named && named !== '1' && !unitsIn(whole).includes(named)) {
+      if (named !== '倍' || !whole.includes('倍')) {
         open(field, 'conflict', `原文「${said}」に単位 ${unit} がありません`);
         return { value: null, span: at };
       }
@@ -250,6 +289,27 @@ export function parseRequirementDraft(
     if (v.length > 16) return (bad(path, 'list'), []);
     return v;
   };
+  /** The role, when the sentence names that face; else null with the reason in `open`. */
+  const saidRole = (role: string | null, sentence: string, field: string): string | null => {
+    if (role === null) return null;
+    const words = labels.find((l) => l.role === role)?.words;
+    if (words?.some((w) => sentence.includes(w))) return role;
+    open(
+      field,
+      words ? 'conflict' : 'ambiguous',
+      words ? `面「${role}」が原文のその文にありません` : `面「${role}」は原文と照合できません`,
+    );
+    return null;
+  };
+  /** Whether the sentence says this direction (an axis direction; others cannot be checked). */
+  const saysDirection = (sentence: string, v: [number, number, number]) => {
+    const n = Math.hypot(...v);
+    const axis = v.map((x) => Math.round(x / n) + 0);
+    return (
+      v.every((x, i) => Math.abs(x / n - axis[i]!) < 1e-9) &&
+      directions.some(([re, d]) => JSON.stringify(d) === JSON.stringify(axis) && re.test(sentence))
+    );
+  };
   list(raw.constraints, '$.constraints').forEach((c, i) => {
     const path = `$.constraints[${i}]`;
     if (!keys(c, path, ['metric', 'bound', 'value', 'unit', 'span'])) return;
@@ -264,13 +324,27 @@ export function parseRequirementDraft(
       displacement ? 'length' : 'ratio',
       true,
     );
-    // §2: a displacement is an upper bound and a safety factor a lower bound, nothing else.
+    // §2: a displacement is an upper bound and a safety factor a lower bound, nothing else. The
+    // bound is read from the text, whatever the extractor made of it: `未満` and `超` leave
+    // the value itself out, which `以下` and `以上` (all the record can say) do not.
     const bound = displacement ? 'max' : 'min';
-    if (c.bound !== bound && q.value !== null) {
+    const words = q.span ? slice(sourceText, q.span) + trailing(sourceText, q.span) : '';
+    const strict = displacement ? /未満/ : /超/;
+    const other = displacement ? /以上|超/ : /以下|以内|未満/;
+    if (q.value !== null && (c.bound !== bound || other.test(words))) {
       open(
         field,
         'ambiguous',
         displacement ? '変位は上限（以下）だけを読みます' : '安全率は下限（以上）だけを読みます',
+      );
+      q.value = null;
+    } else if (q.value !== null && strict.test(words)) {
+      open(
+        field,
+        'ambiguous',
+        displacement
+          ? '「未満」はその値を含みません。「以下」とする値を入れ直してください'
+          : '「超」はその値を含みません。「以上」とする値を入れ直してください',
       );
       q.value = null;
     }
@@ -292,13 +366,16 @@ export function parseRequirementDraft(
       'force',
     );
     let direction: DraftLoad['direction'] = null;
+    const sentence = q.span ? sentenceOf(sourceText, q.span) : '';
     if (l.direction !== undefined && l.direction !== null) {
       if (!isVector(l.direction) || !l.direction.some((x) => x !== 0))
         bad(`${path}.direction`, 'value');
+      else if (!saysDirection(sentence, l.direction))
+        open(`loads[${n}].direction`, 'conflict', '荷重の向きが原文のその文にありません');
       else direction = l.direction;
     }
     draft.loads.push({
-      role: text(l.role, `${path}.role`),
+      role: saidRole(text(l.role, `${path}.role`), sentence, `loads[${n}].role`),
       magnitudeN: q.value,
       direction,
       ...spanOf(q.span),
@@ -307,9 +384,37 @@ export function parseRequirementDraft(
   list(raw.fixtures, '$.fixtures').forEach((f, i) => {
     const path = `$.fixtures[${i}]`;
     if (!keys(f, path, ['role', 'kind', 'span'])) return;
-    span(f.span, `${path}.span`);
+    const at = span(f.span, `${path}.span`);
     if (f.kind !== 'fixed') return bad(`${path}.kind`, 'value');
-    draft.fixtures.push({ role: text(f.role, `${path}.role`), kind: 'fixed' });
+    const n = draft.fixtures.length;
+    const field = `fixtures[${n}].kind`;
+    const clause = at ? clauseOf(sourceText, at) : '';
+    let kind: DraftFixture['kind'] = 'fixed';
+    // The clause that fixes the face is kept and read: `固定せず` is no fixture.
+    if (!at) {
+      if (f.span === undefined)
+        open(field, 'ambiguous', '固定の根拠が原文のどこにあるか示されていません');
+      kind = null;
+    } else if (!fixing.test(clause)) {
+      open(field, 'conflict', `原文「${clause}」に固定の記述がありません`);
+      kind = null;
+    } else if (unfixed.test(clause)) {
+      open(
+        field,
+        'ambiguous',
+        `「${clause}」は固定と言い切っていません。固定するか確かめてください`,
+      );
+      kind = null;
+    }
+    draft.fixtures.push({
+      role: saidRole(
+        text(f.role, `${path}.role`),
+        at ? sentenceOf(sourceText, at) : '',
+        `fixtures[${n}].role`,
+      ),
+      kind,
+      ...spanOf(at),
+    });
   });
   if (raw.material !== undefined && raw.material !== null) {
     const m = raw.material;
@@ -387,11 +492,11 @@ export function requirementDraftOpen(
   const missing = (field: string, detail: string) => add(field, 'missing', detail);
   // An item the text left open stays open until the user gives its value.
   const given = (field: string): boolean => {
-    const m = /^(constraints|loads)\[(\d+)\]\.(\w+)$/.exec(field);
+    const m = /^(constraints|loads|fixtures)\[(\d+)\]\.(\w+)$/.exec(field);
     if (m) {
-      const item = (draft[m[1] as 'constraints' | 'loads'] as unknown as Record<string, unknown>[])[
-        Number(m[2])
-      ];
+      const item = (
+        draft[m[1] as 'constraints' | 'loads' | 'fixtures'] as unknown as Record<string, unknown>[]
+      )[Number(m[2])];
       return item?.[m[3]!] !== null && item?.[m[3]!] !== undefined;
     }
     const k = /^material\.(\w+)$/.exec(field);
@@ -424,17 +529,23 @@ export function requirementDraftOpen(
         missing(`loads[${i}].magnitudeN`, '荷重の大きさがありません');
     } else if (!(l.magnitudeN > 0))
       add(`loads[${i}].magnitudeN`, 'conflict', '荷重の大きさは正の数です');
-    if (!l.direction) missing(`loads[${i}].direction`, '荷重の向きがありません');
-    if (!l.role) missing(`loads[${i}].role`, '荷重面がありません');
-    else if (!context.roles.includes(l.role))
+    if (!l.direction && !open(`loads[${i}].direction`))
+      missing(`loads[${i}].direction`, '荷重の向きがありません');
+    if (!l.role) {
+      if (!open(`loads[${i}].role`)) missing(`loads[${i}].role`, '荷重面がありません');
+    } else if (!context.roles.includes(l.role))
       add(`loads[${i}].role`, 'conflict', `面「${l.role}」は保護する面にありません`);
     else if (draft.loads.findIndex((d) => d.role === l.role) < i)
       add(`loads[${i}].role`, 'conflict', '同じ面に荷重が2つあります');
   });
   if (!draft.fixtures.length) missing('fixtures', '取付（拘束）面がありません');
   draft.fixtures.forEach((f, i) => {
-    if (!f.role) missing(`fixtures[${i}].role`, '取付（拘束）面がありません');
-    else if (!context.roles.includes(f.role))
+    if (f.kind === null && !open(`fixtures[${i}].kind`))
+      missing(`fixtures[${i}].kind`, '拘束の種類がありません');
+    if (!f.role) {
+      if (!open(`fixtures[${i}].role`))
+        missing(`fixtures[${i}].role`, '取付（拘束）面がありません');
+    } else if (!context.roles.includes(f.role))
       add(`fixtures[${i}].role`, 'conflict', `面「${f.role}」は保護する面にありません`);
     else if (draft.fixtures.findIndex((d) => d.role === f.role) < i)
       add(`fixtures[${i}].role`, 'conflict', '同じ面に取付が2つあります');
@@ -523,7 +634,7 @@ export function requirementFromDraft(
     loadCase: {
       id: previous?.loadCase.id ?? 'LC-1',
       loads: draft.loads.map((l) => ({ role: l.role!, forceN: force(l), ...spanOf(l.span) })),
-      fixtures: draft.fixtures.map((f) => ({ role: f.role!, kind: f.kind })),
+      fixtures: draft.fixtures.map((f) => ({ role: f.role!, kind: f.kind! })),
     },
     material: {
       name: m.name!,
@@ -545,6 +656,28 @@ const draftLoadOf = (l: DesignRequirement['loadCase']['loads'][number]): DraftLo
   direction: unit(l.forceN).map((x) => Number(x.toPrecision(12)) + 0) as [number, number, number],
   ...spanOf(l.span),
 });
+
+/**
+ * A newly read draft in the place of the one being edited. Material values the user gave by hand
+ * for what the text does not speak of are kept; what the text speaks of but leaves open (an
+ * approximate, bounded or contradictory value) is asked again, not answered by the old value.
+ */
+export function mergeExtractedDraft(
+  previous: RequirementDraft,
+  parsed: RequirementDraft,
+): RequirementDraft {
+  const material = Object.fromEntries(
+    Object.entries(parsed.material).map(([k, v]) => [
+      k,
+      v !== null && v !== ''
+        ? v
+        : parsed.open.some((o) => o.field === `material.${k}`)
+          ? v
+          : previous.material[k as keyof RequirementDraft['material']],
+    ]),
+  ) as RequirementDraft['material'];
+  return { ...structuredClone(parsed), material };
+}
 
 /**
  * The draft without one of its items. What the text left open about that item goes with it, and
@@ -579,7 +712,7 @@ export function draftFromRequirement(requirement: DesignRequirement): Requiremen
       ...spanOf(c.span),
     })),
     loads: requirement.loadCase.loads.map(draftLoadOf),
-    fixtures: requirement.loadCase.fixtures.map((f) => ({ ...f })),
+    fixtures: requirement.loadCase.fixtures.map((f) => ({ role: f.role, kind: f.kind })),
     material: { ...requirement.material },
     open: requirement.open.map((o) => ({ ...o })),
   };
@@ -630,10 +763,7 @@ const tail = String.raw`\s*(?:以下|以内|以上|未満|超|程度|前後|く�
  * a material's name does not bring values with it.
  */
 export function ruleRequirementExtractor(
-  labels: { role: string; words: string[] }[] = [
-    { role: 'mount-face', words: ['取付面', '取り付け面', '取付け面'] },
-    { role: 'load-face', words: ['荷重面'] },
-  ],
+  labels: FaceLabels = defaultFaceLabels,
 ): RequirementExtractor {
   return async (text) => {
     // Offsets below are UTF-16; spans are code points.
@@ -726,8 +856,19 @@ export function ruleRequirementExtractor(
         span: at(lead ? lead.index : m.index!, m.index! + m[0].length),
       };
     });
+    // The clause that says it goes with the fixture, so the check can read the whole of it
+    // (`固定せず` is returned as it stands and stopped there, like any extractor's).
     const fixtures = all(/固定|拘束/g)
-      .map((m) => ({ role: role(m.index!), kind: 'fixed' }))
+      .map((m) => {
+        const from =
+          Math.max(...['、', '，', ',', '。', '\n'].map((c) => text.lastIndexOf(c, m.index! - 1))) +
+          1;
+        const ends = ['、', '，', ',', '。', '\n']
+          .map((c) => text.indexOf(c, m.index!))
+          .filter((i) => i >= 0);
+        const to = ends.length ? Math.min(...ends) : text.length;
+        return { role: role(m.index!), kind: 'fixed', span: at(from, to) };
+      })
       .filter((f, i, list) => list.findIndex((g) => g.role === f.role) === i);
     // Every place the text gives the quantity: two that differ are a conflict, not a choice.
     const quantity = (re: RegExp) => {

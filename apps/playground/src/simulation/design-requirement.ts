@@ -157,3 +157,24 @@ export async function keepDesignRecord<T extends Pick<StoredArtifact, 'designRec
     : await createDesignRecordArtifact(`${record.name} · 設計記録`, null, design);
   return { ...record, designRecord };
 }
+
+/**
+ * The one way the Host saves a design record, whichever panel asks. Making the version takes
+ * time, and a permission or the record can change meanwhile: both are read again after the
+ * preparation, right before the write, and a save that lost its ground writes nothing.
+ */
+export async function saveDesignRecord<T extends Pick<StoredArtifact, 'designRecord' | 'name'>>(
+  ports: {
+    /** The analysis record as it is now. */
+    record: () => T | undefined;
+    canEdit: () => boolean;
+    persist: (record: T) => boolean | Promise<boolean>;
+  },
+  next: DesignRecord,
+): Promise<boolean> {
+  const latest = ports.record();
+  if (!latest || !ports.canEdit()) return false;
+  const kept = await keepDesignRecord(latest, next);
+  if (!ports.canEdit() || ports.record() !== latest) return false;
+  return ports.persist(kept);
+}

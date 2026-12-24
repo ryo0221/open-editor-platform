@@ -5,7 +5,7 @@ import { decodeBytes } from '../cad/resources';
 import {OptimizationPanel} from './optimization-panel';
 import {DesignRequirementPanel} from './design-requirement-panel';
 import {DesignTabs} from './design-tabs';
-import {keepDesignRecord,storedDesignRecord} from './design-requirement';
+import {saveDesignRecord,storedDesignRecord} from './design-requirement';
 import {DesignHistoryPanel,designExample} from './design-history-panel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cadContentHash, type CadDocument } from '@editor-platform/cad-core';
@@ -478,12 +478,7 @@ export default function SimulationHost({
        const base={cad:kept,analysis:doc,analysisId:current.id,analysisVersion:saved?.versionId??''};
        const design=storedDesignRecord(current);
        // The version is made asynchronously: the permission is read again right before the write.
-       const saveDesign=async(next:DesignRecord)=>{
-        const latest=record();
-        if(!latest||readOnlyNow.current)return false;
-        const kept=await keepDesignRecord(latest,next);
-        return !readOnlyNow.current&&record()===latest&&persistRecord(kept);
-       };
+       const saveDesign=(next:DesignRecord)=>saveDesignRecord({record,canEdit:()=>!readOnlyNow.current,persist:persistRecord},next);
        // #304: one part of the design side at a time; #306 and the history add their tabs here.
        return <DesignTabs tabs={[{id:'requirement',label:'設計要求',content:()=>
         <DesignRequirementPanel key={['design',hash,study.id,saved?.versionId].join('/')} base={base} study={study} stored={design}

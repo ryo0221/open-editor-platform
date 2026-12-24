@@ -336,8 +336,9 @@
   border-bottom-color: var(--accent, #2563eb);
   color: inherit;
 }
+/* The analysis side is many parts of the panel: away together (not drawn, so not focusable). */
 .simulation-panel[data-side='design'] > :not(.simulation-tabs, .simulation-design-side),
-.simulation-panel[data-side='analysis'] > .simulation-design-side {
+.simulation-design-side[hidden] {
   display: none;
 }
 .simulation-design-side,

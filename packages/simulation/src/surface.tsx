@@ -128,6 +128,7 @@ import {
   type BondDistanceMeasure,
 } from './bond-candidates';
 import { RecordPanel } from './run-record';
+import { awayProps, TabStrip } from './tabs';
 import {
   bendingTestForceN,
   bendingTestOps,
@@ -2096,21 +2097,21 @@ export function SimulationSurface({
           </div>
           <div className="simulation-panel" data-side={shownSide}>
             {!!design && (
-              <div className="simulation-tabs" role="tablist" aria-label="パネルの切り替え">
-                {(['analysis', 'design'] as const).map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="tab"
-                    aria-selected={shownSide === id}
-                    onClick={() => setSide(id)}
-                  >
-                    {id === 'analysis' ? '解析' : '設計'}
-                  </button>
-                ))}
+              <TabStrip
+                label="パネルの切り替え"
+                tabs={[
+                  { id: 'analysis', label: '解析' },
+                  { id: 'design', label: '設計' },
+                ]}
+                chosen={shownSide}
+                onChoose={setSide}
+              />
+            )}
+            {!!design && (
+              <div className="simulation-design-side" {...awayProps(shownSide !== 'design')}>
+                {design}
               </div>
             )}
-            {!!design && <div className="simulation-design-side">{design}</div>}
             {study?.kind === 'linear-static' &&
               study.idealisation !== 'shell' &&
               !study.fatigue &&

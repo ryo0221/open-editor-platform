@@ -7,6 +7,7 @@ import {
   parseRequirementDraft,
   requirementConditionsOpen,
   requirementDraftOpen,
+  mergeExtractedDraft,
   removeDraftItem,
   requirementFromDraft,
   requirementHash,
@@ -213,19 +214,7 @@ export function DesignRequirementPanel({
         await extractors[origin]!.extract(text),
       );
       if (parsed) {
-        // Values the user gave by hand for what the text does not say are kept. What the text
-        // says but leaves open (an approximate or contradictory value) is asked again.
-        const m = draft.material;
-        const filled = Object.fromEntries(
-          Object.entries(parsed.material).map(([k, v]) => [
-            k,
-            v ??
-              (parsed.open.some((o) => o.field === `material.${k}`)
-                ? null
-                : m[k as keyof typeof m]),
-          ]),
-        ) as RequirementDraft['material'];
-        edit(() => setDraft({ ...parsed, material: filled }));
+        edit(() => setDraft(mergeExtractedDraft(draft, parsed)));
         setMessage('要求文から項目を読み取りました。原文と見比べて確かめてください。');
       } else {
         edit(() => setDraft({ ...emptyRequirementDraft(text), material: draft.material }));
@@ -259,6 +248,7 @@ export function DesignRequirementPanel({
       c.span ? [{ key: `constraints[${i}]`, span: c.span }] : [],
     ),
     ...draft.loads.flatMap((l, i) => (l.span ? [{ key: `loads[${i}]`, span: l.span }] : [])),
+    ...draft.fixtures.flatMap((f, i) => (f.span ? [{ key: `fixtures[${i}]`, span: f.span }] : [])),
   ];
   const from = (span?: [number, number]) => (span ? '原文' : '手入力');
   const analysed = base.analysis.materials.find((m) => m.id === base.analysis.materialId);
@@ -473,7 +463,25 @@ export function DesignRequirementPanel({
               {face(`取付${i + 1} 面（固定）`, f.role, (role) =>
                 patch((d) => void (d.fixtures[i]!.role = role)),
               )}
+              <label>
+                {`取付${i + 1} 拘束`}
+                <select
+                  onFocus={() => setActive(`fixtures[${i}]`)}
+                  aria-label={`取付${i + 1} 拘束`}
+                  value={f.kind ?? ''}
+                  onChange={(e) =>
+                    patch(
+                      (d) =>
+                        void (d.fixtures[i]!.kind = e.target.value === 'fixed' ? 'fixed' : null),
+                    )
+                  }
+                >
+                  <option value="">未確定</option>
+                  <option value="fixed">固定</option>
+                </select>
+              </label>
               <small>
+                出所: {from(f.span)}{' '}
                 <button
                   type="button"
                   onClick={() => edit(() => setDraft((d) => removeDraftItem(d, 'fixtures', i)))}

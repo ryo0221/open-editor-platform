@@ -7,6 +7,7 @@ import {
   emptyRequirementDraft,
   isDesignRequirementConfirmed,
   parseDesignRecord,
+  mergeExtractedDraft,
   parseRequirementDraft,
   requirementConditionsOpen,
   requirementDraftOpen,
@@ -53,7 +54,9 @@ describe('reading the requirement text', () => {
     expect(draft.loads.map(({ span, ...l }) => [l, said(text, span)])).toEqual([
       [{ role: 'load-face', magnitudeN: 500, direction: [1, 0, 0] }, '+x方向500 N'],
     ]);
-    expect(draft.fixtures).toEqual([{ role: 'mount-face', kind: 'fixed' }]);
+    expect(draft.fixtures.map(({ span, ...f }) => [f, said(text, span)])).toEqual([
+      [{ role: 'mount-face', kind: 'fixed' }, '取付面をボルトで固定し'],
+    ]);
     // A material's name brings no values: they are asked for.
     expect(draft.material).toMatchObject({ name: 'A6061-T6', yieldMPa: null, densityKgM3: null });
     expect(fields(draft)).toEqual([
@@ -82,7 +85,12 @@ describe('reading the requirement text', () => {
     expect(reloaded.issues).toEqual([]);
     expect(isDesignRequirementConfirmed(reloaded.record!)).toBe(true);
     expect(reloaded.record!.requirement.sourceText).toBe(text);
-    expect(draftFromRequirement(reloaded.record!.requirement)).toEqual({ ...draft, open: [] });
+    // The record keeps the fixture, not where the text said it.
+    expect(draftFromRequirement(reloaded.record!.requirement)).toEqual({
+      ...draft,
+      fixtures: draft.fixtures.map(({ role, kind }) => ({ role, kind })),
+      open: [],
+    });
     // An edit removes the confirmation, and a changed limit is a new revision.
     const edited = draftFromRequirement(reloaded.record!.requirement);
     edited.constraints[0]!.value = 0.4;
@@ -249,7 +257,7 @@ describe('an extractor’s output is data', () => {
     loads: [
       { role: 'load-face', value: 500, unit: 'N', direction: [1, 0, 0], span: at('+x方向500 N') },
     ],
-    fixtures: [{ role: 'mount-face', kind: 'fixed' }],
+    fixtures: [{ role: 'mount-face', kind: 'fixed', span: at('取付面をボルトで固定し') }],
     material: { name: 'A6061-T6' },
   };
   const codes = (raw: unknown) => {
@@ -396,7 +404,7 @@ describe('what the review of #304 found', () => {
   });
 
   it('checks the unit against the text as well as the number', () => {
-    const source = `${text}降伏強さは275 MPa。荷重は0.5 kN。`;
+    const source = `${text}降伏強さは275 MPa。荷重面に0.5 kN。`;
     const span = (part: string): [number, number] => {
       const start = [...source.slice(0, source.indexOf(part))].length;
       return [start, start + [...part].length];
@@ -435,6 +443,8 @@ describe('what the review of #304 found', () => {
     expect(invented.loads[0]!.magnitudeN).toBeNull();
     expect(invented.open.map((o) => `${o.kind} ${o.field}`)).toEqual([
       'ambiguous loads[0].magnitudeN',
+      // A face is checked against the sentence of the load: with no place, it is not taken.
+      'conflict loads[0].role',
       'ambiguous material.yieldMPa',
     ]);
     const open = async (sentence: string) => fields(await partly(`${head}${body}${sentence}`));
@@ -494,5 +504,138 @@ describe('what the review of #304 found', () => {
     expect(requirementFromDraft(edited, context, saved)!.loadCase.loads[0]!.forceN).not.toEqual([
       100, 200, 300,
     ]);
+  });
+
+  it('does not fix a face the text says is not fixed, whoever read it', async () => {
+    const source = (clause: string) => text.replace('取付面をボルトで固定し', clause);
+    for (const clause of [
+      '取付面を固定せず',
+      '取付面は固定しない',
+      '取付面の拘束を解除し',
+      '必要な場合は取付面を固定し',
+      '取付面を固定するかは未定で',
+    ]) {
+      const draft = await filled(source(clause));
+      expect(draft.fixtures, clause).toMatchObject([{ role: 'mount-face', kind: null }]);
+      expect(fields(draft), clause).toEqual(['ambiguous fixtures[0].kind']);
+      expect(requirementFromDraft(draft, context), clause).toBeUndefined();
+      // The user's own choice settles it.
+      draft.fixtures[0]!.kind = 'fixed';
+      expect(fields(draft), clause).toEqual([]);
+    }
+    // An AI that returns the same clause as fixed, or only its last word, is stopped the same way.
+    const negated = source('取付面を固定せず');
+    const place = (part: string): [number, number] => {
+      const start = [...negated.slice(0, negated.indexOf(part))].length;
+      return [start, start + [...part].length];
+    };
+    for (const part of ['取付面を固定せず', '固定'])
+      expect(
+        parseRequirementDraft(negated, {
+          fixtures: [{ role: 'mount-face', kind: 'fixed', span: place(part) }],
+        }).draft!.open.map((o) => `${o.kind} ${o.field}`),
+      ).toEqual(['ambiguous fixtures[0].kind']);
+    // A fixture with no place in the text, or at a place that fixes nothing, is not one either.
+    expect(
+      parseRequirementDraft(negated, {
+        fixtures: [
+          { role: 'mount-face', kind: 'fixed' },
+          { role: 'mount-face', kind: 'fixed', span: place('荷重面に+x方向500 Nの荷重をかける') },
+        ],
+      }).draft!.open.map((o) => `${o.kind} ${o.field}`),
+    ).toEqual([
+      'ambiguous fixtures[0].kind',
+      'conflict fixtures[0].role',
+      'conflict fixtures[1].kind',
+    ]);
+  });
+
+  it('does not turn 未満 and 超 into bounds that include the value', async () => {
+    const less = await filled(text.replace('0.5 mm以下', '0.5 mm未満'));
+    expect(less.constraints[0]!.value).toBeNull();
+    expect(fields(less)).toEqual(['ambiguous constraints[0].value']);
+    const more = await filled(text.replace('安全率は3以上', '安全率は3超'));
+    expect(more.constraints[1]!.value).toBeNull();
+    expect(fields(more)).toEqual(['ambiguous constraints[1].value']);
+    expect(requirementFromDraft(more, context)).toBeUndefined();
+    // The user's own value is what is confirmed.
+    more.constraints[1]!.value = 3.1;
+    expect(fields(more)).toEqual([]);
+    // The same check when an extractor's span stops at the number.
+    const source = text.replace('0.5 mm以下', '0.5 mm未満');
+    const start = [...source.slice(0, source.indexOf('0.5'))].length;
+    const short = parseRequirementDraft(source, {
+      constraints: [
+        {
+          metric: 'max-displacement',
+          bound: 'max',
+          value: 0.5,
+          unit: 'mm',
+          span: [start, start + 3],
+        },
+      ],
+    }).draft!;
+    expect(short.constraints[0]!.value).toBeNull();
+    expect(short.open.map((o) => `${o.kind} ${o.field}`)).toEqual([
+      'ambiguous constraints[0].value',
+    ]);
+  });
+
+  it('reads the words around a short span: 約, the unit, the face and the direction', () => {
+    const source = '取付面を固定する。荷重面に+x方向約500 Nの荷重。降伏強さは275 MPa程度。';
+    const place = (part: string): [number, number] => {
+      const start = [...source.slice(0, source.indexOf(part))].length;
+      return [start, start + [...part].length];
+    };
+    const parse = (load: Record<string, unknown>) =>
+      parseRequirementDraft(source, {
+        loads: [{ value: 500, unit: 'N', span: place('500'), ...load }],
+        material: { yield: { value: 275, unit: 'MPa', span: place('275') } },
+      }).draft!.open.map((o) => `${o.kind} ${o.field}`);
+    expect(parse({ role: 'load-face', direction: [1, 0, 0] })).toEqual([
+      'ambiguous loads[0].magnitudeN',
+      'ambiguous material.yieldMPa',
+    ]);
+    // A face or a direction the sentence of the load does not say.
+    expect(parse({ role: 'mount-face', direction: [0, 0, -1] })).toEqual([
+      'ambiguous loads[0].magnitudeN',
+      'conflict loads[0].direction',
+      'conflict loads[0].role',
+      'ambiguous material.yieldMPa',
+    ]);
+    expect(parse({ role: 'somewhere', direction: [1, 1, 0] })).toEqual([
+      'ambiguous loads[0].magnitudeN',
+      'conflict loads[0].direction',
+      'ambiguous loads[0].role',
+      'ambiguous material.yieldMPa',
+    ]);
+  });
+
+  it('keeps a draft through delete, reading again and confirming again unedited', async () => {
+    // Reading again: hand-given values stay, what the text leaves open is asked again.
+    const first = await filled();
+    const again = mergeExtractedDraft(first, await read(text));
+    // What the text says (the material's name) is the text's; the rest is the user's.
+    expect(again.material).toEqual({ ...first.material, name: 'A6061-T6' });
+    expect(fields(again)).toEqual([]);
+    const vague = `${text}降伏強さは約275 MPa。`;
+    const reread = mergeExtractedDraft(first, await read(vague));
+    expect(reread.material.yieldMPa).toBeNull();
+    expect(fields(reread)).toEqual(['ambiguous material.yieldMPa']);
+    // Deleting a fixture moves the open items of the ones after it.
+    const two = await read(`${text.replace('取付面をボルトで固定し', '取付面を固定せず')}`);
+    two.fixtures.unshift({ role: 'mount-face', kind: 'fixed' });
+    two.open = two.open.map((o) => ({
+      ...o,
+      field: o.field.replace('fixtures[0]', 'fixtures[1]'),
+    }));
+    const removed = removeDraftItem(two, 'fixtures', 0);
+    expect(removed.open.map((o) => o.field)).toEqual(['fixtures[0].kind']);
+    expect(removeDraftItem(removed, 'fixtures', 0).open).toEqual([]);
+    // Confirming again without an edit is the same requirement, ids and force vector included.
+    const requirement = requirementFromDraft(first, context)!;
+    const saved = { ...requirement, revision: 1, confirmation: null };
+    const same = requirementFromDraft(draftFromRequirement(saved), context, saved)!;
+    expect({ ...same, revision: 1, confirmation: null }).toEqual(saved);
   });
 });

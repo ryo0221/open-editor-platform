@@ -132,8 +132,8 @@ Codex のレビュー（`6048851`）の1件を反映した: 文書の指定す�
 
 | 確認                                                                                       | 結果                                  |
 | ------------------------------------------------------------------------------------------ | ------------------------------------- |
-| `vitest run packages/simulation-core/src/design-requirement.test.ts`                       | PASS（16件）                          |
-| `vitest run apps/playground/src/simulation/design-requirement.test.ts`                     | PASS（3件）                           |
+| `vitest run packages/simulation-core/src/design-requirement.test.ts`                       | PASS（20件）                          |
+| `vitest run apps/playground/src/simulation/design-requirement.test.ts`                     | PASS（4件）                           |
 | `vitest run packages/simulation-core/src/design-record.test.ts`・`design-geometry.test.ts` | PASS（25件・7件）                     |
 | `npm run typecheck`、`eslint`（変更ファイル）、`check:files`、`check:areas`                | PASS                                  |
 | E2E `simulation-playground.spec.ts -g "#304"`（実カーネル、デスクトップ）                  | PASS（1件）                           |
@@ -165,3 +165,17 @@ Codex の指摘で直したこと（回帰試験は `design-requirement.test.ts`
 - 抽出器が位置を示さない数値は受け取らない。材料値と荷重の「以下」「未満」「以上」は1つの値ではないので「曖昧」。
 - 版を作る非同期の処理の後、書き込みの直前に編集権限を確かめ直す。
 - 「設計」の中で選んでいない部分は隠す（`hidden` が grid の指定に負けていた）。
+
+Ryo のレビュー（`ec2b65c`）で直したこと。直した後は、関わる単体試験 24 件と、#304 と設計履歴の E2E 3 件（実カーネル）だけを流し直して PASS:
+
+- P1: 「取付面を固定せず」が固定として確認できた。取付は根拠の節を `span` に持ち、節が否定・解除・条件付きなら種類を未確定にして確認を止める。
+  AI が同じ節や「固定」の語だけを `span` にして `fixed` と返しても、同じ照合で止まる（位置を示さない取付、固定の語が無い節も止まる）。
+- P2: 「0.5 mm未満」「安全率3超」が「以下」「以上」になった。境界を含まない比較は未確定にして値を空にし、入れ直しを求める。
+  `span` が数値だけでも、直後の「未満」を読んで止める。
+- 原文照合を `parseRequirementDraft` に集め、短い `span` の周囲（「約」、単位、比較の語）と、荷重・取付の文にある面の語・向きを確かめる。
+- 下書き: 再読込の引き継ぎを `mergeExtractedDraft` に移した。取付の削除で未確定の番号を付け替えること、読み直し、編集なしの再確認で
+  要求（制約の ID、荷重ベクトル）が同じに戻ることを試験した。
+- 保存: Host の `saveDesignRecord` 1か所にし、版を作った後・書き込みの直前に編集権限と対象の記録を確かめ直す（要求と設計実行の両方が使う）。
+  途中で読み取り専用になった、記録が入れ替わった、記録が無くなった、の3つで書き込まないことを試験した。
+- タブ: 「解析／設計」と「設計」の中の切り替えを、共通の部品（`packages/simulation/src/tabs.tsx`）にした。選んでいない部分は `hidden` と `inert` で、
+  E2E でスクリプトからもフォーカスが入らないことと、タブが矢印キー・Home で動きタブ移動の止まりが1つであることを確かめた。

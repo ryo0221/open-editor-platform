@@ -3797,6 +3797,22 @@ test('read, complete and confirm the design requirement of the bracket (#304)', 
   await expect(state).toHaveText('未確認（まだ保存していません）');
   await expect(confirm).toBeDisabled();
 
+  // A fixture the text takes back and a bound that leaves its value out are asked, not taken.
+  await panel
+    .getByLabel('要求文')
+    .fill(
+      record.requirement.sourceText
+        .replace('取付面をボルトで固定し', '取付面を固定せず')
+        .replace('0.5 mm以下', '0.5 mm未満'),
+    );
+  await panel.getByRole('button', { name: '要求を読み取る' }).click();
+  await expect(panel.getByLabel('取付1 拘束')).toHaveValue('');
+  await expect(panel.getByLabel('最大変位 以下')).toHaveValue('');
+  await expect(todo.filter({ hasText: '曖昧' })).toHaveText([
+    /未満.*以下.*入れ直してください/,
+    /「取付面を固定せず」は固定と言い切っていません/,
+  ]);
+  await expect(confirm).toBeDisabled();
   await panel.getByLabel('要求文').fill(record.requirement.sourceText);
   await panel.getByRole('button', { name: '要求を読み取る' }).click();
   await expect(panel.getByLabel('最大変位 以下')).toHaveValue('0.5');
@@ -3805,9 +3821,11 @@ test('read, complete and confirm the design requirement of the bracket (#304)', 
   await expect(panel.getByLabel('荷重1 向き x')).toHaveValue('1');
   await expect(panel.getByLabel('荷重1 面')).toHaveValue('load-face');
   await expect(panel.getByLabel('取付1 面（固定）')).toHaveValue('mount-face');
+  await expect(panel.getByLabel('取付1 拘束')).toHaveValue('fixed');
   await expect(panel.getByRole('checkbox', { name: '目的: 質量を最小にする' })).toBeChecked();
   // The text beside the items, with the places they were read from.
   await expect(panel.getByLabel('原文').locator('mark')).toHaveText([
+    '取付面をボルトで固定し',
     '+x方向500 N',
     '変位は0.5 mm以下',
     '安全率は3以上',
@@ -3850,11 +3868,35 @@ test('read, complete and confirm the design requirement of the bracket (#304)', 
   // Another part of the design side takes the requirement's place, not a place below it.
   await surface.getByRole('tab', { name: '設計履歴' }).click();
   await expect(panel).toBeHidden();
-  await surface.getByRole('tab', { name: '設計要求' }).click();
+  // The part that is away takes no focus either, by the keyboard or by a script.
+  const takesFocus = (selector: string) =>
+    surface
+      .locator(selector)
+      .first()
+      .evaluate((e) => {
+        (e as HTMLElement).focus();
+        return document.activeElement === e;
+      });
+  expect(await takesFocus('.design-requirement textarea')).toBe(false);
+  expect(
+    await takesFocus('.simulation-panel > :not(.simulation-tabs, .simulation-design-side) button'),
+  ).toBe(false);
+  // The tabs are one stop of the Tab key; the arrow keys move between them.
+  const inner = surface.getByRole('tablist', { name: '設計の切り替え' });
+  await inner.getByRole('tab', { name: '設計履歴' }).focus();
+  await page.keyboard.press('Home');
+  await expect(inner.getByRole('tab', { name: '設計要求' })).toBeFocused();
+  await expect(inner.getByRole('tab', { name: '設計要求' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(inner.locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
   await expect(panel).toBeVisible();
+  expect(await takesFocus('.design-requirement textarea')).toBe(true);
   // What is typed stays while the analysis side is looked at.
   await sides.getByRole('tab', { name: '解析' }).click();
   await expect(panel).toBeHidden();
+  expect(await takesFocus('.design-requirement textarea')).toBe(false);
   await expect(surface.getByText('Loads and constraints')).toBeVisible();
   await open();
   await expect(panel.getByLabel('最大変位 以下')).toHaveValue('0.5');

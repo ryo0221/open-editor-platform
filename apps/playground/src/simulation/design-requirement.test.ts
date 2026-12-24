@@ -10,6 +10,7 @@ import {
   designFaces,
   designVariableChoices,
   keepDesignRecord,
+  saveDesignRecord,
   recordWithRequirement,
   storedDesignRecord,
 } from './design-requirement';
@@ -100,5 +101,43 @@ describe('the design record an analysis keeps (#304)', () => {
     (stored.designRecord!.versions[1]!.content as { units: string }).units = 'inch';
     // A kept version that no longer reads as a design record is not used.
     expect(storedDesignRecord(stored)).toBeUndefined();
+  });
+
+  it('reads the permission and the record again right before a save is written', async () => {
+    const next = confirmDesignRequirement(
+      recordWithRequirement(
+        undefined,
+        requirement,
+        record.variables,
+        designFaces(base, 'static'),
+        baseOf(base, 'static'),
+      ),
+      null,
+      '2026-12-24T12:00:00Z',
+    );
+    type Stored = Parameters<typeof keepDesignRecord>[0];
+    const analysis = { name: 'Bracket analysis' } as Stored;
+    const attempt = async (during: (state: { canEdit: boolean; record?: Stored }) => void) => {
+      const state: { canEdit: boolean; record?: Stored } = { canEdit: true, record: analysis };
+      const written: Stored[] = [];
+      const saving = saveDesignRecord(
+        {
+          record: () => state.record,
+          canEdit: () => state.canEdit,
+          persist: (kept) => (written.push(kept), true),
+        },
+        next,
+      );
+      // The version is still being made: what changes now is seen before the write.
+      during(state);
+      return { ok: await saving, written };
+    };
+    const plain = await attempt(() => {});
+    expect(plain.ok).toBe(true);
+    expect(plain.written).toHaveLength(1);
+    expect(plain.written[0]!.designRecord?.versions).toHaveLength(1);
+    expect(await attempt((s) => (s.canEdit = false))).toEqual({ ok: false, written: [] });
+    expect(await attempt((s) => (s.record = { ...analysis }))).toEqual({ ok: false, written: [] });
+    expect(await attempt((s) => (s.record = undefined))).toEqual({ ok: false, written: [] });
   });
 });
