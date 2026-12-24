@@ -3,6 +3,7 @@ import {
   DesignCompare,
   type DesignDecisionPorts,
 } from '@editor-platform/simulation/design-compare';
+import type { DesignFieldStore } from './design-fields';
 import { useStandInDecisions } from './design-stand-in';
 import { designViewSource } from './design-view-source';
 import {
@@ -45,6 +46,7 @@ export function DesignHistoryPanel({
   synthetic,
   shown,
   assets,
+  fields,
   decisions,
 }: {
   record: DesignRecord;
@@ -58,6 +60,8 @@ export function DesignHistoryPanel({
   shown: boolean;
   /** The bytes of the base CAD version's imported shapes, as the analysis Host holds them. */
   assets?(sha256: string): Uint8Array | undefined;
+  /** The fields the Host kept from the runs it solved, by evaluation. */
+  fields?: DesignFieldStore['get'];
   /**
    * The Host's ports for re-evaluating, adopting and rejecting. Left out, a stored record is only
    * read, and the example answers by a stand-in kept in this view.
@@ -72,8 +76,8 @@ export function DesignHistoryPanel({
   // source per version of the record: a record read again gets a new one, and the view shows
   // nothing an older source answered.
   const source = useMemo(
-    () => designViewSource(record, resolved, { synthetic, assets }),
-    [record, resolved, recordId, recordVersion, synthetic, assets],
+    () => designViewSource(record, resolved, { synthetic, assets, fields }),
+    [record, resolved, recordId, recordVersion, synthetic, assets, fields],
   );
   useEffect(() => () => source.dispose(), [source]);
   const view3d = useMemo(

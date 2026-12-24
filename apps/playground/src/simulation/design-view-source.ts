@@ -83,6 +83,8 @@ export function designViewSource(
     synthetic?: boolean;
     /** The bytes of the base version's imported shapes, by hash, as the analysis Host holds them. */
     assets?(sha256: string): Uint8Array | undefined;
+    /** The fields the Host kept from the runs it solved, by evaluation (`designFieldStore`). */
+    fields?(evaluationId: string): { inputHash: string; fields: ResultSource } | undefined;
   } = {},
 ): GenerationViewSource & {
   keepFields(evaluationId: string, inputHash: string, fields: ResultSource): void;
@@ -161,7 +163,7 @@ export function designViewSource(
           ? { missing: 'no-fields' }
           : syntheticDesignFields(mesh, evaluation);
       }
-      const held = kept.get(evaluationId);
+      const held = kept.get(evaluationId) ?? options.fields?.(evaluationId);
       if (!held) return { missing: 'no-fields' };
       // Fields of another mesh or load never stand in for this evaluation's.
       return held.inputHash === evaluation.inputHash ? held.fields : { missing: 'input-changed' };

@@ -216,6 +216,7 @@ export function DesignRunPanel({
   onVolumes,
   proposers = defaultProposers,
   lock,
+  solved,
 }: {
   base: OptimizationBase;
   stored: DesignRecord | undefined;
@@ -236,6 +237,8 @@ export function DesignRunPanel({
   proposers?: DesignProposerOption[];
   /** Held while a run or a re-evaluation writes the record: one at a time on the page. */
   lock?: { current: boolean };
+  /** #308: receives each solved run, for the Host to keep its fields. */
+  solved?: DesignRunPorts['solved'];
 }) {
   const [proposerId, setProposerId] = useState(proposers[0]?.id ?? '');
   const [busy, setBusy] = useState(false);
@@ -340,6 +343,7 @@ export function DesignRunPanel({
     id: () => `E-${crypto.randomUUID()}`,
     now: () => new Date().toISOString(),
     progress: setProgress,
+    solved,
   });
   const first = async () => {
     const at = read();

@@ -67,8 +67,11 @@ export default function CadHost({
         dismiss();
         return;
       }
+      const refused=proposal.design?.check(session.content);
+      if(refused)throw Error(refused);
       const op=reviewOperation(proposal,session.content);
       if(!await controller.run(op))throw Error('CADの検査に失敗しました。診断を確認してください。');
+      proposal.design?.applied();
       if(proposal.recheck&&proposal.recheck.source.contentHash===proposal.resultHash)rememberRecheck(proposal.recheck);
       dismiss();
     }catch(e){setMessage((e as Error).message)}finally{setApplying(false)}

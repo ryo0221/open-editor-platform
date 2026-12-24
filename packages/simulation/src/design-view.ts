@@ -237,17 +237,23 @@ export interface CompareMode {
 }
 /**
  * What both panes can show: always the shape, then one mode per field both sides have. A field
- * in mm is the deformation; any other is coloured on the shape as it stands.
+ * in mm is the deformation; any other is coloured on the shape as it stands. Fields that would
+ * get the same name (a real run has several stresses) are told apart by their own names.
  */
 export function compareModes(
   scalars: readonly { id: string; label: string; unit: string }[],
 ): CompareMode[] {
+  const kind = (scalar: { label: string; unit: string }) =>
+    scalar.unit === 'mm' ? '変形' : scalar.unit === 'MPa' ? '応力' : scalar.label;
+  const count = new Map<string, number>();
+  for (const s of scalars) count.set(kind(s), (count.get(kind(s)) ?? 0) + 1);
   return [
     { id: 'shape', label: '形状', deforms: false },
     ...scalars.map((scalar) => {
-      const deforms = scalar.unit === 'mm';
-      const label = deforms ? '変形' : scalar.unit === 'MPa' ? '応力' : scalar.label;
-      return { id: scalar.id, label, scalar, deforms };
+      const name = kind(scalar);
+      const label =
+        count.get(name)! > 1 && name !== scalar.label ? `${name}（${scalar.label}）` : name;
+      return { id: scalar.id, label, scalar, deforms: scalar.unit === 'mm' };
     }),
   ];
 }

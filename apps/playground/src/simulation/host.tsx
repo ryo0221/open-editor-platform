@@ -7,6 +7,7 @@ import {DesignRequirementPanel} from './design-requirement-panel';
 import {DesignTabs} from './design-tabs';
 import {DesignRunPanel,designSolvePort} from './design-run-panel';
 import {designVolumes} from './design-runner';
+import {designFieldStore} from './design-fields';
 import {saveDesignRecord,storedDesignRecord} from './design-requirement';
 import {StoredDesignHistory} from './design-history-stored';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -194,6 +195,7 @@ function useSourceShape(
  */
 export default function SimulationHost({
   openCad,
+  written,
   session,
   shared,
   readOnly,
@@ -204,6 +206,8 @@ export default function SimulationHost({
   persistRecord,
 }: {
   openCad(id:string):void;
+  /** An Artifact as the storage last confirmed it written (its versions are really saved). */
+  written(id:string):StoredArtifact|undefined;
   session: EditorDraftPort<SimulationDocument>;
   shared: boolean;
   readOnly: boolean;
@@ -234,6 +238,9 @@ export default function SimulationHost({
   const assets = useMemo(()=>new Map((current?.cadResources??[]).filter(r=>kept?.assets.some(a=>a.sha256===r.sha256)).map(r=>[r.sha256,decodeBytes(r.bytes)])),[kept,current?.cadResources]);
   // #306: the volumes this Host's kernel measured for the design generations, kept for the page.
   const designVolumesKept = useMemo(()=>designVolumes(),[current?.id]);
+  const designBody = useRef(doc.source.bodyId);
+  designBody.current = doc.source.bodyId;
+  const designFieldsKept = useMemo(()=>designFieldStore(()=>designBody.current),[current?.id]);
   // #309: a design run and a re-evaluation from the history write the same record, one at a time.
   const designRequest = useRef<StudyRunRequest|undefined>(undefined);
   const designLock = useRef(false);
@@ -478,10 +485,10 @@ export default function SimulationHost({
          load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())}
          save={saveDesign} volumes={designVolumesKept} onVolumes={()=>setVolumesTick(t=>t+1)} lock={designLockPort}
          kernel={'code' in kernel?undefined:kernel.build} unavailable={runner.unavailable} spawn={()=>new StudyWorker()}
-         request={designRun}/>},
+         request={designRun} solved={designFieldsKept.keep}/>},
         {id:'history',label:'設計履歴',content:shown=><StoredDesignHistory artifact={current.designRecord} base={base}
          baseKey={[hash,doc.source.contentHash,study.id,saved?.versionId,volumesTick].join('/')} assets={assetOf} volumes={designVolumesKept} shown={shown}
-         cad={cad} load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())} save={saveDesign} lock={designLockPort}
+         cad={cad} load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())} save={saveDesign} lock={designLockPort} analysisId={current.id} openCad={openCad} written={written} fields={designFieldsKept}
          solve={designRun?designSolvePort(()=>new StudyWorker(),()=>designRequest.current):undefined}/>}]}/>;
       }:undefined}
     />

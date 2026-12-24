@@ -187,6 +187,14 @@ describe('what both panes show', () => {
       { id: 'von-mises', label: '応力', deforms: false, scalar: { unit: 'MPa' } },
       { id: 'displacement', label: '変形', deforms: true, scalar: { unit: 'mm' } },
     ]);
+    // A real run has several stresses: each is named, none is one of three 「応力」.
+    expect(
+      compareModes([
+        { id: 'von-mises', label: 'von Mises stress', unit: 'MPa' },
+        { id: 'principal-1', label: 'Max principal stress', unit: 'MPa' },
+        { id: 'displacement', label: 'Displacement', unit: 'mm' },
+      ]).map((m) => m.label),
+    ).toEqual(['形状', '応力（von Mises stress）', '応力（Max principal stress）', '変形']);
     // No field on either side, or other load conditions: the shape alone.
     expect(compareModes([]).map((m) => m.id)).toEqual(['shape']);
   });

@@ -1,8 +1,8 @@
 import { useMemo, useRef } from 'react';
-import type { CadDocument } from '@editor-platform/cad-core';
 import type { Artifact } from '@editor-platform/artifact-core';
 import type { DesignRecord, OptimizationBase } from '@editor-platform/simulation-core';
 import { savedAdoptions, useDesignDecisions } from './design-decisions-host';
+import type { DesignFieldStore } from './design-fields';
 import { DesignHistoryPanel, designExample } from './design-history-panel';
 import { parseStoredDesignRecord } from './design-requirement';
 import { resolvedDesignInputs, type DesignRunPorts, type DesignVolumes } from './design-runner';
@@ -26,6 +26,10 @@ export function StoredDesignHistory({
   save,
   solve,
   lock,
+  analysisId,
+  openCad,
+  written,
+  fields,
 }: {
   artifact: Artifact<DesignRecord> | undefined;
   base: OptimizationBase;
@@ -43,6 +47,12 @@ export function StoredDesignHistory({
   /** Solves a candidate for a re-evaluation; left out while the analysis cannot run. */
   solve?: DesignRunPorts['solve'];
   lock: { current: boolean };
+  analysisId: string;
+  openCad(id: string): void;
+  /** An Artifact as the storage last confirmed it written. */
+  written(id: string): StoredArtifact | undefined;
+  /** The fields the Host kept from the runs this page solved. */
+  fields: DesignFieldStore;
 }) {
   const version = artifact?.versions.at(-1);
   const record = useMemo(
@@ -81,10 +91,11 @@ export function StoredDesignHistory({
     },
     save,
     solve,
-    cad:
-      cad && record && cad.id === record.base.cad.artifactId
-        ? (cad.draft.content as CadDocument)
-        : undefined,
+    solved: fields.keep,
+    cad: cad && record && cad.id === record.base.cad.artifactId ? cad : undefined,
+    analysisId,
+    openCad,
+    written,
     lock,
   });
   if (!artifact || !version || !record?.generations.length || !resolved)
@@ -96,6 +107,7 @@ export function StoredDesignHistory({
       recordId={artifact.id}
       recordVersion={version.versionId}
       assets={assets}
+      fields={fields.get}
       shown={shown}
       decisions={decisions}
     />
