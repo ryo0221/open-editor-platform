@@ -259,6 +259,8 @@ export function makeArtifact(
     ...createArtifact<Content>(kind, name, transfer ?? (content as Content)),
     annotations: [],
     ...(extras as Partial<StoredArtifact>),
+    ...(kind === 'simulation' && source && 'cadResources' in source && source.cadResources
+      ? { cadResources: structuredClone(source.cadResources) } : {}),
   };
 }
 export function validContent(kind: string, content: unknown): content is Content {

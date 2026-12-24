@@ -50,18 +50,72 @@ def read(job):
         or any((q, p) not in edge for p, q in edge)
     ):
         raise ValueError("閉じた外皮が必要です")
-    reached = {0}
-    queue = [0]
-    while queue:
-        row = t[queue.pop()]
-        for a, b in zip(row, np.roll(row, -1)):
-            i = edge[b, a]
-            if i not in reached:
-                reached.add(i)
-                queue.append(i)
-    if len(reached) != len(t):
-        raise ValueError("内殻・複数ボディには未対応です")
-    return v, t, locked, r, volume
+    components = []
+    remaining = set(range(len(t)))
+    while remaining:
+        group = [min(remaining)]
+        remaining.remove(group[0])
+        for index in group:
+            row = t[index]
+            for a, b in zip(row, np.roll(row, -1)):
+                i = edge[b, a]
+                if i in remaining:
+                    remaining.remove(i)
+                    group.append(i)
+        components.append(sorted(group))
+    if len(components) > 32:
+        raise ValueError("殻数上限")
+    return v, t, locked, r, volume, components
+
+
+def regions(v, t, components):
+    # Determine nesting by containment of disjoint shell boundaries.
+    shells = []
+    for group in components:
+        a, b, c = v[t[group]].transpose(1, 0, 2)
+        ref = a[0]
+        signed = np.sum((a - ref) * np.cross(b - ref, c - ref)) / 6
+        single = cq.Solid.makeSolid(
+            cq.Shell.makeShell(
+                [polygon(row if signed > 0 else row[::-1]) for row in v[t[group]]]
+            )
+        ).clean()
+        if not single.isValid() or abs(single.Volume() - abs(signed)) > 1e-7 * abs(
+            signed
+        ):
+            raise ValueError("閉殻を統合できません")
+        shells.append((single, signed, group))
+    parents = []
+    for i, (a, vol, ids) in enumerate(shells):
+        owners = []
+        for j, (b, _, _) in enumerate(shells):
+            if i == j:
+                continue
+            if j < i and a.Shells()[0].distance(b.Shells()[0]) < 1e-7:
+                raise ValueError("殻が交差または接触しています")
+            if b.isInside(a.Vertices()[0].Center()):
+                owners.append(j)
+        if (vol < 0) != (len(owners) % 2 == 1):
+            raise ValueError("殻の向きが不正です")
+        parents.append(owners)
+    for i, (body, target, indices) in enumerate(shells):
+        if target < 0:
+            continue
+        ids = indices.copy()
+        cavities = 0
+        for j, (tool, vol, group) in enumerate(shells):
+            if i in parents[j] and len(parents[j]) == len(parents[i]) + 1:
+                body = body.cut(tool)
+                target += vol
+                ids.extend(group)
+                cavities += 1
+        if (
+            len(body.Solids()) != 1
+            or not body.isValid()
+            or abs(body.Volume() - target) > 1e-7 * target
+        ):
+            raise ValueError("内殻の差し引きに失敗しました")
+        yield body.Solids()[0], ids, target, cavities
 
 
 def frames(v):
@@ -150,11 +204,8 @@ def polygon(points):
     )
 
 
-def analytic(v, t, locked, r, target):
-    faces = [polygon(row) for row in v[t]]
-    solid = cq.Solid.makeSolid(cq.Shell.makeShell(faces)).clean()
-    if not solid.isValid() or abs(solid.Volume() - target) > target * 1e-7:
-        raise ValueError("閉殻を統合できません")
+def analytic(v, t, locked, r, target, solid):
+    faces = {i: polygon(v[t[i]]) for i in locked}
     # Classify using the oriented edge in the first incident face.
     incident = {}
     for f in solid.Faces():
@@ -173,18 +224,97 @@ def analytic(v, t, locked, r, target):
         elif sign > 1e-8 and all(edge.distance(faces[i]) > r for i in locked):
             spare.append(edge)
     if not inside:
-        raise ValueError("入り隅がありません")
-    shape = solid.fillet(r, inside)
-    if not shape.isValid() or shape.Volume() <= target:
-        raise ValueError("入り隅の一括フィレットが成立しません")
-    # Trim one free convex edge to compensate the material added at all recesses.
-    for e in sorted(
+        return solid, dict(method="入り隅なし・変更不要", edges=0)
+
+    # Try a simultaneous corner blend first. Split at independent directions
+    # if OCCT cannot trim the crossing contours in one operation.
+    def attempts():
+        # OCCT can reject contours on separate inner shells in one builder.
+        if len(solid.Shells()) > 1:
+            boundaries = [
+                [
+                    q
+                    for q in shell.Edges()
+                    if q in incident and any(q.isSame(e) for e in inside)
+                ]
+                for shell in solid.Shells()
+            ]
+            separate = [group for group in boundaries if group]
+            if len(separate) > 1:
+                yield separate
+        yield [inside]
+        by_axis = {}
+        for edge in inside:
+            d = np.array(edge.tangentAt().toTuple())
+            if d[np.argmax(abs(d))] < 0:
+                d = -d
+            by_axis.setdefault(tuple(np.round(d, 8)), []).append(edge)
+        groups = list(by_axis.values())
+        if 1 < len(groups) <= 16:
+            yield groups
+            yield groups[::-1]
+        if len(inside) <= 20:
+            for reverse in [False, True]:
+                yield [
+                    [e]
+                    for e in sorted(inside, key=lambda e: e.Length(), reverse=reverse)
+                ]
+
+    def remaining(shape, edges):
+        # Keep only collinear descendants of the original finite segment.
+        result = []
+        for q in shape.Edges():
+            if q.geomType() != "LINE":
+                continue
+            if any(
+                q.isSame(e) or all(e.distance(v) < 1e-7 for v in q.Vertices())
+                for e in edges
+            ):
+                result.append(q)
+        return result
+
+    valid = False
+    for batches in attempts():
+        try:
+            shape = solid
+            for group in batches:
+                contour = group if shape is solid else remaining(shape, group)
+                if len(contour) < len(group):
+                    raise ValueError("lost contour")
+                shape = shape.fillet(r, contour)
+                if not shape.isValid():
+                    raise ValueError("invalid blend")
+            if shape.Volume() <= target:
+                continue
+            valid = True
+            result = compensate(shape, spare, inside, faces, locked, r, target)
+            if result:
+                out, info = result
+                info["passes"] = len(batches)
+                return out, info
+        except Exception:
+            continue
+    if not valid:
+        raise ValueError(
+            "指定Rで入り隅が干渉します。形状または加工半径を確認してください"
+        )
+    raise ValueError("保護面を維持できる体積補正がありません")
+
+
+def compensate(shape, spare, inside, faces, locked, r, target):
+    candidates = sorted(
         spare,
         key=lambda x: (-abs(x.tangentAt().dot(inside[0].tangentAt())), -x.Length()),
-    )[:12]:
-        keep = [q for q in shape.Edges() if q.isSame(e)]
-        if not keep:
-            continue
+    )
+    edges = shape.Edges()
+    free = [q for e in candidates[:32] for q in edges if q.isSame(e)]
+    # Share removal across several convex edges when a single large radius
+    # would intersect another blend. Never reduce the requested internal R.
+    groups = [[q] for q in free[:12]]
+    if len(free) > 1:
+        groups.extend([free[:n] for n in [2, 4, 8, 16, 32] if n <= len(free)])
+        groups.append(free)
+    for keep in groups:
         try:
 
             def trimmed(x):
@@ -205,21 +335,49 @@ def analytic(v, t, locked, r, target):
                 for i in locked
             ):
                 return out, dict(
-                    method="入り隅フィレット", edges=len(inside), compensationRadius=z
+                    method="入り隅フィレット",
+                    edges=len(inside),
+                    compensationRadius=z,
+                    compensationEdges=len(keep),
                 )
         except Exception:
             continue
-    raise ValueError("保護面を維持できる体積補正がありません")
 
 
 def run(job):
     if not isinstance(job.get("refit", False), bool):
         raise ValueError("曲面モードが不正です")
-    v, t, locked, r, target = read(job)
-    if job.get("refit") is True:
-        shape, info = radial(v, t, locked, r, target)
-    else:
-        shape, info = analytic(v, t, locked, r, target)
+    v, t, locked, r, total, components = read(job)
+    if len(components) == 1 and job.get("refit"):
+        shape, info = radial(v, t, locked, r, total)
+        return export(shape, info, v, t, locked, r, total, 0, True)[0]
+    if job.get("refit"):
+        raise ValueError("複数の殻には稜線フィレットを使用してください")
+    results = []
+    solids = []
+    for solid, ids, target, cavities in regions(v, t, components):
+        unique, indices = np.unique(t[ids], return_inverse=True)
+        triangles = indices.reshape(-1, 3)
+        protected = np.flatnonzero(np.isin(ids, locked))
+        shape, info = analytic(v[unique], triangles, protected, r, target, solid)
+        item, saved = export(
+            shape, info, v[unique], triangles, protected, r, target, cavities, False
+        )
+        for other in solids:
+            if saved.distance(other) < 1e-7 or saved.intersect(other).Volume() > 1e-8:
+                raise ValueError("丸めたボディ同士が干渉しています")
+        solids.append(saved)
+        item["sourceFaces"] = ids
+        results.append(item)
+    if not any(x["edges"] for x in results):
+        raise ValueError("入り隅がありません")
+    if len(results) == 1:
+        return results[0]
+    return dict(parts=results, original=total, volume=sum(x["volume"] for x in results))
+
+
+def export(shape, info, v, t, locked, r, target, cavities, refit):
+    info["cavities"] = cavities
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "rounded.step"
         shape.exportStep(str(path))
@@ -237,7 +395,9 @@ def run(job):
         or abs(measured - target) > max(1e-6, target * 1e-7)
     ):
         raise ValueError("STEP再読込後の体積または立体が不正です")
-    if not job.get("refit"):
+    if len(saved.Shells()) != cavities + 1:
+        raise ValueError("内殻数が変化しました")
+    if not refit:
         # Each straight re-entrant edge must leave an inward cylindrical blend.
         from OCP.BRepAdaptor import BRepAdaptor_Surface
         from OCP.TopAbs import TopAbs_REVERSED
@@ -247,9 +407,10 @@ def run(job):
             for f in saved.Faces()
             if f.geomType() == "CYLINDER" and f.wrapped.Orientation() == TopAbs_REVERSED
         ]
-        if len(radii) < info["edges"] or min(radii) < r - 1e-7:
+        if len(radii) < info["edges"] or (radii and min(radii) < r - 1e-7):
             raise ValueError("再読込した入り隅の半径を確認できません")
-        info["minimumCylinderRadius"] = min(radii)
+        if radii:
+            info["minimumCylinderRadius"] = min(radii)
         # The face count can change. Compare the Euler characteristic including inner wires.
         chi = (
             len(saved.Vertices())
@@ -265,14 +426,17 @@ def run(job):
     vertices, triangles = saved.tessellate(0.03, 0.2)
     if len(triangles) > 50000:
         raise ValueError("表示面数上限")
-    return dict(
-        **info,
-        radius=r,
-        original=target,
-        volume=measured,
-        sha256=hashlib.sha256(step).hexdigest(),
-        step=step.decode("ascii"),
-        preview=dict(vertices=[p.toTuple() for p in vertices], triangles=triangles)
+    return (
+        dict(
+            **info,
+            radius=r,
+            original=target,
+            volume=measured,
+            sha256=hashlib.sha256(step).hexdigest(),
+            step=step.decode("ascii"),
+            preview=dict(vertices=[p.toTuple() for p in vertices], triangles=triangles)
+        ),
+        saved,
     )
 
 

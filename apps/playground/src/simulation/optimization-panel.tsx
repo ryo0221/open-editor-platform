@@ -629,26 +629,24 @@ export function OptimizationPanel({
       {topology?.shell && (
         <>
           <ShellPreview shell={topology.shell} thickness={topology.thickness} />
-          {import.meta.env.DEV && topology.bodies === 1 && topology.cavities === 0 && (
-            <RoundPanel
-              onPreview={(step, radius) => {
-                proposals.set(source.artifactId, {
-                  step,
-                  cadId: source.artifactId,
-                  versionId: source.versionId,
-                  baseHash: source.contentHash,
-                  analysisId: pin.artifactId,
-                  analysisVersion: pin.versionId,
-                  analysisHash: pin.contentHash,
-                  label: '材料配置 · 最小隅R ' + radius + ' mm',
-                });
-                openCad(source.artifactId);
-              }}
-              shell={topology.shell}
-              protectedFaces={topology.protectedFaces}
-              designVolume={topology.designVolume}
-            />
-          )}
+          <RoundPanel
+            onPreview={(step, radius) => {
+              proposals.set(source.artifactId, {
+                step,
+                cadId: source.artifactId,
+                versionId: source.versionId,
+                baseHash: source.contentHash,
+                analysisId: pin.artifactId,
+                analysisVersion: pin.versionId,
+                analysisHash: pin.contentHash,
+                label: '材料配置 · 最小隅R ' + radius + ' mm',
+              });
+              openCad(source.artifactId);
+            }}
+            shell={topology.shell}
+            protectedFaces={topology.protectedFaces}
+            designVolume={topology.designVolume}
+          />
           <p>
             立体 {topology.bodies} · 内殻 {topology.cavities} · しきい値{' '}
             {topology.threshold.toPrecision(6)}

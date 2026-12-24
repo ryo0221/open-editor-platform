@@ -13,6 +13,9 @@ type Candidate = {
   preview: FacetShell;
   sampleRadius?: number;
   edges?: number;
+  cavities: number;
+  passes?: number;
+  compensationEdges?: number;
   compensationRadius?: number;
 };
 export function RoundPanel({
@@ -30,7 +33,9 @@ export function RoundPanel({
     [refit, setRefit] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
-    [result, setResult] = useState<Candidate>();
+    [output, setResult] = useState<{ parts: Candidate[]; volume: number; original: number }>(),
+    [index, setIndex] = useState(0);
+  const result = output?.parts[index];
   const active = useRef<AbortController | null>(null);
   useEffect(() => {
     setResult(undefined);
@@ -55,10 +60,15 @@ export function RoundPanel({
         body: JSON.stringify({ shell, protected: protectedFaces, radius, refit }),
       });
       if (!res.headers.get('content-type')?.includes('application/json'))
-        throw Error('ローカルの SIMP_ROUND_HOST=1 と CadQuery が必要です。');
+        throw Error('隅R計算サービスが利用できません。');
       const value = await res.json();
       if (!res.ok || value.error) throw Error(value.error || '計算失敗');
-      if (!controller.signal.aborted) setResult(value);
+      if (!controller.signal.aborted) {
+        setIndex(0);
+        setResult(
+          value.parts ? value : { parts: [value], volume: value.volume, original: value.original },
+        );
+      }
     } catch (e) {
       if (!controller.signal.aborted) setError((e as Error).message);
     } finally {
@@ -122,6 +132,24 @@ export function RoundPanel({
       <p role="status">{busy ? 'OCCT で体積補正中…' : error}</p>
       {result && (
         <>
+          {output && output.parts.length > 1 && (
+            <>
+              <p>
+                全 {output.parts.length} ボディ · 合計体積率{' '}
+                {((100 * output.volume) / designVolume).toFixed(4)}% · 立体ごとに確認・保存します。
+              </p>
+              <label>
+                確認するボディ
+                <select value={index} onChange={(e) => setIndex(Number(e.target.value))}>
+                  {output.parts.map((p, i) => (
+                    <option key={p.sha256} value={i}>
+                      {i + 1} · 内殻 {p.cavities} · {p.volume.toFixed(3)} mm³
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
           <ShellPreview shell={result.preview} />
           <button
             type="button"
@@ -131,11 +159,19 @@ export function RoundPanel({
           </button>
           <p>
             {result.method} · R {result.radius} mm ·{' '}
-            {result.edges
-              ? '入り隅 ' + result.edges + ' 本 / 補正R ' + result.compensationRadius?.toFixed(3)
-              : '標本最小R ' + result.sampleRadius?.toFixed(3)}{' '}
-            mm
+            {result.edges === 0
+              ? '変更なし'
+              : result.edges
+                ? '入り隅 ' + result.edges + ' 本 / 補正R ' + result.compensationRadius?.toFixed(3)
+                : '標本最小R ' + result.sampleRadius?.toFixed(3)}{' '}
+            {result.edges === 0 ? '' : 'mm'}
           </p>
+          {result.passes && (
+            <p>
+              内殻 {result.cavities} · フィレット {result.passes} 工程 · 体積補正{' '}
+              {result.compensationEdges} 本
+            </p>
+          )}
           <p>
             外皮 → STEP {result.original.toFixed(4)} → {result.volume.toFixed(4)} mm³ · 体積率{' '}
             {((100 * result.volume) / designVolume).toFixed(4)}%
@@ -146,7 +182,12 @@ export function RoundPanel({
           <button
             type="button"
             onClick={() =>
-              downloadBlob('rounded.step', new Blob([result.step], { type: 'model/step' }))
+              downloadBlob(
+                output && output.parts.length > 1
+                  ? 'rounded-' + (index + 1) + '.step'
+                  : 'rounded.step',
+                new Blob([result.step], { type: 'model/step' }),
+              )
             }
           >
             隅R付きSTEPを保存
@@ -160,6 +201,8 @@ export function RoundPanel({
                   [
                     JSON.stringify({
                       ...result,
+                      part: index + 1,
+                      totalVolume: output?.volume,
                       step: undefined,
                       preview: undefined,
                       designVolume,

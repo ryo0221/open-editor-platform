@@ -6,9 +6,8 @@ import { femMesherBuild } from '../fem-mesher/build.mjs';
 
 // Development fem-mesher (Netgen's volume mesher as Wasm, see scripts/fem-mesher). It stays
 // outside Git: FEM_MESHER_DIST names its output directory and the dev server serves it at
-// /fem-mesher/. `virtual:fem-mesher-build` tells the Host whether and what to load. A static
-// build carries no mesher until the build is released (scripts/fem-mesher/README.md), so there
-// the module is null and the Host says why a study cannot run.
+// /fem-mesher/. `virtual:fem-mesher-build` tells the Host whether and what to load. A static build
+// never embeds the mesher. A private Host can opt in to serving the pinned files separately.
 const id = 'virtual:fem-mesher-build';
 const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 export function femDevelopmentMesher(dist = process.env.FEM_MESHER_DIST, spec = femMesherBuild) {
@@ -54,8 +53,11 @@ export function femDevelopmentMesher(dist = process.env.FEM_MESHER_DIST, spec = 
     resolveId: (source) => (source === id ? '\0' + id : undefined),
     load: (resolved) =>
       resolved === '\0' + id
-        ? `export default ${JSON.stringify(serving ? build : null)};`
+        ? `export default ${JSON.stringify(serving || process.env.FEM_MESHER_SERVICE === '1' ? build : null)};`
         : undefined,
+    configurePreviewServer(server) {
+      if (process.env.FEM_MESHER_SERVICE === '1') server.middlewares.use(serve);
+    },
     configureServer(server) {
       server.middlewares.use(serve);
     },

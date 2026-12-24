@@ -27,6 +27,7 @@ export interface StudyRunRequest {
   topology?: import('./reconstruction').TopologyOptions;
   doc: SimulationDocument;
   cad: CadDocument;
+  assets?: Map<string, Uint8Array>;
   cadContentHash: string;
   studyId: string;
   /** The source body's table from the Host's display evaluation of the same version. */

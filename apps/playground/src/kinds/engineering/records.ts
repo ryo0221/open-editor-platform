@@ -71,11 +71,16 @@ export const engineeringRecords = [
   recordKind(
     simulationKind,
     kept({
-      verifyStored: (record) => validateSimulationSources(record, { stored: true }),
+      verifyStored(record) {
+        validateSimulationSources(record, { stored: true });
+        return validateCadRecord(record);
+      },
       importExtras(record, file) {
         // The analysed CAD versions.
         if (file.simulationSources !== undefined) record.simulationSources = file.simulationSources;
+        if (file.cadResources !== undefined) record.cadResources = file.cadResources;
         validateSimulationSources(record);
+        return validateCadRecord(record);
       },
     }),
   ),

@@ -1,3 +1,4 @@
+import { mergeCadResources, type CadResource } from '../cad/resources';
 import { savedRecheck } from '../cad/study-proposal';
 /**
  * R3e-4: the CAD versions a structural analysis analyses (docs/cad/r3-analysis.md, Native model:
@@ -10,7 +11,7 @@ import { newSimulation as newSimulationOf } from '@editor-platform/simulation/ki
 import type { StoredArtifact } from '../model';
 import type { CadPartRecord } from '../cad/parts';
 
-/** Imported STEP/BRep geometry: evaluating it needs asset bytes the analysis does not keep. */
+/** STEP and BRep imports require a complete, verified resource closure. */
 const importsGeometry = (content: CadDocument) =>
   content.assets.some((a) => a.kind === 'source-step' || a.kind === 'normalized-brep');
 
@@ -21,6 +22,7 @@ export interface SimulationSourceChoice {
   bodyId: string;
   /** For the picker: the Artifact's name, the version's place and the body's name. */
   label: string;
+  cadResources?: CadResource[];
   recheck?: SimulationDocument;
   content: CadDocument;
 }
@@ -28,11 +30,10 @@ export interface SimulationSourceChoice {
 /**
  * Every saved version of every 3D CAD Artifact with its active solid bodies, newest version first. Drafts
  * are never analysed (a version is fixed); assemblies are out of R3's scope (single part). A version
- * with imported geometry (STEP/BRep assets) is not offered yet: its bytes would have to travel with
- * the analysis, which keeps only the CAD document.
+ * with imported geometry is offered only with its complete pinned asset closure.
  */
 export function simulationSourceChoices(
-  records: readonly Pick<StoredArtifact, 'id' | 'kind' | 'name' | 'versions'>[],
+  records: readonly Pick<StoredArtifact, 'id' | 'kind' | 'name' | 'versions' | 'cadResources'>[],
 ): SimulationSourceChoice[] {
   const out: SimulationSourceChoice[] = [];
   for (const r of records) {
@@ -41,7 +42,23 @@ export function simulationSourceChoices(
     for (let i = r.versions.length - 1; i >= 0; i--) {
       const v = r.versions[i]!;
       const content = v.content;
-      if (!isCadDocument(content) || content.parts?.length || importsGeometry(content)) continue;
+      if (!isCadDocument(content) || content.parts?.length) continue;
+      const resources = importsGeometry(content)
+        ? r.cadResources?.filter((res) =>
+            content.assets.some((a) => a.sha256 === res.sha256 && a.kind === res.kind),
+          )
+        : undefined;
+      if (
+        importsGeometry(content) &&
+        !content.assets.every((a) =>
+          resources?.some(
+            (res) =>
+              a.sha256 === res.sha256 && a.kind === res.kind && a.byteLength === res.byteLength,
+          ),
+        )
+      )
+        continue;
+      const closure = resources ? { cadResources: resources } : {};
       // CR5e: a sheet too, analysed as a shell of the thickness the analysis gives it.
       const next = savedRecheck(r.id, cadContentHash(content));
       if (
@@ -53,6 +70,7 @@ export function simulationSourceChoices(
         content.bodies.some((b) => b.id === next.source.bodyId && b.state === 'active')
       )
         out.push({
+          ...closure,
           artifactId: r.id,
           versionId: v.versionId,
           bodyId: next.source.bodyId,
@@ -69,6 +87,7 @@ export function simulationSourceChoices(
       for (const body of content.bodies)
         if (body.state === 'active')
           out.push({
+            ...closure,
             artifactId: r.id,
             versionId: v.versionId,
             bodyId: body.id,
@@ -86,7 +105,7 @@ export function simulationSourceChoices(
  * and setting; their targets are resolved again on the new version, never by nearness.
  */
 export function simulationVersionChoices(
-  records: readonly Pick<StoredArtifact, 'id' | 'kind' | 'name' | 'versions'>[],
+  records: readonly Pick<StoredArtifact, 'id' | 'kind' | 'name' | 'versions' | 'cadResources'>[],
   doc: SimulationDocument,
 ): SimulationSourceChoice[] {
   return simulationSourceChoices(records.filter((r) => r.id === doc.source.artifactId)).filter(
@@ -95,15 +114,15 @@ export function simulationVersionChoices(
 }
 
 /** The record with `content` kept as a source (by hash, once), before an edit names it. */
-export function stageSimulationSource<T extends Pick<StoredArtifact, 'simulationSources'>>(
-  record: T,
-  content: CadDocument,
-): T {
+export function stageSimulationSource<
+  T extends Pick<StoredArtifact, 'simulationSources' | 'cadResources'>,
+>(record: T, content: CadDocument, cadResources?: CadResource[]): T {
   const contentHash = cadContentHash(content);
   const kept = record.simulationSources ?? [];
   if (kept.some((p) => p.contentHash === contentHash)) return record;
   return {
     ...record,
+    ...mergeCadResources({ cadResources }, record),
     simulationSources: [...kept, { contentHash, content: structuredClone(content) }],
   };
 }
@@ -113,13 +132,26 @@ export function stageSimulationSource<T extends Pick<StoredArtifact, 'simulation
  * away from stays kept locally (Undo may come back to it), like a CAD part no longer placed.
  */
 export function portableSimulationRecord<
-  T extends Pick<StoredArtifact, 'kind' | 'draft' | 'versions' | 'simulationSources'>,
+  T extends Pick<
+    StoredArtifact,
+    'kind' | 'draft' | 'versions' | 'simulationSources' | 'cadResources'
+  >,
 >(record: T): T {
   if (record.kind !== 'simulation' || !record.simulationSources) return record;
   const used = new Set(roots(record).map((d) => d.source.contentHash));
+  const simulationSources = record.simulationSources.filter((p) => used.has(p.contentHash));
   return {
     ...record,
-    simulationSources: record.simulationSources.filter((p) => used.has(p.contentHash)),
+    ...(record.cadResources
+      ? {
+          cadResources: record.cadResources.filter((r) =>
+            simulationSources.some((p) =>
+              p.content.assets.some((a) => a.kind === r.kind && a.sha256 === r.sha256),
+            ),
+          ),
+        }
+      : {}),
+    simulationSources,
   };
 }
 
@@ -140,7 +172,7 @@ const roots = (record: Pick<StoredArtifact, 'draft' | 'versions'>) =>
  * the export leaves out (`portableSimulationRecord`).
  */
 export function validateSimulationSources(
-  record: Pick<StoredArtifact, 'draft' | 'versions' | 'simulationSources'>,
+  record: Pick<StoredArtifact, 'draft' | 'versions' | 'simulationSources' | 'cadResources'>,
   { stored = false }: { stored?: boolean } = {},
 ) {
   const kept = record.simulationSources ?? [];
@@ -157,8 +189,15 @@ export function validateSimulationSources(
     if (hashes.has(p.contentHash)) throw new Error('Simulation source duplicated');
     hashes.add(p.contentHash);
     if (!isCadDocument(p.content)) throw new Error('Simulation source content');
-    // Imported geometry needs its asset bytes, which the analysis does not keep (yet).
-    if (importsGeometry(p.content)) throw new Error('Simulation source assets');
+    if (
+      importsGeometry(p.content) &&
+      !p.content.assets.every((a) =>
+        record.cadResources?.some(
+          (r) => a.kind === r.kind && a.sha256 === r.sha256 && a.byteLength === r.byteLength,
+        ),
+      )
+    )
+      throw new Error('Simulation source assets');
     if (cadContentHash(p.content) !== p.contentHash)
       throw new Error('Simulation source hash mismatch');
   }

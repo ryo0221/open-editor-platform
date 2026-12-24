@@ -93,6 +93,7 @@ scope.onmessage = async (event) => {
   // CR5f-5: the run's evaluations of the version (each body's analysis surface, the spot weld
   // rows) build its features once and read them from here after.
   const features = new FeatureCache();
+  const assets = r.assets;
   try {
     const [oc, fem] = await Promise.all([
       loadVerifiedBuild(r.kernel),
@@ -116,7 +117,7 @@ scope.onmessage = async (event) => {
     }
     let table = r.table;
     if (r.candidate) {
-      const evaluated = await evaluateCad(oc, r.cad, r.cadContentHash, { features });
+      const evaluated = await evaluateCad(oc, r.cad, r.cadContentHash, { features, assets });
       const body = evaluated.meshes.find(
         (m) => m.bodyId === r.doc.source.bodyId && !m.beforeFailure && !m.lod,
       );
@@ -188,6 +189,7 @@ scope.onmessage = async (event) => {
           const out = await evaluateCad(oc, cad, r.cadContentHash, {
             analysisSurface: request,
             features,
+            assets,
           });
           if (!out.analysisSurface) throw new Error('analysis-surface-missing');
           return out.analysisSurface;
@@ -197,6 +199,7 @@ scope.onmessage = async (event) => {
         spotWelds: async (cad) => {
           const { evaluation, meshes } = await evaluateCad(oc, cad, r.cadContentHash, {
             features,
+            assets,
           });
           return {
             rows: evaluation.status === 'ok' ? (evaluation.spotWelds ?? []) : [],
@@ -218,7 +221,7 @@ scope.onmessage = async (event) => {
       const op = insertFacetSolid(topology.shell, id);
       const cad = applyCadOperation(r.cad, op),
         hash = cadContentHash(cad);
-      const { evaluation, meshes } = await evaluateCad(oc, cad, hash, { features });
+      const { evaluation, meshes } = await evaluateCad(oc, cad, hash, { features, assets });
       if (evaluation.status !== 'ok' || op.type !== 'insertFeatures')
         throw Error('reconstruction-kernel');
       let volume = 0;
