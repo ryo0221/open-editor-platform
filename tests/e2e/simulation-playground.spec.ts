@@ -4322,6 +4322,17 @@ test('adopt a solved generation into the CAD, undo it, and record it once saved 
   await surface.getByRole('tab', { name: '設計履歴' }).click();
   await expect(decisions).toHaveAttribute('data-generation', 'G1');
   await expect(decisions).toHaveAttribute('data-applied', 'false');
+  // #308: both generations were solved on this page, so their own fields are compared.
+  const pane = (side: 'a' | 'b') =>
+    view.getByRole('region', { name: '2世代の3D比較' }).locator(`[data-side="${side}"]`);
+  await expect(pane('a')).toHaveAttribute('data-generation', 'G0');
+  await expect(pane('b')).toHaveAttribute('data-generation', 'G1');
+  for (const side of ['a', 'b'] as const) {
+    await expect(pane(side)).toHaveAttribute('data-shown', 'fields', { timeout: 120_000 });
+    await expect(pane(side)).not.toHaveAttribute('data-missing-fields');
+  }
+  await view.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('design-fields.png'), fullPage: true });
   await adopt();
   // One Undo takes the adoption back; nothing was recorded.
   await undoStudyAdoption(page);
@@ -4373,6 +4384,10 @@ test('adopt a solved generation into the CAD, undo it, and record it once saved 
   await expect(decisions).toHaveAttribute('data-applied', 'true');
   await expect(decisions.locator('[data-state="pending"]')).toHaveCount(0);
   await expect(history.locator('li')).toHaveCount(1);
+  // The fields were this page's memory: after the reload the shapes are shown and it says why.
+  await expect(pane('b')).toHaveAttribute('data-missing-fields', 'no-fields', {
+    timeout: 120_000,
+  });
   expect(
     await page.evaluate(() =>
       Object.keys(localStorage).filter((k) => k.startsWith('design-adoption-pending')),

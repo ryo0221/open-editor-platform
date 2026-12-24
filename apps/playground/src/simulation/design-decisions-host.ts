@@ -5,6 +5,7 @@ import {
   recordAdoption,
   recordRejection,
   type DesignRecord,
+  type DesignVersion,
   type ResolvedDesignInputs,
 } from '@editor-platform/simulation-core';
 import {
@@ -17,8 +18,10 @@ import {
   dropPendingAdoption,
   keepPendingAdoption,
   pendingAdoption,
+  type PendingAdoption,
   settleAdoption,
 } from './design-adoption-host';
+import { storedDesignRecord } from './design-requirement';
 import { designRunEndText, designStageLabels } from './design-run-panel';
 import { runDesignGenerations, type DesignRunPorts } from './design-runner';
 import type { StoredArtifact } from '../model';
@@ -48,6 +51,42 @@ export function savedAdoptions(
   );
 }
 
+/** The record holds the adoption that was saved as this CAD version. */
+export const adoptionRecorded = (record: DesignRecord | undefined, cadAfter: DesignVersion) =>
+  !!record?.decisions.some(
+    (d) =>
+      d.action === 'adopted' &&
+      d.cadAfter.artifactId === cadAfter.artifactId &&
+      d.cadAfter.versionId === cadAfter.versionId &&
+      d.cadAfter.contentHash === cadAfter.contentHash,
+  );
+/**
+ * Writes the adoption of a saved CAD version to the record, unless the storage already holds a
+ * record with it. True only once a stored record holds it. The page's own record is not taken
+ * for that: a write that failed leaves it holding what was never stored, so a record that
+ * already shows the adoption is written once more rather than believed.
+ */
+export async function writeAdoption(
+  pending: Pick<PendingAdoption, 'generationId' | 'evaluationId'>,
+  cadAfter: DesignVersion,
+  ports: {
+    /** The record as the storage last confirmed it. */
+    confirmed(): DesignRecord | undefined;
+    /** The record as the page holds it now; nothing once it cannot be written. */
+    read(): DesignRecord | undefined;
+    save(record: DesignRecord): Promise<boolean>;
+    at(): string;
+  },
+): Promise<boolean> {
+  if (adoptionRecorded(ports.confirmed(), cadAfter)) return true;
+  // Read right before the write: the adoption is added to the record as it is now.
+  const now = ports.read();
+  if (!now) return false;
+  const next = adoptionRecorded(now, cadAfter)
+    ? now
+    : recordAdoption(now, { ...pending, cadAfter, actor: null, at: ports.at() });
+  return ports.save(next);
+}
 const recheckMs = 2000;
 const retryMs = 6000;
 
@@ -63,6 +102,8 @@ export function useDesignDecisions(host: {
   save(record: DesignRecord): Promise<boolean>;
   /** Solves a candidate; left out while the analysis cannot run. */
   solve?: DesignRunPorts['solve'];
+  /** Receives a re-evaluation's solved run, for the Host to keep its fields. */
+  solved?: DesignRunPorts['solved'];
   /** The record's base CAD Artifact as stored now: the draft an adoption changes, its versions. */
   cad?: StoredArtifact;
   /** The analysis that keeps the record: what an applied adoption is remembered under. */
@@ -107,25 +148,14 @@ export function useDesignDecisions(host: {
     recording.current = true;
     void (async () => {
       try {
-        // Read again right before the write; the adoption is added to the record as it is now.
-        const at = now.current.read();
-        if (!at) throw Error('read-only');
-        const already = at.record.decisions.some(
-          (d) => d.action === 'adopted' && d.cadAfter.versionId === settled.cadAfter.versionId,
-        );
-        if (
-          !already &&
-          !(await now.current.save(
-            recordAdoption(at.record, {
-              generationId: waiting.generationId,
-              evaluationId: waiting.evaluationId,
-              cadAfter: settled.cadAfter,
-              actor: null,
-              at: new Date().toISOString(),
-            }),
-          ))
-        )
-          throw Error('not-saved');
+        const { analysisId, written } = now.current;
+        const done = await writeAdoption(waiting, settled.cadAfter, {
+          confirmed: () => storedDesignRecord(written(analysisId)),
+          read: () => now.current.read()?.record,
+          save: (record) => now.current.save(record),
+          at: () => new Date().toISOString(),
+        });
+        if (!done) throw Error('not-saved');
         dropPendingAdoption(host.analysisId);
         setNotice({
           ok: true,
@@ -208,6 +238,7 @@ export function useDesignDecisions(host: {
                 read: () => now.current.read(),
                 save: (record) => now.current.save(record),
                 solve: (candidate, stop, say) => now.current.solve!(candidate, stop, say),
+                solved: (...run) => now.current.solved?.(...run),
                 id: () => `E-${crypto.randomUUID()}`,
                 now: () => new Date().toISOString(),
                 progress: (p) =>

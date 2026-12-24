@@ -54,6 +54,12 @@ export interface DesignRunPorts {
     signal: AbortSignal,
     progress: (progress: RunProgress) => void,
   ): Promise<StudyRun>;
+  /**
+   * #308: the run of an evaluation that ended with a result, told right before the record with
+   * that result is saved. Its fields are the Host's to keep for the 3D comparison; the record
+   * holds none.
+   */
+  solved?(evaluationId: string, inputHash: string, run: StudyRun): void;
   /** A new evaluation id, unique in the record. */
   id(): string;
   now(): string;
@@ -92,6 +98,8 @@ async function attempt(
   resolved: ResolvedDesignInputs,
   generation: DesignGeneration,
   signal: AbortSignal,
+  /** Receives the run when one came back in time. */
+  kept: { run?: StudyRun },
 ): Promise<DesignOutcome> {
   const say = (stage: DesignRunProgress['stage'], level?: number) =>
     ports.progress?.({ generationId: generation.id, stage, ...(level ? { level } : {}) });
@@ -121,6 +129,7 @@ async function attempt(
     if (signal.aborted) return { status: 'cancelled', reasons: ['user'] };
     if (late) return { status: 'budget-exceeded', reasons: ['time-limit'] };
     say('judge');
+    kept.run = run;
     const outcome = designOutcome(candidate.request.analysis, run);
     // The shape was inspected with one kernel build; a run on another did not solve that shape.
     if ('run' in outcome && outcome.run.inputs.kernelBuild !== generation.geometry.kernelBuild)
@@ -177,7 +186,8 @@ export async function runDesignGenerations(
       if (begun.record !== now.record && !(await ports.save(begun.record))) return end('not-saved');
       if (!begun.started) return end('evaluation-limit');
       const generation = begun.record.generations.find((g) => g.id === generationId)!;
-      const outcome = await attempt(ports, begun.record, now.resolved, generation, signal);
+      const kept: { run?: StudyRun } = {};
+      const outcome = await attempt(ports, begun.record, now.resolved, generation, signal, kept);
       // The record may have been saved again meanwhile (an edited requirement): end the row there.
       const latest = ports.read();
       if (!latest) return end('refused', 'unavailable');
@@ -187,6 +197,11 @@ export async function runDesignGenerations(
       } catch (e) {
         return end('refused', e instanceof Error ? e.message : String(e));
       }
+      const made = finished.generations
+        .find((g) => g.id === generationId)
+        ?.evaluations.find((e) => e.id === evaluationId);
+      if (kept.run && made && (made.status === 'evaluated' || made.status === 'held'))
+        ports.solved?.(evaluationId, made.inputHash, kept.run);
       if (!(await ports.save(finished))) return end('not-saved');
       attempted.push(generationId);
       if (outcome.status === 'cancelled') return end('cancelled');
