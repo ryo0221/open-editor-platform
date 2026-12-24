@@ -33,6 +33,8 @@ import {
   stateLabel,
   verdictMark,
 } from './design-chart';
+import { DesignCompare3D } from './design-compare-3d';
+import type { GenerationViewSource } from './design-view';
 
 const charted: MeasureName[] = ['mass', 'max-displacement', 'yield-safety-factor'];
 const origins: Record<DesignGeneration['origin'], string> = {
@@ -51,11 +53,13 @@ const raw = (value: number | null | undefined) =>
   value === null || value === undefined ? { 'data-missing': '' } : { 'data-value': String(value) };
 
 export { designSelection, type DesignCompareSelection } from './design-chart';
+export type { GenerationViewSource } from './design-view';
 
 export function DesignCompare({
   record,
   resolved,
   synthetic,
+  view3d,
   selection: controlled,
   onSelection,
 }: {
@@ -63,6 +67,11 @@ export function DesignCompare({
   resolved: ResolvedDesignInputs;
   /** The record is an example made by hand: said on screen, and never offered for adoption. */
   synthetic?: boolean;
+  /**
+   * With it, the two compared generations are shown in 3D. The material is the Host's, addressed
+   * by the record's Artifact and version.
+   */
+  view3d?: { recordId: string; recordVersion: string; source: GenerationViewSource };
   selection?: DesignCompareSelection;
   onSelection?(selection: DesignCompareSelection): void;
 }) {
@@ -163,6 +172,18 @@ export function DesignCompare({
           </label>
         ))}
       </div>
+
+      {view3d && (
+        <DesignCompare3D
+          record={record}
+          resolved={resolved}
+          recordId={view3d.recordId}
+          recordVersion={view3d.recordVersion}
+          source={view3d.source}
+          a={selection.a}
+          b={selection.b}
+        />
+      )}
 
       <div className="design-compare-charts">
         {series.map((s) => {

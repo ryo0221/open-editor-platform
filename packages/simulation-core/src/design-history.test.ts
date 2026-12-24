@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyCadOperation } from '@editor-platform/cad-core';
+import { applyCadOperation, cadContentHash } from '@editor-platform/cad-core';
 import {
   adoptionCheck,
   compareGenerations,
@@ -9,6 +9,7 @@ import {
   designRecordFixtures,
   displayMeasure,
   evaluationHistory,
+  generationCad,
   generationState,
   historyLeaves,
   historyPath,
@@ -375,5 +376,61 @@ describe('a measure as shown', () => {
     });
     for (const missing of [null, undefined, Number.NaN])
       expect(displayMeasure('mass', missing)).toEqual({ text: '—', unit: 'g', shown: undefined });
+  });
+});
+
+describe('the CAD content of a generation, for looking at it', () => {
+  it('makes the recorded content again and nothing else', () => {
+    const { record, resolved } = designRecordFixtures();
+    const base = resolved.base.cad;
+    const made = generationCad(record, base, 'G2');
+    if (!made.ok) throw Error(made.reason);
+    expect(made.contentHash).toBe(generation(record, 'G2').cadContentHash);
+    expect(cadContentHash(made.cad)).toBe(made.contentHash);
+    expect(made.cad.parameters.find((p) => p.id === 'W')!.value).toBe(74);
+    expect(cadContentHash(base)).toBe(record.base.cad.contentHash);
+    expect(generationCad(record, base, 'G4')).toEqual({ ok: false, reason: 'shape-not-made' });
+    expect(generationCad(record, base, 'none')).toEqual({
+      ok: false,
+      reason: 'unknown-generation',
+    });
+  });
+
+  it('still shows a generation that the ranges of today leave out', () => {
+    const { record, resolved } = designRecordFixtures({ solved: true });
+    const variables = structuredClone(record.variables);
+    variables[0].min = 78;
+    const narrow = confirmDesignRequirement(
+      updateDesignRequirement(record, { variables }),
+      null,
+      at,
+    );
+    // It can no longer be evaluated or adopted, and its recorded shape is unchanged.
+    expect(evaluationHistory(narrow, resolved, 'G2').outOfRange).toBe(true);
+    expect(adoptionCheck(narrow, resolved, resolved.base.cad, 'G2')).toMatchObject({ ok: false });
+    expect(generationCad(narrow, resolved.base.cad, 'G2')).toMatchObject({
+      ok: true,
+      contentHash: generation(narrow, 'G2').cadContentHash,
+    });
+  });
+
+  it('draws nothing for another base or a content that is not the recorded one', () => {
+    const { record, resolved } = designRecordFixtures();
+    const other = applyCadOperation(resolved.base.cad, {
+      type: 'setParameter',
+      parameterId: 'W',
+      value: 81,
+    });
+    expect(generationCad(record, other, 'G2')).toEqual({ ok: false, reason: 'base' });
+    generation(record, 'G2').cadContentHash = 'another-content';
+    expect(generationCad(record, resolved.base.cad, 'G2')).toEqual({
+      ok: false,
+      reason: 'not-reproduced',
+    });
+    generation(record, 'G1').values = [80];
+    expect(generationCad(record, resolved.base.cad, 'G1')).toEqual({
+      ok: false,
+      reason: 'not-reproduced',
+    });
   });
 });
