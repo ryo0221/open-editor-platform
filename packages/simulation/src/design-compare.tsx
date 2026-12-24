@@ -4,7 +4,7 @@
  * difference of the two chosen generations. Read-only: nothing here changes the record or a CAD
  * document, and every value shown is the record's, through `displayMeasure`.
  */
-import { useMemo, useState, type KeyboardEvent } from 'react';
+import { useCallback, useMemo, useState, type KeyboardEvent } from 'react';
 import {
   compareGenerations,
   displayMeasure,
@@ -13,11 +13,13 @@ import {
   historyLeaves,
   historyPath,
   metricSeries,
+  playback,
   requirementLine,
   type DesignGeneration,
   type DesignRecord,
   type GenerationState,
   type MeasureName,
+  type PlaybackEvent,
   type ResolvedDesignInputs,
 } from '@editor-platform/simulation-core';
 import {
@@ -34,6 +36,7 @@ import {
   verdictMark,
 } from './design-chart';
 import { DesignCompare3D } from './design-compare-3d';
+import { DesignReplay } from './design-replay';
 import type { GenerationViewSource } from './design-view';
 
 const charted: MeasureName[] = ['mass', 'max-displacement', 'yield-safety-factor'];
@@ -60,6 +63,7 @@ export function DesignCompare({
   resolved,
   synthetic,
   view3d,
+  replayIntervalMs,
   selection: controlled,
   onSelection,
 }: {
@@ -72,6 +76,8 @@ export function DesignCompare({
    * by the record's Artifact and version.
    */
   view3d?: { recordId: string; recordVersion: string; source: GenerationViewSource };
+  /** The pause between generations while playing (2 s by default). */
+  replayIntervalMs?: number;
   selection?: DesignCompareSelection;
   onSelection?(selection: DesignCompareSelection): void;
 }) {
@@ -98,6 +104,27 @@ export function DesignCompare({
       issue: evaluationHistory(record, resolved, path[0].id).conditionsIssue,
     };
   }, [record, resolved, selection]);
+  // Replay moves the compared pair along the branch: each generation beside the one before it.
+  // It is this view's state only, and the same pair the selectors and the charts show.
+  const [playing, setPlaying] = useState(false);
+  const replay = useCallback(
+    (event: PlaybackEvent) => {
+      if (!selection) return;
+      const ids = historyPath(record, selection.leaf).map((g) => g.id);
+      const next = playback(
+        { path: ids, index: Math.max(ids.indexOf(selection.b), 0), playing },
+        event,
+      );
+      setPlaying(next.playing);
+      const b = ids[next.index];
+      const moved = { leaf: selection.leaf, a: ids[Math.max(next.index - 1, 0)], b };
+      if (b !== selection.b || (event.type !== 'stop' && moved.a !== selection.a)) {
+        setOwn(moved);
+        onSelection?.(moved);
+      }
+    },
+    [record, selection, playing, onSelection],
+  );
   if (!selection || !view) return <p className="simulation-note">世代がありません。</p>;
   const { path, states, series, issue } = view;
   const select = (next: DesignCompareSelection) => {
@@ -172,6 +199,15 @@ export function DesignCompare({
           </label>
         ))}
       </div>
+
+      <DesignReplay
+        record={record}
+        resolved={resolved}
+        path={path}
+        state={{ path: ids, index: Math.max(ids.indexOf(selection.b), 0), playing }}
+        dispatch={replay}
+        intervalMs={replayIntervalMs}
+      />
 
       {view3d && (
         <DesignCompare3D

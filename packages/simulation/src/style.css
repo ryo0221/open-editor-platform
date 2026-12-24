@@ -605,3 +605,57 @@
   gap: 4px;
   min-height: 28px;
 }
+
+/* Replay of a design history: the controls and what the shown generation changed. */
+.design-replay {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.design-replay-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.design-replay-controls button,
+.design-replay-controls select {
+  font: inherit;
+  min-height: 32px;
+}
+.design-replay-step {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+}
+.design-replay-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 0;
+}
+.design-replay-changes th,
+.design-replay-changes td {
+  white-space: nowrap;
+}
+.design-replay-changes .design-replay-reason {
+  white-space: normal;
+  text-align: left;
+  min-width: 10em;
+}
+.design-replay-proposal {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 10px;
+  margin: 0;
+  font-size: 0.85rem;
+}
+.design-replay-proposal dt {
+  color: var(--muted, #667085);
+}
+.design-replay-proposal dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
