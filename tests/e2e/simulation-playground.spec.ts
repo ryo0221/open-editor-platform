@@ -2919,6 +2919,116 @@ test('rounded SIMP STEP adoption, Undo, Redo and reanalysis', async ({ page }) =
   }
   doc.mesh.size = 15;
   doc.mesh.minSize = 12;
+  await verifyRoundedRun(page, doc, empty);
+  expect(errors).toEqual([]);
+});
+
+test('rounded cavity pair STEP adoption and Undo', async ({ page }) => {
+  const dir = process.env.CAD_ROUND_MULTI_DIR;
+  test.skip(!dir, 'round-multi.py fixtures required');
+  await page.goto('/');
+  await create(page, 'cad');
+  await cadReady(page);
+  const origin = new URL(page.url()).origin;
+  const { readFile } = await import('node:fs/promises');
+  const response = await page.request.post(origin + '/__simp-round', {
+    headers: { Origin: origin },
+    data: JSON.parse(await readFile(dir + '/multi.input.json', 'utf8')),
+    timeout: 120000,
+  });
+  expect(response.ok()).toBeTruthy();
+  const result = await response.json();
+  expect(result.parts).toHaveLength(2);
+  expect(result.volume).toBeCloseTo(11460, 3);
+  const count = async () =>
+    ((await nativeArtifact(page)).draft.content as CadDocument).bodies.length;
+  const initial = await count();
+  for (const [i, part] of result.parts.entries()) {
+    await page.getByLabel('STEP file', { exact: true }).setInputFiles({
+      name: 'body-' + i + '.step',
+      mimeType: 'model/step',
+      buffer: Buffer.from(part.step),
+    });
+    await page.getByText('Insert body', { exact: true }).click();
+    await cadReady(page);
+    await expect.poll(count).toBe(initial + i + 1);
+  }
+  await page.getByRole('button', { name: 'Fit view' }).click();
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+  await page.screenshot({ path: test.info().outputPath('pair.png') });
+  await undoStudyAdoption(page);
+  expect(await count()).toBe(initial + 1);
+  await page.screenshot({ path: test.info().outputPath('cavity.png') });
+});
+
+for (const [name, size, fixed, tip] of [
+  ['multi0', 8, [-15, 0, 0, 400], [15, 0, 1.2930557, 348.2777714]],
+  ['cross0', 4, [-10, 0, 0, 200], [10, -1.105438, 0, 177.8912408]],
+  ['multi1', 6, [33.7589417, 5.8192063, 0, 192], [33.7589417, 5.8192063, 5, 192]],
+  ['double0', 7, [-25, 0, 0, 400], [25, 0, 1.6864122, 332.5435114]],
+  ['multi0-offset', 8, [-15, 0, 0, 400], [15, 0, 1.3056816, 347.7727368]],
+  ['cross0-offset', 4, [-10, 0, 0, 200], [10, -1.1161359, 0, 177.6772816]],
+  ['multi1-offset', 6, [33.7591215, 5.8193411, 0, 192], [33.7591215, 5.8193411, 5, 192]],
+  ['double0-offset', 7, [-25, 0, 0, 400], [25, 0, 1.7028091, 331.8876366]],
+] as const)
+  test('rounded solid reanalysis ' + name, async ({ page }) => {
+    const dir = process.env.CAD_ROUND_MULTI_DIR;
+    test.skip(!dir, 'round-multi.py and round-boundary.py required');
+    test.setTimeout(600000);
+    await page.goto('/');
+    await create(page, 'cad');
+    await cadReady(page);
+    await page.getByLabel('STEP file', { exact: true }).setInputFiles(dir + '/' + name + '.step');
+    await page.getByText('Insert body', { exact: true }).click();
+    await cadReady(page);
+    const cad = (await nativeArtifact(page)).draft.content as CadDocument;
+    await save(page, 1);
+    await page.reload();
+    await cadReady(page);
+    const surface = page.getByRole('region', { name: 'Structural analysis' });
+    const type = page.getByLabel('Artifact type', { exact: true });
+    if (!(await type.isVisible()))
+      await page.getByRole('button', { name: 'Toggle library', exact: true }).click();
+    await type.selectOption('simulation');
+    const part = page.getByLabel('Part to analyse', { exact: true });
+    const choice = part.locator('option').filter({ hasText: name });
+    await part.selectOption((await choice.getAttribute('value'))!);
+    await page.getByRole('button', { name: '＋ New artifact' }).click();
+    await expect(surface.getByText('Click faces in the view to select them.')).toBeVisible({
+      timeout: 120000,
+    });
+    const empty = await nativeArtifact(page);
+    const { doc } = optimizationFixture();
+    doc.source = (empty.draft.content as SimulationDocument).source;
+    const body = cad.bodies.find((b) => b.id === doc.source.bodyId)!;
+    const hash = cad.assets.find((a) => a.kind === 'normalized-brep')!.sha256;
+    doc.materials[0]!.poissonsRatio = 0;
+    doc.materials[0]!.youngsModulus = 210000;
+    const pull = doc.loads[0]!;
+    if (pull.kind !== 'force') throw Error('force');
+    pull.force = name.startsWith('multi1') ? [0, 0, 500] : [500, 0, 0];
+    for (const [idx, load] of [doc.constraints[0]!, pull].entries()) {
+      if (!('targets' in load)) throw Error('targets');
+      const t = load.targets[0]!;
+      const nums = idx ? tip : fixed;
+      t.ref.featureId = body.resultFeatureId!;
+      t.ref.hint = { centroid: [nums[0], nums[1], nums[2]], size: nums[3] };
+      t.ref.name = [['brep', hash, nums.map((x) => x.toFixed(7)).join(',')]];
+    }
+    doc.mesh.size = size;
+    doc.mesh.minSize = size * 0.6;
+    await verifyRoundedRun(page, doc, empty);
+  });
+
+async function verifyRoundedRun(
+  page: Page,
+  doc: SimulationDocument,
+  empty: Awaited<ReturnType<typeof nativeArtifact>>,
+) {
+  const surface = page.getByRole('region', { name: 'Structural analysis' });
   await importJson(page, 'rounded-analysis.json', {
     ...empty,
     name: 'Rounded analysis',
@@ -2970,46 +3080,4 @@ test('rounded SIMP STEP adoption, Undo, Redo and reanalysis', async ({ page }) =
     );
     await page.screenshot({ path: test.info().outputPath(value + '.png') });
   }
-  expect(errors).toEqual([]);
-});
-
-test('rounded cavity pair STEP adoption and Undo', async ({ page }) => {
-  const dir = process.env.CAD_ROUND_MULTI_DIR;
-  test.skip(!dir, 'round-multi.py fixtures required');
-  await page.goto('/');
-  await create(page, 'cad');
-  await cadReady(page);
-  const origin = new URL(page.url()).origin;
-  const { readFile } = await import('node:fs/promises');
-  const response = await page.request.post(origin + '/__simp-round', {
-    headers: { Origin: origin },
-    data: JSON.parse(await readFile(dir + '/multi.input.json', 'utf8')),
-    timeout: 120000,
-  });
-  expect(response.ok()).toBeTruthy();
-  const result = await response.json();
-  expect(result.parts).toHaveLength(2);
-  expect(result.volume).toBeCloseTo(11460, 3);
-  const count = async () =>
-    ((await nativeArtifact(page)).draft.content as CadDocument).bodies.length;
-  const initial = await count();
-  for (const [i, part] of result.parts.entries()) {
-    await page.getByLabel('STEP file', { exact: true }).setInputFiles({
-      name: 'body-' + i + '.step',
-      mimeType: 'model/step',
-      buffer: Buffer.from(part.step),
-    });
-    await page.getByText('Insert body', { exact: true }).click();
-    await cadReady(page);
-    await expect.poll(count).toBe(initial + i + 1);
-  }
-  await page.getByRole('button', { name: 'Fit view' }).click();
-  await page.evaluate(
-    () =>
-      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
-  );
-  await page.screenshot({ path: test.info().outputPath('pair.png') });
-  await undoStudyAdoption(page);
-  expect(await count()).toBe(initial + 1);
-  await page.screenshot({ path: test.info().outputPath('cavity.png') });
-});
+}

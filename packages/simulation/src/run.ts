@@ -524,6 +524,7 @@ export async function runStudy(
     preparationHash: simulationPreparationHash(doc.preparation),
     kernelBuild: env.builds.kernel,
   };
+  let seedImported = false;
   const settingsList = convergenceLevelSettings(doc.mesh, study.convergence.levels);
   // Steady thermal studies are solved in the browser only (A2); a modal one there on smaller
   // meshes. VS11d-3: a transient one on a Host that solves them, without radiation between faces.
@@ -785,7 +786,7 @@ export async function runStudy(
         face: peakFace,
         maxEdgeMm: Math.max(settings.minSize, Math.min(settings.size / 2, focus[3] * 0.65)),
       });
-    const result = await env.surface(cad, {
+    const surfaceRequest = {
       bodyId: doc.source.bodyId,
       deflectionMm: runDeflectionMm(settings.minSize),
       clampDeflection: true,
@@ -793,9 +794,11 @@ export async function runStudy(
       minEdgeMm: settings.minSize,
       faceSizes,
       preparation,
-    });
+    };
+    const seededRequest = { ...surfaceRequest, seedFaces: true, angularDeflectionRad: 1.3 };
+    const result = await env.surface(cad, seedImported ? seededRequest : surfaceRequest);
     if (!('surface' in result)) return failed('surface', result.code, level);
-    const surface = result.surface;
+    let surface = result.surface;
     if (!sameTable(surface.bodyTopology, table))
       return failed('table-mismatch', 'the kernel evaluated another body table', level);
 
@@ -862,7 +865,30 @@ export async function runStudy(
             return failed('mesh-quality', 'reference refinement stalled', level);
         }
       }
-      const original = conditioned ? undefined : (exact ?? env.mesh(surface, sizing));
+      let original = conditioned ? undefined : (exact ?? env.mesh(surface, sizing));
+      // Long fillet strips can turn a dense fan of boundary points into slivers.
+      // Rebuild the surface on the same BRep and retain the chord and size limits.
+      if (
+        !seedImported &&
+        !exact &&
+        original &&
+        study.kind === 'linear-static' &&
+        cad.assets.length
+      ) {
+        const body = cad.bodies.find((b) => b.id === doc.source.bodyId);
+        const placed = cad.features.find((f) => f.id === body?.resultFeatureId);
+        const imported =
+          placed?.type === 'transform' &&
+          cad.features.some((f) => f.id === placed.inputFeatureIds[0] && f.type === 'imported');
+        if (imported && meshShapeQuality(original.mesh).below.length) {
+          const retry = await env.surface(cad, seededRequest);
+          if ('surface' in retry && sameTable(retry.surface.bodyTopology, table)) {
+            surface = retry.surface;
+            original = env.mesh(surface, sizing);
+            seedImported = true;
+          }
+        }
+      }
       if (
         !conditioned &&
         level === 0 &&
