@@ -4,7 +4,7 @@
  * Host starts re-evaluations, applies adoptions through the ordinary CAD review and saves; these
  * functions only say what is allowed and build the next record.
  */
-import type { CadDocument } from '@editor-platform/cad-core';
+import { cadContentHash, parameterValues, type CadDocument } from '@editor-platform/cad-core';
 import {
   adoptionBasis,
   designCandidate,
@@ -104,61 +104,78 @@ export interface AdoptionReview {
   provenance: 'solved' | 'synthetic';
   verdict: DesignVerdict;
   measures: DesignMeasures;
-  /** Every design variable, from the draft's value to the generation's. */
+  /** Every design variable, from the value the draft holds now to the generation's. */
   dimensions: { parameterId: string; name: string; unit: 'mm'; from: number; to: number }[];
 }
-/** What the confirmation shows before 「CADに採用」, or why there is nothing to confirm. */
-export function adoptionReview(
+/** What a confirmation was opened on: the evaluation and the very draft it was shown against. */
+export interface OpenedAdoption {
+  generationId: string;
+  evaluationId: string;
+  draftHash: string;
+}
+/**
+ * Opens the confirmation before 「CADに採用」, or says why there is nothing to confirm. It goes
+ * through the same gate as the entry (read-only, a running re-evaluation, an unsaved adoption,
+ * the shared adoption check). The dimensions' present values are read from the draft itself, by
+ * parameter id: a draft they cannot be read from is not confirmed.
+ */
+export function openAdoption(
   record: DesignRecord,
   resolved: ResolvedDesignInputs,
-  cad: CadDocument,
   generationId: string,
-): { ok: true; review: AdoptionReview } | { ok: false; reason: string } {
-  const check = adoptionCheck(record, resolved, cad, generationId);
-  if (!check.ok) return check;
+  context: DecisionContext,
+): { ok: true; opened: OpenedAdoption; review: AdoptionReview } | { ok: false; reason: string } {
+  const gate = decisionGates(record, resolved, generationId, context).adopt;
+  if (!gate.ok) return gate;
+  const cad = context.cad!;
   const g = record.generations.find((x) => x.id === generationId)!;
-  const e = g.evaluations.find((x) => x.id === check.evaluationId)!;
-  const from =
-    check.basis.kind === 'adopted'
-      ? record.generations.find(
-          (x) => x.id === (check.basis as { generationId: string }).generationId,
-        )
-      : undefined;
+  const e = g.evaluations.find((x) => x.id === gate.evaluationId)!;
+  const held = parameterValues(cad);
+  const dimensions: AdoptionReview['dimensions'] = [];
+  for (const [i, v] of record.variables.entries()) {
+    const now = held.get(v.parameterId);
+    if (!now || now.type !== 'length' || !Number.isFinite(now.value))
+      return { ok: false, reason: 'dimension' };
+    dimensions.push({
+      parameterId: v.parameterId,
+      name: v.name,
+      unit: v.unit,
+      from: now.value,
+      to: g.values[i],
+    });
+  }
   return {
     ok: true,
+    opened: { generationId, evaluationId: e.id, draftHash: cadContentHash(cad) },
     review: {
       generationId,
       evaluationId: e.id,
       provenance: e.provenance,
       verdict: e.verdict,
       measures: structuredClone(e.measures),
-      dimensions: record.variables.map((v, i) => ({
-        parameterId: v.parameterId,
-        name: v.name,
-        unit: v.unit,
-        from: from ? from.values[i] : v.initial,
-        to: g.values[i],
-      })),
+      dimensions,
     },
   };
 }
 
 /**
- * The check right before apply. The confirmation was opened on one evaluation: if the generation
- * was evaluated again since (and now holds, fails, or simply has another current evaluation), or
- * the draft moved, nothing is applied.
+ * Whether an opened confirmation still stands: shown while it is open, checked at the press and
+ * checked again by the Host right before apply. Everything that closes the entry closes it too,
+ * and it holds only for the evaluation and the draft it was opened on: a generation evaluated
+ * again since, or a draft that moved (even to another known version), applies nothing.
  */
 export function confirmAdoption(
   record: DesignRecord,
   resolved: ResolvedDesignInputs,
-  cad: CadDocument,
-  opened: { generationId: string; evaluationId: string },
+  opened: OpenedAdoption,
+  context: DecisionContext,
 ): DecisionGate {
-  const check = adoptionCheck(record, resolved, cad, opened.generationId);
-  if (!check.ok) return check;
-  return check.evaluationId === opened.evaluationId
-    ? { ok: true }
-    : { ok: false, reason: 'evaluation-changed' };
+  const now = openAdoption(record, resolved, opened.generationId, context);
+  if (!now.ok) return now;
+  if (now.opened.evaluationId !== opened.evaluationId)
+    return { ok: false, reason: 'evaluation-changed' };
+  if (now.opened.draftHash !== opened.draftHash) return { ok: false, reason: 'draft-changed' };
+  return { ok: true };
 }
 
 function withDecision(record: DesignRecord, decision: DesignDecision): DesignRecord {

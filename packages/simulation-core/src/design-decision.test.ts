@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyCadOperation, cadContentHash } from '@editor-platform/cad-core';
 import {
-  adoptionReview,
   appliedGeneration,
   confirmAdoption,
   confirmDesignRequirement,
@@ -11,6 +10,7 @@ import {
   designRecordFixtures,
   evaluationHistory,
   generationCad,
+  openAdoption,
   recordAdoption,
   recordRejection,
   updateDesignRequirement,
@@ -125,11 +125,13 @@ describe('the entries of a generation', () => {
 });
 
 describe('the confirmation', () => {
-  it('shows what changes, from the draft as it is', () => {
+  it('shows what changes, from the values the draft holds', () => {
     const { record, resolved } = designRecordFixtures({ solved: true });
-    const first = adoptionReview(record, resolved, resolved.base.cad, 'G2');
+    const cad = resolved.base.cad;
+    const first = openAdoption(record, resolved, 'G2', { cad });
     expect(first).toMatchObject({
       ok: true,
+      opened: { generationId: 'G2', evaluationId: 'E-G2-1', draftHash: cadContentHash(cad) },
       review: {
         evaluationId: 'E-G2-1',
         provenance: 'solved',
@@ -142,7 +144,7 @@ describe('the confirmation', () => {
     });
     // After G2 was adopted and saved, G1 is reviewed from G2.
     const next = adopted(record, resolved, 'G2', 'cad-v2');
-    expect(adoptionReview(next.record, next.resolved, next.cad, 'G1')).toMatchObject({
+    expect(openAdoption(next.record, next.resolved, 'G1', { cad: next.cad })).toMatchObject({
       ok: true,
       review: {
         dimensions: [
@@ -151,17 +153,48 @@ describe('the confirmation', () => {
         ],
       },
     });
-    expect(adoptionReview(record, resolved, resolved.base.cad, 'G3')).toEqual({
+    expect(openAdoption(record, resolved, 'G3', { cad })).toEqual({
       ok: false,
       reason: 'not-passing',
     });
   });
 
+  it("reads the present values from the draft, not from the variables' initial values", () => {
+    const { record, resolved } = designRecordFixtures({ solved: true });
+    const variables = structuredClone(record.variables);
+    variables[0].initial = 90;
+    const moved = confirmDesignRequirement(
+      updateDesignRequirement(record, { variables }),
+      null,
+      at,
+    );
+    const review = openAdoption(moved, resolved, 'G2', { cad: resolved.base.cad });
+    // The base CAD is 80 mm wide whatever the record calls initial.
+    expect(review).toMatchObject({
+      ok: true,
+      review: { dimensions: [{ parameterId: 'W', from: 80, to: 74 }, { parameterId: 'T' }] },
+    });
+  });
+
+  it('opens nothing through a closed entry', () => {
+    const { record, resolved } = designRecordFixtures({ solved: true });
+    const cad = resolved.base.cad;
+    for (const [context, reason] of [
+      [{ cad, readOnly: true }, 'read-only'],
+      [{ cad, running: 'G1' }, 'running'],
+      [{ cad, pending: 'G1' }, 'pending'],
+      [{}, 'no-draft'],
+    ] as const)
+      expect(openAdoption(record, resolved, 'G2', context)).toEqual({ ok: false, reason });
+  });
+
   it('refuses when the generation was evaluated again while it was open', () => {
     const { record, resolved } = designRecordFixtures({ solved: true });
     const cad = resolved.base.cad;
-    const opened = { generationId: 'G2', evaluationId: 'E-G2-1' };
-    expect(confirmAdoption(record, resolved, cad, opened)).toEqual({ ok: true });
+    const first = openAdoption(record, resolved, 'G2', { cad });
+    if (!first.ok) throw Error(first.reason);
+    const { opened } = first;
+    expect(confirmAdoption(record, resolved, opened, { cad })).toEqual({ ok: true });
     // The re-evaluation came back held: the stress did not converge.
     const held = structuredClone(record);
     const g = generation(held, 'G2');
@@ -178,7 +211,7 @@ describe('the confirmation', () => {
         reasons: ['stress-not-converged'],
       }),
     );
-    expect(confirmAdoption(held, resolved, cad, opened)).toEqual({
+    expect(confirmAdoption(held, resolved, opened, { cad })).toEqual({
       ok: false,
       reason: 'not-passing',
     });
@@ -186,15 +219,54 @@ describe('the confirmation', () => {
     const again = structuredClone(record);
     const e = structuredClone(generation(again, 'G2').evaluations[0]);
     generation(again, 'G2').evaluations.push({ ...e, id: 'E-G2-2', requestId: 'again' });
-    expect(confirmAdoption(again, resolved, cad, opened)).toEqual({
+    expect(confirmAdoption(again, resolved, opened, { cad })).toEqual({
       ok: false,
       reason: 'evaluation-changed',
     });
+  });
+
+  it('refuses when the session or the draft changed while it was open', () => {
+    const { record, resolved } = designRecordFixtures({ solved: true });
+    const cad = resolved.base.cad;
+    const first = openAdoption(record, resolved, 'G2', { cad });
+    if (!first.ok) throw Error(first.reason);
+    const { opened } = first;
+    // Everything that closes the entry closes an open confirmation.
+    expect(confirmAdoption(record, resolved, opened, { cad, readOnly: true })).toEqual({
+      ok: false,
+      reason: 'read-only',
+    });
+    expect(confirmAdoption(record, resolved, opened, { cad, running: 'G0' })).toEqual({
+      ok: false,
+      reason: 'running',
+    });
     const edited = applyCadOperation(cad, { type: 'setParameter', parameterId: 'W', value: 83 });
-    expect(confirmAdoption(record, resolved, edited, opened)).toEqual({
+    expect(confirmAdoption(record, resolved, opened, { cad: edited })).toEqual({
       ok: false,
       reason: 'stale',
     });
+    // Opened on G1's saved version, the draft then went back to the base: both are known
+    // states, G2 is adoptable from either, and it is still not the draft that was confirmed.
+    const a = adopted(record, resolved, 'G1', 'cad-v2');
+    const onA = openAdoption(a.record, a.resolved, 'G2', { cad: a.cad });
+    if (!onA.ok) throw Error(onA.reason);
+    expect(openAdoption(a.record, a.resolved, 'G2', { cad }).ok).toBe(true);
+    expect(confirmAdoption(a.record, a.resolved, onA.opened, { cad })).toEqual({
+      ok: false,
+      reason: 'draft-changed',
+    });
+    expect(confirmAdoption(a.record, a.resolved, onA.opened, { cad: a.cad })).toEqual({ ok: true });
+  });
+
+  it('confirms nothing on a draft whose dimensions cannot be read', () => {
+    const { record, resolved } = designRecordFixtures({ solved: true });
+    const cad = resolved.base.cad;
+    // A generation whose shape the base already is: adoptable in name, but W is gone here.
+    const held = { ...cad, parameters: cad.parameters.filter((p) => p.id !== 'W') };
+    const gates = decisionGates(record, resolved, 'G2', { cad: held });
+    // The shared check already refuses an unknown draft; the dimension read never guesses.
+    expect(gates.adopt.ok).toBe(false);
+    expect(openAdoption(record, resolved, 'G2', { cad: held }).ok).toBe(false);
   });
 });
 

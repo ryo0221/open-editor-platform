@@ -4,7 +4,7 @@
  * difference of the two chosen generations. Read-only: nothing here changes the record or a CAD
  * document, and every value shown is the record's, through `displayMeasure`.
  */
-import { useCallback, useMemo, useState, type KeyboardEvent } from 'react';
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   compareGenerations,
   displayMeasure,
@@ -115,10 +115,16 @@ export function DesignCompare({
   }, [record, resolved, selection]);
   // Replay moves the compared pair along the branch: each generation beside the one before it.
   // It is this view's state only, and the same pair the selectors and the charts show.
-  const [playing, setPlaying] = useState(false);
+  const [playing, setPlayingState] = useState(false);
+  // Read by a tick that was already on its way when the replay was stopped: it moves nothing.
+  const live = useRef(false);
+  const setPlaying = useCallback((next: boolean) => {
+    live.current = next;
+    setPlayingState(next);
+  }, []);
   const replay = useCallback(
     (event: PlaybackEvent) => {
-      if (!selection) return;
+      if (!selection || (event.type === 'tick' && !live.current)) return;
       const ids = historyPath(record, selection.leaf).map((g) => g.id);
       const next = playback(
         { path: ids, index: Math.max(ids.indexOf(selection.b), 0), playing },
@@ -132,11 +138,13 @@ export function DesignCompare({
         onSelection?.(moved);
       }
     },
-    [record, selection, playing, onSelection],
+    [record, selection, playing, onSelection, setPlaying],
   );
   if (!selection || !view) return <p className="simulation-note">世代がありません。</p>;
   const { path, states, series, issue } = view;
+  // A choice made by hand is kept: it stops the replay, which would move it at the next tick.
   const select = (next: DesignCompareSelection) => {
+    setPlaying(false);
     setOwn(next);
     onSelection?.(next);
   };
@@ -220,6 +228,9 @@ export function DesignCompare({
 
       {decisions && (
         <DesignDecisions
+          // Another generation starts clean: no confirmation or message of the one before it.
+          key={selection.b}
+          onConfirming={() => setPlaying(false)}
           record={record}
           resolved={resolved}
           generationId={selection.b}

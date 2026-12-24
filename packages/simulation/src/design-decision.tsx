@@ -7,18 +7,20 @@
 import { useState } from 'react';
 import type { CadDocument } from '@editor-platform/cad-core';
 import {
-  adoptionReview,
   confirmAdoption,
   decisionGates,
   displayMeasure,
+  openAdoption,
+  type AdoptionReview,
+  type DecisionContext,
   type DecisionGate,
+  type OpenedAdoption,
   type DesignRecord,
   type MeasureName,
   type ResolvedDesignInputs,
 } from '@editor-platform/simulation-core';
 import { decisionReasonText, measureTitle, verdictMark } from './design-chart';
 
-type Opened = { generationId: string; evaluationId: string };
 /** The Host's side of the decisions. A port left out closes its entry. */
 export interface DesignDecisionPorts {
   /** The CAD draft an adoption would change, as it is now. */
@@ -33,12 +35,13 @@ export interface DesignDecisionPorts {
   reevaluate?(generationId: string): void;
   cancel?(): void;
   /**
-   * Applies the confirmed adoption through the ordinary CAD review. The Host checks the opened
-   * evaluation and the draft again right before it applies (`confirmAdoption`).
+   * Applies the confirmed adoption through the ordinary CAD review. The Host checks what was
+   * opened against its own record, session and draft right before it applies, with the same
+   * `confirmAdoption`: this view's check is not the one it relies on.
    */
-  adopt?(opened: Opened): Promise<DecisionGate>;
+  adopt?(opened: OpenedAdoption): Promise<DecisionGate>;
   /** Writes a rejection to the record. The CAD is not touched. */
-  reject?(opened: Opened): Promise<DecisionGate>;
+  reject?(opened: { generationId: string; evaluationId: string }): Promise<DecisionGate>;
 }
 
 const shown: MeasureName[] = ['mass', 'max-displacement', 'yield-safety-factor'];
@@ -48,27 +51,31 @@ export function DesignDecisions({
   resolved,
   generationId,
   ports,
+  onConfirming,
 }: {
   record: DesignRecord;
   resolved: ResolvedDesignInputs;
   generationId: string;
   ports: DesignDecisionPorts;
+  /** A confirmation was opened: whatever moves the generation by itself (replay) stops. */
+  onConfirming?(): void;
 }) {
-  const [opened, setOpened] = useState<Opened>();
+  const [opened, setOpened] = useState<{ opened: OpenedAdoption; review: AdoptionReview }>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ for: string; ok: boolean; text: string }>();
-  const gates = decisionGates(record, resolved, generationId, {
+  const context: DecisionContext = {
     cad: ports.cad,
     readOnly: ports.readOnly,
     running: ports.running?.generationId,
     pending: ports.pending,
-  });
-  // A confirmation belongs to the generation it was opened on.
-  const open = opened?.generationId === generationId ? opened : undefined;
-  const review =
-    open && ports.cad ? adoptionReview(record, resolved, ports.cad, generationId) : undefined;
-  // Checked on every render and again at the press: the record may change while this is open.
-  const still = open && ports.cad ? confirmAdoption(record, resolved, ports.cad, open) : undefined;
+  };
+  const gates = decisionGates(record, resolved, generationId, context);
+  // A confirmation belongs to the generation it was opened on; the caller keys this view by
+  // generation, so another generation starts without one.
+  const open = opened?.opened.generationId === generationId ? opened : undefined;
+  // The one check of an open confirmation, on every render and again at the press: the record,
+  // the session and the draft may all change while it is open.
+  const still = open ? confirmAdoption(record, resolved, open.opened, context) : undefined;
   const say = (ok: boolean, text: string) => setMessage({ for: generationId, ok, text });
   const run = async (work: () => Promise<DecisionGate>, done: string) => {
     setBusy(true);
@@ -82,14 +89,24 @@ export function DesignDecisions({
       setOpened(undefined);
     }
   };
+  const begin = () => {
+    const made = openAdoption(record, resolved, generationId, context);
+    if (!made.ok) return say(false, decisionReasonText(made.reason));
+    onConfirming?.();
+    setMessage(undefined);
+    setOpened({ opened: made.opened, review: made.review });
+  };
   const adopt = () => {
-    if (!open || !ports.adopt || !ports.cad) return;
-    const gate = confirmAdoption(record, resolved, ports.cad, open);
+    if (!open || !ports.adopt) return;
+    const gate = confirmAdoption(record, resolved, open.opened, context);
     if (!gate.ok) {
       say(false, decisionReasonText(gate.reason));
       return setOpened(undefined);
     }
-    void run(() => ports.adopt!(open), 'CADに採用しました。保存すると、採用として記録されます。');
+    void run(
+      () => ports.adopt!(open.opened),
+      'CADに採用しました。保存すると、採用として記録されます。',
+    );
   };
   const running = ports.running;
   const closed: [string, string][] = [];
@@ -134,9 +151,7 @@ export function DesignDecisions({
         )}
         <button
           type="button"
-          onClick={() =>
-            gates.adopt.ok && setOpened({ generationId, evaluationId: gates.adopt.evaluationId })
-          }
+          onClick={begin}
           disabled={!gates.adopt.ok || !ports.adopt || busy || !!open}
         >
           採用…
@@ -179,65 +194,51 @@ export function DesignDecisions({
           ))}
         </ul>
       )}
-      {open && review && (
+      {open && (
         <div className="design-decisions-review" role="group" aria-label="採用の確認">
-          {review.ok ? (
-            <>
-              <p>
-                <strong>{generationId} をCADに採用します。</strong>{' '}
-                {review.review.provenance === 'solved' ? '実際に解いた評価' : '合成の評価'}
-                <span data-field="evaluation">
-                  （評価 {review.review.evaluationId}）
-                </span>、判定: {verdictMark(review.review.verdict).mark}{' '}
-                {verdictMark(review.review.verdict).label}
-              </p>
-              <table className="design-compare-levels" aria-label="変わる寸法">
-                <thead>
-                  <tr>
-                    <th scope="col">寸法</th>
-                    <th scope="col">いま</th>
-                    <th scope="col">採用後</th>
-                    <th scope="col">単位</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {review.review.dimensions.map((d) => (
-                    <tr key={d.parameterId} data-parameter={d.parameterId}>
-                      <th scope="row">{d.name}</th>
-                      <td data-value={d.from}>{d.from}</td>
-                      <td data-value={d.to}>{d.to}</td>
-                      <td>{d.unit}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <dl className="design-replay-proposal">
-                {shown.map((metric) => (
-                  <div key={metric} style={{ display: 'contents' }}>
-                    <dt>{measureTitle(metric)}</dt>
-                    <dd data-metric={metric}>
-                      {displayMeasure(metric, review.review.measures[metric].value).text}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </>
-          ) : (
-            <p role="alert" data-reason={review.reason}>
-              {decisionReasonText(review.reason)}
-            </p>
-          )}
-          {review.ok && still && !still.ok && (
+          <p>
+            <strong>{generationId} をCADに採用します。</strong>{' '}
+            {open.review.provenance === 'solved' ? '実際に解いた評価' : '合成の評価'}
+            <span data-field="evaluation">（評価 {open.review.evaluationId}）</span>、判定:{' '}
+            {verdictMark(open.review.verdict).mark} {verdictMark(open.review.verdict).label}
+          </p>
+          <table className="design-compare-levels" aria-label="変わる寸法">
+            <thead>
+              <tr>
+                <th scope="col">寸法</th>
+                <th scope="col">いま</th>
+                <th scope="col">採用後</th>
+                <th scope="col">単位</th>
+              </tr>
+            </thead>
+            <tbody>
+              {open.review.dimensions.map((d) => (
+                <tr key={d.parameterId} data-parameter={d.parameterId}>
+                  <th scope="row">{d.name}</th>
+                  <td data-value={d.from}>{d.from}</td>
+                  <td data-value={d.to}>{d.to}</td>
+                  <td>{d.unit}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <dl className="design-replay-proposal">
+            {shown.map((metric) => (
+              <div key={metric} style={{ display: 'contents' }}>
+                <dt>{measureTitle(metric)}</dt>
+                <dd data-metric={metric}>
+                  {displayMeasure(metric, open.review.measures[metric].value).text}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {still && !still.ok && (
             <p role="alert" data-reason={still.reason}>
               {decisionReasonText(still.reason)}
             </p>
           )}
           <div className="design-decisions-entries">
-            <button
-              type="button"
-              onClick={adopt}
-              disabled={busy || !review.ok || !still?.ok || !ports.adopt}
-            >
+            <button type="button" onClick={adopt} disabled={busy || !still?.ok || !ports.adopt}>
               CADに採用
             </button>
             <button type="button" onClick={() => setOpened(undefined)} disabled={busy}>

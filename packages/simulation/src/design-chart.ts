@@ -267,6 +267,8 @@ const decisionReasons: Record<string, string> = {
   stale: 'CADの下書きが基準版から変更されています。',
   candidate: '候補を再現できません。',
   'evaluation-changed': '確認中に評価が変わりました。内容を確かめ直してください。',
+  'draft-changed': '確認中にCADの下書きが変わりました。内容を確かめ直してください。',
+  dimension: 'CADの下書きから寸法を読めないため、確認を始められません。',
   rejected: 'この評価は却下済みです。',
   'not-saved': '保存できなかったため、記録していません。',
 };

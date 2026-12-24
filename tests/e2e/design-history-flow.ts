@@ -333,8 +333,20 @@ export async function designHistoryReplay(page: Page, shot: string) {
   await expect(replay).toHaveAttribute('data-playing', 'false');
   await page.waitForTimeout(2_500);
   await expect(step).toHaveAttribute('data-generation', 'G2');
+  // A generation chosen by hand while playing stops the replay and is kept past the interval.
   await button('再生').click();
-  await expect(step).toHaveAttribute('data-generation', 'G4', { timeout: 10_000 });
+  await expect(replay).toHaveAttribute('data-playing', 'true');
+  await view.getByLabel('比較先の世代').selectOption('G1');
+  await expect(replay).toHaveAttribute('data-playing', 'false');
+  await page.waitForTimeout(5_000);
+  await expect(step).toHaveAttribute('data-generation', 'G1');
+  await expect(view.getByLabel('比較先の世代')).toHaveValue('G1');
+  await expect(view.getByRole('region', { name: 'この世代の操作' })).toHaveAttribute(
+    'data-generation',
+    'G1',
+  );
+  await button('再生').click();
+  await expect(step).toHaveAttribute('data-generation', 'G4', { timeout: 15_000 });
   await expect(replay).toHaveAttribute('data-playing', 'false');
   await expect(button('次の世代')).toBeDisabled();
   await expect(step.locator('[data-field="reasons"]')).toContainText('shape-not-made');
