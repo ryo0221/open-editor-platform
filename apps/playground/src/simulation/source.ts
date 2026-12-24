@@ -120,7 +120,10 @@ export function stageSimulationSource<
 >(record: T, content: CadDocument, cadResources?: CadResource[]): T {
   const contentHash = cadContentHash(content);
   const kept = record.simulationSources ?? [];
-  if (kept.some((p) => p.contentHash === contentHash)) return record;
+  if (kept.some((p) => p.contentHash === contentHash))
+    return cadResources?.length
+      ? { ...record, ...mergeCadResources({ cadResources }, record) }
+      : record;
   return {
     ...record,
     ...mergeCadResources({ cadResources }, record),
@@ -237,13 +240,17 @@ export function localSimulationSource(
 
 /** Resolves the source for each exported version and refuses an incomplete native file. */
 export function sharedSimulationExport(record: StoredArtifact, library: readonly StoredArtifact[]) {
+  const local = library.find((item) => item.id === record.id && item.kind === 'simulation');
   let exported = record;
   for (const doc of roots(record)) {
     const source = localSimulationSource(doc.source, record, library);
     if (!source) throw new Error('書き出しに必要な CAD の保存版がこの端末にありません。');
-    const resources = library.find(
-      (item) => item.id === doc.source.artifactId && item.kind === 'cad',
-    )?.cadResources;
+    const cad = library.find((item) => item.id === doc.source.artifactId && item.kind === 'cad');
+    const resources = mergeCadResources(cad ?? {}, local ?? {}).cadResources?.filter((resource) =>
+      source.assets.some(
+        (asset) => asset.kind === resource.kind && asset.sha256 === resource.sha256,
+      ),
+    );
     exported = stageSimulationSource(exported, source, resources);
   }
   const portable = portableSimulationRecord(exported);

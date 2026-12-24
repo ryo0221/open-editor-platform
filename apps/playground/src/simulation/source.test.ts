@@ -221,6 +221,15 @@ describe('structural analysis sources (R3e-4a)', () => {
     const record = makeArtifact('simulation', 1, undefined, choice);
     const [back] = await readImportFiles([file(portableSimulationRecord(record))], context());
     expect(back!.cadResources).toEqual([resource]);
+    const shared = { ...record, simulationSources: undefined, cadResources: undefined };
+    for (const library of [[record], [{ ...plate, cadResources: [resource] }]]) {
+      const exported = sharedSimulationExport(shared, library);
+      const [restored] = await readImportFiles([file(exported)], context());
+      expect(restored!.cadResources).toEqual([resource]);
+    }
+    expect(
+      sharedSimulationExport({ ...record, cadResources: undefined }, [record]).cadResources,
+    ).toEqual([resource]);
     expect(() => validateSimulationSources({ ...record, cadResources: [] })).toThrow(
       'Simulation source assets',
     );
