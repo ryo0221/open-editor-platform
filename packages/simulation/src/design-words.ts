@@ -101,6 +101,12 @@ const fileRefusals: Record<DesignRecordFileRefusal | DesignRecordFileMisfit, str
 export const recordFileRefusalText = (reason: string) =>
   (fileRefusals as Record<string, string>)[reason] ?? `読み込めません（${reason}）。`;
 
+/** The comparison shown over the whole page, and back in its panel. */
+export const compareWords = {
+  wide: '大きく表示',
+  narrow: '元の大きさに戻す',
+} as const;
+
 export const recordFileWords = {
   region: '設計記録のファイル',
   export: '記録を書き出す（JSON）',

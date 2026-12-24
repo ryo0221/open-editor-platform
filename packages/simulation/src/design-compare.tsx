@@ -4,7 +4,7 @@
  * difference of the two chosen generations. Read-only: nothing here changes the record or a CAD
  * document, and every value shown is the record's, through `displayMeasure`.
  */
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   compareGenerations,
   displayMeasure,
@@ -38,7 +38,7 @@ import {
   stateLabel,
   verdictMark,
 } from './design-chart';
-import { originLabels, provenanceLabels, resultReasonText } from './design-words';
+import { compareWords, originLabels, provenanceLabels, resultReasonText } from './design-words';
 import { DesignCompare3D } from './design-compare-3d';
 import { DesignDecisions, type DesignDecisionPorts } from './design-decision';
 import { DesignReplay } from './design-replay';
@@ -92,6 +92,16 @@ export function DesignCompare({
 }) {
   const [own, setOwn] = useState<DesignCompareSelection>();
   const [side, setSide] = useState<'a' | 'b'>('b');
+  // Shown large, over the page: the same comparison with room for the two shapes. View state only.
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    if (!wide) return;
+    const close = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') setWide(false);
+    };
+    document.addEventListener('keydown', close);
+    return () => document.removeEventListener('keydown', close);
+  }, [wide]);
   // Held against the record of this render: a record that gains its first generation, or is
   // replaced by one with other generations, never leaves a selection that is not in it.
   const selection = useMemo(
@@ -169,7 +179,14 @@ export function DesignCompare({
   const { width: W, height: H, pad } = chartSize;
 
   return (
-    <section className="design-compare" aria-label="世代の比較">
+    <section className="design-compare" aria-label="世代の比較" data-wide={wide || undefined}>
+      {view3d && (
+        <div className="design-compare-size">
+          <button type="button" aria-pressed={wide} onClick={() => setWide(!wide)}>
+            {wide ? compareWords.narrow : compareWords.wide}
+          </button>
+        </div>
+      )}
       {synthetic && (
         <p className="simulation-note design-compare-synthetic" role="note">
           合成例です。数値は手で作ったもので、解析の結果ではありません。表示専用で、採用はできません。
@@ -251,6 +268,7 @@ export function DesignCompare({
           source={view3d.source}
           a={selection.a}
           b={selection.b}
+          layout={wide ? 'wide' : 'panel'}
         />
       )}
 

@@ -655,6 +655,65 @@
   min-width: 40px;
 }
 
+/* The comparison over the whole page (#310): the two shapes large, the rest beside them. */
+.design-compare-size {
+  display: flex;
+  justify-content: flex-end;
+}
+.design-compare[data-wide] {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 12px 16px 24px;
+  background: var(--surface, #fff);
+  grid-template-columns: minmax(0, 5fr) minmax(300px, 2fr);
+  /* The shapes span the rows beside them; what they need beyond those goes to the last one. */
+  grid-template-rows: auto repeat(5, max-content) 1fr;
+  align-content: start;
+  gap: 10px 16px;
+}
+.design-compare[data-wide] > * {
+  grid-column: 2;
+}
+.design-compare[data-wide] > .design-compare-size,
+.design-compare[data-wide] > .design-compare-scroll {
+  grid-column: 1 / -1;
+}
+.design-compare[data-wide] > .design-compare-3d {
+  grid-column: 1;
+  grid-row: 2 / 8;
+  align-self: start;
+}
+.design-compare[data-wide] .design-compare-pane .simulation-viewport {
+  height: min(68dvh, 720px);
+}
+.design-compare[data-wide] .design-compare-pane figcaption {
+  font-size: 1rem;
+}
+@media (max-width: 900px) {
+  .design-compare[data-wide] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    padding: 8px 10px 20px;
+  }
+  .design-compare[data-wide] > *,
+  .design-compare[data-wide] > .design-compare-3d {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .design-compare[data-wide] > .design-compare-size {
+    order: -2;
+  }
+  .design-compare[data-wide] > .design-compare-3d {
+    order: -1;
+  }
+  .design-compare[data-wide] .design-compare-pane .simulation-viewport {
+    height: min(40dvh, 380px);
+  }
+}
+
 /* Two generations in 3D: side by side, one above the other on a narrow screen. */
 .design-compare-3d {
   display: grid;
