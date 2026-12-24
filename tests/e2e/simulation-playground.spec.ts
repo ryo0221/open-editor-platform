@@ -173,7 +173,12 @@ const slab = (): CadDocument =>
     ],
   });
 
-async function analysePlate(page: Page, content: CadDocument = f02Plate()) {
+async function analysePlate(
+  page: Page,
+  content: CadDocument = f02Plate(),
+  /** A STEP file inserted beside the content as one more body, and the body to analyse then. */
+  beside?: { step: string; part: RegExp },
+) {
   await page.goto('/');
   await create(page, 'cad');
   await cadReady(page);
@@ -186,10 +191,20 @@ async function analysePlate(page: Page, content: CadDocument = f02Plate()) {
   });
   await expect(page.getByLabel('Artifact name')).toHaveValue('Plate');
   await cadReady(page);
+  if (beside) {
+    await page.getByLabel('STEP file', { exact: true }).setInputFiles(beside.step);
+    await page.getByRole('button', { name: 'Insert body', exact: true }).click();
+    await cadReady(page);
+  }
   await save(page, 1);
   if (!(await page.getByLabel('Artifact type', { exact: true }).isVisible()))
     await page.getByRole('button', { name: 'Toggle library', exact: true }).click();
   await page.getByLabel('Artifact type', { exact: true }).selectOption('simulation');
+  if (beside) {
+    const part = page.getByLabel('Part to analyse', { exact: true });
+    const choice = part.locator('option').filter({ hasText: beside.part });
+    await part.selectOption((await choice.first().getAttribute('value'))!);
+  }
   await page.getByRole('button', { name: '＋ New artifact' }).click();
   return page.getByRole('region', { name: 'Structural analysis' });
 }
@@ -3974,9 +3989,9 @@ test('read, complete and confirm the design requirement of the bracket (#304)', 
 });
 
 /** The bracket analysis, saved, with the design side open: where #304, #306 and #309 start. */
-async function bracketAnalysis(page: Page) {
+async function bracketAnalysis(page: Page, beside?: Parameters<typeof analysePlate>[2]) {
   const { base, record } = bracketDesignFixture();
-  const surface = await analysePlate(page, base.cad);
+  const surface = await analysePlate(page, base.cad, beside);
   await expect(surface.getByText('Click faces in the view to select them.')).toBeVisible({
     timeout: 90_000,
   });
@@ -4393,5 +4408,68 @@ test('adopt a solved generation into the CAD, undo it, and record it once saved 
       Object.keys(localStorage).filter((k) => k.startsWith('design-adoption-pending')),
     ),
   ).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+// #308 with #306 (comparison-history-design.md, 形状の出どころ): the base CAD also holds a body
+// read from a STEP file, whose bytes live with the stored record. The design run and the
+// history's shapes are made from that CAD by kernels of their own, so the Host hands them those
+// bytes: the generations are solved, and after a reload their shapes are made again.
+test('a base CAD with an imported body is run and shown from the bytes the Host holds (#308)', async ({
+  page,
+}) => {
+  test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
+  test.setTimeout(1_800_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const step = new URL(
+    '../../packages/cad-kernel-occt/fixtures/f07/normal-mm-plate.step',
+    import.meta.url,
+  ).pathname;
+  const { surface, sides, record } = await bracketAnalysis(page, { step, part: /bracket/ });
+  // The analysis is of the bracket, and its source carries the imported body's file.
+  const analysis = await nativeArtifact(page);
+  expect((analysis.draft.content as SimulationDocument).source.bodyId).toBe('bracket');
+  expect(analysis.cadResources?.length).toBeGreaterThan(0);
+
+  await confirmBracketRequirement(surface, record, '2');
+  await surface.getByRole('tab', { name: '設計実行' }).click();
+  const run = surface.locator('.design-run');
+  const result = run.getByRole('status', { name: '設計実行の結果' });
+  await run.getByRole('button', { name: '初期案を作って評価' }).click();
+  await expect(result).toHaveText('実行が終わりました。', { timeout: 600_000 });
+  const rows = run.getByRole('table', { name: '世代と評価' }).locator('tbody tr');
+  await expect(rows.nth(0)).toContainText('評価済み');
+  await run.getByLabel('板厚 の寸法').fill('6');
+  await run.getByLabel('リブ厚 の寸法').fill('4');
+  await run.getByLabel('隅R の寸法').fill('2');
+  await run.getByRole('button', { name: '世代を足す' }).click();
+  await expect(rows).toHaveCount(2, { timeout: 120_000 });
+  await run.getByRole('button', { name: '実行・再開' }).click();
+  await expect(rows.nth(1)).toContainText('評価済み', { timeout: 600_000 });
+  await expect(run.getByRole('button', { name: '実行・再開' })).toBeEnabled({ timeout: 60_000 });
+
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  const view = surface.getByRole('region', { name: '世代の比較' });
+  const pane = (side: 'a' | 'b') =>
+    view.getByRole('region', { name: '2世代の3D比較' }).locator(`[data-side="${side}"]`);
+  await expect(pane('a')).toHaveAttribute('data-generation', 'G0');
+  await expect(pane('b')).toHaveAttribute('data-generation', 'G1');
+  for (const side of ['a', 'b'] as const)
+    await expect(pane(side)).toHaveAttribute('data-shown', 'fields', { timeout: 120_000 });
+
+  // After a reload nothing is left in memory: each generation's shape is made again from the
+  // record and the stored bytes. A shape that could not be made would say so instead.
+  await page.reload();
+  await expect(sides).toBeVisible({ timeout: 300_000 });
+  await sides.getByRole('tab', { name: '設計' }).click();
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  for (const side of ['a', 'b'] as const) {
+    await expect(pane(side)).toHaveAttribute('data-shown', 'shape', { timeout: 180_000 });
+    await expect(pane(side)).toHaveAttribute('data-missing-fields', 'no-fields');
+    await expect(pane(side).locator('canvas')).toBeVisible();
+  }
+  await view.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('design-imported.png'), fullPage: true });
   expect(errors).toEqual([]);
 });
