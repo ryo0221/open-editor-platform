@@ -3813,6 +3813,10 @@ test('read, complete and confirm the design requirement of the bracket (#304)', 
     /「取付面を固定せず」は固定と言い切っていません/,
   ]);
   await expect(confirm).toBeDisabled();
+  // Saving another version of the analysis meanwhile keeps what is being entered.
+  await save(page, 2);
+  await expect(panel.getByLabel('要求文')).toHaveValue(/取付面を固定せず/);
+  await expect(panel.getByLabel('取付1 拘束')).toHaveValue('');
   await panel.getByLabel('要求文').fill(record.requirement.sourceText);
   await panel.getByRole('button', { name: '要求を読み取る' }).click();
   await expect(panel.getByLabel('最大変位 以下')).toHaveValue('0.5');

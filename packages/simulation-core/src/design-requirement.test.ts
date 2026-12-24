@@ -664,6 +664,18 @@ describe('what the review of #304 found', () => {
     }).draft!;
     expect(cut.constraints[0]!.value).toBeNull();
     expect(cut.open.map((o) => `${o.kind} ${o.field}`)).toEqual(['conflict constraints[0].value']);
+    // The whole literal, from the rule reader too; a span that starts inside one is refused.
+    expect(sci.constraints[1]!.value).toBe(10);
+    const kilo = text.replace('500 N', '1e3 N');
+    expect((await read(kilo)).loads[0]!.magnitudeN).toBe(1000);
+    const from = [...kilo.slice(0, kilo.indexOf('3 N'))].length;
+    const inside = parseRequirementDraft(kilo, {
+      loads: [{ role: 'load-face', value: 3, unit: 'N', span: [from, from + 3] }],
+    }).draft!;
+    expect(inside.loads[0]!.magnitudeN).toBeNull();
+    expect(inside.open.map((o) => `${o.kind} ${o.field}`)).toContain(
+      'conflict loads[0].magnitudeN',
+    );
     // -1 < ν < 0.5, as the analysis and the record take it.
     const draft = await filled();
     for (const [ratio, ok] of [

@@ -456,7 +456,7 @@ export default function SimulationHost({
        const saveDesign=(next:DesignRecord)=>saveDesignRecord({record,canEdit:()=>!readOnlyNow.current,persist:persistRecord},next);
        // #304: one part of the design side at a time; #306 and the history add their tabs here.
        return <DesignTabs tabs={[{id:'requirement',label:'設計要求',content:()=>
-        <DesignRequirementPanel key={['design',hash,study.id,saved?.versionId].join('/')} base={base} study={study} stored={design}
+        <DesignRequirementPanel key={['design',hash,study.id].join('/')} base={base} study={study} stored={design}
          save={saveDesign}/>},
         {id:'history',label:'設計履歴',content:shown=><DesignHistoryPanel {...designExample} synthetic shown={shown}/>}]}/>;
       }:undefined}

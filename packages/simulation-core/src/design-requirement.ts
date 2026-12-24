@@ -241,7 +241,7 @@ export function parseRequirementDraft(
     const before = halfWidth(points(sourceText).slice(0, at![0]).join(''));
     if (
       (/\d$/.test(halfWidth(said)) && /^(?:\d|[.,]\d|e[-+]?\d)/i.test(rest)) ||
-      (/^[\d.]/.test(halfWidth(said)) && /\d[.,]?$/.test(before))
+      (/^[\d.]/.test(halfWidth(said)) && /\d(?:[.,]|e[-+]?)?$/i.test(before))
     ) {
       open(field, 'conflict', `原文「${said}」は数値の途中で切れています`);
       return { value: null, span: at };
@@ -774,7 +774,7 @@ const directions: [RegExp, [number, number, number]][] = [
   [/[+＋]\s*[zZｚＺ]|[zZｚＺ]\s*(?:軸)?\s*(?:の)?(?:正|プラス)|上向き/, [0, 0, 1]],
   [/[-−ー－]\s*[zZｚＺ]|[zZｚＺ]\s*(?:軸)?\s*(?:の)?(?:負|マイナス)|下向き/, [0, 0, -1]],
 ];
-const number = String.raw`(?:約|およそ)?\s*([-+]?(?:\d[\d,]*\.?\d*|\.\d+))`;
+const number = String.raw`(?:約|およそ)?\s*([-+]?(?:\d[\d,]*\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)`;
 // What may follow a value and belongs to it: a bound, a word that makes it approximate, the
 // other end of a range. The span takes them, so the check of the text sees them.
 const tail = String.raw`\s*(?:以下|以内|以上|未満|超|程度|前後|くらい|ぐらい|ほど|倍|(?:[〜～~]|から)\s*[\d.,]+\s*[a-zA-Zµμ/³²^\d]*)*`;
