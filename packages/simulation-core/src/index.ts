@@ -23,3 +23,4 @@ export * from './design-decision';
 export * from './design-requirement';
 export * from './design-run';
 export * from './design-proposal';
+export * from './design-record-file';

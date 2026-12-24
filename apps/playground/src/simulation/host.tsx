@@ -246,6 +246,8 @@ export default function SimulationHost({
   const designLock = useRef(false);
   const designLockPort = useMemo(()=>({get current(){return designLock.current},set current(v:boolean){designLock.current=v}}),[]);
   const [volumesTick,setVolumesTick] = useState(0);
+  // #310: a record read from a file replaces the requirement too; its form starts again from it.
+  const [designImports,setDesignImports] = useState(0);
   const assetOf = useCallback((sha256:string)=>assets.get(sha256),[assets]);
   const shape = useSourceShape(kept, doc.source.bodyId, body?.resultFeatureId,assets);
   const cadName = cad && at >= 0 ? `${cad.name} · v${at + 1}` : 'A saved 3D CAD version';
@@ -479,7 +481,7 @@ export default function SimulationHost({
        const saveDesign=(next:DesignRecord)=>saveDesignRecord({record,canEdit:()=>!readOnlyNow.current,persist:persistRecord},next);
        // #304: one part of the design side at a time; #306 and the history add their tabs here.
        return <DesignTabs tabs={[{id:'requirement',label:'設計要求',content:()=>
-        <DesignRequirementPanel key={['design',hash,study.id].join('/')} base={base} study={study} stored={design}
+        <DesignRequirementPanel key={['design',hash,study.id,designImports].join('/')} base={base} study={study} stored={design}
          save={saveDesign}/>},
         {id:'run',label:'設計実行',content:()=><DesignRunPanel base={base} stored={design} assets={assets}
          load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())}
@@ -488,7 +490,7 @@ export default function SimulationHost({
          request={designRun} solved={designFieldsKept.keep}/>},
         {id:'history',label:'設計履歴',content:shown=><StoredDesignHistory artifact={current.designRecord} base={base}
          baseKey={[hash,doc.source.contentHash,study.id,saved?.versionId,volumesTick].join('/')} assets={assetOf} volumes={designVolumesKept} shown={shown}
-         cad={cad} load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())} save={saveDesign} lock={designLockPort} analysisId={current.id} openCad={openCad} written={written} fields={designFieldsKept}
+         cad={cad} load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())} save={saveDesign} lock={designLockPort} analysisId={current.id} studyId={study.id} canWrite={()=>!readOnlyNow.current} onImported={()=>setDesignImports(n=>n+1)} openCad={openCad} written={written} fields={designFieldsKept}
          solve={designRun?designSolvePort(()=>new StudyWorker(),()=>designRequest.current):undefined}/>}]}/>;
       }:undefined}
     />

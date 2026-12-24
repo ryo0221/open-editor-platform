@@ -22,7 +22,11 @@ import {
   type MeasureUnit,
 } from './design-record';
 
-/** The most generations one record shows; the dimension study's point limit. */
+/**
+ * The most generations one chart draws (the dimension study's point limit). A record and a
+ * branch may hold more: the list and the selectors keep every one, and only the charts are
+ * limited to a window (`historyWindow`).
+ */
 export const designHistoryLimit = 64;
 
 export type GenerationStateKind =
@@ -59,20 +63,51 @@ export function generationState(history: DesignEvaluationHistory): GenerationSta
   return { kind, current, completed: [...completed], attempt: lastAttempt?.status, outOfRange };
 }
 
-/** The generations from the root to `leafId`, root first. A broken or looping chain throws. */
+/**
+ * The generations from the root to `leafId`, root first, however many they are. Only a broken
+ * chain throws (`design-history-parent`: a missing parent or a loop); a long branch is not an
+ * error, and what is drawn of it is `historyWindow`'s to say.
+ */
 export function historyPath(record: DesignRecord, leafId: string): DesignGeneration[] {
   const byId = new Map(record.generations.map((g) => [g.id, g]));
   const path: DesignGeneration[] = [];
   const seen = new Set<string>();
   for (let id: string | null = leafId; id !== null; ) {
     const g = byId.get(id);
-    if (!g || seen.has(id) || path.length >= designHistoryLimit)
-      throw Error('design-history-parent');
+    if (!g || seen.has(id)) throw Error('design-history-parent');
     seen.add(id);
     path.unshift(g);
     id = g.parent;
   }
   return path;
+}
+export interface HistoryWindow {
+  /** The generations drawn, in path order: the whole path when it fits. */
+  shown: DesignGeneration[];
+  /** Position on the path of the first one drawn. */
+  from: number;
+  /** The length of the whole path. */
+  total: number;
+  /** The path is longer than the limit, so part of it is not drawn. */
+  limited: boolean;
+}
+/**
+ * The part of a path the charts draw: at most `limit` neighbouring generations, moved so that
+ * `focusId` (the generation looked at) is inside and as late in the window as the path allows.
+ * Without a focus on the path, the window ends at the leaf.
+ */
+export function historyWindow(
+  path: readonly DesignGeneration[],
+  focusId?: string,
+  limit = designHistoryLimit,
+): HistoryWindow {
+  const total = path.length;
+  if (!Number.isInteger(limit) || limit < 1) throw Error('design-history-limit');
+  if (total <= limit) return { shown: [...path], from: 0, total, limited: false };
+  const at = focusId === undefined ? -1 : path.findIndex((g) => g.id === focusId);
+  const end = at < 0 ? total : Math.max(at + 1, limit);
+  const from = end - limit;
+  return { shown: path.slice(from, end), from, total, limited: true };
 }
 /** The ends of the record's branches, in record order: each is replayed from the root. */
 export function historyLeaves(record: DesignRecord): string[] {

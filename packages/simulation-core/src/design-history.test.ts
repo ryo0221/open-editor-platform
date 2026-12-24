@@ -13,6 +13,7 @@ import {
   generationState,
   historyLeaves,
   historyPath,
+  historyWindow,
   metricSeries,
   playback,
   playbackStart,
@@ -140,6 +141,69 @@ describe('history paths', () => {
     expect(() => historyPath(record, 'G2')).toThrow('design-history-parent');
     generation(record, 'G1').parent = 'G2';
     expect(() => historyPath(record, 'G2')).toThrow('design-history-parent');
+  });
+
+  /** `count` generations in one line (L0 … ), never evaluated, hung under `parent`. */
+  const chain = (record: DesignRecord, count: number, parent: string | null, prefix = 'L') => {
+    const like = structuredClone(designRecordFixtures().record.generations[0]);
+    for (let n = 0; n < count; n++)
+      record.generations.push({
+        ...structuredClone(like),
+        id: `${prefix}${n}`,
+        parent: n ? `${prefix}${n - 1}` : parent,
+        evaluations: [],
+      });
+  };
+  const long = (count: number) => {
+    const { record, resolved } = designRecordFixtures();
+    record.generations = [];
+    chain(record, count, null);
+    return { record, resolved };
+  };
+
+  it('keeps a branch of 64 generations whole and draws all of it', () => {
+    const { record } = long(64);
+    const path = historyPath(record, 'L63');
+    expect(path).toHaveLength(64);
+    expect(historyWindow(path)).toMatchObject({ from: 0, total: 64, limited: false });
+    expect(historyWindow(path).shown).toHaveLength(64);
+  });
+
+  it('lists a branch of 65 generations whole: length is not a broken chain', () => {
+    const { record, resolved } = long(65);
+    const path = historyPath(record, 'L64');
+    expect(path.map((g) => g.id)).toEqual(Array.from({ length: 65 }, (_, n) => `L${n}`));
+    // The charts draw a window of 64 and say that they do.
+    const end = historyWindow(path);
+    expect(end).toMatchObject({ from: 1, total: 65, limited: true });
+    expect(end.shown.map((g) => g.id)).toEqual(path.slice(1).map((g) => g.id));
+    // The generation looked at is always inside the window.
+    const start = historyWindow(path, 'L0');
+    expect(start).toMatchObject({ from: 0, limited: true });
+    expect(start.shown.at(-1)!.id).toBe('L63');
+    expect(historyWindow(path, 'L64').from).toBe(1);
+    expect(historyWindow(path, 'none').from).toBe(1);
+    // A series over the window counts its points from the window's start.
+    const points = metricSeries(record, resolved, 'mass', end.shown).points;
+    expect(points).toHaveLength(64);
+    expect(points[0]).toMatchObject({ generationId: 'L1', index: 0, missing: 'not-evaluated' });
+    // A loop is still refused, however long the chain is.
+    generation(record, 'L0').parent = 'L64';
+    expect(() => historyPath(record, 'L64')).toThrow('design-history-parent');
+  });
+
+  it('keeps short branches usable beside a long one', () => {
+    const { record } = designRecordFixtures();
+    chain(record, 70, 'G1');
+    expect(historyLeaves(record)).toEqual(['G4', 'L69']);
+    expect(historyPath(record, 'G4').map((g) => g.id)).toEqual(['G0', 'G1', 'G2', 'G3', 'G4']);
+    const path = historyPath(record, 'L69');
+    expect(path).toHaveLength(72);
+    const window = historyWindow(path, 'L10');
+    expect(window).toMatchObject({ from: 0, total: 72, limited: true });
+    expect(window.shown.map((g) => g.id)).toContain('L10');
+    expect(historyWindow(path, 'L69').shown[0].id).toBe('L6');
+    expect(() => historyWindow(path, 'L69', 0)).toThrow('design-history-limit');
   });
 });
 

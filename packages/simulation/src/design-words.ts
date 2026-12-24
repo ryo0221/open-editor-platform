@@ -1,0 +1,118 @@
+/**
+ * The words of the design side, in one place (#310): the requirement, the run, the history, the
+ * comparison, the decisions and the record file all name a verdict, an origin, a measure or a
+ * reason by this table, so one thing has one name on every panel. A code without words of its
+ * own is shown by its code, inside a sentence that says what could not be done.
+ */
+import type {
+  DesignEvaluation,
+  DesignGeneration,
+  DesignRecordFileMisfit,
+  DesignRecordFileRefusal,
+  DesignVerdict,
+  MeasureName,
+  StopReason,
+} from '@editor-platform/simulation-core';
+
+/** A verdict is told by a mark and a word, never by colour alone. */
+export const verdictMarks = {
+  pass: { mark: '●', label: '適合' },
+  fail: { mark: '▲', label: '未達' },
+  hold: { mark: '◇', label: '保留' },
+  error: { mark: '×', label: '解析失敗' },
+  none: { mark: '–', label: '判定なし' },
+} as const;
+export const verdictMark = (verdict: DesignVerdict) => verdictMarks[verdict ?? 'none'];
+
+/** Where a generation came from. */
+export const originLabels: Record<DesignGeneration['origin'], string> = {
+  initial: '初期案',
+  manual: '手入力',
+  'ai-proposal': 'AI の提案',
+  'rule-proposal': '規則の提案',
+};
+
+/** A measure by name; the unit is added where the value is shown (`displayMeasure`). */
+export const measureLabels: Record<MeasureName, string> = {
+  mass: '質量',
+  'max-displacement': '最大変位',
+  'max-von-mises': '最大ミーゼス応力',
+  'yield-safety-factor': '安全率',
+};
+
+/** How one evaluation ended. */
+export const evaluationStatusLabels: Record<DesignEvaluation['status'], string> = {
+  evaluated: '評価済み',
+  held: '保留（参考値）',
+  'solve-failed': '解析失敗',
+  'geometry-rejected': '形状不成立',
+  cancelled: '取消',
+  'budget-exceeded': '上限到達',
+  'host-failed': '実行環境の失敗',
+  started: '中断（結果なし）',
+};
+
+/** Solved here, or made by hand for an example: said wherever a value is shown. */
+export const provenanceLabels: Record<DesignEvaluation['provenance'], string> = {
+  solved: '実求解',
+  synthetic: '合成',
+};
+
+/** Why the design run stopped. */
+export const stopLabels: Record<StopReason, string> = {
+  'generation-limit': '世代数の上限に達しました。',
+  'evaluation-limit': '評価回数の上限に達しました。',
+  duplicate: '提案が3回続けて受け付けられませんでした（重複・範囲外・形式違反）。',
+  'no-improvement': '2世代続けて改善がありませんでした。',
+  cancelled: '中止しました。',
+  'proposer-unavailable':
+    '提案器が使えないか、提案がありませんでした。ほかの提案器には切り替えていません。',
+};
+
+/** Why an evaluation has no verdict or no value: the codes the record keeps as `reasons`. */
+const resultReasons: Record<string, string> = {
+  'not-converged': '2段のメッシュで結果が収束していません',
+  'mesh-quality': 'メッシュの品質が検査を通りません',
+  'shape-not-made': '形状を作れませんでした',
+  'kernel-failed': '形状を作れませんでした',
+  'not-closed': '形状が閉じた立体になっていません',
+  'not-single-solid': '形状が1つの立体になっていません',
+  'hole-missing': '保護した穴がなくなっています',
+  'face-missing': '保護した面がなくなっています',
+  'face-ambiguous': '保護した面を1つに決められません',
+  'face-unstable': '保護した面が動いています',
+};
+/** A result's reason in words, with its code kept beside it so the record can be searched. */
+export const resultReasonText = (code: string) =>
+  resultReasons[code] ? `${resultReasons[code]}（${code}）` : code;
+
+const fileRefusals: Record<DesignRecordFileRefusal | DesignRecordFileMisfit, string> = {
+  'too-large': 'ファイルが大きすぎます。',
+  json: 'JSON として読めません。',
+  format: '設計記録のファイルではないか、この版では読めない形式です。',
+  record: '設計記録の内容に誤りがあります。',
+  hash: '書き出した後に内容が変わっています。',
+  'other-analysis': 'ほかの解析、またはほかの解析ケースの設計記録です。',
+  'other-cad': 'この解析が読んでいる CAD とは別の CAD の設計記録です。',
+  'base-version': '設計記録の基準にした CAD の版が、ここに保存されていません。',
+  same: '保存してある設計記録と同じ内容です。書き込みはしていません。',
+};
+/** Why a design record file was not read in. Nothing is written in any of these cases. */
+export const recordFileRefusalText = (reason: string) =>
+  (fileRefusals as Record<string, string>)[reason] ?? `読み込めません（${reason}）。`;
+
+export const recordFileWords = {
+  region: '設計記録のファイル',
+  export: '記録を書き出す（JSON）',
+  import: '記録を読み込む（JSON）',
+  exported: (name: string) => `${name} に書き出しました。`,
+  tooLargeToExport: '設計記録が大きすぎるため、書き出していません（読み込める大きさを超えます）。',
+  imported: (generations: number) =>
+    `読み込んで、新しい版として保存しました（${generations}世代）。評価は記録に書かれた内容のままで、この環境では解き直していません。設計要求の欄は、読み込んだ記録の内容に置き換わります。`,
+  refused: '読み込めませんでした。',
+  notSaved: '保存できなかったため、読み込んでいません。',
+  busy: '設計実行や再評価の実行中は読み込めません。',
+  pending: '採用済みで未保存の世代がある間は読み込めません。',
+  readOnly: '読み取り専用のため読み込めません。',
+  none: '設計記録がまだありません。',
+} as const;

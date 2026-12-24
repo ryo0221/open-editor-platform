@@ -5,6 +5,7 @@
  * value has no height, and a line is never drawn across one.
  */
 import {
+  designHistoryLimit,
   displayMeasure,
   historyLeaves,
   historyPath,
@@ -17,16 +18,9 @@ import {
   type MissingReason,
   type SeriesPoint,
 } from '@editor-platform/simulation-core';
+import { measureLabels, verdictMark, verdictMarks } from './design-words';
 
-/** A verdict is told by a mark and a word, never by colour alone. */
-export const verdictMarks = {
-  pass: { mark: '●', label: '適合' },
-  fail: { mark: '▲', label: '未達' },
-  hold: { mark: '◇', label: '保留' },
-  error: { mark: '×', label: '解析失敗' },
-  none: { mark: '–', label: '判定なし' },
-} as const;
-export const verdictMark = (verdict: DesignVerdict) => verdictMarks[verdict ?? 'none'];
+export { measureLabels, verdictMark, verdictMarks };
 
 export const missingLabels: Record<MissingReason, string> = {
   'no-value': '欠測',
@@ -57,12 +51,24 @@ export function stateLabel(state: GenerationState) {
   return state.outOfRange ? `${base}・範囲外` : base;
 }
 
-export const measureLabels: Record<MeasureName, string> = {
-  mass: '質量',
-  'max-displacement': '最大変位',
-  'max-von-mises': '最大ミーゼス応力',
-  'yield-safety-factor': '安全率',
-};
+/** A branch in a selector: every generation while short, its ends and its length once long. */
+export function branchLabel(ids: readonly string[], whole = 8) {
+  return ids.length <= whole
+    ? ids.join(' → ')
+    : `${ids[0]} → … → ${ids.at(-1)}（${ids.length}世代）`;
+}
+/** Why the charts draw only part of a long branch, and which part. */
+export const chartWindowText = (total: number, from: string, to: string) =>
+  `この枝は${total}世代あります。グラフは一度に${designHistoryLimit}世代までのため、比較先を含む ${from}〜${to} を描いています。世代の選択と比較は、すべての世代でできます。`;
+/**
+ * The positions whose generation is named under a chart: every one while they fit, then evenly
+ * thinned with both ends kept, so that names never run into each other.
+ */
+export function axisLabels(count: number, most = 8): number[] {
+  if (count <= most) return Array.from({ length: count }, (_, n) => n);
+  const step = (count - 1) / (most - 1);
+  return [...new Set(Array.from({ length: most }, (_, n) => Math.round(n * step)))];
+}
 /** A measure's name with the unit it is shown in. */
 export function measureTitle(metric: MeasureName) {
   const { unit } = displayMeasure(metric, null);

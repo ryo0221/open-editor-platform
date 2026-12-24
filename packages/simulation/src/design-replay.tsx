@@ -15,13 +15,8 @@ import {
   type ResolvedDesignInputs,
 } from '@editor-platform/simulation-core';
 import { stateLabel, verdictMark } from './design-chart';
+import { originLabels, resultReasonText } from './design-words';
 
-const origins: Record<DesignGeneration['origin'], string> = {
-  initial: '初期形状',
-  'ai-proposal': 'AIの提案',
-  'rule-proposal': '規則による提案',
-  manual: '手動',
-};
 /** The default pause between generations while playing. */
 export const replayIntervalMs = 2000;
 
@@ -123,7 +118,7 @@ export function DesignReplay({
       <div className="design-replay-step" aria-live="polite" data-generation={g.id}>
         <p className="design-replay-title">
           <strong>{g.id}</strong>
-          <span>{origins[g.origin]}</span>
+          <span>{originLabels[g.origin]}</span>
           <span data-verdict={view.current?.verdict ?? 'none'}>
             {mark.mark} {mark.label}
           </span>
@@ -177,7 +172,9 @@ export function DesignReplay({
         {(view.current?.reasons.length || g.geometry.reasons.length) > 0 && (
           <p className="simulation-note" data-field="reasons">
             結果の理由:{' '}
-            {[...new Set([...(view.current?.reasons ?? []), ...g.geometry.reasons])].join('、')}
+            {[...new Set([...(view.current?.reasons ?? []), ...g.geometry.reasons])]
+              .map(resultReasonText)
+              .join('、')}
           </p>
         )}
       </div>
