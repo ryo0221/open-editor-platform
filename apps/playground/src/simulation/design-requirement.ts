@@ -61,8 +61,13 @@ export function designFaces(
         .map((l) => ('targets' in l ? face(l.targets) : undefined)),
     ),
   ];
-  // Faces protected for another reason (the bolt holes) are kept as they are.
-  return [...out, ...previous.filter((p) => !out.some((o) => o.role === p.role))];
+  // The saved order is kept (the judging hash reads the list in order): a face of today's
+  // analysis takes the place of its role, faces protected for another reason (the bolt holes)
+  // stay as they are, and only new roles are added at the end.
+  return [
+    ...previous.map((p) => out.find((o) => o.role === p.role) ?? p),
+    ...out.filter((o) => !previous.some((p) => p.role === o.role)),
+  ];
 }
 
 export const faceLabel = (role: string) =>
@@ -77,22 +82,27 @@ export function designVariableChoices(
   previous: DesignVariable[] = [],
 ): (DesignVariable & { enabled: boolean })[] {
   const round = (v: number) => Number(v.toPrecision(3));
-  return base.cad.parameters
-    .filter((p) => p.type === 'length' && p.value !== undefined && p.value > 0)
-    .map((p, i) => {
-      const before = previous.find((v) => v.parameterId === p.id);
-      return before
-        ? { ...before, enabled: true }
-        : {
-            parameterId: p.id,
-            name: p.name,
-            unit: 'mm' as const,
-            min: round(p.value! * 0.75),
-            max: round(p.value! * 2.5),
-            initial: p.value!,
-            enabled: !previous.length && i < 8,
-          };
-    });
+  const lengths = base.cad.parameters.filter(
+    (p) => p.type === 'length' && p.value !== undefined && p.value > 0,
+  );
+  // The saved variables first, in their saved order: a record with generations is compared by
+  // it. The CAD's other lengths follow as choices that are not taken yet.
+  return [
+    ...previous
+      .filter((v) => lengths.some((p) => p.id === v.parameterId))
+      .map((v) => ({ ...v, enabled: true })),
+    ...lengths
+      .filter((p) => !previous.some((v) => v.parameterId === p.id))
+      .map((p, i) => ({
+        parameterId: p.id,
+        name: p.name,
+        unit: 'mm' as const,
+        min: round(p.value! * 0.75),
+        max: round(p.value! * 2.5),
+        initial: p.value!,
+        enabled: !previous.length && i < 8,
+      })),
+  ];
 }
 
 export const baseOf = (base: OptimizationBase, studyId: string): DesignRecord['base'] => ({

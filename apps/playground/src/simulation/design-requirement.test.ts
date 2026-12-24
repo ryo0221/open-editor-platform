@@ -26,7 +26,7 @@ describe('the design record an analysis keeps (#304)', () => {
     expect(faces[1]!.ref).toEqual(record.protectedRefs[3]!.ref);
     // What a saved record protects besides (the holes, the mount face's area) is kept.
     const kept = designFaces(base, 'static', record.protectedRefs);
-    expect(kept.map((f) => f.role)).toEqual(['mount-face', 'load-face', 'hole-1', 'hole-2']);
+    expect(kept.map((f) => f.role)).toEqual(['mount-face', 'hole-1', 'hole-2', 'load-face']);
     expect(kept[0]!.expect).toEqual(record.protectedRefs[0]!.expect);
     expect(designFaces(base, 'no-such-study')).toEqual([]);
     // A load on two faces names no single face: the comparison with the analysis reports it.
@@ -52,8 +52,8 @@ describe('the design record an analysis keeps (#304)', () => {
     ]);
     const saved = designVariableChoices(base, [record.variables[1]!]);
     expect(saved.map((v) => [v.parameterId, v.enabled, v.max])).toEqual([
-      ['t', false, 10],
       ['rib', true, 10],
+      ['t', false, 10],
       ['r', false, 5],
     ]);
   });
@@ -139,5 +139,26 @@ describe('the design record an analysis keeps (#304)', () => {
     expect(await attempt((s) => (s.canEdit = false))).toEqual({ ok: false, written: [] });
     expect(await attempt((s) => (s.record = { ...analysis }))).toEqual({ ok: false, written: [] });
     expect(await attempt((s) => (s.record = undefined))).toEqual({ ok: false, written: [] });
+  });
+
+  it('keeps the saved order of the variables and of the protected faces', () => {
+    const saved = [record.variables[2]!, record.variables[0]!];
+    const choices = designVariableChoices(base, saved);
+    expect(choices.filter((v) => v.enabled).map((v) => v.parameterId)).toEqual(
+      saved.map((v) => v.parameterId),
+    );
+    expect(choices.slice(0, 2).map((v) => v.parameterId)).toEqual(saved.map((v) => v.parameterId));
+    expect(choices.slice(2).every((v) => !v.enabled)).toBe(true);
+    // mount-face, hole-1, hole-2, load-face: as saved, so the judging hash does not move.
+    expect(designFaces(base, 'static', record.protectedRefs)).toEqual(record.protectedRefs);
+    const reversed = [...record.protectedRefs].reverse();
+    expect(designFaces(base, 'static', reversed)).toEqual(reversed);
+    // A role the saved list does not have comes last.
+    expect(designFaces(base, 'static', record.protectedRefs.slice(1)).map((p) => p.role)).toEqual([
+      'hole-1',
+      'hole-2',
+      'load-face',
+      'mount-face',
+    ]);
   });
 });

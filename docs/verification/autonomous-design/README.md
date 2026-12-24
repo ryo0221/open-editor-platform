@@ -133,7 +133,7 @@ Codex のレビュー（`6048851`）の1件を反映した: 文書の指定す�
 | 確認                                                                                       | 結果                                  |
 | ------------------------------------------------------------------------------------------ | ------------------------------------- |
 | `vitest run packages/simulation-core/src/design-requirement.test.ts`                       | PASS（21件）                          |
-| `vitest run apps/playground/src/simulation/design-requirement.test.ts`                     | PASS（4件）                           |
+| `vitest run apps/playground/src/simulation/design-requirement.test.ts`                     | PASS（5件）                           |
 | `vitest run packages/simulation-core/src/design-record.test.ts`・`design-geometry.test.ts` | PASS（25件・7件）                     |
 | `npm run typecheck`、`eslint`（変更ファイル）、`check:files`、`check:areas`                | PASS                                  |
 | E2E `simulation-playground.spec.ts -g "#304"`（実カーネル、デスクトップ）                  | PASS（1件）                           |
@@ -166,7 +166,7 @@ Codex の指摘で直したこと（回帰試験は `design-requirement.test.ts`
 - 版を作る非同期の処理の後、書き込みの直前に編集権限を確かめ直す。
 - 「設計」の中で選んでいない部分は隠す（`hidden` が grid の指定に負けていた）。
 
-Ryo のレビュー（`ec2b65c`）で直したこと。直した後は、関わる単体試験（最終 25 件）と、#304 と設計履歴の E2E 3 件（実カーネル）だけを流し直して PASS:
+Ryo のレビュー（`ec2b65c`）で直したこと。直した後は、関わる単体試験（最終 26 件）と、#304 と設計履歴の E2E 3 件（実カーネル）だけを流し直して PASS:
 
 - P1: 「取付面を固定せず」が固定として確認できた。取付は根拠の節を `span` に持ち、節が否定・解除・条件付きなら種類を未確定にして確認を止める。
   AI が同じ節や「固定」の語だけを `span` にして `fixed` と返しても、同じ照合で止まる（位置を示さない取付、固定の語が無い節も止まる）。
@@ -185,3 +185,4 @@ Ryo のレビュー（`ec2b65c`）で直したこと。直した後は、関わ�
 - 「固定する。…固定しない。」と同じ面に食い違う記述があると、先の1件だけ残って確認できた。面ごとに1件にまとめるのは照合の後にし、食い違えば未確定を残す。
 - `1e1` の `1` だけのように、数値の途中で切れた `span` は受け取らない。
 - ポアソン比は解析と記録と同じ `-1 < ν < 0.5` を受け付ける（0 や負の値で確認できなかった）。
+- 保存済みの設計変数と保護面は、保存した順のまま開き直す（CAD の寸法順や役割順に並べ替えると、世代のある記録が「構成が違う」となり、判定条件のハッシュも動いた）。
