@@ -1997,6 +1997,25 @@ test('a deleted item that Undo brings back does not come beside the details of a
   await expect(choice(chooser, 'ジャーニー').locator('option')).toHaveCount(2);
   await expect(shown).toHaveText(first);
   await expect(field(details(page), 'ステージの名前')).toHaveValue('承認待ち');
+
+  // Evidence has no parent in its address, but it lies in a record.
+  await showView(page, 'インタビュー');
+  const list = region(page, 'インタビュー一覧');
+  const record = region(page, 'インタビュー記録').getByRole('heading');
+  await list.getByText('インタビューを追加', { exact: true }).click();
+  await choice(list, '参加者').selectOption({ label: '参加者 P04' });
+  await field(list, '題名').fill('二回目');
+  await field(list, '題名').press('Enter');
+  await expect(record).toContainText('P04');
+  await details(page)
+    .getByRole('button', { name: /^インタビューを削除/ })
+    .click();
+  await expect(record).toContainText('P01');
+  await region(page, '根拠の一覧').getByRole('button').first().click();
+  await expect(details(page)).toContainText('同じ内容を何度も入力する');
+  await undo(page).click();
+  await expect(list.getByRole('button', { name: /二回目/ })).toBeVisible();
+  await expect(record).toContainText('P01');
 });
 
 test('a cross axis that the chosen versions lack stays visible until it is changed', async ({

@@ -418,7 +418,9 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   const go = (to: Destination, leaves = false): boolean => {
     // Selecting inside an item also settles on it: an Undo that brings a deleted one back does not
     // put that one beside the details of this one.
-    const within = to.select && 'parentId' in to.select ? contain(to.select) : {};
+    // Evidence is listed in other views too, where it leaves the record of the interviews as it is.
+    const settles = to.select && (to.select.kind !== 'evidence' || view.displayed === 'interview');
+    const within = settles ? contain(to.select!) : {};
     const items = { ...within, ...to.show };
     const replaced = ({ shows = {} }: InputOwner) =>
       Object.entries(shows).some(([name, id]) => {
