@@ -26,7 +26,7 @@
 
 | 確認                                                            | 結果                                  |
 | --------------------------------------------------------------- | ------------------------------------- |
-| `vitest run packages/simulation-core/src/design-record.test.ts` | PASS（24件）                          |
+| `vitest run packages/simulation-core/src/design-record.test.ts` | PASS（25件）                          |
 | `vitest run packages/simulation-core/src/optimization.test.ts`  | PASS（6件。公開名の変更の影響なし）   |
 | `npm run typecheck`                                             | PASS                                  |
 | `eslint packages/simulation-core/src/`                          | PASS                                  |
@@ -52,6 +52,9 @@ Codex のレビュー（`88a8bec`）の1件を反映した: 候補の解析は�
 
 レビュー（`88a8bec`）の P1 を反映した: 条件の照合を候補生成（`designCandidate`）に入れ、解析に出す前と推薦・採用の前で同じものを使う。
 要求を 500 N から 600 N に変えると、解析版が 500 N のままでは候補が作られず、推薦も採用もできない。解析版を 600 N に揃えて解き直した評価だけが現在の評価になる（試験あり）。
+
+Codex のレビュー（`8a00fc3`）の2件を反映した: 保護参照の面が解決できていない形状を「成立」とした記録は読み込みで拒否し、要求の保護参照が全て解決済みでない世代は推薦・採用の対象外（`faces`）。
+対象Studyの収束指標に最大変位と最大ミーゼス応力の両方が無い基準は、制約が変位だけでも `conditions` で対象外。
 
 試験が検査を実際に見ていることは、検査を1つずつ外して確かめた（13件のうち12件で試験が落ちる。残る1件は `adoptableGeneration` の合成の拒否で、
 同じ拒否を `designEvaluationIssue` も行うため結果が変わらない）。

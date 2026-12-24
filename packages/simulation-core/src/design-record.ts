@@ -869,7 +869,11 @@ function checkRecord(design: DesignRecord, issue: (path: string, code: string) =
     const shaped = g.geometry.status === 'ok';
     if (
       shaped !== !g.geometry.reasons.length ||
-      (shaped && (g.geometry.volumeMm3 === null || !g.cadContentHash)) ||
+      (shaped &&
+        (g.geometry.volumeMm3 === null ||
+          !g.cadContentHash ||
+          // A shape that lost a protected face is not a successful shape.
+          g.geometry.faces.some((f) => !f.resolved))) ||
       (!shaped && g.geometry.volumeMm3 !== null)
     )
       issue(`${path}.geometry`, 'geometry');

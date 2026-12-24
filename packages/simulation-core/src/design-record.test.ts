@@ -304,6 +304,18 @@ describe('the requirement and stale evaluations', () => {
       expect(recommendDesign(next, resolved)).toEqual({ generationId: null, reason: 'no-passing' });
       expect(toOptimizationStudy(next, resolved).points).toEqual([]);
     }
+    // A study that does not compare the stress between levels gives no safety factor to trust,
+    // even when only the displacement is constrained.
+    const loose = structuredClone(resolved.base);
+    loose.analysis.studies[0].convergence.metrics = ['max-displacement'];
+    const only = changed(record, (r) => r.constraints.pop());
+    only.base.analysis.contentHash = simulationContentHash(loose.analysis);
+    expect(designConditionsIssue(only, loose)).toBe('study');
+    expect(designCandidate(only, loose, 'G2')).toEqual({ ok: false, reason: 'conditions' });
+    expect(recommendDesign(only, { ...resolved, base: loose })).toEqual({
+      generationId: null,
+      reason: 'no-passing',
+    });
     // The yield strength is not in the analysis: it changes the judgement, not what was solved.
     const weaker = changed(record, (r) => (r.material.yieldMPa = 250));
     expect(designConditionsIssue(weaker, resolved.base)).toBeUndefined();
@@ -559,6 +571,19 @@ describe('attempts, recommendation and the study copy', () => {
     expect(refused((r) => (r.generations[0].evaluations[0].status = 'cancelled'))).toContain(
       'verdict',
     );
+  });
+
+  it('refuses a shape that lost a protected face', () => {
+    expect(refused((r) => (r.generations[2].geometry.faces[0].resolved = false), true)).toEqual([
+      'geometry',
+    ]);
+    // A face the record does not list at all is found out where the requirement is at hand.
+    const { record, resolved } = designRecordFixtures({ solved: true });
+    generation(record, 'G2').geometry.faces.pop();
+    expect(codes(record)).toEqual([]);
+    expect(adoptableGeneration(record, resolved, 'G2')).toEqual({ ok: false, reason: 'faces' });
+    expect(recommendDesign(record, resolved)).toMatchObject({ generationId: 'G1' });
+    expect(studyPointIndex(record, resolved, 'G2')).toBe(-1);
   });
 
   it('recommends the lightest passing generation and nothing synthetic, held or unmet', () => {

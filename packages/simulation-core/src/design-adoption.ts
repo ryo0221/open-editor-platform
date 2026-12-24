@@ -92,7 +92,15 @@ export function designConditionsIssue(
   const { analysis } = base;
   const { material, loadCase } = record.requirement;
   const study = analysis.studies.find((s) => s.id === record.base.studyId);
-  if (study?.kind !== 'linear-static') return 'study';
+  // Both values a result reports are checked for convergence, whatever the constraints are: a
+  // safety factor is never read from a stress no level compared.
+  if (
+    study?.kind !== 'linear-static' ||
+    study.convergence.levels < 2 ||
+    !study.convergence.metrics.includes('max-displacement') ||
+    !study.convergence.metrics.includes('max-von-mises')
+  )
+    return 'study';
   const solved = analysis.materials.find((m) => m.id === analysis.materialId);
   if (
     !solved ||
@@ -271,6 +279,14 @@ export function designEvaluationIssue(
   if (!made.ok) return made.reason;
   const candidate = made.request;
   if (candidate.contentHash !== g.cadContentHash) return 'candidate';
+  // Every protected face of the requirement is found again on this shape.
+  if (
+    g.geometry.status !== 'ok' ||
+    record.protectedRefs.some(
+      ({ role }) => !g.geometry.faces.some((f) => f.role === role && f.resolved),
+    )
+  )
+    return 'faces';
   const run = evaluation.run;
   try {
     if (!verifiedOptimizationRun(candidate, structuredClone(run))) return 'run-unverified';
