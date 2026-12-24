@@ -175,10 +175,11 @@ describe('series of a measure', () => {
 
   it('reads the requirement lines and none for the objective', () => {
     const { record } = designRecordFixtures();
-    expect(requirementLine(record, 'max-displacement')).toEqual({
+    expect(requirementLine(record, 'max-displacement')).toMatchObject({
       bound: 'max',
       value: 0.5,
       unit: 'mm',
+      constraints: 1,
     });
     expect(requirementLine(record, 'yield-safety-factor')).toMatchObject({
       bound: 'min',
@@ -210,6 +211,72 @@ describe('series of a measure', () => {
       'design-history-unit',
     );
     expect(() => compareGenerations(record, resolved, 'G0', 'G1')).toThrow('design-history-unit');
+  });
+});
+
+describe('several constraints on one measure', () => {
+  it('draws the tightest limit, the one the shared verdict turns on', () => {
+    const { record, resolved } = designRecordFixtures({ solved: true });
+    // 0.5 mm and 0.3 mm on the displacement, 2 and 4.8 on the safety factor.
+    const next = changed(record, (r) => {
+      r.constraints.push(
+        { ...r.constraints[0], id: 'displacement-tight', value: 0.3 },
+        { ...r.constraints[1], id: 'factor-tight', value: 4.8 },
+      );
+    });
+    expect(requirementLine(next, 'max-displacement')).toMatchObject({
+      bound: 'max',
+      value: 0.3,
+      constraintId: 'displacement-tight',
+      constraints: 2,
+    });
+    expect(requirementLine(next, 'yield-safety-factor')).toMatchObject({
+      bound: 'min',
+      value: 4.8,
+      constraintId: 'factor-tight',
+    });
+    // G2 measures 0.42 mm: under the 0.5 mm limit, over the 0.3 mm one. The verdict is unmet,
+    // and the drawn line is on the same side of the point as the verdict.
+    const g = next.generations.find((x) => x.id === 'G2')!;
+    const first = g.evaluations[0];
+    g.evaluations.push(
+      designEvaluation(next, g, {
+        id: 'E-G2-2',
+        requestId: 'again',
+        at,
+        provenance: first.provenance,
+        inputHash: designInputHash(next, resolved.base, 'G2')!,
+        status: first.status,
+        reasons: first.reasons,
+        run: first.run,
+        environment: first.environment,
+        convergence: first.convergence,
+        displacement: first.measures['max-displacement'].value,
+        vonMises: first.measures['max-von-mises'].value,
+        stressConverged: true,
+      }),
+    );
+    const current = evaluationHistory(next, resolved, 'G2').current!;
+    expect(current.verdict).toBe('fail');
+    const line = requirementLine(next, 'max-displacement')!;
+    const point = metricSeries(next, resolved, 'max-displacement', historyPath(next, 'G2'))
+      .points[2];
+    expect(point).toMatchObject({ value: 0.42, verdict: 'fail' });
+    expect(point.value!).toBeGreaterThan(line.value);
+    // Every check the evaluation carries is inside the drawn line or fails with it.
+    for (const c of current.checks.filter((x) => x.metric === 'max-displacement'))
+      expect(c.limit).toBeGreaterThanOrEqual(line.value);
+  });
+
+  it('refuses to stand one line for limits in both directions', () => {
+    const { record } = designRecordFixtures();
+    record.requirement.constraints.push({
+      ...record.requirement.constraints[0],
+      id: 'floor',
+      bound: 'min',
+      value: 0.1,
+    });
+    expect(() => requirementLine(record, 'max-displacement')).toThrow('design-history-bounds');
   });
 });
 

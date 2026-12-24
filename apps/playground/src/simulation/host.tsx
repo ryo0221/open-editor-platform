@@ -6,6 +6,7 @@ import {OptimizationPanel} from './optimization-panel';
 import {DesignRequirementPanel} from './design-requirement-panel';
 import {DesignTabs} from './design-tabs';
 import {keepDesignRecord,storedDesignRecord} from './design-requirement';
+import {DesignHistoryPanel,designExample} from './design-history-panel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cadContentHash, type CadDocument } from '@editor-platform/cad-core';
 import {
@@ -478,7 +479,8 @@ export default function SimulationHost({
        // #304: one part of the design side at a time; #306 and the history add their tabs here.
        return <DesignTabs tabs={[{id:'requirement',label:'設計要求',content:()=>
         <DesignRequirementPanel key={['design',hash,study.id,saved?.versionId].join('/')} base={base} study={study} stored={design}
-         save={async next=>{const latest=record();return !!latest&&!readOnlyNow.current&&persistRecord(await keepDesignRecord(latest,next));}}/>}]}/>;
+         save={async next=>{const latest=record();return !!latest&&!readOnlyNow.current&&persistRecord(await keepDesignRecord(latest,next));}}/>},
+        {id:'history',label:'設計履歴',content:shown=><DesignHistoryPanel {...designExample} synthetic shown={shown}/>}]}/>;
       }:undefined}
     />
   );
