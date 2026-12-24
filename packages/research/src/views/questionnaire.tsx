@@ -58,7 +58,7 @@ export function shownQuestionSet(sets: readonly QuestionSet[], id: string | unde
 }
 
 export function QuestionnaireView() {
-  const { content, shown, show, isSelected, select } = useResearch();
+  const { content, shown, go, isSelected, select } = useResearch();
   const set = shownQuestionSet(content.questionSets, shown.questionSet);
   const { study } = content;
   const responses = set ? content.responses.filter((r) => r.questionSetId === set.id).length : 0;
@@ -143,7 +143,7 @@ export function QuestionnaireView() {
               <select
                 value={set?.id}
                 onChange={(event) => {
-                  if (show({ questionSet: event.currentTarget.value })) select(undefined);
+                  go({ show: { questionSet: event.currentTarget.value }, select: undefined });
                 }}
               >
                 {content.questionSets.map((s) => (
@@ -240,7 +240,7 @@ export function QuestionnaireView() {
 }
 
 function NewSetButton() {
-  const { show, readOnly } = useResearch();
+  const { go, readOnly } = useResearch();
   const { reason, apply } = useEdit();
   return (
     <span className="research-inline">
@@ -257,7 +257,7 @@ function NewSetButton() {
                 item: { id, label: '新しい質問票', state: 'draft', questions: [newQuestion()] },
               },
             ],
-            () => show({ questionSet: id }),
+            () => go({ show: { questionSet: id }, select: undefined }),
           );
         }}
       >
@@ -268,7 +268,7 @@ function NewSetButton() {
   );
 }
 function NextVersionButton({ set }: { set: QuestionSet }) {
-  const { show, select, readOnly } = useResearch();
+  const { go, readOnly } = useResearch();
   const { reason, apply } = useEdit();
   return (
     <span className="research-inline">
@@ -278,7 +278,7 @@ function NextVersionButton({ set }: { set: QuestionSet }) {
         onClick={() => {
           const draft = draftFrom(set, `${set.label}（次の版）`);
           apply([{ type: 'put', collection: 'questionSets', item: draft }], () => {
-            if (show({ questionSet: draft.id })) select(undefined);
+            go({ show: { questionSet: draft.id }, select: undefined });
           });
         }}
       >

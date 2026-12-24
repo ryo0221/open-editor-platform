@@ -24,6 +24,7 @@ import type { ReactNode } from 'react';
 import { Owned, SurfaceContext } from './context';
 import type {
   Edits,
+  Destination,
   InputOwner,
   Outcome,
   PendingInput,
@@ -124,7 +125,7 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   const view = useEditorWorkspace<ResearchView>('questionnaire', props, inputs, {
     pointerSelector: '[draggable="true"]',
   });
-  const [selected, setSelected] = useState<ResearchAddress>();
+  const [selected, setSelected] = useState<ResearchTarget>();
   const [cell, setCell] = useState<{ participantId: string; themeId: string }>();
   const [others, setShown] = useState<ShownItems>({});
   // The questionnaires shown so far, newest last. When an Undo takes the shown one away, the one
@@ -152,15 +153,15 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   };
 
   // A selection that no longer exists is dropped for good: it neither moves to something else nor
-  // returns when a Redo or an outside change brings its ID back.
-  const target = useMemo(() => selected && resolveAddress(content, selected), [content, selected]);
-  if (selected && !target) setSelected(undefined);
-  const known = target && selected;
+  // returns when a Redo or an outside change brings its ID back, also for something of another kind.
+  const known = useMemo(() => selected && addressOf(content, selected), [content, selected]);
+  if (selected && !known) setSelected(undefined);
+  const target = known && selected;
   if (
     cell &&
     !(
-      resolveAddress(content, { elementId: cell.participantId }) &&
-      resolveAddress(content, { elementId: cell.themeId })
+      addressOf(content, { kind: 'participants', id: cell.participantId }) &&
+      addressOf(content, { kind: 'themes', id: cell.themeId })
     )
   )
     setCell(undefined);
@@ -373,13 +374,18 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
     } finally {
       committing.current = false;
     }
+    const before = latest.current;
     latest.current = prepared.after;
     // A new version must not replace the one on screen, which was shown only as the last one.
     const sheet =
       view.displayed === 'questionnaire'
         ? shownQuestionSet(content.questionSets, shown.questionSet)?.id
         : undefined;
-    setSelected((at) => at && moveAddress(at, prepared.moves));
+    setSelected((element) => {
+      const from = element && addressOf(before, element);
+      const to = from && moveAddress(from, prepared.moves);
+      return to === from ? element : to && resolveAddress(prepared.after, to);
+    });
     if (sheet !== undefined)
       addSheets(...new Set([sheet, moveAddress({ elementId: sheet }, prepared.moves).elementId]));
     return { ok: true };
@@ -405,25 +411,30 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
     if (to.kind === 'claim') return { persona: to.parentId };
     return to.kind === 'personas' ? { persona: to.id } : {};
   };
-  /** Show other items, unless one that they replace still holds text. */
-  const show = (items: ShownItems): boolean => {
+  /**
+   * The one way to show other items, to select another element, or both. Everything that would be
+   * replaced is asked first, so either all of it changes or nothing does.
+   */
+  const go = (to: Destination, leaves = false): boolean => {
+    const { show: items = {} } = to;
     const replaced = ({ shows = {} }: InputOwner) =>
       Object.entries(shows).some(([name, id]) => {
         const next = items[name as keyof ShownItems];
         return next !== undefined && next !== id;
       });
-    if (holds((input) => input.owners.some(replaced))) return false;
+    const selects = 'select' in to;
+    if (holds((input) => leaves || (selects && inDetails(input)) || input.owners.some(replaced)))
+      return false;
     const { questionSet, ...rest } = items;
     if (questionSet !== undefined) addSheets(questionSet);
     setShown((s) => ({ ...s, ...rest }));
+    if (selects) {
+      setCell(undefined);
+      setSelected(to.select);
+    }
     return true;
   };
-  const select = (to: ResearchTarget | undefined): boolean => {
-    if (holds(inDetails)) return false;
-    setCell(undefined);
-    setSelected(to && addressOf(latest.current, to));
-    return true;
-  };
+  const select = (to: ResearchTarget | undefined) => go({ select: to });
   const context: ResearchContext = {
     content,
     trace,
@@ -451,14 +462,14 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
     selected: known,
     isSelected: (to) => {
       const at = known && addressOf(content, to);
-      return !!at && sameAddress(at, known) && target!.kind === to.kind;
+      return !!at && sameAddress(at, known);
     },
     select,
     shown,
-    show,
+    go,
     open: (to) => {
-      const stays = homes[to.kind] === view.displayed;
-      if (holds((input) => !stays || inDetails(input)) || !show(contain(to))) return;
+      const leaves = homes[to.kind] !== view.displayed;
+      if (!go({ show: contain(to), select: to }, leaves)) return;
       if (to.kind === 'answer') {
         const response = content.responses.find((r) => r.id === to.parentId);
         const question = content.questionSets
@@ -472,7 +483,6 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
             base: 'valid',
           });
       }
-      select(to);
       view.request(homes[to.kind]);
       reveal();
     },
@@ -599,7 +609,7 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
                 ビューに戻る
               </button>
               {/* A new element gets new fields, so no draft moves from one to another. */}
-              <Owned details by={(c) => !known || !!resolveAddress(c, known)}>
+              <Owned details by={(c) => !target || !!addressOf(c, target)}>
                 <Details
                   key={
                     known ? `${known.pageId ?? ''} ${known.elementId}` : JSON.stringify(cell ?? '')

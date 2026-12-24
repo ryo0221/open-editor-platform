@@ -25,14 +25,21 @@ export type Outcome = { ok: true } | { ok: false; reason: string };
 export type Edits = ResearchEdit[] | ((content: ResearchContent) => ResearchEdit[]);
 export type Prepared = PreparedResearchEdit | { reason: string };
 
-/** What each view is showing. It lives in the Surface, never in the content. */
-/** What each view shows. An item that is gone gives way to the first one, without being reset. */
+/**
+ * What each view is showing. It lives in the Surface, never in the content. An item that is gone
+ * gives way to the first one, without being reset.
+ */
 export interface ShownItems {
   questionSet?: string;
   interview?: string;
   transcript?: string;
   journey?: string;
   persona?: string;
+}
+/** Where to go next. `select: undefined` clears the selection; without the key it stays. */
+export interface Destination {
+  show?: ShownItems;
+  select?: ResearchTarget | undefined;
 }
 /** What a field belongs to. The field goes when its owner goes or makes room for another item. */
 export interface InputOwner {
@@ -82,8 +89,11 @@ export interface ResearchContext {
   /** False when the element shown in the details still holds unfinished text. */
   select(target: ResearchTarget | undefined): boolean;
   shown: ShownItems;
-  /** False when an item that would be replaced still holds unfinished text. */
-  show(items: ShownItems): boolean;
+  /**
+   * Show other items, select another element, or both at once. False, with nothing changed, when
+   * something that would be replaced still holds unfinished text.
+   */
+  go(to: Destination): boolean;
   /** Open the view where the target can be read, and select it there. */
   open(target: ResearchTarget): void;
   download?(fileName: string, text: string): void;

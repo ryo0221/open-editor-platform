@@ -940,6 +940,10 @@ describe('addresses (§5.7)', () => {
     }
     expect(seen.size).toBe(cases.length);
     expect(addressOf(content, { kind: 'codes', id: 'T1' })).toBeUndefined();
+    const [journey] = content.journeys;
+    const stage = { kind: 'stage', id: journey!.stages[0]!.id } as const;
+    expect(addressOf(content, { ...stage, parentId: journey!.id })).toBeDefined();
+    expect(addressOf(content, { ...stage, parentId: 'another journey' })).toBeUndefined();
     expect(resolveAddress(content, { pageId: 'gone', elementId: 'Q03' })).toBeUndefined();
     expect(resolveAddress(content, { elementId: 'Q03' })).toBeUndefined();
   });

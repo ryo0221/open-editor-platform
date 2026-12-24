@@ -32,7 +32,7 @@ function useSegment(persona: Persona | undefined) {
 }
 
 export function PersonaView() {
-  const { content, shown, show, select, isSelected, readOnly } = useResearch();
+  const { content, shown, go, select, isSelected, readOnly } = useResearch();
   const { reason, apply } = useEdit();
   const add = useEdit();
   const persona = content.personas.find((p) => p.id === shown.persona) ?? content.personas[0];
@@ -46,7 +46,7 @@ export function PersonaView() {
             <select
               value={persona?.id}
               onChange={(event) => {
-                if (show({ persona: event.currentTarget.value })) select(undefined);
+                go({ show: { persona: event.currentTarget.value }, select: undefined });
               }}
             >
               {content.personas.map((p) => (
@@ -70,7 +70,9 @@ export function PersonaView() {
                 item: { id: newId(), name: name!, criteria: [], claims: [], limitations: '' },
               },
             ]}
-            onDone={({ after }) => show({ persona: after.personas.at(-1)!.id })}
+            onDone={({ after }) =>
+              go({ show: { persona: after.personas.at(-1)!.id }, select: undefined })
+            }
           />
         </details>
       </section>

@@ -27,7 +27,7 @@ export function addressOf(
       ? { pageId: (target as { parentId: string }).parentId, elementId: target.id }
       : { elementId: target.id };
   const found = resolveAddress(content, address);
-  return found?.kind === target.kind ? address : undefined;
+  return found && sameTarget(found, target) ? address : undefined;
 }
 
 /** Find the addressed element, or undefined. It never falls back to another element. */
@@ -60,6 +60,10 @@ export function resolveAddress(
       return { kind: 'measure', id, parentId: action.id };
   return undefined;
 }
+const parentOf = (target: ResearchTarget) => ('parentId' in target ? target.parentId : undefined);
+/** An ID alone does not make the same element: another kind, or another parent, may take it over. */
+export const sameTarget = (a: ResearchTarget, b: ResearchTarget) =>
+  a.kind === b.kind && a.id === b.id && parentOf(a) === parentOf(b);
 export const sameAddress = (a: ResearchAddress, b: ResearchAddress) =>
   a.elementId === b.elementId && a.pageId === b.pageId;
 /** Where a selection goes after an edit that replaced IDs. */

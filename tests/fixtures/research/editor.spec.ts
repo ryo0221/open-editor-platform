@@ -1577,32 +1577,6 @@ test('no edit takes unfinished text away (IR-01)', async ({ page }) => {
   await keepsUnfinishedText(page, { read: () => draft(page), undo: undo(page) });
 });
 
-test('deleting one interview keeps what is pasted for another (IR-01)', async ({ page }) => {
-  await showView(page, 'インタビュー');
-  const list = region(page, 'インタビュー一覧');
-  await list.getByText('インタビューを追加', { exact: true }).click();
-  await field(list, '題名').fill('誤登録');
-  await list.getByRole('button', { name: '追加', exact: true }).click();
-  // The refused title keeps the details of the new interview while another record is shown.
-  const title = field(details(page), '題名');
-  await title.fill('あ'.repeat(4001));
-  await list.getByRole('button', { name: /P02/ }).click();
-  const record = region(page, 'インタビュー記録');
-  await record.locator('summary').click();
-  const paste = record.locator('form textarea');
-  await paste.fill('[00:14] P02: 途中');
-  await title.press('Escape');
-  const before = (await draft(page)).interviews.length;
-  await details(page)
-    .getByRole('button', { name: /^インタビューを削除/ })
-    .click();
-  await expect(title).toHaveCount(0);
-  await expect(paste).toHaveValue('[00:14] P02: 途中');
-  await expect(record.getByRole('heading')).toContainText('P02');
-  await paste.press('Escape');
-  expect((await draft(page)).interviews).toHaveLength(before - 1);
-});
-
 test('a form stays while the people it lists are deleted, and sends the choice it shows (IR-01)', async ({
   page,
 }) => {
@@ -1812,6 +1786,183 @@ test('a selection that ended does not return with its ID (IR-03)', async ({ page
   await expect(heading).toBeVisible();
   expect(await selected()).toEqual([]);
   await expect(nothing).toBeVisible();
+});
+
+test('one proposal that gives the ID to something else ends the selection (IR-06)', async ({
+  page,
+}) => {
+  const selected = () =>
+    page.evaluate(() => JSON.parse(document.documentElement.dataset.selection ?? '[]'));
+  const nothing = details(page).getByText('一覧や表の項目を選ぶと');
+  const adopt = async (edits: unknown) => {
+    await propose(page, edits);
+    await expect(hostError(page)).toHaveCount(0);
+    await page.getByRole('button', { name: '提案を適用', exact: true }).click();
+  };
+  const theme = { id: 'T-out', label: '外部のテーマ', questionLineageIds: [] };
+  const code = { id: 'T-out', label: '外部のコード' };
+  const heading = region(page, 'テーマ 外部のテーマ').getByRole('button', {
+    name: '外部のテーマ',
+    exact: true,
+  });
+  await adopt([{ type: 'put', collection: 'themes', item: theme }]);
+  await showView(page, 'アフィニティマップ');
+  await heading.click();
+  expect(await selected()).toMatchObject([{ elementId: 'T-out' }]);
+  await adopt([
+    { type: 'remove', collection: 'themes', id: 'T-out' },
+    { type: 'put', collection: 'codes', item: code },
+  ]);
+  expect((await draft(page)).codes).toContainEqual(code);
+  expect(await selected()).toEqual([]);
+  await expect(nothing).toBeVisible();
+  // Going back does not select the theme again.
+  await undo(page).click();
+  await expect(heading).toBeVisible();
+  expect(await selected()).toEqual([]);
+
+  // The same for a cell of the matrix, which stands on a participant and a theme.
+  await showView(page, '分析マトリクス');
+  await surface(page)
+    .getByRole('button', { name: /^参加者 P01・外部のテーマ: / })
+    .click();
+  await expect(details(page)).toContainText('外部のテーマ');
+  await adopt([
+    { type: 'remove', collection: 'themes', id: 'T-out' },
+    { type: 'put', collection: 'codes', item: code },
+  ]);
+  await expect(nothing).toBeVisible();
+  await undo(page).click();
+  await expect(nothing).toBeVisible();
+
+  // A stage that moves to another journey is not the one that was selected.
+  const stage = { id: 'S-out', label: '外部のステージ' };
+  const [from, to] = ['J-a', 'J-b'].map((id) => ({ id, label: id, stages: [], entries: [] }));
+  const own = { id: 'S-own', label: '自分のステージ' };
+  const put = (journey: object, stages: object[]) => ({
+    type: 'put',
+    collection: 'journeys',
+    item: { ...journey, stages },
+  });
+  await adopt([put(from!, [own, stage]), put(to!, [{ ...own, id: 'S-b' }])]);
+  await showView(page, 'ジャーニーマップ');
+  await choice(surface(page), 'ジャーニー').selectOption('J-a');
+  await region(page, 'ジャーニーマップ')
+    .getByRole('button', { name: '2. 外部のステージ', exact: true })
+    .click();
+  expect(await selected()).toMatchObject([{ elementId: 'S-out' }]);
+  await adopt([put(from!, [own]), put(to!, [{ ...own, id: 'S-b' }, stage])]);
+  expect(await selected()).toEqual([]);
+  await expect(nothing).toBeVisible();
+});
+
+test('another item is shown together with its selection, or neither changes (IR-05)', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const long = 'あ'.repeat(4001);
+  const selected = () =>
+    page.evaluate(() => JSON.parse(document.documentElement.dataset.selection ?? '[]'));
+  const add = async (place: Locator, summary: string, name: string) => {
+    await place.getByText(summary, { exact: true }).first().click();
+    await place.getByRole('form').getByRole('textbox').fill(name);
+    await place.getByRole('form').getByRole('button').click();
+  };
+  const cases: {
+    view: ResearchViewName;
+    /** Open an item with a selected element: its field, one in the middle, and what is shown. */
+    open: () => Promise<{ detail: Locator; middle: Locator; shown: Locator; text: string }>;
+    leave: () => Promise<unknown>;
+    after: number;
+  }[] = [
+    {
+      view: '質問票',
+      open: async () => {
+        const sheet = region(page, '質問票');
+        await sheet.getByRole('button', { name: '次の版を作る' }).click();
+        await sheet.getByRole('button', { name: /^問1 / }).click();
+        return {
+          detail: field(details(page), '質問文'),
+          middle: field(sheet, '質問票の名前'),
+          shown: choice(sheet, '版').locator('option:checked'),
+          text: '（下書き）',
+        };
+      },
+      leave: () => choice(region(page, '質問票'), '版').selectOption({ index: 0 }),
+      after: 0,
+    },
+    {
+      view: 'インタビュー',
+      open: async () => {
+        await region(page, 'インタビュー一覧').getByRole('button', { name: /P01/ }).click();
+        const record = region(page, 'インタビュー記録');
+        await record.locator('summary').click();
+        return {
+          detail: field(details(page), '題名'),
+          middle: record.locator('form textarea'),
+          shown: record.getByRole('heading'),
+          text: 'P01',
+        };
+      },
+      leave: () => region(page, 'インタビュー一覧').getByRole('button', { name: /P02/ }).click(),
+      after: 1,
+    },
+    {
+      view: 'ジャーニーマップ',
+      open: async () => {
+        await add(region(page, 'ジャーニーの選択'), 'ジャーニーを追加', '別のジャーニー');
+        await region(page, 'ジャーニーマップ')
+          .getByRole('button', { name: '1. 最初のステージ', exact: true })
+          .click();
+        return {
+          detail: field(details(page), 'ステージの名前'),
+          middle: field(region(page, 'ジャーニーの選択'), 'ジャーニーの名前'),
+          shown: choice(surface(page), 'ジャーニー').locator('option:checked'),
+          text: '別のジャーニー',
+        };
+      },
+      leave: () => choice(surface(page), 'ジャーニー').selectOption({ index: 0 }),
+      after: 0,
+    },
+    {
+      view: 'ペルソナ',
+      open: async () => {
+        await add(region(page, 'ペルソナの選択'), 'ペルソナを追加', '承認する人');
+        await surface(page)
+          .getByRole('button', { name: /を追加$/ })
+          .filter({ hasText: '＋' })
+          .first()
+          .click();
+        return {
+          detail: field(details(page), '内容'),
+          middle: field(region(page, '限界'), '限界（このペルソナで言えないこと）'),
+          shown: choice(surface(page), 'ペルソナ').locator('option:checked'),
+          text: '承認する人',
+        };
+      },
+      leave: () => choice(surface(page), 'ペルソナ').selectOption({ index: 0 }),
+      after: 0,
+    },
+  ];
+  for (const { view, open, leave, after } of cases) {
+    await showView(page, view);
+    const { detail, middle, shown, text } = await open();
+    const at = await selected();
+    expect(at, view).toHaveLength(1);
+    for (const inputs of [[detail], [middle], [detail, middle]]) {
+      for (const input of inputs) await input.fill(long);
+      await leave();
+      await expect(shown, view).toContainText(text);
+      expect(await selected(), view).toEqual(at);
+      for (const input of inputs) await expect(input, view).toHaveValue(long);
+      for (const input of inputs) await input.press('Escape');
+    }
+    await expect(detail, view).toBeVisible();
+    await leave();
+    await expect(shown, view).not.toContainText(text);
+    expect(await selected(), view).toHaveLength(after);
+    expect(await selected(), view).not.toEqual(at);
+  }
 });
 
 test('a cross axis that the chosen versions lack stays visible until it is changed', async ({

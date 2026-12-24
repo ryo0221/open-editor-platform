@@ -25,7 +25,7 @@ const newEntry = (stageId: string, lane: JourneyLane): JourneyEntry => ({
 });
 
 export function JourneyView() {
-  const { content, shown, show, select } = useResearch();
+  const { content, shown, go } = useResearch();
   const journey = content.journeys.find((j) => j.id === shown.journey) ?? content.journeys[0];
   return (
     <>
@@ -37,7 +37,7 @@ export function JourneyView() {
               <select
                 value={journey?.id}
                 onChange={(event) => {
-                  if (show({ journey: event.currentTarget.value })) select(undefined);
+                  go({ show: { journey: event.currentTarget.value }, select: undefined });
                 }}
               >
                 {content.journeys.map((j) => (
@@ -66,7 +66,9 @@ export function JourneyView() {
                   },
                 },
               ]}
-              onDone={({ after }) => show({ journey: after.journeys.at(-1)!.id })}
+              onDone={({ after }) =>
+                go({ show: { journey: after.journeys.at(-1)!.id }, select: undefined })
+              }
             />
           </details>
         </div>

@@ -24,7 +24,7 @@ import { MarkedText, RangePicker } from '../range';
 import { EvidenceCard, SourceText, personName, useTrace } from '../trace';
 
 export function InterviewView() {
-  const { content, shown, show, select, isSelected } = useResearch();
+  const { content, shown, go, select, isSelected } = useResearch();
   const trace = useTrace();
   const interview =
     content.interviews.find((i) => i.id === shown.interview) ?? content.interviews[0];
@@ -48,8 +48,10 @@ export function InterviewView() {
                   className="research-item"
                   aria-current={i.id === interview?.id ? 'location' : undefined}
                   onClick={() => {
-                    if (show({ interview: i.id, transcript: undefined }))
-                      select({ kind: 'interviews', id: i.id });
+                    go({
+                      show: { interview: i.id, transcript: undefined },
+                      select: { kind: 'interviews', id: i.id },
+                    });
                   }}
                 >
                   <span>
@@ -101,8 +103,10 @@ export function InterviewView() {
                   ]}
                   onDone={({ after }) => {
                     const { id } = after.interviews.at(-1)!;
-                    if (show({ interview: id, transcript: undefined }))
-                      select({ kind: 'interviews', id });
+                    go({
+                      show: { interview: id, transcript: undefined },
+                      select: { kind: 'interviews', id },
+                    });
                   }}
                 />
                 <p className="research-note">
@@ -122,7 +126,7 @@ export function InterviewView() {
                 <span>記録の版</span>
                 <select
                   value={transcript?.id}
-                  onChange={(event) => show({ transcript: event.currentTarget.value })}
+                  onChange={(event) => go({ show: { transcript: event.currentTarget.value } })}
                 >
                   {versions.map((t, i) => (
                     <option key={t.id} value={t.id}>
@@ -193,7 +197,7 @@ export function InterviewView() {
                     },
                   ]}
                   preview={(prepared) => <TranscriptPreview prepared={prepared} />}
-                  onDone={() => show({ transcript: undefined })}
+                  onDone={() => go({ show: { transcript: undefined } })}
                 />
               </details>
             </Owned>
