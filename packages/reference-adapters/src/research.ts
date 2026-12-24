@@ -7,11 +7,13 @@ import { drawingSvg, textLines, type Drawing } from '@editor-platform/editor-cor
 import {
   aggregate,
   aggregateReason,
+  decimalText,
   findingReader,
+  findingStates,
   missingCount,
+  percentText,
   prioritizedActions,
   researchInvalidReason,
-  roundTenth,
   type AggregateResult,
   type NamedView,
   type ResearchContent,
@@ -20,8 +22,6 @@ import {
 const width = 800;
 const margin = 20;
 const ink = '#253044';
-const decimal = (value: number | null) => (value === null ? '—' : roundTenth(value).toFixed(1));
-const percent = (value: number | null) => (value === null ? '—' : `${decimal(value)}%`);
 
 /** Drawings stacked from top to bottom on one page. */
 class Page {
@@ -63,7 +63,7 @@ class Page {
         });
       bar(400, '#e8efeb');
       if (row.percent) bar(4 * row.percent, '#2b8876');
-      line(665, 115, `${row.count}件 ${percent(row.percent)}`);
+      line(665, 115, `${row.count}件 ${percentText(row.percent)}`);
       this.y += 32;
     }
   }
@@ -192,8 +192,8 @@ function aggregatePage(content: ResearchContent, view: NamedView, result: Aggreg
       ['平均', '中央値', '最小', '最大'],
       [
         [
-          decimal(statistics.mean),
-          decimal(statistics.median),
+          decimalText(statistics.mean),
+          decimalText(statistics.median),
           value(statistics.min),
           value(statistics.max),
         ],
@@ -206,11 +206,6 @@ function aggregatePage(content: ResearchContent, view: NamedView, result: Aggreg
 function findingsPage(content: ResearchContent): Page {
   const page = new Page();
   const read = findingReader(content);
-  const states = {
-    hypothesis: '仮説',
-    supported: '根拠で支持（確認済み）',
-    recheck: '要再確認',
-  } as const;
   const counter = { unchecked: '未確認', checked: '確認済み', 'checked-none': '確認済み' } as const;
   page.text(`${content.study.title} 発見`, 20, true);
   page.table(
@@ -222,7 +217,7 @@ function findingsPage(content: ResearchContent): Page {
         finding.qualification || '—',
         `${status.supportCount}件`,
         `${status.counterCount}件（${counter[status.counter]}）`,
-        states[status.state],
+        findingStates[status.state],
       ];
     }),
     [5, 4, 1.2, 2.2, 2.4],

@@ -10,7 +10,6 @@ import type {
   QuestionType,
   Stance,
 } from '@editor-platform/research-core';
-import { roundTenth } from '@editor-platform/research-core';
 
 export const questionTypes: Record<QuestionType, string> = {
   text: '自由記述',
@@ -34,11 +33,6 @@ export const observationStates: Record<ObservationState, string> = {
   'not-asked': '未質問',
   'undetermined-choice-only': '判定不能（選択式の回答だけ）',
   'undetermined-no-question': '判定不能（関係する質問なし）',
-};
-export const findingStates: Record<FindingStatus['state'], string> = {
-  hypothesis: '仮説',
-  supported: '根拠で支持（確認済み）',
-  recheck: '要再確認',
 };
 export const basisParts: Record<keyof FindingBasis, string> = {
   statement: '文',
@@ -99,10 +93,6 @@ export const actionStates: Record<Action['state'], string> = {
   done: '完了',
   dropped: '取りやめ',
 };
-/** A dash where there is no number, so it never reads as zero. */
-export const decimal = (value: number | null) =>
-  value === null ? '—' : roundTenth(value).toFixed(1);
-export const percent = (value: number | null) => (value === null ? '—' : `${decimal(value)}%`);
 export function timeText(ms: number | undefined): string {
   if (ms === undefined) return '';
   const seconds = Math.floor(ms / 1000),

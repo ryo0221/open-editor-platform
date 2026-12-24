@@ -2,6 +2,8 @@ import {
   aggregate,
   aggregateCsv,
   aggregateReason,
+  amend,
+  decimalText,
   isCrossRow,
   isCrossTarget,
   missingCount,
@@ -9,6 +11,7 @@ import {
   parseParticipantsCsv,
   parseResponsesCsv,
   participantsCsv,
+  percentText,
   referencesTo,
   requiredMissing,
   responsesCsv,
@@ -27,7 +30,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useResearch } from '../context';
 import { EditButton, FilterEditor, Reason, TextField, filterText, useEdit } from '../fields';
 import { Form, Preview } from '../form';
-import { decimal, missingReasons, percent, questionTypes } from '../labels';
+import { missingReasons, questionTypes } from '../labels';
 import { MarkedText, RangePicker } from '../range';
 import { EvidenceCard, personName } from '../trace';
 
@@ -267,8 +270,8 @@ function Result({ conditions, result }: { conditions: AggregateConditions; resul
       <dl className="research-metrics">
         {statistics && (
           <>
-            <Metric label="平均" value={decimal(statistics.mean)} />
-            <Metric label="中央値" value={decimal(statistics.median)} />
+            <Metric label="平均" value={decimalText(statistics.mean)} />
+            <Metric label="中央値" value={decimalText(statistics.median)} />
             <Metric
               label="最小 / 最大"
               value={`${statistics.min ?? '—'} / ${statistics.max ?? '—'}`}
@@ -329,7 +332,7 @@ function Distribution({ result }: { result: AggregateResult }) {
               </span>
             </td>
             <td>{row.count}件</td>
-            <td>{percent(row.percent)}</td>
+            <td>{percentText(row.percent)}</td>
           </tr>
         ))}
       </tbody>
@@ -366,7 +369,7 @@ function CrossTable({ result }: { result: AggregateResult }) {
               <th scope="row">{row.label}</th>
               {row.cells.map((cell) => (
                 <td key={cell.key}>
-                  {cell.count}件 <small>{percent(cell.percent)}</small>
+                  {cell.count}件 <small>{percentText(cell.percent)}</small>
                 </td>
               ))}
               {target && (
@@ -508,7 +511,7 @@ export function NamedViewDetails({
       <TextField
         label="集計の名前"
         value={view.label}
-        edits={(label) => [{ type: 'put', collection: 'namedViews', item: { ...view, label } }]}
+        edits={(label) => amend('namedViews', id, (v) => ({ ...v, label }))}
       />
       <p className="research-note">この集計を裏付けにする発見: {findings}件</p>
       {!prepared && next && (
@@ -862,9 +865,7 @@ export function AnswerDetails({
           <TextField
             label="除外した理由"
             value={exclusion.reason}
-            edits={(value) => [
-              { type: 'put', collection: 'exclusions', item: { ...exclusion, reason: value } },
-            ]}
+            edits={(value) => amend('exclusions', exclusion.id, (x) => ({ ...x, reason: value }))}
           />
           <EditButton edits={[{ type: 'remove', collection: 'exclusions', id: exclusion.id }]}>
             除外を解除

@@ -1,4 +1,10 @@
-import { findingFromTheme, newId, referencesTo } from '@editor-platform/research-core';
+import {
+  amend,
+  findingFromTheme,
+  newId,
+  referencesTo,
+  findingStates,
+} from '@editor-platform/research-core';
 import type {
   Finding,
   Placement,
@@ -20,7 +26,7 @@ import {
   moved,
   useEdit,
 } from '../fields';
-import { basisParts, counterText, findingStates, recheckText, stances } from '../labels';
+import { basisParts, counterText, recheckText, stances } from '../labels';
 import { EvidenceCard, EvidencePicker, useTrace } from '../trace';
 
 const dragType = 'application/x-research-evidence';
@@ -32,6 +38,7 @@ interface Dragged {
 /** One edit that moves a card. The placement keeps its ID; an empty theme takes it out. */
 function moveCard(content: ResearchContent, card: Dragged, themeId: string): ResearchEdit[] {
   const placement = content.placements.find((p) => p.id === card.placementId);
+  if (card.placementId && !placement) throw new Error('この配置は既にありません');
   if (!themeId)
     return placement ? [{ type: 'remove', collection: 'placements', id: placement.id }] : [];
   return [
@@ -259,13 +266,12 @@ function Card({ evidenceId, placement }: { evidenceId: string; placement?: Place
               label="立場"
               value={placement.stance}
               options={Object.entries(stances)}
-              edits={(stance) => [
-                {
-                  type: 'put',
-                  collection: 'placements',
-                  item: { ...placement, stance: stance as Placement['stance'] },
-                },
-              ]}
+              edits={(stance) =>
+                amend('placements', placement.id, (p) => ({
+                  ...p,
+                  stance: stance as Placement['stance'],
+                }))
+              }
             />
             {others.length > 0 && (
               <Choice
@@ -306,16 +312,14 @@ export function ThemeDetails({ id }: { id: string }) {
       <TextField
         label="テーマの名前"
         value={theme.label}
-        edits={(label) => [{ type: 'put', collection: 'themes', item: { ...theme, label } }]}
+        edits={(label) => amend('themes', id, (t) => ({ ...t, label }))}
       />
       <Checks
         label="関係する質問（マトリクスの「言及なし」「未質問」の判定に使う）"
         options={lineageOptions(content)}
         value={theme.questionLineageIds}
         empty="質問はまだありません"
-        edits={(questionLineageIds) => [
-          { type: 'put', collection: 'themes', item: { ...theme, questionLineageIds } },
-        ]}
+        edits={(questionLineageIds) => amend('themes', id, (t) => ({ ...t, questionLineageIds }))}
       />
       {others.length > 0 && <MergeTheme theme={theme} others={others} />}
       <EditButton
@@ -364,9 +368,7 @@ export function FindingDetails({ id }: { id: string }) {
   const finding = content.findings.find((f) => f.id === id);
   if (!finding) return null;
   const status = findings.status(finding);
-  const put = (next: Partial<Finding>): ResearchEdit[] => [
-    { type: 'put', collection: 'findings', item: { ...finding, ...next } },
-  ];
+  const put = (next: Partial<Finding>) => amend('findings', id, (f) => ({ ...f, ...next }));
   return (
     <>
       <p className="research-tags">

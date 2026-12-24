@@ -10,6 +10,7 @@ import {
   collectionLabels,
   evidenceReader,
   findingReader,
+  findingStates,
   researchCollections,
   researchTransitionProblems,
 } from '@editor-platform/research-core';
@@ -21,7 +22,7 @@ import type {
   Transcript,
 } from '@editor-platform/research-core';
 import { sampleResearch } from '@editor-platform/research-core/sample';
-import { counterText, findingStates, recheckText } from './labels';
+import { counterText, recheckText } from './labels';
 
 export const RESEARCH_EDITS = 'research.edits';
 

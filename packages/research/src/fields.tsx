@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, KeyboardEvent, ReactNode } from 'react';
 import { useEditorInput } from '@editor-platform/editor-ui';
-import type { AttributeFilter, ResearchEdit } from '@editor-platform/research-core';
+import type { AttributeFilter } from '@editor-platform/research-core';
 import type { Edits, Outcome } from './context';
 import { useResearch } from './context';
 
@@ -31,46 +31,63 @@ interface TextFieldProps {
  */
 export function TextField(props: TextFieldProps) {
   const { label, value, multiline, numeric, placeholder, hideLabel, adds } = props;
-  const { inputs, readOnly, run } = useResearch();
+  const { inputs, readOnly, join } = useResearch();
   const [draft, setDraft] = useState<string | null>(null);
   const [composing, setComposing] = useState(false);
   const [reason, setReason] = useState('');
   const started = useRef(value);
   const pending = useRef<string | null>(null);
+  const flushing = useRef(false);
+  const field = useRef({});
   const element = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const id = useId();
   const keep = (next: string | null) => {
     pending.current = next;
     setDraft(next);
   };
-  const confirm = (): Outcome => {
+  /** Everything that can be refused is checked here, before any field of a flush has run. */
+  const plan = (): (() => Outcome) | { reason: string } => {
     const text = pending.current;
-    if (text === null) return { ok: true };
+    if (text === null) return () => ({ ok: true });
     if (started.current !== value)
-      return { ok: false, reason: '内容が変わりました。Escで取り消して、もう一度入力してください' };
+      return { reason: '内容が変わりました。Escで取り消して、もう一度入力してください' };
     const edits = props.edits(text);
-    const outcome = 'reason' in edits ? { ok: false as const, reason: edits.reason } : run(edits);
-    if (outcome.ok) {
-      keep(null);
-      props.onDone?.();
-    }
-    return outcome;
+    const planned = 'reason' in edits ? edits : join(field.current, edits);
+    if ('reason' in planned) return planned;
+    return () => {
+      const outcome = planned();
+      if (outcome.ok) {
+        keep(null);
+        props.onDone?.();
+      }
+      return outcome;
+    };
   };
   const settle = () => {
     if (pending.current === null) return;
-    const outcome = confirm();
-    setReason(outcome.ok ? '' : outcome.reason);
+    const planned = plan();
+    const outcome = 'reason' in planned ? planned : planned();
+    setReason('reason' in outcome ? outcome.reason : '');
   };
   useEditorInput(
     {
       label,
       read: () => ({ dirty: pending.current !== null, composing }),
-      prepare: () => () => {
-        const outcome = confirm();
-        if (outcome.ok) return true;
-        setReason(outcome.reason);
-        if (outcome.reason) throw new Error(outcome.reason);
-        return false;
+      prepare: () => {
+        // A refused flush moves the focus to the reason. Leaving this field for that is not a
+        // confirmation: its text stays as it is, for the next flush.
+        flushing.current = true;
+        queueMicrotask(() => (flushing.current = false));
+        const planned = plan();
+        if ('reason' in planned) {
+          setReason(planned.reason);
+          throw new Error(planned.reason);
+        }
+        return () => {
+          const outcome = planned();
+          if (!outcome.ok) setReason(outcome.reason);
+          return outcome.ok;
+        };
       },
       focus: () => element.current?.focus(),
     },
@@ -93,7 +110,7 @@ export function TextField(props: TextFieldProps) {
     onCompositionStart: () => setComposing(true),
     onCompositionEnd: () => setComposing(false),
     onBlur: () => {
-      if (!composing) settle();
+      if (!composing && !flushing.current) settle();
     },
     onKeyDown: (event: KeyboardEvent) => {
       if (composing || event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -258,19 +275,19 @@ export function MoveButtons({
   name: string;
   index: number;
   count: number;
-  edits(to: number): ResearchEdit[];
+  edits(to: number): Edits;
   /** The items stand side by side. */
   sideways?: boolean;
 }) {
   return (
     <span className="research-inline">
-      <EditButton aria-label={`${name}を前へ`} disabled={!index} edits={() => edits(index - 1)}>
+      <EditButton aria-label={`${name}を前へ`} disabled={!index} edits={edits(index - 1)}>
         {sideways ? '←' : '↑'}
       </EditButton>
       <EditButton
         aria-label={`${name}を後へ`}
         disabled={index === count - 1}
-        edits={() => edits(index + 1)}
+        edits={edits(index + 1)}
       >
         {sideways ? '→' : '↓'}
       </EditButton>

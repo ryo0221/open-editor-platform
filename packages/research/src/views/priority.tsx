@@ -1,9 +1,15 @@
-import { actionsCsv, newId, prioritizedActions } from '@editor-platform/research-core';
-import type { Action, Measure, Rating, ResearchEdit } from '@editor-platform/research-core';
+import {
+  actionsCsv,
+  amend,
+  newId,
+  prioritizedActions,
+  findingStates,
+} from '@editor-platform/research-core';
+import type { Action, Measure, Rating } from '@editor-platform/research-core';
 import { useMemo } from 'react';
 import { useResearch } from '../context';
 import { Checks, Choice, EditButton, Reason, Tag, TextField, readNumber, useEdit } from '../fields';
-import { actionStates, confidences, findingStates } from '../labels';
+import { actionStates, confidences } from '../labels';
 import { FindingTrace, useTrace } from '../trace';
 
 const ratings: readonly Rating[] = [1, 2, 3, 4, 5];
@@ -11,7 +17,6 @@ const ratingOptions: [string, string][] = [
   ['', '未評価'],
   ...ratings.map((n): [string, string] => [String(n), String(n)]),
 ];
-const putAction = (item: Action): ResearchEdit[] => [{ type: 'put', collection: 'actions', item }];
 
 export function PriorityView() {
   const { content, select, isSelected, download, readOnly } = useResearch();
@@ -89,15 +94,21 @@ export function PriorityView() {
             onClick={() => {
               const id = newId();
               apply(
-                putAction({
-                  id,
-                  title: '新しい施策',
-                  findingIds: [],
-                  confidence: 'unknown',
-                  rationale: '',
-                  state: 'idea',
-                  measures: [],
-                }),
+                [
+                  {
+                    type: 'put',
+                    collection: 'actions',
+                    item: {
+                      id,
+                      title: '新しい施策',
+                      findingIds: [],
+                      confidence: 'unknown',
+                      rationale: '',
+                      state: 'idea',
+                      measures: [],
+                    },
+                  },
+                ],
                 () => select({ kind: 'actions', id }),
               );
             }}
@@ -206,24 +217,22 @@ export function ActionDetails({ id }: { id: string }) {
   const { content, select } = useResearch();
   const action = content.actions.find((a) => a.id === id);
   if (!action) return null;
-  const rate = (key: 'impact' | 'effort') => (value: string) => {
-    const next = { ...action };
-    if (value) next[key] = Number(value) as Rating;
-    else delete next[key];
-    return putAction(next);
-  };
-  const putMeasure = (measure: Measure) =>
-    putAction({
-      ...action,
-      measures: action.measures.map((m) => (m.id === measure.id ? measure : m)),
+  const put = (next: Partial<Action>) => amend('actions', id, (a) => ({ ...a, ...next }));
+  const rate = (key: 'impact' | 'effort') => (value: string) =>
+    amend('actions', id, (a) => {
+      const next = { ...a };
+      if (value) next[key] = Number(value) as Rating;
+      else delete next[key];
+      return next;
     });
+  const changeMeasure = (measureId: string, change: (measure: Measure) => Measure) =>
+    amend('actions', id, (a) => ({
+      ...a,
+      measures: a.measures.map((m) => (m.id === measureId ? change(m) : m)),
+    }));
   return (
     <>
-      <TextField
-        label="施策の名前"
-        value={action.title}
-        edits={(title) => putAction({ ...action, title })}
-      />
+      <TextField label="施策の名前" value={action.title} edits={(title) => put({ title })} />
       <div className="research-pair">
         <Choice
           label="影響（1〜5）"
@@ -241,27 +250,27 @@ export function ActionDetails({ id }: { id: string }) {
           label="確信度"
           value={action.confidence}
           options={Object.entries(confidences)}
-          edits={(value) => putAction({ ...action, confidence: value as Action['confidence'] })}
+          edits={(value) => put({ confidence: value as Action['confidence'] })}
         />
         <Choice
           label="状態"
           value={action.state}
           options={Object.entries(actionStates)}
-          edits={(value) => putAction({ ...action, state: value as Action['state'] })}
+          edits={(value) => put({ state: value as Action['state'] })}
         />
       </div>
       <TextField
         label="理由"
         multiline
         value={action.rationale}
-        edits={(rationale) => putAction({ ...action, rationale })}
+        edits={(rationale) => put({ rationale })}
       />
       <Checks
         label="つなぐ発見"
         options={content.findings.map((f) => [f.id, f.statement || '（文が未入力）'])}
         value={action.findingIds}
         empty="発見はまだありません"
-        edits={(findingIds) => putAction({ ...action, findingIds })}
+        edits={(findingIds) => put({ findingIds })}
       />
       <section className="research-options" aria-label="指標">
         <h4>指標</h4>
@@ -272,9 +281,13 @@ export function ActionDetails({ id }: { id: string }) {
               <TextField
                 label="指標の名前"
                 value={m.name}
-                edits={(name) => putMeasure({ ...m, name })}
+                edits={(name) => changeMeasure(m.id, (x) => ({ ...x, name }))}
               />
-              <TextField label="単位" value={m.unit} edits={(unit) => putMeasure({ ...m, unit })} />
+              <TextField
+                label="単位"
+                value={m.unit}
+                edits={(unit) => changeMeasure(m.id, (x) => ({ ...x, unit }))}
+              />
               <TextField
                 label="基準値"
                 numeric
@@ -282,10 +295,11 @@ export function ActionDetails({ id }: { id: string }) {
                 edits={(text) => {
                   const value = readNumber('基準値', text);
                   if (typeof value === 'object') return value;
-                  const next = { ...m };
-                  if (value === undefined) delete next.baseline;
-                  else next.baseline = { value, basis: m.baseline?.basis ?? 'estimated' };
-                  return putMeasure(next);
+                  return changeMeasure(m.id, ({ baseline, ...x }) =>
+                    value === undefined
+                      ? x
+                      : { ...x, baseline: { value, basis: baseline?.basis ?? 'estimated' } },
+                  );
                 }}
               />
               {m.baseline && (
@@ -297,10 +311,10 @@ export function ActionDetails({ id }: { id: string }) {
                     ['estimated', '推定'],
                   ]}
                   edits={(basis) =>
-                    putMeasure({
-                      ...m,
-                      baseline: { ...m.baseline!, basis: basis as 'measured' | 'estimated' },
-                    })
+                    changeMeasure(m.id, (x) => ({
+                      ...x,
+                      baseline: { ...x.baseline!, basis: basis as 'measured' | 'estimated' },
+                    }))
                   }
                 />
               )}
@@ -311,18 +325,17 @@ export function ActionDetails({ id }: { id: string }) {
                 edits={(text) => {
                   const value = readNumber('目標', text);
                   if (typeof value === 'object') return value;
-                  const next = { ...m };
-                  if (value === undefined) delete next.target;
-                  else next.target = value;
-                  return putMeasure(next);
+                  return changeMeasure(m.id, ({ target: _, ...x }) =>
+                    value === undefined ? x : { ...x, target: value },
+                  );
                 }}
               />
             </div>
             <EditButton
-              edits={putAction({
-                ...action,
-                measures: action.measures.filter((x) => x.id !== m.id),
-              })}
+              edits={amend('actions', id, (a) => ({
+                ...a,
+                measures: a.measures.filter((x) => x.id !== m.id),
+              }))}
             >
               指標 {i + 1} を削除
             </EditButton>
@@ -334,10 +347,10 @@ export function ActionDetails({ id }: { id: string }) {
           value=""
           placeholder="指標の名前を入力してEnter"
           edits={(name) =>
-            putAction({
-              ...action,
-              measures: [...action.measures, { id: newId(), name, unit: '' }],
-            })
+            amend('actions', id, (a) => ({
+              ...a,
+              measures: [...a.measures, { id: newId(), name, unit: '' }],
+            }))
           }
         />
       </section>

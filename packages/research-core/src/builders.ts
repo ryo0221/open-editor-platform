@@ -1,15 +1,47 @@
 import { clone } from '@editor-platform/artifact-core';
-import type { ResearchEdit } from './edits';
+import { find } from './edits';
+import type { PutEdit, ResearchEdit } from './edits';
 import { newId } from './identity';
 import { earlierQuestions, earlierVersions, sameStructure, sameWording } from './lineage';
 import { ResearchError } from './model';
-import type { Evidence, Finding, Question, QuestionSet, ResearchContent } from './model';
+import type {
+  Evidence,
+  Finding,
+  Participant,
+  Question,
+  QuestionSet,
+  ResearchCollection,
+  ResearchContent,
+  ResearchItem,
+} from './model';
 import { currentTranscripts } from './analysis';
 import { findingReader } from './findings';
 import type { FindingStatus } from './findings';
 import { referencesTo } from './references';
 
 // Edits that need a research rule to build. Screens only choose which one to run.
+
+/**
+ * Change one stored element. It is read when the edit is prepared, so that several inputs
+ * confirmed together each change their own part instead of putting back what they had shown.
+ */
+export function amend<C extends ResearchCollection>(
+  collection: C,
+  id: string,
+  change: (item: ResearchItem<C>) => ResearchItem<C>,
+): (content: ResearchContent) => ResearchEdit[] {
+  return (content) => {
+    const item = change(find(content, collection, id));
+    return [{ type: 'put', collection, item } as PutEdit];
+  };
+}
+
+/** A new participant. An ID in use is refused, because a put would replace that person. */
+export function addParticipant(content: ResearchContent, item: Participant): ResearchEdit[] {
+  if (content.participants.some((p) => p.id === item.id))
+    throw new ResearchError('参加者', item.id, '既にあります');
+  return [{ type: 'put', collection: 'participants', item }];
+}
 
 /** The next draft of a published questionnaire. Unchanged questions need no confirmation. */
 export function draftFrom(set: QuestionSet, label: string): QuestionSet {

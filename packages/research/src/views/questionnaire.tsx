@@ -1,4 +1,5 @@
 import {
+  amend,
   draftFrom,
   earlierVersions,
   editQuestion,
@@ -131,7 +132,11 @@ export function QuestionnaireView() {
           ]}
         />
       </section>
-      <section className="research-panel" aria-label="質問票">
+      <section
+        className="research-panel"
+        aria-label="質問票"
+        data-shown={set && `questionSet ${set.id}`}
+      >
         <header className="research-row">
           <h3>質問票</h3>
           {content.questionSets.length > 0 && (
@@ -140,8 +145,7 @@ export function QuestionnaireView() {
               <select
                 value={set?.id}
                 onChange={(event) => {
-                  show({ questionSet: event.currentTarget.value });
-                  select(undefined);
+                  if (show({ questionSet: event.currentTarget.value })) select(undefined);
                 }}
               >
                 {content.questionSets.map((s) => (
@@ -163,13 +167,7 @@ export function QuestionnaireView() {
               key={set.id}
               label="質問票の名前"
               value={set.label}
-              edits={(label) => (c) => [
-                {
-                  type: 'put',
-                  collection: 'questionSets',
-                  item: { ...c.questionSets.find((s) => s.id === set.id)!, label },
-                },
-              ]}
+              edits={(label) => amend('questionSets', set.id, (s) => ({ ...s, label }))}
             />
             <div className="research-row">
               <Tag tone={set.state === 'draft' ? 'warn' : 'supported'}>
@@ -224,13 +222,12 @@ export function QuestionnaireView() {
                         name={`問${i + 1}`}
                         index={i}
                         count={set.questions.length}
-                        edits={(to) => [
-                          {
-                            type: 'put',
-                            collection: 'questionSets',
-                            item: { ...set, questions: moved(set.questions, i, to) },
-                          },
-                        ]}
+                        edits={(to) =>
+                          amend('questionSets', set.id, (s) => ({
+                            ...s,
+                            questions: moved(s.questions, i, to),
+                          }))
+                        }
                       />
                     )}
                   </li>
@@ -313,13 +310,7 @@ function AddQuestionButton({ set }: { set: QuestionSet }) {
         onClick={() => {
           const question = newQuestion();
           apply(
-            [
-              {
-                type: 'put',
-                collection: 'questionSets',
-                item: { ...set, questions: [...set.questions, question] },
-              },
-            ],
+            amend('questionSets', set.id, (s) => ({ ...s, questions: [...s.questions, question] })),
             () => select({ kind: 'question', id: question.id, parentId: set.id }),
           );
         }}
@@ -361,16 +352,18 @@ export function QuestionDetails({ setId, questionId }: { setId: string; question
       </>
     );
   /** Every change goes through the core, which decides whether the lineage continues. */
-  const change = (next: Partial<Question>) => (c: typeof content) =>
-    editQuestion(
-      c,
-      set.id,
-      {
-        ...c.questionSets.find((s) => s.id === set.id)!.questions.find((x) => x.id === q.id)!,
-        ...next,
-      },
-      { sameMeaning: same },
-    );
+  const change =
+    (next: Partial<Question> | ((q: Question) => Partial<Question>)) => (c: typeof content) => {
+      const now = c.questionSets
+        .find((s) => s.id === set.id)!
+        .questions.find((x) => x.id === q.id)!;
+      return editQuestion(
+        c,
+        set.id,
+        { ...now, ...(typeof next === 'function' ? next(now) : next) },
+        { sameMeaning: same },
+      );
+    };
   const previous = previousQuestion(content, set, q.id);
   const continues = previous?.lineageId === q.lineageId;
   const { options, scale, range } = q;
@@ -406,18 +399,20 @@ export function QuestionDetails({ setId, questionId }: { setId: string; question
                 hideLabel
                 value={o.label}
                 edits={(label) =>
-                  change({ options: options.map((x) => (x.id === o.id ? { ...x, label } : x)) })
+                  change((now) => ({
+                    options: now.options!.map((x) => (x.id === o.id ? { ...x, label } : x)),
+                  }))
                 }
               />
               <MoveOption
                 index={i}
                 count={options.length}
-                edits={(to) => change({ options: moved(options, i, to) })(content)}
+                edits={(to) => change((now) => ({ options: moved(now.options!, i, to) }))}
               />
               <EditButton
                 aria-label={`選択肢 ${i + 1} を削除`}
                 disabled={options.length <= 2}
-                edits={change({ options: options.filter((x) => x.id !== o.id) })}
+                edits={change((now) => ({ options: now.options!.filter((x) => x.id !== o.id) }))}
               >
                 削除
               </EditButton>
@@ -428,7 +423,9 @@ export function QuestionDetails({ setId, questionId }: { setId: string; question
             adds
             value=""
             placeholder="選択肢を入力してEnter"
-            edits={(label) => change({ options: [...options, { id: newId(), label }] })}
+            edits={(label) =>
+              change((now) => ({ options: [...now.options!, { id: newId(), label }] }))
+            }
           />
         </fieldset>
       )}
@@ -445,18 +442,20 @@ export function QuestionDetails({ setId, questionId }: { setId: string; question
                   const value = readNumber('尺度', text);
                   if (typeof value === 'object') return value;
                   if (value === undefined) return { reason: '尺度の値を入力してください' };
-                  return change({ scale: { ...scale, [end]: value } });
+                  return change((now) => ({ scale: { ...now.scale!, [end]: value } }));
                 }}
               />
               <TextField
                 label={end === 'min' ? '最小の意味' : '最大の意味'}
                 value={scale[`${end}Label`] ?? ''}
-                edits={(label) => {
-                  const next = { ...scale };
-                  if (label) next[`${end}Label`] = label;
-                  else delete next[`${end}Label`];
-                  return change({ scale: next });
-                }}
+                edits={(label) =>
+                  change((now) => {
+                    const next = { ...now.scale! };
+                    if (label) next[`${end}Label`] = label;
+                    else delete next[`${end}Label`];
+                    return { scale: next };
+                  })
+                }
               />
             </div>
           ))}
@@ -474,22 +473,26 @@ export function QuestionDetails({ setId, questionId }: { setId: string; question
               edits={(text) => {
                 const value = readNumber('範囲', text);
                 if (typeof value === 'object') return value;
-                const next = { ...range };
-                if (value === undefined) delete next[end];
-                else next[end] = value;
-                return change({ range: next });
+                return change((now) => {
+                  const next = { ...now.range };
+                  if (value === undefined) delete next[end];
+                  else next[end] = value;
+                  return { range: next };
+                });
               }}
             />
           ))}
           <TextField
             label="単位"
             value={range?.unit ?? ''}
-            edits={(unit) => {
-              const next = { ...range };
-              if (unit) next.unit = unit;
-              else delete next.unit;
-              return change({ range: next });
-            }}
+            edits={(unit) =>
+              change((now) => {
+                const next = { ...now.range };
+                if (unit) next.unit = unit;
+                else delete next.unit;
+                return { range: next };
+              })
+            }
           />
         </fieldset>
       )}
@@ -549,13 +552,10 @@ export function QuestionDetails({ setId, questionId }: { setId: string; question
         <p className="research-note">この版で追加した質問です。</p>
       )}
       <EditButton
-        edits={[
-          {
-            type: 'put',
-            collection: 'questionSets',
-            item: { ...set, questions: set.questions.filter((x) => x.id !== q.id) },
-          },
-        ]}
+        edits={amend('questionSets', set.id, (s) => ({
+          ...s,
+          questions: s.questions.filter((x) => x.id !== q.id),
+        }))}
         onDone={() => select(undefined)}
       >
         この質問を削除

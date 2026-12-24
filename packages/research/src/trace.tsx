@@ -1,11 +1,11 @@
-import { evidenceReader, findingReader } from '@editor-platform/research-core';
+import { evidenceReader, findingReader, findingStates } from '@editor-platform/research-core';
 import type { Evidence, ResearchContent, Stance } from '@editor-platform/research-core';
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useResearch } from './context';
 import type { Edits } from './context';
 import { EditButton, Tag } from './fields';
-import { counterText, findingStates, stances, timeText } from './labels';
+import { counterText, stances, timeText } from './labels';
 
 /** The tracing functions of the shown content, built once per content for a whole view. */
 export function useTrace() {

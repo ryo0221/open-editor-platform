@@ -119,7 +119,7 @@ const computedId = (collection: CertifiedCollection, item: never): string =>
 
 const list = (content: ResearchContent, collection: ResearchCollection) =>
   content[collection] as ResearchItem[];
-const find = <C extends ResearchCollection>(
+export const find = <C extends ResearchCollection>(
   content: ResearchContent,
   collection: C,
   id: string,

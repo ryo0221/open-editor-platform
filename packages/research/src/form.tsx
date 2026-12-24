@@ -62,6 +62,8 @@ export function Form({
     setDraft({});
     setPrepared(undefined);
     setReason('');
+    // What follows a confirmation asks before the next render whether the form is settled.
+    delete form.current?.dataset.unfinished;
   };
   const confirm = (value: PreparedResearchEdit) =>
     applying(() => {
@@ -94,6 +96,7 @@ export function Form({
       ref={form}
       className="research-form"
       aria-label={label}
+      data-unfinished={dirty || prepared ? '' : undefined}
       onSubmit={(event) => {
         event.preventDefault();
         submit();

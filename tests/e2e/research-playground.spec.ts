@@ -1,9 +1,19 @@
+import { readFile } from 'node:fs/promises';
 import { contentHash, type Artifact } from '@editor-platform/artifact-core';
 import { ReferenceResolver, type ReferenceSnapshot } from '@editor-platform/artifact-references';
 import { createDocument, makeBlock } from '@editor-platform/document/model';
 import { nativeReferenceAdapters } from '@editor-platform/reference-adapters';
-import type { ResearchContent } from '@editor-platform/research-core';
+import {
+  aggregate,
+  aggregateCsv,
+  assertResearchContent,
+  certifiedId,
+  contentHash as meaningHash,
+  findingBasis,
+  type ResearchContent,
+} from '@editor-platform/research-core';
 import { sampleResearch } from '@editor-platform/research/sample';
+import { parseCsvText } from '@editor-platform/structured-data/model';
 import type { Page } from '@playwright/test';
 import { create, expect, nativeArtifact, save, test } from './fixtures';
 import {
@@ -163,6 +173,12 @@ test('V1, rebinding and merging, V2, reload, Undo/Redo and restoring V1 (R07)', 
   await save(page, 1);
   const first = await study(page);
   await rebindOldEvidence(page);
+  await choice(
+    region(page, 'テーマ 進捗の把握')
+      .getByRole('article')
+      .filter({ hasText: '承認がどこで止まったか' }),
+    '移動先',
+  ).selectOption({ label: '通知の負担' });
   await region(page, 'テーマ 入力の重複')
     .getByRole('button', { name: '入力の重複', exact: true })
     .click();
@@ -173,6 +189,10 @@ test('V1, rebinding and merging, V2, reload, Undo/Redo and restoring V1 (R07)', 
   const second = await study(page);
   expect(second.versions[0]).toEqual(first.versions[0]);
   expect(second.versions[1]!.content.themes).toHaveLength(2);
+  // The rebound card went to the other theme, and the merge brought the rest there.
+  const moved = second.versions[1]!.content;
+  expect(moved.evidence[1]!.anchor).toBe(first.draft.content.evidence[1]!.id);
+  expect(moved.placements.find((p) => p.evidenceId === moved.evidence[1]!.id)!.themeId).toBe('T3');
   await showView(page, 'アフィニティマップ');
   await region(page, 'テーマ 通知の負担').getByRole('button', { name: '発見を作る' }).click();
   const findings = region(page, '発見の一覧').getByRole('listitem');
@@ -191,6 +211,330 @@ test('V1, rebinding and merging, V2, reload, Undo/Redo and restoring V1 (R07)', 
   const restored = await study(page);
   expect(await contentHash(restored.draft.content)).toBe(first.versions[0]!.contentHash);
   expect(restored.versions.slice(0, 2)).toEqual(second.versions);
+});
+
+test('the source of a local ID is found in its own transcript or response, also after a reload (R02, R20)', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await create(page, 'research');
+  await save(page, 1);
+  const content = (await study(page)).draft.content;
+  const ids = content.evidence.map(({ source }) =>
+    source.kind === 'segment' ? source.segmentId : source.questionId,
+  );
+  // s2 is a segment of four transcripts, and Q03 a question that many responses answer.
+  expect(ids.slice(0, 5)).toEqual(['s2', 's2', 's2', 's2', 'Q03']);
+  const open = async (theme: string, quote: string) => {
+    await showView(page, 'アフィニティマップ');
+    const card = region(page, `テーマ ${theme}`).getByRole('article').filter({ hasText: quote });
+    await card.locator('.research-quote').click();
+    // The selected card stays the same one after looking at another view.
+    await showView(page, 'ペルソナ');
+    await showView(page, 'アフィニティマップ');
+    await expect(details(page).getByRole('article')).toContainText(quote);
+    await card.getByRole('button', { name: '原文を開く' }).click();
+  };
+  for (let round = 0; round < 2; round++) {
+    for (const [theme, quote, person] of [
+      ['入力の重複', '同じ内容を何度も入力する', 'P01'],
+      ['通知の負担', '通知が多く重要なものを見落とす', 'P03'],
+      ['進捗の把握', '承認状況は確認できています', 'P04'],
+    ] as const) {
+      await open(theme, quote);
+      const record = region(page, 'インタビュー記録');
+      await expect(record.locator('[aria-current="true"]')).toContainText(quote);
+      await expect(record).toContainText(person);
+    }
+    const answer = content.evidence[4]!.source.quote;
+    await open('入力の重複', answer);
+    await expect(details(page)).toContainText('参加者 P05・回答票 R-05');
+    await expect(surface(page).locator('.research-main [aria-current="true"]')).toContainText(
+      answer,
+    );
+    if (!round) await page.reload({ waitUntil: 'domcontentloaded' });
+  }
+});
+
+test('a prepared CSV is refused after Undo, an adopted proposal and a restored version (R06)', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await create(page, 'research');
+  await save(page, 1);
+  await showView(page, '施策優先順位');
+  await page.getByRole('button', { name: '＋ 施策を追加' }).click();
+  await save(page, 2);
+  await showView(page, '集計ダッシュボード');
+  const people = region(page, 'CSVの取り込みと出力').getByRole('group', {
+    name: '参加者CSVの取り込み',
+  });
+  const take = people.getByRole('button', { name: '取り込む' });
+  const choose = async () => {
+    await people.locator('input[type=file]').setInputFiles({
+      name: 'people.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('participant_id,pseudonym\r\nP13,参加者 P13\r\n'),
+    });
+    await expect(people.getByText('参加者 1名を追加します')).toBeVisible();
+  };
+  const refusedAfter = async (change: () => Promise<void>) => {
+    await choose();
+    await change();
+    const before = (await study(page)).draft.content;
+    await take.click();
+    await expect(page.getByText(/内容が変わりました/).first()).toBeVisible();
+    expect((await study(page)).draft.content).toEqual(before);
+    expect(before.participants).toHaveLength(12);
+    await people.getByRole('button', { name: '取り消す' }).click();
+  };
+  const name = field(region(page, '名前付き集計'), '今の条件に名前を付けて保存');
+  await name.fill('一つ目');
+  await name.press('Enter');
+  await refusedAfter(async () => {
+    await undo(page).click();
+  });
+  await save(page, 3);
+  await refusedAfter(async () => {
+    await page.getByRole('button', { name: 'More artifact actions', exact: true }).click();
+    await page.getByRole('button', { name: 'External proposal demo', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'External proposal preview' });
+    await dialog.getByRole('button', { name: 'Apply proposal', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.keyboard.press('Escape');
+  });
+  // Looking at the history closes the preview, so nothing prepared is left to take in.
+  await choose();
+  await page.getByRole('button', { name: 'History and compare', exact: true }).click();
+  await page.getByRole('tab', { name: /^History \(/ }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Restore to draft', exact: true }).first().click();
+  await showView(page, '集計ダッシュボード');
+  await expect(people.locator('input[type=file]')).toBeEnabled();
+  await expect(take).toHaveCount(0);
+  expect((await study(page)).draft.content.participants).toHaveLength(12);
+});
+
+test('screen, CSV, picture and finding agree, also where nothing can be counted (R04, R27)', async ({
+  page,
+}) => {
+  // One group of participants for each case, all answering the number question.
+  const content = sampleResearch();
+  const set = content.questionSets[0]!;
+  const person = (group: string, i: number, answer: object) => {
+    const id = `${group}-${i}`;
+    content.participants.push({ id, pseudonym: id, attributes: { department: group } });
+    const response = {
+      key: id,
+      participantId: id,
+      questionSetId: set.id,
+      answers: [{ questionId: 'Q06', ...answer }],
+    } as Omit<ResearchContent['responses'][number], 'id'>;
+    const responseId = certifiedId.response(response);
+    content.responses.push({ ...response, id: responseId });
+    return responseId;
+  };
+  for (const i of [1, 2]) {
+    person('missing', i, { missing: 'skipped' });
+    const responseId = person('excluded', i, { value: i });
+    content.exclusions.push({ id: `X-${i}`, responseId, questionId: 'Q06', reason: '試験' });
+    person('extreme', i, { value: i === 1 ? 0 : 1e12 });
+  }
+  const of = (group: string) => [{ attribute: 'department', values: [group] }];
+  const views = [
+    ['Q01-line', []],
+    ['Q06-line', of('nobody')],
+    ['Q06-line', of('missing')],
+    ['Q06-line', of('excluded')],
+    ['Q06-line', of('extreme')],
+    ['Q01-line', of('missing')],
+  ] as const;
+  content.namedViews.push(
+    ...views.map(([lineageId, filters], i) => ({
+      id: `N${i}`,
+      label: `比較${i}`,
+      lineageId,
+      questionSetIds: [set.id],
+      filters: [...filters],
+      base: 'valid' as const,
+    })),
+    {
+      id: 'N6',
+      label: '比較6',
+      lineageId: 'Q02-line',
+      questionSetIds: [set.id],
+      filters: [],
+      crossBy: { lineageId: 'Q01-line' },
+      base: 'target',
+    },
+    {
+      // The rows of the groups without an answer have no valid one to divide by.
+      id: 'N7',
+      label: '比較7',
+      lineageId: 'Q01-line',
+      questionSetIds: [set.id],
+      filters: [],
+      crossBy: { attribute: 'department' },
+      base: 'valid',
+    },
+  );
+  assertResearchContent(content);
+  await page.goto('/');
+  await create(page, 'research');
+  const native = await study(page);
+  await importFile(page, {
+    ...native,
+    name: '比較する調査',
+    draft: { ...native.draft, content },
+    versions: [],
+  });
+  await expect(page.getByLabel('Artifact name')).toHaveValue('比較する調査');
+  await showView(page, '集計ダッシュボード');
+  const result = region(page, '集計結果');
+  const fact = async (name: string) =>
+    (await result
+      .locator('dl > *')
+      .filter({ has: page.getByText(name, { exact: true }) })
+      .locator('strong')
+      .textContent())!;
+  const adapter = nativeReferenceAdapters.find((a) => a.domain === 'research')!;
+  const snapshot = {
+    artifactId: 'a',
+    domain: 'research',
+    versionId: 'v',
+    revision: 1,
+    contentHash: '',
+    content,
+    dependencies: [],
+  } as ReferenceSnapshot;
+  const seen: string[][] = [];
+  for (const view of content.namedViews.filter((v) => v.id.startsWith('N'))) {
+    await region(page, '名前付き集計')
+      .getByRole('button', { name: new RegExp(`^${view.label}`) })
+      .click();
+    await expect(details(page).getByText('この集計を裏付けにする発見: 0件')).toBeVisible();
+    const [valid, target] = (await fact('有効 / 対象')).split(' / ');
+    const [missing, excluded, noResponse] = [
+      await fact('欠損'),
+      await fact('除外'),
+      await fact('回答票なし'),
+    ];
+    const cells = await result
+      .getByRole('row')
+      .evaluateAll((rows) =>
+        rows
+          .slice(1)
+          .map((row) =>
+            [...row.children]
+              .filter((cell) => !cell.hasAttribute('aria-hidden'))
+              .map((cell) => cell.firstChild!.textContent!.replace(/件$/, '')),
+          ),
+      );
+    const pending = page.waitForEvent('download');
+    await result.getByRole('button', { name: 'この集計のCSV' }).click();
+    const file = await readFile((await (await pending).path())!, 'utf8');
+    expect(file).toBe(aggregateCsv(content, view));
+    const table = parseCsvText(file);
+    // The CSV has the same counts as the screen.
+    expect(table[1]!.slice(1, 6), view.label).toEqual([
+      `対象 ${target}`,
+      `有効 ${valid}`,
+      `欠損 ${missing}`,
+      `除外 ${excluded}`,
+      `回答票なし ${noResponse}`,
+    ]);
+    const { src } = adapter.project(snapshot, {
+      kind: 'research-aggregate',
+      viewId: view.id,
+    }) as { src: string };
+    const words = Buffer.from(src.split(',')[1]!, 'base64')
+      .toString()
+      .replace(/(<[^>]*>)+/g, '|');
+    // So does the picture, with a dash where there is no number.
+    expect(words, view.label).toContain(
+      `対象 n=${target}・有効 n=${valid}・欠損 n=${missing}・除外 n=${excluded}・回答票なし n=${noResponse}`,
+    );
+    for (const text of [file, words, ...cells.flat()]) expect(text).not.toMatch(/NaN|Infinity/);
+    if (view.crossBy) {
+      expect(
+        table.slice(3, 3 + cells.length).map((row) => row.slice(0, 6)),
+        view.label,
+      ).toEqual(cells.map((row) => row.slice(0, 6)));
+      for (const cell of cells) expect(words).toContain(cell[0]!);
+      if (view.id === 'N7') {
+        const empty = result.getByRole('row', { name: /^missing/ });
+        await expect(empty.locator('small')).toHaveText(['—', '—', '—', '—', '—']);
+        await expect(empty.getByRole('cell').last()).toHaveText('0');
+      }
+    } else {
+      const rows = table.slice(3, 3 + cells.length);
+      expect(
+        rows.map(([label, count, percent]) => [label, count, percent ? `${percent}%` : '—']),
+        view.label,
+      ).toEqual(cells);
+      for (const [, count, percent] of cells) expect(words).toContain(`${count}件 ${percent}`);
+      const shown = [
+        await fact('平均'),
+        await fact('中央値'),
+        ...(await fact('最小 / 最大')).split(' / '),
+      ];
+      expect(
+        table
+          .at(-1)!
+          .slice(0, 4)
+          .map((v) => v || '—'),
+        view.label,
+      ).toEqual(shown);
+      expect(words, view.label).toContain(shown.join('|'));
+      seen.push([valid!, ...shown]);
+    }
+    // And a finding that rests on this view holds exactly these results.
+    const counted = aggregate(content, view);
+    if (counted.status !== 'ok') throw new Error(counted.status);
+    expect(String(counted.counts.valid)).toBe(valid);
+    const rests = (viewIds: string[]) =>
+      findingBasis(content, { ...content.findings[2]!, viewIds }).quantitative;
+    const tallies = (rows: { key: string; count: number }[]) =>
+      Object.fromEntries(rows.map((r) => [r.key, r.count]));
+    const { crossBy, lineageId, questionSetIds, base, filters } = view;
+    expect(rests([view.id])).toBe(
+      meaningHash([
+        {
+          lineageId,
+          questionSetIds,
+          filters,
+          base,
+          crossBy,
+          result: {
+            status: 'ok',
+            counts: counted.counts,
+            denominator: counted.denominator,
+            rows: tallies(counted.rows),
+            statistics: counted.statistics,
+            cross:
+              counted.cross &&
+              counted.cross.rows
+                .map(({ kind, key, target, denominator, excluded, missing, cells }) => ({
+                  kind,
+                  key,
+                  target,
+                  denominator,
+                  excluded,
+                  missing,
+                  cells: tallies(cells),
+                }))
+                .sort((a, b) => (`${a.kind} ${a.key}` < `${b.kind} ${b.key}` ? -1 : 1)),
+          },
+        },
+      ]),
+    );
+  }
+  expect(seen.slice(1, 5)).toEqual([
+    ['0', '—', '—', '—', '—'],
+    ['0', '—', '—', '—', '—'],
+    ['0', '—', '—', '—', '—'],
+    ['2', '500000000000.0', '500000000000.0', '0', '1000000000000'],
+  ]);
 });
 
 test('import checks the draft and every version, and names the element (R08)', async ({ page }) => {

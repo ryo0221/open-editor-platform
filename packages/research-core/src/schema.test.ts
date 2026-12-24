@@ -11,6 +11,7 @@ import {
   columnIds,
   researchCollections,
   researchInvalidReason,
+  researchLimits,
   researchProblem,
 } from './index';
 import type { Question, QuestionSet, ResearchContent } from './index';
@@ -238,6 +239,116 @@ describe('content rules (K1)', () => {
   it.each(cases)('refuses %s', (_, change, expected) => {
     expect(reason(change)).toContain(expected);
   });
+
+  it('refuses a quote that starts or ends inside a character', () => {
+    const at = (start: number, end: number) =>
+      reason((c) => {
+        const { transcripts, evidence } = c;
+        const transcript = transcripts[0]!;
+        const segment = transcript.segments.find((s) => s.speaker === 'participant')!;
+        segment.text = '良い😀です';
+        transcript.id = certifiedId.transcript(transcript);
+        c.evidence = [evidence[0]!];
+        c.placements = [];
+        c.findings = [];
+        c.journeys = [];
+        c.personas = [];
+        c.actions = [];
+        const e = c.evidence[0]!;
+        const quote = segment.text.slice(start, end);
+        e.source = {
+          kind: 'segment',
+          transcriptId: transcript.id,
+          segmentId: segment.id,
+          start,
+          end,
+          quote,
+        };
+        delete e.anchor;
+        e.id = certifiedId.evidence(e);
+      });
+    expect(at(2, 4)).toBeUndefined();
+    expect(at(3, 5)).toContain('文字の途中');
+    expect(at(0, 3)).toContain('文字の途中');
+  });
+  it('accepts a content at each limit and refuses one more', () => {
+    const codes = (count: number) =>
+      reason((c) => {
+        const more = count - c.codes.length;
+        for (let i = 0; i < more; i++) c.codes.push({ id: `K${i}`, label: 'x' });
+      });
+    expect(codes(researchLimits.collections.codes)).toBeUndefined();
+    expect(codes(researchLimits.collections.codes + 1)).toContain('500');
+
+    // Three bytes a character: the size is measured in UTF-8, not in characters.
+    const people = (count: number) =>
+      reason((c) => {
+        for (let i = 0; i < count; i++)
+          c.participants.push({ id: `Z${i}`, pseudonym: 'あ'.repeat(4000), attributes: {} });
+      });
+    expect(people(1000)).toBeUndefined();
+    expect(people(1500)).toContain('16');
+
+    const segments = (extra: number) =>
+      reason((c) => {
+        const held = c.transcripts.reduce((n, t) => n + t.segments.length, 0);
+        let left = researchLimits.allSegments - held + extra;
+        for (let i = 0; left > 0; i++) {
+          const value = { key: `L${i}`, participantId: 'P01', questionSetId: undefined };
+          const interview = { ...value, id: certifiedId.interview(value), title: '' };
+          const count = Math.min(left, researchLimits.segments);
+          left -= count;
+          const transcript = {
+            interviewId: interview.id,
+            segments: Array.from({ length: count }, (_, s) => ({
+              id: `s${s}`,
+              speaker: 'interviewer' as const,
+              label: '',
+              text: '',
+            })),
+          };
+          c.interviews.push(interview);
+          c.transcripts.push({ ...transcript, id: certifiedId.transcript(transcript) });
+        }
+      });
+    expect(segments(0)).toBeUndefined();
+    expect(segments(1)).toContain('100,000');
+
+    const answers = (extra: number) => {
+      const c = emptyResearchContent('回答の上限');
+      const set = {
+        label: '',
+        state: 'published' as const,
+        questions: Array.from({ length: researchLimits.questions }, (_, i) => ({
+          id: `Q${i}`,
+          lineageId: `L${i}`,
+          text: '問い',
+          required: false,
+          hypothesisIds: [],
+          type: 'text' as const,
+        })),
+      };
+      const questionSetId = certifiedId.questionSet(set);
+      c.questionSets.push({ ...set, id: questionSetId });
+      let left = researchLimits.answers + extra;
+      for (let i = 0; left > 0; i++) {
+        c.participants.push({ id: `P${i}`, pseudonym: '', attributes: {} });
+        const response = {
+          key: `R${i}`,
+          participantId: `P${i}`,
+          questionSetId,
+          answers: set.questions
+            .slice(0, left)
+            .map((q) => ({ questionId: q.id, missing: 'skipped' as const })),
+        };
+        left -= response.answers.length;
+        c.responses.push({ ...response, id: certifiedId.response(response) });
+      }
+      return researchInvalidReason(c);
+    };
+    expect(answers(0)).toBeUndefined();
+    expect(answers(1)).toContain('200,000');
+  }, 30_000);
 
   it('refuses a missing target in every reference column', () => {
     const c = clone(base);

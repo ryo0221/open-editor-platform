@@ -53,6 +53,8 @@ export {
 } from './csv';
 export { parseTranscript } from './transcript';
 export {
+  addParticipant,
+  amend,
   confirmationEffect,
   draftFrom,
   editQuestion,

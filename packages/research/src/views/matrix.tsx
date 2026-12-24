@@ -1,4 +1,4 @@
-import { researchMatrix } from '@editor-platform/research-core';
+import { observation, researchMatrix } from '@editor-platform/research-core';
 import type { AttributeFilter, MatrixCell } from '@editor-platform/research-core';
 import { useMemo, useState } from 'react';
 import { useResearch } from '../context';
@@ -135,10 +135,11 @@ export function CellDetails({
 }) {
   const { content, open } = useResearch();
   const theme = content.themes.find((t) => t.id === themeId);
-  const matrix = useMemo(() => researchMatrix(content, []), [content]);
-  const cell = matrix.rows.find((r) => r.participant.id === participantId)?.cells[
-    content.themes.findIndex((t) => t.id === themeId)
-  ];
+  const known = content.participants.some((p) => p.id === participantId);
+  const cell = useMemo(
+    () => (theme && known ? observation(content, participantId, theme) : undefined),
+    [content, theme, known, participantId],
+  );
   if (!theme || !cell) return null;
   return (
     <>

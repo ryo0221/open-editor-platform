@@ -39,11 +39,17 @@ export interface ResearchContext {
   /** Run a prepared edit unchanged, then follow the elements whose IDs it replaced. */
   commit(prepared: PreparedResearchEdit): Outcome;
   run(edits: Edits): Outcome;
+  /**
+   * Prepare the edits of one field together with those of the fields already prepared in the same
+   * flush. They run as one edit, or none of them does.
+   */
+  join(field: object, edits: Edits): (() => Outcome) | { reason: string };
   selected: ResearchAddress | undefined;
   isSelected(target: ResearchTarget): boolean;
   select(target: ResearchTarget | undefined): void;
   shown: ShownItems;
-  show(items: ShownItems): void;
+  /** False when an item that would be replaced still holds unfinished text. */
+  show(items: ShownItems): boolean;
   /** Open the view where the target can be read, and select it there. */
   open(target: ResearchTarget): void;
   download?(fileName: string, text: string): void;

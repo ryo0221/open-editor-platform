@@ -7,7 +7,12 @@ import {
   type ReferenceTarget,
 } from '@editor-platform/artifact-references';
 import { sampleResearch } from '@editor-platform/research-core/sample';
-import { isResearchContent, type ResearchContent } from '@editor-platform/research-core';
+import {
+  emptyResearchContent,
+  isResearchContent,
+  prepareResearchEdit,
+  type ResearchContent,
+} from '@editor-platform/research-core';
 import { researchReferenceAdapter as adapter } from './research';
 
 const snapshotOf = (content: ResearchContent): ReferenceSnapshot => ({
@@ -76,6 +81,82 @@ describe('research references (R12, R25)', () => {
     expect(refusal(() => draw({ kind: 'research-findings', viewId: 'findings' }, broken))).toBe(
       'error',
     );
+  });
+
+  it('refuses a result with two answers of one person, and more than 100 rows or 30 columns', () => {
+    const content = sampleResearch();
+    const [set] = content.questionSets;
+    const drafted = prepareResearchEdit(content, [
+      {
+        type: 'put',
+        collection: 'questionSets',
+        item: { ...set!, id: 'd2', state: 'draft', supersedesId: set!.id },
+      },
+      { type: 'publish', questionSetId: 'd2' },
+    ]);
+    const second = drafted.moves[0]!.to.elementId;
+    const { after: overlap } = prepareResearchEdit(drafted.after, [
+      {
+        type: 'put',
+        collection: 'responses',
+        item: { key: 'again', participantId: 'P05', questionSetId: second, answers: [] },
+      },
+      {
+        type: 'put',
+        collection: 'namedViews',
+        item: { ...content.namedViews[0]!, questionSetIds: [set!.id, second] },
+      },
+    ]);
+    const V1 = { kind: 'research-aggregate', viewId: 'V1' };
+    expect(() => draw(V1, overlap)).toThrow('P05');
+    expect(refusal(() => draw(V1, overlap))).toBe('error');
+
+    const findings = (count: number) => {
+      const c = sampleResearch();
+      c.actions = [];
+      c.findings = Array.from({ length: count }, (_, i) => ({
+        ...sampleResearch().findings[2]!,
+        id: `F${i}`,
+      }));
+      return () => draw({ kind: 'research-findings', viewId: 'findings' }, c);
+    };
+    expect(refusal(findings(100))).toBe('drawn');
+    expect(findings(101)).toThrow('100行・30列');
+
+    // One column for the attribute, one for the denominator, and one for each choice.
+    const choices = (count: number) => {
+      const c = emptyResearchContent('列の上限');
+      c.study.attributes = [{ key: 'role', label: '役割' }];
+      const question = {
+        id: 'Q1',
+        lineageId: 'Q1-line',
+        text: '問い',
+        required: false,
+        hypothesisIds: [],
+        type: 'multi' as const,
+        options: Array.from({ length: count }, (_, i) => ({ id: `o${i}`, label: `${i}` })),
+      };
+      const { after, moves } = prepareResearchEdit(c, [
+        {
+          type: 'put',
+          collection: 'questionSets',
+          item: { id: 'd', label: '', state: 'draft', questions: [question] },
+        },
+        { type: 'publish', questionSetId: 'd' },
+      ]);
+      after.namedViews.push({
+        id: 'V1',
+        label: '',
+        lineageId: 'Q1-line',
+        questionSetIds: [moves[0]!.to.elementId],
+        filters: [],
+        crossBy: { attribute: 'role' },
+        base: 'valid',
+      });
+      return () => draw(V1, after);
+    };
+    expect(refusal(choices(28))).toBe('drawn');
+    expect(choices(29)).toThrow('100行・30列');
   });
 
   it('works with the shared resolver: fixed only, up to its size, and hidden without access', async () => {

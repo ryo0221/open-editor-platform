@@ -1,5 +1,5 @@
-import { newId, population } from '@editor-platform/research-core';
-import type { Persona, PersonaClaimKind, ResearchEdit } from '@editor-platform/research-core';
+import { amend, newId, population } from '@editor-platform/research-core';
+import type { Persona, PersonaClaimKind } from '@editor-platform/research-core';
 import { useResearch } from '../context';
 import {
   Choice,
@@ -16,9 +16,6 @@ import { claimKinds } from '../labels';
 import { EvidencePicker, useTrace } from '../trace';
 
 const kinds = Object.keys(claimKinds) as PersonaClaimKind[];
-const putPersona = (item: Persona): ResearchEdit[] => [
-  { type: 'put', collection: 'personas', item },
-];
 
 /** Marks evidence of people whom the persona's conditions do not describe. */
 function useSegment(persona: Persona | undefined) {
@@ -49,8 +46,7 @@ export function PersonaView() {
             <select
               value={persona?.id}
               onChange={(event) => {
-                show({ persona: event.currentTarget.value });
-                select(undefined);
+                if (show({ persona: event.currentTarget.value })) select(undefined);
               }}
             >
               {content.personas.map((p) => (
@@ -67,9 +63,13 @@ export function PersonaView() {
             label="ペルソナの追加"
             action="ペルソナを追加"
             fields={[{ name: 'name', label: '名前' }]}
-            edits={({ name }) =>
-              putPersona({ id: newId(), name: name!, criteria: [], claims: [], limitations: '' })
-            }
+            edits={({ name }) => [
+              {
+                type: 'put',
+                collection: 'personas',
+                item: { id: newId(), name: name!, criteria: [], claims: [], limitations: '' },
+              },
+            ]}
             onDone={({ after }) => show({ persona: after.personas.at(-1)!.id })}
           />
         </details>
@@ -77,7 +77,12 @@ export function PersonaView() {
       {!persona && <p className="research-panel research-note">ペルソナはまだありません</p>}
       {persona && (
         <>
-          <section className="research-panel" aria-label="ペルソナ" key={persona.id}>
+          <section
+            className="research-panel"
+            aria-label="ペルソナ"
+            key={persona.id}
+            data-shown={`persona ${persona.id}`}
+          >
             <p className="research-tags">
               <Tag tone="warn">仮説ペルソナ</Tag>
               <Tag>{`該当 ${segment.size}名 / 参加者 ${content.participants.length}名`}</Tag>
@@ -85,7 +90,7 @@ export function PersonaView() {
             <TextField
               label="名前"
               value={persona.name}
-              edits={(name) => putPersona({ ...persona, name })}
+              edits={(name) => amend('personas', persona.id, (p) => ({ ...p, name }))}
             />
             <details>
               <summary>
@@ -95,7 +100,9 @@ export function PersonaView() {
                 label="条件に合う参加者"
                 value={persona.criteria}
                 disabled={readOnly}
-                onChange={(criteria) => apply(putPersona({ ...persona, criteria }))}
+                onChange={(criteria) =>
+                  apply(amend('personas', persona.id, (p) => ({ ...p, criteria })))
+                }
               />
               <Reason>{reason}</Reason>
             </details>
@@ -112,7 +119,10 @@ export function PersonaView() {
                     onClick={() => {
                       const claim = { id: newId(), kind, text: '新しい項目', evidenceIds: [] };
                       add.apply(
-                        putPersona({ ...persona, claims: [...persona.claims, claim] }),
+                        amend('personas', persona.id, (p) => ({
+                          ...p,
+                          claims: [...p.claims, claim],
+                        })),
                         () => select({ kind: 'claim', id: claim.id, parentId: persona.id }),
                       );
                     }}
@@ -157,7 +167,9 @@ export function PersonaView() {
                 label="限界（このペルソナで言えないこと）"
                 multiline
                 value={persona.limitations}
-                edits={(limitations) => putPersona({ ...persona, limitations })}
+                edits={(limitations) =>
+                  amend('personas', persona.id, (p) => ({ ...p, limitations }))
+                }
               />
             </section>
           </div>
@@ -183,30 +195,31 @@ export function ClaimDetails({ personaId, id }: { personaId: string; id: string 
   const { noteOf } = useSegment(persona);
   const claim = persona?.claims.find((c) => c.id === id);
   if (!persona || !claim) return null;
-  const put = (next: Persona['claims'][number]) =>
-    putPersona({ ...persona, claims: persona.claims.map((c) => (c.id === id ? next : c)) });
+  const put = (next: Partial<Persona['claims'][number]>) =>
+    amend('personas', personaId, (p) => ({
+      ...p,
+      claims: p.claims.map((c) => (c.id === id ? { ...c, ...next } : c)),
+    }));
   return (
     <>
-      <TextField
-        label="内容"
-        multiline
-        value={claim.text}
-        edits={(text) => put({ ...claim, text })}
-      />
+      <TextField label="内容" multiline value={claim.text} edits={(text) => put({ text })} />
       <Choice
         label="種類"
         value={claim.kind}
         options={Object.entries(claimKinds)}
-        edits={(kind) => put({ ...claim, kind: kind as PersonaClaimKind })}
+        edits={(kind) => put({ kind: kind as PersonaClaimKind })}
       />
       <EvidencePicker
         label="根拠"
         value={claim.evidenceIds}
         noteOf={noteOf}
-        edits={(evidenceIds) => put({ ...claim, evidenceIds })}
+        edits={(evidenceIds) => put({ evidenceIds })}
       />
       <EditButton
-        edits={putPersona({ ...persona, claims: persona.claims.filter((c) => c.id !== id) })}
+        edits={amend('personas', personaId, (p) => ({
+          ...p,
+          claims: p.claims.filter((c) => c.id !== id),
+        }))}
         onDone={() => select(undefined)}
       >
         項目を削除

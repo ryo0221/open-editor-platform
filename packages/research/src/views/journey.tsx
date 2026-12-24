@@ -1,10 +1,5 @@
-import { newId, removeStage } from '@editor-platform/research-core';
-import type {
-  Journey,
-  JourneyEntry,
-  JourneyLane,
-  ResearchEdit,
-} from '@editor-platform/research-core';
+import { amend, newId, removeStage } from '@editor-platform/research-core';
+import type { Journey, JourneyEntry, JourneyLane } from '@editor-platform/research-core';
 import { useResearch } from '../context';
 import { Choice, EditButton, MoveButtons, Reason, Tag, TextField, moved, useEdit } from '../fields';
 import { Form } from '../form';
@@ -12,9 +7,11 @@ import { emotions, entryBases, lanes } from '../labels';
 import { EvidencePicker } from '../trace';
 
 const laneIds = Object.keys(lanes) as JourneyLane[];
-const putJourney = (item: Journey): ResearchEdit[] => [
-  { type: 'put', collection: 'journeys', item },
-];
+const changeStage = (journeyId: string, id: string, next: Partial<Journey['stages'][number]>) =>
+  amend('journeys', journeyId, (j) => ({
+    ...j,
+    stages: j.stages.map((s) => (s.id === id ? { ...s, ...next } : s)),
+  }));
 const newEntry = (stageId: string, lane: JourneyLane): JourneyEntry => ({
   id: newId(),
   stageId,
@@ -40,8 +37,7 @@ export function JourneyView() {
               <select
                 value={journey?.id}
                 onChange={(event) => {
-                  show({ journey: event.currentTarget.value });
-                  select(undefined);
+                  if (show({ journey: event.currentTarget.value })) select(undefined);
                 }}
               >
                 {content.journeys.map((j) => (
@@ -58,14 +54,18 @@ export function JourneyView() {
               label="ジャーニーの追加"
               action="ジャーニーを追加"
               fields={[{ name: 'label', label: '名前' }]}
-              edits={({ label }) =>
-                putJourney({
-                  id: newId(),
-                  label: label!,
-                  stages: [{ id: newId(), label: '最初のステージ' }],
-                  entries: [],
-                })
-              }
+              edits={({ label }) => [
+                {
+                  type: 'put',
+                  collection: 'journeys',
+                  item: {
+                    id: newId(),
+                    label: label!,
+                    stages: [{ id: newId(), label: '最初のステージ' }],
+                    entries: [],
+                  },
+                },
+              ]}
               onDone={({ after }) => show({ journey: after.journeys.at(-1)!.id })}
             />
           </details>
@@ -84,23 +84,22 @@ export function JourneyView() {
 function JourneySettings({ journey }: { journey: Journey }) {
   const { content, show, select } = useResearch();
   return (
-    <div className="research-conditions">
+    <div className="research-conditions" data-shown={`journey ${journey.id}`}>
       <TextField
         key={journey.id}
         label="ジャーニーの名前"
         value={journey.label}
-        edits={(label) => putJourney({ ...journey, label })}
+        edits={(label) => amend('journeys', journey.id, (j) => ({ ...j, label }))}
       />
       <Choice
         label="対象のペルソナ"
         value={journey.personaId ?? ''}
         options={[['', 'なし'], ...content.personas.map((p) => [p.id, p.name] as const)]}
-        edits={(personaId) => {
-          const next = { ...journey };
-          if (personaId) next.personaId = personaId;
-          else delete next.personaId;
-          return putJourney(next);
-        }}
+        edits={(personaId) =>
+          amend('journeys', journey.id, ({ personaId: _, ...j }) =>
+            personaId ? { ...j, personaId } : j,
+          )
+        }
       />
       <EditButton
         edits={[{ type: 'remove', collection: 'journeys', id: journey.id }]}
@@ -160,7 +159,10 @@ function JourneyMap({ journey }: { journey: Journey }) {
         value=""
         placeholder="ステージの名前を入力してEnter"
         edits={(label) =>
-          putJourney({ ...journey, stages: [...journey.stages, { id: newId(), label }] })
+          amend('journeys', journey.id, (j) => ({
+            ...j,
+            stages: [...j.stages, { id: newId(), label }],
+          }))
         }
       />
       <p className="research-note">
@@ -208,8 +210,9 @@ function LaneCell({
         aria-label={`${stage}の${lanes[lane]}に項目を追加`}
         onClick={() => {
           const entry = newEntry(stageId, lane);
-          apply(putJourney({ ...journey, entries: [...journey.entries, entry] }), () =>
-            select({ kind: 'entry', id: entry.id, parentId: journey.id }),
+          apply(
+            amend('journeys', journey.id, (j) => ({ ...j, entries: [...j.entries, entry] })),
+            () => select({ kind: 'entry', id: entry.id, parentId: journey.id }),
           );
         }}
       >
@@ -231,12 +234,7 @@ export function StageDetails({ journeyId, id }: { journeyId: string; id: string 
       <TextField
         label="ステージの名前"
         value={journey.stages[index]!.label}
-        edits={(label) =>
-          putJourney({
-            ...journey,
-            stages: journey.stages.map((s) => (s.id === id ? { ...s, label } : s)),
-          })
-        }
+        edits={(label) => changeStage(journeyId, id, { label })}
       />
       <div className="research-row">
         <span>並び順</span>
@@ -245,10 +243,15 @@ export function StageDetails({ journeyId, id }: { journeyId: string; id: string 
           index={index}
           count={journey.stages.length}
           sideways
-          edits={(to) => putJourney({ ...journey, stages: moved(journey.stages, index, to) })}
+          edits={(to) =>
+            amend('journeys', journeyId, (j) => ({ ...j, stages: moved(j.stages, index, to) }))
+          }
         />
       </div>
-      <EditButton edits={putJourney(removeStage(journey, id))} onDone={() => select(undefined)}>
+      <EditButton
+        edits={amend('journeys', journeyId, (j) => removeStage(j, id))}
+        onDone={() => select(undefined)}
+      >
         ステージを削除（項目{count}件も削除）
       </EditButton>
     </>
@@ -260,60 +263,62 @@ export function EntryDetails({ journeyId, id }: { journeyId: string; id: string 
   const journey = content.journeys.find((j) => j.id === journeyId);
   const entry = journey?.entries.find((e) => e.id === id);
   if (!journey || !entry) return null;
-  const put = (next: JourneyEntry) =>
-    putJourney({ ...journey, entries: journey.entries.map((e) => (e.id === id ? next : e)) });
+  const change = (next: (entry: JourneyEntry) => JourneyEntry) =>
+    amend('journeys', journeyId, (j) => ({
+      ...j,
+      entries: j.entries.map((e) => (e.id === id ? next(e) : e)),
+    }));
+  const put = (next: Partial<JourneyEntry>) => change((e) => ({ ...e, ...next }));
   return (
     <>
-      <TextField
-        label="内容"
-        multiline
-        value={entry.text}
-        edits={(text) => put({ ...entry, text })}
-      />
+      <TextField label="内容" multiline value={entry.text} edits={(text) => put({ text })} />
       <Choice
         label="ステージ"
         value={entry.stageId}
         options={journey.stages.map((s) => [s.id, s.label || '（名前なし）'])}
-        edits={(stageId) => put({ ...entry, stageId })}
+        edits={(stageId) => put({ stageId })}
       />
       <Choice
         label="観点"
         value={entry.lane}
         options={Object.entries(lanes)}
-        edits={(lane) => {
-          const next: JourneyEntry = { ...entry, lane: lane as JourneyLane };
-          if (lane === 'emotion') next.emotion ??= 0;
-          else delete next.emotion;
-          return put(next);
-        }}
+        edits={(value) =>
+          change(({ emotion = 0, ...e }) => {
+            const lane = value as JourneyLane;
+            return lane === 'emotion' ? { ...e, lane, emotion } : { ...e, lane };
+          })
+        }
       />
       {entry.emotion !== undefined && (
         <Choice
           label="感情の値"
           value={String(entry.emotion)}
           options={['2', '1', '0', '-1', '-2'].map((v) => [v, emotions[v]!])}
-          edits={(value) => put({ ...entry, emotion: Number(value) as JourneyEntry['emotion'] })}
+          edits={(value) => put({ emotion: Number(value) as JourneyEntry['emotion'] })}
         />
       )}
       <Choice
         label="根拠の種類"
         value={entry.basis}
         options={Object.entries(entryBases)}
-        edits={(basis) => put({ ...entry, basis: basis as JourneyEntry['basis'] })}
+        edits={(basis) => put({ basis: basis as JourneyEntry['basis'] })}
       />
       <TextField
         label={entry.basis === 'inferred' ? '推定の理由' : 'メモ'}
         multiline
         value={entry.note}
-        edits={(note) => put({ ...entry, note })}
+        edits={(note) => put({ note })}
       />
       <EvidencePicker
         label="根拠"
         value={entry.evidenceIds}
-        edits={(evidenceIds) => put({ ...entry, evidenceIds })}
+        edits={(evidenceIds) => put({ evidenceIds })}
       />
       <EditButton
-        edits={putJourney({ ...journey, entries: journey.entries.filter((e) => e.id !== id) })}
+        edits={amend('journeys', journeyId, (j) => ({
+          ...j,
+          entries: j.entries.filter((e) => e.id !== id),
+        }))}
         onDone={() => select(undefined)}
       >
         項目を削除

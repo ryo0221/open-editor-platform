@@ -1,10 +1,13 @@
 import {
+  addParticipant,
+  amend,
   confirmationEffect,
   currentTranscripts,
   newId,
   parseTranscript,
   rebindTargets,
   referencesTo,
+  transcriptVersions,
 } from '@editor-platform/research-core';
 import type {
   Evidence,
@@ -20,25 +23,12 @@ import { timeText } from '../labels';
 import { MarkedText, RangePicker } from '../range';
 import { EvidenceCard, SourceText, personName, useTrace } from '../trace';
 
-/** The versions of one interview's transcript, oldest first. */
-function versionsOf(transcripts: readonly Transcript[], interviewId: string): Transcript[] {
-  const own = transcripts.filter((t) => t.interviewId === interviewId);
-  const chain: Transcript[] = [];
-  for (
-    let next = own.find((t) => t.supersedesId === undefined);
-    next;
-    next = own.find((t) => t.supersedesId === chain.at(-1)!.id)
-  )
-    chain.push(next);
-  return chain;
-}
-
 export function InterviewView() {
   const { content, shown, show, select, isSelected } = useResearch();
   const trace = useTrace();
   const interview =
     content.interviews.find((i) => i.id === shown.interview) ?? content.interviews[0];
-  const versions = interview ? versionsOf(content.transcripts, interview.id) : [];
+  const versions = interview ? transcriptVersions(content, interview.id) : [];
   const transcript = versions.find((t) => t.id === shown.transcript) ?? versions.at(-1);
   const quoted = content.evidence.filter(
     (e) => e.source.kind === 'segment' && e.source.transcriptId === transcript?.id,
@@ -58,8 +48,8 @@ export function InterviewView() {
                   className="research-item"
                   aria-current={i.id === interview?.id ? 'location' : undefined}
                   onClick={() => {
-                    show({ interview: i.id, transcript: undefined });
-                    select({ kind: 'interviews', id: i.id });
+                    if (show({ interview: i.id, transcript: undefined }))
+                      select({ kind: 'interviews', id: i.id });
                   }}
                 >
                   <span>
@@ -110,8 +100,8 @@ export function InterviewView() {
                 ]}
                 onDone={({ after }) => {
                   const { id } = after.interviews.at(-1)!;
-                  show({ interview: id, transcript: undefined });
-                  select({ kind: 'interviews', id });
+                  if (show({ interview: id, transcript: undefined }))
+                    select({ kind: 'interviews', id });
                 }}
               />
               <p className="research-note">
@@ -171,7 +161,7 @@ export function InterviewView() {
             <p className="research-note">記録はまだありません。下に貼り付けてください。</p>
           )}
           {interview && (
-            <details open={!transcript}>
+            <details open={!transcript} data-shown={`interview ${interview.id}`}>
               <summary>{transcript ? '訂正した記録を貼り付ける' : '記録を貼り付ける'}</summary>
               <Form
                 key={interview.id}
@@ -258,7 +248,7 @@ function Codes() {
               label={`コード ${c.label}`}
               hideLabel
               value={c.label}
-              edits={(label) => [{ type: 'put', collection: 'codes', item: { id: c.id, label } }]}
+              edits={(label) => amend('codes', c.id, (code) => ({ ...code, label }))}
             />
             <small>{referencesTo(content, 'codes', c.id).length}件</small>
             <EditButton
@@ -330,17 +320,10 @@ function People() {
             { name: 'id', label: '参加者ID', placeholder: 'P13' },
             { name: 'pseudonym', label: '仮名' },
           ]}
-          edits={({ id, pseudonym }) => {
-            if (content.participants.some((p) => p.id === id))
-              throw new Error(`参加者 ${id} は既にあります`);
-            return [
-              {
-                type: 'put',
-                collection: 'participants',
-                item: { id: id!.trim(), pseudonym: pseudonym!, attributes: {} },
-              },
-            ];
-          }}
+          edits={({ id, pseudonym }) =>
+            (c) =>
+              addParticipant(c, { id: id!.trim(), pseudonym: pseudonym!, attributes: {} })
+            }
           onDone={({ after }) =>
             select({ kind: 'participants', id: after.participants.at(-1)!.id })
           }
@@ -418,9 +401,7 @@ export function InterviewDetails({ id }: { id: string }) {
       <TextField
         label="題名"
         value={interview.title}
-        edits={(title) => [
-          { type: 'put', collection: 'interviews', item: { ...interview, title } },
-        ]}
+        edits={(title) => amend('interviews', id, (i) => ({ ...i, title }))}
       />
       <dl className="research-facts">
         <dt>参加者</dt>
@@ -428,7 +409,7 @@ export function InterviewDetails({ id }: { id: string }) {
         <dt>質問票</dt>
         <dd>{set?.label ?? 'なし'}</dd>
         <dt>記録の版</dt>
-        <dd>{versionsOf(content.transcripts, id).length}</dd>
+        <dd>{transcriptVersions(content, id).length}</dd>
       </dl>
       <EditButton
         edits={[{ type: 'remove', collection: 'interviews', id }]}
@@ -454,21 +435,21 @@ export function ParticipantDetails({ id }: { id: string }) {
       <TextField
         label="仮名"
         value={person.pseudonym}
-        edits={(pseudonym) => [
-          { type: 'put', collection: 'participants', item: { ...person, pseudonym } },
-        ]}
+        edits={(pseudonym) => amend('participants', id, (p) => ({ ...p, pseudonym }))}
       />
       {content.study.attributes.map((a) => (
         <TextField
           key={a.key}
           label={a.label}
           value={Object.hasOwn(person.attributes, a.key) ? person.attributes[a.key]! : ''}
-          edits={(text) => {
-            const attributes = { ...person.attributes };
-            if (text.trim()) attributes[a.key] = text;
-            else delete attributes[a.key];
-            return [{ type: 'put', collection: 'participants', item: { ...person, attributes } }];
-          }}
+          edits={(text) =>
+            amend('participants', id, (p) => {
+              const attributes = { ...p.attributes };
+              if (text.trim()) attributes[a.key] = text;
+              else delete attributes[a.key];
+              return { ...p, attributes };
+            })
+          }
         />
       ))}
       <ul className="research-list is-plain">
@@ -580,16 +561,14 @@ export function EvidenceDetails({ id }: { id: string }) {
         label="メモ"
         multiline
         value={evidence.note}
-        edits={(note) => [{ type: 'put', collection: 'evidence', item: { ...evidence, note } }]}
+        edits={(note) => amend('evidence', id, (e) => ({ ...e, note }))}
       />
       <Checks
         label="コード"
         options={content.codes.map((c) => [c.id, c.label])}
         value={evidence.codeIds}
         empty="コードはまだありません"
-        edits={(codeIds) => [
-          { type: 'put', collection: 'evidence', item: { ...evidence, codeIds } },
-        ]}
+        edits={(codeIds) => amend('evidence', id, (e) => ({ ...e, codeIds }))}
       />
       <Rebind evidence={evidence} />
       <p className="research-note">

@@ -19,7 +19,14 @@ import type {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { SurfaceContext } from './context';
-import type { Edits, ResearchContext, ResearchView, ShownItems } from './context';
+import type {
+  Edits,
+  Outcome,
+  Prepared,
+  ResearchContext,
+  ResearchView,
+  ShownItems,
+} from './context';
 import { AffinityView, FindingDetails, ThemeDetails } from './views/affinity';
 import { AnswerDetails, DashboardView, NamedViewDetails, ResponseDetails } from './views/dashboard';
 import {
@@ -108,6 +115,14 @@ export interface ResearchSurfaceProps extends EditorWorkspaceProps<ResearchView>
   onDownload?(fileName: string, text: string): void;
 }
 
+/** The fields confirmed by one flush, as one edit. */
+interface Batch {
+  fields: Set<object>;
+  edits: ResearchEdit[];
+  prepared: PreparedResearchEdit;
+  outcome?: Outcome;
+}
+
 export function ResearchSurface(props: ResearchSurfaceProps) {
   const { content, inputs, readOnly = false } = props;
   const view = useEditorWorkspace<ResearchView>('questionnaire', props, inputs, {
@@ -160,10 +175,44 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
     current?.focus({ preventScroll: true });
   }, [revealed, view.displayed, arrived]);
 
-  const prepare = (edits: Edits) =>
-    props.prepareEdit(typeof edits === 'function' ? edits(latest.current) : edits);
-  const commit = (prepared: PreparedResearchEdit) => {
-    if (!props.execute(prepared.command)) return { ok: false as const, reason: '' };
+  const editsOn = (base: ResearchContent, edits: Edits) =>
+    typeof edits === 'function' ? edits(base) : edits;
+  const refused = (error: unknown) => ({
+    reason: error instanceof Error ? error.message : String(error),
+  });
+  const prepare = (edits: Edits) => {
+    try {
+      return props.prepareEdit(editsOn(latest.current, edits));
+    } catch (error) {
+      return refused(error);
+    }
+  };
+  const batch = useRef<Batch>(undefined);
+  const join: ResearchContext['join'] = (field, edits) => {
+    const before = batch.current?.fields.has(field) ? undefined : batch.current;
+    batch.current = undefined;
+    let prepared: Prepared;
+    let all: ResearchEdit[];
+    try {
+      const base = before?.prepared.after ?? latest.current;
+      all = [...(before?.edits ?? []), ...editsOn(base, edits)];
+      prepared = props.prepareEdit(all);
+    } catch (error) {
+      return refused(error);
+    }
+    if ('reason' in prepared) return prepared;
+    const own: Batch = before ?? { fields: new Set(), edits: all, prepared };
+    own.fields.add(field);
+    Object.assign(own, { edits: all, prepared });
+    batch.current = own;
+    // A flush is synchronous. What it prepared is not kept for the next one.
+    queueMicrotask(() => {
+      if (batch.current === own) batch.current = undefined;
+    });
+    return () => (own.outcome ??= commit(own.prepared));
+  };
+  const commit = (prepared: PreparedResearchEdit): Outcome => {
+    if (!props.execute(prepared.command)) return { ok: false, reason: '' };
     latest.current = prepared.after;
     setSelected((at) => at && moveAddress(at, prepared.moves));
     setShown((items) => {
@@ -171,7 +220,7 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
         id === undefined ? id : moveAddress({ elementId: id }, prepared.moves).elementId;
       return { ...items, questionSet: move(items.questionSet) };
     });
-    return { ok: true as const };
+    return { ok: true };
   };
   /** Bring the container of an element into its view. */
   const contain = (to: ResearchTarget): ShownItems => {
@@ -194,7 +243,25 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
     if (to.kind === 'claim') return { persona: to.parentId };
     return to.kind === 'personas' ? { persona: to.id } : {};
   };
+  /** Unfinished or refused text is not thrown away: what holds it stays until it is settled. */
+  const holds = (root: Element | null | undefined = details.current) => {
+    const field = root?.querySelector<HTMLElement>(
+      '[aria-invalid="true"], [data-unfinished] :is(input, textarea, button):not(:disabled)',
+    );
+    field?.focus();
+    return !!field;
+  };
+  /** Show other items, unless one that they replace still holds text. */
+  const show = (items: ShownItems): boolean => {
+    for (const box of main.current?.querySelectorAll<HTMLElement>('[data-shown]') ?? []) {
+      const [name, id] = box.dataset.shown!.split(' ') as [keyof ShownItems, string];
+      if (items[name] !== undefined && items[name] !== id && holds(box)) return false;
+    }
+    setShown((s) => ({ ...s, ...items }));
+    return true;
+  };
   const select = (to: ResearchTarget | undefined) => {
+    if (holds()) return;
     setCell(undefined);
     setSelected(to && addressOf(latest.current, to));
   };
@@ -204,6 +271,7 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
     inputs,
     prepare,
     commit,
+    join,
     run: (edits) => {
       const prepared = prepare(edits);
       return 'reason' in prepared ? { ok: false, reason: prepared.reason } : commit(prepared);
@@ -215,8 +283,9 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
     },
     select,
     shown,
-    show: (items) => setShown((s) => ({ ...s, ...items })),
+    show,
     open: (to) => {
+      if (holds() || !show(contain(to))) return;
       if (to.kind === 'answer') {
         const response = content.responses.find((r) => r.id === to.parentId);
         const question = content.questionSets
@@ -230,7 +299,6 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
             base: 'valid',
           });
       }
-      setShown((s) => ({ ...s, ...contain(to) }));
       select(to);
       view.request(homes[to.kind]);
       reveal();
@@ -248,6 +316,7 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
         onFilters={setFilters}
         cell={cell}
         onCell={(value) => {
+          if (holds()) return;
           select(undefined);
           setCell(value);
         }}

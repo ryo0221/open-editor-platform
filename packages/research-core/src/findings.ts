@@ -25,15 +25,18 @@ function resultMeaning(result: Aggregate) {
     statistics: result.statistics,
     cross:
       result.cross &&
-      result.cross.rows.map((row) => ({
-        kind: row.kind,
-        key: row.key,
-        target: row.target,
-        denominator: row.denominator,
-        excluded: row.excluded,
-        missing: row.missing,
-        cells: tallies(row.cells),
-      })),
+      result.cross.rows
+        .map((row) => ({
+          kind: row.kind,
+          key: row.key,
+          target: row.target,
+          denominator: row.denominator,
+          excluded: row.excluded,
+          missing: row.missing,
+          cells: tallies(row.cells),
+        }))
+        // Rows are shown in the order of the choices, which may differ between versions.
+        .sort((a, b) => (`${a.kind} ${a.key}` < `${b.kind} ${b.key}` ? -1 : 1)),
   };
 }
 const viewMeaning = (content: ResearchContent, view: NamedView) => ({
@@ -100,6 +103,12 @@ export const findingBasisKeys = [
   'counter',
   'quantitative',
 ] as const satisfies readonly (keyof FindingBasis)[];
+/** The state in words, the same on screen and in a reference. */
+export const findingStates = {
+  hypothesis: '仮説',
+  supported: '根拠で支持（確認済み）',
+  recheck: '要再確認',
+} as const satisfies Record<FindingStatus['state'], string>;
 export interface FindingStatus {
   /** `supported` only while the confirmed meaning still holds and support exists. */
   state: 'hypothesis' | 'supported' | 'recheck';

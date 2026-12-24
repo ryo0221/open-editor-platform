@@ -333,6 +333,11 @@ export function aggregateReason(result: Exclude<Aggregate, { status: 'ok' }>): s
 }
 /** Percentages, means and medians have one decimal on every output. */
 export const roundTenth = (value: number) => Math.round(value * 10) / 10;
+/** For people: a dash where there is no number, so it never reads as zero. */
+export const decimalText = (value: number | null) =>
+  value === null ? '—' : roundTenth(value).toFixed(1);
+export const percentText = (value: number | null) =>
+  value === null ? '—' : `${decimalText(value)}%`;
 
 export type ResolvedEvidence = {
   evidence: Evidence;
@@ -349,6 +354,18 @@ export function currentTranscripts(content: ResearchContent): Map<string, Transc
   return new Map(
     content.transcripts.filter((t) => !replaced.has(t.id)).map((t) => [t.interviewId, t]),
   );
+}
+/** The versions of one interview's transcript, oldest first. */
+export function transcriptVersions(content: ResearchContent, interviewId: string): Transcript[] {
+  const own = content.transcripts.filter((t) => t.interviewId === interviewId);
+  const chain: Transcript[] = [];
+  for (
+    let next = own.find((t) => t.supersedesId === undefined);
+    next;
+    next = own.find((t) => t.supersedesId === chain.at(-1)!.id)
+  )
+    chain.push(next);
+  return chain;
 }
 /** Trace evidence to its participant and source. Unknown IDs give undefined. */
 export function evidenceReader(content: ResearchContent) {

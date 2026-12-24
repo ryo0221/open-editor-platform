@@ -4,6 +4,7 @@ import { EditorSession } from '@editor-platform/editor-core';
 import { describe, expect, it } from 'vitest';
 import {
   addressOf,
+  aggregate,
   applyResearchEdits,
   buildResearchEdit,
   currentTranscripts,
@@ -729,6 +730,20 @@ describe('confirmed findings (§5.6)', () => {
       pasted,
     );
     expect(status(content, 'F1')).toMatchObject({ state: 'recheck', changed: ['support'] });
+    // The same words on the other side count as a new objection.
+    const limits = { qualification: '一部の人', counterIds: ['$n'] };
+    const countered = after(
+      [
+        { type: 'put', collection: 'evidence', as: '$n', item: { codeIds: [], note: '', source } },
+        putFinding('F1', limits, pasted),
+      ],
+      pasted,
+    );
+    expect(status(countered, 'F1')).toMatchObject({
+      state: 'recheck',
+      changed: ['qualification', 'counter'],
+      counter: 'unchecked',
+    });
   });
   it.each<[string, ResearchEdit[]]>([
     [
@@ -806,6 +821,39 @@ describe('confirmed findings (§5.6)', () => {
       content,
     );
     expect(status(again, 'F1').state).toBe('supported');
+  });
+  it('ignores the order in which the rows of a cross table are shown', () => {
+    const drafted = prepareResearchEdit(base, [
+      newVersion((questions) => questions[4]!.options!.reverse()),
+      { type: 'publish', questionSetId: 'd2' },
+    ]);
+    const second = drafted.moves[0]!.to.elementId;
+    const content = after(
+      [
+        {
+          type: 'put',
+          collection: 'namedViews',
+          item: {
+            ...base.namedViews[0]!,
+            questionSetIds: [set1.id, second],
+            crossBy: { lineageId: 'Q05-line' },
+          },
+        },
+        { type: 'confirm', findingId: 'F1' },
+      ],
+      drafted.after,
+    );
+    const rows = (c: ResearchContent) => {
+      const result = aggregate(c, c.namedViews[0]!);
+      return result.status === 'ok' ? result.cross!.rows.map((row) => row.key) : [];
+    };
+    const swapped = after(
+      [{ type: 'order', collection: 'questionSets', ids: [second, set1.id] }],
+      content,
+    );
+    expect(rows(swapped)).not.toEqual(rows(content));
+    expect(status(content, 'F1').state).toBe('supported');
+    expect(status(swapped, 'F1').state).toBe('supported');
   });
   it('refuses a confirmation written by put, takes null, and keeps an omitted one (T2)', () => {
     const f2 = finding(base, 'F2');

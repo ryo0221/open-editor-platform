@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addParticipant,
+  amend,
   confirmationEffect,
   draftFrom,
   editQuestion,
@@ -61,6 +63,25 @@ describe('editing an inherited question', () => {
     expect(previousQuestion(drafted, draft, 'Q01')).toEqual(set.questions[0]);
     expect(previousQuestion(drafted, set, 'Q01')).toBeUndefined();
   });
+});
+
+it('changes only its own part of an element that another input has just changed', () => {
+  const statement = amend('findings', 'F2', (item) => ({ ...item, statement: '新しい文' }));
+  const claim = amend('findings', 'F2', (item) => ({ ...item, claim: 'hypothesis' }));
+  const first = apply(base, statement(base));
+  expect(apply(first, claim(first)).findings[1]).toMatchObject({
+    statement: '新しい文',
+    claim: 'hypothesis',
+  });
+  const gone = { ...base, findings: [] };
+  expect(() => claim(gone)).toThrow('F2');
+});
+
+it('does not replace a participant whose ID is entered again', () => {
+  const person = { id: 'P01', pseudonym: '別の人', attributes: {} };
+  expect(() => addParticipant(base, person)).toThrow('P01: 既にあります');
+  const added = apply(base, addParticipant(base, { ...person, id: 'P13' }));
+  expect(added.participants).toHaveLength(base.participants.length + 1);
 });
 
 it('starts a finding from the evidence of a theme', () => {
