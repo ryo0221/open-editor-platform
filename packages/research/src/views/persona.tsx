@@ -171,10 +171,7 @@ export function PersonaView() {
           <Reason>{add.reason}</Reason>
           <EditButton
             edits={[{ type: 'remove', collection: 'personas', id: persona.id }]}
-            onDone={() => {
-              show({ persona: undefined });
-              select(undefined);
-            }}
+            onDone={() => select(undefined)}
           >
             ペルソナを削除
           </EditButton>

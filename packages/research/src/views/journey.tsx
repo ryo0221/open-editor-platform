@@ -88,7 +88,7 @@ export function JourneyView() {
 }
 
 function JourneySettings({ journey }: { journey: Journey }) {
-  const { content, show, select } = useResearch();
+  const { content, select } = useResearch();
   return (
     <div className="research-conditions">
       <TextField
@@ -109,10 +109,7 @@ function JourneySettings({ journey }: { journey: Journey }) {
       />
       <EditButton
         edits={[{ type: 'remove', collection: 'journeys', id: journey.id }]}
-        onDone={() => {
-          show({ journey: undefined });
-          select(undefined);
-        }}
+        onDone={() => select(undefined)}
       >
         ジャーニーを削除
       </EditButton>

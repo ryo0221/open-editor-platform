@@ -1577,6 +1577,32 @@ test('no edit takes unfinished text away (IR-01)', async ({ page }) => {
   await keepsUnfinishedText(page, { read: () => draft(page), undo: undo(page) });
 });
 
+test('deleting one interview keeps what is pasted for another (IR-01)', async ({ page }) => {
+  await showView(page, 'インタビュー');
+  const list = region(page, 'インタビュー一覧');
+  await list.getByText('インタビューを追加', { exact: true }).click();
+  await field(list, '題名').fill('誤登録');
+  await list.getByRole('button', { name: '追加', exact: true }).click();
+  // The refused title keeps the details of the new interview while another record is shown.
+  const title = field(details(page), '題名');
+  await title.fill('あ'.repeat(4001));
+  await list.getByRole('button', { name: /P02/ }).click();
+  const record = region(page, 'インタビュー記録');
+  await record.locator('summary').click();
+  const paste = record.locator('form textarea');
+  await paste.fill('[00:14] P02: 途中');
+  await title.press('Escape');
+  const before = (await draft(page)).interviews.length;
+  await details(page)
+    .getByRole('button', { name: /^インタビューを削除/ })
+    .click();
+  await expect(title).toHaveCount(0);
+  await expect(paste).toHaveValue('[00:14] P02: 途中');
+  await expect(record.getByRole('heading')).toContainText('P02');
+  await paste.press('Escape');
+  expect((await draft(page)).interviews).toHaveLength(before - 1);
+});
+
 test('a form stays while the people it lists are deleted, and sends the choice it shows (IR-01)', async ({
   page,
 }) => {

@@ -403,7 +403,7 @@ function People() {
 }
 
 export function InterviewDetails({ id }: { id: string }) {
-  const { content, select, show } = useResearch();
+  const { content, select } = useResearch();
   const interview = content.interviews.find((i) => i.id === id);
   if (!interview) return null;
   const set = content.questionSets.find((s) => s.id === interview.questionSetId);
@@ -424,10 +424,7 @@ export function InterviewDetails({ id }: { id: string }) {
       </dl>
       <EditButton
         edits={[{ type: 'remove', collection: 'interviews', id }]}
-        onDone={() => {
-          select(undefined);
-          show({ interview: undefined, transcript: undefined });
-        }}
+        onDone={() => select(undefined)}
       >
         インタビューを削除（記録も削除）
       </EditButton>

@@ -26,6 +26,7 @@ export type Edits = ResearchEdit[] | ((content: ResearchContent) => ResearchEdit
 export type Prepared = PreparedResearchEdit | { reason: string };
 
 /** What each view is showing. It lives in the Surface, never in the content. */
+/** What each view shows. An item that is gone gives way to the first one, without being reset. */
 export interface ShownItems {
   questionSet?: string;
   interview?: string;
