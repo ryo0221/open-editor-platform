@@ -79,7 +79,34 @@ export function designShapePort(
   };
 }
 
-const stageLabels: Record<DesignRunProgress['stage'], string> = {
+/**
+ * Solves one candidate through the analysis' own Worker and request, as it is when the candidate
+ * starts. The run and a re-evaluation from the history use the same one.
+ */
+export const designSolvePort =
+  (spawn: () => Worker, request: () => StudyRunRequest | undefined): DesignRunPorts['solve'] =>
+  async (candidate, stop, say) => {
+    const study = request();
+    if (!study) throw Error('unavailable');
+    const { run } = await evaluate(
+      spawn,
+      {
+        ...study,
+        doc: candidate.analysis,
+        cad: candidate.cad,
+        cadContentHash: candidate.contentHash,
+        // The record's study, whichever study the panel shows.
+        studyId: candidate.studyId,
+        candidate: true,
+      },
+      stop,
+      () => {},
+      say,
+    );
+    return run;
+  };
+
+export const designStageLabels: Record<DesignRunProgress['stage'], string> = {
   geometry: '形状',
   mesh: 'メッシュ',
   solve: '求解',
@@ -162,6 +189,11 @@ export const defaultProposers: DesignProposerOption[] = [
     unavailable: 'AI の提案は、この Host に AI を呼ぶサービスが設定されていないので使えません。',
   },
 ];
+/** How a run ended, in words. */
+export const designRunEndText = (end: DesignRunEnd) =>
+  end.status === 'refused'
+    ? `${endLabels.refused}: ${refusals[end.reason ?? ''] ?? end.reason}`
+    : endLabels[end.status];
 const number = (v: number | null | undefined, digits = 3) =>
   v === null || v === undefined ? '—' : String(Number(v.toPrecision(digits)));
 
@@ -183,6 +215,7 @@ export function DesignRunPanel({
   volumes,
   onVolumes,
   proposers = defaultProposers,
+  lock,
 }: {
   base: OptimizationBase;
   stored: DesignRecord | undefined;
@@ -201,6 +234,8 @@ export function DesignRunPanel({
   onVolumes?(): void;
   /** The proposers the user may choose from (#307). One that cannot be used says why. */
   proposers?: DesignProposerOption[];
+  /** Held while a run or a re-evaluation writes the record: one at a time on the page. */
+  lock?: { current: boolean };
 }) {
   const [proposerId, setProposerId] = useState(proposers[0]?.id ?? '');
   const [busy, setBusy] = useState(false);
@@ -255,7 +290,8 @@ export function DesignRunPanel({
       : undefined;
   };
   const working = async (work: (signal: AbortSignal) => Promise<string>) => {
-    if (busy) return;
+    if (busy || lock?.current) return;
+    if (lock) lock.current = true;
     const controller = new AbortController();
     abort.current = controller;
     setBusy(true);
@@ -266,6 +302,7 @@ export function DesignRunPanel({
       setMessage(`失敗しました: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       abort.current = undefined;
+      if (lock) lock.current = false;
       setProgress(undefined);
       setBusy(false);
     }
@@ -299,26 +336,7 @@ export function DesignRunPanel({
   const ports = (): DesignRunPorts => ({
     read,
     save,
-    solve: async (candidate, stop, say) => {
-      const study = now.current.request;
-      if (!study) throw Error('unavailable');
-      const { run } = await evaluate(
-        spawn,
-        {
-          ...study,
-          doc: candidate.analysis,
-          cad: candidate.cad,
-          cadContentHash: candidate.contentHash,
-          // The record's study, whichever study the panel shows.
-          studyId: candidate.studyId,
-          candidate: true,
-        },
-        stop,
-        () => {},
-        say,
-      );
-      return run;
-    },
+    solve: designSolvePort(spawn, () => now.current.request),
     id: () => `E-${crypto.randomUUID()}`,
     now: () => new Date().toISOString(),
     progress: setProgress,
@@ -332,10 +350,6 @@ export function DesignRunPanel({
         )
       : undefined;
   };
-  const said = (end: DesignRunEnd) =>
-    end.status === 'refused'
-      ? `${endLabels.refused}: ${refusals[end.reason ?? ''] ?? end.reason}`
-      : endLabels[end.status];
   // #307: evaluate, ask the chosen proposer, check, add, evaluate, until a reason to stop.
   const loop = () =>
     working(async (signal) => {
@@ -354,14 +368,14 @@ export function DesignRunPanel({
         signal,
       );
       onVolumes?.();
-      return end.stop ? `停止しました: ${stopLabels[end.stop]}` : said(end);
+      return end.stop ? `停止しました: ${stopLabels[end.stop]}` : designRunEndText(end);
     });
   const run = (design: DesignRunRequest) =>
     working(async (signal) => {
       const failed = await first();
       if (failed) return failed;
       const end = await runDesignGenerations(ports(), design, signal);
-      return said(end);
+      return designRunEndText(end);
     });
 
   const resolved = stored ? resolvedDesignInputs(stored, base, volumes) : undefined;
@@ -433,7 +447,7 @@ export function DesignRunPanel({
       {busy && (
         <p className="simulation-note" role="status" aria-label="設計実行の進捗">
           {progress
-            ? `${progress.generationId}: ${stageLabels[progress.stage]}${
+            ? `${progress.generationId}: ${designStageLabels[progress.stage]}${
                 progress.level ? `（段 ${progress.level}）` : ''
               }`
             : '準備中'}

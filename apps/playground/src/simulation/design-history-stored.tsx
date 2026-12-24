@@ -1,9 +1,12 @@
 import { useMemo, useRef } from 'react';
+import type { CadDocument } from '@editor-platform/cad-core';
 import type { Artifact } from '@editor-platform/artifact-core';
 import type { DesignRecord, OptimizationBase } from '@editor-platform/simulation-core';
+import { savedAdoptions, useDesignDecisions } from './design-decisions-host';
 import { DesignHistoryPanel, designExample } from './design-history-panel';
 import { parseStoredDesignRecord } from './design-requirement';
-import { resolvedDesignInputs, type DesignVolumes } from './design-runner';
+import { resolvedDesignInputs, type DesignRunPorts, type DesignVolumes } from './design-runner';
+import type { StoredArtifact } from '../model';
 
 /**
  * The history tab on the record the analysis keeps (#306): once the design run has made a
@@ -18,6 +21,11 @@ export function StoredDesignHistory({
   assets,
   volumes,
   shown,
+  cad,
+  load,
+  save,
+  solve,
+  lock,
 }: {
   artifact: Artifact<DesignRecord> | undefined;
   base: OptimizationBase;
@@ -27,6 +35,14 @@ export function StoredDesignHistory({
   /** The volumes the Host's kernel measured (see `resolvedDesignInputs`). */
   volumes: DesignVolumes;
   shown: boolean;
+  /** The base CAD Artifact as stored now: its draft and its saved versions. */
+  cad: StoredArtifact | undefined;
+  /** The saved record as it is now (not the one of this render); nothing once read only. */
+  load(): DesignRecord | undefined;
+  save(record: DesignRecord): Promise<boolean>;
+  /** Solves a candidate for a re-evaluation; left out while the analysis cannot run. */
+  solve?: DesignRunPorts['solve'];
+  lock: { current: boolean };
 }) {
   const version = artifact?.versions.at(-1);
   const record = useMemo(
@@ -35,10 +51,42 @@ export function StoredDesignHistory({
   );
   const latest = useRef(base);
   latest.current = base;
-  const resolved = useMemo(
-    () => (record ? resolvedDesignInputs(record, latest.current, volumes) : undefined),
-    [record, baseKey, volumes],
+  // The adoptions whose CAD version is saved: the only ones the draft can be recognised by.
+  const cadVersions = cad?.versions;
+  const adopted = useMemo(
+    () => (record ? savedAdoptions(record, cad) : []),
+    // The stored CAD is read when its versions or the record change.
+    [record, cadVersions],
   );
+  const resolved = useMemo(
+    () => (record ? resolvedDesignInputs(record, latest.current, volumes, adopted) : undefined),
+    [record, baseKey, volumes, adopted],
+  );
+  const stored = useRef({ cad, volumes });
+  stored.current = { cad, volumes };
+  const decisions = useDesignDecisions({
+    read: () => {
+      const now = load();
+      return now
+        ? {
+            record: now,
+            resolved: resolvedDesignInputs(
+              now,
+              latest.current,
+              stored.current.volumes,
+              savedAdoptions(now, stored.current.cad),
+            ),
+          }
+        : undefined;
+    },
+    save,
+    solve,
+    cad:
+      cad && record && cad.id === record.base.cad.artifactId
+        ? (cad.draft.content as CadDocument)
+        : undefined,
+    lock,
+  });
   if (!artifact || !version || !record?.generations.length || !resolved)
     return <DesignHistoryPanel {...designExample} synthetic shown={shown} />;
   return (
@@ -49,6 +97,7 @@ export function StoredDesignHistory({
       recordVersion={version.versionId}
       assets={assets}
       shown={shown}
+      decisions={decisions}
     />
   );
 }
