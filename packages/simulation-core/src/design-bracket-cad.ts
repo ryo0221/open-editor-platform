@@ -53,7 +53,7 @@ const of = (parameterId: string, scale = 1, offsetMm = 0): Length =>
 /**
  * The example part of the autonomous design demo (docs/autonomous-design/execution-design.md
  * §4.1): an L bracket, one body `bracket`. A 60 × 40 base plate of thickness `t` with two Ø7
- * holes, a wall of thickness `t` up to 50 mm at x = 0, an inside corner fillet `r` and one
+ * holes, a wall of thickness `t` up to 50 mm at x = 0 (base and wall are one extruded L outline), an inside corner fillet `r` and one
  * triangular rib of thickness `rib` in the middle of the width. Made with existing operations
  * only: boxes, an extruded triangle, Booleans and a fillet. z is up; the base lies on z = 0.
  */
@@ -81,6 +81,29 @@ export function lBracketCad(options: LBracketOptions = {}): CadDocument {
     ],
     profiles: [
       {
+        id: 'l-profile',
+        name: 'L outline',
+        // u = x, v = z; the extrusion runs along −y from y = width. One outline for the base and
+        // the wall: each side of the bracket is then one flat face, and the corner fillet ends
+        // inside it. (Two joined boxes leave a seam there, tangent to the fillet: a face with a
+        // zero angle, which no mesh fills with well-shaped elements.)
+        plane: {
+          origin: [mm(0), mm(width), mm(0)],
+          orientation: [Math.SQRT1_2, 0, 0, Math.SQRT1_2],
+        },
+        shape: {
+          type: 'polyline',
+          vertices: [
+            { id: 'bottom', u: mm(0), v: mm(0) },
+            { id: 'end', u: mm(length), v: mm(0) },
+            { id: 'top', u: mm(length), v: of('t') },
+            { id: 'inside', u: of('t'), v: of('t') },
+            { id: 'load', u: of('t'), v: mm(height) },
+            { id: 'back', u: mm(0), v: mm(height) },
+          ],
+        },
+      },
+      {
         id: 'rib-profile',
         name: 'Rib outline',
         // u = x, v = z; the extrusion runs along −y from the far side of the rib.
@@ -101,26 +124,10 @@ export function lBracketCad(options: LBracketOptions = {}): CadDocument {
     features: [
       {
         id: 'base',
-        name: 'Base plate',
-        type: 'box',
+        name: 'Base and wall',
+        type: 'extrude',
         inputFeatureIds: [],
-        args: {
-          size: [mm(length), mm(width), of('t')],
-          origin: position(0, 0, 0),
-          orientation: identityQuaternion(),
-        },
-      },
-      {
-        id: 'wall',
-        name: 'Wall',
-        type: 'box',
-        inputFeatureIds: [],
-        args: {
-          // On top of the base, so the base's bottom stays one face.
-          size: [of('t'), mm(width), of('t', -1, height)],
-          origin: [mm(0), mm(0), of('t')],
-          orientation: identityQuaternion(),
-        },
+        args: { profileId: 'l-profile', distance: mm(width), direction: 1 },
       },
       {
         id: 'rib-extrude',
@@ -134,19 +141,10 @@ export function lBracketCad(options: LBracketOptions = {}): CadDocument {
     ],
     bodies: [
       body('bracket', 'base'),
-      body('wall-body', 'wall'),
       body('rib-body', 'rib-extrude'),
       body('hole-1-body', 'hole-1'),
       body('hole-2-body', 'hole-2'),
     ],
-  });
-  doc = applyCadOperation(doc, {
-    type: 'booleanBodies',
-    targetId: 'bracket',
-    toolId: 'wall-body',
-    mode: 'union',
-    booleanFeatureId: 'join-wall',
-    placementFeatureId: 'join-wall-placement',
   });
   doc = applyCadOperation(doc, {
     type: 'detailBody',
@@ -156,7 +154,7 @@ export function lBracketCad(options: LBracketOptions = {}): CadDocument {
       id: 'corner',
       name: 'Inside corner',
       type: 'fillet',
-      inputFeatureIds: ['join-wall-placement'],
+      inputFeatureIds: ['bracket-placement'],
       args: { radius: of('r'), edges: [lBracketCornerEdge(t!)] },
     },
   });
@@ -203,10 +201,13 @@ export function lBracketCad(options: LBracketOptions = {}): CadDocument {
     placementFeatureId: 'cut-slot-placement',
   });
 }
+/** The face of the L outline that starts at this vertex (`bottom` is the mount face, z = 0). */
+export const lBracketFace = (vertex: 'bottom' | 'end' | 'top' | 'inside' | 'load' | 'back') =>
+  [`side:v:${vertex}`] as [string];
 /** The inside corner between the base's top and the wall's inner face, before the rib. */
 export const lBracketCornerEdge = (t: number): CadTopologyRef => ({
   kind: 'edge',
-  featureId: 'join-wall-placement',
-  name: [['+z'], ['tool:wall-body-placement', '+x']],
+  featureId: 'bracket-placement',
+  name: [lBracketFace('inside'), lBracketFace('top')],
   hint: { centroid: [t, lBracket.width / 2, t], size: lBracket.width },
 });

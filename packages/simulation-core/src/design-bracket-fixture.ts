@@ -1,5 +1,5 @@
 import { cadContentHash, faceRef, type CadFaceName } from '@editor-platform/cad-core';
-import { lBracket, lBracketCad } from './design-bracket-cad';
+import { lBracket, lBracketCad, lBracketFace } from './design-bracket-cad';
 import { emptySimulation, simulationMaterialPresets } from './model';
 import { simulationContentHash } from './operations';
 import type { DesignRecord, ProtectedRef } from './design-record';
@@ -40,7 +40,7 @@ export function bracketDesignFixture(): { record: DesignRecord; base: Optimizati
     {
       role: 'mount-face',
       kind: 'face',
-      ref: face(['-z'], [length / 2, width / 2, 0], mountArea),
+      ref: face(lBracketFace('bottom'), [length / 2, width / 2, 0], mountArea),
       expect: { areaMm2: mountArea },
     },
     hole(1),
@@ -48,7 +48,7 @@ export function bracketDesignFixture(): { record: DesignRecord; base: Optimizati
     {
       role: 'load-face',
       kind: 'face',
-      ref: face(['tool:wall-body-placement', '+z'], [t / 2, width / 2, height], t * width),
+      ref: face(lBracketFace('load'), [t / 2, width / 2, height], t * width),
     },
   ];
   const preset = simulationMaterialPresets.find((m) => m.name === 'Aluminium 6061-T6')!;
@@ -63,7 +63,8 @@ export function bracketDesignFixture(): { record: DesignRecord; base: Optimizati
   );
   analysis.materials.push({ id: 'a6061', ...preset });
   analysis.materialId = 'a6061';
-  analysis.mesh = { ...analysis.mesh, size: 4, minSize: 1 };
+  // Sizes the browser can solve (30,000 nodes at most) on both levels of the convergence check.
+  analysis.mesh = { ...analysis.mesh, size: 10, minSize: 4, grading: 2 };
   analysis.constraints.push({
     id: 'mount',
     name: 'Mount face',
@@ -84,7 +85,7 @@ export function bracketDesignFixture(): { record: DesignRecord; base: Optimizati
     loadIds: ['load'],
     constraintIds: ['mount'],
     solver: { tolerance: 1e-8, maxIterations: 10_000 },
-    convergence: { levels: 3, metrics: ['max-displacement', 'max-von-mises'], tolerance: 0.02 },
+    convergence: { levels: 2, metrics: ['max-displacement', 'max-von-mises'], tolerance: 0.02 },
   });
   const base: OptimizationBase = {
     cad,

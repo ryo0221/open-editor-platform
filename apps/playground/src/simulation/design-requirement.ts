@@ -153,8 +153,11 @@ export function storedDesignRecord(
   record: Pick<StoredArtifact, 'designRecord'> | undefined,
 ): DesignRecord | undefined {
   const version = record?.designRecord?.versions.at(-1);
-  return version ? parseDesignRecord(structuredClone(version.content)).record : undefined;
+  return version ? parseStoredDesignRecord(version.content) : undefined;
 }
+/** A saved version's content as a design record; nothing when it no longer reads as one. */
+export const parseStoredDesignRecord = (content: unknown): DesignRecord | undefined =>
+  parseDesignRecord(structuredClone(content)).record;
 
 /** The analysis record with `design` kept as the next immutable version of its design record. */
 export async function keepDesignRecord<T extends Pick<StoredArtifact, 'designRecord' | 'name'>>(

@@ -5,8 +5,9 @@ import { decodeBytes } from '../cad/resources';
 import {OptimizationPanel} from './optimization-panel';
 import {DesignRequirementPanel} from './design-requirement-panel';
 import {DesignTabs} from './design-tabs';
+import {DesignRunPanel} from './design-run-panel';
 import {saveDesignRecord,storedDesignRecord} from './design-requirement';
-import {DesignHistoryPanel,designExample} from './design-history-panel';
+import {StoredDesignHistory} from './design-history-stored';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cadContentHash, type CadDocument } from '@editor-platform/cad-core';
 import type { CadMesh } from '@editor-platform/cad-kernel-occt';
@@ -230,6 +231,7 @@ export default function SimulationHost({
   const at = cad?.versions.findIndex((v) => v.versionId === doc.source.versionId) ?? -1;
   // The CAD Artifact may since be renamed, changed or deleted: the kept version still evaluates.
   const assets = useMemo(()=>new Map((current?.cadResources??[]).filter(r=>kept?.assets.some(a=>a.sha256===r.sha256)).map(r=>[r.sha256,decodeBytes(r.bytes)])),[kept,current?.cadResources]);
+  const assetOf = useCallback((sha256:string)=>assets.get(sha256),[assets]);
   const shape = useSourceShape(kept, doc.source.bodyId, body?.resultFeatureId,assets);
   const cadName = cad && at >= 0 ? `${cad.name} · v${at + 1}` : 'A saved 3D CAD version';
   // A number field being typed in is pending at the Host's boundaries (save, export, switch).
@@ -458,7 +460,16 @@ export default function SimulationHost({
        return <DesignTabs tabs={[{id:'requirement',label:'設計要求',content:()=>
         <DesignRequirementPanel key={['design',hash,study.id].join('/')} base={base} study={study} stored={design}
          save={saveDesign}/>},
-        {id:'history',label:'設計履歴',content:shown=><DesignHistoryPanel {...designExample} synthetic shown={shown}/>}]}/>;
+        {id:'run',label:'設計実行',content:()=><DesignRunPanel base={base} stored={design} assets={assets}
+         load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())}
+         save={saveDesign}
+         kernel={'code' in kernel?undefined:kernel.build} unavailable={runner.unavailable} spawn={()=>new StudyWorker()}
+         request={'code' in kernel||!mesher||shape?.status!=='ok'?undefined:{
+          type:'run',doc,cad:kept,assets,cadContentHash:doc.source.contentHash,studyId:study.id,table:shape.mesh.topology,kernel:kernel.build,
+          mesher:{...mesher,moduleUrl:new URL(mesher.moduleUrl,location.href).href,wasmUrl:new URL(mesher.wasmUrl,location.href).href}
+         }}/>},
+        {id:'history',label:'設計履歴',content:shown=><StoredDesignHistory artifact={current.designRecord} base={base}
+         baseKey={[hash,doc.source.contentHash,study.id,saved?.versionId].join('/')} assets={assetOf} shown={shown}/>}]}/>;
       }:undefined}
     />
   );
