@@ -58,7 +58,7 @@ const signed = (metric: MeasureName, delta: number | undefined) => {
 const raw = (value: number | null | undefined) =>
   value === null || value === undefined ? { 'data-missing': '' } : { 'data-value': String(value) };
 
-export { designSelection, type DesignCompareSelection } from './design-chart';
+export { decisionReasonText, designSelection, type DesignCompareSelection } from './design-chart';
 export type { GenerationViewSource } from './design-view';
 
 export function DesignCompare({

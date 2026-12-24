@@ -42,6 +42,11 @@ export interface DesignDecisionPorts {
    * `confirmAdoption`: this view's check is not the one it relies on.
    */
   adopt?(opened: OpenedAdoption): Promise<DecisionGate>;
+  /**
+   * The adoption is handed to the CAD's own review, where 「CADに採用」 applies it: the entry
+   * here says that it leads there.
+   */
+  adoptInCad?: boolean;
   /** Writes a rejection to the record. The CAD is not touched. */
   reject?(opened: { generationId: string; evaluationId: string }): Promise<DecisionGate>;
 }
@@ -107,7 +112,9 @@ export function DesignDecisions({
     }
     void run(
       () => ports.adopt!(open.opened),
-      'CADに採用しました。保存すると、採用として記録されます。',
+      ports.adoptInCad
+        ? 'CADを開きます。CADの「CADに採用」で適用し、保存すると採用として記録されます。'
+        : 'CADに採用しました。保存すると、採用として記録されます。',
     );
   };
   const running = ports.running;
@@ -250,7 +257,7 @@ export function DesignDecisions({
           )}
           <div className="design-decisions-entries">
             <button type="button" onClick={adopt} disabled={busy || !still?.ok || !ports.adopt}>
-              CADに採用
+              {ports.adoptInCad ? 'CADで確認して採用' : 'CADに採用'}
             </button>
             <button type="button" onClick={() => setOpened(undefined)} disabled={busy}>
               やめる

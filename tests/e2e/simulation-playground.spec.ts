@@ -3996,7 +3996,11 @@ async function bracketAnalysis(page: Page) {
   return { surface, sides, record };
 }
 /** Reads, completes and confirms the bracket's requirement in the 設計要求 tab. */
-async function confirmBracketRequirement(surface: Locator, record: DesignRecord) {
+async function confirmBracketRequirement(
+  surface: Locator,
+  record: DesignRecord,
+  safetyFactor?: string,
+) {
   await surface.getByRole('tab', { name: '設計要求' }).click();
   const panel = surface.locator('.design-requirement');
   await panel.getByLabel('要求文').fill(record.requirement.sourceText);
@@ -4007,6 +4011,7 @@ async function confirmBracketRequirement(surface: Locator, record: DesignRecord)
   await panel.getByLabel('リブ厚 上限').fill('10');
   await panel.getByLabel('隅R 下限').fill('1');
   await panel.getByLabel('隅R 上限').fill('8');
+  if (safetyFactor !== undefined) await panel.getByLabel('降伏安全率 以上').fill(safetyFactor);
   await expect(panel.getByRole('list', { name: '未確定の項目' }).getByRole('listitem')).toHaveCount(
     0,
   );
@@ -4183,5 +4188,125 @@ test('evaluate again, cancel and reject a solved generation from the history (#3
   await expect(step).toContainText('評価あり（再評価は取消）');
   await expect(button('却下')).toBeDisabled();
   await expect(decisions.locator('[data-reason="rejected"]')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+// #309 (comparison-history-design.md, 採用・却下 and 保存とUndo), on a record solved here: a
+// generation that passes is confirmed in the history, reviewed and applied in the CAD by its
+// ordinary proposal, and undone by one Undo with nothing recorded. Applied again, it is "adopted,
+// unsaved" until the CAD is saved; then the adoption is recorded with that saved version, and it
+// is there after a reload.
+test('adopt a solved generation into the CAD, undo it, and record it once saved (#309)', async ({
+  page,
+}) => {
+  test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
+  test.setTimeout(1_800_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const { surface, sides, record } = await bracketAnalysis(page);
+  // A safety factor of 2: the initial bracket (about 1.0) falls short, a thicker one passes.
+  await confirmBracketRequirement(surface, record, '2');
+  await surface.getByRole('tab', { name: '設計実行' }).click();
+  const run = surface.locator('.design-run');
+  const result = run.getByRole('status', { name: '設計実行の結果' });
+  await run.getByRole('button', { name: '初期案を作って評価' }).click();
+  await expect(result).toHaveText('実行が終わりました。', { timeout: 600_000 });
+  const rows = run.getByRole('table', { name: '世代と評価' }).locator('tbody tr');
+  await run.getByLabel('板厚 の寸法').fill('6');
+  await run.getByLabel('リブ厚 の寸法').fill('4');
+  await run.getByLabel('隅R の寸法').fill('2');
+  await run.getByRole('button', { name: '世代を足す' }).click();
+  await expect(rows).toHaveCount(2, { timeout: 120_000 });
+  await run.getByRole('button', { name: '実行・再開' }).click();
+  await expect(rows.nth(1)).toContainText('適合', { timeout: 600_000 });
+  await expect(run.getByRole('button', { name: '実行・再開' })).toBeEnabled({ timeout: 60_000 });
+  expect((await rows.nth(0).locator('th, td').allInnerTexts()).slice(0, 4)).toEqual([
+    'G0',
+    '4 / 3 / 2',
+    '評価済み',
+    '未達',
+  ]);
+
+  const nav = page.getByRole('navigation', { name: 'Artifacts', exact: true });
+  const open = async (name: RegExp) => {
+    if (!(await nav.isVisible()))
+      await page.getByRole('button', { name: 'Toggle library', exact: true }).click();
+    await nav.getByRole('button', { name }).click();
+  };
+  const view = surface.getByRole('region', { name: '世代の比較' });
+  const decisions = view.getByRole('region', { name: 'この世代の操作' });
+  const history = decisions.getByRole('list', { name: 'この世代の判断の履歴' });
+  const button = (name: string) => decisions.getByRole('button', { name, exact: true });
+  const toHistory = async () => {
+    await open(/Bracket analysis/);
+    await expect(sides).toBeVisible({ timeout: 300_000 });
+    await sides.getByRole('tab', { name: '設計' }).click();
+    await surface.getByRole('tab', { name: '設計履歴' }).click();
+    await expect(decisions).toHaveAttribute('data-generation', 'G1');
+  };
+  const dimensions = async () => {
+    const held = ((await nativeArtifact(page)).draft.content as CadDocument).parameters;
+    return record.variables.map((v) => held.find((p) => p.id === v.parameterId)!.value);
+  };
+  const proposal = page.getByLabel('最適化候補', { exact: true });
+  /** From the history: confirm G1 and apply it in the CAD's own review. */
+  const adopt = async () => {
+    await expect(button('採用…')).toBeEnabled({ timeout: 120_000 });
+    await button('採用…').click();
+    const confirm = decisions.getByRole('group', { name: '採用の確認' });
+    await expect(confirm.getByRole('table', { name: '変わる寸法' })).toContainText('板厚');
+    await confirm.getByRole('button', { name: 'CADで確認して採用' }).click();
+    await cadReady(page);
+    await expect(proposal).toContainText('設計記録の世代 G1');
+    await proposal.getByRole('button', { name: 'CADに採用' }).click();
+    await expect(proposal).toHaveCount(0, { timeout: 120_000 });
+    await cadReady(page);
+    expect(await dimensions()).toEqual([6, 4, 2]);
+  };
+
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  await expect(decisions).toHaveAttribute('data-generation', 'G1');
+  await expect(decisions).toHaveAttribute('data-applied', 'false');
+  await adopt();
+  // One Undo takes the adoption back; nothing was recorded.
+  await undoStudyAdoption(page);
+  expect(await dimensions()).toEqual([4, 3, 2]);
+  await toHistory();
+  await expect(decisions.locator('[data-state="pending"]')).toHaveCount(0);
+  await expect(history.locator('li')).toHaveCount(0);
+
+  // Applied again and not saved: said so, and no second adoption starts.
+  await adopt();
+  await toHistory();
+  await expect(decisions.locator('[data-state="pending"]')).toBeVisible();
+  await expect(button('採用…')).toBeDisabled();
+  await expect(history.locator('li')).toHaveCount(0);
+  await decisions.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('design-adoption-pending.png') });
+
+  // The CAD is saved as its second version: the adoption is recorded with that version.
+  await open(/Plate/);
+  await cadReady(page);
+  await save(page, 2);
+  const saved = (await nativeArtifact(page)).versions.at(-1)!;
+  await toHistory();
+  await expect(decisions.locator('[data-notice="true"]')).toContainText('採用を記録しました');
+  await expect(history.locator('li')).toHaveCount(1);
+  await expect(history.locator('li')).toHaveAttribute('data-action', 'adopted');
+  await expect(history.locator('li')).toContainText(saved.versionId);
+  await expect(decisions).toHaveAttribute('data-applied', 'true');
+  await expect(decisions.locator('[data-state="pending"]')).toHaveCount(0);
+  await expect(button('採用…')).toBeDisabled();
+  await decisions.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('design-adoption.png') });
+
+  // Saved with the record: there after a reload, and the CAD still holds the adopted shape.
+  await page.reload();
+  await expect(sides).toBeVisible({ timeout: 300_000 });
+  await sides.getByRole('tab', { name: '設計' }).click();
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  await expect(decisions).toHaveAttribute('data-generation', 'G1');
+  await expect(history.locator('li')).toHaveAttribute('data-action', 'adopted');
+  await expect(decisions).toHaveAttribute('data-applied', 'true');
   expect(errors).toEqual([]);
 });

@@ -1,5 +1,4 @@
 import { useMemo, useRef } from 'react';
-import type { CadDocument } from '@editor-platform/cad-core';
 import type { Artifact } from '@editor-platform/artifact-core';
 import type { DesignRecord, OptimizationBase } from '@editor-platform/simulation-core';
 import { savedAdoptions, useDesignDecisions } from './design-decisions-host';
@@ -26,6 +25,8 @@ export function StoredDesignHistory({
   save,
   solve,
   lock,
+  analysisId,
+  openCad,
 }: {
   artifact: Artifact<DesignRecord> | undefined;
   base: OptimizationBase;
@@ -43,6 +44,8 @@ export function StoredDesignHistory({
   /** Solves a candidate for a re-evaluation; left out while the analysis cannot run. */
   solve?: DesignRunPorts['solve'];
   lock: { current: boolean };
+  analysisId: string;
+  openCad(id: string): void;
 }) {
   const version = artifact?.versions.at(-1);
   const record = useMemo(
@@ -81,10 +84,9 @@ export function StoredDesignHistory({
     },
     save,
     solve,
-    cad:
-      cad && record && cad.id === record.base.cad.artifactId
-        ? (cad.draft.content as CadDocument)
-        : undefined,
+    cad: cad && record && cad.id === record.base.cad.artifactId ? cad : undefined,
+    analysisId,
+    openCad,
     lock,
   });
   if (!artifact || !version || !record?.generations.length || !resolved)
