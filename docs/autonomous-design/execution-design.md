@@ -63,6 +63,7 @@ interface DesignRecord {
   protectedRefs: ProtectedRef[]; // §2.4
   generations: DesignGeneration[]; // §2.5（追記のみ。並びは作成順）
   decisions: DesignDecision[]; // §2.8（トラックCが書く）
+  rejectedProposals: RejectedProposal[]; // §6.1（追記のみ）
   stop?: { reason: StopReason; at: string }; // §6.3
 }
 ```
@@ -232,7 +233,8 @@ interface DesignEvaluation {
 - 質量 = OCCTで測った候補の体積（mm³）× `densityKgM3` × 1e-9。
 - 評価の `status` のうち `evaluated`・`held`・`solve-failed`・`geometry-rejected` を**終わった評価**、`cancelled`・`budget-exceeded`・`host-failed`・`started` を**終わらなかった試行**と呼ぶ。
   `started` は解析に出す前に書く予約で、終わったときに同じ評価IDの行を1回だけ最終の状態に書き換える。落ちた実行は `started` のまま残る。それ以外の行は書き換えない。
-- 使った評価回数 `evaluationsUsed(record)` は、今の `judgingHash` を持つ行（終わった評価と終わらなかった試行の両方）の数。`limits.evaluations` と比べる値はこれだけで、Hostの別の集計に頼らない。
+- 使った評価回数 `evaluationsUsed(record)` は、今の `judgingHash` を持つ行のうち、実際に評価を予約した行（`started` を経た行。終わった評価と、取消・時間の上限・`host-failed`・落ちた実行）の数。
+  回数の上限に達していて解析に出さなかった行（`budget-exceeded` で理由が `evaluation-limit`）は数えない。時間の上限で止めた行（理由 `time-limit`）は数える。`limits.evaluations` と比べる値はこれだけで、Hostの別の集計に頼らない。
 - **現在の評価**は、その世代の終わった評価のうち、`inputHash` が今の要求・基準・候補から計算した値と一致する最後の1件。
   無ければ `currentEvaluation(record, generationId)` は `undefined` を返す。条件を変えると古い評価は記録に残るが現在の評価ではなくなる（失効）。
   終わらなかった試行は現在の評価にならず、前回の現在の評価をそのまま維持する。試行は実行履歴として記録に残り、`lastAttempt(record, generationId)` で取消・上限を表示できる。
@@ -443,13 +445,13 @@ L字ブラケット（単一部品、アルミ）。底板に取付穴2つ、立
 世代をまたぐ実行の順序、並列数、取消、上限の適用、再試行、再開は Host の仕事にする（[AGENTS.md](../../AGENTS.md) の「実行の順序づけはHost」。既存の `optimizeCad` も
 スケジュール・再試行・取消・費用をHostに任せている）。package は1候補の評価と、設計記録の純粋な遷移だけを持つ。
 
-| 置き場所                  | もの                                                                                                                                                                                                                                                               |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `simulation-core`（純粋） | `nextDesignWork(record, resolved, request)`: 次に評価すべき世代IDの並びを返す（§5.3 の規則）。確認済みでなければ拒否                                                                                                                                               |
-| `simulation-core`（純粋） | `beginDesignAttempt(record, generationId, request)`: `started` の行を足した記録を返す。`evaluationsUsed` が上限なら `budget-exceeded` の行を足して返す                                                                                                             |
-| `simulation-core`（純粋） | `finishDesignAttempt(record, evaluationId, outcome)`: その行を最終の状態（`evaluated`・`held`・`solve-failed`・`geometry-rejected`・`cancelled`・`budget-exceeded`・`host-failed`）にし、判定を付けた記録を返す                                                    |
-| `simulation`（1候補）     | `inspectDesignGeometry`（§4.2）、`evaluateDesignCandidate`（下記）。どちらも1候補だけを扱い、繰り返しを持たない                                                                                                                                                    |
-| Host（Playground）        | 実行の繰り返し `apps/playground/src/simulation/design-runner.ts`: `nextDesignWork` → 世代ごとに `beginDesignAttempt` → 保存 → 形状検査 → 解析 → `finishDesignAttempt` → 保存。取消（`AbortSignal`）、1件あたりの時間、並列数、Host側の失敗の再試行、進捗表示を持つ |
+| 置き場所                  | もの                                                                                                                                                                                                                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `simulation-core`（純粋） | `nextDesignWork(record, resolved, request)`: 次に評価すべき世代IDの並びを返す（§5.3 の規則）。確認済みでなければ拒否                                                                                                                                                |
+| `simulation-core`（純粋） | `beginDesignAttempt(record, generationId, request)`: `started` の行を足した記録を返す。`evaluationsUsed` が上限なら、解析に出さない印として `budget-exceeded`（理由 `evaluation-limit`）の行を足して返す。この行は使った回数に数えず、同じ世代に続けて2行は足さない |
+| `simulation-core`（純粋） | `finishDesignAttempt(record, evaluationId, outcome)`: その行を最終の状態（`evaluated`・`held`・`solve-failed`・`geometry-rejected`・`cancelled`・`budget-exceeded`・`host-failed`）にし、判定を付けた記録を返す                                                     |
+| `simulation`（1候補）     | `inspectDesignGeometry`（§4.2）、`evaluateDesignCandidate`（下記）。どちらも1候補だけを扱い、繰り返しを持たない                                                                                                                                                     |
+| Host（Playground）        | 実行の繰り返し `apps/playground/src/simulation/design-runner.ts`: `nextDesignWork` → 世代ごとに `beginDesignAttempt` → 保存 → 形状検査 → 解析 → `finishDesignAttempt` → 保存。取消（`AbortSignal`）、1件あたりの時間、並列数、Host側の失敗の再試行、進捗表示を持つ  |
 
 - Hostは `started` を保存してから解析に出す。こうすると、再読込や再開の後でも使った回数が記録から分かり、再開を繰り返しても上限を超えない。
 - Host側の一時的な失敗は `host-failed` で終える。再試行は新しい行（新しい評価ID）で、1回ずつ上限に数える。
@@ -510,6 +512,9 @@ L字ブラケット（単一部品、アルミ）。底板に取付穴2つ、立
   - `parent` は現在の評価がある世代。`parameterId` は設計変数だけ、`to` は範囲内の有限値、変更は1件以上。
   - `unmet` は親の現在の評価で実際に未達の制約IDだけ（親が適合なら空で、軽量化の案として扱う）。
   - 既存の世代と同じ寸法（1e-6 mm 以内）は `duplicate`。
+- 検証で拒否した提案は `recordRejectedProposal(record, rejection)` で記録に残す。形は `{ at, after: string | null, parent: string | null, proposer, reasons: string[] }`。
+  `after` はその時点で最後の世代ID、`reasons` は検証の理由コード（`duplicate`・`out-of-range`・`unknown-variable`・`forbidden-key`・`no-parent`・`malformed`）。
+  提案の本文（AIの文章）は保存しない。続けて拒否された回数は「最後の世代の後に並ぶ拒否の数」で、再読込の後も同じ値になる。
 - 予測（`predicted`）は世代の `proposal` に残し、実測（`evaluations`）とは別の欄にする。画面でも「予測」「実測」と分けて示す。
 
 ### 6.2 提案器の実装（Playground）
@@ -528,7 +533,7 @@ L字ブラケット（単一部品、アルミ）。底板に取付穴2つ、立
 | ----------------------- | ----------------------------------------------------------------------------------------------------- |
 | `generation-limit`      | 世代数が `limits.generations` に達した                                                                |
 | `evaluation-limit`      | `evaluationsUsed(record)`（§2.6）が `limits.evaluations` に達した                                     |
-| `duplicate`             | 検証で拒否された提案（重複・範囲外・形式違反）が続けて3回                                             |
+| `duplicate`             | 最後の世代の後に、検証で拒否された提案（`rejectedProposals`。重複・範囲外・形式違反）が3件並んだ      |
 | `no-improvement`        | 続けて2世代、改善が無い（未達の間は制約違反の合計が減らない。適合後は最軽量の質量が0.5%以上減らない） |
 | `cancelled`             | 利用者の取消                                                                                          |
 | `proposer-unavailable`  | 提案器が使えない・失敗した                                                                            |
@@ -541,7 +546,7 @@ L字ブラケット（単一部品、アルミ）。底板に取付穴2つ、立
 
 ### 6.4 試験
 
-- 単体: 範囲外・未知の変数・要求や強度の書き換え・重複・親なしの提案の拒否。予測と実測の分離。各停止理由。適合なし。最軽量の推薦。
+- 単体: 範囲外・未知の変数・要求や強度の書き換え・重複・親なしの提案の拒否。予測と実測の分離。各停止理由。拒否3回の停止が再読込後も同じ。回数の上限で出さなかった行を使った回数に数えず、上限を1つ上げると1件だけ実行できる。適合なし。最軽量の推薦。
 - 実カーネル: `recorded` の提案列で、初期案（未達）→ 改善案（適合）→ 軽量化案、に至る実行を再現し、判定の並びと推薦を照合する。
   提案列（入力）はフィクスチャとしてGitに置く。結果の設計記録は生成物なのでGitに置かず、値とハッシュを検証記録に残す。
 
