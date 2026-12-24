@@ -1,6 +1,6 @@
 # AI自律設計デモ：設計記録の共通仕様と設計実行（トラックB）の設計
 
-設計の版 2（Codexレビュー1回目を反映）、2026-12-24 JST。元の main は `ca0d5fb`。対象は #302 のうち #303（B・C共通）と #304〜#307（トラックB）。
+設計の版 3（Codexレビュー1回目と Ryo の設計レビューを反映）、2026-12-24 JST。元の main は `ca0d5fb`。対象は #302 のうち #303（B・C共通）と #304〜#307（トラックB）。
 この文書は提案段階で、実装はまだ無い。採用後の約束は実装の段ごとに契約文書へ移す。
 比較表示・履歴再生・採用（#308・#309、トラックC）は 同じディレクトリの `comparison-history-design.md`、通しの検証（#310）は別の作業。
 
@@ -171,7 +171,8 @@ interface DesignGeneration {
 ```ts
 type MeasureName = 'mass' | 'max-displacement' | 'max-von-mises' | 'yield-safety-factor';
 interface DesignEvaluation {
-  id: string;
+  id: string; // 評価ID。追記のたびに新しい値
+  requestId: string; // 実行依頼のID（Hostが発行）。同じ依頼の再送を見分ける。条件の照合には使わない
   at: string;
   provenance: 'solved' | 'synthetic'; // 実求解か、合成例か
   inputHash: string; // 下記
@@ -187,7 +188,7 @@ interface DesignEvaluation {
     | 'cancelled'
     | 'budget-exceeded';
   reasons: string[]; // 保留・失敗の理由コード（§5.2）
-  run?: SimulationRunRecord; // 実求解の実行記録（既存の型のまま）
+  run?: SimulationRunRecord; // 実行記録（既存の型のまま）。実求解の `evaluated` では必須
   measures: Record<MeasureName, { value: number | null; unit: 'kg' | 'mm' | 'MPa' | '1' }>;
   convergence: { metric: MeasureName; change: number | null; tolerance: number }[];
   checks: {
@@ -222,32 +223,44 @@ interface DesignEvaluation {
 - 評価の `status` のうち `evaluated`・`held`・`solve-failed`・`geometry-rejected` を**終わった評価**、`cancelled`・`budget-exceeded` を**終わらなかった試行**と呼ぶ。
 - **現在の評価**は、その世代の終わった評価のうち、`inputHash` が今の要求・基準・候補から計算した値と一致する最後の1件。
   無ければ `currentEvaluation(record, generationId)` は `undefined` を返す。条件を変えると古い評価は記録に残るが現在の評価ではなくなる（失効）。
-  終わらなかった試行は現在の評価にならない。記録には残り、`lastAttempt(record, generationId)` で取消・上限を表示できる。
+  終わらなかった試行は現在の評価にならず、前回の現在の評価をそのまま維持する。試行は実行履歴として記録に残り、`lastAttempt(record, generationId)` で取消・上限を表示できる。
+- `inputHash` は条件の照合だけに使う。同じ実行依頼の重複は `requestId` で見分ける（§5.3）。同じ `inputHash` の終わった評価が複数あってよい。
+- 実求解の `evaluated` は、候補に対応する検証済みの実行記録が必須。`verifiedDesignEvaluation(record, base, generationId, evaluation)` が次を確かめ、合わない記録は読み込み・推薦・採用のどこでも拒否する。
+  - `run` があり、既存の最適化Studyと同じ検査（候補のCADハッシュ・解析入力ハッシュ・`studyId`・段数と要素寸法・`verified`）を通る。
+    この検査は `optimization.ts` の内部関数 `verified` を公開して共有する（公開の追加だけで、動作は変えない）。
+  - `measures` の最大変位・最大ミーゼス応力が `run` の最終段の値と一致し、安全率が `judged.yieldMPa` ÷ その応力、質量が `geometry.volumeMm3` × `judged.densityKgM3` × 1e-9 と一致する。
+- `held` の実行記録は `reference` のままで、値は参考表示だけに使う。
 - `conditionsHash` が違う評価どうしは、同じグラフの線・同じ比較に混ぜない（トラックCの表示規則）。
-- 推薦 `recommendDesign(record)` は、現在の評価が `pass` かつ `provenance: 'solved'` の世代のうち質量最小のもの。無ければ `{ generationId: null, reason: 'no-passing' }`。
-  合成例だけの記録では `includeSynthetic` を明示したときだけ合成の世代を対象にする（表示の開発用）。
+- 推薦・採用の対象かどうかは1つの述語 `adoptableGeneration(record, base, generationId)` で決める。条件は、現在の評価があり、`provenance: 'solved'`、`verdict: 'pass'`、
+  `verifiedDesignEvaluation` を通ること。推薦 `recommendDesign(record, base)` はこの述語を満たす世代のうち質量最小のもの。無ければ `{ generationId: null, reason: 'no-passing' }`。
+  トラックCの採用可否の表示、§2.7 の採用の準備、Hostの適用直前の確認も同じ述語を使う。
+- 合成の評価（`provenance: 'synthetic'`）は表示専用。推薦・採用・Studyへの写しの対象にならない。
 
 ### 2.7 既存Studyとの対応
 
 `toOptimizationStudy(record)` は、設計記録から既存の `OptimizationStudy` を作る写し。
 
-- `search`: `kind: 'pattern'`、`variables` は設計変数。`samples`・`rounds` は使わない（探索は §6 が行う）。
+- `search`: `kind: 'pattern'`、`variables` は設計変数。探索は §6 が行うので既存の探索は動かさないが、`checkBase` が検査するため有効な値を入れる: `seed: 0`、`samples: 1`、`rounds: 0`。
+- 前提: 解析版の対象Studyは線形静解析で、収束確認が2段以上、収束指標に `max-displacement` と `max-von-mises` の両方を含む。
+  満たさなければ要求の確認（§3.3）で `conflict` とし、実行に進めない。
 - `limits`: 変位は `max-displacement ≤ 値`、安全率は `max-von-mises ≤ yieldMPa ÷ 安全率` に直す。`minimize` は形式上 `max-displacement`（Studyの最良点は使わない）。
-- `points`: 現在の評価が `evaluated` で実行記録を持つ世代だけ。順序は `generations` と同じで、`studyPointIndex(record, generationId)` が番号を返す。
+- `points`: `adoptableGeneration` の検査のうち判定以外（現在の評価・実求解・検証済みの実行記録）を満たす世代だけ。未達の世代も点になるが、既存の `limits` の検査で採用できない。
+  順序は `generations` と同じ。点の番号は必ず共通の `studyPointIndex(record, base, generationId)` で求め、世代の並び番号を使わない（途中に保留・失敗・失効の世代があるとずれる）。
 
 採用はこの写しを `prepareOptimization` に渡す。既存の検査（基準版の照合、実行記録の再確認、制約を満たす点だけ）がそのまま働くので、
 保留・未達・失効の世代は採用の準備で拒否される。
+途中に解析失敗の世代を挟む記録で、`toOptimizationStudy` → `createOptimizationArtifact` → `prepareOptimization` が通ることを実カーネルの試験で確かめる（§5.4）。
 
 一度採用した後は、CADの下書きが `base.cad` と一致しなくなり、`prepareOptimization` の基準照合を通らない。採用後に別の世代を採用する入口として
 `prepareDesignAdoption(record, generationId, coordinator)` を `simulation-core` の設計記録側に置く。
 
-- 対象は現在の評価が `pass` の世代だけ（推薦と同じ条件。合成の評価は不可）。
+- 対象は `adoptableGeneration` を満たす世代だけ（推薦と同じ述語）。
 - 照合する基準は、`decisions` に採用が無ければ `base.cad`、あればその最後の採用の `cadAfter`。下書きの内容ハッシュがこれと違えば拒否する。
 - 世代の `values` を全設計変数に `setDimensions` で設定する操作を `coordinator.prepare` に渡し、できた候補の内容ハッシュが世代の `cadContentHash` と一致することを確かめる。
   一致しなければ拒否する（設計変数以外が変わっている）。適用は既存と同じ `coordinator.apply` で、Undo は1回。
 - 最初の採用もこの入口を通してよい。そのときの検査は `prepareOptimization` と同じ結果になる（試験で照合する）。
 
-適合でない世代の寸法へ戻す操作（復元）を許すか、その記録の形は、トラックCの設計の未決事項に従う。
+適合でない世代の寸法へ戻す操作（復元）は第1版では行わない（2026-12-24 レビューで決定）。`action` は `adopted`・`rejected` の2つで、未達・保留の世代は閲覧と再評価に限る。
 
 ### 2.8 採用・却下の記録
 
@@ -258,7 +271,7 @@ interface DesignDecision {
   actor: string | null;
   at: string;
   evaluationId: string; // 見て決めた評価
-  cadAfter?: Version; // 採用して保存したCAD版（保存後にHostが入れる）
+  cadAfter?: Version; // 採用後のCADの保存が成功した版。保存が成功してからHostが入れる
 }
 ```
 
@@ -289,8 +302,10 @@ Hostが世代IDと評価IDから取り出す口を持つ。合成例には場が
 - 変位 0.4 mm で適合だった評価は、上限を 0.3 mm に変えた後も「上限 0.5 mm で適合」のまま読み込める。現在の評価ではなくなり、同じ世代を再評価すると未達の評価が足される。
 - 取消・上限の試行は現在の評価にならず、その世代はもう一度評価できる。
 - 要求の値・材料強度・荷重・設計範囲のどれかを変えると、全世代の現在の評価が無くなり、推薦も無くなる。古い評価は記録に残る。
-- 推薦は適合の中の最軽量。保留・未達・解析失敗・失効は対象外。適合が無ければ `no-passing`。
-- `toOptimizationStudy` の写しが既存の `createOptimizationArtifact` の検査を通る（実カーネルの試験で確認、§5.4）。
+- 推薦は適合の中の最軽量。保留・未達・解析失敗・失効・合成は対象外。適合が無ければ `no-passing`。
+- 実求解の適合で、実行記録が無い、別の候補の実行記録が付いている、`measures` が実行記録の最終段と食い違う記録を拒否する。推薦・採用の準備でも同じ述語で拒否される。
+- 写しの `seed`・`samples`・`rounds` が既存の `checkBase` を通る。収束指標に変位かミーゼスが無い解析版は確認で止まる。
+- `toOptimizationStudy` の写しが既存の `createOptimizationArtifact`・`prepareOptimization` の検査を通る（実カーネルの試験で確認、§5.4）。
 
 ## 3. 要求の抽出と確認（#304）
 
@@ -409,19 +424,24 @@ L字ブラケット（単一部品、アルミ）。底板に取付穴2つ、立
 | 要求・基準・解析条件の変更                                                 | （追記しない）      | —         | 既存の評価は失効。再評価が必要                               |
 | Host側の一時的な失敗（`retryable`）                                        | 記録しない          | —         | Hostが再試行。回数は上限に数える                             |
 
-### 5.3 再開と重複
+### 5.3 再開・再送・再評価
 
-- 評価の同一性は `inputHash`。再開時、現在の評価（終わった評価）がある世代は実行しない。
-- 取消・上限で終わらなかった世代、実行中に落ちた世代は、現在の評価が無いので再開でもう一度実行する。途中の値は残さない。
-- 世代IDを明示し `force: true` を付けた再評価（トラックCの「過去案の再評価」）は、現在の評価があっても実行し、新しい評価を末尾に足す。以後はそれが現在の評価になる。
-  明示しない再開では、同じ `inputHash` の終わった評価を2回足さない。
-- `inputHash` が違う評価は使わない（古い解の再利用なし）。
+`runDesignGenerations` の `options` は `{ requestId, mode: 'resume' | 'reevaluate', generationIds?, signal? }`。`requestId` はHostが実行依頼ごとに発行する。
+
+| 場合                                                           | 動作                                                                                                                                                                   |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 再開（`resume`、新しい `requestId`）                           | 現在の評価が無い世代だけ実行する。取消・上限・途中で落ちた世代はここで実行される。上限を変えた後の再開も同じ                                                           |
+| 同じ依頼の再送（同じ `requestId`）                             | その `requestId` の終わった評価がある世代は実行せず、追記もしない。その依頼で終わらなかった世代だけ続きを実行する                                                      |
+| 明示の再評価（`reevaluate`、新しい `requestId`、世代IDを指定） | 現在の評価があっても実行し、新しい評価IDで末尾に足す。同じ `inputHash` でもよい。以後はそれが現在の評価になる。再読込で場を失った世代の再評価（トラックC）はこれを使う |
+
+- 再評価が取消・上限で終わらなかったときは、試行だけが残り、前回の評価が現在の評価のまま。
+- `inputHash` が今の値と違う評価は使わない（古い解の再利用なし）。途中の値は残さない。
 
 ### 5.4 試験
 
-- 単体: 進捗の順序、取消後に次を出さない、取消・上限の後の再開でその世代を実行する、`force` の再評価、未収束の値を保留として残す、求解失敗との区別、上限、`retryable`、失効した評価を使わない、再開で重複実行しない、基準CADのハッシュが実行前後で同じ。
+- 単体: 進捗の順序、取消後に次を出さない、上限変更後の再開・同じ依頼の再送・同条件の明示の再評価（それぞれ別の試験）、再評価の取消で前回の評価が残る、未収束の値を保留として残す、求解失敗との区別、上限、`retryable`、失効した評価を使わない、再開で重複実行しない、基準CADのハッシュが実行前後で同じ。
 - 実カーネル（`*.kernel.test.ts`）: ブラケットの1候補を、手動の `runStudy` と同じ条件で実行した値（変位・応力・反力・各段の要素寸法）と照合する。
-  同じ記録から `toOptimizationStudy` → `createOptimizationArtifact` が通る。
+  途中に解析失敗の世代を挟む記録から `toOptimizationStudy` → `createOptimizationArtifact` → `prepareOptimization` が通り、点の番号が `studyPointIndex` と合う。
 
 ## 6. AIによる寸法変更の提案と再設計（#307）
 
@@ -487,10 +507,10 @@ L字ブラケット（単一部品、アルミ）。底板に取付穴2つ、立
 
 ## 8. 未決事項
 
-|     | 事項                                                             | 案                                                                                                            |
-| --- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| U1  | Playground の `ai` 提案器・抽出器が呼ぶモデルと経路              | 同一オリジンの計算サービスから呼び、鍵は環境変数。試験とE2Eは `recorded`。モデルの指定はHostの設定            |
-| U2  | B・Cの段PRの統合先                                               | 共有の統合ブランチに段PRを入れ、#310 の後に main へ受け入れPRを1本。B1 だけ先に main へ入れる方法もある       |
-| U3  | 例題の材料値                                                     | A6061-T6 相当の合成試験値（E 68,900 MPa、ν 0.33、密度 2,700 kg/m³、降伏 275 MPa）。出典は「合成試験値」と明記 |
-| U4  | 規則の提案器（`rule`）を入れるか                                 | 入れる。AI未設定でも通しで動かせ、表示はAIの案と分ける                                                        |
-| U5  | 採用・却下の記録（§2.8）を設計記録に入れるか、別の成果物にするか | 設計記録に入れる（1つのJSONで追跡できる）。トラックCの設計と合わせる                                          |
+|     | 事項                                                | 案                                                                                                            |
+| --- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| U1  | Playground の `ai` 提案器・抽出器が呼ぶモデルと経路 | 同一オリジンの計算サービスから呼び、鍵は環境変数。試験とE2Eは `recorded`。モデルの指定はHostの設定            |
+| U2  | B・Cの段PRの統合先                                  | 共有の統合ブランチに段PRを入れ、#310 の後に main へ受け入れPRを1本。B1 だけ先に main へ入れる方法もある       |
+| U3  | 例題の材料値                                        | A6061-T6 相当の合成試験値（E 68,900 MPa、ν 0.33、密度 2,700 kg/m³、降伏 275 MPa）。出典は「合成試験値」と明記 |
+| U4  | 規則の提案器（`rule`）を入れるか                    | 入れる。AI未設定でも通しで動かせ、表示はAIの案と分ける                                                        |
+| U5  | 採用・却下の記録（§2.8）                            | 決定（2026-12-24 レビュー）: 設計記録に判断履歴を残す。`cadAfter` は保存成功後の版を参照する                  |
