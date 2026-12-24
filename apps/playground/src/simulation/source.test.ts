@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import { encodeBytes, sha256Ref } from '../cad/resources';
 import { describe, expect, it } from 'vitest';
 import { commitVersion, createArtifact, serializeArtifact } from '@editor-platform/artifact-core';
 import { ReferenceResolver } from '@editor-platform/artifact-references';
@@ -187,6 +188,42 @@ describe('structural analysis sources (R3e-4a)', () => {
       content: imported(),
     });
     expect(() => validateSimulationSources(importedRecord)).toThrow('Simulation source assets');
+  });
+
+  it('keeps native underlay bytes when reopening an analysis without its CAD library', async () => {
+    const image = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
+    const ref = {
+      kind: 'texture-png' as const,
+      sha256: await sha256Ref(image),
+      byteLength: image.length,
+      mediaType: 'image/png',
+    };
+    const content = applyCadOperation(f02Plate(), {
+      type: 'setUnderlays',
+      assets: [{ id: 'asset-front', ...ref }],
+      underlays: [
+        {
+          id: 'underlay-front',
+          name: 'Front',
+          view: 'front',
+          assetId: 'asset-front',
+          pixels: [400, 200],
+          mmPerPixel: 0.5,
+          originMm: [-50, 80],
+          opacity: 0.6,
+        },
+      ],
+    });
+    const plate = await stored('cad', 'Plate', content);
+    expect(simulationSourceChoices([plate])).toEqual([]);
+    const resource = { ...ref, encoding: 'base64' as const, bytes: encodeBytes(image) };
+    const [choice] = simulationSourceChoices([{ ...plate, cadResources: [resource] }]);
+    const record = makeArtifact('simulation', 1, undefined, choice);
+    const [back] = await readImportFiles([file(portableSimulationRecord(record))], context());
+    expect(back!.cadResources).toEqual([resource]);
+    expect(() => validateSimulationSources({ ...record, cadResources: [] })).toThrow(
+      'Simulation source assets',
+    );
   });
 
   it('travels in the native file and opens after the CAD Artifact is gone', async () => {

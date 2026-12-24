@@ -30,7 +30,7 @@ export interface SimulationSourceChoice {
 /**
  * Every saved version of every 3D CAD Artifact with its active solid bodies, newest version first. Drafts
  * are never analysed (a version is fixed); assemblies are out of R3's scope (single part). A version
- * with imported geometry is offered only with its complete pinned asset closure.
+ * with assets is offered only with its complete pinned asset closure.
  */
 export function simulationSourceChoices(
   records: readonly Pick<StoredArtifact, 'id' | 'kind' | 'name' | 'versions' | 'cadResources'>[],
@@ -43,13 +43,14 @@ export function simulationSourceChoices(
       const v = r.versions[i]!;
       const content = v.content;
       if (!isCadDocument(content) || content.parts?.length) continue;
-      const resources = importsGeometry(content)
-        ? r.cadResources?.filter((res) =>
-            content.assets.some((a) => a.sha256 === res.sha256 && a.kind === res.kind),
-          )
-        : undefined;
+      const resources =
+        content.assets.length > 0
+          ? r.cadResources?.filter((res) =>
+              content.assets.some((a) => a.sha256 === res.sha256 && a.kind === res.kind),
+            )
+          : undefined;
       if (
-        importsGeometry(content) &&
+        content.assets.length > 0 &&
         !content.assets.every((a) =>
           resources?.some(
             (res) =>
@@ -190,7 +191,7 @@ export function validateSimulationSources(
     hashes.add(p.contentHash);
     if (!isCadDocument(p.content)) throw new Error('Simulation source content');
     if (
-      importsGeometry(p.content) &&
+      p.content.assets.length > 0 &&
       !p.content.assets.every((a) =>
         record.cadResources?.some(
           (r) => a.kind === r.kind && a.sha256 === r.sha256 && a.byteLength === r.byteLength,
@@ -240,9 +241,14 @@ export function sharedSimulationExport(record: StoredArtifact, library: readonly
   for (const doc of roots(record)) {
     const source = localSimulationSource(doc.source, record, library);
     if (!source) throw new Error('書き出しに必要な CAD の保存版がこの端末にありません。');
-    exported = stageSimulationSource(exported, source);
+    const resources = library.find(
+      (item) => item.id === doc.source.artifactId && item.kind === 'cad',
+    )?.cadResources;
+    exported = stageSimulationSource(exported, source, resources);
   }
-  return portableSimulationRecord(exported);
+  const portable = portableSimulationRecord(exported);
+  validateSimulationSources(portable);
+  return portable;
 }
 
 /**
