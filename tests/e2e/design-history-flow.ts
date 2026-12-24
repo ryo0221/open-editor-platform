@@ -292,7 +292,8 @@ export async function designHistoryReplay(page: Page, shot: string) {
   const undo = page.getByRole('button', { name: 'Undo', exact: true });
   // The narrow header keeps Undo in its menu: there the Artifact's own state is what is compared.
   const undoable = (await undo.isVisible()) ? await undo.isEnabled() : undefined;
-  await surface.getByText('設計履歴（合成例）', { exact: true }).click();
+  await surface.getByRole('tab', { name: '設計', exact: true }).click();
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
   const view = surface.getByRole('region', { name: '世代の比較' });
   const replay = view.getByRole('region', { name: '履歴の再生' });
   const step = replay.locator('.design-replay-step');
@@ -332,8 +333,20 @@ export async function designHistoryReplay(page: Page, shot: string) {
   await expect(replay).toHaveAttribute('data-playing', 'false');
   await page.waitForTimeout(2_500);
   await expect(step).toHaveAttribute('data-generation', 'G2');
+  // A generation chosen by hand while playing stops the replay and is kept past the interval.
   await button('再生').click();
-  await expect(step).toHaveAttribute('data-generation', 'G4', { timeout: 10_000 });
+  await expect(replay).toHaveAttribute('data-playing', 'true');
+  await view.getByLabel('比較先の世代').selectOption('G1');
+  await expect(replay).toHaveAttribute('data-playing', 'false');
+  await page.waitForTimeout(5_000);
+  await expect(step).toHaveAttribute('data-generation', 'G1');
+  await expect(view.getByLabel('比較先の世代')).toHaveValue('G1');
+  await expect(view.getByRole('region', { name: 'この世代の操作' })).toHaveAttribute(
+    'data-generation',
+    'G1',
+  );
+  await button('再生').click();
+  await expect(step).toHaveAttribute('data-generation', 'G4', { timeout: 15_000 });
   await expect(replay).toHaveAttribute('data-playing', 'false');
   await expect(button('次の世代')).toBeDisabled();
   await expect(step.locator('[data-field="reasons"]')).toContainText('shape-not-made');
@@ -353,5 +366,78 @@ export async function designHistoryReplay(page: Page, shot: string) {
   // Replay changed nothing: the same Artifact, draft and history as before it.
   expect(JSON.stringify(await nativeArtifact(page))).toBe(before);
   if (undoable !== undefined) expect(await undo.isEnabled()).toBe(undoable);
+  expect(errors).toEqual([]);
+}
+
+/**
+ * C5 on the example: a re-evaluation is appended under a new id, a cancelled one leaves the
+ * current evaluation as it was, a rejection is written without touching the CAD, and nothing
+ * synthetic is adopted. The answers come from the Playground's stand-in until the design run.
+ */
+export async function designHistoryDecisions(page: Page, shot: string) {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  const surface = await savedAnalysis(page);
+  const before = JSON.stringify(await nativeArtifact(page));
+  await surface.getByRole('tab', { name: '設計', exact: true }).click();
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  const view = surface.getByRole('region', { name: '世代の比較' });
+  const decisions = view.getByRole('region', { name: 'この世代の操作' });
+  const step = view.locator('.design-replay-step');
+  const pane = view.locator('figure.design-compare-pane[data-side="b"]');
+  const button = (name: string) => decisions.getByRole('button', { name, exact: true });
+  const mass = () =>
+    view.getByRole('table', { name: '世代の一覧' }).locator('tr[data-generation="G2"] td').first();
+
+  await view.getByLabel('比較先の世代').selectOption('G2');
+  await expect(decisions).toHaveAttribute('data-generation', 'G2');
+  await expect(pane).toHaveAttribute('data-evaluation', 'E-G2-1');
+  const shownMass = await mass().textContent();
+  // A synthetic evaluation is never adopted, and the screen says why.
+  await expect(button('採用…')).toBeDisabled();
+  await expect(decisions.locator('[data-reason="synthetic"]')).toContainText('採用');
+  await expect(decisions.locator('[data-stand-in]')).toContainText('合成の代用');
+
+  // Evaluated again: a new evaluation at the end, the earlier one kept.
+  await button('再評価').click();
+  await expect(decisions.locator('[data-running="G2"]')).toBeVisible();
+  await expect(button('採用…')).toBeDisabled();
+  await expect(button('却下')).toBeDisabled();
+  await expect(pane).toHaveAttribute('data-evaluation', 'E-G2-2', { timeout: 30_000 });
+  await expect(decisions.locator('[data-running]')).toHaveCount(0);
+  await expect(mass()).toHaveText(shownMass!);
+
+  // Cancelled: the attempt is told, and the current evaluation, its values and verdict stay.
+  await button('再評価').click();
+  await button('再評価を取消').click();
+  await expect(step).toContainText('評価あり（再評価は取消）');
+  await expect(step.locator('[data-verdict]')).toHaveAttribute('data-verdict', 'pass');
+  await expect(pane).toHaveAttribute('data-evaluation', 'E-G2-2');
+  await expect(mass()).toHaveText(shownMass!);
+  await page.waitForTimeout(2_000);
+  await expect(pane).toHaveAttribute('data-evaluation', 'E-G2-2');
+
+  // Rejected: written on the current evaluation, once.
+  await button('却下').click();
+  await expect(decisions.locator('[data-result="true"]')).toContainText('CADは変えていません');
+  const history = decisions.getByRole('list', { name: 'この世代の判断の履歴' });
+  await expect(history.locator('li')).toHaveCount(1);
+  await expect(history.locator('li')).toHaveAttribute('data-action', 'rejected');
+  await expect(history.locator('li')).toHaveAttribute('data-evaluation', 'E-G2-2');
+  await expect(button('却下')).toBeDisabled();
+  await expect(decisions.locator('[data-reason="rejected"]')).toBeVisible();
+  await decisions.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `work/e2e/design-history/${shot}.png` });
+
+  // Another generation has its own entries and no decision of this one.
+  await view.getByLabel('比較先の世代').selectOption('G3');
+  await expect(decisions).toHaveAttribute('data-generation', 'G3');
+  await expect(history).toHaveCount(0);
+  await expect(button('採用…')).toBeDisabled();
+  await expect(button('却下')).toBeEnabled();
+
+  // None of it touched the Artifact: the same draft and history as before.
+  expect(JSON.stringify(await nativeArtifact(page))).toBe(before);
   expect(errors).toEqual([]);
 }
