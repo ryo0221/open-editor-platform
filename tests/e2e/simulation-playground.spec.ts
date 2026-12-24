@@ -1470,13 +1470,13 @@ test('pick the bonnet skin and pin its long rims from the rim list (FE100, R3j-1
 });
 
 /** Two 100 × 20 × 20 mm bars end to end, `left` and `right`, each its own body. */
-function twoBars(colors: [string, string] = ['#9aa4b1', '#9aa4b1']): CadDocument {
+function twoBars(colors: [string, string] = ['#9aa4b1', '#9aa4b1'], variable = false): CadDocument {
   const bar = (id: string, x: number, color: string) => ({
     profile: {
       id: `${id}-profile`,
       name: `${id} outline`,
       plane: { origin: position(x, 0, 0), orientation: identityQuaternion() },
-      shape: { type: 'rectangle' as const, width: mm(100), height: mm(20) },
+      shape: { type: 'rectangle' as const, width: variable && id === 'right' ? { parameterId: 'span' } : mm(100), height: mm(20) },
     },
     feature: {
       id: `${id}-extrude`,
@@ -1496,6 +1496,7 @@ function twoBars(colors: [string, string] = ['#9aa4b1', '#9aa4b1']): CadDocument
   const [l, r] = [bar('left', 0, colors[0]), bar('right', 100, colors[1])];
   return applyCadOperation(f01Empty(), {
     type: 'insertFeatures',
+    parameters: variable ? [{ id: 'span', name: 'Span', type: 'length', value: 100 }] : [],
     profiles: [l.profile, r.profile],
     features: [l.feature, r.feature],
     bodies: [l.body, r.body],
@@ -1600,7 +1601,6 @@ test('draw the bodies in their CAD paint while setting up the analysis (CR0c)', 
 // it is looked at, taken, its tolerance edited and removed through the Host’s history (TS-1466,
 // ST-237#1).
 test('find where two bodies touch and take the bond (FE100, R3j-6b)', async ({ page }) => {
-  test.skip(test.info().project.name !== 'desktop', 'desktop flow');
   const surface = await analysePlate(page, twoBars());
   await expect(surface.getByText('Click faces in the view to select them.')).toBeVisible({
     timeout: 90_000,
@@ -1647,7 +1647,6 @@ test('find where two bodies touch and take the bond (FE100, R3j-6b)', async ({ p
 // together and each on its own, exports one VTU per body and says how each was solved (TS-1468,
 // ST-238#2).
 test('solve two bonded bodies and look at each body’s result (FE100, R3j-6c)', async ({ page }) => {
-  test.skip(test.info().project.name !== 'desktop', 'desktop flow');
   test.setTimeout(600_000);
   const surface = await analysePlate(page, twoBars());
   await expect(surface.getByText('Click faces in the view to select them.')).toBeVisible({
@@ -3295,13 +3294,14 @@ for (const native of [false, true])
         await expect(panel).toContainText(data.yield.factor.toFixed(3));
         await expect(panel).toContainText(data.brittle.factor.toFixed(3));
         if (compare) {
-          expect(data.comparisons).toHaveLength(3);
+          expect(data.comparisons).toHaveLength(4);
           const section = panel.getByRole('region', { name: '境界比較' });
           await panel.getByRole('status').evaluate((el) => el.scrollIntoView({ block: 'start' }));
           await page.screenshot({ path: test.info().outputPath('base.png') });
-          for (const [i, limit] of [0.1, 0.3, 0.05].entries()) {
+          for (const [i, limit] of [0.1, 0.3, 0.05, 0.3].entries()) {
             const row = data.comparisons[i];
             expect(row.limit).toBe(limit);
+            expect(row.shear).toBe(i === 3);
             const trial = row.assessment;
             expect(trial, row.error).toBeTruthy();
             expect(trial.input).toBe(data.input);
@@ -3320,23 +3320,431 @@ for (const native of [false, true])
             expect(trial.boundary.pass).toEqual({
               vonMises: true,
               principal: true,
-              displacement: limit !== 0.3,
+              displacement: i !== 1,
             });
-            if (limit === 0.3) {
+            if (i === 1) {
               expect(trial.yield.factor).toBeUndefined();
               expect(trial.brittle.factor).toBeUndefined();
               await expect(view).toContainText('超過');
             } else {
               expect(trial.holds).toEqual([]);
+              const lastTrial = trial.levels.at(-1);
+              expect(trial.yield.factor).toBeCloseTo(275 / lastTrial.metrics['max-von-mises'], 8);
+              expect(trial.brittle.factor).toBeCloseTo(340 / lastTrial.trace[4], 8);
+              if (row.shear) {
+                expect(lastTrial.boundaryAudit.deviation).toBeGreaterThan(0.29);
+                expect(Math.abs(trial.boundary.volumeDeltaMm3.at(-1))).toBeLessThan(0.001);
+              }
               await expect(view).toContainText(trial.yield.factor.toFixed(3));
               await expect(view).toContainText(trial.brittle.factor.toFixed(3));
             }
             await view.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-            await page.screenshot({ path: test.info().outputPath('limit-' + limit + '.png') });
+            await page.screenshot({
+              path: test.info().outputPath('limit-' + limit + (row.shear ? '-shear' : '') + '.png'),
+            });
           }
+        }
+        if (compare) {
+          await panel.getByLabel('き裂条件').selectOption('cracked');
+          await panel.getByRole('checkbox').check();
+          await expect(panel).toContainText('き裂あり。未き裂材');
+          const after = JSON.parse(
+            decodeURIComponent(
+              (await panel.getByRole('link').getAttribute('href'))!.split(',')[1]!,
+            ),
+          );
+          expect(after.yield.factor).toBeUndefined();
+          expect(after.brittle.factor).toBeUndefined();
+          expect(after.comparisons.every((row: { assessment?: unknown }) => !row.assessment)).toBe(
+            true,
+          );
         }
         if (!bar) expect(last.metrics['max-von-mises']).toBeCloseTo(370 / 192, 2);
         await panel.getByLabel('降伏耐力 MPa').fill('1');
         await expect(panel).toContainText('判定保留');
       },
     );
+
+for (const bore of [false, true])
+  test(
+    bore
+      ? 'placed STEP bore constraint preserves equilibrium'
+      : 'placed STEP side load preserves equilibrium in the editor',
+    async ({ page }) => {
+      const dir = process.env.CAD_POSE_DIR;
+      test.skip(!dir || !process.env.FEM_STEP_SERVICE, 'STEP fixture and solver required');
+      test.setTimeout(600000);
+      await page.goto('/');
+      await create(page, 'cad');
+      await cadReady(page);
+      await page
+        .getByLabel('STEP file', { exact: true })
+        .setInputFiles(dir + (bore ? '/bore.step' : '/side.step'));
+      await page.getByText('Insert body', { exact: true }).click();
+      await cadReady(page);
+      const record = await nativeArtifact(page);
+      const cad = record.draft.content as CadDocument;
+      const placed = cad.features.find((f) => f.type === 'transform');
+      if (placed?.type !== 'transform') throw Error('placement');
+      placed.args.translation = position(20, 10, 5);
+      placed.args.rotation = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
+      await importJson(page, 'placed.json', { ...record, name: 'Placed test' });
+      await expect(page.getByLabel('Artifact name')).toHaveValue('Placed test');
+      await cadReady(page);
+      await save(page, 1);
+      await page.reload();
+      await cadReady(page);
+      const type = page.getByLabel('Artifact type', { exact: true });
+      if (!(await type.isVisible()))
+        await page.getByRole('button', { name: 'Toggle library', exact: true }).click();
+      await type.selectOption('simulation');
+      await page.getByRole('button', { name: '＋ New artifact' }).click();
+      await expect(page.getByText('Click faces in the view to select them.')).toBeVisible({
+        timeout: 120000,
+      });
+      const empty = await nativeArtifact(page);
+      const { doc } = optimizationFixture();
+      doc.source = (empty.draft.content as SimulationDocument).source;
+      const hash = cad.assets.find((a) => a.kind === 'normalized-brep')!.sha256;
+      for (const [i, action] of [doc.constraints[0]!, doc.loads[0]!].entries()) {
+        if (!('targets' in action)) throw Error('targets');
+        for (const t of action.targets) {
+          t.ref.featureId = placed.id;
+          t.ref.hint = bore
+            ? { centroid: i ? [6, 20, 8] : [13, 16, 8], size: i ? 120 : 36 * Math.PI }
+            : { centroid: [i ? 12 : 20, 16, 8], size: 72 };
+          t.ref.name = [
+            [
+              'brep',
+              hash,
+              [...t.ref.hint.centroid, t.ref.hint.size].map((v) => v.toFixed(7)).join(','),
+            ],
+          ];
+        }
+      }
+      const load = doc.loads[0]!;
+      if (load.kind !== 'force') throw Error();
+      load.force = bore ? [0, 0, -100] : [-90, 0, 0];
+      doc.mesh.size = 2.8;
+      doc.mesh.minSize = 1.68;
+      doc.materials[0]!.youngsModulus = 196000;
+      doc.materials[0]!.poissonsRatio = 0;
+      const panel = (await saveEndStudy(page, doc, empty)).locator('.simulation-strength-study');
+      await panel.getByText('現在の条件で独立再メッシュ・安全率', { exact: true }).click();
+      await panel.getByText('曲面STEPのサーバー解析').click();
+      await panel.getByRole('button', { name: 'STEPを送信して境界誤差を比較' }).click();
+      await expect(panel.getByRole('status')).toHaveText('解析完了', { timeout: 300000 });
+      const data = JSON.parse(
+        decodeURIComponent((await panel.getByRole('link').getAttribute('href'))!.split(',')[1]!),
+      );
+      await (
+        await import('node:fs/promises')
+      ).writeFile(test.info().outputPath('study.json'), JSON.stringify(data));
+      for (const l of data.levels) {
+        if (bore) {
+          expect(l.metrics['reaction-force']).toBeCloseTo(100, 4);
+          expect(Math.abs(l.boundaryAudit.targets[0].area / (36 * Math.PI) - 1)).toBeLessThan(
+            0.001,
+          );
+        } else {
+          expect(l.metrics['max-von-mises']).toBeCloseTo(1.25, 5);
+          expect(l.metrics['max-displacement']).toBeCloseTo(10 / 196000, 9);
+        }
+        for (const [i, m] of l.boundaryAudit.appliedMoment.entries())
+          expect(m + l.boundaryAudit.reactionMoment[i]).toBeCloseTo(0, 5);
+      }
+      expect(data.comparisons).toHaveLength(4);
+      for (const row of data.comparisons) {
+        if (!bore) expect(row.error).toBeUndefined();
+        else {
+          expect(row.error).toContain('基準解が未確定');
+          expect(row.assessment).toBeUndefined();
+          expect(row.levels).toHaveLength(3);
+          for (const [i, l] of row.levels.entries()) {
+            expect(l.boundaryAudit.targets).toEqual(data.levels[i].boundaryAudit.targets);
+            expect(l.metrics['reaction-force']).toBeCloseTo(100, 4);
+            for (const [j, m] of l.boundaryAudit.appliedMoment.entries())
+              expect(m + l.boundaryAudit.reactionMoment[j]).toBeCloseTo(0, 5);
+          }
+        }
+      }
+      if (bore)
+        await panel
+          .getByRole('region', { name: '境界比較' })
+          .screenshot({ path: test.info().outputPath('hold.png') });
+      await page.screenshot({ path: test.info().outputPath(bore ? 'bore.png' : 'placed.png') });
+    },
+  );
+
+test('reconfirm the joint after changing bar length and Undo', async ({ page }) => {
+  const surface = await analysePlate(page, twoBars(undefined, true));
+  const ready = async () =>
+    expect(surface.getByText('Click faces in the view to select them.')).toBeVisible({
+      timeout: 90000,
+    });
+  await ready();
+  await surface.getByLabel('Analyse right', { exact: true }).check();
+  const bonds = surface.getByRole('group', { name: 'Bonds' });
+  const taken = bonds.getByRole('list', { name: 'Bonds taken' }).getByRole('listitem');
+  const confirm = async () => {
+    await bonds.getByRole('button', { name: 'Find bond candidates', exact: true }).click();
+    await bonds.getByRole('button', { name: 'Take', exact: true }).click();
+    await expect(taken).toHaveCount(1);
+  };
+  await confirm();
+  const nav = page.getByRole('navigation', { name: 'Artifacts', exact: true });
+  const open = async (name: RegExp) => {
+    if (!(await nav.isVisible()))
+      await page.getByRole('button', { name: 'Toggle library', exact: true }).click();
+    await nav.getByRole('button', { name }).click();
+  };
+  await open(/Plate/);
+  await cadReady(page);
+  if (!(await page.getByRole('list', { name: 'Parameters' }).isVisible()))
+    await page.getByRole('button', { name: 'Toggle Elements', exact: true }).click();
+  await page
+    .getByRole('list', { name: 'Parameters' })
+    .getByRole('button', { name: /Span/ })
+    .click();
+  const value = page.locator('.cad-inspector').getByLabel('Value (mm)');
+  if (!(await value.isVisible()))
+    await page.getByRole('button', { name: 'Toggle Inspector', exact: true }).click();
+  await value.fill('120');
+  await value.press('Enter');
+  await cadReady(page);
+  await save(page, 2);
+  await open(/Structural analysis/);
+  await ready();
+  const version = surface.getByLabel('CAD version', { exact: true });
+  const change = async () => {
+    page.once('dialog', (dialog) => dialog.accept());
+    await version.selectOption({ label: 'v2' });
+    await expect(taken).toHaveCount(0);
+    await expect(version.locator('option:checked')).toHaveText('v2');
+    await ready();
+  };
+  await change();
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  if (!(await undo.isVisible()))
+    await page.getByRole('button', { name: 'More artifact actions', exact: true }).click();
+  await undo.click();
+  await page.keyboard.press('Escape');
+  await expect(version.locator('option:checked')).toHaveText('v1');
+  await expect(taken).toHaveCount(1);
+  await change();
+  await confirm();
+  await page.reload();
+  await ready();
+  await expect(version.locator('option:checked')).toHaveText('v2');
+  await expect(taken).toHaveCount(1);
+});
+
+for (const conformal of ['chain', true, false])
+  test(
+    conformal === 'chain'
+      ? 'placed mixed three STEP chain'
+      : conformal
+        ? 'conformal rounded STEP joint'
+        : 'rebond independently rounded STEP bodies and remesh after reload',
+    async ({ page }) => {
+      test.setTimeout(600000);
+      const dir = process.env.CAD_ROUND_MULTI_DIR;
+      test.skip(!dir, 'round-multi.py fixtures required');
+      const { readFile, writeFile } = await import('node:fs/promises');
+      await page.goto('/');
+      await create(page, 'cad');
+      await cadReady(page);
+      const chain = conformal === 'chain';
+      for (const i of chain ? [0, 1, 0] : [0, 1]) {
+        await page
+          .getByLabel('STEP file', { exact: true })
+          .setInputFiles(dir + '/joint' + i + '0.step');
+        await page.getByText('Insert body', { exact: true }).click();
+        await cadReady(page);
+      }
+      const record = await nativeArtifact(page);
+      const cad = record.draft.content as CadDocument;
+      if (chain) {
+        const placed = cad.features.find((f) => f.id === cad.bodies[2]!.resultFeatureId);
+        if (placed?.type !== 'transform') throw Error('placement');
+        placed.args.translation = position(40, 0, 0);
+        await importJson(page, 'chain.json', { ...record, name: 'Three body chain' });
+        await expect(page.getByLabel('Artifact name')).toHaveValue('Three body chain');
+        await cadReady(page);
+      }
+      await save(page, 1);
+      await page.reload();
+      await cadReady(page);
+      if (!(await page.getByLabel('Artifact type', { exact: true }).isVisible()))
+        await page.getByRole('button', { name: 'Toggle library', exact: true }).click();
+      await page.getByLabel('Artifact type', { exact: true }).selectOption('simulation');
+      await page.getByRole('button', { name: '＋ New artifact' }).click();
+      const surface = page.getByRole('region', { name: 'Structural analysis' });
+      await expect(surface.getByText('Click faces in the view to select them.')).toBeVisible({
+        timeout: 90000,
+      });
+      const empty = await nativeArtifact(page);
+      const { doc } = optimizationFixture();
+      doc.source = (empty.draft.content as SimulationDocument).source;
+      const ends = JSON.parse(await readFile(dir + '/ends.json', 'utf8'));
+
+      doc.schemaVersion = 2;
+      doc.bodies = cad.bodies
+        .filter((b) => b.id !== doc.source.bodyId)
+        .map((b) => ({ bodyId: b.id, materialId: doc.materialId }));
+      doc.materials[0]!.poissonsRatio = 0;
+      if (chain) {
+        ends[1][0] = 60;
+        doc.materials.push({
+          ...doc.materials[0]!,
+          name: 'Soft steel',
+          id: 'soft',
+          youngsModulus: 105000,
+        });
+        doc.bodies.find((b) => b.bodyId === cad.bodies[1]!.id)!.materialId = 'soft';
+      }
+      for (const [i, a] of [doc.constraints[0]!, doc.loads[0]!].entries()) {
+        if (!('targets' in a)) throw Error('targets');
+        const b = cad.bodies[chain ? i * 2 : i]!;
+        const placed = cad.features.find((f) => f.id === b.resultFeatureId)!;
+        const feature = cad.features.find((f) => f.id === placed.inputFeatureIds[0])!;
+        if (feature.type !== 'imported') throw Error('import');
+        const id = feature.args.brepAssetId;
+        const asset = cad.assets.find((x) => x.id === id)!;
+        const t = a.targets[0]!;
+        if (b.id !== doc.source.bodyId) t.body = b.id;
+        t.ref.featureId = placed.id;
+        t.ref.name = [
+          [
+            'brep',
+            asset.sha256,
+            ends[i].map((x: number) => Number(x.toFixed(7)).toFixed(7)).join(','),
+          ],
+        ];
+        t.ref.hint = { centroid: ends[i].slice(0, 3), size: ends[i][3] };
+      }
+      doc.mesh.size = 4;
+      doc.mesh.minSize = 0.6;
+      await saveEndStudy(page, doc, empty);
+      const button = (name: string) => surface.getByRole('button', { name, exact: true });
+      await button('Find bond candidates').click();
+      await expect(surface.getByRole('list', { name: 'Bond candidates' })).toContainText('64 mm²');
+      await button('Take').and(surface.locator('button:enabled')).first().click();
+      const taken = surface.getByRole('list', { name: 'Bonds taken' }).getByRole('listitem');
+      await expect(taken).toHaveCount(1);
+      const undo = page.getByRole('button', { name: 'Undo', exact: true });
+      if (!(await undo.isVisible()))
+        await page.getByRole('button', { name: 'More artifact actions', exact: true }).click();
+      await undo.click();
+      await page.keyboard.press('Escape');
+      await expect(taken).toHaveCount(0);
+      await expect(surface.getByLabel('Result body', { exact: true })).toHaveCount(0);
+      await button('Find bond candidates').click();
+      await button('Take').and(surface.locator('button:enabled')).first().click();
+      await expect(taken).toHaveCount(1);
+      if (chain) {
+        await button('Find bond candidates').click();
+        await button('Take').and(surface.locator('button:enabled')).first().click();
+        await expect(taken).toHaveCount(2);
+      }
+      await save(page, 2);
+      await page.reload();
+      await expect(taken).toHaveCount(chain ? 2 : 1);
+      if (conformal) {
+        const panel = surface.locator('.simulation-strength-study');
+        await panel
+          .getByText('現在の条件で独立再メッシュ・安全率', { exact: true })
+          .click({ timeout: 180000 });
+        for (const [label, value] of [
+          ['降伏耐力 MPa', '275'],
+          ['脆性引張強度 MPa', '340'],
+          ['要求安全率', '2.5'],
+          ['強度の出典', 'Synthetic test data'],
+          ['温度・使用条件', '20°C, static tension'],
+        ])
+          await panel.getByLabel(label, { exact: true }).fill(value);
+        await panel.getByRole('checkbox').first().check();
+        if (chain) {
+          await panel.getByLabel('Soft steel 降伏耐力 MPa').fill('180');
+          await panel.getByLabel('Soft steel 脆性引張強度 MPa').fill('260');
+          await panel.getByLabel('Soft steel 強度の出典').fill('Synthetic soft material');
+          await panel.getByLabel('Soft steel 温度・使用条件').fill('20°C tension');
+          await panel.getByLabel('Soft steel 強度と適用条件を確認').check();
+        }
+
+        await panel.getByText('曲面STEPのサーバー解析').click();
+        await panel.getByRole('button', { name: 'STEPを送信してNGSolveで再解析' }).click();
+        await expect(panel.getByRole('status')).not.toHaveText(/^NGSolve [1-9] /, {
+          timeout: 400000,
+        });
+        await expect(panel.getByRole('status')).toHaveText('解析完了');
+        const link = panel.getByRole('link');
+        const data = JSON.parse(
+          decodeURIComponent((await link.getAttribute('href'))!.split(',')[1]),
+        );
+        await writeFile(
+          test.info().outputPath('joint-strength.json'),
+          JSON.stringify(data, null, 2),
+        );
+        await link.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: test.info().outputPath('editor.png') });
+        await panel.screenshot({ path: test.info().outputPath('panel.png') });
+        if (chain) {
+          expect(data.holds).toEqual([]);
+          expect(data.byMaterial).toHaveLength(2);
+          for (const m of data.byMaterial)
+            for (const k of ['bulk', 'seam']) {
+              const row = m[k],
+                stress = row.rows.at(-1);
+              expect(row.yield.factor).toBeCloseTo((m.id === 'soft' ? 180 : 275) / stress.vm, 7);
+              expect(row.brittle.factor).toBeCloseTo(
+                (m.id === 'soft' ? 260 : 340) / stress.principal,
+                7,
+              );
+            }
+          await panel.getByLabel('Soft steel 降伏耐力 MPa').fill('170');
+          const changed = JSON.parse(
+            decodeURIComponent((await link.getAttribute('href'))!.split(',')[1]),
+          );
+          expect(changed.yield.factor).toBeUndefined();
+          expect(data.joint.perBond).toHaveLength(2);
+          for (const l of data.levels) {
+            expect(l.metrics['reaction-force']).toBeCloseTo(500, 3);
+            expect(l.metrics['max-displacement']).toBeCloseTo((7.8125 * 80) / 210000, 4);
+          }
+          return;
+        }
+        expect(data.holds).toEqual([]);
+        for (const result of [data, data.joint]) {
+          expect(result.yield.factor).toBeGreaterThan(30);
+          expect(result.brittle.factor).toBeGreaterThan(40);
+          for (const change of result.changes) expect(change).toBeLessThan(0.02);
+        }
+        for (const l of data.levels) {
+          expect(l.metrics['reaction-force']).toBeCloseTo(500, 3);
+          for (const k of ['vm', 'principal'])
+            expect(Math.abs(l.boundaryAudit.joint[k] / 7.8125 - 1)).toBeLessThan(0.02);
+        }
+        return;
+      }
+      await button('Run study').click();
+      const state = surface
+        .getByRole('status')
+        .filter({ hasText: /Level|Starting|Verified|Reference|Failed/ });
+      await expect(state).toHaveText(/^(Verified|Reference only|Failed)/, { timeout: 360000 });
+      const current = (await nativeArtifact(page)).draft.content as SimulationDocument;
+      await writeFile(test.info().outputPath('joint.json'), JSON.stringify(current));
+      await surface.getByText('応力履歴・境界誤差・材料評価', { exact: true }).click();
+      await writeFile(test.info().outputPath('metrics.txt'), await surface.innerText());
+      await expect(surface.locator('.simulation-strength')).toContainText('判定保留');
+      await expect(surface.getByText(/接合の最大変位差成分/)).toHaveCount(2);
+      await expect(surface.getByText(/界面合力 N .-?500/)).toHaveCount(4);
+      await surface
+        .locator('.simulation-strength')
+        .screenshot({ path: test.info().outputPath('balance.png') });
+      await expect(state).toHaveText(/^(Verified|Reference only)/);
+      await surface
+        .locator('.simulation-viewport canvas')
+        .screenshot({ path: test.info().outputPath('joint.png') });
+    },
+  );

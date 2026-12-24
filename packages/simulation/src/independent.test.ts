@@ -37,8 +37,9 @@ it('requires all checks on every mesh, unchanged boundary and convergence of bot
       checks: runCheckNames.map((name) => ({ name, pass: true })),
     })),
   } as unknown as StudyRun;
-  const result = () =>
+  const result = (cracked = false) =>
     independentAssessment(doc, study, run, {
+      cracked,
       yieldMPa: 300,
       tensileMPa: 480,
       required: 2,
@@ -46,6 +47,8 @@ it('requires all checks on every mesh, unchanged boundary and convergence of bot
       source: 'synthetic',
       conditions: '20 C',
     });
+  expect(result(true).yield.factor).toBeUndefined();
+  expect(result(true).brittle.factor).toBeUndefined();
   expect(result().yield.factor).toBe(3);
   expect(result().brittle.factor).toBe(4);
   const first = run.levels[0]!;
@@ -55,6 +58,83 @@ it('requires all checks on every mesh, unchanged boundary and convergence of bot
   run.levels[2]!.trace![4] = 140;
   expect(result().brittle.factor).toBeUndefined();
   run.levels[2]!.trace![4] = 120;
+  doc.bodies = [{ bodyId: 'other', materialId: doc.materialId }];
+  doc.bonds = [{ id: 'joint', name: 'joint', tolerance: 0.01, on: [], follower: [] }];
+  expect(result().yield.factor).toBeUndefined();
+  for (const level of run.levels)
+    level.boundaryAudit!.joint = {
+      hash: 'second',
+      area: 64,
+      nodes: 10,
+      face: 2,
+      vm: 75,
+      principal: 80,
+    };
+  expect(result().joint?.yield.factor).toBe(4);
+  expect(result().joint?.brittle.factor).toBe(6);
+  const joint = run.levels[2]!.boundaryAudit!.joint!;
+  for (const k of ['vm', 'principal'] as const) {
+    joint[k] += 5;
+    expect(result().joint?.yield.factor).toBeUndefined();
+    expect(result().brittle.factor).toBeUndefined();
+    joint[k] -= 5;
+  }
+  joint.hash = 'stale';
+  expect(result().joint?.brittle.factor).toBeUndefined();
+  joint.hash = 'second';
+  doc.bodies.push({ bodyId: 'third', materialId: doc.materialId });
+  doc.bonds.push({ ...doc.bonds[0]!, id: 'other' });
+  for (const l of run.levels) {
+    const j = l.boundaryAudit!.joint!;
+    j.hashes = ['second', 'third'];
+    j.peaks = [
+      { vm: 75, principal: 80 },
+      { vm: 10, principal: 20 },
+    ];
+  }
+  expect(result().joint?.brittle.factor).toBe(6);
+  joint.peaks![1]!.principal = 25;
+  expect(result().joint?.brittle.factor).toBeUndefined();
+  joint.peaks![1]!.principal = 20;
+  doc.bodies[1]!.materialId = 'soft';
+  expect(result().yield.factor).toBeUndefined();
+  doc.materials.push({ ...doc.materials[0]!, id: 'soft', name: 'Soft' });
+  for (const l of run.levels) {
+    const stress = { vm: 75, principal: 80, minimum: -10 };
+    const soft = { vm: 50, principal: 60, minimum: -5 };
+    l.boundaryAudit!.joint!.domains = [
+      { bulk: stress, seam: stress },
+      { bulk: stress, seam: stress },
+      { bulk: soft, seam: soft },
+    ];
+  }
+  const mixed = (strength: number, cracked = false) =>
+    independentAssessment(doc, study, run, {
+      required: 2,
+      source: 'test',
+      conditions: 'test',
+      applicable: true,
+      yieldMPa: 300,
+      tensileMPa: 480,
+      others: {
+        soft: {
+          source: 'test',
+          conditions: 'test',
+          applicable: true,
+          cracked,
+          yieldMPa: strength,
+          tensileMPa: 180,
+        },
+      },
+    });
+  expect(mixed(100).yield.factor).toBe(2);
+  expect(mixed(100).brittle.factor).toBe(3);
+  expect(mixed(99).yield.result).toBe('指定基準未達');
+  expect(mixed(101).yield.result).toBe('指定基準内');
+  expect(mixed(100, true).yield.factor).toBeUndefined();
+  joint.domains![2]!.seam = { vm: 55, principal: 60, minimum: -5 };
+  expect(mixed(100).yield.factor).toBeUndefined();
+  doc.bodies[1]!.materialId = doc.materialId;
   first.checks.pop();
   expect(result().yield.factor).toBeUndefined();
 });
@@ -91,6 +171,7 @@ it('pairs only matching meshes and blocks strength on displacement error or an i
     { limit: 0.1, run: small },
     { limit: 0.3, run: make(0.3, 1.03) },
     { limit: 0.05, error: 'mesh failed' },
+    { limit: 0.3, shear: true, run: make(0.3, 1.001) },
   ];
   const rows = () =>
     independentAssessment(doc, study, run, {
@@ -108,6 +189,8 @@ it('pairs only matching meshes and blocks strength on displacement error or an i
     displacement: false,
   });
   expect(rows()[1]!.assessment?.yield.factor).toBeUndefined();
+  expect(rows()[1]!.assessment?.holds).toContain('変位の境界誤差超過');
+  expect(rows()[3]!.assessment?.yield.factor).toBe(2.75);
   expect(rows()[2]!.error).toBe('mesh failed');
   small.levels[1]!.boundaryAudit!.originalMesh = 'stale';
   expect(rows()[0]!.assessment).toBeUndefined();

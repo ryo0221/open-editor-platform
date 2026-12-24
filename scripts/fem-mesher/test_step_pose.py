@@ -1,0 +1,129 @@
+"""Real STEP controls for placed studies. Run in the Gmsh/NGSolve environment."""
+
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+import gmsh as g
+import numpy as np
+
+
+def solve(data, actions, pose=None):
+    request = dict(
+        bytes=base64.b64encode(data).decode(),
+        hash="sha256:" + hashlib.sha256(data).hexdigest(),
+        size=2,
+        minSize=1.2,
+        material=dict(youngsModulus=196000, poissonsRatio=0, density=7.85e-9),
+        tolerance=1e-9,
+        iterations=10000,
+        actions=actions,
+        compare=True,
+    )
+    if pose:
+        request["placement"] = pose
+    return json.loads(
+        subprocess.check_output(
+            [sys.executable, Path(__file__).with_name("study-step.py")],
+            input=json.dumps(request),
+            text=True,
+        )
+    )
+
+
+class Pose(unittest.TestCase):
+    def test_fixed_bore(self):
+        with tempfile.TemporaryDirectory() as temp:
+            g.initialize()
+            g.option.setNumber("General.Terminal", 0)
+            try:
+                occ = g.model.occ
+                blank = occ.addBox(0, 0, 0, 20, 14, 6)
+                hole = occ.addCylinder(6, 7, -1, 0, 0, 8, 3)
+                occ.cut([(3, blank)], [(3, hole)])
+                occ.synchronize()
+                path = Path(temp) / "bore.step"
+                g.write(str(path))
+                data = path.read_bytes()
+            finally:
+                g.finalize()
+        if folder := os.environ.get("CAD_POSE_DIR"):
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            (Path(folder) / "bore.step").write_bytes(data)
+        result = solve(
+            data,
+            [
+                dict(id="hole", kind="fixed", faces=[[6, 7, 3, 36 * np.pi]]),
+                dict(
+                    id="load",
+                    kind="force",
+                    value=[0, 0, -100],
+                    faces=[[10, 14, 3, 120]],
+                ),
+            ],
+        )
+        for row in [result, *result["trials"]]:
+            self.assertNotIn("error", row)
+            self.assertEqual(row["mapping"], result["mapping"])
+            np.testing.assert_allclose(row["reaction"], [0, 0, 100], atol=1e-5)
+            np.testing.assert_allclose(
+                np.add(row["appliedMoment"], row["reactionMoment"]), 0, atol=1e-5
+            )
+
+    def test_side_load(self):
+        with tempfile.TemporaryDirectory() as temp:
+            g.initialize()
+            g.option.setNumber("General.Terminal", 0)
+            try:
+                g.model.occ.addBox(0, 0, 0, 12, 8, 6)
+                g.model.occ.synchronize()
+                path = Path(temp) / "side.step"
+                g.write(str(path))
+                data = path.read_bytes()
+            finally:
+                g.finalize()
+        if folder := os.environ.get("CAD_POSE_DIR"):
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            (Path(folder) / "side.step").write_bytes(data)
+        cases = []
+        # Rotate around Z, then translate by [20,10,5] mm.
+        for force, base, tip, pose in [
+            ([0, 90, 0], [6, 0, 3, 72], [6, 8, 3, 72], None),
+            (
+                [-90, 0, 0],
+                [20, 16, 8, 72],
+                [12, 16, 8, 72],
+                dict(rotation=[0, 0, 2**-0.5, 2**-0.5], translation=[20, 10, 5]),
+            ),
+        ]:
+            result = solve(
+                data,
+                [
+                    dict(id="base", kind="fixed", faces=[base]),
+                    dict(id="pull", kind="force", value=force, faces=[tip]),
+                ],
+                pose,
+            )
+            rows = [result, *result["trials"]]
+            for row in rows:
+                self.assertNotIn("error", row)
+                np.testing.assert_allclose(row["reaction"], -np.array(force), atol=1e-6)
+                np.testing.assert_allclose(
+                    row["appliedMoment"], np.cross(tip[:3], force), atol=1e-6
+                )
+                np.testing.assert_allclose(
+                    row["reactionMoment"], -np.cross(tip[:3], force), atol=1e-6
+                )
+            self.assertAlmostEqual(result["vm"], 1.25, places=5)
+            self.assertAlmostEqual(result["disp"], 10 / 196000, places=9)
+            cases.append([[r["vm"], r["trace"][4], r["disp"]] for r in rows])
+        np.testing.assert_allclose(*cases, rtol=1e-7)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -17,6 +17,8 @@ type Candidate = {
   passes?: number;
   compensationEdges?: number;
   compensationRadius?: number;
+  shellClearance?: { mm: number; shells: number[]; points: [number, number, number][] };
+  originalShellClearance?: { mm: number; shells: number[] };
 };
 export function RoundPanel({
   onPreview,
@@ -150,7 +152,7 @@ export function RoundPanel({
               </label>
             </>
           )}
-          <ShellPreview shell={result.preview} />
+          <ShellPreview shell={result.preview} clearance={result.shellClearance?.points} />
           <button
             type="button"
             onClick={() => onPreview(new TextEncoder().encode(result.step), result.radius)}
@@ -166,6 +168,13 @@ export function RoundPanel({
                 : '標本最小R ' + result.sampleRadius?.toFixed(3)}{' '}
             {result.edges === 0 ? '' : 'mm'}
           </p>
+          {result.shellClearance && result.originalShellClearance && (
+            <p>
+              殻間最小距離（赤線） {result.originalShellClearance.mm.toFixed(5)} →{' '}
+              {result.shellClearance.mm.toFixed(5)} mm（再読込後の殻{' '}
+              {result.shellClearance.shells.join(' / ')}）。同一殻の肉厚は別途確認してください。
+            </p>
+          )}
           {result.passes && (
             <p>
               内殻 {result.cavities} · フィレット {result.passes} 工程 · 体積補正{' '}

@@ -286,6 +286,13 @@ if __name__ == "__main__":
                 levels.append(finer)
         else:
             levels.extend(generate(data, i) for i in (1, 2))
+        if "followPeak" in data:
+            finer = split(
+                levels[-1], data["followPeak"], 0.14, radius=0.45, budget=17700
+            )
+            if len(finer["tets"]) <= len(levels[-1]["tets"]):
+                raise ValueError("follow-up refinement stalled")
+            levels.append(finer)
         result = dict(
             shell=dict(vertices=data["vertices"], triangles=data["triangles"]),
             protected=data["protected"],

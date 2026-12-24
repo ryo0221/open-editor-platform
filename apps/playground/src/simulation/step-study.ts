@@ -16,21 +16,59 @@ import { encodeBytes } from '../cad/resources';
 export function stepSource(cad: CadDocument, bodyId: string, assets: Map<string, Uint8Array>) {
   const body = cad.bodies.find((b) => b.id === bodyId);
   const placed = cad.features.find((f) => f.id === body?.resultFeatureId);
-  if (
-    placed?.type !== 'transform' ||
-    placed.args.translation.some((t) => !('literalMm' in t) || t.literalMm !== 0) ||
-    placed.args.rotation.some((a, i) => a !== (i === 3 ? 1 : 0))
-  )
+  if (placed?.type !== 'transform' || placed.args.translation.some((t) => !('literalMm' in t)))
     return;
   const src = cad.features.find((f) => f.id === placed.inputFeatureIds[0]);
   if (src?.type !== 'imported' || src.args.scaleToMm !== 1) return;
   const hash = cad.assets.find((a) => a.id === src.args.sourceAssetId)?.sha256;
   const brep = cad.assets.find((a) => a.id === src.args.brepAssetId)?.sha256;
   const bytes = hash && assets.get(hash);
-  if (hash && brep && bytes) return { hash, brep, bytes, feature: placed.id };
+  if (hash && brep && bytes)
+    return {
+      hash,
+      brep,
+      bytes,
+      feature: placed.id,
+      placement: {
+        rotation: placed.args.rotation,
+        translation: placed.args.translation.map((t) => ('literalMm' in t ? t.literalMm : NaN)),
+      },
+    };
 }
-type Source = NonNullable<ReturnType<typeof stepSource>>;
-export function stepActions(doc: SimulationDocument, id: string, source: Source) {
+type Single = NonNullable<ReturnType<typeof stepSource>>;
+type Source = Single & { parts?: Single[] };
+type Identity = Pick<Single, 'feature' | 'brep'>;
+function owner(doc: SimulationDocument, t: SimulationTarget) {
+  if (!t.body || t.body === doc.source.bodyId) return 0;
+  const index = doc.bodies?.findIndex((b) => b.bodyId === t.body) ?? -1;
+  if (index >= 0) return index + 1;
+  throw Error('対象ボディが不明です');
+}
+function signature(
+  doc: SimulationDocument,
+  pair: Identity & { parts?: Identity[] },
+  t: SimulationTarget,
+) {
+  const source = [pair, ...(pair.parts ?? [])][owner(doc, t)];
+  if (!source) throw Error('STEPがありません');
+  const [name] = t.ref.name;
+  if (
+    t.kind !== 'face' ||
+    t.ref.featureId !== source.feature ||
+    t.ref.name.length !== 1 ||
+    name?.[0] !== 'brep' ||
+    name[1] !== source.brep ||
+    !name[2] ||
+    t.ref.select
+  )
+    throw Error('STEPの面を再選択してください');
+  return name[2].split(',').map(Number);
+}
+export function stepActions(
+  doc: SimulationDocument,
+  id: string,
+  source: Identity & { parts?: Identity[] },
+) {
   const study = doc.studies.find((s) => s.id === id);
   const p = doc.preparation;
   if (
@@ -42,28 +80,17 @@ export function stepActions(doc: SimulationDocument, id: string, source: Source)
     doc.mesh.refinePeak ||
     doc.masses?.length ||
     doc.sheets?.length ||
-    doc.bodies?.length ||
+    doc.spotWelds?.length ||
+    doc.seals?.length ||
+    (doc.bodies?.length ?? 0) !== (source.parts?.length ?? 0) ||
+    !!doc.bonds?.length !== !!source.parts?.length ||
     doc.overrides?.length ||
     p.removeFaces.length ||
     p.removeFilletsBelow ||
     p.removeHolesBelow
   )
-    throw Error('単一立体・全体寸法・形状処理なしの静解析を選択してください');
-  const face = (t: SimulationTarget) => {
-    const [name] = t.ref.name;
-    if (
-      t.kind !== 'face' ||
-      (t.body && t.body !== doc.source.bodyId) ||
-      t.ref.featureId !== source.feature ||
-      t.ref.name.length !== 1 ||
-      name?.[0] !== 'brep' ||
-      name[1] !== source.brep ||
-      !name[2] ||
-      t.ref.select
-    )
-      throw Error('STEPの面を再選択してください');
-    return name[2].split(',').map(Number);
-  };
+    throw Error('対応するSTEP・全体寸法・形状処理なしの静解析を選択してください');
+  const face = (t: SimulationTarget) => signature(doc, source, t);
   return [
     ...study.constraintIds.map((k) => doc.constraints.find((c) => c.id === k)),
     ...study.loadIds.map((k) => doc.loads.find((l) => l.id === k)),
@@ -74,6 +101,9 @@ export function stepActions(doc: SimulationDocument, id: string, source: Source)
     )
       throw Error('面固定・面力・圧力・重力以外はブラウザ解析を使用してください');
     return {
+      ...(source.parts?.length
+        ? { owners: a.kind === 'gravity' ? [] : a.targets.map((t) => owner(doc, t)) }
+        : {}),
       id: a.id,
       kind: a.kind,
       faces: a.kind === 'gravity' ? [] : a.targets.map(face),
@@ -101,10 +131,34 @@ export async function solveStep(
   const study = input.studies.find((s) => s.id === id);
   if (study?.kind !== 'linear-static') throw Error('静解析を選択してください');
   const actions = stepActions(input, id, source);
+  let joint;
+  if (source.parts?.length) {
+    if (compare) throw Error('接合後の境界変更比較には対応していません');
+    const parts = source.parts.map((part, i) => {
+      const material = doc.materials.find((m) => m.id === doc.bodies?.[i]?.materialId);
+      if (!material) throw Error('材料未設定');
+      return {
+        hash: part.hash,
+        bytes: encodeBytes(part.bytes),
+        placement: part.placement,
+        material,
+      };
+    });
+    const bonds = (input.bonds ?? []).map((bond) => {
+      if (bond.contact || bond.on.length !== 1 || bond.follower.length !== 1)
+        throw Error('各接合に一致面を1組指定してください');
+      const targets = [bond.on[0]!, bond.follower[0]!];
+      const owners = targets.map((t) => owner(input, t));
+      if (owners[0] === owners[1]) throw Error('同一ボディ内の接合です');
+      return { owners, faces: targets.map((t) => signature(input, source, t)) };
+    });
+    joint = { ...parts[0]!, extra: parts.slice(1), bonds };
+  }
   const sizes = convergenceLevelSettings(doc.mesh, study.convergence.levels);
-  const limits = compare ? [0, 0.1, 0.3, 0.05] : [0];
+  const limits = compare ? [0, 0.1, 0.3, 0.05, 0.3] : [0];
   const series = limits.map((): RunLevel[] => []);
   const failures = new Map<number, string>();
+  const contacts = new Map<number, NonNullable<StudyRun['boundaryTrials']>[number]['contact']>();
   const bytes = encodeBytes(source.bytes);
   let solver = '',
     mesher = '';
@@ -117,6 +171,8 @@ export async function solveStep(
       body: JSON.stringify({
         bytes,
         compare,
+        joint,
+        placement: source.placement,
         hash: source.hash,
         actions,
         material: doc.materials.find((m) => m.id === doc.materialId),
@@ -132,9 +188,11 @@ export async function solveStep(
     if (!response.ok) throw Error(base.error ?? '解析失敗');
     for (const [index, limit] of limits.entries()) {
       const r = index === 0 ? base : base.trials?.[index - 1];
-      if (!r || r.limit !== limit) throw Error('境界条件の不一致');
+      if (!r || r.limit !== limit || (index > 0 && r.shear !== (index === 4)))
+        throw Error('境界条件の不一致');
       if (index && r.error) {
-        failures.set(limit, String(r.error));
+        failures.set(index, String(r.error));
+        if (r.contact) contacts.set(index, r.contact);
         continue;
       }
       const levels = series[index]!;
@@ -148,6 +206,27 @@ export async function solveStep(
         (index && JSON.stringify(r.mapping) !== JSON.stringify(base.mapping))
       )
         throw Error('基準メッシュまたは端面の不一致');
+      if (
+        joint &&
+        (r.joint?.hash !== joint.hash ||
+          !Number.isInteger(r.joint.nodes) ||
+          r.joint.nodes < 6 ||
+          !Number.isInteger(r.joint.face) ||
+          !(r.joint.area > 0) ||
+          !Number.isFinite(r.joint.area) ||
+          JSON.stringify(r.joint.hashes) !== JSON.stringify(source.parts?.map((p) => p.hash)) ||
+          !Array.isArray(r.joint.peaks) ||
+          r.joint.peaks.length !== joint.bonds.length ||
+          r.joint.peaks.some(
+            (p: { vm: number; principal: number }) =>
+              !Number.isFinite(p.vm) || !Number.isFinite(p.principal),
+          ) ||
+          Math.abs(joint.bonds.reduce((sum, b) => sum + b.faces[0]![3]!, 0) - r.joint.area) >
+            1e-5 * joint.bonds.length ||
+          ![r.joint.vm, r.joint.principal].every(Number.isFinite) ||
+          r.joint.vm < 0)
+      )
+        throw Error('接合面の解析結果が不正です');
       const q = r.quality;
       if (
         r.hash !== source.hash ||
@@ -162,6 +241,9 @@ export async function solveStep(
           ...r.trace,
           ...r.reaction,
           ...r.applied,
+          ...r.appliedMoment,
+          ...r.reactionMoment,
+          ...r.displacementPoint,
           q.radius,
           q.angle,
           q.jac,
@@ -178,12 +260,18 @@ export async function solveStep(
         trace: r.trace,
         boundaryAudit: {
           limit,
+          joint: joint ? r.joint : undefined,
           originalMesh: r.original,
           deviation: r.deviation,
           volume: r.volume,
           radius: q.radius,
           angle: q.angle,
+          clearance: r.clearance,
           principalPoint: r.principalPoint,
+          displacementPoint: r.displacementPoint,
+          placement: source.placement,
+          appliedMoment: r.appliedMoment,
+          reactionMoment: r.reactionMoment,
           targets: r.mapping,
           referenceHash: r.mesh,
         },
@@ -247,9 +335,9 @@ export async function solveStep(
     result.boundaryTrials = limits
       .slice(1)
       .map((limit, i) =>
-        failures.has(limit)
-          ? { limit, error: failures.get(limit) }
-          : { limit, run: makeRun(series[i + 1]!) },
+        failures.has(i + 1)
+          ? { limit, shear: i === 3, error: failures.get(i + 1), contact: contacts.get(i + 1) }
+          : { limit, shear: i === 3, run: makeRun(series[i + 1]!) },
       );
   return result;
 }

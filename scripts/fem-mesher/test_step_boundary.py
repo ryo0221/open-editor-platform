@@ -53,8 +53,8 @@ class BoundaryTests(unittest.TestCase):
                 )
                 self.assertLessEqual(np.linalg.norm(shape @ moved), 0.3)
 
-    def test_rejects_non_end_and_unknown_limit(self):
-        with self.assertRaisesRegex(ValueError, "X ends"):
+    def test_rejects_immobile_faces_and_unknown_limit(self):
+        with self.assertRaisesRegex(ValueError, "no movable surface"):
             contract(self.mesh, 0.1, [(None, [7])])
         with self.assertRaisesRegex(ValueError, "boundary limit"):
             contract(self.mesh, 0.2, [])

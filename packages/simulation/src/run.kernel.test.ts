@@ -1026,12 +1026,15 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
           [0, 60].some((x) => t.every((j) => shell.vertices[j][0] === x)) ? [i] : [],
         );
         expect(protectedFaces).toHaveLength(112);
+        // Follow the observed third-level maximum of this fixed sharp fixture.
+        const follow = process.env.CAD_FOLLOW_PEAK === '1';
         const prepared = spawnSync('python3', ['scripts/fem-mesher/reference.py'], {
           input: JSON.stringify({
             ...shell,
             protected: protectedFaces,
             peak: [7.9954135932686246, 5.111162504703987, 5.907221996190574],
             sizes: [0.52, 0.28],
+            followPeak: follow ? [7.9220604773, 5.503537766, 5.497738489] : undefined,
           }),
           maxBuffer: 16 * 1024 * 1024,
           encoding: 'utf8',
@@ -1049,7 +1052,7 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
         const saved = JSON.parse(JSON.stringify(result));
         const restored = JSON.parse(JSON.stringify(next)) as SimulationDocument;
         restored.mesh.facetToleranceMm = 0;
-        restored.studies[0].convergence.levels = 3;
+        restored.studies[0].convergence.levels = follow ? 4 : 3;
         const runtime = env();
         const exact = await runStudy(
           restored,
@@ -1073,7 +1076,7 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
             JSON.stringify({ ...exact, fields: undefined, mapping: undefined }) + '\n',
           );
         expect(exact.failure, JSON.stringify(exact.failure)).toBeUndefined();
-        expect(exact.levels).toHaveLength(3);
+        expect(exact.levels).toHaveLength(follow ? 4 : 3);
         for (const l of exact.levels) {
           expect(l.checks.every((c) => c.pass)).toBe(true);
           expect(l.boundaryAudit?.deviation).toBe(0);
@@ -1084,8 +1087,8 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
           );
         }
         expect(exact.status.status).toBe('reference');
-        expect(trend(exact.levels).steps).toEqual(['refined', 'moved']);
-        const adjusted = compareBoundaries([exact, again], 0.02)[1];
+        expect(trend(exact.levels.slice(0,3)).steps).toEqual(['refined', 'moved']);
+        const adjusted = compareBoundaries([{...exact,levels:exact.levels.slice(0,3)}, again], 0.02)[1];
         expect(adjusted.relativeToReference.displacement).toBeCloseTo(0.009812, 4);
         expect(adjusted.stressDeltaMPa).toBeNull();
         expect(adjusted.principalReady).toBe(false);

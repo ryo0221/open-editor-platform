@@ -188,7 +188,7 @@ describe.skipIf(!available)('a bonded study with the kernel and Netgen (R3j-4b)'
     return { cad, doc, tables };
   };
 
-  it('transfers 500 N through the saved serial joint on both meshes', async () => {
+  const reconstructedBars = () => {
     let rebuilt = emptyCad({ id: 'fixture-kernel', buildHash: 'sha256:' + '0'.repeat(64) });
     for (const [id, x] of [
       ['left', 0],
@@ -203,7 +203,10 @@ describe.skipIf(!available)('a bonded study with the kernel and Netgen (R3j-4b)'
       shell.fit = [1e-6, 1e-6];
       rebuilt = applyCadOperation(rebuilt, insertFacetSolid(shell, id));
     }
-    const { cad, doc, tables } = await setup(rebuilt);
+    return rebuilt;
+  };
+  it('transfers 500 N through the saved serial joint on both meshes', async () => {
+    const { cad, doc, tables } = await setup(reconstructedBars());
     doc.materials[0].poissonsRatio = 0;
     const E = doc.materials[0].youngsModulus;
     const load = doc.loads[0];
@@ -227,6 +230,14 @@ describe.skipIf(!available)('a bonded study with the kernel and Netgen (R3j-4b)'
     expect(run.failure, JSON.stringify(run.failure)).toBeUndefined();
     expect(run.levels).toHaveLength(2);
     for (const level of run.levels) {
+      const audit = level.jointAudit!;
+      expect(audit.maxJump).toBeLessThan(1e-7);
+      expect(audit.bodies).toHaveLength(2);
+      audit.bodies.forEach((id, i) => {
+        const [x,y,z]=audit.forces[i]!;
+        expect(x).toBeCloseTo(id === 'left' ? 500 : -500, 3);
+        expect(Math.hypot(y!,z!)).toBeLessThan(1e-4);
+      });
       expect(level.checks.every((c) => c.pass)).toBe(true);
       expect(level.metrics['reaction-force']).toBeCloseTo(500, 3);
       expect(level.metrics['max-displacement']).toBeCloseTo((500 * 200) / (400 * E), 7);
@@ -274,41 +285,55 @@ describe.skipIf(!available)('a bonded study with the kernel and Netgen (R3j-4b)'
         );
     }
   }, 600000);
-  it('keeps touching bars independent when both are supported and no joint is selected', async () => {
-    const { cad, doc, tables } = await setup();
-    const pair = doc.bonds![0];
-    const tip = doc.loads[0],
-      clamp = doc.constraints[0];
-    if (tip.kind !== 'force' || clamp.kind !== 'fixed') throw Error('fixture');
-    doc.materials[0].poissonsRatio = 0;
-    tip.force = [500, 0, 0];
-    doc.loads.push({ ...tip, id: 'left-tip', targets: pair.on, force: [250, 0, 0] });
-    doc.constraints.push({ ...clamp, id: 'right-clamp', targets: pair.follower });
-    const study = doc.studies[0];
-    if (study.kind !== 'linear-static') throw Error('fixture');
-    study.loadIds.push('left-tip');
-    study.constraintIds.push('right-clamp');
-    delete doc.bonds;
-    const run = await runStudy(
-      JSON.parse(JSON.stringify(doc)),
-      cad,
-      cadContentHash(cad),
-      'static',
-      tables.get('left')!,
-      env(),
-      tables,
-    );
-    expect(run.failure, JSON.stringify(run.failure)).toBeUndefined();
-    if (run.fields?.kind !== 'bonded-static') throw Error('missing bodies');
-    expect(run.fields.bodies).toHaveLength(2);
-    for (const { bodyId, fields } of run.fields.bodies) {
-      if ('kind' in fields) throw Error('solid required');
-      const expected =
-        ((bodyId === 'left' ? 250 : 500) * 100) / (400 * doc.materials[0].youngsModulus);
-      expect(Math.max(...fields.displacement)).toBeCloseTo(expected, 7);
-    }
-    expect(run.levels[0].metrics['reaction-force']).toBeCloseTo(750, 3);
-  }, 600000);
+  it.each(['original', 'reconstructed'])(
+    'keeps touching bars independent when both are supported and no joint is selected (%s)',
+    async (version) => {
+      const { cad, doc, tables } = await setup(
+        version === 'original' ? twoBars() : JSON.parse(JSON.stringify(reconstructedBars())),
+      );
+      const pair = doc.bonds![0];
+      const tip = doc.loads[0],
+        clamp = doc.constraints[0];
+      if (tip.kind !== 'force' || clamp.kind !== 'fixed') throw Error('fixture');
+      doc.materials[0].poissonsRatio = 0;
+      tip.force = [500, 0, 0];
+      doc.loads.push({ ...tip, id: 'left-tip', targets: pair.on, force: [250, 0, 0] });
+      doc.constraints.push({ ...clamp, id: 'right-clamp', targets: pair.follower });
+      const study = doc.studies[0];
+      if (study.kind !== 'linear-static') throw Error('fixture');
+      study.loadIds.push('left-tip');
+      study.constraintIds.push('right-clamp');
+      delete doc.bonds;
+      study.convergence = { levels: 2, metrics: ['max-displacement'], tolerance: 0.02 };
+      const run = await runStudy(
+        JSON.parse(JSON.stringify(doc)),
+        cad,
+        cadContentHash(cad),
+        'static',
+        tables.get('left')!,
+        env(),
+        tables,
+      );
+      expect(run.failure, JSON.stringify(run.failure)).toBeUndefined();
+      if (run.fields?.kind !== 'bonded-static') throw Error('missing bodies');
+      expect(run.fields.bodies).toHaveLength(2);
+      for (const { bodyId, fields } of run.fields.bodies) {
+        if ('kind' in fields) throw Error('solid required');
+        const expected =
+          ((bodyId === 'left' ? 250 : 500) * 100) / (400 * doc.materials[0].youngsModulus);
+        expect(Math.max(...fields.displacement)).toBeCloseTo(expected, 7);
+      }
+      expect(run.levels).toHaveLength(2);
+      for (const level of run.levels) {
+        expect(level.metrics['reaction-force']).toBeCloseTo(750, 3);
+        expect(level.metrics['max-displacement']).toBeCloseTo(
+          (500 * 100) / (400 * doc.materials[0].youngsModulus),
+          7,
+        );
+      }
+    },
+    600000,
+  );
 
   it('bends two bonded bars as one cantilever, each body with its own result', async () => {
     const { cad, doc, tables } = await setup();

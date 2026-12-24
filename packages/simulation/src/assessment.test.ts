@@ -148,3 +148,17 @@ it('does not use a stationary sharp-edge plateau for strength even without expli
   expect(stable(run, 0.02)).toBe(false);
   expect(compareBoundaries([run], 0.02)[0].stressDeltaMPa).toBeNull();
 });
+
+it('requires two stable increments at a re-entrant principal peak', () => {
+  const samples = [4, 2, 1].map((h, i) => ({
+    settings: {},
+    trace: [0, 0, 0, h, i === 0 ? 75 : 100, 0, 0],
+    metrics: { 'max-von-mises': 90 },
+    boundaryAudit: { principalEdge: { distanceMm: 0 }, principalPoint: [0, 0, 0] },
+  })) as unknown as StudyRun['levels'];
+  expect(trend(samples).unresolved).toBe(true);
+  samples[0]!.trace![4] = 99;
+  expect(trend(samples).unresolved).toBe(false);
+  samples[2]!.boundaryAudit!.principalPoint = [0, 3, 0];
+  expect(trend(samples).unresolved).toBe(true);
+});

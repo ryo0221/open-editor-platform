@@ -128,6 +128,9 @@ export type BondedPartResult =
     } & Pick<ShellResult, 'stress' | 'vonMises'>);
 
 export interface BondedResult {
+  /** Solid-only static ties. Net interface force on each part, N, and largest
+   * translation component residual of the original interpolation rows, mm. */
+  jointAudit?: { forces: number[][]; maxJump: number };
   parts: BondedPartResult[];
   /** Per bond: the follower nodes it ties (a node another bond already tied is not counted). */
   bonds: { nodes: number; maxGap: number }[];
@@ -1098,6 +1101,7 @@ function bondedSystem(input: Pick<BondedInput, 'parts' | 'bonds'>) {
     bondStats,
     skinSides,
     followedOn,
+    follows,
     index,
     reduced,
     reduce,
@@ -1222,7 +1226,29 @@ export function solveBonded(input: BondedInput): BondedResult {
           ...elasticStress(p.mesh, p.material, up),
         };
   });
+  let jointAudit: BondedResult['jointAudit'];
+  if (input.bonds.length && parts.every((p) => p.kind === 'solid')) {
+    let maxJump = 0;
+    for (const [d, row] of system.follows) {
+      let jump = u[d]!;
+      for (const [q, weight] of row) jump -= weight * u[q]!;
+      maxJump = Math.max(maxJump, Math.abs(jump));
+    }
+    // Equilibrium of each free body. With multiple interfaces this is
+    // their sum, so never present it as the force on an individual face.
+    const forces = parts.map((p, pi) => {
+      const net = [0, 0, 0];
+      for (let node = 0; node < p.mesh.nodes.length / 3; node++)
+        for (let axis = 0; axis < 3; axis++) {
+          const d = dofOf(pi, node, axis);
+          net[axis]! -= f[d]! + reaction[d]!;
+        }
+      return net;
+    });
+    jointAudit = { forces, maxJump };
+  }
   return {
+    ...(jointAudit ? { jointAudit } : {}),
     parts: results,
     bonds: bondStats,
     appliedTotal: applied.F,

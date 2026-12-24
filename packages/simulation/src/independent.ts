@@ -14,6 +14,8 @@ export interface Allowables {
   source: string;
   conditions: string;
   applicable: boolean;
+  cracked?: boolean;
+  others?: Record<string, Omit<Allowables, 'others' | 'required'>>;
 }
 export function independentInputs(doc: SimulationDocument, id: string) {
   const copy = structuredClone(doc);
@@ -52,6 +54,7 @@ function evaluate(
     return a === b ? 0 : Math.abs(a - b) / Math.max(Math.abs(a), Math.abs(b));
   });
   const holds: string[] = [];
+  if (values.cracked) holds.push('き裂あり。未き裂材の静的評価は適用できません');
   if (
     run.studyId !== study.id ||
     run.failure ||
@@ -67,7 +70,48 @@ function evaluate(
     )
   )
     holds.push('解析・メッシュ品質・細分化を確認できません');
-  if (!material || doc.bodies?.length) holds.push('単一材料の単一立体を選択してください');
+  const seam = last?.boundaryAudit?.joint;
+  const prior = previous?.boundaryAudit?.joint;
+  const jointChanges =
+    seam && prior
+      ? (['vm', 'principal'] as const).map((k) =>
+          seam[k] === prior[k]
+            ? 0
+            : Math.abs(seam[k] - prior[k]) / Math.max(Math.abs(seam[k]), Math.abs(prior[k])),
+        )
+      : undefined;
+  if (!material) holds.push('材料未設定');
+  const perBond = seam?.peaks?.map((p, i) =>
+    (['vm', 'principal'] as const).map((k) => {
+      const a = prior?.peaks?.[i]?.[k];
+      return a == null
+        ? null
+        : a === p[k]
+          ? 0
+          : Math.abs(p[k] - a) / Math.max(Math.abs(a), Math.abs(p[k]));
+    }),
+  );
+  if (doc.bodies?.length || seam) {
+    if (
+      !doc.bodies?.length ||
+      !doc.bonds?.length ||
+      (seam?.hashes?.length ?? 1) !== doc.bodies.length ||
+      (perBond?.length ?? 1) !== doc.bonds.length ||
+      perBond?.some((row) =>
+        row.some((v) => v === null || !Number.isFinite(v) || v > settings.tolerance),
+      ) ||
+      !seam ||
+      levels.some(
+        (l) =>
+          JSON.stringify(l.boundaryAudit?.joint?.hashes) !== JSON.stringify(seam.hashes) ||
+          l.boundaryAudit?.joint?.hash !== seam.hash ||
+          l.boundaryAudit?.joint?.area !== seam.area,
+      ) ||
+      !jointChanges ||
+      jointChanges.some((v) => !Number.isFinite(v) || v > settings.tolerance)
+    )
+      holds.push('接合面の応力未確定');
+  }
   const boundary = compareBoundaries(reference ? [reference, run] : [run], settings.tolerance).at(
     -1,
   )!;
@@ -86,8 +130,14 @@ function evaluate(
     );
   if (reference || levels.some((l) => l.boundaryAudit?.deviation)) {
     if (!paired) holds.push('同一の基準メッシュが必要です');
-    if (Object.values(boundary.withinTolerance).some((x) => x !== true))
-      holds.push('境界誤差超過または比較不能');
+    const labels = { vonMises: 'ミーゼス応力', principal: '最大主応力', displacement: '変位' };
+    for (const k of Object.keys(labels) as (keyof typeof labels)[]) {
+      if (boundary.withinTolerance[k] !== true)
+        holds.push(
+          labels[k] +
+            (boundary.relativeToReference[k] === null ? 'の境界誤差は比較不能' : 'の境界誤差超過'),
+        );
+    }
   }
   const growth = trend(levels);
   if (growth.suspect || growth.unresolved) holds.push('ピーク未確定');
@@ -96,19 +146,123 @@ function evaluate(
     (!boundary.principalReady && boundary.principalDeltaMPa === null)
   )
     holds.push('応力または変位が未収束');
-  const calculate = (mode: Strength['mode'], strength: number) =>
-    assess(
+  const ids = [doc.materialId, ...(doc.bodies ?? []).map((b) => b.materialId)];
+  const mixed = new Set(ids).size > 1;
+  const groups = mixed
+    ? [...new Set(ids)].map((id) => {
+        const spec = id === doc.materialId ? values : id == null ? undefined : values.others?.[id];
+        const name = doc.materials.find((m) => m.id === id)?.name;
+        if (
+          !name ||
+          !spec?.applicable ||
+          spec.cracked ||
+          !spec.source.trim() ||
+          !spec.conditions.trim() ||
+          ![spec.yieldMPa, spec.tensileMPa].every((v) => Number.isFinite(v) && v > 0)
+        )
+          holds.push((name ?? id) + ' の強度・適用条件を確認してください');
+        const history = (scope: 'bulk' | 'seam') => {
+          const rows = levels.map((l) => {
+            const domains = l.boundaryAudit?.joint?.domains;
+            if (domains?.length !== ids.length) return;
+            const samples = domains.filter((_, i) => ids[i] === id).map((d) => d[scope]);
+            if (
+              samples.some(
+                (p) =>
+                  !p ||
+                  ![p.vm, p.principal, p.minimum].every(Number.isFinite) ||
+                  p.vm < 0 ||
+                  p.minimum > p.principal,
+              )
+            )
+              return;
+            return {
+              vm: Math.max(...samples.map((p) => p.vm)),
+              principal: Math.max(...samples.map((p) => p.principal)),
+              minimum: Math.min(...samples.map((p) => p.minimum)),
+            };
+          });
+          const a = rows.at(-2),
+            b = rows.at(-1);
+          const delta = (['vm', 'principal'] as const).map((k) =>
+            !a || !b
+              ? null
+              : a[k] === b[k]
+                ? 0
+                : Math.abs(a[k] - b[k]) / Math.max(Math.abs(a[k]), Math.abs(b[k])),
+          );
+          if (
+            rows.some((r) => !r) ||
+            delta.some((v) => v == null || !Number.isFinite(v) || v > settings.tolerance)
+          )
+            holds.push((name ?? id) + (scope === 'bulk' ? ' 全体' : ' 接合面') + 'の応力未確定');
+          return { rows, delta };
+        };
+        return { id, name, spec, bulk: history('bulk'), seam: history('seam') };
+      })
+    : [];
+  const byMaterial = groups.map(({ id, name, spec, bulk, seam }) => {
+    const rate = (history: typeof bulk) => {
+      const p = history.rows.at(-1);
+      const check = (mode: 'yield' | 'brittle', strength: number) =>
+        assess(
+          {
+            mode,
+            strength,
+            required: values.required,
+            unit: 'MPa',
+            applicable: !!spec?.applicable,
+            source: spec?.source ?? '',
+            conditions: spec?.conditions ?? '',
+            widthMm: 0,
+            halfCrackMm: 0,
+            depthMm: 0,
+            forceN: 0,
+          },
+          p?.vm ?? NaN,
+          p?.principal ?? NaN,
+          p?.minimum ?? NaN,
+          !holds.length,
+        );
+      return {
+        ...history,
+        yield: check('yield', spec?.yieldMPa ?? NaN),
+        brittle: check('brittle', spec?.tensileMPa ?? NaN),
+      };
+    };
+    return { id, name, bulk: rate(bulk), seam: rate(seam) };
+  });
+  const calculate = (mode: Strength['mode'], strength: number, local = false) => {
+    if (mixed) {
+      const results = byMaterial.map(
+        (m) => m[local ? 'seam' : 'bulk'][mode === 'yield' ? 'yield' : 'brittle'],
+      );
+      return (
+        results.find((r) => r.factor == null) ??
+        results.reduce((a, b) => (a.factor! <= b.factor! ? a : b))
+      );
+    }
+    return assess(
       { ...values, mode, strength, unit: 'MPa', widthMm: 0, halfCrackMm: 0, depthMm: 0, forceN: 0 },
-      last?.metrics['max-von-mises'] ?? NaN,
-      last?.trace?.[4] ?? NaN,
+      local ? seam!.vm : (last?.metrics['max-von-mises'] ?? NaN),
+      local ? seam!.principal : (last?.trace?.[4] ?? NaN),
       last?.trace?.[5] ?? NaN,
       !holds.length,
     );
+  };
   return {
+    byMaterial,
     boundary:
       reference || run.boundaryTrials
         ? {
             relative: boundary.relativeToReference,
+            tolerance: settings.tolerance,
+            scope: 'paired-mesh-sensitivity',
+            reactionPerMaxDisplacementNPerMm: levels.map((l) => {
+              const u = l.metrics['max-displacement'],
+                force = l.metrics['reaction-force'];
+              return u && force != null ? force / u : null;
+            }),
             pass: boundary.withinTolerance,
             peakShiftMm: boundary.peakShiftMm,
             principalShiftMm:
@@ -145,6 +299,17 @@ function evaluate(
     values,
     levels,
     changes,
+    joint: seam
+      ? {
+          bodies: doc.bodies,
+          materials: doc.materials,
+          perBond,
+          bonds: doc.bonds,
+          changes: jointChanges,
+          yield: calculate('yield', values.yieldMPa, true),
+          brittle: calculate('brittle', values.tensileMPa, true),
+        }
+      : undefined,
     growth,
     holds,
     builds: run.builds,
@@ -163,8 +328,8 @@ export function independentAssessment(
   values: Allowables,
 ) {
   const base = evaluate(doc, study, run, values);
-  const comparisons = run.boundaryTrials?.map(({ limit, run: trial, error }) => {
-    if (!trial || error) return { limit, error: error ?? '解析失敗' };
+  const comparisons = run.boundaryTrials?.map(({ limit, shear, run: trial, error, contact }) => {
+    if (!trial || error) return { limit, shear, contact, error: error ?? '解析失敗' };
     if (
       base.holds.length ||
       trial.levels.length !== run.levels.length ||
@@ -175,8 +340,8 @@ export function independentAssessment(
           l.boundaryAudit.originalMesh !== run.levels[i]?.boundaryAudit?.referenceHash,
       )
     )
-      return { limit, error: '基準解が未確定またはメッシュ不一致', levels: trial.levels };
-    return { limit, assessment: evaluate(doc, study, trial, values, run) };
+      return { limit, shear, error: '基準解が未確定またはメッシュ不一致', levels: trial.levels };
+    return { limit, shear, assessment: evaluate(doc, study, trial, values, run) };
   });
   return { ...base, comparisons };
 }

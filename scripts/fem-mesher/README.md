@@ -69,6 +69,41 @@ to `/__step-study` per level only on explicit submission. The request includes
 the full STEP, SHA-256, material, loads, supports, solver limits and mesh sizes.
 No fixture directory or cached mesh is required. Each call uses a temporary
 directory. Limits include 12 MB JSON, two concurrent jobs, 600 seconds per
-job and 80,000 tetrahedra before elevation. Only unscaled, unmoved single
-solids with fixed faces and face forces, pressures or gravity are supported.
+job and 80,000 tetrahedra before elevation. Only unscaled single
+solids (including rigid placements in mm) with fixed faces and face forces, pressures or gravity are supported.
 Gmsh uses its own grading. Local controls and defeaturing are rejected.
+
+### Paired and independently meshed controls
+
+The paired sensitivity test fixes all nodes of selected faces in addition
+to the STEP-local X ends. The last row uses a shear field, and the other
+rows use contraction. Match by both limit and shear flag. Nonincident triangles on the same or different
+shells must pass the swept separation check. Shared vertices use a separating plane and shared edges use
+projected derivative bounds. Indeterminate separation blocks the trial. The placed study transforms the face
+signature to local coordinates, solves in that frame, and reports world
+positions, resultant forces and moments about the world origin.
+
+Run the following from the repository root. Use the CadQuery environment
+for shape generation and the solver interpreter for native STEP analysis.
+The control requires the matching round-simp.py bar.npy, bar.step, cad.json
+and the 620 N editor export, with an unused output directory.
+
+```sh
+python3 scripts/fem-mesher/compare-cad.py "$BAR_DIR" "$EDITOR_JSON" "$OUT" "$CAD_GRADED_PYTHON"
+python3 scripts/fem-mesher/report-cad.py "$OUT" "$EDITOR_JSON"
+"$CAD_GRADED_PYTHON" scripts/fem-mesher/test_step_pose.py
+"$CAD_GRADED_PYTHON" scripts/fem-mesher/test_step_boundary.py
+"$CAD_GRADED_PYTHON" scripts/fem-mesher/test_shell_clearance.py
+```
+
+Append `--confirm-shear` to compare-cad.py to refine the reference and
+shear trials twice more. Set `CAD_POSE_DIR` for test_step_pose.py and
+Playwright to share the generated side.step control.
+
+The CAD control offsets spline poles. The paired editor test moves quadratic
+mesh nodes. The two displacement fields approximate the same smooth profile
+at different points. Their difference includes that modeling difference.
+The surface audit samples each face during meshing of the control itself.
+Distances are in mm. The reverse sample uses a corresponding element point,
+so its distance bounds the sampled CAD point's minimum distance from above.
+Neither direction is a continuous Hausdorff certificate.
