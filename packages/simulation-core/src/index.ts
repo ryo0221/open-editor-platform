@@ -14,4 +14,5 @@ export * from './optimization';
 export { optimizationFixture } from './study-fixture';
 export * from './design-record';
 export * from './design-adoption';
+export * from './design-history';
 export { createDesignRecordArtifact, designRecordFixtures } from './design-record-fixture';
