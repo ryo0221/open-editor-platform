@@ -214,7 +214,7 @@
 | 10回目 P3-5                     | hash する配列の順が未定義                                                            | 回答は質問の順、multi は選択肢の順に正規化し、K1 で検査（§5.3）                                                                                                                                                                       | R05, R11           |
 | 10回目 P3-6                     | conformance と command の詳細                                                        | §8 に sample と `outside.exempt`、§5.8 に `withCommandReads`                                                                                                                                                                          | R10                |
 
-Codex の指摘は 2.2 の時点で10件（1.1 までの8件、`ee7bd99` の同一引用、`1ce613e` の重複の範囲）で、すべて上と前の表で処置した。11件目（`b661e3c`、一括の途中の `confirm`）は 2.3 で処置した（11回目の P2-1 と同じ）。Codex は `f8504fc`（2.3）・`0a41f03`（2.4）・`57dd482`（2.5）・`5dc02ef`（2.7）で指摘なし（PR の Codex の要約コメント `codex-review-state` の commit_sha `f8504fc`、has_any_findings=false を作業役が確認。要約は以後の実行で上書きされる）。
+Codex の指摘は 2.2 の時点で10件（1.1 までの8件、`ee7bd99` の同一引用、`1ce613e` の重複の範囲）で、すべて上と前の表で処置した。11件目（`b661e3c`、一括の途中の `confirm`）は 2.3 で処置した（11回目の P2-1 と同じ）。Codex は `f8504fc`（2.3）・`0a41f03`（2.4）・`57dd482`（2.5）・`5dc02ef`（2.7）・`1bc9751`（2.8）・`184f2f0`（2.9）で指摘なし（PR の Codex の要約コメント `codex-review-state` の commit_sha `f8504fc`、has_any_findings=false を作業役が確認。要約は以後の実行で上書きされる）。
 
 ### 11回目（head `b661e3c`、2.2）
 
@@ -301,3 +301,12 @@ Codex の指摘は 2.2 の時点で10件（1.1 までの8件、`ee7bd99` の同�
 | P3-1 | `rebind` の preview に必要な適用後の content を返す型がない      | `prepareResearchEdit`・`prepareEdit` が `after` も返し、Surface は core の `findingBasis`・`observation` で件数を数える（R22）     |
 | P3-2 | `sameMeaning` と `findingBasis` の hash の入力が固定されていない | 入力の形を固定し試験ベクトルを置く。`quantitative` に label・表示の定義を含めない。名前の変更・並べ替えで確認が外れない正例（R22） |
 | P3-3 | C07 の実際の reader での確認がない                               | R11 に Python `csv` と LibreOffice Calc での確認と、対応・loss・拒否の表の記録を追加                                               |
+
+### 18回目（head `184f2f0`、2.9）
+
+結果: APPROVE（P1・P2 なし、P3 2件）。2.10 で次のとおり直した。
+
+| #    | 指摘                                                                       | 2.10 での対応                                                                                              |
+| ---- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| P3-1 | `quantitative` の hash が質問ID と値の順に依存し、並べ替えで確認が外れうる | キーを系統ID・選択肢ID にし、`statistics` は値を昇順に並べてから計算。取り込み直しの正例と順の unit（R22） |
+| P3-2 | preview の件数に `observation`（マトリクスのセル）を挙げていた             | K4 `referencesTo` で対象の発見を探し `findingBasis` だけで比べると修正                                     |
