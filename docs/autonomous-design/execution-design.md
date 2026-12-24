@@ -106,7 +106,11 @@ interface DesignRequirement {
 }
 ```
 
-- `requirementHash` は `confirmation` を除いた要求と `variables`・`protectedRefs` の内容ハッシュ（既存の内容ハッシュと同じ方式）。
+- ハッシュは2つ（どちらも既存の内容ハッシュと同じ方式）。
+  - `requirementHash`: `confirmation` を除いた要求の全部と `variables`・`protectedRefs`。利用者が確認した内容を表す。実行上限（`limits`）も含む。
+  - `judgingHash`: そこから `limits`・`open` を除いたもの（目的・制約・荷重・材料・設計変数・保護参照）。解析結果と判定に効く内容だけを表し、評価の失効の判定に使う。
+- `revision` は `judgingHash` が変わる変更で +1 する。実行上限だけの変更では変えない。
+- 実行上限を変えると確認は外れる（確認し直す）が、`judgingHash` は変わらないので、終わった評価は現在の評価のまま残る。上限を上げた再開は終わっていない世代だけを実行する。
 - 「確認済み」は `open` が空で、`confirmation.requirementHash` が今の内容と一致するときだけ。内容を変えると確認は外れる。
 - 荷重・拘束の `role` は §2.4 の保護参照の役割名を指す。実際の面は解析版の荷重・拘束と保護参照で決まり、両者が合わなければ `conflict`。
 
@@ -178,7 +182,7 @@ interface DesignEvaluation {
   provenance: 'solved' | 'synthetic'; // 実求解か、合成例か
   inputHash: string; // 下記
   // 判定に使った入力の写し。要求を後で変えても変わらない
-  judged: { requirementHash: string; revision: number; yieldMPa: number; densityKgM3: number };
+  judged: { judgingHash: string; revision: number; yieldMPa: number; densityKgM3: number };
   conditionsHash: string; // 荷重・拘束・材料だけのハッシュ（世代間で比べてよいかの鍵）
   environment: { kernelBuild: string; mesherBuild: string; solverBuild: string } | null;
   status:
@@ -205,11 +209,11 @@ interface DesignEvaluation {
 ```
 
 - 欠測は `null`。0 を入れない。`null` の値は `verdict: 'hold'`（その制約）になり、合格にも不合格にも数えない。
-- `inputHash` は `requirementHash`・候補の `cadContentHash`・候補の解析入力ハッシュ（`simulationInputHash`）・`studyId` をまとめたハッシュ。
+- `inputHash` は `judgingHash`（§2.3。実行上限を含まない）・候補の `cadContentHash`・候補の解析入力ハッシュ（`simulationInputHash`）・`studyId` をまとめたハッシュ。
 - 判定は純粋関数で決まる。評価はその時の制約（`checks` の `metric`・`bound`・`limit`）と材料値（`judged`）を自分で持つので、要求を後で変えても古い評価の判定は変わらない。
   読み込みでは2段で確かめる。(1) 全ての評価について、`measures`・`judged`・`checks` から再計算した各 `verdict` と全体の `verdict` が保存値と合うこと（自己整合）。
-  (2) `inputHash` が今の値と一致する評価について、今の要求から直接取った値と照合する: `judged.requirementHash`・`judged.revision`・`judged.yieldMPa`・`judged.densityKgM3` が
-  今の要求の内容ハッシュ・`revision`・`material.yieldMPa`・`material.densityKgM3` と等しく、`checks` の制約（ID・`metric`・`bound`・`limit`）が今の要求の制約と1対1で等しいこと。
+  (2) `inputHash` が今の値と一致する評価について、今の要求から直接取った値と照合する: `judged.judgingHash`・`judged.revision`・`judged.yieldMPa`・`judged.densityKgM3` が
+  今の要求の `judgingHash`・`revision`・`material.yieldMPa`・`material.densityKgM3` と等しく、`checks` の制約（ID・`metric`・`bound`・`limit`）が今の要求の制約と1対1で等しいこと。
   ハッシュ欄の一致だけでは足りない（`judged` の降伏強さや密度だけを書き換え、安全率・質量・判定を整合させた記録を拒否するため）。
   失効した評価は (1) だけを確かめ、今の要求では再判定しない。当時の判定はそのまま保持する。どちらかに合わない記録は拒否する。
   推薦・採用の対象はさらに「確認済み」の要求であること（§2.3）。確認が外れている間は推薦も採用もしない。
@@ -272,7 +276,7 @@ interface ResolvedDesignInputs {
 
 1. `adoptableGeneration(record, resolved, generationId)` を確かめる。中で `toOptimizationStudy` の写しと既存の `optimizationProposal(study, index, base)` を呼ぶので、
    候補の再生成・候補ハッシュ・検証済みの実行記録・制約の検査は、最初の採用でも再採用でも同じものを共有する。
-2. 下書き（`coordinator.content`）が設計記録の対象CADであること（成果物IDが `base.cad.artifactId`）と、その内容ハッシュが**許される基準**のどれかであることを確かめる。
+2. 共通関数 `adoptionBasis(record, resolved, cad)` で照合先を決める。下書き（`coordinator.content`）が設計記録の対象CADであること（成果物IDが `base.cad.artifactId`）と、その内容ハッシュが**許される基準**のどれかであることを確かめる。
    許される基準は次の2種類だけで、任意の過去のハッシュは許さない。
    - `base.cad.contentHash`（基準版。全ての採用をUndoした状態を含む）。
    - `resolved.adopted` の各版の内容ハッシュ。`decisions` に `adopted` があり、`cadAfter` が保存先に実在し、その内容ハッシュが当該世代の `cadContentHash` と等しいものに限る。
@@ -335,6 +339,7 @@ Hostが世代IDと評価IDから取り出す口を持つ。合成例には場が
 - 変位 0.4 mm で適合だった評価は、上限を 0.3 mm に変えた後も「上限 0.5 mm で適合」のまま読み込める。現在の評価ではなくなり、同じ世代を再評価すると未達の評価が足される。
 - 取消・上限の試行は現在の評価にならず、その世代はもう一度評価できる。
 - 要求の値・材料強度・荷重・設計範囲のどれかを変えると、全世代の現在の評価が無くなり、推薦も無くなる。古い評価は記録に残る。
+- 実行上限（世代数・評価回数・1件あたりの時間）だけを変えても、終わった評価は現在の評価のまま。確認は外れ、確認し直すまで推薦・採用・実行はしない。
 - 推薦は適合の中の最軽量。保留・未達・解析失敗・失効・合成は対象外。適合が無ければ `no-passing`。
 - 実求解の適合で、実行記録が無い、別の候補の実行記録が付いている、`measures` が実行記録の最終段と食い違う記録を拒否する。推薦・採用の準備でも同じ述語で拒否される。
 - 写しの `seed`・`samples`・`rounds` が既存の `checkBase` を通る。収束指標に変位かミーゼスが無い解析版は確認で止まる。
