@@ -123,6 +123,8 @@ import {
  * goes in a Worker, in Node tests or on a Host; this module holds no module of its own.
  */
 export interface RunEnvironment {
+  /** Generate all levels afresh without an offline or inherited mesh. */
+  independent?: boolean;
   /** Trusted offline levels for one immutable, untransformed planar solid. */
   reference?: FacetReference;
   /** Worker-local copy of each resolved static level, used only after verification. */
@@ -779,6 +781,10 @@ export async function runStudy(
       continue;
     }
     await step('surface');
+    if (env.independent) {
+      conditioned = undefined;
+      seedImported = false;
+    }
     const focus = doc.mesh.refinePeak ? levels.at(-1)?.trace : undefined;
     const faceSizes = levelFaceSizes(localFaces, settings);
     if (focus && !conditioned && peakFace >= 0 && !faceSizes.some((s) => s.face === peakFace))
@@ -820,6 +826,7 @@ export async function runStudy(
         grading: settings.grading,
       };
       const useReference =
+        !env.independent &&
         doc.mesh.facetToleranceMm === 0 &&
         env.reference &&
         study.kind === 'linear-static' &&
@@ -891,7 +898,7 @@ export async function runStudy(
       }
       if (
         !conditioned &&
-        level === 0 &&
+        (level === 0 || env.independent) &&
         study.kind === 'linear-static' &&
         doc.mesh.facetToleranceMm !== undefined &&
         !doc.mesh.local.length &&
@@ -943,7 +950,7 @@ export async function runStudy(
         // The original facets can already be much smaller than the requested global size.
         // Refine the same approximation at each level instead of moving the boundary again.
         const limit =
-          level === 0
+          level === 0 || env.independent
             ? settings.size
             : Math.min(settings.size, (conditioned.longest * settings.size) / doc.mesh.size);
         report = refineFacets(conditioned, limit, limits.elements, focus);

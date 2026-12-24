@@ -1,3 +1,4 @@
+import {stepSource,solveStep} from './step-study';
 import {GradedPanel} from './graded-panel';
 import {importedAnalysisFaces} from './import-faces';
 import { decodeBytes } from '../cad/resources';
@@ -317,7 +318,10 @@ export default function SimulationHost({
   // R3e-4c: each run is its own Worker with the kernel and Netgen builds; cancel terminates it.
   // R3f-3: a Host run asks the Worker to cancel the Host job first, then terminates it.
   const kernel = kept ? analysisKernel(kept) : { code: 'source-not-kept' };
+  const step=!shared&&kept?stepSource(kept,doc.source.bodyId,assets):undefined;
   const runner: SimulationRunner = {
+    stepSolve:step?(id,progress,signal)=>solveStep(step,doc,id,progress,signal):undefined,
+    supportsIndependent: true,
     unavailable: !kept
       ? 'the analysed version is not kept'
       : 'code' in kernel
@@ -378,6 +382,7 @@ export default function SimulationHost({
         return { result: Promise.reject(new Error('unavailable')), cancel: () => {} };
       }
       const request: StudyRunRequest = {
+        independent:options?.independent,
         type: 'run',
         // VS4d: one run of a yaw sweep takes the study at that yaw.
         doc:

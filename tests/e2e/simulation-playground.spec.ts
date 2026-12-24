@@ -3175,3 +3175,93 @@ async function saveGradedReport(
   await expect(panel).not.toContainText('保留');
   return result;
 }
+
+for (const native of [false, true])
+  for (const shape of ['bar', 'multi1'])
+    test(
+      (native ? 'NGSolve' : 'Netgen') + ' edited SIMP independent analysis ' + shape,
+      async ({ page }) => {
+        const bar = shape === 'bar';
+        const dir = bar ? process.env.SIMP_TEST_DIR : process.env.CAD_ROUND_MULTI_DIR;
+        test.skip(
+          !dir || (native && !process.env.FEM_STEP_SERVICE),
+          'SIMP or L STEP and configured solver required',
+        );
+        test.setTimeout(1200000);
+        const { cad } = await openRoundedStudy(page, dir!, shape);
+        const empty = await nativeArtifact(page);
+        const { doc } = optimizationFixture();
+        doc.source = (empty.draft.content as SimulationDocument).source;
+        const body = cad.bodies.find((b) => b.id === doc.source.bodyId)!;
+        const hash = cad.assets.find((a) => a.kind === 'normalized-brep')!.sha256;
+        const pull = doc.loads[0]!;
+        if (pull.kind !== 'force') throw Error('load');
+        for (const [i, load] of [doc.constraints[0]!, pull].entries())
+          if ('targets' in load)
+            for (const t of load.targets) {
+              t.ref.featureId = body.resultFeatureId!;
+              if (!bar) t.ref.hint = { centroid: [33.7589417, 5.8192063, i ? 0 : 5], size: 192 };
+              t.ref.name = [
+                [
+                  'brep',
+                  hash,
+                  [...t.ref.hint.centroid, t.ref.hint.size].map((x) => x.toFixed(7)).join(','),
+                ],
+              ];
+            }
+        doc.name = bar ? 'SIMP 79.60%' : 'L tension';
+        doc.materials[0]!.youngsModulus = bar ? 196000 : 72000;
+        doc.materials[0]!.poissonsRatio = bar ? 0.3 : 0;
+        pull.force = bar ? [620, 0, 0] : [0, 0, -370];
+        doc.mesh.size = bar ? (native ? 3.4 : 17) : native ? 2.4 : 2 * Math.SQRT2;
+        doc.mesh.minSize = doc.mesh.size * (bar && !native ? 0.8 : 0.6);
+        const surface = await saveEndStudy(page, doc, empty);
+        const panel = surface.locator('.simulation-strength-study');
+        await panel
+          .getByText('現在の条件で独立再メッシュ・安全率', { exact: true })
+          .click({ timeout: 180000 });
+        for (const [label, value] of [
+          ['降伏耐力 MPa', '275'],
+          ['脆性引張強度 MPa', '340'],
+          ['要求安全率', '2.5'],
+          ['強度の出典', 'Synthetic test data'],
+          ['温度・使用条件', '20°C, static tension'],
+        ])
+          await panel.getByLabel(label).fill(value);
+        await panel.getByRole('checkbox').check();
+        if (native) {
+          await panel.getByText('曲面STEPのサーバー解析').click({ timeout: 15000 });
+          await panel.getByRole('button', { name: 'STEPを送信してNGSolveで再解析' }).click();
+        } else await panel.getByRole('button', { name: '現在のスタディを再解析' }).click();
+        await expect(panel.getByRole('status')).not.toHaveText(/^(解析中|NGSolve [1-4] )/, {
+          timeout: 1000000,
+        });
+        await expect(panel.getByRole('status')).toHaveText('解析完了', { timeout: 5000 });
+        const href = await panel.getByRole('link').getAttribute('href');
+        const data = JSON.parse(decodeURIComponent(href!.split(',')[1]));
+        const { writeFile } = await import('node:fs/promises');
+        await writeFile(test.info().outputPath('result.json'), JSON.stringify(data, null, 2));
+        await panel
+          .locator('summary')
+          .first()
+          .evaluate((el) => el.scrollIntoView({ block: 'start' }));
+        await page.screenshot({ path: test.info().outputPath('editor.png') });
+        await panel.getByRole('link').evaluate((el) => el.scrollIntoView({ block: 'end' }));
+        await page.screenshot({ path: test.info().outputPath('panel.png') });
+        expect(data.holds, JSON.stringify(data.failure ?? data.changes)).toEqual([]);
+        expect(data.levels).toHaveLength(3);
+        expect(data.builds.solver).toContain(native ? 'NGSolve' : 'geometry-fem');
+        expect(data.material).toEqual(doc.materials[0]);
+        expect(data.loads).toEqual(doc.loads);
+        expect(data.constraints).toEqual(doc.constraints);
+        const last = data.levels.at(-1);
+        expect(last.metrics['reaction-force']).toBeCloseTo(bar ? 620 : 370, 3);
+        expect(data.yield.factor).toBeCloseTo(275 / last.metrics['max-von-mises'], 8);
+        expect(data.brittle.factor).toBeCloseTo(340 / last.trace[4], 8);
+        await expect(panel).toContainText(data.yield.factor.toFixed(3));
+        await expect(panel).toContainText(data.brittle.factor.toFixed(3));
+        if (!bar) expect(last.metrics['max-von-mises']).toBeCloseTo(370 / 192, 2);
+        await panel.getByLabel('降伏耐力 MPa').fill('1');
+        await expect(panel).toContainText('判定保留');
+      },
+    );

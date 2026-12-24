@@ -1,4 +1,5 @@
 import { boundaryStudyKey } from './assessment';
+import { IndependentPanel } from './independent-panel';
 import { StrengthPanel } from './strength-panel';
 /**
  * R3e-4a: the structural analysis Surface's settings (docs/cad/r3-analysis.md, 代表操作1): what is
@@ -2085,6 +2086,19 @@ export function SimulationSurface({
             )}
           </div>
           <div className="simulation-panel">
+            {study?.kind === 'linear-static' &&
+              study.idealisation !== 'shell' &&
+              !study.fatigue &&
+              !study.test &&
+              runner?.supportsIndependent &&
+              !readOnly && (
+                <IndependentPanel
+                  key={JSON.stringify([hash, study.id])}
+                  runner={runner}
+                  doc={doc}
+                  study={study}
+                />
+              )}
             {study?.kind === 'linear-static' && optimizationPanel?.(study)}
             {!!ok && (!!ok.others?.length || !!doc.bodies?.length || !!ok.sheet) && (
               <BodiesPanel

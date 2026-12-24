@@ -23,6 +23,7 @@ export interface FemMesherBuild {
 }
 export interface StudyRunRequest {
   type: 'run';
+  independent?: boolean;
   candidate?: boolean;
   topology?: import('./reconstruction').TopologyOptions;
   doc: SimulationDocument;

@@ -57,3 +57,18 @@ A missing mesh or mismatch in either digest fails closed when the cache is
 configured. Geometry and quality are checked again before assembly.
 Keep the service on loopback behind an authenticated same-origin proxy in
 production. Allow for up to 600 seconds per level and do not cache responses.
+
+### Editor STEP study
+
+Set `FEM_STEP_SERVICE=1` for the Vite dev or preview host and point
+`CAD_GRADED_PYTHON` at Python with Gmsh 4.15.1, NGSolve 6.2.2608 and NumPy.
+Use a trusted loopback environment with resource isolation and trusted STEP files.
+This opt-in service accepts uploaded geometry and runs native parsers.
+It is unsuitable for public or untrusted traffic. The editor sends one JSON POST
+to `/__step-study` per level only on explicit submission. The request includes
+the full STEP, SHA-256, material, loads, supports, solver limits and mesh sizes.
+No fixture directory or cached mesh is required. Each call uses a temporary
+directory. Limits include 12 MB JSON, two concurrent jobs, 600 seconds per
+job and 80,000 tetrahedra before elevation. Only unscaled, unmoved single
+solids with fixed faces and face forces, pressures or gravity are supported.
+Gmsh uses its own grading. Local controls and defeaturing are rejected.

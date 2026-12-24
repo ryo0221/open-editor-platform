@@ -5,9 +5,12 @@ import { URL, fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('../fem-mesher/round-auto.py', import.meta.url));
 const liveScript = fileURLToPath(new URL('../fem-mesher/graded-live.py', import.meta.url));
+const stepScript = fileURLToPath(new URL('../fem-mesher/study-step.py', import.meta.url));
 export function roundingHost() {
   let active = 0;
   const handle = async (req, res, live = false) => {
+    const step = live === 'step';
+    if (step) res.setHeader('Cache-Control', 'no-store');
     const fail = (code, message) => {
       res.statusCode = code;
       res.end(JSON.stringify({ error: message }));
@@ -28,14 +31,14 @@ export function roundingHost() {
     try {
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > (live ? 256 : 1500000)) return fail(413, '入力サイズ上限');
+        if (size > (step ? 12000000 : live ? 256 : 1500000)) return fail(413, '入力サイズ上限');
         chunks.push(chunk);
       }
       if (active >= 2) return fail(429, '別の計算が実行中です');
 
       const child = execFile(
         live ? process.env.CAD_GRADED_PYTHON || 'python3' : 'python3',
-        [live ? liveScript : script],
+        [step ? stepScript : live ? liveScript : script],
         {
           timeout: live ? 600000 : 90000,
           maxBuffer: live ? 45000000 : 12000000,
@@ -64,6 +67,8 @@ export function roundingHost() {
   const attach = (server) => {
     if (process.env.SIMP_ROUND_HOST === '1')
       server.middlewares.use('/__simp-round', (req, res) => handle(req, res));
+    if (process.env.FEM_STEP_SERVICE === '1')
+      server.middlewares.use('/__step-study', (req, res) => handle(req, res, 'step'));
     if (process.env.CAD_GRADED_CASES)
       server.middlewares.use('/__graded-solve', (req, res) => handle(req, res, true));
   };

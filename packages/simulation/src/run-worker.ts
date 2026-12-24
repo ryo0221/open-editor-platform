@@ -4,6 +4,7 @@ import {
   cadContentHash,
   insertFacetSolid,
 } from '@editor-platform/cad-core';
+import { independentInputs } from './independent';
 import { reanalysis } from './reanalysis';
 /**
  * R3e-4c: the browser Worker that runs one study (docs/cad/r3-analysis.md: heavy work in a
@@ -100,7 +101,12 @@ scope.onmessage = async (event) => {
       loadVerifiedMesher(r.mesher),
     ]);
     let reference: import('./facet-mesh').FacetReference | undefined;
-    if (r.mesher.referenceHash && r.doc.mesh.facetToleranceMm === 0 && kind === 'linear-static') {
+    if (
+      !r.independent &&
+      r.mesher.referenceHash &&
+      r.doc.mesh.facetToleranceMm === 0 &&
+      kind === 'linear-static'
+    ) {
       const response = await fetch('/fem-mesher/reference.json', { credentials: 'same-origin' });
       if (!response.ok) throw Error('reference-unavailable');
       const bytes = await response.arrayBuffer();
@@ -126,13 +132,14 @@ scope.onmessage = async (event) => {
     }
     let resolved: ElasticInput | undefined;
     const run = await runStudy(
-      r.doc,
+      r.independent ? independentInputs(r.doc, r.studyId) : r.doc,
       r.cad,
       r.cadContentHash,
       r.studyId,
       table,
       {
         reference,
+        independent: r.independent,
         onStaticInput: (input) => {
           if (r.topology) resolved = input;
         },
