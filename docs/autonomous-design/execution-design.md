@@ -1,6 +1,6 @@
 # AI自律設計デモ：設計記録の共通仕様と設計実行（トラックB）の設計
 
-設計の版 3（Codexレビュー1回目と Ryo の設計レビューを反映）、2026-12-24 JST。元の main は `ca0d5fb`。対象は #302 のうち #303（B・C共通）と #304〜#307（トラックB）。
+設計の版 4（Codexレビュー1回目と Ryo の設計レビュー2回を反映）、2026-12-24 JST。元の main は `ca0d5fb`。対象は #302 のうち #303（B・C共通）と #304〜#307（トラックB）。
 この文書は提案段階で、実装はまだ無い。採用後の約束は実装の段ごとに契約文書へ移す。
 比較表示・履歴再生・採用（#308・#309、トラックC）は 同じディレクトリの `comparison-history-design.md`、通しの検証（#310）は別の作業。
 
@@ -160,6 +160,7 @@ interface DesignGeneration {
     status: 'ok' | 'rejected';
     reasons: GeometryReason[];
     volumeMm3: number | null;
+    kernelBuild: string | null; // 体積を測ったカーネル。評価の実行記録の kernelBuild と同じであること
     faces: { role: string; resolved: boolean }[];
   };
   evaluations: DesignEvaluation[]; // 追記のみ。再評価は末尾に足す
@@ -207,8 +208,11 @@ interface DesignEvaluation {
 - `inputHash` は `requirementHash`・候補の `cadContentHash`・候補の解析入力ハッシュ（`simulationInputHash`）・`studyId` をまとめたハッシュ。
 - 判定は純粋関数で決まる。評価はその時の制約（`checks` の `metric`・`bound`・`limit`）と材料値（`judged`）を自分で持つので、要求を後で変えても古い評価の判定は変わらない。
   読み込みでは2段で確かめる。(1) 全ての評価について、`measures`・`judged`・`checks` から再計算した各 `verdict` と全体の `verdict` が保存値と合うこと（自己整合）。
-  (2) `inputHash` が今の値と一致する評価について、`judged.requirementHash` と `checks` の制約が今の要求と同じであること。
-  失効した評価は (1) だけを確かめ、今の要求では再判定しない。どちらかに合わない記録は拒否する。
+  (2) `inputHash` が今の値と一致する評価について、今の要求から直接取った値と照合する: `judged.requirementHash`・`judged.revision`・`judged.yieldMPa`・`judged.densityKgM3` が
+  今の要求の内容ハッシュ・`revision`・`material.yieldMPa`・`material.densityKgM3` と等しく、`checks` の制約（ID・`metric`・`bound`・`limit`）が今の要求の制約と1対1で等しいこと。
+  ハッシュ欄の一致だけでは足りない（`judged` の降伏強さや密度だけを書き換え、安全率・質量・判定を整合させた記録を拒否するため）。
+  失効した評価は (1) だけを確かめ、今の要求では再判定しない。当時の判定はそのまま保持する。どちらかに合わない記録は拒否する。
+  推薦・採用の対象はさらに「確認済み」の要求であること（§2.3）。確認が外れている間は推薦も採用もしない。
 
 | 判定    | 画面の言葉 | 条件                                                                                               |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------- |
@@ -225,14 +229,17 @@ interface DesignEvaluation {
   無ければ `currentEvaluation(record, generationId)` は `undefined` を返す。条件を変えると古い評価は記録に残るが現在の評価ではなくなる（失効）。
   終わらなかった試行は現在の評価にならず、前回の現在の評価をそのまま維持する。試行は実行履歴として記録に残り、`lastAttempt(record, generationId)` で取消・上限を表示できる。
 - `inputHash` は条件の照合だけに使う。同じ実行依頼の重複は `requestId` で見分ける（§5.3）。同じ `inputHash` の終わった評価が複数あってよい。
-- 実求解の `evaluated` は、候補に対応する検証済みの実行記録が必須。`verifiedDesignEvaluation(record, base, generationId, evaluation)` が次を確かめ、合わない記録は読み込み・推薦・採用のどこでも拒否する。
+- 実求解の `evaluated` は、候補に対応する検証済みの実行記録が必須。`verifiedDesignEvaluation(record, resolved, generationId, evaluation)` が次を確かめ、合わない記録は読み込み・推薦・採用のどこでも拒否する。
   - `run` があり、既存の最適化Studyと同じ検査（候補のCADハッシュ・解析入力ハッシュ・`studyId`・段数と要素寸法・`verified`）を通る。
     この検査は `optimization.ts` の内部関数 `verified` を公開して共有する（公開の追加だけで、動作は変えない）。
-  - `measures` の最大変位・最大ミーゼス応力が `run` の最終段の値と一致し、安全率が `judged.yieldMPa` ÷ その応力、質量が `geometry.volumeMm3` × `judged.densityKgM3` × 1e-9 と一致する。
+  - `measures` の最大変位・最大ミーゼス応力が `run` の最終段の値と一致し、安全率が今の要求の `material.yieldMPa` ÷ その応力、質量が体積 × 今の要求の `material.densityKgM3` × 1e-9 と一致する。
+  - 質量の体積は、その候補の信頼できるカーネル評価に結び付ける。Hostが解決した入力 `resolved`（§2.7）の `volumeOf(cadContentHash)` が、候補CADを今のカーネルで評価した体積を返す。
+    `geometry.volumeMm3` がこれと相対 1e-6 以内で一致し、`geometry.kernelBuild` が実行記録の `kernelBuild` と同じであること。Hostが体積を出せない候補は `volume-unverified` で対象外。
+    読み込み（`parseDesignRecord`）はカーネルを動かせないので記録内の整合までを確かめ、カーネルとの照合は推薦・採用の述語で行う。
 - `held` の実行記録は `reference` のままで、値は参考表示だけに使う。
 - `conditionsHash` が違う評価どうしは、同じグラフの線・同じ比較に混ぜない（トラックCの表示規則）。
-- 推薦・採用の対象かどうかは1つの述語 `adoptableGeneration(record, base, generationId)` で決める。条件は、現在の評価があり、`provenance: 'solved'`、`verdict: 'pass'`、
-  `verifiedDesignEvaluation` を通ること。推薦 `recommendDesign(record, base)` はこの述語を満たす世代のうち質量最小のもの。無ければ `{ generationId: null, reason: 'no-passing' }`。
+- 推薦・採用の対象かどうかは1つの述語 `adoptableGeneration(record, resolved, generationId)` で決める。条件は、要求が確認済みで、現在の評価があり、`provenance: 'solved'`、`verdict: 'pass'`、
+  上の (2) の照合と `verifiedDesignEvaluation` を通ること。推薦 `recommendDesign(record, resolved)` はこの述語を満たす世代のうち質量最小のもの。無ければ `{ generationId: null, reason: 'no-passing' }`。
   トラックCの採用可否の表示、§2.7 の採用の準備、Hostの適用直前の確認も同じ述語を使う。
 - 合成の評価（`provenance: 'synthetic'`）は表示専用。推薦・採用・Studyへの写しの対象にならない。
 
@@ -245,37 +252,61 @@ interface DesignEvaluation {
   満たさなければ要求の確認（§3.3）で `conflict` とし、実行に進めない。
 - `limits`: 変位は `max-displacement ≤ 値`、安全率は `max-von-mises ≤ yieldMPa ÷ 安全率` に直す。`minimize` は形式上 `max-displacement`（Studyの最良点は使わない）。
 - `points`: `adoptableGeneration` の検査のうち判定以外（現在の評価・実求解・検証済みの実行記録）を満たす世代だけ。未達の世代も点になるが、既存の `limits` の検査で採用できない。
-  順序は `generations` と同じ。点の番号は必ず共通の `studyPointIndex(record, base, generationId)` で求め、世代の並び番号を使わない（途中に保留・失敗・失効の世代があるとずれる）。
+  順序は `generations` と同じ。点の番号は必ず共通の `studyPointIndex(record, resolved.base, generationId)` で求め、世代の並び番号を使わない（途中に保留・失敗・失効の世代があるとずれる）。
 
 採用はこの写しを `prepareOptimization` に渡す。既存の検査（基準版の照合、実行記録の再確認、制約を満たす点だけ）がそのまま働くので、
 保留・未達・失効の世代は採用の準備で拒否される。
 途中に解析失敗の世代を挟む記録で、`toOptimizationStudy` → `createOptimizationArtifact` → `prepareOptimization` が通ることを実カーネルの試験で確かめる（§5.4）。
 
-一度採用した後は、CADの下書きが `base.cad` と一致しなくなり、`prepareOptimization` の基準照合を通らない。採用後に別の世代を採用する入口として
-`prepareDesignAdoption(record, generationId, coordinator)` を `simulation-core` の設計記録側に置く。
+#### 採用の共通入口
 
-- 対象は `adoptableGeneration` を満たす世代だけ（推薦と同じ述語）。
-- 照合する基準は、`decisions` に採用が無ければ `base.cad`、あればその最後の採用の `cadAfter`。下書きの内容ハッシュがこれと違えば拒否する。
-- 世代の `values` を全設計変数に `setDimensions` で設定する操作を `coordinator.prepare` に渡し、できた候補の内容ハッシュが世代の `cadContentHash` と一致することを確かめる。
-  一致しなければ拒否する（設計変数以外が変わっている）。適用は既存と同じ `coordinator.apply` で、Undo は1回。
-- 最初の採用もこの入口を通してよい。そのときの検査は `prepareOptimization` と同じ結果になる（試験で照合する）。
+採用は、最初も2回目以降も `prepareDesignAdoption(record, resolved, generationId, coordinator)`（`simulation-core` の設計記録側）を通す。
+
+```ts
+interface ResolvedDesignInputs {
+  base: OptimizationBase; // Hostが保存先から読んだ基準のCAD・解析の実体（record.base の版と照合済み）
+  volumeOf(cadContentHash: string): number | undefined; // 候補を今のカーネルで評価した体積（mm³）
+  adopted: { generationId: string; cadAfter: Version; contentHash: string }[]; // decisions の採用のうち、保存先に実在する版
+}
+```
+
+1. `adoptableGeneration(record, resolved, generationId)` を確かめる。中で `toOptimizationStudy` の写しと既存の `optimizationProposal(study, index, base)` を呼ぶので、
+   候補の再生成・候補ハッシュ・検証済みの実行記録・制約の検査は、最初の採用でも再採用でも同じものを共有する。
+2. 下書き（`coordinator.content`）が設計記録の対象CADであること（成果物IDが `base.cad.artifactId`）と、その内容ハッシュが**許される基準**のどれかであることを確かめる。
+   許される基準は次の2種類だけで、任意の過去のハッシュは許さない。
+   - `base.cad.contentHash`（基準版。全ての採用をUndoした状態を含む）。
+   - `resolved.adopted` の各版の内容ハッシュ。`decisions` に `adopted` があり、`cadAfter` が保存先に実在し、その内容ハッシュが当該世代の `cadContentHash` と等しいものに限る。
+3. 下書きが基準版なら既存の `prepareOptimization(study, index, base, coordinator)` をそのまま呼ぶ。
+   採用済みの版なら、同じ操作（全設計変数の `setDimensions`）を `coordinator.prepare` に渡し、できた候補の内容ハッシュが 1. の候補ハッシュと一致することを確かめる（`prepareOptimization` 内と同じ照合）。
+4. 適用は既存と同じ `coordinator.apply(ticket)`。Undo は1回。
+
+これで、基準 → A採用・保存 → B採用・保存 → Undo の後（下書きはAの内容、最後の `cadAfter` はB）でも、Aは採用済みの版なので基準として通り、Bの再採用やCの採用ができる。
+Redo でBに戻った状態も同じ。設計変数以外を編集した下書きは、どの基準のハッシュとも一致しないので `design-adoption-stale` で拒否する。
+採用後に保存していない下書き（`adopted` の記録が無い）は基準に入らない。保存するかUndoしてから次の採用に進む。
+
+試験: 最初の採用が `prepareOptimization` と同じ結果になる。A→B→Undo→再採用、Redo後の採用、無関係な編集の拒否、保存先に無い `cadAfter` の拒否、未保存の採用後の拒否、
+保留・未達・失効・合成の拒否。
 
 適合でない世代の寸法へ戻す操作（復元）は第1版では行わない（2026-12-24 レビューで決定）。`action` は `adopted`・`rejected` の2つで、未達・保留の世代は閲覧と再評価に限る。
 
 ### 2.8 採用・却下の記録
 
 ```ts
-interface DesignDecision {
+type DesignDecision = {
   generationId: string;
-  action: 'adopted' | 'rejected';
   actor: string | null;
   at: string;
   evaluationId: string; // 見て決めた評価
-  cadAfter?: Version; // 採用後のCADの保存が成功した版。保存が成功してからHostが入れる
-}
+} & (
+  | { action: 'adopted'; cadAfter: Version } // 採用後のCADの保存が成功した版。必須
+  | { action: 'rejected' }
+);
 ```
 
-書く条件と画面はトラックCの設計に従う。この文書は置き場所と形だけを決める。
+- `adopted` は、採用を適用したCADの保存が成功した後にだけ追記する。`cadAfter` は必須で、その内容ハッシュは当該世代の `cadContentHash` と等しい。
+  `cadAfter` が無い・ハッシュが違う `adopted` は読み込みで拒否する。保存に失敗したら記録を足さない。
+- 判断履歴は追記のみ。Undoしても消さない（どの版が採用済みかは上の「許される基準」に使う）。
+- 書く条件と画面はトラックCの設計に従う。
 
 ### 2.9 3Dの場
 
@@ -299,6 +330,8 @@ Hostが世代IDと評価IDから取り出す口を持つ。合成例には場が
 - JSON往復で深く等しい。合成例は全て `parseDesignRecord` を通る。
 - 未知の `schemaVersion`・`format`・キー、単位の不一致（例 `unit: 'cm'`、変位に `MPa`）、範囲外の値、存在しない親ID、親子の循環を拒否する。
 - 欠測（`null`）を 0 にした記録、保存された判定が再計算と合わない記録を拒否する。
+- 要求の降伏強さ 275 MPa・応力 100 MPa・要求安全率 3（本来は未達）で、`judged.yieldMPa` を 350 に書き換え、安全率 3.5・適合に整合させた記録を、読み込み・推薦・採用の全てで拒否する。
+  `judged.densityKgM3` と質量を書き換えた記録、`geometry.volumeMm3` をカーネルの評価と違う値にした記録（推薦・採用で拒否）も同じ。失効した評価では当時の値のまま読み込める。
 - 変位 0.4 mm で適合だった評価は、上限を 0.3 mm に変えた後も「上限 0.5 mm で適合」のまま読み込める。現在の評価ではなくなり、同じ世代を再評価すると未達の評価が足される。
 - 取消・上限の試行は現在の評価にならず、その世代はもう一度評価できる。
 - 要求の値・材料強度・荷重・設計範囲のどれかを変えると、全世代の現在の評価が無くなり、推薦も無くなる。古い評価は記録に残る。
