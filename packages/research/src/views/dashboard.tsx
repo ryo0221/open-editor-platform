@@ -505,7 +505,8 @@ export function NamedViewDetails({
   const wanted = JSON.stringify(next);
   const same = !next || wanted === JSON.stringify({ id, label: view.label, ...conditionsOf(view) });
   // Other conditions need another preview: what is stored is what the screen shows.
-  const prepared = preview?.of === wanted ? preview.prepared : undefined;
+  if (preview && preview.of !== wanted) setPreview(undefined);
+  const prepared = preview?.prepared;
   return (
     <>
       <TextField

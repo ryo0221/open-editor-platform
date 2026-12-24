@@ -18,7 +18,8 @@ import { prepareResearchEdit } from '@editor-platform/research-core';
 
 <ResearchSurface
   content={content}
-  inputs={inputs} // an EditorInputs; flush it before saving, Undo or a switch to read-only
+  inputs={inputs} // an EditorInputs; flush it before saving, Undo or a switch to read-only, and
+  // refuse a proposal while it has pending input
   readOnly={readOnly}
   prepareEdit={(edits) => {
     try {

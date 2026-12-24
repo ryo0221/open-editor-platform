@@ -123,7 +123,16 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   });
   const [selected, setSelected] = useState<ResearchAddress>();
   const [cell, setCell] = useState<{ participantId: string; themeId: string }>();
-  const [shown, setShown] = useState<ShownItems>({});
+  const [others, setShown] = useState<ShownItems>({});
+  // The questionnaires shown so far, newest last. When an Undo takes the shown one away, the one
+  // before it returns.
+  const [sheets, setSheets] = useState<string[]>([]);
+  const addSheets = (...ids: string[]) =>
+    setSheets((seen) => [...seen.filter((id) => !ids.includes(id)), ...ids]);
+  const shown: ShownItems = {
+    ...others,
+    questionSet: sheets.filter((id) => content.questionSets.some((s) => s.id === id)).at(-1),
+  };
   const [filters, setFilters] = useState<AttributeFilter[]>([]);
   const [conditions, setConditions] = useState<AggregateConditions>();
   // The newest content, also between an edit and the render that follows it.
@@ -196,10 +205,11 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
         pressing.current = false;
         for (const say of afterPress.current.splice(0)) say();
       });
-    const ends = ['mouseup', 'dragend', 'blur'] as const;
-    for (const type of ends) window.addEventListener(type, end);
+    // A drag ends without a mouseup, and without a dragend when the drop moves its card away.
+    const ends = ['mouseup', 'drop', 'dragend', 'keydown', 'blur'] as const;
+    for (const type of ends) window.addEventListener(type, end, true);
     return () => {
-      for (const type of ends) window.removeEventListener(type, end);
+      for (const type of ends) window.removeEventListener(type, end, true);
     };
   }, []);
   // Why the view still waits after Escape gave up only one of several refused texts.
@@ -348,11 +358,8 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
     // A new version must not replace the one on screen, which was shown only as the last one.
     const sheet = shownBoxes().find(({ name }) => name === 'questionSet')?.id;
     setSelected((at) => at && moveAddress(at, prepared.moves));
-    setShown((items) => {
-      const move = (id: string | undefined) =>
-        id === undefined ? id : moveAddress({ elementId: id }, prepared.moves).elementId;
-      return { ...items, questionSet: move(items.questionSet ?? sheet) };
-    });
+    if (sheet !== undefined)
+      addSheets(...new Set([sheet, moveAddress({ elementId: sheet }, prepared.moves).elementId]));
     return { ok: true };
   };
   /** Bring the container of an element into its view. */
@@ -380,7 +387,9 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   const show = (items: ShownItems): boolean => {
     for (const { box, name, id } of shownBoxes())
       if (items[name] !== undefined && items[name] !== id && holds(box)) return false;
-    setShown((s) => ({ ...s, ...items }));
+    const { questionSet, ...rest } = items;
+    if (questionSet !== undefined) addSheets(questionSet);
+    setShown((s) => ({ ...s, ...rest }));
     return true;
   };
   const select = (to: ResearchTarget | undefined): boolean => {

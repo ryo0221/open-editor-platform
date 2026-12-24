@@ -183,7 +183,8 @@ function Host({ initial, problem }: { initial: Study; problem: string }) {
           ? '提案の後に内容が変わりました。提案を作り直してください'
           : checked.message,
       );
-    if (execute(ready.command)) {
+    // The proposal may take away the field that holds unfinished text.
+    if (attempt(() => inputs.assertNoPendingInput()) && execute(ready.command)) {
       setProposal(undefined);
       setNotice('提案を適用しました');
     }

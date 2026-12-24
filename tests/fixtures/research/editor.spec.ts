@@ -1374,6 +1374,10 @@ test('a preview of new conditions ends when the conditions change', async ({ pag
   await expect(confirm).toBeVisible();
   await choice(conditions, 'クロス軸').selectOption('a:department');
   await expect(confirm).toBeHidden();
+  // It stays closed when the conditions come back.
+  await choice(conditions, 'クロス軸').selectOption('');
+  await expect(confirm).toBeHidden();
+  await choice(conditions, 'クロス軸').selectOption('a:department');
   await update.click();
   await confirm.click();
   expect((await draft(page)).namedViews).toEqual(
@@ -1444,4 +1448,52 @@ test('the reason follows the refused field, and a press after it is not lost', a
   expect(await entries()).toHaveLength(all.length - 1);
   await undo(page).click();
   expect(await entries()).toEqual(all);
+});
+
+test('a refusal around a drag gives its reason at once', async ({ page }) => {
+  await showView(page, 'アフィニティマップ');
+  const theme = (name: string) => region(page, `テーマ ${name}`);
+  await field(surface(page), 'テーマを追加').fill('あ'.repeat(4001));
+  const cards = theme('通知の負担').locator('.research-draggable');
+  const before = await cards.count();
+  await theme('進捗の把握').locator('.research-draggable').first().dragTo(theme('通知の負担'));
+  await expect(cards).toHaveCount(before + 1);
+  await expect(surface(page).locator('.research-main [role=alert]')).toBeVisible();
+});
+
+test('Undo returns to the questionnaire that was shown before', async ({ page }) => {
+  const sheet = region(page, '質問票');
+  const version = choice(sheet, '版').locator('option:checked');
+  const first = (await version.textContent())!;
+  await sheet.getByRole('button', { name: '質問票を追加' }).click();
+  await expect(version).toHaveText(/^新しい質問票/);
+  await choice(sheet, '版').selectOption({ label: first });
+  await sheet.getByRole('button', { name: '次の版を作る' }).click();
+  const next = (await version.textContent())!;
+  expect(next).toContain('次の版');
+  await sheet.getByRole('button', { name: 'この版を確定' }).click();
+  await expect(version).toHaveText(/確定）$/);
+  await undo(page).click();
+  await expect(version).toHaveText(next);
+  await undo(page).click();
+  await expect(version).toHaveText(first);
+});
+
+test('a proposal is not adopted over unfinished text', async ({ page }) => {
+  const name = field(region(page, '質問票'), '質問票の名前');
+  await propose(page, [
+    {
+      type: 'put',
+      collection: 'questionSets',
+      item: { id: 'proposed', label: '提案', state: 'draft', questions: [] },
+    },
+  ]);
+  await name.fill('あ'.repeat(4001));
+  await page.getByRole('button', { name: '提案を適用', exact: true }).click();
+  await expect(hostError(page)).toContainText('Escで取り消してください');
+  await expect(name).toHaveValue('あ'.repeat(4001));
+  await name.press('Escape');
+  await page.getByRole('button', { name: '提案を適用', exact: true }).click();
+  await expect(hostStatus(page)).toHaveText('提案を適用しました');
+  await expect(name).toHaveValue('提案');
 });

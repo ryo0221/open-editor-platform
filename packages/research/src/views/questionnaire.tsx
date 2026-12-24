@@ -184,10 +184,7 @@ export function QuestionnaireView() {
               )}
               <EditButton
                 edits={[{ type: 'remove', collection: 'questionSets', id: set.id }]}
-                onDone={() => {
-                  show({ questionSet: undefined });
-                  select(undefined);
-                }}
+                onDone={() => select(undefined)}
               >
                 {set.state === 'draft' ? '下書きを削除' : '確定版を削除'}
               </EditButton>

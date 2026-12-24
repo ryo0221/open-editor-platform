@@ -27,6 +27,39 @@ const reason = (change: (c: ResearchContent) => unknown) => {
 const nodeHash = (value: unknown) =>
   createHash('sha256').update(canonicalJson(value), 'utf8').digest();
 
+describe('the ends of a scale and of a number range', () => {
+  const draft = (change: Partial<Question>) =>
+    reason((c) => {
+      const question: Question = {
+        id: 'q',
+        lineageId: 'new',
+        text: '',
+        required: false,
+        hypothesisIds: [],
+        type: 'text',
+        ...change,
+      };
+      c.questionSets.push({ id: 'new', label: '', state: 'draft', questions: [question] });
+    });
+  const steps = '質問票 new: 質問 q の尺度は2段階以上11段階以下にしてください';
+  it.each([
+    [0, 1, undefined],
+    [0, 10, undefined],
+    [1, 1, steps],
+    [0, 11, steps],
+    [5, 1, steps],
+  ])('scale %i to %i', (min, max, expected) => {
+    expect(draft({ type: 'scale', scale: { min, max } })).toBe(expected);
+  });
+  it('a number range may be open or a single value, never reversed', () => {
+    expect(draft({ type: 'number', range: { min: 3 } })).toBeUndefined();
+    expect(draft({ type: 'number', range: { min: 3, max: 3 } })).toBeUndefined();
+    expect(draft({ type: 'number', range: { min: 4, max: 3 } })).toBe(
+      '質問票 new: 質問 q の数値の範囲が逆です',
+    );
+  });
+});
+
 describe('certified IDs (K2)', () => {
   it('has fixed values: changing them is a schema change', () => {
     expect(
