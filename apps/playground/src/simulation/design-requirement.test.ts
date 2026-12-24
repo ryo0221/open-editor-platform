@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import {
+  bracketDesignFixture,
+  confirmDesignRequirement,
+  isDesignRequirementConfirmed,
+  requirementConditionsOpen,
+} from '@editor-platform/simulation-core';
+import {
+  baseOf,
+  designFaces,
+  designVariableChoices,
+  keepDesignRecord,
+  recordWithRequirement,
+  storedDesignRecord,
+} from './design-requirement';
+
+const { record, base } = bracketDesignFixture();
+const { revision: _r, confirmation: _c, ...requirement } = record.requirement;
+
+describe('the design record an analysis keeps (#304)', () => {
+  it('takes the faces a requirement may name from the analysed study', () => {
+    const faces = designFaces(base, 'static');
+    expect(faces.map((f) => f.role)).toEqual(['mount-face', 'load-face']);
+    expect(faces[0]!.ref).toEqual(record.protectedRefs[0]!.ref);
+    expect(faces[1]!.ref).toEqual(record.protectedRefs[3]!.ref);
+    // What a saved record protects besides (the holes, the mount face's area) is kept.
+    const kept = designFaces(base, 'static', record.protectedRefs);
+    expect(kept.map((f) => f.role)).toEqual(['mount-face', 'load-face', 'hole-1', 'hole-2']);
+    expect(kept[0]!.expect).toEqual(record.protectedRefs[0]!.expect);
+    expect(designFaces(base, 'no-such-study')).toEqual([]);
+    // A load on two faces names no single face: the comparison with the analysis reports it.
+    const two = structuredClone(base);
+    const load = two.analysis.loads[0]!;
+    if ('targets' in load) load.targets.push(load.targets[0]!);
+    expect(designFaces(two, 'static').map((f) => f.role)).toEqual(['mount-face']);
+  });
+
+  it('offers the CAD’s lengths as variables and keeps saved ranges', () => {
+    expect(designVariableChoices(base)).toEqual([
+      { parameterId: 't', name: '板厚', unit: 'mm', min: 3, max: 10, initial: 4, enabled: true },
+      {
+        parameterId: 'rib',
+        name: 'リブ厚',
+        unit: 'mm',
+        min: 2.25,
+        max: 7.5,
+        initial: 3,
+        enabled: true,
+      },
+      { parameterId: 'r', name: '隅R', unit: 'mm', min: 1.5, max: 5, initial: 2, enabled: true },
+    ]);
+    const saved = designVariableChoices(base, [record.variables[1]!]);
+    expect(saved.map((v) => [v.parameterId, v.enabled, v.max])).toEqual([
+      ['t', false, 10],
+      ['rib', true, 10],
+      ['r', false, 5],
+    ]);
+  });
+
+  it('keeps each save as an immutable version and refuses what is no design record', async () => {
+    const first = recordWithRequirement(
+      undefined,
+      requirement,
+      record.variables,
+      designFaces(base, 'static'),
+      baseOf(base, 'static'),
+    );
+    expect(first.base).toEqual(record.base);
+    expect(requirementConditionsOpen(first, base)).toEqual([]);
+    const analysis = { name: 'Bracket analysis' } as Parameters<typeof keepDesignRecord>[0];
+    const one = await keepDesignRecord(
+      analysis,
+      confirmDesignRequirement(first, null, '2026-12-24T12:00:00Z'),
+    );
+    expect(one.designRecord).toMatchObject({
+      kind: 'cad-design-record',
+      name: 'Bracket analysis · 設計記録',
+    });
+    expect(isDesignRequirementConfirmed(storedDesignRecord(one)!)).toBe(true);
+    const edited = recordWithRequirement(
+      storedDesignRecord(one),
+      {
+        ...requirement,
+        constraints: [{ ...requirement.constraints[0]!, value: 0.4 }, requirement.constraints[1]!],
+      },
+      record.variables,
+      designFaces(base, 'static'),
+      baseOf(base, 'static'),
+    );
+    expect(edited.requirement).toMatchObject({ revision: 2, confirmation: null });
+    const two = await keepDesignRecord(one, edited);
+    expect(two.designRecord!.versions).toHaveLength(2);
+    expect(two.designRecord!.versions[0]).toBe(one.designRecord!.versions[0]);
+    expect(isDesignRequirementConfirmed(storedDesignRecord(two)!)).toBe(false);
+
+    const broken = structuredClone(edited);
+    (broken.requirement.material as { yieldMPa: unknown }).yieldMPa = '275';
+    await expect(keepDesignRecord(one, broken)).rejects.toThrow('design-record');
+    const stored = structuredClone(two);
+    (stored.designRecord!.versions[1]!.content as { units: string }).units = 'inch';
+    // A kept version that no longer reads as a design record is not used.
+    expect(storedDesignRecord(stored)).toBeUndefined();
+  });
+});

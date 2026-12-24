@@ -14,6 +14,7 @@ import {
   type CadTopologyRef,
 } from '@editor-platform/cad-core';
 import {
+  bracketDesignFixture,
   optimizationFixture,
   applySimulationOperation,
   f98SealSimulation,
@@ -1476,7 +1477,11 @@ function twoBars(colors: [string, string] = ['#9aa4b1', '#9aa4b1'], variable = f
       id: `${id}-profile`,
       name: `${id} outline`,
       plane: { origin: position(x, 0, 0), orientation: identityQuaternion() },
-      shape: { type: 'rectangle' as const, width: variable && id === 'right' ? { parameterId: 'span' } : mm(100), height: mm(20) },
+      shape: {
+        type: 'rectangle' as const,
+        width: variable && id === 'right' ? { parameterId: 'span' } : mm(100),
+        height: mm(20),
+      },
     },
     feature: {
       id: `${id}-extrude`,
@@ -3748,3 +3753,153 @@ for (const conformal of ['chain', true, false])
         .screenshot({ path: test.info().outputPath('joint.png') });
     },
   );
+
+// #304 (docs/autonomous-design/execution-design.md §3): the requirement of the bracket is read
+// from the user's text, shown beside it, completed, compared with the analysis, confirmed and
+// saved; it comes back after a reload and an edit removes the confirmation.
+test('read, complete and confirm the design requirement of the bracket (#304)', async ({
+  page,
+}) => {
+  test.setTimeout(600_000);
+  const { base, record } = bracketDesignFixture();
+  const surface = await analysePlate(page, base.cad);
+  await expect(surface.getByText('Click faces in the view to select them.')).toBeVisible({
+    timeout: 90_000,
+  });
+  const empty = await nativeArtifact(page);
+  const doc = structuredClone(base.analysis);
+  doc.source = (empty.draft.content as SimulationDocument).source;
+  await importJson(page, 'bracket-analysis.json', {
+    ...empty,
+    name: 'Bracket analysis',
+    draft: { ...empty.draft, content: doc },
+  });
+  await expect(page.getByLabel('Artifact name')).toHaveValue('Bracket analysis');
+  await save(page, 1);
+  const panel = surface.locator('.design-requirement');
+  const open = async () => {
+    await expect(panel).toBeVisible({ timeout: 300_000 });
+    await panel.getByText('設計要求', { exact: true }).click();
+  };
+  await open();
+  const state = panel.getByRole('status', { name: '設計要求の状態' });
+  const todo = panel.getByRole('list', { name: '未確定の項目' }).getByRole('listitem');
+  const confirm = panel.getByRole('button', { name: '確認して保存' });
+  await expect(state).toHaveText('未確認（まだ保存していません）');
+  await expect(confirm).toBeDisabled();
+
+  await panel.getByLabel('要求文').fill(record.requirement.sourceText);
+  await panel.getByRole('button', { name: '要求を読み取る' }).click();
+  await expect(panel.getByLabel('最大変位 以下')).toHaveValue('0.5');
+  await expect(panel.getByLabel('降伏安全率 以上')).toHaveValue('3');
+  await expect(panel.getByLabel('荷重1 大きさ')).toHaveValue('500');
+  await expect(panel.getByLabel('荷重1 向き x')).toHaveValue('1');
+  await expect(panel.getByLabel('荷重1 面')).toHaveValue('load-face');
+  await expect(panel.getByLabel('取付1 面（固定）')).toHaveValue('mount-face');
+  await expect(panel.getByRole('checkbox', { name: '目的: 質量を最小にする' })).toBeChecked();
+  // The text beside the items, with the places they were read from.
+  await expect(panel.getByLabel('原文').locator('mark')).toHaveText([
+    '+x方向500 N',
+    '変位は0.5 mm以下',
+    '安全率は3以上',
+  ]);
+  await panel.getByLabel('最大変位 以下').focus();
+  await expect(panel.locator('mark.design-active')).toHaveText('変位は0.5 mm以下');
+  // The material's name brings no values: they are asked for and nothing can be confirmed.
+  await expect(todo).toHaveText([
+    '不足 ヤング率がありません',
+    '不足 ポアソン比がありません',
+    '不足 密度がありません',
+    '不足 降伏強さがありません',
+    '不足 強度の出典がありません',
+  ]);
+  await expect(confirm).toBeDisabled();
+  await panel.getByRole('button', { name: 'A6061-T6 相当の合成試験値を使う' }).click();
+  await expect(panel.getByLabel('降伏強さ')).toHaveValue('275');
+  await expect(panel.getByLabel('強度の出典')).toHaveValue(/合成試験値/);
+  await expect(todo).toHaveCount(0);
+  // A requirement the analysis does not carry is a contradiction.
+  await panel.getByLabel('荷重1 大きさ').fill('600');
+  await expect(todo).toHaveText([/^矛盾 要求の荷重.*解析版の荷重と違います$/]);
+  await expect(confirm).toBeDisabled();
+  await panel.getByLabel('荷重1 大きさ').fill('');
+  await expect(todo).toHaveText(['不足 荷重の大きさがありません']);
+  await panel.getByLabel('荷重1 大きさ').fill('500');
+  await expect(todo).toHaveCount(0);
+  // The variables come from the bracket's dimensions; a range that cannot be is refused.
+  await panel.getByLabel('板厚 上限').fill('2');
+  await expect(todo).toHaveText([/^矛盾 「板厚」の範囲/]);
+  await panel.getByLabel('板厚 上限').fill('10');
+  await panel.getByLabel('リブ厚 下限').fill('2');
+  await panel.getByLabel('リブ厚 上限').fill('10');
+  await panel.getByLabel('隅R 下限').fill('1');
+  await panel.getByLabel('隅R 上限').fill('8');
+  await expect(todo).toHaveCount(0);
+  await confirm.click();
+  await expect(state).toHaveText('確認済み（要求 REQ-1・第 1 版）');
+  await expect(confirm).toBeDisabled();
+  // A tall window for the picture, so the whole panel shows.
+  await page.setViewportSize({ width: 1440, height: 2600 });
+  await page.screenshot({ path: test.info().outputPath('design-requirement.png') });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const kept = async () =>
+    (
+      (await nativeArtifact(page)) as unknown as {
+        designRecord: { versions: { content: typeof record }[] };
+      }
+    ).designRecord.versions;
+  const first = await kept();
+  expect(first).toHaveLength(1);
+  expect(first[0].content.requirement.confirmation).not.toBeNull();
+  expect(first[0].content.requirement.loadCase.loads[0].forceN).toEqual([500, 0, 0]);
+  expect(first[0].content.variables.map((v) => [v.parameterId, v.min, v.max, v.initial])).toEqual([
+    ['t', 3, 10, 4],
+    ['rib', 2, 10, 3],
+    ['r', 1, 8, 2],
+  ]);
+
+  // The confirmed requirement, its text and its items come back after a reload.
+  await page.reload();
+  await open();
+  await expect(state).toHaveText('確認済み（要求 REQ-1・第 1 版）');
+  await expect(panel.getByLabel('要求文')).toHaveValue(record.requirement.sourceText);
+  await expect(panel.getByLabel('最大変位 以下')).toHaveValue('0.5');
+  await expect(panel.getByLabel('材種')).toHaveValue('A6061-T6（合成試験値）');
+  // The load was given by hand since: only the two constraints still point into the text.
+  await expect(panel.getByLabel('原文').locator('mark')).toHaveText([
+    '変位は0.5 mm以下',
+    '安全率は3以上',
+  ]);
+  // An edit removes the confirmation at once, in the saved record too.
+  await panel.getByLabel('最大変位 以下').fill('0.4');
+  await expect(state).toHaveText('未確認（保存済みの要求は確認が外れています）');
+  await expect(panel.getByText('編集したので確認を外しました。')).toBeVisible();
+  const second = await kept();
+  expect(second).toHaveLength(2);
+  expect(second[1].content.requirement.confirmation).toBeNull();
+  expect(second[1].content.requirement.constraints[0].value).toBe(0.5);
+  await confirm.click();
+  await expect(state).toHaveText('確認済み（要求 REQ-1・第 2 版）');
+  const third = await kept();
+  expect(third).toHaveLength(3);
+  expect(third[2].content.requirement.constraints[0].value).toBe(0.4);
+  expect(third[2].content.requirement.revision).toBe(2);
+
+  // On a phone's width the text and the items stand one above the other, nothing runs off.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(state).toBeVisible();
+  const boxes = await panel.locator('.design-columns > fieldset').evaluateAll((list) =>
+    list.map((e) => {
+      const r = e.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top };
+    }),
+  );
+  expect(boxes).toHaveLength(4);
+  expect(new Set(boxes.map((b) => Math.round(b.left))).size).toBe(1);
+  expect(new Set(boxes.map((b) => Math.round(b.top))).size).toBe(4);
+  expect(Math.max(...boxes.map((b) => b.right))).toBeLessThanOrEqual(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expect(panel.getByLabel('最大変位 以下')).toHaveValue('0.4');
+  await page.setViewportSize({ width: 390, height: 3600 });
+  await page.screenshot({ path: test.info().outputPath('design-requirement-mobile.png') });
+});

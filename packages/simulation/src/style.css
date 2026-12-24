@@ -311,6 +311,50 @@
   }
 }
 
+/* #304: the requirement text beside its items; one column where the panel is narrow. */
+.design-requirement .design-columns {
+  display: grid;
+  /* Side by side where the panel is wide enough for two readable columns. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 10px;
+  align-items: start;
+}
+.design-requirement .design-item {
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid var(--line, #d0d5dd);
+  padding-top: 6px;
+}
+.design-requirement .simulation-field {
+  grid-template-columns: minmax(0, 1fr) minmax(90px, 160px);
+}
+.design-requirement .simulation-field-wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+.design-requirement button {
+  margin: 0 6px 6px 0;
+}
+.design-requirement .design-source {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.7;
+}
+.design-requirement mark {
+  background: #fef0c7;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+.design-requirement mark.design-active {
+  outline: 2px solid var(--accent, #2563eb);
+}
+.design-requirement .design-open {
+  margin: 0;
+  padding-left: 1.2em;
+}
+.design-requirement .design-open li[data-kind='conflict'] strong {
+  color: var(--danger, #b42318);
+}
+
 .simulation-strength {
   min-width: 0;
   overflow-wrap: anywhere;

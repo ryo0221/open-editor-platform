@@ -1,0 +1,665 @@
+import type {
+  DesignConstraint,
+  DesignRecord,
+  DesignRequirement,
+  DesignVariable,
+} from './design-record';
+import { designConditionsIssue } from './design-adoption';
+import type { OptimizationBase } from './optimization';
+
+/**
+ * The requirement of a design record before it is one (execution-design.md §3): what an
+ * extractor read from the user's text, checked and converted, with every value that is missing,
+ * unclear or contradicted listed in `open`. Nothing here calls an AI: the extractor is the Host's
+ * and its output is data that is not trusted.
+ */
+export type RequirementOpen = DesignRequirement['open'][number];
+export interface DraftConstraint {
+  metric: DesignConstraint['metric'];
+  bound: DesignConstraint['bound'];
+  /** Null while the text's value is not usable as it stands. */
+  value: number | null;
+  span?: [number, number];
+}
+export interface DraftLoad {
+  /** The protected face the load acts on. */
+  role: string | null;
+  magnitudeN: number | null;
+  /** Any length: only the direction is read. */
+  direction: [number, number, number] | null;
+  span?: [number, number];
+}
+export interface RequirementDraft {
+  sourceText: string;
+  objective: DesignRequirement['objective'] | null;
+  constraints: DraftConstraint[];
+  loads: DraftLoad[];
+  fixtures: { role: string | null; kind: 'fixed' }[];
+  material: {
+    name: string | null;
+    youngsModulusMPa: number | null;
+    poissonsRatio: number | null;
+    densityKgM3: number | null;
+    yieldMPa: number | null;
+    strengthSource: string | null;
+    conditions: string;
+  };
+  /** What the text itself leaves open (units, wording, a value the text does not say). */
+  open: RequirementOpen[];
+}
+/** What the Host knows besides the text: the faces, the dimensions and the analysis. */
+export interface RequirementContext {
+  /** Roles of the record's protected faces a load or a fixture may name. */
+  roles: string[];
+  variables: DesignVariable[];
+  /** Length parameters of the base CAD (mm) a variable may name. */
+  parameters: { id: string; valueMm: number }[];
+}
+export type RequirementIssue = { path: string; code: string };
+/** The Host's replaceable reader of the user's text. Its result is checked, never trusted. */
+export type RequirementExtractor = (text: string) => Promise<unknown>;
+
+export const emptyRequirementDraft = (sourceText: string): RequirementDraft => ({
+  sourceText,
+  objective: null,
+  constraints: [],
+  loads: [],
+  fixtures: [],
+  material: {
+    name: null,
+    youngsModulusMPa: null,
+    poissonsRatio: null,
+    densityKgM3: null,
+    yieldMPa: null,
+    strengthSource: null,
+    conditions: '',
+  },
+  open: [],
+});
+
+type Dimension = 'force' | 'length' | 'pressure' | 'density' | 'ratio';
+// §3.2: only these are converted. A unit of another system is shown and asked about.
+const factors: Record<Dimension, Record<string, number>> = {
+  force: { N: 1, kN: 1000 },
+  length: { mm: 1, cm: 10, m: 1000, µm: 0.001, μm: 0.001, um: 0.001 },
+  pressure: { MPa: 1, GPa: 1000, 'N/mm²': 1, 'N/mm2': 1, 'N/mm^2': 1 },
+  density: { 'kg/m³': 1, 'kg/m3': 1, 'kg/m^3': 1, 'g/cm³': 1000, 'g/cm3': 1000, 'g/cm^3': 1000 },
+  ratio: { '': 1, '1': 1, 倍: 1 },
+};
+const halfWidth = (s: string) =>
+  s
+    .replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/\u3000/g, ' ')
+    .replace(/[−–—]/g, '-');
+/**
+ * A value in the record's unit, or why not. A mass given as a load is never turned into a force
+ * here (no 9.80665): the user says which it is.
+ */
+export function convertQuantity(
+  value: number,
+  unit: string,
+  dimension: Dimension,
+): { ok: true; value: number } | { ok: false; reason: 'ambiguous' | 'missing' } {
+  const u = halfWidth(unit).trim();
+  if (!Number.isFinite(value)) return { ok: false, reason: 'missing' };
+  if (!u && dimension !== 'ratio') return { ok: false, reason: 'ambiguous' };
+  const factor = factors[dimension][u];
+  // Rounded past the noise of the multiplication (0.05 cm is 0.5 mm, not 0.5000000000000001).
+  return factor === undefined
+    ? { ok: false, reason: 'ambiguous' }
+    : { ok: true, value: Number((value * factor).toPrecision(12)) };
+}
+
+const points = (text: string) => [...text];
+const slice = (text: string, [from, to]: [number, number]) => points(text).slice(from, to).join('');
+const numbersIn = (text: string) =>
+  [...halfWidth(text).matchAll(/[-+]?(?:\d[\d,]*\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi)].map((m) =>
+    Number(m[0].replaceAll(',', '')),
+  );
+const vague = /約|程度|くらい|ぐらい|ほど|前後|およそ|ほぼ|about|around|approx/i;
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isVector = (v: unknown): v is [number, number, number] =>
+  Array.isArray(v) && v.length === 3 && v.every(isNumber);
+
+/**
+ * The extractor's JSON as a draft. Anything outside the schema (an unknown key, a wrong type, a
+ * number that is no number, a span outside the text) refuses the whole result: `draft` is then
+ * absent and the user fills the items by hand. Inside the schema, every number is read again
+ * from the text at its span; one the text does not say there is a `conflict`, and the value is
+ * dropped.
+ */
+export function parseRequirementDraft(
+  sourceText: string,
+  raw: unknown,
+): { draft?: RequirementDraft; issues: RequirementIssue[] } {
+  const issues: RequirementIssue[] = [];
+  const length = points(sourceText).length;
+  const draft = emptyRequirementDraft(sourceText);
+  const bad = (path: string, code: string) => void issues.push({ path, code });
+  const keys = (v: unknown, path: string, known: string[]): v is Record<string, unknown> => {
+    if (!isRecord(v)) return (bad(path, 'object'), false);
+    for (const key of Object.keys(v))
+      if (!known.includes(key)) bad(`${path}.${key}`, 'unknown-key');
+    return true;
+  };
+  const span = (v: unknown, path: string): [number, number] | undefined => {
+    if (v === undefined) return undefined;
+    if (
+      !Array.isArray(v) ||
+      v.length !== 2 ||
+      !v.every((n) => Number.isInteger(n)) ||
+      v[0] < 0 ||
+      v[1] <= v[0] ||
+      v[1] > length
+    )
+      return (bad(path, 'span'), undefined);
+    return [v[0], v[1]];
+  };
+  const text = (v: unknown, path: string): string | null => {
+    if (v === undefined || v === null) return null;
+    if (typeof v !== 'string') return (bad(path, 'value'), null);
+    return v.trim() || null;
+  };
+  const open = (field: string, kind: RequirementOpen['kind'], detail: string) =>
+    void draft.open.push({ field, kind, detail });
+  /** `{ value, unit, span }` in the record's unit, or null with the reason in `open`. */
+  const quantity = (
+    v: unknown,
+    path: string,
+    field: string,
+    dimension: Dimension,
+  ): { value: number | null; span?: [number, number] } => {
+    if (v === undefined || v === null) return { value: null };
+    if (!keys(v, path, ['value', 'unit', 'span'])) return { value: null };
+    const at = span(v.span, `${path}.span`);
+    if (!isNumber(v.value)) return (bad(`${path}.value`, 'value'), { value: null });
+    if (v.unit !== undefined && typeof v.unit !== 'string')
+      return (bad(`${path}.unit`, 'value'), { value: null });
+    const unit = v.unit ?? '';
+    const said = at ? slice(sourceText, at) : undefined;
+    if (said !== undefined && !numbersIn(said).includes(v.value)) {
+      open(field, 'conflict', `原文「${said}」に ${v.value} がありません`);
+      return { value: null, span: at };
+    }
+    if (said !== undefined && vague.test(said)) {
+      open(field, 'ambiguous', `「${said}」は値が定まりません`);
+      return { value: null, span: at };
+    }
+    const converted = convertQuantity(v.value, unit, dimension);
+    if (!converted.ok) {
+      open(
+        field,
+        'ambiguous',
+        unit
+          ? `${v.value} ${unit} は換算しません。値と単位を確かめてください`
+          : `${v.value} に単位がありません`,
+      );
+      return { value: null, span: at };
+    }
+    if (!(converted.value > 0)) {
+      open(field, 'conflict', `${v.value} ${unit} は正の値ではありません`);
+      return { value: null, span: at };
+    }
+    return { value: converted.value, span: at };
+  };
+
+  if (
+    !keys(raw, '$', ['objective', 'constraints', 'loads', 'fixtures', 'material']) ||
+    issues.length
+  )
+    return { issues };
+  if (raw.objective !== undefined && raw.objective !== null) {
+    if (keys(raw.objective, '$.objective', ['metric', 'sense', 'span'])) {
+      span(raw.objective.span, '$.objective.span');
+      if (raw.objective.metric !== 'mass' || raw.objective.sense !== 'minimize')
+        bad('$.objective', 'value');
+      else draft.objective = { metric: 'mass', sense: 'minimize' };
+    }
+  }
+  const list = (v: unknown, path: string): unknown[] => {
+    if (v === undefined) return [];
+    if (!Array.isArray(v)) return (bad(path, 'list'), []);
+    if (v.length > 16) return (bad(path, 'list'), []);
+    return v;
+  };
+  list(raw.constraints, '$.constraints').forEach((c, i) => {
+    const path = `$.constraints[${i}]`;
+    if (!keys(c, path, ['metric', 'bound', 'value', 'unit', 'span'])) return;
+    const displacement = c.metric === 'max-displacement';
+    if (!displacement && c.metric !== 'yield-safety-factor') return bad(`${path}.metric`, 'value');
+    if (c.bound !== 'max' && c.bound !== 'min') return bad(`${path}.bound`, 'value');
+    const field = `constraints[${draft.constraints.length}].value`;
+    const q = quantity(
+      { value: c.value, unit: c.unit, span: c.span },
+      path,
+      field,
+      displacement ? 'length' : 'ratio',
+    );
+    // §2: a displacement is an upper bound and a safety factor a lower bound, nothing else.
+    const bound = displacement ? 'max' : 'min';
+    if (c.bound !== bound && q.value !== null) {
+      open(
+        field,
+        'ambiguous',
+        displacement ? '変位は上限（以下）だけを読みます' : '安全率は下限（以上）だけを読みます',
+      );
+      q.value = null;
+    }
+    draft.constraints.push({
+      metric: displacement ? 'max-displacement' : 'yield-safety-factor',
+      bound,
+      value: q.value,
+      ...spanOf(q.span),
+    });
+  });
+  list(raw.loads, '$.loads').forEach((l, i) => {
+    const path = `$.loads[${i}]`;
+    if (!keys(l, path, ['role', 'value', 'unit', 'direction', 'span'])) return;
+    const n = draft.loads.length;
+    const q = quantity(
+      { value: l.value, unit: l.unit, span: l.span },
+      path,
+      `loads[${n}].magnitudeN`,
+      'force',
+    );
+    let direction: DraftLoad['direction'] = null;
+    if (l.direction !== undefined && l.direction !== null) {
+      if (!isVector(l.direction) || !l.direction.some((x) => x !== 0))
+        bad(`${path}.direction`, 'value');
+      else direction = l.direction;
+    }
+    draft.loads.push({
+      role: text(l.role, `${path}.role`),
+      magnitudeN: q.value,
+      direction,
+      ...spanOf(q.span),
+    });
+  });
+  list(raw.fixtures, '$.fixtures').forEach((f, i) => {
+    const path = `$.fixtures[${i}]`;
+    if (!keys(f, path, ['role', 'kind', 'span'])) return;
+    span(f.span, `${path}.span`);
+    if (f.kind !== 'fixed') return bad(`${path}.kind`, 'value');
+    draft.fixtures.push({ role: text(f.role, `${path}.role`), kind: 'fixed' });
+  });
+  if (raw.material !== undefined && raw.material !== null) {
+    const m = raw.material;
+    if (
+      keys(m, '$.material', [
+        'name',
+        'youngsModulus',
+        'poissonsRatio',
+        'density',
+        'yield',
+        'strengthSource',
+        'conditions',
+      ])
+    ) {
+      const of = (key: string, field: string, dimension: Dimension) =>
+        quantity(m[key], `$.material.${key}`, `material.${field}`, dimension).value;
+      draft.material = {
+        name: text(m.name, '$.material.name'),
+        youngsModulusMPa: of('youngsModulus', 'youngsModulusMPa', 'pressure'),
+        poissonsRatio: of('poissonsRatio', 'poissonsRatio', 'ratio'),
+        densityKgM3: of('density', 'densityKgM3', 'density'),
+        yieldMPa: of('yield', 'yieldMPa', 'pressure'),
+        strengthSource: text(m.strengthSource, '$.material.strengthSource'),
+        conditions: text(m.conditions, '$.material.conditions') ?? '',
+      };
+    }
+  }
+  return issues.length ? { issues } : { draft, issues };
+}
+const spanOf = (span?: [number, number]) => (span ? { span } : {});
+
+const unit = (v: [number, number, number]): [number, number, number] => {
+  const n = Math.hypot(...v);
+  return [v[0] / n, v[1] / n, v[2] / n];
+};
+const forceOf = (l: DraftLoad): [number, number, number] | null =>
+  l.magnitudeN !== null && l.direction
+    ? (unit(l.direction).map((x) => Number((x * l.magnitudeN!).toPrecision(12)) + 0) as [
+        number,
+        number,
+        number,
+      ])
+    : null;
+
+/**
+ * Everything that keeps the draft from being confirmed (§3.3): what the text left open and is
+ * still not given, what is missing, two values for one item, variables outside their dimension.
+ * The comparison with the analysis is `requirementConditionsOpen`, once a record can be made.
+ */
+export function requirementDraftOpen(
+  draft: RequirementDraft,
+  context: RequirementContext,
+): RequirementOpen[] {
+  const out: RequirementOpen[] = [];
+  const add = (field: string, kind: RequirementOpen['kind'], detail: string) =>
+    void out.push({ field, kind, detail });
+  const missing = (field: string, detail: string) => add(field, 'missing', detail);
+  // An item the text left open stays open until the user gives its value.
+  const given = (field: string): boolean => {
+    const m = /^(constraints|loads)\[(\d+)\]\.(\w+)$/.exec(field);
+    if (m) {
+      const item = (draft[m[1] as 'constraints' | 'loads'] as unknown as Record<string, unknown>[])[
+        Number(m[2])
+      ];
+      return item?.[m[3]!] !== null && item?.[m[3]!] !== undefined;
+    }
+    const k = /^material\.(\w+)$/.exec(field);
+    return !!k && draft.material[k[1] as keyof RequirementDraft['material']] !== null;
+  };
+  for (const o of draft.open) if (!given(o.field)) out.push({ ...o });
+  const open = (field: string) => out.some((o) => o.field === field);
+
+  if (!draft.objective) missing('objective', '目的（質量の最小化）がありません');
+  if (!draft.constraints.length) missing('constraints', '制約がありません');
+  draft.constraints.forEach((c, i) => {
+    const field = `constraints[${i}].value`;
+    if (c.value === null) {
+      if (!open(field)) missing(field, '制約の値がありません');
+    } else if (!(c.value > 0)) add(field, 'conflict', '制約の値は正の数です');
+    const first = draft.constraints.findIndex((d) => d.metric === c.metric);
+    if (first < i)
+      add(
+        `constraints[${i}]`,
+        'conflict',
+        draft.constraints[first]!.value === c.value
+          ? '同じ項目の制約が2つあります'
+          : `同じ項目に2つの値があります（${draft.constraints[first]!.value ?? '未定'} と ${c.value ?? '未定'}）`,
+      );
+  });
+  if (!draft.loads.length) missing('loads', '荷重がありません');
+  draft.loads.forEach((l, i) => {
+    if (l.magnitudeN === null) {
+      if (!open(`loads[${i}].magnitudeN`))
+        missing(`loads[${i}].magnitudeN`, '荷重の大きさがありません');
+    } else if (!(l.magnitudeN > 0))
+      add(`loads[${i}].magnitudeN`, 'conflict', '荷重の大きさは正の数です');
+    if (!l.direction) missing(`loads[${i}].direction`, '荷重の向きがありません');
+    if (!l.role) missing(`loads[${i}].role`, '荷重面がありません');
+    else if (!context.roles.includes(l.role))
+      add(`loads[${i}].role`, 'conflict', `面「${l.role}」は保護する面にありません`);
+    else if (draft.loads.findIndex((d) => d.role === l.role) < i)
+      add(`loads[${i}].role`, 'conflict', '同じ面に荷重が2つあります');
+  });
+  if (!draft.fixtures.length) missing('fixtures', '取付（拘束）面がありません');
+  draft.fixtures.forEach((f, i) => {
+    if (!f.role) missing(`fixtures[${i}].role`, '取付（拘束）面がありません');
+    else if (!context.roles.includes(f.role))
+      add(`fixtures[${i}].role`, 'conflict', `面「${f.role}」は保護する面にありません`);
+    else if (draft.fixtures.findIndex((d) => d.role === f.role) < i)
+      add(`fixtures[${i}].role`, 'conflict', '同じ面に取付が2つあります');
+  });
+  const m = draft.material;
+  const need = (key: keyof RequirementDraft['material'], label: string) => {
+    if (m[key] === null && !open(`material.${key}`))
+      missing(`material.${key}`, `${label}がありません`);
+  };
+  need('name', '材種');
+  need('youngsModulusMPa', 'ヤング率');
+  need('poissonsRatio', 'ポアソン比');
+  need('densityKgM3', '密度');
+  need('yieldMPa', '降伏強さ');
+  need('strengthSource', '強度の出典');
+  if (m.poissonsRatio !== null && !(m.poissonsRatio > 0 && m.poissonsRatio < 0.5))
+    add('material.poissonsRatio', 'conflict', 'ポアソン比は 0 より大きく 0.5 より小さい値です');
+  for (const key of ['youngsModulusMPa', 'densityKgM3', 'yieldMPa'] as const)
+    if (m[key] !== null && !(m[key]! > 0)) add(`material.${key}`, 'conflict', '正の数です');
+
+  if (!context.variables.length) missing('variables', '設計変数がありません');
+  if (context.variables.length > 8) add('variables', 'conflict', '設計変数は8個までです');
+  context.variables.forEach((v, i) => {
+    const field = `variables[${i}]`;
+    if (!context.parameters.some((p) => p.id === v.parameterId))
+      return add(field, 'conflict', `寸法「${v.parameterId}」が基準CADにありません`);
+    if (context.variables.findIndex((d) => d.parameterId === v.parameterId) < i)
+      return add(field, 'conflict', `寸法「${v.parameterId}」が2回あります`);
+    if (![v.min, v.max, v.initial].every(Number.isFinite))
+      return missing(field, `「${v.name}」の範囲がありません`);
+    if (!(v.min > 0) || v.min >= v.max)
+      return add(field, 'conflict', `「${v.name}」の範囲（${v.min}〜${v.max} mm）が成り立ちません`);
+    if (v.initial < v.min || v.initial > v.max)
+      add(field, 'conflict', `「${v.name}」の初期値 ${v.initial} mm が範囲の外です`);
+  });
+  return out;
+}
+
+export const defaultDesignLimits: DesignRequirement['limits'] = Object.freeze({
+  generations: 8,
+  evaluations: 16,
+  secondsPerEvaluation: 300,
+});
+
+/**
+ * The draft as the requirement of a record, with nothing open and not confirmed; undefined while
+ * `requirementDraftOpen` lists anything. `previous` keeps the identity of a requirement being
+ * edited (its id and limits; the revision is the record's business, `updateDesignRequirement`).
+ */
+export function requirementFromDraft(
+  draft: RequirementDraft,
+  context: RequirementContext,
+  previous?: Pick<DesignRequirement, 'id' | 'limits' | 'loadCase'>,
+): Omit<DesignRequirement, 'revision' | 'confirmation'> | undefined {
+  if (requirementDraftOpen(draft, context).length) return undefined;
+  const m = draft.material;
+  return {
+    id: previous?.id ?? 'REQ-1',
+    sourceText: draft.sourceText,
+    objective: draft.objective!,
+    constraints: draft.constraints.map((c) => ({
+      id: c.metric === 'max-displacement' ? 'C-disp' : 'C-sf',
+      metric: c.metric,
+      bound: c.bound,
+      value: c.value!,
+      unit: c.metric === 'max-displacement' ? ('mm' as const) : ('1' as const),
+      ...spanOf(c.span),
+    })),
+    loadCase: {
+      id: previous?.loadCase.id ?? 'LC-1',
+      loads: draft.loads.map((l) => ({ role: l.role!, forceN: forceOf(l)!, ...spanOf(l.span) })),
+      fixtures: draft.fixtures.map((f) => ({ role: f.role!, kind: f.kind })),
+    },
+    material: {
+      name: m.name!,
+      youngsModulusMPa: m.youngsModulusMPa!,
+      poissonsRatio: m.poissonsRatio!,
+      densityKgM3: m.densityKgM3!,
+      yieldMPa: m.yieldMPa!,
+      strengthSource: m.strengthSource!,
+      conditions: m.conditions,
+    },
+    limits: { ...(previous?.limits ?? defaultDesignLimits) },
+    open: [],
+  };
+}
+
+/** A saved requirement as a draft again, to show and edit it. */
+export function draftFromRequirement(requirement: DesignRequirement): RequirementDraft {
+  return {
+    sourceText: requirement.sourceText,
+    objective: { ...requirement.objective },
+    constraints: requirement.constraints.map((c) => ({
+      metric: c.metric,
+      bound: c.bound,
+      value: c.value,
+      ...spanOf(c.span),
+    })),
+    loads: requirement.loadCase.loads.map((l) => ({
+      role: l.role,
+      magnitudeN: Number(Math.hypot(...l.forceN).toPrecision(12)),
+      direction: unit(l.forceN).map((x) => Number(x.toPrecision(12)) + 0) as [
+        number,
+        number,
+        number,
+      ],
+      ...spanOf(l.span),
+    })),
+    fixtures: requirement.loadCase.fixtures.map((f) => ({ ...f })),
+    material: { ...requirement.material },
+    open: requirement.open.map((o) => ({ ...o })),
+  };
+}
+
+const conditionDetails: Record<string, string> = {
+  study:
+    '対象の解析が線形静解析でないか、最大変位と最大ミーゼス応力の収束確認（2水準以上）がありません',
+  material: '要求の材料（ヤング率・ポアソン比・密度）が解析版の材料と違います',
+  loads: '要求の荷重（面・向き・大きさ）が解析版の荷重と違います',
+  fixtures: '要求の取付（拘束）が解析版の拘束と違います',
+};
+/**
+ * §3.3: the requirement against the analysis it will be judged on (`designConditionsIssue`, the
+ * check the evaluations and the adoption use). Empty when they agree.
+ */
+export function requirementConditionsOpen(
+  record: DesignRecord,
+  base: OptimizationBase,
+): RequirementOpen[] {
+  const issue = designConditionsIssue(record, base);
+  return issue
+    ? [
+        {
+          field: issue === 'study' ? 'base.studyId' : issue === 'material' ? 'material' : issue,
+          kind: 'conflict',
+          detail: conditionDetails[issue] ?? issue,
+        },
+      ]
+    : [];
+}
+
+const directions: [RegExp, [number, number, number]][] = [
+  [/[+＋]\s*[xXｘＸ]|[xXｘＸ]\s*(?:軸)?\s*(?:の)?(?:正|プラス)/, [1, 0, 0]],
+  [/[-−ー－]\s*[xXｘＸ]|[xXｘＸ]\s*(?:軸)?\s*(?:の)?(?:負|マイナス)/, [-1, 0, 0]],
+  [/[+＋]\s*[yYｙＹ]|[yYｙＹ]\s*(?:軸)?\s*(?:の)?(?:正|プラス)/, [0, 1, 0]],
+  [/[-−ー－]\s*[yYｙＹ]|[yYｙＹ]\s*(?:軸)?\s*(?:の)?(?:負|マイナス)/, [0, -1, 0]],
+  [/[+＋]\s*[zZｚＺ]|[zZｚＺ]\s*(?:軸)?\s*(?:の)?(?:正|プラス)|上向き/, [0, 0, 1]],
+  [/[-−ー－]\s*[zZｚＺ]|[zZｚＺ]\s*(?:軸)?\s*(?:の)?(?:負|マイナス)|下向き/, [0, 0, -1]],
+];
+const number = String.raw`(?:約|およそ)?\s*([-+]?(?:\d[\d,]*\.?\d*|\.\d+))`;
+const tail = String.raw`\s*(?:以下|以内|以上|未満|超|程度|前後|くらい|ぐらい|ほど|倍)*`;
+/**
+ * The rule extractor (U4): reads the demo's kind of sentence without an AI. Its result goes
+ * through `parseRequirementDraft` like any other extractor's. It reads only what the text says:
+ * a material's name does not bring values with it.
+ */
+export function ruleRequirementExtractor(
+  labels: { role: string; words: string[] }[] = [
+    { role: 'mount-face', words: ['取付面', '取り付け面', '取付け面'] },
+    { role: 'load-face', words: ['荷重面'] },
+  ],
+): RequirementExtractor {
+  return async (text) => {
+    // Offsets below are UTF-16; spans are code points.
+    const at = (from: number, to: number): [number, number] => [
+      points(text.slice(0, from)).length,
+      points(text.slice(0, to)).length,
+    ];
+    const all = (re: RegExp) => [...text.matchAll(re)];
+    const value = (m: RegExpMatchArray) => Number(halfWidth(m[1]!).replaceAll(',', ''));
+    const start = (index: number) =>
+      Math.max(text.lastIndexOf('。', index - 1), text.lastIndexOf('\n', index - 1)) + 1;
+    const sentence = (index: number) => {
+      const from = start(index);
+      const end = text.indexOf('。', index);
+      return text.slice(from, end < 0 ? undefined : end);
+    };
+    // The face named last before the place, or else first after it, in the same sentence.
+    const role = (index: number) => {
+      const from = start(index);
+      const found = labels
+        .flatMap((l) =>
+          l.words.flatMap((w) =>
+            [...sentence(index).matchAll(new RegExp(w, 'g'))].map((m) => ({
+              role: l.role,
+              at: from + m.index!,
+            })),
+          ),
+        )
+        .sort((a, b) => a.at - b.at);
+      return (found.filter((f) => f.at < index).at(-1) ?? found[0])?.role ?? null;
+    };
+    const constraints = [
+      ...all(new RegExp(String.raw`変位[^。\n\d約]{0,6}${number}\s*([a-zA-Zµμ]*)${tail}`, 'g')).map(
+        (m) => ({
+          metric: 'max-displacement',
+          bound: /以上|超/.test(m[0]) ? 'min' : 'max',
+          value: value(m),
+          unit: m[2] ?? '',
+          span: at(m.index!, m.index! + m[0].length),
+        }),
+      ),
+      ...all(new RegExp(String.raw`安全率[^。\n\d約]{0,6}${number}${tail}`, 'g')).map((m) => ({
+        metric: 'yield-safety-factor',
+        bound: /以下|以内|未満/.test(m[0]) ? 'max' : 'min',
+        value: value(m),
+        unit: '1',
+        span: at(m.index!, m.index! + m[0].length),
+      })),
+    ];
+    const loads = all(
+      new RegExp(String.raw`${number}\s*(kN|N|kgf|kg|lbf|ｋＮ|Ｎ)(?![a-zA-Z/])${tail}`, 'g'),
+    )
+      .filter((m) => /荷重|力|かけ|加え|負荷/.test(sentence(m.index!)))
+      .map((m) => {
+        const around = sentence(m.index!);
+        const direction = directions.find(([re]) => re.test(around))?.[1];
+        // The span takes the direction's words when they stand right before the number.
+        const lead =
+          /(?:[+＋\-−ー－]\s*[xyzXYZｘｙｚＸＹＺ]|上向き|下向き)\s*(?:方向)?(?:に|へ)?\s*$/.exec(
+            text.slice(0, m.index!),
+          );
+        return {
+          role: role(m.index!),
+          value: value(m),
+          unit: halfWidth(m[2]!),
+          ...(direction ? { direction } : {}),
+          span: at(lead ? lead.index : m.index!, m.index! + m[0].length),
+        };
+      });
+    const fixtures = all(/固定|拘束/g)
+      .map((m) => ({ role: role(m.index!), kind: 'fixed' }))
+      .filter((f, i, list) => list.findIndex((g) => g.role === f.role) === i);
+    const quantity = (re: RegExp) => {
+      const m = re.exec(text);
+      return m
+        ? { value: value(m), unit: m[2] ?? '', span: at(m.index, m.index + m[0].length) }
+        : undefined;
+    };
+    const units = String.raw`\s*([a-zA-Z/³²^\d]*[a-zA-Z³²\d])?`;
+    const name = /(?:材料|材質|材種)[はを：:\s]*([A-Za-z0-9][A-Za-z0-9-]*)/.exec(text)?.[1];
+    const source = /(?:出典|出所)[はを：:\s]*([^。\n]+)/.exec(text)?.[1];
+    const material = {
+      ...(name ? { name } : {}),
+      youngsModulus: quantity(new RegExp(String.raw`ヤング率[^。\n\d約]{0,6}${number}${units}`)),
+      poissonsRatio: quantity(new RegExp(String.raw`ポアソン比[^。\n\d約]{0,6}${number}()`)),
+      density: quantity(new RegExp(String.raw`密度[^。\n\d約]{0,6}${number}${units}`)),
+      yield: quantity(
+        new RegExp(String.raw`(?:降伏強さ|降伏応力|降伏点|耐力)[^。\n\d約]{0,6}${number}${units}`),
+      ),
+      ...(source ? { strengthSource: source.trim() } : {}),
+    };
+    const light = /軽く|軽量|質量[^。\n]{0,8}(?:最小|小さく|減ら)/.exec(text);
+    return JSON.parse(
+      JSON.stringify({
+        ...(light
+          ? {
+              objective: {
+                metric: 'mass',
+                sense: 'minimize',
+                span: at(light.index, light.index + light[0].length),
+              },
+            }
+          : {}),
+        constraints,
+        loads,
+        fixtures,
+        material,
+      }),
+    ) as unknown;
+  };
+}

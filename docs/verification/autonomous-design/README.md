@@ -110,3 +110,37 @@ Codex のレビュー（`52eaaee`）の1件を反映した: 穴の縁2本が、�
 
 Codex のレビュー（`6048851`）の1件を反映した: 文書の指定するカーネル版が無いときの代替版による評価（`reference: true`、表示専用）は、
 形状の根拠にしない。`kernel-failed` で不成立にし、体積もカーネル版も記録しない（試験あり）。
+
+## B2: 要求の抽出と確認（#304）
+
+対象: `packages/simulation-core/src/design-requirement.ts`（下書き、検査、単位換算、規則の抽出器）、
+`apps/playground/src/simulation/design-requirement.ts`・`design-requirement-panel.tsx`（保持と「設計要求」パネル）、`StoredArtifact.designRecord`。
+
+- 例文（取付面を固定、荷重面に +x 方向 500 N、最大変位 0.5 mm 以下、降伏安全率 3 以上、軽量化、A6061-T6）から、目的・制約2件・荷重・取付を読み、原文の該当箇所を示す。
+  材種の名前だけでは物性値を補わないので、ヤング率・ポアソン比・密度・降伏強さ・強度の出典は「不足」になり、埋めるまで確認できない。
+- 換算: `0.5 kN`→500 N、`0.05 cm`・`500 µm`→0.5 mm、`0.275 GPa`・`275 N/mm²`→275 MPa、`2.7 g/cm³`→2,700 kg/m³。
+  `kgf`・`kg`（荷重）・`lbf`・`in`・`psi`・単位なし・「約」「程度」・安全率の「未満」は換算せず「曖昧」。値を手で入れると解消する。
+- 不足・矛盾: 目的、制約、荷重の大きさ・向き・面、取付面、材料の各値、設計変数（範囲が成り立たない、初期値が範囲外、寸法がCADに無い）、同じ項目に2つの値、
+  解析版と違う荷重・拘束・材料。1件でもあれば確認できず、未確認の記録は実行の入口（`confirmDesignRequirement`、`isDesignRequirementConfirmed`）で拒否される。
+- 抽出器の出力: 未知のキー、型違い、数値でない値、原文の外の位置は全体を拒否して手入力に切り替える。原文に無い数値（500 N を 600 と返す）は「矛盾」にして値を捨てる。
+- AI の抽出器はまだ無い（U1 の経路は #307）。この段で使えるのは規則の抽出器だけで、画面にも「規則（AIを使わない）」と出る。
+- 設計記録は解析の書き出しに含まれるが、読み込みではまだ引き継がない（#310 の受け入れPRで足す）。
+- 穴の保護（`hole-1`・`hole-2`）を画面から足す手段はまだ無い。画面で作った記録が保護するのは荷重面と取付面で、穴は `bracketDesignFixture()` の記録だけが持つ。#306 で扱う。
+
+### 結果
+
+| 確認                                                                                       | 結果                                  |
+| ------------------------------------------------------------------------------------------ | ------------------------------------- |
+| `vitest run packages/simulation-core/src/design-requirement.test.ts`                       | PASS（10件）                          |
+| `vitest run apps/playground/src/simulation/design-requirement.test.ts`                     | PASS（3件）                           |
+| `vitest run packages/simulation-core/src/design-record.test.ts`・`design-geometry.test.ts` | PASS（25件・7件）                     |
+| `npm run typecheck`、`eslint`（変更ファイル）、`check:files`、`check:areas`                | PASS                                  |
+| E2E `simulation-playground.spec.ts -g "#304"`（実カーネル、デスクトップ）                  | PASS（1件）                           |
+| `test:e2e:affected`                                                                        | 下記                                  |
+| 実AIでの抽出                                                                               | NOT RUN（AI の抽出器は #307）         |
+| 全体の単体試験・全E2E・build                                                               | NOT RUN（PRごとには流さない取り決め） |
+
+E2E（#304）は、ブラケットのCADと解析を読み込み、要求文の読み取り、原文との対比（該当箇所の強調）、不足の表示、合成試験値での補完、
+解析版と違う荷重（600 N）の矛盾表示、設計変数の成り立たない範囲の拒否、確認して保存、再読込後の復元、編集で確認が外れること（保存済みの記録でも）、
+再確認で第2版になることを通す。同じ試験の最後に幅 390 px にして、4つの欄が縦1列に並び横にはみ出さないことを確かめる。
+この spec は `mobile` プロジェクトの対象外（`*mobile.spec.ts` だけが対象）なので、モバイル幅は画面幅の切り替えで確かめた。画面写真はデスクトップ幅と 390 px 幅を目で確認した。
