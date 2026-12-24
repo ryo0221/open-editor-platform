@@ -275,3 +275,80 @@ export async function designHistory3d(page: Page, shot: string) {
   await page.screenshot({ path: `work/e2e/design-history/${shot}.png` });
   expect(errors).toEqual([]);
 }
+
+/**
+ * C4: replay steps through a branch from its root, shows what each generation changed and why
+ * in the record's own words, and touches neither the analysis nor its history.
+ */
+export async function designHistoryReplay(page: Page, shot: string) {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  const surface = await savedAnalysis(page);
+  const before = JSON.stringify(await nativeArtifact(page));
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  // The narrow header keeps Undo in its menu: there the Artifact's own state is what is compared.
+  const undoable = (await undo.isVisible()) ? await undo.isEnabled() : undefined;
+  await surface.getByText('設計履歴（合成例）', { exact: true }).click();
+  const view = surface.getByRole('region', { name: '世代の比較' });
+  const replay = view.getByRole('region', { name: '履歴の再生' });
+  const step = replay.locator('.design-replay-step');
+  const { record } = designRecordFixtures();
+  const generation = (id: string) => record.generations.find((g) => g.id === id)!;
+  const button = (name: string) => replay.getByRole('button', { name, exact: true });
+
+  // From the root: the first generation changed nothing and has no generation before it.
+  await replay.getByLabel('再生する世代').selectOption('G0');
+  await expect(step).toHaveAttribute('data-generation', 'G0');
+  await expect(step).toContainText('最初の世代です');
+  await expect(button('前の世代')).toBeDisabled();
+  // One step on: the changed dimension, before and after, with the record's reason and proposal.
+  await button('次の世代').click();
+  await expect(step).toHaveAttribute('data-generation', 'G1');
+  const g1 = generation('G1');
+  const changes = step.getByRole('table', { name: '変更した寸法' });
+  await expect(changes.locator('tbody tr')).toHaveCount(g1.changes.length);
+  for (const c of g1.changes) {
+    const row = changes.locator(`tr[data-parameter="${c.parameterId}"]`);
+    expect(Number(await row.locator('td').nth(0).getAttribute('data-value'))).toBe(c.from);
+    expect(Number(await row.locator('td').nth(1).getAttribute('data-value'))).toBe(c.to);
+    await expect(row.locator('td').nth(2)).toHaveText(c.unit);
+    await expect(row.locator('.design-replay-reason')).toHaveText(c.reason);
+  }
+  await expect(step.locator('[data-field="rationale"]')).toHaveText(g1.proposal!.rationale);
+  await expect(step.locator('[data-verdict]')).toHaveAttribute('data-verdict', 'pass');
+  // The compared pair follows: the generation beside the one before it.
+  await expect(view.getByLabel('比較元の世代')).toHaveValue('G0');
+  await expect(view.getByLabel('比較先の世代')).toHaveValue('G1');
+
+  // Playing goes on by itself, can be stopped, and ends at the last generation.
+  await button('再生').click();
+  await expect(replay).toHaveAttribute('data-playing', 'true');
+  await expect(step).toHaveAttribute('data-generation', 'G2', { timeout: 6_000 });
+  await button('停止').click();
+  await expect(replay).toHaveAttribute('data-playing', 'false');
+  await page.waitForTimeout(2_500);
+  await expect(step).toHaveAttribute('data-generation', 'G2');
+  await button('再生').click();
+  await expect(step).toHaveAttribute('data-generation', 'G4', { timeout: 10_000 });
+  await expect(replay).toHaveAttribute('data-playing', 'false');
+  await expect(button('次の世代')).toBeDisabled();
+  await expect(step.locator('[data-field="reasons"]')).toContainText('shape-not-made');
+  await expect(view.getByLabel('比較元の世代')).toHaveValue('G3');
+  await button('前の世代').click();
+  await expect(step).toHaveAttribute('data-generation', 'G3');
+  await replay.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `work/e2e/design-history/${shot}.png` });
+
+  // With reduced motion nothing plays by itself; the steps are taken by hand.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(button('再生')).toBeDisabled();
+  await expect(replay.getByRole('note')).toContainText('自動再生は止めています');
+  await button('次の世代').click();
+  await expect(step).toHaveAttribute('data-generation', 'G4');
+
+  // Replay changed nothing: the same Artifact, draft and history as before it.
+  expect(JSON.stringify(await nativeArtifact(page))).toBe(before);
+  if (undoable !== undefined) expect(await undo.isEnabled()).toBe(undoable);
+  expect(errors).toEqual([]);
+}
