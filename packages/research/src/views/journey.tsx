@@ -1,6 +1,6 @@
 import { amend, newId, removeStage } from '@editor-platform/research-core';
 import type { Journey, JourneyEntry, JourneyLane } from '@editor-platform/research-core';
-import { useResearch } from '../context';
+import { Owned, useResearch } from '../context';
 import { Choice, EditButton, MoveButtons, Reason, Tag, TextField, moved, useEdit } from '../fields';
 import { Form } from '../form';
 import { emotions, entryBases, lanes } from '../labels';
@@ -70,10 +70,16 @@ export function JourneyView() {
             />
           </details>
         </div>
-        {journey && <JourneySettings journey={journey} />}
+        {journey && (
+          <Owned by={{ kind: 'journeys', id: journey.id }} shows={{ journey: journey.id }}>
+            <JourneySettings journey={journey} />
+          </Owned>
+        )}
       </section>
       {journey ? (
-        <JourneyMap key={journey.id} journey={journey} />
+        <Owned by={{ kind: 'journeys', id: journey.id }} shows={{ journey: journey.id }}>
+          <JourneyMap key={journey.id} journey={journey} />
+        </Owned>
       ) : (
         <p className="research-panel research-note">ジャーニーはまだありません</p>
       )}
@@ -84,7 +90,7 @@ export function JourneyView() {
 function JourneySettings({ journey }: { journey: Journey }) {
   const { content, show, select } = useResearch();
   return (
-    <div className="research-conditions" data-shown={`journey ${journey.id}`}>
+    <div className="research-conditions">
       <TextField
         key={journey.id}
         label="ジャーニーの名前"
@@ -117,11 +123,7 @@ function JourneySettings({ journey }: { journey: Journey }) {
 function JourneyMap({ journey }: { journey: Journey }) {
   const { isSelected, select } = useResearch();
   return (
-    <section
-      className="research-panel"
-      aria-label="ジャーニーマップ"
-      data-shown={`journey ${journey.id}`}
-    >
+    <section className="research-panel" aria-label="ジャーニーマップ">
       <div className="research-scroll" tabIndex={0} role="group" aria-label="ジャーニーの表">
         <table className="research-journey">
           <thead>

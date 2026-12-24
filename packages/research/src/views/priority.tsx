@@ -7,7 +7,7 @@ import {
 } from '@editor-platform/research-core';
 import type { Action, Measure, Rating } from '@editor-platform/research-core';
 import { useMemo } from 'react';
-import { useResearch } from '../context';
+import { Owned, useResearch } from '../context';
 import { Checks, Choice, EditButton, Reason, Tag, TextField, readNumber, useEdit } from '../fields';
 import { actionStates, confidences } from '../labels';
 import { FindingTrace, useTrace } from '../trace';
@@ -275,71 +275,73 @@ export function ActionDetails({ id }: { id: string }) {
       <section className="research-options" aria-label="指標">
         <h4>指標</h4>
         {action.measures.map((m, i) => (
-          <fieldset key={m.id} className="research-options">
-            <legend>指標 {i + 1}</legend>
-            <div className="research-pair">
-              <TextField
-                label="指標の名前"
-                value={m.name}
-                edits={(name) => changeMeasure(m.id, (x) => ({ ...x, name }))}
-              />
-              <TextField
-                label="単位"
-                value={m.unit}
-                edits={(unit) => changeMeasure(m.id, (x) => ({ ...x, unit }))}
-              />
-              <TextField
-                label="基準値"
-                numeric
-                value={m.baseline ? String(m.baseline.value) : ''}
-                edits={(text) => {
-                  const value = readNumber('基準値', text);
-                  if (typeof value === 'object') return value;
-                  return changeMeasure(m.id, ({ baseline, ...x }) =>
-                    value === undefined
-                      ? x
-                      : { ...x, baseline: { value, basis: baseline?.basis ?? 'estimated' } },
-                  );
-                }}
-              />
-              {m.baseline && (
-                <Choice
-                  label="基準値の種類"
-                  value={m.baseline.basis}
-                  options={[
-                    ['measured', '実測'],
-                    ['estimated', '推定'],
-                  ]}
-                  edits={(basis) =>
-                    changeMeasure(m.id, (x) => ({
-                      ...x,
-                      baseline: { ...x.baseline!, basis: basis as 'measured' | 'estimated' },
-                    }))
-                  }
+          <Owned key={m.id} by={{ kind: 'measure', id: m.id, parentId: id }}>
+            <fieldset className="research-options">
+              <legend>指標 {i + 1}</legend>
+              <div className="research-pair">
+                <TextField
+                  label="指標の名前"
+                  value={m.name}
+                  edits={(name) => changeMeasure(m.id, (x) => ({ ...x, name }))}
                 />
-              )}
-              <TextField
-                label="目標"
-                numeric
-                value={m.target === undefined ? '' : String(m.target)}
-                edits={(text) => {
-                  const value = readNumber('目標', text);
-                  if (typeof value === 'object') return value;
-                  return changeMeasure(m.id, ({ target: _, ...x }) =>
-                    value === undefined ? x : { ...x, target: value },
-                  );
-                }}
-              />
-            </div>
-            <EditButton
-              edits={amend('actions', id, (a) => ({
-                ...a,
-                measures: a.measures.filter((x) => x.id !== m.id),
-              }))}
-            >
-              指標 {i + 1} を削除
-            </EditButton>
-          </fieldset>
+                <TextField
+                  label="単位"
+                  value={m.unit}
+                  edits={(unit) => changeMeasure(m.id, (x) => ({ ...x, unit }))}
+                />
+                <TextField
+                  label="基準値"
+                  numeric
+                  value={m.baseline ? String(m.baseline.value) : ''}
+                  edits={(text) => {
+                    const value = readNumber('基準値', text);
+                    if (typeof value === 'object') return value;
+                    return changeMeasure(m.id, ({ baseline, ...x }) =>
+                      value === undefined
+                        ? x
+                        : { ...x, baseline: { value, basis: baseline?.basis ?? 'estimated' } },
+                    );
+                  }}
+                />
+                {m.baseline && (
+                  <Choice
+                    label="基準値の種類"
+                    value={m.baseline.basis}
+                    options={[
+                      ['measured', '実測'],
+                      ['estimated', '推定'],
+                    ]}
+                    edits={(basis) =>
+                      changeMeasure(m.id, (x) => ({
+                        ...x,
+                        baseline: { ...x.baseline!, basis: basis as 'measured' | 'estimated' },
+                      }))
+                    }
+                  />
+                )}
+                <TextField
+                  label="目標"
+                  numeric
+                  value={m.target === undefined ? '' : String(m.target)}
+                  edits={(text) => {
+                    const value = readNumber('目標', text);
+                    if (typeof value === 'object') return value;
+                    return changeMeasure(m.id, ({ target: _, ...x }) =>
+                      value === undefined ? x : { ...x, target: value },
+                    );
+                  }}
+                />
+              </div>
+              <EditButton
+                edits={amend('actions', id, (a) => ({
+                  ...a,
+                  measures: a.measures.filter((x) => x.id !== m.id),
+                }))}
+              >
+                指標 {i + 1} を削除
+              </EditButton>
+            </fieldset>
+          </Owned>
         ))}
         <TextField
           label="指標を追加"

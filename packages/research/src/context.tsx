@@ -1,4 +1,6 @@
+import { addressOf } from '@editor-platform/research-core';
 import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import type {
   evidenceReader,
   findingReader,
@@ -31,8 +33,20 @@ export interface ShownItems {
   journey?: string;
   persona?: string;
 }
+/** What a field belongs to. The field goes when its owner goes or makes room for another item. */
+export interface InputOwner {
+  exists(content: ResearchContent): boolean;
+  /** The item of the view that the owner is, when the view shows one of several. */
+  shows?: ShownItems;
+  /** The details of the selected element. */
+  details?: boolean;
+}
 export interface PendingInput {
   readonly label: string;
+  /** From the outermost to the innermost. */
+  readonly owners: readonly InputOwner[];
+  /** Fields with the same key are confirmed together, such as the two ends of a range. */
+  readonly together?: string;
   element(): HTMLElement | null;
   read(): { waiting: boolean; composing: boolean };
   /** Its edits on this content, or why it cannot be confirmed as it is. */
@@ -50,10 +64,12 @@ export interface ResearchContext {
   };
   /** Prepare without running, for a preview. */
   prepare(edits: Edits): Prepared;
-  /** Run a prepared edit unchanged, then follow the elements whose IDs it replaced. */
-  commit(prepared: PreparedResearchEdit): Outcome;
-  /** `replaces` is a part of the screen that the edit takes away: text waiting there refuses it. */
-  run(edits: Edits, replaces?: Element | null): Outcome;
+  /**
+   * Run a prepared edit unchanged, then follow the elements whose IDs it replaced. It refuses an
+   * edit that takes away a field with unfinished text, except for the inputs it confirms.
+   */
+  commit(prepared: PreparedResearchEdit, confirmed?: readonly PendingInput[]): Outcome;
+  run(edits: Edits): Outcome;
   /** Text that is on the screen but not in the content yet. The Surface settles it in one place. */
   register(input: PendingInput): () => void;
   changed(): void;
@@ -78,14 +94,41 @@ export function useResearch(): ResearchContext {
   return value;
 }
 
+const Owners = createContext<readonly InputOwner[]>([]);
+/** The fields inside belong to an element, or to a part of one that exists on a condition. */
+export function Owned({
+  by,
+  shows,
+  details,
+  children,
+}: {
+  by: ResearchTarget | InputOwner['exists'];
+  shows?: ShownItems;
+  details?: boolean;
+  children: ReactNode;
+}) {
+  const outer = useContext(Owners);
+  const exists =
+    typeof by === 'function' ? by : (content: ResearchContent) => !!addressOf(content, by);
+  return <Owners value={[...outer, { exists, shows, details }]}>{children}</Owners>;
+}
+
 /** Tell the Surface about text that waits to be confirmed, for as long as its field is shown. */
-export function usePendingInput(input: PendingInput): PendingInput {
+export function usePendingInput(input: Omit<PendingInput, 'owners'>): PendingInput {
   const { register, changed } = useResearch();
+  const owners = useRef<readonly InputOwner[]>([]);
+  owners.current = useContext(Owners);
   const latest = useRef(input);
   latest.current = input;
   const [own] = useState<PendingInput>(() => ({
     get label() {
       return latest.current.label;
+    },
+    get owners() {
+      return owners.current;
+    },
+    get together() {
+      return latest.current.together;
     },
     element: () => latest.current.element(),
     read: () => latest.current.read(),

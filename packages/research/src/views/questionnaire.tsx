@@ -8,8 +8,8 @@ import {
   sameWording,
 } from '@editor-platform/research-core';
 import type { Question, QuestionSet, QuestionType } from '@editor-platform/research-core';
-import { useRef, useState } from 'react';
-import { useResearch } from '../context';
+import { useState } from 'react';
+import { Owned, useResearch } from '../context';
 import {
   Checks,
   Choice,
@@ -83,22 +83,24 @@ export function QuestionnaireView() {
         <ul className="research-list">
           {study.hypotheses.map((h, i) => (
             <li key={h.id}>
-              <TextField
-                label={`仮説 ${i + 1}`}
-                hideLabel
-                value={h.text}
-                edits={(text) => (c) => [
-                  {
-                    type: 'study',
-                    study: {
-                      ...c.study,
-                      hypotheses: c.study.hypotheses.map((x) =>
-                        x.id === h.id ? { ...x, text } : x,
-                      ),
+              <Owned by={{ kind: 'hypothesis', id: h.id }}>
+                <TextField
+                  label={`仮説 ${i + 1}`}
+                  hideLabel
+                  value={h.text}
+                  edits={(text) => (c) => [
+                    {
+                      type: 'study',
+                      study: {
+                        ...c.study,
+                        hypotheses: c.study.hypotheses.map((x) =>
+                          x.id === h.id ? { ...x, text } : x,
+                        ),
+                      },
                     },
-                  },
-                ]}
-              />
+                  ]}
+                />
+              </Owned>
               <EditButton
                 aria-label={`仮説 ${i + 1} を削除`}
                 edits={(c) => [
@@ -132,11 +134,7 @@ export function QuestionnaireView() {
           ]}
         />
       </section>
-      <section
-        className="research-panel"
-        aria-label="質問票"
-        data-shown={set && `questionSet ${set.id}`}
-      >
+      <section className="research-panel" aria-label="質問票">
         <header className="research-row">
           <h3>質問票</h3>
           {content.questionSets.length > 0 && (
@@ -163,12 +161,14 @@ export function QuestionnaireView() {
         )}
         {set && (
           <>
-            <TextField
-              key={set.id}
-              label="質問票の名前"
-              value={set.label}
-              edits={(label) => amend('questionSets', set.id, (s) => ({ ...s, label }))}
-            />
+            <Owned by={{ kind: 'questionSets', id: set.id }} shows={{ questionSet: set.id }}>
+              <TextField
+                key={set.id}
+                label="質問票の名前"
+                value={set.label}
+                edits={(label) => amend('questionSets', set.id, (s) => ({ ...s, label }))}
+              />
+            </Owned>
             <div className="research-row">
               <Tag tone={set.state === 'draft' ? 'warn' : 'supported'}>
                 {set.state === 'draft' ? '下書き' : '確定'}
@@ -321,7 +321,6 @@ function AddQuestionButton({ set }: { set: QuestionSet }) {
 export function QuestionDetails({ setId, questionId }: { setId: string; questionId: string }) {
   const { content, select, readOnly } = useResearch();
   const [same, setSame] = useState(false);
-  const format = useRef<HTMLDivElement>(null);
   const { reason, apply } = useEdit();
   const set = content.questionSets.find((s) => s.id === setId);
   const q = set?.questions.find((x) => x.id === questionId);
@@ -348,6 +347,11 @@ export function QuestionDetails({ setId, questionId }: { setId: string; question
         </dl>
       </>
     );
+  // The fields of an answer format go when another format is chosen.
+  const has = (part: (q: Question) => unknown) => (c: typeof content) => {
+    const now = c.questionSets.find((s) => s.id === set.id)?.questions.find((x) => x.id === q.id);
+    return !!now && !!part(now);
+  };
   /** Every change goes through the core, which decides whether the lineage continues. */
   const change =
     (next: Partial<Question> | ((q: Question) => Partial<Question>)) => (c: typeof content) => {
@@ -371,7 +375,6 @@ export function QuestionDetails({ setId, questionId }: { setId: string; question
         label="回答の形式"
         value={q.type}
         options={Object.entries(questionTypes)}
-        replaces={format}
         edits={(type) =>
           change({
             options: undefined,
@@ -387,22 +390,24 @@ export function QuestionDetails({ setId, questionId }: { setId: string; question
         value={q.required ? ['required'] : []}
         edits={(ids) => change({ required: ids.length > 0 })}
       />
-      <div ref={format} hidden={q.type === 'text'}>
-        {options && (
+      {options && (
+        <Owned by={has((now) => now.options)}>
           <fieldset className="research-options">
             <legend>選択肢</legend>
             {options.map((o, i) => (
               <div key={o.id} className="research-row">
-                <TextField
-                  label={`選択肢 ${i + 1}`}
-                  hideLabel
-                  value={o.label}
-                  edits={(label) =>
-                    change((now) => ({
-                      options: now.options!.map((x) => (x.id === o.id ? { ...x, label } : x)),
-                    }))
-                  }
-                />
+                <Owned by={has((now) => now.options?.some((x) => x.id === o.id))}>
+                  <TextField
+                    label={`選択肢 ${i + 1}`}
+                    hideLabel
+                    value={o.label}
+                    edits={(label) =>
+                      change((now) => ({
+                        options: now.options!.map((x) => (x.id === o.id ? { ...x, label } : x)),
+                      }))
+                    }
+                  />
+                </Owned>
                 <MoveOption
                   index={i}
                   count={options.length}
@@ -427,8 +432,10 @@ export function QuestionDetails({ setId, questionId }: { setId: string; question
               }
             />
           </fieldset>
-        )}
-        {scale && (
+        </Owned>
+      )}
+      {scale && (
+        <Owned by={has((now) => now.scale)}>
           <fieldset className="research-options">
             <legend>尺度</legend>
             {(['min', 'max'] as const).map((end) => (
@@ -436,6 +443,7 @@ export function QuestionDetails({ setId, questionId }: { setId: string; question
                 <TextField
                   label={end === 'min' ? '最小' : '最大'}
                   numeric
+                  together="scale"
                   value={String(scale[end])}
                   edits={(text) => {
                     const value = readNumber('尺度', text);
@@ -459,8 +467,10 @@ export function QuestionDetails({ setId, questionId }: { setId: string; question
               </div>
             ))}
           </fieldset>
-        )}
-        {q.type === 'number' && (
+        </Owned>
+      )}
+      {q.type === 'number' && (
+        <Owned by={has((now) => now.type === 'number')}>
           <fieldset className="research-options">
             <legend>数値の範囲</legend>
             {(['min', 'max'] as const).map((end) => (
@@ -468,6 +478,7 @@ export function QuestionDetails({ setId, questionId }: { setId: string; question
                 key={end}
                 label={end === 'min' ? '最小（なしも可）' : '最大（なしも可）'}
                 numeric
+                together="range"
                 value={range?.[end] === undefined ? '' : String(range[end])}
                 edits={(text) => {
                   const value = readNumber('範囲', text);
@@ -494,8 +505,8 @@ export function QuestionDetails({ setId, questionId }: { setId: string; question
               }
             />
           </fieldset>
-        )}
-      </div>
+        </Owned>
+      )}
       <Checks
         label="関係する仮説"
         options={hypotheses}

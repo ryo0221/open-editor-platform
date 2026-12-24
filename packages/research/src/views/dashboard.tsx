@@ -27,7 +27,7 @@ import type {
   ResearchEdit,
 } from '@editor-platform/research-core';
 import { useMemo, useRef, useState } from 'react';
-import { useResearch } from '../context';
+import { Owned, useResearch } from '../context';
 import { EditButton, FilterEditor, Reason, TextField, filterText, useEdit } from '../fields';
 import { Form, Preview } from '../form';
 import { missingReasons, questionTypes } from '../labels';
@@ -65,6 +65,11 @@ export function currentConditions(
     content.questionSets.filter((s) => s.state === 'published').map((s) => s.id),
   );
   const attributes = new Set(content.study.attributes.map((a) => a.key));
+  const lineages = new Set(
+    content.questionSets.flatMap((s) =>
+      published.has(s.id) ? s.questions.map((q) => q.lineageId) : [],
+    ),
+  );
   const questionSetIds = value.questionSetIds.filter((id) => published.has(id));
   if (!questionSetIds.length) return defaultConditions(content);
   const { crossBy } = value;
@@ -73,7 +78,12 @@ export function currentConditions(
     questionSetIds,
     filters: value.filters.filter((f) => attributes.has(f.attribute)),
     crossBy:
-      crossBy?.attribute !== undefined && !attributes.has(crossBy.attribute) ? undefined : crossBy,
+      crossBy &&
+      (crossBy.attribute !== undefined
+        ? attributes.has(crossBy.attribute)
+        : lineages.has(crossBy.lineageId))
+        ? crossBy
+        : undefined,
   });
 }
 
@@ -874,28 +884,36 @@ export function AnswerDetails({
       ))}
       {exclusion ? (
         <section className="research-options" aria-label="回答の除外">
-          <TextField
-            label="除外した理由"
-            value={exclusion.reason}
-            edits={(value) => amend('exclusions', exclusion.id, (x) => ({ ...x, reason: value }))}
-          />
+          <Owned by={{ kind: 'exclusions', id: exclusion.id }}>
+            <TextField
+              label="除外した理由"
+              value={exclusion.reason}
+              edits={(value) => amend('exclusions', exclusion.id, (x) => ({ ...x, reason: value }))}
+            />
+          </Owned>
           <EditButton edits={[{ type: 'remove', collection: 'exclusions', id: exclusion.id }]}>
             除外を解除
           </EditButton>
         </section>
       ) : (
-        <Form
-          label="回答の除外"
-          action="集計から除外"
-          fields={[{ name: 'reason', label: '除外する理由' }]}
-          edits={({ reason: value }) => [
-            {
-              type: 'put',
-              collection: 'exclusions',
-              item: { id: newId(), responseId, questionId, reason: value! },
-            },
-          ]}
-        />
+        <Owned
+          by={(c) =>
+            !c.exclusions.some((x) => x.responseId === responseId && x.questionId === questionId)
+          }
+        >
+          <Form
+            label="回答の除外"
+            action="集計から除外"
+            fields={[{ name: 'reason', label: '除外する理由' }]}
+            edits={({ reason: value }) => [
+              {
+                type: 'put',
+                collection: 'exclusions',
+                item: { id: newId(), responseId, questionId, reason: value! },
+              },
+            ]}
+          />
+        </Owned>
       )}
       <button
         type="button"

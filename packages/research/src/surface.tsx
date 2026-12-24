@@ -21,9 +21,10 @@ import type {
 } from '@editor-platform/research-core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { SurfaceContext } from './context';
+import { Owned, SurfaceContext } from './context';
 import type {
   Edits,
+  InputOwner,
   Outcome,
   PendingInput,
   ResearchContext,
@@ -43,7 +44,7 @@ import { EntryDetails, JourneyView, StageDetails } from './views/journey';
 import { CellDetails, MatrixView } from './views/matrix';
 import { ClaimDetails, PersonaView } from './views/persona';
 import { ActionDetails, PriorityView } from './views/priority';
-import { QuestionDetails, QuestionnaireView } from './views/questionnaire';
+import { QuestionDetails, QuestionnaireView, shownQuestionSet } from './views/questionnaire';
 import './styles.css';
 
 export type { ResearchView } from './context';
@@ -140,7 +141,6 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   // The newest content, also between an edit and the render that follows it.
   const latest = useRef(content);
   latest.current = content;
-  const surface = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLDivElement>(null);
   const details = useRef<HTMLElement>(null);
   const [revealed, setRevealed] = useState(0);
@@ -151,9 +151,19 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
     setRevealed((n) => n + 1);
   };
 
-  // A selection that no longer exists is dropped, never attached to something else.
+  // A selection that no longer exists is dropped for good: it neither moves to something else nor
+  // returns when a Redo or an outside change brings its ID back.
   const target = useMemo(() => selected && resolveAddress(content, selected), [content, selected]);
+  if (selected && !target) setSelected(undefined);
   const known = target && selected;
+  if (
+    cell &&
+    !(
+      resolveAddress(content, { elementId: cell.participantId }) &&
+      resolveAddress(content, { elementId: cell.themeId })
+    )
+  )
+    setCell(undefined);
   const trace = useMemo(
     () => ({ evidence: evidenceReader(content), findings: findingReader(content) }),
     [content],
@@ -213,21 +223,12 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   };
   useEffect(() => {
     const end = (event: Event) => {
-      // Fields also send blur and change as they are left, which is the start of a press.
+      // A field also sends blur as it is left, which is the start of a press.
       if (event.type === 'blur' && event.target !== window) return;
-      if (event.type === 'change' && !(event.target instanceof HTMLSelectElement)) return;
       endPress.current();
     };
-    // Not every press has a mouseup: a drag ends with drop or dragend, a list with its choice.
-    const ends = [
-      'mouseup',
-      'drop',
-      'dragend',
-      'change',
-      'contextmenu',
-      'keydown',
-      'blur',
-    ] as const;
+    // Not every press has a mouseup: a drag ends with drop or dragend.
+    const ends = ['mouseup', 'drop', 'dragend', 'contextmenu', 'keydown', 'blur'] as const;
     for (const type of ends) window.addEventListener(type, end, true);
     return () => {
       for (const type of ends) window.removeEventListener(type, end, true);
@@ -238,41 +239,50 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   const registry = useRef(inputs);
   registry.current = inputs;
   const changed = () => registry.current.changed();
-  const waiting = (within?: Element) =>
-    [...pending.current].filter(
-      (input) => input.read().waiting && (!within || within.contains(input.element())),
-    );
+  const waiting = () => [...pending.current].filter((input) => input.read().waiting);
   type Refusal = { input: PendingInput; reason: string };
-  /** Check them as one edit, so that values that are only valid together pass. */
+  /** Check them as one edit: only the result has to be valid, not the way to it. */
   const check = (list: PendingInput[]): { prepared?: PreparedResearchEdit } | Refusal => {
+    const units = new Map<unknown, PendingInput[]>();
+    for (const input of list) {
+      const key = input.together ?? input;
+      units.set(key, [...(units.get(key) ?? []), input]);
+    }
     const edits: ResearchEdit[] = [];
     const steps: { input: PendingInput; end: number }[] = [];
     let base = latest.current;
-    for (const input of list)
-      try {
-        const own = input.edits(base);
-        if ('reason' in own) return { input, reason: own.reason };
-        if (!own.length) continue;
-        base = stageResearchEdits(base, own).after;
-        steps.push({ input, end: edits.push(...own) });
-      } catch (error) {
-        return { input, ...refused(error) };
-      }
-    // The refusal belongs to the first field after the longest part that passes.
-    let refusal: Refusal | undefined;
-    for (const { input, end } of steps.reverse()) {
-      const prepared = prepare(edits.slice(0, end));
-      if (!('reason' in prepared)) return refusal ?? { prepared };
-      refusal = { input, reason: prepared.reason };
+    for (const unit of units.values()) {
+      for (const input of unit)
+        try {
+          const own = input.edits(base);
+          if ('reason' in own) return { input, reason: own.reason };
+          base = stageResearchEdits(base, own).after;
+          edits.push(...own);
+        } catch (error) {
+          return { input, ...refused(error) };
+        }
+      steps.push({ input: unit[0]!, end: edits.length });
     }
-    return refusal ?? {};
+    if (!edits.length) return {};
+    const prepared = prepare(edits);
+    if (!('reason' in prepared)) return { prepared };
+    // Find the unit that spoils it by halves, since every try checks the whole study.
+    let { reason } = prepared;
+    let [passes, fails] = [0, steps.length];
+    while (fails - passes > 1) {
+      const middle = (passes + fails) >> 1;
+      const part = prepare(edits.slice(0, steps[middle - 1]!.end));
+      if ('reason' in part) [fails, reason] = [middle, part.reason];
+      else passes = middle;
+    }
+    return { input: steps[fails - 1]!.input, reason };
   };
   const refuse = ({ input, reason }: Refusal) => {
     held.current = input;
     input.refuse(reason);
   };
   const confirm = (list: PendingInput[], prepared: PreparedResearchEdit | undefined): boolean => {
-    const { ok } = prepared ? commit(prepared) : { ok: true };
+    const { ok } = prepared ? commit(prepared, list) : { ok: true };
     if (ok) for (const input of list) input.confirmed();
     else held.current = list[0];
     return ok;
@@ -283,14 +293,16 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
     refuse(result);
     return false;
   };
-  /** Confirm one field, or all of them when it is only valid together with the others. */
+  /** Confirm one field, with the waiting ones that belong together with it, or none of them. */
   const settleField = (input: PendingInput) => {
     if (!input.read().waiting) return;
-    const all = waiting();
-    const alone = check([input]);
-    const together = 'reason' in alone && all.length > 1 ? check(all) : alone;
-    if (!('reason' in together)) confirm('reason' in alone ? all : [input], together.prepared);
-    else if ('reason' in alone) refuse(alone);
+    const unit = waiting().filter(
+      (other) => other === input || (input.together && other.together === input.together),
+    );
+    const result = check(unit);
+    if (!('reason' in result)) return void confirm(unit, result.prepared);
+    const { input: other, reason } = result;
+    refuse({ input, reason: other === input ? reason : `${other.label}: ${reason}` });
   };
   /** Moving the focus to a refusal is not leaving a field: what was typed there still waits. */
   const focusOn = (input: PendingInput | undefined) => {
@@ -334,34 +346,25 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
     inputs,
   );
   /** Text is never thrown away: what holds it stays until the text is confirmed or cancelled. */
-  const holds = (root: Element | null = details.current) => {
-    // What was typed for an element goes with it when the user removes the element.
-    const removed = selected && !resolveAddress(latest.current, selected);
-    if (removed && root === details.current) return false;
-    if (!root || settle(waiting(root))) return false;
+  const holds = (within: (input: PendingInput) => boolean) => {
+    if (settle(waiting().filter(within))) return false;
     focusOn(held.current);
     return true;
   };
-  /** The parts of the view that belong to one shown item, such as `persona PS1`. */
-  const shownBoxes = () =>
-    [...(main.current?.querySelectorAll<HTMLElement>('[data-shown]') ?? [])].map((box) => {
-      const [name, id] = box.dataset.shown!.split(' ') as [keyof ShownItems, string];
-      return { box, name, id };
-    });
-  const commit = (prepared: PreparedResearchEdit, replaces?: Element | null): Outcome => {
-    // An element that gets another ID gets new fields, which would lose what waits in the old ones.
-    const renamed = (at: ResearchAddress) => !sameAddress(at, moveAddress(at, prepared.moves));
-    const replaced = [
-      ...(replaces ? [replaces] : []),
-      ...(known && renamed(known) ? [details.current!] : []),
-      ...shownBoxes()
-        .filter(({ id }) => renamed({ elementId: id }))
-        .map(({ box }) => box),
-    ];
-    const [unfinished] = replaced.flatMap((box) => waiting(box));
-    if (unfinished) {
-      focusOn(unfinished);
-      const reason = `${unfinished.label}の入力を確定するか、Escで取り消してください`;
+  const inDetails = (input: PendingInput) => input.owners.some((owner) => owner.details);
+  const commit = (
+    prepared: PreparedResearchEdit,
+    confirmed: readonly PendingInput[] = [],
+  ): Outcome => {
+    // Whatever the edit does, by removal, by another format or by a new ID: if it takes away what a
+    // field belongs to, the text there is confirmed or cancelled first.
+    const lost = waiting().find(
+      (input) =>
+        !confirmed.includes(input) && input.owners.some((owner) => !owner.exists(prepared.after)),
+    );
+    if (lost) {
+      focusOn(lost);
+      const reason = `${lost.label}の入力を確定するか、Escで取り消してください`;
       return { ok: false, reason };
     }
     committing.current = true;
@@ -372,7 +375,10 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
     }
     latest.current = prepared.after;
     // A new version must not replace the one on screen, which was shown only as the last one.
-    const sheet = shownBoxes().find(({ name }) => name === 'questionSet')?.id;
+    const sheet =
+      view.displayed === 'questionnaire'
+        ? shownQuestionSet(content.questionSets, shown.questionSet)?.id
+        : undefined;
     setSelected((at) => at && moveAddress(at, prepared.moves));
     if (sheet !== undefined)
       addSheets(...new Set([sheet, moveAddress({ elementId: sheet }, prepared.moves).elementId]));
@@ -401,15 +407,19 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   };
   /** Show other items, unless one that they replace still holds text. */
   const show = (items: ShownItems): boolean => {
-    for (const { box, name, id } of shownBoxes())
-      if (items[name] !== undefined && items[name] !== id && holds(box)) return false;
+    const replaced = ({ shows = {} }: InputOwner) =>
+      Object.entries(shows).some(([name, id]) => {
+        const next = items[name as keyof ShownItems];
+        return next !== undefined && next !== id;
+      });
+    if (holds((input) => input.owners.some(replaced))) return false;
     const { questionSet, ...rest } = items;
     if (questionSet !== undefined) addSheets(questionSet);
     setShown((s) => ({ ...s, ...rest }));
     return true;
   };
   const select = (to: ResearchTarget | undefined): boolean => {
-    if (holds()) return false;
+    if (holds(inDetails)) return false;
     setCell(undefined);
     setSelected(to && addressOf(latest.current, to));
     return true;
@@ -434,11 +444,9 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
       if (pressing.current) left.current.push(input);
       else settleField(input);
     },
-    run: (edits, replaces) => {
+    run: (edits) => {
       const prepared = prepare(edits);
-      return 'reason' in prepared
-        ? { ok: false, reason: prepared.reason }
-        : commit(prepared, replaces);
+      return 'reason' in prepared ? { ok: false, reason: prepared.reason } : commit(prepared);
     },
     selected: known,
     isSelected: (to) => {
@@ -449,8 +457,8 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
     shown,
     show,
     open: (to) => {
-      const root = homes[to.kind] === view.displayed ? details.current : surface.current;
-      if (holds(root) || !show(contain(to))) return;
+      const stays = homes[to.kind] === view.displayed;
+      if (holds((input) => !stays || inDetails(input)) || !show(contain(to))) return;
       if (to.kind === 'answer') {
         const response = content.responses.find((r) => r.id === to.parentId);
         const question = content.questionSets
@@ -501,15 +509,15 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   return (
     <SurfaceContext.Provider value={context}>
       <div
-        ref={surface}
         className="research"
         {...view.events}
         onPointerDownCapture={(event) => {
           view.events.onPointerDownCapture(event);
           stay(event.nativeEvent);
         }}
-        onMouseDownCapture={() => {
-          pressing.current = true;
+        onMouseDownCapture={(event) => {
+          // A list opens as it is pressed. The field before it is confirmed now, before the choice.
+          pressing.current = !(event.target instanceof HTMLSelectElement);
         }}
         onInputCapture={(event) => stay(event.nativeEvent)}
         onKeyDownCapture={(event) => {
@@ -591,14 +599,16 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
                 ビューに戻る
               </button>
               {/* A new element gets new fields, so no draft moves from one to another. */}
-              <Details
-                key={
-                  known ? `${known.pageId ?? ''} ${known.elementId}` : JSON.stringify(cell ?? '')
-                }
-                target={target}
-                cell={view.displayed === 'matrix' ? cell : undefined}
-                conditions={conditions}
-              />
+              <Owned details by={(c) => !known || !!resolveAddress(c, known)}>
+                <Details
+                  key={
+                    known ? `${known.pageId ?? ''} ${known.elementId}` : JSON.stringify(cell ?? '')
+                  }
+                  target={target}
+                  cell={view.displayed === 'matrix' ? cell : undefined}
+                  conditions={conditions}
+                />
+              </Owned>
             </aside>
           </div>
         </div>

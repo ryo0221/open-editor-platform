@@ -100,6 +100,8 @@ function Host({ initial, problem }: { initial: Study; problem: string }) {
     !locked && attempt(() => show(session.execute(command)));
   function prepareEdit(edits: ResearchEdit[]) {
     if (locked) return { reason: '今は編集できません' };
+    const { dataset } = document.documentElement;
+    dataset.prepares = String(Number(dataset.prepares ?? 0) + 1);
     try {
       return prepareResearchEdit(session.content, edits);
     } catch (reason) {

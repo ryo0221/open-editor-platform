@@ -20,6 +20,7 @@ import {
   choice,
   details,
   field,
+  keepsUnfinishedText,
   overflowing,
   region,
   researchViews,
@@ -614,6 +615,16 @@ test('unfinished input holds a view, a save and read-only until it is settled', 
   await field(region(page, 'ペルソナ'), '名前').fill('申請する人');
   await save(page, 1);
   expect((await study(page)).versions[0]!.content.personas[0]!.name).toBe('申請する人');
+});
+
+test('no edit takes unfinished text away (IR-01)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await create(page, 'research');
+  await keepsUnfinishedText(page, {
+    read: async () => (await study(page)).draft.content,
+    undo: undo(page),
+  });
 });
 
 test('a named view is embedded in a Document and outlives its source (R12)', async ({ page }) => {

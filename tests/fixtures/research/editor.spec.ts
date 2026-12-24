@@ -7,6 +7,7 @@ import {
   covered,
   details,
   field,
+  keepsUnfinishedText,
   overflowing,
   region,
   researchViews,
@@ -1442,23 +1443,6 @@ test('the reason follows the refused field, and a press after it is not lost', a
   await expect(target).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(surface(page).getByRole('heading', { level: 2 })).toHaveText('ペルソナ');
-
-  // One press on a button below a field that is refused as it is left.
-  await refusedBaseline(page);
-  await press(page, details(page).getByRole('button', { name: '指標 1 を削除' }));
-  expect((await draft(page)).actions[0]!.measures).toHaveLength(0);
-
-  // Text typed for a deleted entry goes with it, as one Undo step.
-  await showView(page, 'ジャーニーマップ');
-  const map = region(page, 'ジャーニーマップ');
-  const entries = async () => (await draft(page)).journeys[0]!.entries;
-  const all = await entries();
-  await map.locator('td button').first().click();
-  await field(details(page), '内容').fill('あ'.repeat(4001));
-  await details(page).getByRole('button', { name: '項目を削除' }).click();
-  expect(await entries()).toHaveLength(all.length - 1);
-  await undo(page).click();
-  expect(await entries()).toEqual(all);
 });
 
 test('a refusal around a drag gives its reason at once', async ({ page }) => {
@@ -1570,28 +1554,189 @@ test('valid text does not swallow the press that follows it', async ({ page }) =
   expect((await draft(page)).actions[0]!.measures.at(-1)!.name).toBe('問い合わせ件数');
 });
 
-test('a press on a list confirms the field before the choice', async ({ page }) => {
+test('a choice from a list right after typing is kept, after the text', async ({ page }) => {
   await refusedBaseline(page);
   await field(details(page), '基準値').fill('7');
-  await choice(details(page), '基準値の種類').click();
-  await page.keyboard.press('Escape');
-  await expect(undo(page)).toBeEnabled();
-  expect((await draft(page)).actions[0]!.measures[0]!.baseline!.value).toBe(7);
+  // A real pointer sends no mouseup before the choice is made.
+  const basis = choice(details(page), '基準値の種類');
+  await basis.scrollIntoViewIfNeeded();
+  const at = (await basis.boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  await page.mouse.up();
+  await expect(basis).toHaveValue('measured');
+  const baseline = async () => (await draft(page)).actions[0]!.measures[0]!.baseline;
+  expect(await baseline()).toEqual({ value: 7, basis: 'measured' });
+  await undo(page).click();
+  expect(await baseline()).toEqual({ value: 7, basis: 'estimated' });
 });
 
-test('text for a deleted journey does not move to another one', async ({ page }) => {
-  await showView(page, 'ジャーニーマップ');
-  await surface(page).getByText('ジャーニーを追加', { exact: true }).first().click();
-  const add = surface(page).getByRole('form').first();
-  await add.getByRole('textbox').first().fill('別のジャーニー');
-  await add.getByRole('button').last().click();
-  const stage = field(region(page, 'ジャーニーマップ'), 'ステージを追加');
-  await stage.fill('あ'.repeat(4001));
-  await press(page, surface(page).getByRole('button', { name: 'ジャーニーを削除' }));
-  await expect(choice(surface(page), 'ジャーニー').locator('option:checked')).not.toHaveText(
-    '別のジャーニー',
-  );
-  await expect(stage).toHaveValue('');
+test('no edit takes unfinished text away (IR-01)', async ({ page }) => {
+  await keepsUnfinishedText(page, { read: () => draft(page), undo: undo(page) });
+});
+
+/** How often the Host checked the whole study for an edit since the last call. */
+const checks = (page: Page) =>
+  page.evaluate(() => {
+    const { prepares = '0' } = document.documentElement.dataset;
+    document.documentElement.dataset.prepares = '0';
+    return Number(prepares);
+  });
+
+test('the two ends of a range are confirmed together or not at all (IR-02)', async ({ page }) => {
+  const sheet = region(page, '質問票');
+  await sheet.getByRole('button', { name: '次の版を作る' }).click();
+  await sheet.getByRole('button', { name: '質問を追加' }).click();
+  await choice(details(page), '回答の形式').selectOption('number');
+  const min = field(details(page), '最小（なしも可）');
+  const max = field(details(page), '最大（なしも可）');
+  const text = field(details(page), '質問文');
+  const range = async () => (await draft(page)).questionSets.at(-1)!.questions.at(-1)!.range;
+  await min.fill('0');
+  await max.fill('10');
+  await max.press('Enter');
+  expect(await range()).toEqual({ min: 0, max: 10 });
+
+  // The lower end is refused alone; the upper end is valid alone, but takes the lower one along.
+  await min.fill('20');
+  await min.press('Enter');
+  await expect(refusal(page)).toContainText('数値の範囲が逆です');
+  await max.focus();
+  await checks(page);
+  await max.fill('30');
+  await max.press('Enter');
+  expect(await checks(page)).toBe(1);
+  expect(await range()).toEqual({ min: 20, max: 30 });
+  await expect(refusal(page)).toHaveCount(0);
+  await undo(page).click();
+  expect(await range()).toEqual({ min: 0, max: 10 });
+
+  // In the other order each end is valid as it is left, so each is an edit of its own.
+  await max.fill('30');
+  await max.press('Enter');
+  await min.fill('20');
+  await min.press('Enter');
+  expect(await range()).toEqual({ min: 20, max: 30 });
+  await undo(page).click();
+  expect(await range()).toEqual({ min: 0, max: 30 });
+  await undo(page).click();
+
+  // A save confirms both as one edit.
+  await min.fill('20');
+  await max.fill('30');
+  await page
+    .getByRole('button', { name: '版を保存', exact: true })
+    .evaluate((node) => (node as HTMLButtonElement).click());
+  await expect(hostStatus(page)).toHaveText('第1版を保存しました');
+  expect(await range()).toEqual({ min: 20, max: 30 });
+  await undo(page).click();
+  expect(await range()).toEqual({ min: 0, max: 10 });
+
+  // An invalid result keeps both texts and changes nothing. Other fields are not bound to them.
+  await min.fill('20');
+  await max.fill('15');
+  await max.press('Enter');
+  await expect(min).toHaveValue('20');
+  await expect(max).toHaveValue('15');
+  await expect(refusal(page).last()).toContainText('数値の範囲が逆です');
+  expect(await range()).toEqual({ min: 0, max: 10 });
+  await text.fill('経験は何年ですか？');
+  await text.press('Enter');
+  expect(await range()).toEqual({ min: 0, max: 10 });
+  await expect(min).toHaveValue('20');
+  await min.press('Escape');
+  await max.press('Enter');
+  expect(await range()).toEqual({ min: 0, max: 15 });
+});
+
+test('many fields are one check, and a refused result few (IR-02)', async ({ page }) => {
+  const sheet = region(page, '質問票');
+  await sheet.getByRole('button', { name: '次の版を作る' }).click();
+  await sheet.getByRole('button', { name: '質問を追加' }).click();
+  await choice(details(page), '回答の形式').selectOption('number');
+  /** Type in all fields without leaving any, then save. */
+  const saveWith = async (values: Record<string, string>) => {
+    for (const [name, text] of Object.entries(values))
+      await field(details(page), name).evaluate((node, value) => {
+        const { set } = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), 'value')!;
+        set!.call(node, value);
+        node.dispatchEvent(new Event('input', { bubbles: true }));
+      }, text);
+    await checks(page);
+    await page
+      .getByRole('button', { name: '版を保存', exact: true })
+      .evaluate((node) => (node as HTMLButtonElement).click());
+  };
+  const before = await draft(page);
+  const values = {
+    質問文: '経験年数',
+    '最小（なしも可）': '20',
+    '最大（なしも可）': '15',
+    単位: '年',
+  };
+  await saveWith(values);
+  await expect(hostError(page)).toContainText('数値の範囲が逆です');
+  // The whole once, then halves of the three: the text, the two ends as one, and the unit.
+  expect(await checks(page)).toBeLessThanOrEqual(3);
+  expect(await draft(page)).toEqual(before);
+  for (const [name, text] of Object.entries(values))
+    await expect(field(details(page), name)).toHaveValue(text);
+  await saveWith({ '最大（なしも可）': '30' });
+  await expect(hostStatus(page)).toHaveText('第1版を保存しました');
+  expect(await checks(page)).toBe(1);
+  expect((await draft(page)).questionSets.at(-1)!.questions.at(-1)).toMatchObject({
+    text: '経験年数',
+    range: { min: 20, max: 30, unit: '年' },
+  });
+  await undo(page).click();
+  expect(await draft(page)).toEqual(before);
+});
+
+test('a selection that ended does not return with its ID (IR-03)', async ({ page }) => {
+  const selected = () =>
+    page.evaluate(() => JSON.parse(document.documentElement.dataset.selection ?? '[]'));
+  const nothing = details(page).getByText('一覧や表の項目を選ぶと');
+  const adopt = async () => {
+    await expect(hostError(page)).toHaveCount(0);
+    await page.getByRole('button', { name: '提案を適用', exact: true }).click();
+  };
+  const sheet = region(page, '質問票');
+  await sheet.getByRole('button', { name: '次の版を作る' }).click();
+  await sheet.getByRole('button', { name: /^問3 / }).click();
+  await sheet.getByRole('button', { name: 'この版を確定' }).click();
+  const published = await selected();
+  expect(published).toHaveLength(1);
+  await undo(page).click();
+  expect(await selected()).toEqual([]);
+  await redo(page).click();
+  // The published version and its Q03 are back, but only the user selects it again.
+  await expect(sheet.getByText('確定', { exact: true })).toBeVisible();
+  expect(await selected()).toEqual([]);
+  await expect(nothing).toBeVisible();
+  await sheet.getByRole('button', { name: /^問3 / }).click();
+  expect(await selected()).toEqual(published);
+
+  // An outside change removes the element, and another one brings the same ID.
+  await showView(page, 'アフィニティマップ');
+  const theme = { id: 'T-out', label: '外部のテーマ', questionLineageIds: [] };
+  await propose(page, [{ type: 'put', collection: 'themes', item: theme }]);
+  await adopt();
+  const heading = region(page, 'テーマ 外部のテーマ').getByRole('button', {
+    name: '外部のテーマ',
+    exact: true,
+  });
+  await heading.click();
+  expect(await selected()).toMatchObject([{ elementId: 'T-out' }]);
+  await propose(page, [{ type: 'remove', collection: 'themes', id: 'T-out' }]);
+  await adopt();
+  expect(await selected()).toEqual([]);
+  await propose(page, [{ type: 'put', collection: 'themes', item: theme }]);
+  await adopt();
+  await expect(heading).toBeVisible();
+  expect(await selected()).toEqual([]);
+  await expect(nothing).toBeVisible();
 });
 
 test('a cross axis that the chosen versions lack stays visible until it is changed', async ({
@@ -1618,4 +1763,13 @@ test('a cross axis that the chosen versions lack stays visible until it is chang
   await axis.selectOption('');
   await expect(region(page, '集計結果')).not.toContainText('選んだ版に質問がありません');
   await expect(axis.locator('option', { hasText: '経験の長さ' })).toHaveCount(0);
+
+  // Without any version that has the question, the axis ends like one of a deleted attribute.
+  await versions.getByRole('checkbox', { name: first.label }).uncheck();
+  await axis.selectOption({ label: '質問: 経験の長さ' });
+  await showView(page, '質問票');
+  await sheet.getByRole('button', { name: '確定版を削除' }).click();
+  await showView(page, '集計ダッシュボード');
+  await expect(axis).toHaveValue('');
+  await expect(axis.locator('option', { hasText: 'そろっていません' })).toHaveCount(0);
 });

@@ -16,7 +16,7 @@ import type {
   Transcript,
 } from '@editor-platform/research-core';
 import { useState } from 'react';
-import { useResearch } from '../context';
+import { Owned, useResearch } from '../context';
 import { Checks, EditButton, Reason, Tag, TextField, useEdit } from '../fields';
 import { Form, Preview } from '../form';
 import { timeText } from '../labels';
@@ -161,35 +161,40 @@ export function InterviewView() {
             <p className="research-note">記録はまだありません。下に貼り付けてください。</p>
           )}
           {interview && (
-            <details open={!transcript} data-shown={`interview ${interview.id}`}>
-              <summary>{transcript ? '訂正した記録を貼り付ける' : '記録を貼り付ける'}</summary>
-              <Form
-                key={interview.id}
-                label="記録の貼り付け"
-                action="この記録を追加"
-                fields={[
-                  {
-                    name: 'text',
-                    label: '1行に1つの発言（[00:14] 話者: 本文）',
-                    kind: 'multiline',
-                    placeholder: '[00:00] インタビュアー: 困難な点は何ですか？\n[00:14] P01: …',
-                  },
-                ]}
-                edits={({ text }) => [
-                  {
-                    type: 'put',
-                    collection: 'transcripts',
-                    item: {
-                      interviewId: interview.id,
-                      ...(versions.length ? { supersedesId: versions.at(-1)!.id } : {}),
-                      segments: parseTranscript(text!),
+            <Owned
+              by={{ kind: 'interviews', id: interview.id }}
+              shows={{ interview: interview.id }}
+            >
+              <details open={!transcript}>
+                <summary>{transcript ? '訂正した記録を貼り付ける' : '記録を貼り付ける'}</summary>
+                <Form
+                  key={interview.id}
+                  label="記録の貼り付け"
+                  action="この記録を追加"
+                  fields={[
+                    {
+                      name: 'text',
+                      label: '1行に1つの発言（[00:14] 話者: 本文）',
+                      kind: 'multiline',
+                      placeholder: '[00:00] インタビュアー: 困難な点は何ですか？\n[00:14] P01: …',
                     },
-                  },
-                ]}
-                preview={(prepared) => <TranscriptPreview prepared={prepared} />}
-                onDone={() => show({ transcript: undefined })}
-              />
-            </details>
+                  ]}
+                  edits={({ text }) => [
+                    {
+                      type: 'put',
+                      collection: 'transcripts',
+                      item: {
+                        interviewId: interview.id,
+                        ...(versions.length ? { supersedesId: versions.at(-1)!.id } : {}),
+                        segments: parseTranscript(text!),
+                      },
+                    },
+                  ]}
+                  preview={(prepared) => <TranscriptPreview prepared={prepared} />}
+                  onDone={() => show({ transcript: undefined })}
+                />
+              </details>
+            </Owned>
           )}
         </section>
       </div>
@@ -244,12 +249,14 @@ function Codes() {
       <ul className="research-list">
         {content.codes.map((c) => (
           <li key={c.id}>
-            <TextField
-              label={`コード ${c.label}`}
-              hideLabel
-              value={c.label}
-              edits={(label) => amend('codes', c.id, (code) => ({ ...code, label }))}
-            />
+            <Owned by={{ kind: 'codes', id: c.id }}>
+              <TextField
+                label={`コード ${c.label}`}
+                hideLabel
+                value={c.label}
+                edits={(label) => amend('codes', c.id, (code) => ({ ...code, label }))}
+              />
+            </Owned>
             <small>{referencesTo(content, 'codes', c.id).length}件</small>
             <EditButton
               aria-label={`コード ${c.label} を削除`}
@@ -333,22 +340,24 @@ function People() {
           <ul className="research-list">
             {attributes.map((a) => (
               <li key={a.key}>
-                <TextField
-                  label={`属性 ${a.label}`}
-                  hideLabel
-                  value={a.label}
-                  edits={(label) => (c) => [
-                    {
-                      type: 'study',
-                      study: {
-                        ...c.study,
-                        attributes: c.study.attributes.map((x) =>
-                          x.key === a.key ? { ...x, label } : x,
-                        ),
+                <Owned by={(c) => c.study.attributes.some((x) => x.key === a.key)}>
+                  <TextField
+                    label={`属性 ${a.label}`}
+                    hideLabel
+                    value={a.label}
+                    edits={(label) => (c) => [
+                      {
+                        type: 'study',
+                        study: {
+                          ...c.study,
+                          attributes: c.study.attributes.map((x) =>
+                            x.key === a.key ? { ...x, label } : x,
+                          ),
+                        },
                       },
-                    },
-                  ]}
-                />
+                    ]}
+                  />
+                </Owned>
                 <small>CSVの列 {a.key}</small>
                 <EditButton
                   aria-label={`属性 ${a.label} を削除`}
@@ -438,19 +447,20 @@ export function ParticipantDetails({ id }: { id: string }) {
         edits={(pseudonym) => amend('participants', id, (p) => ({ ...p, pseudonym }))}
       />
       {content.study.attributes.map((a) => (
-        <TextField
-          key={a.key}
-          label={a.label}
-          value={Object.hasOwn(person.attributes, a.key) ? person.attributes[a.key]! : ''}
-          edits={(text) =>
-            amend('participants', id, (p) => {
-              const attributes = { ...p.attributes };
-              if (text.trim()) attributes[a.key] = text;
-              else delete attributes[a.key];
-              return { ...p, attributes };
-            })
-          }
-        />
+        <Owned key={a.key} by={(c) => c.study.attributes.some((x) => x.key === a.key)}>
+          <TextField
+            label={a.label}
+            value={Object.hasOwn(person.attributes, a.key) ? person.attributes[a.key]! : ''}
+            edits={(text) =>
+              amend('participants', id, (p) => {
+                const attributes = { ...p.attributes };
+                if (text.trim()) attributes[a.key] = text;
+                else delete attributes[a.key];
+                return { ...p, attributes };
+              })
+            }
+          />
+        </Owned>
       ))}
       <ul className="research-list is-plain">
         {content.interviews

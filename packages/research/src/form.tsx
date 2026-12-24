@@ -50,7 +50,7 @@ export function Form({
   const dirty = fields.some((f) => f.kind !== 'select' && (draft[f.name] ?? '') !== '');
   const unfinished = useRef(false);
   unfinished.current = dirty || !!prepared;
-  usePendingInput({
+  const own = usePendingInput({
     label,
     element: () => form.current,
     read: () => ({ waiting: unfinished.current, composing }),
@@ -66,7 +66,7 @@ export function Form({
     unfinished.current = false;
   };
   const confirm = (value: PreparedResearchEdit) => {
-    const outcome = commit(value);
+    const outcome = commit(value, [own]);
     if (!outcome.ok) return setReason(outcome.reason);
     clear();
     onDone?.(value);

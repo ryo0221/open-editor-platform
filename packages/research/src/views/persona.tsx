@@ -1,6 +1,6 @@
 import { amend, newId, population } from '@editor-platform/research-core';
 import type { Persona, PersonaClaimKind } from '@editor-platform/research-core';
-import { useResearch } from '../context';
+import { Owned, useResearch } from '../context';
 import {
   Choice,
   EditButton,
@@ -76,13 +76,8 @@ export function PersonaView() {
       </section>
       {!persona && <p className="research-panel research-note">ペルソナはまだありません</p>}
       {persona && (
-        <>
-          <section
-            className="research-panel"
-            aria-label="ペルソナ"
-            key={persona.id}
-            data-shown={`persona ${persona.id}`}
-          >
+        <Owned by={{ kind: 'personas', id: persona.id }} shows={{ persona: persona.id }}>
+          <section className="research-panel" aria-label="ペルソナ" key={persona.id}>
             <p className="research-tags">
               <Tag tone="warn">仮説ペルソナ</Tag>
               <Tag>{`該当 ${segment.size}名 / 参加者 ${content.participants.length}名`}</Tag>
@@ -161,11 +156,7 @@ export function PersonaView() {
                 )}
               </section>
             ))}
-            <section
-              className="research-panel"
-              aria-label="限界"
-              data-shown={`persona ${persona.id}`}
-            >
+            <section className="research-panel" aria-label="限界">
               <TextField
                 key={persona.id}
                 label="限界（このペルソナで言えないこと）"
@@ -187,7 +178,7 @@ export function PersonaView() {
           >
             ペルソナを削除
           </EditButton>
-        </>
+        </Owned>
       )}
     </>
   );
