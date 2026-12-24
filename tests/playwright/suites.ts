@@ -317,6 +317,19 @@ export const suites: Record<string, () => Suite> = {
       },
     ],
   }),
+  'research.embed': () => ({
+    testDir: './tests/fixtures/research',
+    testMatch: 'editor.spec.ts',
+    outputDir: 'test-results-research-embed',
+    use: { baseURL: 'http://127.0.0.1:5194', browserName: 'chromium' },
+    webServer: [
+      {
+        command: 'npm exec -- vite --config vite.research.config.ts',
+        url: 'http://127.0.0.1:5194',
+        reuseExistingServer: false,
+      },
+    ],
+  }),
   'playground-raster': () =>
     preview(
       '/tmp/editor-platform-playground-raster-results',

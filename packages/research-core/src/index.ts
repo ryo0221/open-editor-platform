@@ -52,3 +52,12 @@ export {
   responsesCsv,
 } from './csv';
 export { parseTranscript } from './transcript';
+export {
+  confirmationEffect,
+  draftFrom,
+  editQuestion,
+  findingFromTheme,
+  previousQuestion,
+  rebindTargets,
+} from './builders';
+export type { RebindTarget } from './builders';
