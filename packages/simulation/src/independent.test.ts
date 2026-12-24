@@ -58,3 +58,59 @@ it('requires all checks on every mesh, unchanged boundary and convergence of bot
   first.checks.pop();
   expect(result().yield.factor).toBeUndefined();
 });
+
+it('pairs only matching meshes and blocks strength on displacement error or an invalid reference', () => {
+  const { doc } = optimizationFixture();
+  const study = doc.studies[0]!;
+  if (study.kind !== 'linear-static') throw Error();
+  study.convergence.levels = 3;
+  study.convergence.tolerance = 0.02;
+  const make = (limit: number, disp: number) =>
+    ({
+      studyId: study.id,
+      status: { status: 'verified' },
+      levels: [4, 2, 1].map((h, i) => ({
+        elements: 10 + i,
+        nodes: 14 + i,
+        settings: { facetToleranceMm: limit },
+        trace: [0, 0, 0, h, 120, 0, 0],
+        metrics: { 'max-von-mises': 100, 'max-displacement': disp },
+        boundaryAudit: {
+          limit,
+          deviation: limit * 0.99,
+          referenceHash: limit + '-' + i,
+          originalMesh: '0-' + i,
+          volume: 100 - limit,
+        },
+        checks: runCheckNames.map((name) => ({ name, pass: true })),
+      })),
+    }) as unknown as StudyRun;
+  const run = make(0, 1),
+    small = make(0.1, 1.01);
+  run.boundaryTrials = [
+    { limit: 0.1, run: small },
+    { limit: 0.3, run: make(0.3, 1.03) },
+    { limit: 0.05, error: 'mesh failed' },
+  ];
+  const rows = () =>
+    independentAssessment(doc, study, run, {
+      yieldMPa: 275,
+      tensileMPa: 340,
+      required: 2.5,
+      source: 'synthetic',
+      conditions: '20 C',
+      applicable: true,
+    }).comparisons!;
+  expect(rows()[0]!.assessment?.yield.factor).toBe(2.75);
+  expect(rows()[1]!.assessment?.boundary?.pass).toEqual({
+    vonMises: true,
+    principal: true,
+    displacement: false,
+  });
+  expect(rows()[1]!.assessment?.yield.factor).toBeUndefined();
+  expect(rows()[2]!.error).toBe('mesh failed');
+  small.levels[1]!.boundaryAudit!.originalMesh = 'stale';
+  expect(rows()[0]!.assessment).toBeUndefined();
+  run.levels[2]!.trace![4] = 160;
+  expect(rows()[1]!.assessment).toBeUndefined();
+});

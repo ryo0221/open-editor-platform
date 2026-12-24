@@ -37,7 +37,7 @@ export function IndependentPanel({
     runner.unavailable ??
     (!material || doc.bodies?.length ? '単一材料の単一立体を選択してください' : undefined);
   const result = run && independentAssessment(doc, study, run, values);
-  const start = async (native = false) => {
+  const start = async (native = false, compare = false) => {
     if (blocked || job.current) return;
     setRun(undefined);
     message('解析中');
@@ -51,6 +51,7 @@ export function IndependentPanel({
                 study.id,
                 (p) => message('NGSolve ' + (p.level + 1) + ' / ' + p.levels),
                 abort.signal,
+                compare,
               ),
               cancel: () => abort.abort(),
             }
@@ -149,6 +150,13 @@ export function IndependentPanel({
           <button type="button" disabled={!!blocked} onClick={() => start(true)}>
             STEPを送信してNGSolveで再解析
           </button>
+          <p>
+            境界感度試験はX両端面を保持し、中央部を横断面方向に縮小します。上限0 / 0.1 / 0.3 / 0.05
+            mm。端面以外の指定には対応しません。
+          </p>
+          <button type="button" disabled={!!blocked} onClick={() => start(true, true)}>
+            STEPを送信して境界誤差を比較
+          </button>
         </details>
       )}
       <p role="status">{blocked ?? status}</p>
@@ -183,6 +191,51 @@ export function IndependentPanel({
                   result[k].margin!.toFixed(3)}
             </p>
           ))}
+          {result.comparisons && (
+            <section aria-label="境界比較">
+              <strong>0 mm基準 · ミーゼス / 最大主 / 変位</strong>
+              {result.comparisons.map((row) => {
+                const trial = row.assessment;
+                const d = trial?.boundary;
+                const last = trial?.levels.at(-1);
+                if (!trial || !d || !last)
+                  return (
+                    <p key={row.limit}>
+                      {row.limit} mm · {row.error}
+                    </p>
+                  );
+                return (
+                  <div key={row.limit}>
+                    <b>
+                      上限 {row.limit} mm · 節点最大 {last.boundaryAudit?.deviation.toFixed(5)} mm
+                    </b>
+                    <p>体積差 {d.volumeDeltaMm3.at(-1)?.toFixed(3)} mm³</p>
+                    <p>
+                      差 (MPa / MPa / mm) {d.delta.map((x) => x?.toPrecision(4) ?? '—').join(' / ')}
+                    </p>
+                    <p>
+                      {(['vonMises', 'principal', 'displacement'] as const)
+                        .map((k) => {
+                          const x = d.relative[k];
+                          return x === null
+                            ? '比較不能'
+                            : (100 * x).toFixed(3) + '% ' + (d.pass[k] ? '適合' : '超過');
+                        })
+                        .join(' / ')}
+                    </p>
+                    <p>
+                      ピーク移動 mm {d.peakShiftMm?.toFixed(4) ?? '—'} /{' '}
+                      {d.principalShiftMm?.toFixed(4) ?? '—'}
+                    </p>
+                    <p>
+                      {trial.holds.join('・')} 降伏 {trial.yield.factor?.toFixed(3) ?? '保留'} ·
+                      脆性引張 {trial.brittle.factor?.toFixed(3) ?? '保留'}
+                    </p>
+                  </div>
+                );
+              })}
+            </section>
+          )}
           <a
             download="independent.json"
             href={

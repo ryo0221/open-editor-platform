@@ -320,7 +320,7 @@ export default function SimulationHost({
   const kernel = kept ? analysisKernel(kept) : { code: 'source-not-kept' };
   const step=!shared&&kept?stepSource(kept,doc.source.bodyId,assets):undefined;
   const runner: SimulationRunner = {
-    stepSolve:step?(id,progress,signal)=>solveStep(step,doc,id,progress,signal):undefined,
+    stepSolve:step?(id,progress,signal,compare)=>solveStep(step,doc,id,progress,signal,compare):undefined,
     supportsIndependent: true,
     unavailable: !kept
       ? 'the analysed version is not kept'

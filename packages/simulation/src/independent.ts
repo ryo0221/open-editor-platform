@@ -32,11 +32,12 @@ export function independentInputs(doc: SimulationDocument, id: string) {
   );
   return copy;
 }
-export function independentAssessment(
+function evaluate(
   doc: SimulationDocument,
   study: SimulationStaticStudy,
   run: StudyRun,
   values: Allowables,
+  reference?: StudyRun,
 ) {
   const input = independentInputs(doc, study.id);
   const settings = input.studies.find((s) => s.id === study.id)!.convergence;
@@ -67,13 +68,32 @@ export function independentAssessment(
   )
     holds.push('解析・メッシュ品質・細分化を確認できません');
   if (!material || doc.bodies?.length) holds.push('単一材料の単一立体を選択してください');
-  if (levels.some((l) => l.boundaryAudit?.deviation))
-    holds.push('境界の変更には基準解との比較が必要です');
+  const boundary = compareBoundaries(reference ? [reference, run] : [run], settings.tolerance).at(
+    -1,
+  )!;
+  const ref = reference?.levels.at(-1);
+  const paired =
+    !!reference &&
+    reference.studyId === run.studyId &&
+    reference.levels.length === levels.length &&
+    levels.every(
+      (l, i) =>
+        !!l.boundaryAudit?.originalMesh &&
+        l.boundaryAudit.originalMesh === reference.levels[i]?.boundaryAudit?.referenceHash &&
+        l.boundaryAudit.limit === last?.boundaryAudit?.limit &&
+        l.boundaryAudit.deviation > 0 &&
+        l.boundaryAudit.deviation <= l.boundaryAudit.limit,
+    );
+  if (reference || levels.some((l) => l.boundaryAudit?.deviation)) {
+    if (!paired) holds.push('同一の基準メッシュが必要です');
+    if (Object.values(boundary.withinTolerance).some((x) => x !== true))
+      holds.push('境界誤差超過または比較不能');
+  }
   const growth = trend(levels);
   if (growth.suspect || growth.unresolved) holds.push('ピーク未確定');
   if (
     changes.some((x) => x === null || x > settings.tolerance) ||
-    !compareBoundaries([run], settings.tolerance)[0]?.principalReady
+    (!boundary.principalReady && boundary.principalDeltaMPa === null)
   )
     holds.push('応力または変位が未収束');
   const calculate = (mode: Strength['mode'], strength: number) =>
@@ -85,6 +105,33 @@ export function independentAssessment(
       !holds.length,
     );
   return {
+    boundary:
+      reference || run.boundaryTrials
+        ? {
+            relative: boundary.relativeToReference,
+            pass: boundary.withinTolerance,
+            peakShiftMm: boundary.peakShiftMm,
+            principalShiftMm:
+              boundary.principalDeltaMPa !== null &&
+              ref?.boundaryAudit?.principalPoint &&
+              last?.boundaryAudit?.principalPoint
+                ? Math.hypot(
+                    ...last.boundaryAudit.principalPoint.map(
+                      (x, i) => x - ref.boundaryAudit!.principalPoint![i]!,
+                    ),
+                  )
+                : null,
+            delta: [
+              boundary.stressDeltaMPa,
+              boundary.principalDeltaMPa,
+              boundary.displacementDeltaMm,
+            ],
+            volumeDeltaMm3: levels.map(
+              (l, i) =>
+                l.boundaryAudit!.volume - (reference ?? run).levels[i]!.boundaryAudit!.volume,
+            ),
+          }
+        : undefined,
     input: simulationInputHash(doc),
     source: doc.source,
     preparation: doc.preparation,
@@ -107,4 +154,29 @@ export function independentAssessment(
     yield: calculate('yield', values.yieldMPa),
     brittle: calculate('brittle', values.tensileMPa),
   };
+}
+
+export function independentAssessment(
+  doc: SimulationDocument,
+  study: SimulationStaticStudy,
+  run: StudyRun,
+  values: Allowables,
+) {
+  const base = evaluate(doc, study, run, values);
+  const comparisons = run.boundaryTrials?.map(({ limit, run: trial, error }) => {
+    if (!trial || error) return { limit, error: error ?? '解析失敗' };
+    if (
+      base.holds.length ||
+      trial.levels.length !== run.levels.length ||
+      trial.levels.some(
+        (l, i) =>
+          l.boundaryAudit?.limit !== limit ||
+          !l.boundaryAudit.originalMesh ||
+          l.boundaryAudit.originalMesh !== run.levels[i]?.boundaryAudit?.referenceHash,
+      )
+    )
+      return { limit, error: '基準解が未確定またはメッシュ不一致', levels: trial.levels };
+    return { limit, assessment: evaluate(doc, study, trial, values, run) };
+  });
+  return { ...base, comparisons };
 }

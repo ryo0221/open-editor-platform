@@ -3177,18 +3177,19 @@ async function saveGradedReport(
 }
 
 for (const native of [false, true])
-  for (const shape of ['bar', 'multi1'])
+  for (const shape of native ? ['bar', 'multi1', 'boundary'] : ['bar', 'multi1'])
     test(
       (native ? 'NGSolve' : 'Netgen') + ' edited SIMP independent analysis ' + shape,
       async ({ page }) => {
-        const bar = shape === 'bar';
+        const compare = shape === 'boundary';
+        const bar = compare || shape === 'bar';
         const dir = bar ? process.env.SIMP_TEST_DIR : process.env.CAD_ROUND_MULTI_DIR;
         test.skip(
           !dir || (native && !process.env.FEM_STEP_SERVICE),
           'SIMP or L STEP and configured solver required',
         );
         test.setTimeout(1200000);
-        const { cad } = await openRoundedStudy(page, dir!, shape);
+        const { cad } = await openRoundedStudy(page, dir!, compare ? 'bar' : shape);
         const empty = await nativeArtifact(page);
         const { doc } = optimizationFixture();
         doc.source = (empty.draft.content as SimulationDocument).source;
@@ -3231,7 +3232,11 @@ for (const native of [false, true])
         await panel.getByRole('checkbox').check();
         if (native) {
           await panel.getByText('曲面STEPのサーバー解析').click({ timeout: 15000 });
-          await panel.getByRole('button', { name: 'STEPを送信してNGSolveで再解析' }).click();
+          await panel
+            .getByRole('button', {
+              name: compare ? 'STEPを送信して境界誤差を比較' : 'STEPを送信してNGSolveで再解析',
+            })
+            .click();
         } else await panel.getByRole('button', { name: '現在のスタディを再解析' }).click();
         await expect(panel.getByRole('status')).not.toHaveText(/^(解析中|NGSolve [1-4] )/, {
           timeout: 1000000,
@@ -3260,6 +3265,47 @@ for (const native of [false, true])
         expect(data.brittle.factor).toBeCloseTo(340 / last.trace[4], 8);
         await expect(panel).toContainText(data.yield.factor.toFixed(3));
         await expect(panel).toContainText(data.brittle.factor.toFixed(3));
+        if (compare) {
+          expect(data.comparisons).toHaveLength(3);
+          const section = panel.getByRole('region', { name: '境界比較' });
+          await panel.getByRole('status').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+          await page.screenshot({ path: test.info().outputPath('base.png') });
+          for (const [i, limit] of [0.1, 0.3, 0.05].entries()) {
+            const row = data.comparisons[i];
+            expect(row.limit).toBe(limit);
+            const trial = row.assessment;
+            expect(trial, row.error).toBeTruthy();
+            expect(trial.input).toBe(data.input);
+            expect(trial.material).toEqual(data.material);
+            expect(trial.constraints).toEqual(data.constraints);
+            expect(trial.loads).toEqual(data.loads);
+            for (const [j, l] of trial.levels.entries()) {
+              expect(l.boundaryAudit.originalMesh).toBe(data.levels[j].boundaryAudit.referenceHash);
+              expect(l.boundaryAudit.deviation).toBeGreaterThan(0);
+              expect(l.boundaryAudit.deviation).toBeLessThanOrEqual(limit);
+              expect(l.metrics['reaction-force']).toBeCloseTo(620, 3);
+            }
+            const view = section.locator('div').nth(i);
+            for (const x of Object.values(trial.boundary.relative) as number[])
+              await expect(view).toContainText((x * 100).toFixed(3) + '%');
+            expect(trial.boundary.pass).toEqual({
+              vonMises: true,
+              principal: true,
+              displacement: limit !== 0.3,
+            });
+            if (limit === 0.3) {
+              expect(trial.yield.factor).toBeUndefined();
+              expect(trial.brittle.factor).toBeUndefined();
+              await expect(view).toContainText('超過');
+            } else {
+              expect(trial.holds).toEqual([]);
+              await expect(view).toContainText(trial.yield.factor.toFixed(3));
+              await expect(view).toContainText(trial.brittle.factor.toFixed(3));
+            }
+            await view.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+            await page.screenshot({ path: test.info().outputPath('limit-' + limit + '.png') });
+          }
+        }
         if (!bar) expect(last.metrics['max-von-mises']).toBeCloseTo(370 / 192, 2);
         await panel.getByLabel('降伏耐力 MPa').fill('1');
         await expect(panel).toContainText('判定保留');

@@ -24,6 +24,48 @@ def vector(x):
     return a
 
 
+def contract(msh, limit, groups):
+    """Smooth transverse contraction of a quadratic mesh with two protected X ends."""
+    require(limit in (0.05, 0.1, 0.3), "boundary limit")
+    lines = msh.read_text().splitlines()
+    start = lines.index("$Nodes") + 2
+    count = int(lines[start - 1])
+    rows = np.array([line.split() for line in lines[start : start + count]], float)
+    require(np.array_equal(rows[:, 0], np.arange(1, count + 1)), "node order")
+    xyz = rows[:, 1:]
+    lo, hi = xyz.min(axis=0), xyz.max(axis=0)
+    require(np.min(hi - lo) > 4 * limit, "part too small")
+    surface = [
+        line.split()
+        for line in lines[lines.index("$Elements") + 2 : -1]
+        if line.split()[1] == "9"
+    ]
+    tri = np.array([row[-6:] for row in surface], int) - 1
+    tags = np.array([row[4] for row in surface], int)
+    for _, ids in groups:
+        for t in ids:
+            x = xyz[tri[tags == t], 0]
+            require(
+                x.size and min(np.max(abs(x - end)) for end in (lo[0], hi[0])) < 1e-7,
+                "select only planar X ends",
+            )
+    shift = (lo + hi) / 2 - xyz
+    shift[:, 0] = 0
+    shift *= np.sin(np.pi * (xyz[:, 0:1] - lo[0]) / (hi[0] - lo[0])) ** 2
+    shift[np.minimum(xyz[:, 0] - lo[0], hi[0] - xyz[:, 0]) < 1e-7] = 0
+    # P2 triangle Bernstein coefficients bound the norm everywhere by convexity.
+    v = shift[tri[:, :3]]
+    edge = 2 * shift[tri[:, 3:]] - (v + np.roll(v, -1, axis=1)) / 2
+    peak = max(np.linalg.norm(a, axis=2).max() for a in (v, edge))
+    require(peak > 0, "no movable surface")
+    shift *= limit * (1 - 1e-10) / peak
+    deviation = np.linalg.norm(shift[tri], axis=2).max()
+    for i, point in enumerate(xyz + shift):
+        lines[start + i] = str(i + 1) + " " + " ".join(map(str, point))
+    msh.write_text("\n".join(lines) + "\n")
+    return deviation
+
+
 def run(request, root):
     path = root / "body.step"
     path.write_bytes(base64.b64decode(request["bytes"], validate=True))
@@ -90,11 +132,64 @@ def run(request, root):
     msh = root / "volume.msh"
     g.write(str(msh))
     g.finalize()
+    original = digest(msh)
+
+    def trial(limit, base_volume=None):
+        path = root / f"trial-{limit}.msh"
+        path.write_bytes(msh.read_bytes())
+        deviation = contract(path, limit, groups) if limit else 0
+        return solve(
+            request,
+            path,
+            groups,
+            fixed,
+            faces,
+            volume,
+            E,
+            nu,
+            rho,
+            original,
+            limit,
+            deviation,
+            base_volume,
+        )
+
+    ref = trial(0)
+    if request.get("compare") is True:
+        trials = []
+        for limit in (0.1, 0.3, 0.05):
+            try:
+                trials.append(trial(limit, ref["volume"]))
+            except (ValueError, RuntimeError, ArithmeticError):
+                trials.append(
+                    dict(limit=limit, error="境界面・要素品質・求解の検査に失敗")
+                )
+        ref["trials"] = trials
+    return ref
+
+
+def solve(
+    request,
+    msh,
+    groups,
+    fixed,
+    faces,
+    volume,
+    E,
+    nu,
+    rho,
+    original,
+    limit,
+    deviation,
+    base_volume,
+):
     xyz, cells, quality = check(msh)
     mesh = n.Mesh(ReadGmsh(str(msh)))
     require(mesh.ne == len(cells), "mesh mismatch")
     measured = n.Integrate(1, mesh, order=6)
-    require(abs(measured / volume - 1) < 0.001, "CAD volume mismatch")
+    if not limit:
+        base_volume = measured
+        require(abs(measured / volume - 1) < 0.001, "CAD volume mismatch")
 
     def region(ids):
         return "|".join(f"face{t}" for t in sorted(ids))
@@ -177,6 +272,10 @@ def run(request, root):
     return dict(
         hash=request["hash"],
         mesh=digest(msh),
+        original=original,
+        limit=limit,
+        deviation=deviation,
+        baseVolume=base_volume,
         nodes=len(xyz),
         quality=quality,
         volume=measured,

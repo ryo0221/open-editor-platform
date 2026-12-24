@@ -247,6 +247,7 @@ export interface RunLevel {
     deviation: number;
     worst?: number[];
     fixedNodes?: number;
+    originalMesh?: string;
     referenceHash?: string;
     principalPoint?: number[];
     principalEdge?: ReturnType<typeof nearestReentrant>;
@@ -332,6 +333,7 @@ export interface ModalRunFields {
   modes: { frequency: number; shape: Float64Array; effectiveMass: [number, number, number] }[];
 }
 export interface StudyRun {
+  boundaryTrials?: { limit: number; run?: StudyRun; error?: string }[];
   studyId: string;
   status: StudyStatus;
   levels: RunLevel[];

@@ -95,13 +95,16 @@ export async function solveStep(
   id: string,
   progress: (p: RunProgress) => void,
   signal: AbortSignal,
+  compare = false,
 ): Promise<StudyRun> {
   const input = independentInputs(doc, id);
   const study = input.studies.find((s) => s.id === id);
   if (study?.kind !== 'linear-static') throw Error('静解析を選択してください');
   const actions = stepActions(input, id, source);
   const sizes = convergenceLevelSettings(doc.mesh, study.convergence.levels);
-  const levels: RunLevel[] = [];
+  const limits = compare ? [0, 0.1, 0.3, 0.05] : [0];
+  const series = limits.map((): RunLevel[] => []);
+  const failures = new Map<number, string>();
   const bytes = encodeBytes(source.bytes);
   let solver = '',
     mesher = '';
@@ -113,6 +116,7 @@ export async function solveStep(
       signal,
       body: JSON.stringify({
         bytes,
+        compare,
         hash: source.hash,
         actions,
         material: doc.materials.find((m) => m.id === doc.materialId),
@@ -124,82 +128,106 @@ export async function solveStep(
     });
     if (!response.headers.get('content-type')?.includes('application/json'))
       throw Error('STEP解析サービスが未設定です');
-    const r = await response.json();
-    if (!response.ok) throw Error(r.error ?? '解析失敗');
-    const q = r.quality;
-    if (
-      r.hash !== source.hash ||
-      !r.solver ||
-      !r.mesher ||
-      (level && (solver !== r.solver || mesher !== r.mesher)) ||
-      ![
-        r.vm,
-        r.disp,
-        r.volume,
-        r.residual,
-        ...r.trace,
-        ...r.reaction,
-        ...r.applied,
-        q.radius,
-        q.angle,
-        q.jac,
-      ].every(Number.isFinite)
-    )
-      throw Error('不整合な解析応答');
-    solver = r.solver;
-    mesher = r.mesher;
-    const imbalance = Math.hypot(...r.reaction.map((x: number, i: number) => x + r.applied[i]));
-    levels.push({
-      settings,
-      nodes: r.nodes,
-      elements: q.elements,
-      trace: r.trace,
-      boundaryAudit: {
-        limit: 0,
-        deviation: 0,
-        volume: r.volume,
-        radius: q.radius,
-        angle: q.angle,
-        principalPoint: r.principalPoint,
-        targets: r.mapping,
-        referenceHash: r.mesh,
-      },
-      metrics: {
-        'reaction-force': Math.hypot(...r.reaction),
-        'max-von-mises': r.vm,
-        'max-displacement': r.disp,
-      },
-      checks: [
-        {
-          name: 'mapping',
-          pass: r.mapping.length === actions.filter((a) => a.kind !== 'gravity').length,
-          detail: source.hash,
+    const base = await response.json();
+    if (!response.ok) throw Error(base.error ?? '解析失敗');
+    for (const [index, limit] of limits.entries()) {
+      const r = index === 0 ? base : base.trials?.[index - 1];
+      if (!r || r.limit !== limit) throw Error('境界条件の不一致');
+      if (index && r.error) {
+        failures.set(limit, String(r.error));
+        continue;
+      }
+      const levels = series[index]!;
+      if (
+        !base.mesh ||
+        r.original !== base.mesh ||
+        r.baseVolume !== base.volume ||
+        !Number.isFinite(r.deviation) ||
+        r.deviation > limit ||
+        (limit ? r.deviation <= 0 : r.deviation !== 0) ||
+        (index && JSON.stringify(r.mapping) !== JSON.stringify(base.mapping))
+      )
+        throw Error('基準メッシュまたは端面の不一致');
+      const q = r.quality;
+      if (
+        r.hash !== source.hash ||
+        !r.solver ||
+        !r.mesher ||
+        ((level || index) && (solver !== r.solver || mesher !== r.mesher)) ||
+        ![
+          r.vm,
+          r.disp,
+          r.volume,
+          r.residual,
+          ...r.trace,
+          ...r.reaction,
+          ...r.applied,
+          q.radius,
+          q.angle,
+          q.jac,
+        ].every(Number.isFinite)
+      )
+        throw Error('不整合な解析応答');
+      solver = r.solver;
+      mesher = r.mesher;
+      const imbalance = Math.hypot(...r.reaction.map((x: number, i: number) => x + r.applied[i]));
+      levels.push({
+        settings: { ...settings, facetToleranceMm: limit },
+        nodes: r.nodes,
+        elements: q.elements,
+        trace: r.trace,
+        boundaryAudit: {
+          limit,
+          originalMesh: r.original,
+          deviation: r.deviation,
+          volume: r.volume,
+          radius: q.radius,
+          angle: q.angle,
+          principalPoint: r.principalPoint,
+          targets: r.mapping,
+          referenceHash: r.mesh,
         },
-        {
-          name: 'load',
-          pass: r.applied.length === 3,
-          detail: JSON.stringify({ resultant: r.applied, reaction: r.reaction }),
+        metrics: {
+          'reaction-force': Math.hypot(...r.reaction),
+          'max-von-mises': r.vm,
+          'max-displacement': r.disp,
         },
-        {
-          name: 'quality',
-          pass:
-            q.bad === 0 &&
-            q.jac >= 0.1 &&
-            q.radius >= 0.05 &&
-            q.angle >= 2 &&
-            Math.abs(r.volume / r.cadVolume - 1) < 0.001,
-          detail: JSON.stringify(q),
-        },
-        { name: 'solver', pass: r.residual <= study.solver.tolerance, detail: String(r.residual) },
-        {
-          name: 'equilibrium',
-          pass: imbalance < 1e-6 * Math.max(1, Math.hypot(...r.applied)),
-          detail: String(imbalance),
-        },
-      ],
-    });
+        checks: [
+          {
+            name: 'mapping',
+            pass: r.mapping.length === actions.filter((a) => a.kind !== 'gravity').length,
+            detail: source.hash,
+          },
+          {
+            name: 'load',
+            pass: r.applied.length === 3,
+            detail: JSON.stringify({ resultant: r.applied, reaction: r.reaction }),
+          },
+          {
+            name: 'quality',
+            pass:
+              q.bad === 0 &&
+              q.jac >= 0.1 &&
+              q.radius >= 0.05 &&
+              q.angle >= 2 &&
+              Math.abs(r.baseVolume / r.cadVolume - 1) < 0.001,
+            detail: JSON.stringify(q),
+          },
+          {
+            name: 'solver',
+            pass: r.residual <= study.solver.tolerance,
+            detail: String(r.residual),
+          },
+          {
+            name: 'equilibrium',
+            pass: imbalance < 1e-6 * Math.max(1, Math.hypot(...r.applied)),
+            detail: String(imbalance),
+          },
+        ],
+      });
+    }
   }
-  return {
+  const makeRun = (levels: RunLevel[]): StudyRun => ({
     studyId: id,
     levels,
     builds: {
@@ -213,5 +241,15 @@ export async function solveStep(
       checks: levels.flatMap((l) => l.checks),
       levels: levels.map((l) => l.metrics),
     }),
-  };
+  });
+  const result = makeRun(series[0]!);
+  if (compare)
+    result.boundaryTrials = limits
+      .slice(1)
+      .map((limit, i) =>
+        failures.has(limit)
+          ? { limit, error: failures.get(limit) }
+          : { limit, run: makeRun(series[i + 1]!) },
+      );
+  return result;
 }

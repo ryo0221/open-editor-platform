@@ -33,6 +33,7 @@ export interface SimulationRunner {
     id: string,
     progress: (p: RunProgress) => void,
     signal: AbortSignal,
+    compare?: boolean,
   ) => Promise<StudyRun>;
   unavailable?: string;
   /** The kernel, mesher and solver builds a run would use now, when they are known. */
