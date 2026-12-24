@@ -26,6 +26,7 @@
 インタビュー・ヒアリング・アンケートの定性／定量分析：[利用ガイド](research/guide.md)・[設計](research/design.md)・[検証報告](verification/research-editor/README.md)。8ビューと共通モデル、根拠の追跡、Host との境界。
 
 計算領域の設計：[共通計算](calculation/design.md)・[分析ノート](analysis-notebook/design.md)・[見積・積算・工程](design-estimation/design.md)。初期設計の検証記録と現在の実装記録は区別します。
+AI自律設計デモの設計世代を比べて採用する（設計）：[設計世代の比較・履歴・採用](autonomous-design/comparison-history-design.md)。
 Slideの動き・書き出し・文書からの作成の設計：[スライドの動きと書き出し](slide-motion-design.md)。
 短編映画制作（Video・Audio・Animation連携・Storyboard/Animatic）の設計：[B0 設計](film-production/README.md)・[WebM/Opus 16ケースの照合](verification/issue-156/README.md)。
 
