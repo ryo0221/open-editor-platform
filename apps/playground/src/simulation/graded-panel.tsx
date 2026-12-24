@@ -22,15 +22,24 @@ export function GradedPanel({ cad, bodyId }: { cad: CadDocument; bodyId: string 
     return () => active.current?.terminate();
   }, [step]);
   if (!step) return null;
-  function read(file: File) {
+  function read(file?: File) {
     active.current?.terminate();
     const worker = new CheckWorker();
     active.current = worker;
     setResult(undefined);
     setMessage('全要素の品質と応力を検算中…');
-    worker.onmessage = ({ data }: { data: { error?: string; result?: Result } }) => {
+    worker.onmessage = ({
+      data,
+    }: {
+      data: { progress?: string; error?: string; result?: Result };
+    }) => {
+      if (active.current !== worker) return;
+      if (data.progress) {
+        setMessage(data.progress);
+        return;
+      }
       worker.terminate();
-      setMessage(data.error ?? '検算完了');
+      setMessage(data.error ?? (file ? '検算完了' : '独立再解析完了'));
       setResult(data.result);
     };
     worker.onerror = () => {
@@ -43,8 +52,14 @@ export function GradedPanel({ cad, bodyId }: { cad: CadDocument; bodyId: string 
     <details className="simulation-optimization">
       <summary>隅Rの検証 · 曲面四面体</summary>
       <p>
-        試験用のR1.00 STEPで、対応するNGSolveの変位記録を検算します。自由内壁、端面引張500 N、210
+        試験用のR1.00 STEPで、R1.01との比較を行います。自由内壁、端面引張500 N、210
         GPa、ν=0。現在のスタディとは独立した参考値です。
+      </p>
+      <button type="button" onClick={() => read()}>
+        独立メッシュで再解析
+      </button>
+      <p>
+        解析サービスで両Rを各3段階求解します。保存済みの変位を検算する場合は下のファイルを選択してください。
       </p>
       <label>
         検算用データ
@@ -85,7 +100,7 @@ export function GradedPanel({ cad, bodyId }: { cad: CadDocument; bodyId: string 
             </div>
           ))}
           <p>境界差 {result.errors ? percentages(result.errors) : '未収束のため保留'}</p>
-          <p>降伏 / 脆性引張の安全率（仮想強度各250 MPa、20°C）</p>
+          <p>降伏 / 脆性引張の安全率（仮想強度各250 MPa、20°C、要求2）</p>
           {result.factors ? (
             result.factors.map((v, i) => (
               <p key={i}>

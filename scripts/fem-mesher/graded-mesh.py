@@ -37,6 +37,23 @@ f.setNumbers(i, "FacesList", curves)
 f.setNumber(i, "Sampling", 12)
 j = f.add("MathEval")
 f.setString(j, "F", f"{h}+0.48*F{i}")
+if "--loaded-fillet" in sys.argv:
+    if name not in ("double0", "double0-offset"):
+        raise ValueError("expected two-cavity fixture")
+    # Independently refine the fillet at the loaded end of the right-hand cavity.
+    hot = [
+        tag
+        for tag in curves
+        if m.occ.getCenterOfMass(2, tag)[0] > 14
+        and 4 < m.occ.getCenterOfMass(2, tag)[2] < 5
+        and abs(m.occ.getCenterOfMass(2, tag)[1]) < 1
+    ]
+    if len(hot) != 1:
+        raise ValueError(hot)
+    k = f.add("Distance")
+    f.setNumbers(k, "FacesList", hot)
+    f.setNumber(k, "Sampling", 80)
+    f.setString(j, "F", f"Min({0.33+0.5*h}+0.48*F{i},{h}+0.24*F{k})")
 f.setAsBackgroundMesh(j)
 opt("Mesh.MeshSizeMax", 5)
 opt("Mesh.Algorithm3D", 10)

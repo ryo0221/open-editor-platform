@@ -29,3 +29,31 @@ users and rate-limit requests. Origin checking alone provides no authentication.
 Allow 90 seconds for the geometry process. Keep the service private pending
 distribution approval. For local Vite preview set `SIMP_ROUND_HOST=1` and
 `FEM_MESHER_SERVICE=1` with the same dist and omit SIMP_ROUND_ORIGIN.
+
+### Independent curved end-traction service
+
+The optional same-origin POST endpoint `/__graded-solve` accepts only a registered
+STEP digest and an index from 0 through 5. The server selects the STEP pair,
+mesh size, supports, traction and material. Each request runs a new NGSolve
+solve in a temporary directory. No displacement or response cache is used.
+The trusted cases directory contains the three STEP pairs and their fillet
+metadata from the verification bundle. Keep it read-only to clients.
+
+Use Python 3.12 with gmsh 4.15.1, ngsolve and netgen-mesher 6.2.2608,
+numpy 2.3.5 and scipy 1.17.0. Set these variables before starting Vite
+or the private round-service.mjs process documented above.
+
+```sh
+export CAD_GRADED_CASES=/absolute/path/to/cases
+export CAD_GRADED_PYTHON=/absolute/path/to/venv/bin/python
+# Optional. Omit both lines below to mesh from STEP on every solve.
+export CAD_GRADED_MESHES=/absolute/path/to/independent-meshes
+"$CAD_GRADED_PYTHON" scripts/fem-mesher/graded-live.py --prepare
+```
+
+Use a dedicated directory for these meshes. Each STEP is meshed from scratch
+by Gmsh. The older paired transport study uses a different discretization.
+A missing mesh or mismatch in either digest fails closed when the cache is
+configured. Geometry and quality are checked again before assembly.
+Keep the service on loopback behind an authenticated same-origin proxy in
+production. Allow for up to 600 seconds per level and do not cache responses.

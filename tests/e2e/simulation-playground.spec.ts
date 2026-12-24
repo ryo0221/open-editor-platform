@@ -3123,17 +3123,55 @@ for (const name of ['cross0', 'multi0', 'double0'])
     }
     await input.setInputFiles(results + '/' + name + '.graded.json');
     await expect(panel.getByRole('status')).toHaveText('検算完了', { timeout: 240000 });
-    await expect(panel).not.toContainText('保留');
-    const download = page.waitForEvent('download');
-    await panel.getByText('検算結果を保存').click();
-    const file = test.info().outputPath('result.json');
-    await (await download).saveAs(file);
-    const { readFile } = await import('node:fs/promises');
-    const result = JSON.parse(await readFile(file, 'utf8'));
-    expect(result.part).toBe(name);
-    for (const pair of result.factors) {
-      await expect(panel).toContainText(pair.map((x: number) => x.toFixed(3)).join(' / '));
-    }
-    await panel.screenshot({ path: test.info().outputPath('panel.png') });
-    await page.screenshot({ path: test.info().outputPath('editor.png') });
+    await saveGradedReport(page, panel, name);
   });
+
+for (const name of ['multi0', 'double0', 'cross0'])
+  test('live independent end traction ' + name, async ({ page }) => {
+    const dir = process.env.CAD_ROUND_MULTI_DIR;
+    test.skip(!dir || !process.env.CAD_GRADED_CASES, 'NGSolve service and original STEP required');
+    test.setTimeout(1800000);
+    const surface = await setupEndStudy(page, dir!, roundedCases.find((row) => row[0] === name)!);
+    const summary = surface.locator('summary').filter({ hasText: '隅Rの検証' });
+    await summary.click({ timeout: 90000 });
+    const panel = summary.locator('..');
+    const requests: number[] = [];
+    page.on('response', (r) => {
+      if (r.url().endsWith('/__graded-solve') && r.ok())
+        requests.push(r.request().postDataJSON().index);
+    });
+    await panel.getByRole('button', { name: '独立メッシュで再解析' }).click();
+    const status = panel.getByRole('status');
+    await expect(status).toHaveText(/再解析中|検算中|独立再解析完了/);
+    await expect(status).not.toHaveText(/再解析中|検算中/, { timeout: 1650000 });
+    await expect(status).toHaveText('独立再解析完了');
+    expect(requests).toEqual([0, 1, 2, 3, 4, 5]);
+    const report = await saveGradedReport(page, panel, name);
+    expect(report.solver).toBe('NGSolve');
+    for (const e of report.errors) expect(Math.abs(e)).toBeLessThanOrEqual(0.02);
+    for (const [i, side] of report.sides.entries()) {
+      for (const c of side.changes) expect(c).toBeLessThanOrEqual(0.02);
+      expect(report.factors[i][0]).toBeCloseTo(250 / side.last.vm, 8);
+      expect(report.factors[i][1]).toBeCloseTo(250 / side.last.principal, 8);
+    }
+  });
+async function saveGradedReport(
+  page: Page,
+  panel: import('@playwright/test').Locator,
+  name: string,
+) {
+  const download = page.waitForEvent('download');
+  await panel.getByText('検算結果を保存').click();
+  const file = test.info().outputPath('result.json');
+  await (await download).saveAs(file);
+  const { readFile } = await import('node:fs/promises');
+  const result = JSON.parse(await readFile(file, 'utf8'));
+  expect(result.part).toBe(name);
+  for (const pair of result.factors) {
+    await expect(panel).toContainText(pair.map((x: number) => x.toFixed(3)).join(' / '));
+  }
+  await panel.screenshot({ path: test.info().outputPath('panel.png') });
+  await page.screenshot({ path: test.info().outputPath('editor.png') });
+  await expect(panel).not.toContainText('保留');
+  return result;
+}

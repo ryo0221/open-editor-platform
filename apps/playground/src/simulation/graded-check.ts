@@ -16,6 +16,8 @@ interface Level {
   cells: number[];
   stepHash: string;
   meshHash: string;
+  vmAt?: number[];
+  principalAt?: number[];
   maxh: number;
   volume: number;
   meshVolume: number;
@@ -144,6 +146,8 @@ function solveLevel(r: Level) {
     angle: quality.minDihedralDeg,
     elements: r.elements,
     h: r.maxh,
+    vmAt: r.vmAt,
+    principalAt: r.principalAt,
     mesh: r.meshHash,
     step: r.stepHash,
     area: r.area,
@@ -199,5 +203,12 @@ export function replay(input: unknown, step: string) {
   const factors = errors?.every((x) => Math.abs(x) <= 0.02)
     ? sides.map((s) => [250 / s.last.vm, 250 / s.last.principal])
     : null;
-  return { part: data.part, sides, errors, factors };
+  return {
+    part: data.part,
+    sides,
+    errors,
+    factors,
+    margins: factors?.map((pair) => pair.map((f) => f / 2 - 1)) ?? null,
+    delta: errors ? keys.map((k) => sides[1]!.last[k] - sides[0]!.last[k]) : null,
+  };
 }
