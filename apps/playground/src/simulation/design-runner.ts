@@ -252,3 +252,7 @@ export const resolvedDesignInputs = (
       ?.geometry.volumeMm3 ?? undefined,
   adopted,
 });
+
+/** Whether the saved record is still the one a slow step started from (read again, not held). */
+export const sameDesignRecord = (now: DesignRecord | undefined, then: DesignRecord): boolean =>
+  !!now && JSON.stringify(now) === JSON.stringify(then);

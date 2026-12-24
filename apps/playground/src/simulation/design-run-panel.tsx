@@ -22,6 +22,7 @@ import {
   addInspectedGeneration,
   nextGenerationId,
   resolvedDesignInputs,
+  sameDesignRecord,
   runDesignGenerations,
   type DesignRunEnd,
   type DesignRunProgress,
@@ -193,6 +194,9 @@ export function DesignRunPanel({
         values: generationValues,
       },
     );
+    // The inspection took time: a requirement edited or confirmed meanwhile is not written over.
+    if (!sameDesignRecord(load(), at.record))
+      return '形状を調べている間に記録が変わりました。もう一度やり直してください。';
     return (await save(next)) ? undefined : '記録を保存できませんでした。';
   };
   const run = (design: DesignRunRequest) =>
@@ -219,6 +223,8 @@ export function DesignRunPanel({
                 doc: candidate.analysis,
                 cad: candidate.cad,
                 cadContentHash: candidate.contentHash,
+                // The record's study, whichever study the panel shows.
+                studyId: candidate.studyId,
                 candidate: true,
               },
               stop,

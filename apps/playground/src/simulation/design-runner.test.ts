@@ -19,6 +19,7 @@ import {
   nextGenerationId,
   resolvedDesignInputs,
   runDesignGenerations,
+  sameDesignRecord,
   type DesignRunPorts,
   type DesignRunProgress,
 } from './design-runner';
@@ -308,5 +309,33 @@ describe('the design run of the Playground (#306)', () => {
       volumeMm3: null,
     });
     expect(nextGenerationId(next)).toBe('G1');
+  });
+
+  it('tells a record that changed while a slow step ran, and solves the record’s own study', async () => {
+    const record = confirmDesignRequirement(structuredClone(fixture.record), 'user', at);
+    // Read again from storage it is another object with the same content.
+    expect(sameDesignRecord(structuredClone(record), record)).toBe(true);
+    expect(sameDesignRecord(undefined, record)).toBe(false);
+    const edited = structuredClone(record);
+    edited.requirement.confirmation = null;
+    expect(sameDesignRecord(edited, record)).toBe(false);
+    // The candidate names the study of the record's base, not whichever study is on screen.
+    let stored = recordOf([[4, 3, 2]]);
+    const asked: string[] = [];
+    await runDesignGenerations(
+      {
+        read: () => ({ record: stored, resolved: resolvedDesignInputs(stored, base) }),
+        save: async (next) => ((stored = next), true),
+        solve: async (request) => {
+          asked.push(request.studyId);
+          throw Error('candidate-geometry');
+        },
+        id: () => `E${asked.length}`,
+        now: () => at,
+      },
+      { requestId: 'R1', mode: 'resume' },
+      new AbortController().signal,
+    );
+    expect(asked).toEqual([stored.base.studyId]);
   });
 });
