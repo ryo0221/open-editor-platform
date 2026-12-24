@@ -26,7 +26,7 @@
 
 | 確認                                                            | 結果                                  |
 | --------------------------------------------------------------- | ------------------------------------- |
-| `vitest run packages/simulation-core/src/design-record.test.ts` | PASS（23件）                          |
+| `vitest run packages/simulation-core/src/design-record.test.ts` | PASS（24件）                          |
 | `vitest run packages/simulation-core/src/optimization.test.ts`  | PASS（6件。公開名の変更の影響なし）   |
 | `npm run typecheck`                                             | PASS                                  |
 | `eslint packages/simulation-core/src/`                          | PASS                                  |
@@ -39,13 +39,19 @@
 - 10 spec は PASS（150件）。うち `native-domain-collaboration.spec.ts` の cad・simulation・construction の3件は、CADカーネルを取得していない状態で落ち（種類の選択肢が出ない）、
   `npm run cad:kernel:fetch` の後にその3件だけ再実行して通った。
 - `simulation-playground.spec.ts` はCADカーネルが無いと62件が skip になる。カーネルを入れて流し直したところ、この環境では2件 PASS、1件（VS9b、シールの計測）が5分の時間切れで FAIL、
-  残りは NOT RUN で打ち切った。時間切れの原因は確かめていない。今回の変更は公開関数の追加だけで、Playground からはまだ呼んでいない。
+  残りは NOT RUN で打ち切った。今回の変更は公開関数の追加だけで、Playground からはまだ呼んでいない。
+- VS9b は、同じ環境・同じカーネル（`cad-kernel-443e3d7b6a1c`）で、PR（`a4688c5`）と基準 main（`57f662c`）をそれぞれ単独で実行した
+  （`playwright test tests/e2e/simulation-playground.spec.ts --project=desktop -g "VS9b"`）。どちらも同じ箇所（954行、「Run study」のボタンが無効のまま）で5分の時間切れになった。
+  main でも同じ結果なので、この失敗は今回の変更によるものではない。この環境でボタンが有効にならない理由は調べていない。
 
 Codex のレビュー（`71f79ed`）の3件を反映した: 検証済みの実行記録に失敗した検査・欠けた検査・理由があれば読み込みで拒否する。保護参照は面の `CadTopologyRef` の形を全部確かめる。
 世代がある記録では設計変数の構成と順序を変えられない（`design-variables-fixed`）。
 
 Codex のレビュー（`88a8bec`）の1件を反映した: 候補の解析は基準の解析の写しなので、要求の材料・荷重・拘束が基準の解析版と合わないとき（`designConditionsIssue`）は、
 実行記録を要求の証拠として扱わない。推薦・採用・Studyへの写しは `conditions` で拒否する。
+
+レビュー（`88a8bec`）の P1 を反映した: 条件の照合を候補生成（`designCandidate`）に入れ、解析に出す前と推薦・採用の前で同じものを使う。
+要求を 500 N から 600 N に変えると、解析版が 500 N のままでは候補が作られず、推薦も採用もできない。解析版を 600 N に揃えて解き直した評価だけが現在の評価になる（試験あり）。
 
 試験が検査を実際に見ていることは、検査を1つずつ外して確かめた（13件のうち12件で試験が落ちる。残る1件は `adoptableGeneration` の合成の拒否で、
 同じ拒否を `designEvaluationIssue` も行うため結果が変わらない）。
