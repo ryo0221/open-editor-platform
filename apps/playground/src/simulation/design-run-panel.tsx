@@ -1,0 +1,418 @@
+import { useEffect, useRef, useState } from 'react';
+import type { CadDocument, CadTopologyTable } from '@editor-platform/cad-core';
+import {
+  WorkerKernelPort,
+  type CadCatalogBuild,
+  type CadMesh,
+} from '@editor-platform/cad-kernel-occt';
+import KernelWorker from '@editor-platform/cad-kernel-occt/worker?worker';
+import {
+  designConditionsIssue,
+  evaluationHistory,
+  evaluationsUsed,
+  isDesignGenerationOutOfRange,
+  isDesignRequirementConfirmed,
+  type DesignEvaluation,
+  type DesignRecord,
+  type DesignRunRequest,
+  type OptimizationBase,
+} from '@editor-platform/simulation-core';
+import type { StudyRunRequest } from '@editor-platform/simulation';
+import {
+  addInspectedGeneration,
+  nextGenerationId,
+  reinspectDesignVolumes,
+  resolvedDesignInputs,
+  sameDesignRecord,
+  type DesignVolumes,
+  runDesignGenerations,
+  type DesignRunEnd,
+  type DesignRunProgress,
+  type DesignShapePort,
+} from './design-runner';
+import { importedAnalysisFaces } from './import-faces';
+import { evaluate } from './optimization-panel';
+
+/** The Host's kernel for a candidate's shape: a fresh Worker each time, so nothing is reused. */
+export function designShapePort(
+  build: CadCatalogBuild,
+  assets: Map<string, Uint8Array>,
+  bodyId: string,
+): DesignShapePort {
+  let serial = 0;
+  return {
+    kernelBuild: build.buildHash,
+    async shape(cad: CadDocument, hash: string) {
+      let meshes: CadMesh[] = [];
+      const port = new WorkerKernelPort({
+        spawn: () => new KernelWorker() as never,
+        build,
+        assets: (h) => assets.get(h),
+        onMeshes: (h, m) => {
+          if (h === hash) meshes = m;
+        },
+      });
+      try {
+        const evaluation = await port.evaluate({
+          requestId: `design-shape-${hash}-${++serial}`,
+          generation: 1,
+          baseHash: '',
+          candidateHash: hash,
+          document: cad,
+        });
+        const mesh = meshes.find((m) => m.bodyId === bodyId && !m.beforeFailure && !m.lod);
+        const topology: CadTopologyTable | undefined = mesh
+          ? importedAnalysisFaces(cad, bodyId, mesh.topology)
+          : undefined;
+        return { evaluation, topology };
+      } finally {
+        port.dispose();
+      }
+    },
+  };
+}
+
+const stageLabels: Record<DesignRunProgress['stage'], string> = {
+  geometry: '形状',
+  mesh: 'メッシュ',
+  solve: '求解',
+  checks: '検査',
+  judge: '判定',
+};
+const statusLabels: Record<DesignEvaluation['status'], string> = {
+  evaluated: '評価済み',
+  held: '保留（参考値）',
+  'solve-failed': '解析失敗',
+  'geometry-rejected': '形状不成立',
+  cancelled: '取消',
+  'budget-exceeded': '上限',
+  'host-failed': '実行環境の失敗',
+  started: '中断（結果なし）',
+};
+const verdictLabels = { pass: '適合', fail: '未達', hold: '保留', error: '解析失敗' } as const;
+const endLabels: Record<DesignRunEnd['status'], string> = {
+  finished: '実行が終わりました。',
+  cancelled: '中止しました。続きは「実行・再開」でやり直せます。',
+  'evaluation-limit': '評価回数の上限に達しました。設計要求で上限を変えると再開できます。',
+  refused: '実行できません',
+  'not-saved': '記録を保存できなかったので止めました。',
+};
+const refusals: Record<string, string> = {
+  unconfirmed: '設計要求が確認されていません。',
+  conditions: '解析の条件が設計要求と合っていません。',
+  base: '解析が、設計記録の基準にした版と違います。基準の版に戻すか、設計要求を確認し直してください。',
+  unavailable: '記録を書き込めません。',
+  'design-run-unconfirmed': '実行中に設計要求が変わりました。確認し直してください。',
+};
+const number = (v: number | null | undefined, digits = 3) =>
+  v === null || v === undefined ? '—' : String(Number(v.toPrecision(digits)));
+
+/**
+ * #306: the run of the design record in the Playground. It adds the first generation (and one
+ * with dimensions typed by hand), evaluates what has no current evaluation, can be stopped, and
+ * lists every generation with its last attempt. What it shows is read from the saved record.
+ */
+export function DesignRunPanel({
+  base,
+  stored,
+  load,
+  save,
+  kernel,
+  assets,
+  request,
+  spawn,
+  unavailable,
+  volumes,
+  onVolumes,
+}: {
+  base: OptimizationBase;
+  stored: DesignRecord | undefined;
+  /** The saved record as it is now (not the one of this render). */
+  load(): DesignRecord | undefined;
+  save(record: DesignRecord): Promise<boolean>;
+  kernel?: CadCatalogBuild;
+  assets: Map<string, Uint8Array>;
+  /** The analysis' own run request; a candidate is solved through the same Worker. */
+  request?: StudyRunRequest;
+  spawn(): Worker;
+  unavailable?: string;
+  /** The volumes the Host's kernel measured: kept by the Host, outside the record. */
+  volumes: DesignVolumes;
+  /** Told when a volume was measured, so what is judged with it is drawn again. */
+  onVolumes?(): void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<DesignRunProgress>();
+  const [message, setMessage] = useState('');
+  const [values, setValues] = useState<string[]>([]);
+  const abort = useRef<AbortController | undefined>(undefined);
+  const now = useRef({ base, request });
+  now.current = { base, request };
+  // Leaving the analysis stops the run; its attempt ends as cancelled if that can be saved.
+  useEffect(() => () => abort.current?.abort(), []);
+
+  const confirmed = !!stored && isDesignRequirementConfirmed(stored);
+  const issue = stored ? designConditionsIssue(stored, base) : undefined;
+  const why = !stored
+    ? '設計要求がまだ保存されていません。「設計要求」で確認して保存してください。'
+    : !confirmed
+      ? '設計要求が確認されていません。「設計要求」で確認して保存してください。'
+      : issue
+        ? `解析の条件が設計要求と合っていません（${issue}）。`
+        : !request || !kernel
+          ? (unavailable ?? '解析する形状の準備ができていません。')
+          : '';
+  // After a reload the Host holds no volume: the saved generations are measured again by its
+  // kernel, in the background, before any of them can be recommended or adopted.
+  const shapes = stored?.generations
+    .filter((g) => g.geometry.status === 'ok')
+    .map((g) => g.cadContentHash)
+    .join('\n');
+  const told = useRef(onVolumes);
+  told.current = onVolumes;
+  useEffect(() => {
+    const record = load();
+    if (!record || !kernel || !shapes) return;
+    const stop = new AbortController();
+    void reinspectDesignVolumes(
+      record,
+      now.current.base,
+      designShapePort(kernel, assets, now.current.base.analysis.source.bodyId),
+      volumes,
+      stop.signal,
+    ).then((measured) => {
+      if (measured && !stop.signal.aborted) told.current?.();
+    });
+    return () => stop.abort();
+    // `load` and `assets` are the Host's own and read when the work starts.
+  }, [shapes, kernel, volumes]);
+  const read = () => {
+    const record = load();
+    return record
+      ? { record, resolved: resolvedDesignInputs(record, now.current.base, volumes) }
+      : undefined;
+  };
+  const working = async (work: (signal: AbortSignal) => Promise<string>) => {
+    if (busy) return;
+    const controller = new AbortController();
+    abort.current = controller;
+    setBusy(true);
+    setMessage('');
+    try {
+      setMessage(await work(controller.signal));
+    } catch (e) {
+      setMessage(`失敗しました: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      abort.current = undefined;
+      setProgress(undefined);
+      setBusy(false);
+    }
+  };
+  const addGeneration = async (
+    origin: 'initial' | 'manual',
+    generationValues: number[],
+  ): Promise<string | undefined> => {
+    const at = read();
+    if (!at || !kernel) return '記録を書き込めません。';
+    const id = nextGenerationId(at.record);
+    setProgress({ generationId: id, stage: 'geometry' });
+    const next = await addInspectedGeneration(
+      at.record,
+      at.resolved,
+      designShapePort(kernel, assets, now.current.base.analysis.source.bodyId),
+      {
+        id,
+        parent: origin === 'initial' ? null : (at.record.generations.at(-1)?.id ?? null),
+        origin,
+        values: generationValues,
+      },
+      volumes,
+    );
+    onVolumes?.();
+    // The inspection took time: a requirement edited or confirmed meanwhile is not written over.
+    if (!sameDesignRecord(load(), at.record))
+      return '形状を調べている間に記録が変わりました。もう一度やり直してください。';
+    return (await save(next)) ? undefined : '記録を保存できませんでした。';
+  };
+  const run = (design: DesignRunRequest) =>
+    working(async (signal) => {
+      const first = read();
+      if (first && !first.record.generations.length) {
+        const failed = await addGeneration(
+          'initial',
+          first.record.variables.map((v) => v.initial),
+        );
+        if (failed) return failed;
+      }
+      const end = await runDesignGenerations(
+        {
+          read,
+          save,
+          solve: async (candidate, stop, say) => {
+            const study = now.current.request;
+            if (!study) throw Error('unavailable');
+            const { run } = await evaluate(
+              spawn,
+              {
+                ...study,
+                doc: candidate.analysis,
+                cad: candidate.cad,
+                cadContentHash: candidate.contentHash,
+                // The record's study, whichever study the panel shows.
+                studyId: candidate.studyId,
+                candidate: true,
+              },
+              stop,
+              () => {},
+              say,
+            );
+            return run;
+          },
+          id: () => `E-${crypto.randomUUID()}`,
+          now: () => new Date().toISOString(),
+          progress: setProgress,
+        },
+        design,
+        signal,
+      );
+      return end.status === 'refused'
+        ? `${endLabels.refused}: ${refusals[end.reason ?? ''] ?? end.reason}`
+        : endLabels[end.status];
+    });
+
+  const resolved = stored ? resolvedDesignInputs(stored, base, volumes) : undefined;
+  const typed = stored?.variables.map((v, i) => values[i] ?? '') ?? [];
+  const manual = typed.map(Number);
+  const manualIssue = !stored
+    ? ''
+    : typed.some((t) => t.trim() === '')
+      ? '寸法をすべて入れてください。'
+      : manual.some((n, i) => !(n >= stored.variables[i]!.min && n <= stored.variables[i]!.max))
+        ? '寸法が設計変数の範囲の外です。'
+        : stored.generations.length >= stored.requirement.limits.generations
+          ? '世代数の上限に達しています。'
+          : '';
+  return (
+    <div className="design-run">
+      <p className="simulation-note" role="status" aria-label="設計実行の状態">
+        {why ||
+          `評価 ${evaluationsUsed(stored!)} / ${stored!.requirement.limits.evaluations} 回、世代 ${
+            stored!.generations.length
+          } / ${stored!.requirement.limits.generations}`}
+      </p>
+      <div className="simulation-actions">
+        <button
+          type="button"
+          disabled={busy || !!why}
+          onClick={() => void run({ requestId: `R-${crypto.randomUUID()}`, mode: 'resume' })}
+        >
+          {stored?.generations.length ? '実行・再開' : '初期案を作って評価'}
+        </button>
+        <button type="button" disabled={!busy} onClick={() => abort.current?.abort()}>
+          中止
+        </button>
+      </div>
+      {busy && (
+        <p className="simulation-note" role="status" aria-label="設計実行の進捗">
+          {progress
+            ? `${progress.generationId}: ${stageLabels[progress.stage]}${
+                progress.level ? `（段 ${progress.level}）` : ''
+              }`
+            : '準備中'}
+        </p>
+      )}
+      {message && (
+        <p className="simulation-note" role="status" aria-label="設計実行の結果">
+          {message}
+        </p>
+      )}
+      {!!stored?.generations.length && resolved && (
+        <div className="design-run-scroll">
+          <table className="design-run-table" aria-label="世代と評価">
+            <thead>
+              <tr>
+                <th>世代</th>
+                <th>寸法 (mm)</th>
+                <th>状態</th>
+                <th>判定</th>
+                <th>質量 (kg)</th>
+                <th>変位 (mm)</th>
+                <th>安全率</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stored.generations.map((g) => {
+                const history = evaluationHistory(stored, resolved, g.id);
+                const row = history.lastAttempt ?? history.current;
+                const stale = !row && g.evaluations.length > 0;
+                return (
+                  <tr key={g.id}>
+                    <th scope="row">{g.id}</th>
+                    <td>{g.values.map((v) => number(v, 4)).join(' / ')}</td>
+                    <td>
+                      {isDesignGenerationOutOfRange(stored, g)
+                        ? '範囲外'
+                        : row
+                          ? statusLabels[row.status]
+                          : stale
+                            ? '失効（再評価が必要）'
+                            : g.geometry.status === 'ok'
+                              ? '未評価'
+                              : '形状不成立'}
+                      {(row?.reasons.length ? row.reasons : g.geometry.reasons).length > 0 && (
+                        <small>
+                          {' '}
+                          {(row?.reasons.length ? row.reasons : g.geometry.reasons).join('、')}
+                        </small>
+                      )}
+                    </td>
+                    <td>{row?.verdict ? verdictLabels[row.verdict] : '—'}</td>
+                    <td>{number(row?.measures.mass.value)}</td>
+                    <td>{number(row?.measures['max-displacement'].value)}</td>
+                    <td>{number(row?.measures['yield-safety-factor'].value)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {confirmed && !!stored?.generations.length && (
+        <fieldset className="simulation-group" disabled={busy || !!why}>
+          <legend>寸法を指定して世代を足す</legend>
+          {stored.variables.map((v, i) => (
+            <label className="simulation-field" key={v.parameterId}>
+              <span>
+                {v.name}（{number(v.min, 4)}〜{number(v.max, 4)}）
+              </span>
+              <input
+                inputMode="decimal"
+                aria-label={`${v.name} の寸法`}
+                value={typed[i]}
+                onChange={(e) => {
+                  const next = typed.slice();
+                  next[i] = e.target.value;
+                  setValues(next);
+                }}
+              />
+            </label>
+          ))}
+          <button
+            type="button"
+            disabled={!!manualIssue}
+            onClick={() =>
+              void working(
+                async () => (await addGeneration('manual', manual)) ?? '世代を足しました。',
+              )
+            }
+          >
+            世代を足す
+          </button>
+          {manualIssue && typed.some((t) => t.trim() !== '') && (
+            <p className="simulation-note">{manualIssue}</p>
+          )}
+        </fieldset>
+      )}
+    </div>
+  );
+}

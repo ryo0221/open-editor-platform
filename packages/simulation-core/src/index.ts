@@ -21,3 +21,4 @@ export { bracketDesignFixture } from './design-bracket-fixture';
 export { lBracket, lBracketCad, type LBracketOptions } from './design-bracket-cad';
 export * from './design-decision';
 export * from './design-requirement';
+export * from './design-run';

@@ -364,6 +364,35 @@
   }
 }
 
+/* #306: the run of the design record: its generations in a table that scrolls on its own. */
+.design-run {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.design-run > p {
+  margin: 0;
+}
+.design-run-scroll {
+  overflow-x: auto;
+}
+.design-run-table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+  min-width: 100%;
+}
+.design-run-table th,
+.design-run-table td {
+  border-bottom: 1px solid var(--line, #d0d5dd);
+  padding: 4px 6px;
+  text-align: left;
+  white-space: nowrap;
+}
+.design-run-table small {
+  color: var(--muted, #667085);
+}
+
 /* #304: the requirement text beside its items; one column where the panel is narrow. */
 .design-requirement {
   display: grid;

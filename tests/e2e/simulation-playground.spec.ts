@@ -3971,3 +3971,115 @@ test('read, complete and confirm the design requirement of the bracket (#304)', 
   await page.setViewportSize({ width: 390, height: 3600 });
   await page.screenshot({ path: test.info().outputPath('design-requirement-mobile.png') });
 });
+
+// #306 (docs/autonomous-design/execution-design.md §5): the confirmed requirement of the bracket
+// is run. The first generation is made from the base CAD and solved by the analysis' own Worker;
+// its values come from the run, not from the form. A generation given by hand is solved next.
+// What was solved, and what stopped, is in the saved record and in the history tab.
+test('run the design generations of the bracket and keep what happened (#306)', async ({
+  page,
+}) => {
+  test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
+  test.setTimeout(1_200_000);
+  const { base, record } = bracketDesignFixture();
+  const surface = await analysePlate(page, base.cad);
+  await expect(surface.getByText('Click faces in the view to select them.')).toBeVisible({
+    timeout: 90_000,
+  });
+  const empty = await nativeArtifact(page);
+  const doc = structuredClone(base.analysis);
+  doc.source = (empty.draft.content as SimulationDocument).source;
+  await importJson(page, 'bracket-analysis.json', {
+    ...empty,
+    name: 'Bracket analysis',
+    draft: { ...empty.draft, content: doc },
+  });
+  await expect(page.getByLabel('Artifact name')).toHaveValue('Bracket analysis');
+  await save(page, 1);
+  const sides = surface.getByRole('tablist', { name: 'パネルの切り替え' });
+  await expect(sides).toBeVisible({ timeout: 300_000 });
+  await sides.getByRole('tab', { name: '設計' }).click();
+  const run = surface.locator('.design-run');
+  const state = run.getByRole('status', { name: '設計実行の状態' });
+  // Nothing runs before the requirement is confirmed.
+  await surface.getByRole('tab', { name: '設計実行' }).click();
+  await expect(state).toContainText('設計要求がまだ保存されていません');
+  await expect(run.getByRole('button', { name: '初期案を作って評価' })).toBeDisabled();
+  await surface.getByRole('tab', { name: '設計要求' }).click();
+  const panel = surface.locator('.design-requirement');
+  await panel.getByLabel('要求文').fill(record.requirement.sourceText);
+  await panel.getByRole('button', { name: '要求を読み取る' }).click();
+  await panel.getByRole('button', { name: 'A6061-T6 相当の合成試験値を使う' }).click();
+  await panel.getByLabel('板厚 上限').fill('10');
+  await panel.getByLabel('リブ厚 下限').fill('2');
+  await panel.getByLabel('リブ厚 上限').fill('10');
+  await panel.getByLabel('隅R 下限').fill('1');
+  await panel.getByLabel('隅R 上限').fill('8');
+  await expect(panel.getByRole('list', { name: '未確定の項目' }).getByRole('listitem')).toHaveCount(
+    0,
+  );
+  await panel.getByRole('button', { name: '確認して保存' }).click();
+  await expect(panel.getByRole('status', { name: '設計要求の状態' })).toHaveText(
+    '確認済み（要求 REQ-1・第 1 版）',
+  );
+
+  await surface.getByRole('tab', { name: '設計実行' }).click();
+  await expect(state).toHaveText(/評価 0 \/ \d+ 回、世代 0 \/ \d+/);
+  await run.getByRole('button', { name: '初期案を作って評価' }).click();
+  await expect(run.getByRole('status', { name: '設計実行の進捗' })).toBeVisible();
+  const result = run.getByRole('status', { name: '設計実行の結果' });
+  await expect(result).toHaveText('実行が終わりました。', { timeout: 600_000 });
+  const rows = run.getByRole('table', { name: '世代と評価' }).locator('tbody tr');
+  await expect(rows).toHaveCount(1);
+  // G0: the initial bracket, solved and verified, and short of the safety factor of 3.
+  const cells = async (i: number) => rows.nth(i).locator('th, td').allInnerTexts();
+  const g0 = await cells(0);
+  expect(g0.slice(0, 4)).toEqual(['G0', '4 / 3 / 2', '評価済み', '未達']);
+  expect(Number(g0[4])).toBeGreaterThan(0.04);
+  expect(Number(g0[5])).toBeGreaterThan(0.3);
+  expect(Number(g0[5])).toBeLessThan(0.35);
+  expect(Number(g0[6])).toBeGreaterThan(0.9);
+  expect(Number(g0[6])).toBeLessThan(1.2);
+  await expect(state).toHaveText(/評価 1 \/ \d+ 回、世代 1 \/ \d+/);
+
+  // A generation given by hand: outside the range it is refused, inside it is made and solved.
+  await run.getByLabel('板厚 の寸法').fill('20');
+  await run.getByLabel('リブ厚 の寸法').fill('10');
+  await run.getByLabel('隅R の寸法').fill('2');
+  await expect(run.getByText('寸法が設計変数の範囲の外です。')).toBeVisible();
+  await expect(run.getByRole('button', { name: '世代を足す' })).toBeDisabled();
+  await run.getByLabel('板厚 の寸法').fill('4');
+  await run.getByRole('button', { name: '世代を足す' }).click();
+  await expect(rows).toHaveCount(2, { timeout: 120_000 });
+  expect((await cells(1)).slice(0, 4)).toEqual(['G1', '4 / 10 / 2', '未評価', '—']);
+  await run.getByRole('button', { name: '実行・再開' }).click();
+  await expect(result).toHaveText('実行が終わりました。', { timeout: 600_000 });
+  // This candidate stops at the mesh quality check: said so, with no values made up.
+  const g1 = await cells(1);
+  expect(g1[2]).toContain('解析失敗');
+  expect(g1[2]).toContain('mesh-quality');
+  expect(g1.slice(3)).toEqual(['解析失敗', '—', '—', '—']);
+  await page.screenshot({ path: test.info().outputPath('design-run.png') });
+
+  // The record is saved: after a reload the generations and their evaluations are there, and
+  // the history shows this record, not the hand-made example.
+  await page.reload();
+  await expect(sides).toBeVisible({ timeout: 300_000 });
+  await sides.getByRole('tab', { name: '設計' }).click();
+  await surface.getByRole('tab', { name: '設計実行' }).click();
+  await expect(rows).toHaveCount(2);
+  expect((await cells(0)).slice(0, 4)).toEqual(['G0', '4 / 3 / 2', '評価済み', '未達']);
+  await expect(state).toHaveText(/評価 2 \/ \d+ 回、世代 2 \/ \d+/);
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  const view = surface.getByRole('region', { name: '世代の比較' });
+  await expect(view).toBeVisible();
+  await expect(view.getByText('合成例')).toHaveCount(0);
+  await expect(view.getByRole('rowheader', { name: 'G0' }).first()).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await surface.getByRole('tab', { name: '設計実行' }).click();
+  await expect(state).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 390, height: 2400 });
+  await page.screenshot({ path: test.info().outputPath('design-run-mobile.png') });
+});

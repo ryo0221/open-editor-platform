@@ -24,8 +24,12 @@ function table(t = 4): CadTopologyTable {
   const { length, width, height, holeDiameter: d, holeX, holeY } = lBracket;
   const circle = Math.PI * d;
   const faces: CadTopologyTable['faces'] = [
-    { name: ['-z'], centroid: [29.5, 20, 0], area: length * width - (Math.PI * d * d) / 2 },
-    { name: ['+z'], centroid: [33, 20, t], area: 2000 },
+    {
+      name: ['side:v:bottom'],
+      centroid: [29.5, 20, 0],
+      area: length * width - (Math.PI * d * d) / 2,
+    },
+    { name: ['side:v:top'], centroid: [33, 20, t], area: 2000 },
     {
       name: ['tool:hole-1-body-placement', 'side'],
       centroid: [holeX, holeY[0], t / 2],
@@ -36,7 +40,7 @@ function table(t = 4): CadTopologyTable {
       centroid: [holeX, holeY[1], t / 2],
       area: circle * t,
     },
-    { name: ['tool:wall-body-placement', '+z'], centroid: [t / 2, 20, height], area: t * width },
+    { name: ['side:v:load'], centroid: [t / 2, 20, height], area: t * width },
   ];
   const rim = (face: number, other: number, y: number, z: number) => ({
     faces: [other, face],
