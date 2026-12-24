@@ -282,3 +282,12 @@ Codex の指摘は 2.2 の時点で10件（1.1 までの8件、`ee7bd99` の同�
 | P3-1 | §7 の `moves` の出どころが §5.7 と合わない          | 共通の内部手順 `applyResearchEdits` → `{ after, moves }` を §7 に置き、`buildResearchEdit`・`prepareResearchEdit` をその上に定義 |
 | P3-2 | Surface の `execute(command)` の戻り値があいまい    | `execute(command): boolean`。理由は Host が表示し、Surface は成功時の選択の移動と preview を閉じるのに使うだけ                   |
 | P3-3 | 要素表の下書きの質問票に `hypothesisIds`→仮説がない | 「拒否」を追加（R05 の要素表の参照の列挙に入る）                                                                                 |
+
+### 16回目（head `5dc02ef`、2.7）
+
+結果: APPROVE（P1・P2 なし、P3 2件、どちらも 2.7 の書き換えの残り）。2.8 で次のとおり直した。
+
+| #    | 指摘                                                                       | 2.8 での対応                                                                     |
+| ---- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| P3-1 | CSV の preview の stale の文言が §8 の `execute: boolean` と合わない       | Host の stale-edit の表示に統一し、preview は開いたまま取り消して作り直すと明記  |
+| P3-2 | T2・正規化・出典の重複を「`buildResearchEdit` が行う」と書いた箇所が残った | 共通の手順 `applyResearchEdits` に書き換え（§4・§5・§5.1・§5.3・§5.4・§5.5・§8） |
