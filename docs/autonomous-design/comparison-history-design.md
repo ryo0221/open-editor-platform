@@ -353,6 +353,10 @@ NOT RUN として理由とともにPRと検証記録に残します。
 | C5   | 再評価、採用・却下、Undo、保存・再読込（#309 後半） | Playground（`study-proposal.ts` 経由の採用）    | E2E：確認後の採用、Undo、保存後の再読込、基準版変更時の拒否、保留・未達・合成の採用拒否、確認中に保留へ変わった例の拒否、保存失敗時に採用を記録しない、保存済み2世代間のUndo・Redoと適用中の表示、Undo後の再採用、無関係な手編集で採用不可になりUndoで再び可になること（表示と適用の両方）、初回取消は判定なし・条件変更後の取消は失効、取消・判定なし・失効の表示の区別、遅れて届いた場の破棄、却下でCAD不変 |
 | C6   | 利用ガイド、status、検証記録                        | `docs/autonomous-design/`、`docs/verification/` | リンク確認。FAIL・NOT RUN を記録                                                                                                                                                                                                                                                                                                                                                                              |
 
+実装した結果と、この設計との違い（採用が CAD の確認画面を経る2段になること、適用済みで未記録の採用の持ち方など）は、
+[検証記録](../verification/autonomous-design/README.md)の「C: 設計世代の比較・履歴・採用」にあります。使い方は
+[利用ガイド](comparison-history-guide.md)です。
+
 C1〜C4 は #303 の合成例だけで進められます。実装は #303 の段のPRが入ってから始め、C5 は #306 の実行入口に
 つなぎます。
 E2E は `tests/e2e/design-history-playground.spec.ts` とモバイル相当の同名 spec に置き、ブラウザーの

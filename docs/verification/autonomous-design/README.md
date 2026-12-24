@@ -255,3 +255,83 @@ FAIL は計算用 Host が無い FE70・FE90 と、統合ブランチ側で開�
 | 型検査、lint、整形、`check:files`、`check:areas`                                     | PASS                                                                                                                                                         |
 | `e2e:affected`                                                                       | 下の PR コメントに記録                                                                                                                                       |
 | 実 AI での提案                                                                       | NOT RUN（Host サービスなし）                                                                                                                                 |
+
+## C: 設計世代の比較・履歴・採用（#308・#309）
+
+設計は [comparison-history-design.md](../../autonomous-design/comparison-history-design.md)、使い方は
+[利用ガイド](../../autonomous-design/comparison-history-guide.md)。統合ブランチ `feat/autonomous-design` 向けの段階 PR
+（C1 #314、C2 #316、C3 #318、C4 #319、C5 #321・#322・#324・#326、C6 はこの記録の PR）。件数と結果は、各 PR の head で
+流したときのもの。実行環境は開発用のクラウド環境（カーネル `cad-kernel-443e3d7b6a1c`、メッシャ `fem-mesher-4cad8e8476e3`、
+ブラウザー内の解法、Chromium）。
+
+### 入れたもの
+
+| 段階 | 置き場                                                                                                                                                                                                                                  | 内容                                                                                       |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| C1   | `packages/simulation-core/src/design-history.ts`                                                                                                                                                                                        | 世代の状態、枝、系列、要求の線、2世代の比較、採用可否、再生、世代の CAD の再現             |
+| C2   | `packages/simulation/src/design-chart.ts`・`design-compare.tsx`                                                                                                                                                                         | 世代の一覧、グラフ、比較元・比較先の選択                                                   |
+| C3   | `packages/simulation/src/design-view.ts`・`design-compare-3d.tsx`、`apps/playground/src/simulation/design-view-source.ts`・`source-kernel.ts`                                                                                           | 2世代の 3D 比較（視点・縮尺・色の範囲・変形倍率の共有）、Host のカーネルでの形状の再現     |
+| C4   | `packages/simulation/src/design-replay.tsx`                                                                                                                                                                                             | 履歴の再生、変更寸法と提案理由                                                             |
+| C5   | `packages/simulation-core/src/design-decision.ts`、`packages/simulation/src/design-decision.tsx`、`apps/playground/src/simulation/design-decisions-host.ts`・`design-adoption-host.ts`・`design-fields.ts`・`design-history-stored.tsx` | 再評価・取消・却下、採用の確認、CAD の提案への受け渡し、保存後の採用の記録、解いた場の保持 |
+
+### 設計との違い
+
+- 系列（`metricSeries`）は条件ごとの組を返さず、1つの枝・1つの荷重条件を描き、ほかの条件の評価は別に数える。
+- 3D の視点の共有は解析側の `viewport.tsx` に入れ、CAD の viewport は変えていない。
+- 採用は2段になる。履歴の確認で「CADで確認して採用」を押すと CAD が開き、既存の「最適化候補」の「CADに採用」で適用する
+  （CAD の適用は CAD の画面のカーネルが行うため）。適用直前の検査は、記録側の `confirmAdoption` と既存の提案の検査の両方。
+- 適用済みで未記録の採用は、ページのメモリとブラウザーの保存領域にデータとして持つ（操作は入れない）。保存済みと扱う CAD の版と、
+  記録済みと扱う設計記録は、保存が確定したものに限る（Codex の指摘による）。
+- 世代の形状は、CAD 全体を作れたときだけ表示する（一部の形状要素が失敗した CAD の立体は出さない）。
+
+### 結果
+
+| 確認                                                                                                                                                                                       | 結果                                                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| 単体 `design-history`・`design-decision`（simulation-core）、`design-chart`・`design-view`（simulation）、`design-stand-in`・`design-decisions-host`・`design-adoption-host`（Playground） | PASS（7 ファイル、79 件）                                                                                           |
+| E2E 合成例 `design-history-playground.spec.ts` と `-mobile`（C2 一覧とグラフ、C3 3D 比較、C4 再生、C5 再評価・取消・却下）                                                                 | PASS（デスクトップ 4 件、モバイル相当 4 件）。ブラウザーのエラーなし                                                |
+| E2E 実解析 `simulation-playground.spec.ts -g "#309"` 再評価・取消・却下・再読込                                                                                                            | PASS                                                                                                                |
+| E2E 実解析 `simulation-playground.spec.ts -g "#309"` 採用・Undo・未保存の表示・再読込・保存後の記録                                                                                        | PASS                                                                                                                |
+| E2E 実解析 `-g "#308"` 取り込んだ立体を含む CAD での実行と、再読込後の形状の再現                                                                                                           | PASS。Host が履歴へ実体を渡さないように変えると FAIL になることも確認                                               |
+| lint、型検査、整形、`check:files`、`check:areas`、build                                                                                                                                    | PASS（各 PR）                                                                                                       |
+| `e2e:affected`                                                                                                                                                                             | 各 PR のコメントに記録。FAIL は FE70（R3g-2）と FE90（R3i-5）だけで、この環境に CalculiX が無いため（基準でも同じ） |
+| `cad-playground.spec.ts`（#324 で CAD の Host を3行変えたため選ばれた）                                                                                                                    | NOT RUN（全体で約2時間。夜間の定期試験に任せた）                                                                    |
+| `test:tooling`                                                                                                                                                                             | NOT RUN（この環境では基準でも同じ 6 件が落ちる）                                                                    |
+| 実機・実 OS のモバイル、性能の受け入れ                                                                                                                                                     | NOT RUN                                                                                                             |
+
+### 実解析で採用まで通した例
+
+ブラケットの例題で、要求の安全率を 2 にすると、初期案 4 / 3 / 2（板厚・リブ厚・隅R、mm）は安全率 約 1.0 で未達、手で足した
+6 / 4 / 2 は検証済みの run で安全率 約 2.4、変位 約 0.11 mm の適合になる。採用の E2E はこの2世代を使う。同じ条件で 5 / 3 / 2、
+4 / 4 / 2、5 / 5 / 3、8 / 6 / 4 は `mesh-quality` で解析不成立、4 / 3 / 3 は収束（応力の変化 3.59%、許容 2%）で保留だった。
+例題の要求（安全率 3）で適合する候補は、B4 の「未解決」のとおり、まだ示せていない。
+
+### 設計書の C5 の試験項目と、確かめた段
+
+| 項目                                                   | 確かめた段                                                                                               |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| 確認後の採用、Undo、Undo 後の再採用、保存後の再読込    | E2E（実解析）                                                                                            |
+| 却下で CAD 不変                                        | E2E（実解析・合成例）                                                                                    |
+| 未達の採用拒否、合成の採用拒否                         | E2E（未達は実解析、合成は合成例）                                                                        |
+| 保留の採用拒否、範囲外、要求の未確認                   | 単体（`design-decision`・`design-history`）。E2E は NOT RUN                                              |
+| 確認中に評価が変わった例・下書きが変わった例の拒否     | 単体（`confirmAdoption`、`designAdoptionProposal` の適用直前の検査）。E2E は NOT RUN                     |
+| 基準版変更時の拒否、無関係な手編集で不可・Undo で可    | 単体（`decisionGates`、`adoptionCheck`）。E2E は NOT RUN                                                 |
+| 保存失敗時に採用を記録しない                           | 単体（`settleAdoption`、`writeAdoption`）。E2E は NOT RUN                                                |
+| 保存済み2世代間の Undo・Redo と適用中の表示            | 単体（`appliedGeneration`、保存済みの版からの再採用）。E2E は NOT RUN（実解析で適合する世代が1つのため） |
+| 初回取消は判定なし、条件変更後の取消は失効、表示の区別 | 単体（`generationState`）。E2E は「評価あり（再評価は取消）」の表示まで                                  |
+| 遅れて届いた形状・場の破棄                             | 単体（`design-view`）                                                                                    |
+
+### レビューで直したこと
+
+- #314（Ryo）: 要求の線が最初の制約だけを見ていた。最も厳しい制約を描く（C2 で修正）。
+- #318（Ryo・Codex）: 記録を読み直したときに古い形状と新しい値が混ざった。表示の依頼に出どころの同一性を持たせ、古い答えを捨てる。
+  解析の形状と世代の形状は同じ `source-kernel.ts` を通す。
+- #321（Ryo・Codex）: 確認に出す「変更前」の寸法を CAD の下書きから読む。手で世代を選ぶか確認を開くと再生を止める。
+  画面・押下・適用直前の検査を `confirmAdoption` の1つにまとめる。
+- #324（Codex）: 適用済みの採用を再読込後も覚える。保存が確定した版・記録だけを保存済み・記録済みと扱う。記録の保存失敗後にやり直す。
+
+### 残っていること
+
+- 世代が多い記録での一覧・グラフの表示上限（#316 のレビューで別件としたもの）。
+- 上の表で E2E を NOT RUN とした項目。実解析で適合する世代が複数できる例題になれば、2世代間の Undo・Redo を E2E にできる。
+- 画面の文言は日本語で、同じ package の以前の画面（英語）とそろっていない。文言の持ち方は #310 で決める。

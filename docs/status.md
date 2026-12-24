@@ -56,6 +56,10 @@ KPIツリーは通常Playgroundで合成サンプルの編集、版の保存、�
 - [CAD最適化Study](cad-optimization.md) では単一部品の線形静解析から寸法探索と材料配置を実行できます。立体化では内殻と独立した立体を区別し、体積率、形状偏差と肉厚の検査結果を確認できます。
   開発Hostまたは専用計算サービスで内殻・複数ボディを含む外皮から最小隅R付きの等体積STEP候補を作成できます。干渉や体積補正不成立時は採用を止めます。
 
+- AI自律設計デモの設計履歴（世代の一覧・グラフ・2世代の3D比較・再生・再評価・却下・適合世代のCADへの採用）は試験的な実装です。
+  Playground の構造解析の「設計」タブから開きます。[利用ガイド](autonomous-design/comparison-history-guide.md)と
+  [検証記録](verification/autonomous-design/README.md)を参照してください。実機のモバイル、性能、共有セッションでの採用は未確認です。
+
 - Video の WebM/Opus 実験は機能gateが FAIL/BLOCKED（16/16）のままです。codec採用・
   通常Hostへの配布・別環境での受け入れを意味しません。private build入力を指定しない
   通常buildでは追加Video runtimeは無効で、実験用の外部依存・生成runtimeは同梱しません。
