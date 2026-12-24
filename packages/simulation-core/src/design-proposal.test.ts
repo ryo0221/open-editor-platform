@@ -269,6 +269,32 @@ describe('the design loop (#307)', () => {
     expect(again.generations.map((g) => g.values)).toEqual(end.generations.map((g) => g.values));
   });
 
+  it('shortens the step of the rule proposer when it would repeat a generation that failed', async () => {
+    const input = proposerInput(start(), resolved);
+    const failed = (values: number[], n: number) => ({
+      id: `G${n}`,
+      parent: 'G0',
+      values,
+      state: 'failed' as const,
+    });
+    input.generations.push(failed([5.75, 5, 3.75], 1));
+    expect(await ruleDesignProposer()(input)).toMatchObject({
+      parent: 'G0',
+      changes: [
+        { parameterId: 't', to: 4.875 },
+        { parameterId: 'rib', to: 4 },
+        { parameterId: 'r', to: 2.875 },
+      ],
+    });
+    // Every shorter step is there too: it has nothing left to propose.
+    input.generations.push(
+      failed([4.875, 4, 2.875], 2),
+      failed([4.438, 3.5, 2.438], 3),
+      failed([4.219, 3.25, 2.219], 4),
+    );
+    expect(await ruleDesignProposer()(input)).toBeNull();
+  });
+
   it('stops after three refused proposals in a row, the same after a reload', async () => {
     const same = { parent: 'G0', changes: [{ parameterId: 't', to: 4 }], unmet: [] };
     const out = { parent: 'G0', changes: [{ parameterId: 't', to: 40 }], unmet: [] };

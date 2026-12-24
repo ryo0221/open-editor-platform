@@ -21,6 +21,7 @@ import {
   designMassKg,
   parseDesignRecord,
   recommendDesign,
+  recordedDesignProposer,
   type DesignRecord,
 } from '@editor-platform/simulation-core';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -32,6 +33,7 @@ import {
   nextGenerationId,
   resolvedDesignInputs,
   runDesignGenerations,
+  runDesignLoop,
   type DesignRunPorts,
   type DesignShapePort,
 } from './design-runner';
@@ -209,4 +211,90 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
     );
     expect(again.attempted).toEqual([]);
   }, 1_800_000);
+
+  // #307 (§6): the loop on the real kernel and solver, with proposals played back from a list,
+  // so no AI is called. A proposal outside the range is kept as refused; one inside becomes a
+  // generation the kernel inspects and the solver is asked about; when the list is used up the
+  // loop stops and says the proposer had nothing.
+  it('asks a recorded proposer, checks what it says, and stops with the reason kept', async () => {
+    let record: DesignRecord = confirmDesignRequirement(start, 'user', '2026-12-24T12:00:00Z');
+    const kept = designVolumes();
+    const [t, rib, r] = start.variables.map((v) => v.parameterId) as [string, string, string];
+    record = await addInspectedGeneration(
+      record,
+      resolvedDesignInputs(record, base, kept),
+      shapes,
+      { id: 'G0', parent: null, origin: 'initial', values: [4, 3, 2] },
+      kept,
+    );
+    let serial = 0;
+    const end = await runDesignLoop(
+      {
+        read: () => ({ record, resolved: resolvedDesignInputs(record, base, kept) }),
+        save: async (next) => {
+          expect(parseDesignRecord(structuredClone(next)).issues).toEqual([]);
+          record = next;
+          return true;
+        },
+        solve: async (request, _signal, say) => {
+          const shape = await shapeOf(request.cad);
+          if (shape.evaluation.status !== 'ok' || !shape.topology)
+            throw Error('candidate-geometry');
+          return (
+            await evaluateDesignCandidate(request, shape.topology, { ...env(), checkpoint: say })
+          ).run;
+        },
+        id: () => `L${++serial}`,
+        now: () => '2026-12-24T12:00:00Z',
+        shapes,
+        volumes: kept,
+      },
+      {
+        origin: 'ai-proposal',
+        name: 'recorded',
+        propose: recordedDesignProposer([
+          { parent: 'G0', changes: [{ parameterId: t, to: 40 }] },
+          {
+            parent: 'G0',
+            changes: [
+              { parameterId: t, to: 6, reason: '応力を下げる' },
+              { parameterId: rib, to: 5 },
+              { parameterId: r, to: 3 },
+            ],
+            rationale: '安全率が足りないので板とリブを厚くする',
+            predicted: { 'yield-safety-factor': 3 },
+          },
+        ]),
+      },
+      'LOOP-1',
+      new AbortController().signal,
+    );
+    expect(end).toEqual({
+      status: 'finished',
+      attempted: ['G0', 'G1'],
+      stop: 'proposer-unavailable',
+    });
+    expect(record.stop).toMatchObject({ reason: 'proposer-unavailable' });
+    expect(record.rejectedProposals).toMatchObject([
+      { parent: 'G0', proposer: 'recorded', reasons: ['out-of-range'] },
+    ]);
+    const resolved = resolvedDesignInputs(record, base, kept);
+    const g1 = record.generations[1]!;
+    expect(g1).toMatchObject({
+      id: 'G1',
+      parent: 'G0',
+      origin: 'ai-proposal',
+      values: [6, 5, 3],
+      geometry: { status: 'ok' },
+      proposal: { proposer: 'recorded', predicted: { 'yield-safety-factor': 3 } },
+    });
+    // What the proposer predicted is not a result: the evaluation is the solver's, and here it
+    // stopped at the mesh quality check, so G1 has no values and passes nothing.
+    expect(currentEvaluation(record, resolved, 'G0')).toMatchObject({ verdict: 'fail' });
+    expect(currentEvaluation(record, resolved, 'G1')).toMatchObject({
+      status: 'solve-failed',
+      reasons: ['mesh-quality'],
+    });
+    expect(recommendDesign(record, resolved)).toEqual({ generationId: null, reason: 'no-passing' });
+  }, 1_200_000);
 });

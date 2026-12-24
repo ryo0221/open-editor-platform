@@ -336,7 +336,8 @@ type Evaluated = ProposerInput['generations'][number] & {
 /**
  * The proposer that uses no AI (§6.2): the same record gives the same proposal. Its first step
  * moves every dimension by a share of its range; later steps follow the change the last two
- * evaluated generations measured, towards the limit of the constraint that matters most.
+ * evaluated generations measured, towards the limit of the constraint that matters most. A
+ * step that would repeat a generation already in the record is shortened.
  */
 export function ruleDesignProposer(): DesignProposer {
   return async (input) => {
@@ -378,26 +379,37 @@ export function ruleDesignProposer(): DesignProposer {
       : 0;
     const scale = slope ? (target - parent.measures[steer!.metric]) / slope : 0;
     const round = (x: number) => Number(x.toFixed(3));
-    const changes = input.variables.flatMap((v, i) => {
+    const stepOf = (i: number) => {
       const step =
         slope && a && b && b.values[i] !== a.values[i] ? scale * (b.values[i]! - a.values[i]!) : 0;
       // No measured change to follow for this dimension, or one that points the wrong way.
-      const useful = step !== 0 && Math.sign(step) === Math.sign(plain(i));
-      const to = round(
-        Math.min(v.max, Math.max(v.min, parent.values[i]! + (useful ? step : plain(i)))),
+      return step !== 0 && Math.sign(step) === Math.sign(plain(i)) ? step : plain(i);
+    };
+    const valuesAt = (share: number) =>
+      input.variables.map((v, i) =>
+        round(Math.min(v.max, Math.max(v.min, parent.values[i]! + share * stepOf(i)))),
       );
-      return Math.abs(to - parent.values[i]!) <= sameDesignTolerance
+    const tried = (values: number[]) =>
+      input.generations.some((g) =>
+        g.values.every((x, i) => Math.abs(x - values[i]!) <= sameDesignTolerance),
+      );
+    // A step that lands on a generation already there (one that failed to solve, say) is not
+    // proposed again: a shorter step from the same parent is tried instead.
+    const to = [1, 0.5, 0.25, 0.125].map(valuesAt).find((values) => !tried(values));
+    if (!to) return null;
+    const changes = input.variables.flatMap((v, i) =>
+      Math.abs(to[i]! - parent.values[i]!) <= sameDesignTolerance
         ? []
         : [
             {
               parameterId: v.parameterId,
-              to,
+              to: to[i]!,
               reason: pass
                 ? '適合しているので、軽くする向きに寸法を減らす'
                 : '未達の制約を満たす向きに寸法を増やす',
             },
-          ];
-    });
+          ],
+    );
     if (!changes.length) return null;
     return {
       parent: parent.id,
