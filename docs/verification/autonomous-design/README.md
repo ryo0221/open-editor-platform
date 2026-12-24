@@ -31,7 +31,15 @@
 | `npm run typecheck`                                             | PASS                                  |
 | `eslint packages/simulation-core/src/`                          | PASS                                  |
 | `npm run check:files`・`npm run check:areas`                    | PASS                                  |
+| `test:e2e:affected`（11 spec）                                  | 下記                                  |
 | 全体の単体試験・全E2E・build                                    | NOT RUN（PRごとには流さない取り決め） |
+
+関わるE2E（`node scripts/e2e/affected.mjs --run`、Chromium、デスクトップ幅とモバイル幅）:
+
+- 10 spec は PASS（150件）。うち `native-domain-collaboration.spec.ts` の cad・simulation・construction の3件は、CADカーネルを取得していない状態で落ち（種類の選択肢が出ない）、
+  `npm run cad:kernel:fetch` の後にその3件だけ再実行して通った。
+- `simulation-playground.spec.ts` はCADカーネルが無いと62件が skip になる。カーネルを入れて流し直したところ、この環境では2件 PASS、1件（VS9b、シールの計測）が5分の時間切れで FAIL、
+  残りは NOT RUN で打ち切った。時間切れの原因は確かめていない。今回の変更は公開関数の追加だけで、Playground からはまだ呼んでいない。
 
 試験が検査を実際に見ていることは、検査を1つずつ外して確かめた（13件のうち12件で試験が落ちる。残る1件は `adoptableGeneration` の合成の拒否で、
 同じ拒否を `designEvaluationIssue` も行うため結果が変わらない）。
