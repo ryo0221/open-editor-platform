@@ -1,6 +1,6 @@
 # AI自律設計デモ：設計記録の共通仕様と設計実行（トラックB）の設計
 
-設計の版 1、2026-12-24 JST。元の main は `ca0d5fb`。対象は #302 のうち #303（B・C共通）と #304〜#307（トラックB）。
+設計の版 2（Codexレビュー1回目を反映）、2026-12-24 JST。元の main は `ca0d5fb`。対象は #302 のうち #303（B・C共通）と #304〜#307（トラックB）。
 この文書は提案段階で、実装はまだ無い。採用後の約束は実装の段ごとに契約文書へ移す。
 比較表示・履歴再生・採用（#308・#309、トラックC）は 同じディレクトリの `comparison-history-design.md`、通しの検証（#310）は別の作業。
 
@@ -19,14 +19,14 @@
 
 ## 1. 今あるもの（main `ca0d5fb`）と足りないもの
 
-| もの                   | 場所                                                                                                                 | この設計での使い方                                    |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| 寸法を変えた候補の生成 | `simulation-core` の `optimizationCandidate(plan, base, values)`（`setDimensions`、基準版の照合、候補のCADハッシュ） | そのまま使う。元のCADは複製に適用し、基準版は変えない |
-| 候補の実解析           | `simulation` の `evaluateOptimizationCandidate` → `runStudy`（面・辺の再解決、荷重、品質、解法、釣り合い、収束）     | そのまま使う                                          |
-| 検証済みかの確認       | `optimizeCad` 内の `verified`、`SimulationRunRecord`（入力ハッシュ、各段の値、検査、`verified`/`reference`）         | 実行記録をそのまま設計記録に入れる                    |
-| 採用                   | `prepareOptimization` → `CadCoordinator.apply`（基準版の照合、通常のUndo 1回）                                       | トラックCがそのまま使う。§2.7 の写しを渡す            |
-| 質量                   | `cad-core` の `bodyMass`（OCCTの体積×密度、kg）                                                                      | 候補ごとにHostが評価して記録する                      |
-| 安全率                 | `simulation` の `assessment.ts`・`independent.ts`（強度の出典・適用条件、保留理由）                                  | 降伏安全率の式と保留の考え方を合わせる                |
+| もの                   | 場所                                                                                                                                                                                         | この設計での使い方                                                                  |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| 寸法を変えた候補の生成 | `simulation-core` の `optimizationCandidate(plan, base, values)`（`setDimensions`、基準版の照合、候補のCADハッシュ）                                                                         | そのまま使う。元のCADは複製に適用し、基準版は変えない                               |
+| 候補の実解析           | `simulation` の `runStudy`（面・辺の再解決、荷重、品質、解法、釣り合い、収束）。既存の `evaluateOptimizationCandidate` はこれを呼び、検証済み以外を `unavailable` にまとめて実行結果を捨てる | `runStudy` を同じ引数で直接呼ぶ（§5.1）。`evaluateOptimizationCandidate` は変えない |
+| 検証済みかの確認       | `optimizeCad` 内の `verified`、`SimulationRunRecord`（入力ハッシュ、各段の値、検査、`verified`/`reference`）                                                                                 | 実行記録をそのまま設計記録に入れる                                                  |
+| 採用                   | `prepareOptimization` → `CadCoordinator.apply`（基準版の照合、通常のUndo 1回）                                                                                                               | トラックCがそのまま使う。§2.7 の写しを渡す                                          |
+| 質量                   | `cad-core` の `bodyMass`（OCCTの体積×密度、kg）                                                                                                                                              | 候補ごとにHostが評価して記録する                                                    |
+| 安全率                 | `simulation` の `assessment.ts`・`independent.ts`（強度の出典・適用条件、保留理由）                                                                                                          | 降伏安全率の式と保留の考え方を合わせる                                              |
 
 足りないもの:
 
@@ -175,6 +175,8 @@ interface DesignEvaluation {
   at: string;
   provenance: 'solved' | 'synthetic'; // 実求解か、合成例か
   inputHash: string; // 下記
+  // 判定に使った入力の写し。要求を後で変えても変わらない
+  judged: { requirementHash: string; revision: number; yieldMPa: number; densityKgM3: number };
   conditionsHash: string; // 荷重・拘束・材料だけのハッシュ（世代間で比べてよいかの鍵）
   environment: { kernelBuild: string; mesherBuild: string; solverBuild: string } | null;
   status:
@@ -190,6 +192,8 @@ interface DesignEvaluation {
   convergence: { metric: MeasureName; change: number | null; tolerance: number }[];
   checks: {
     constraintId: string;
+    metric: MeasureName;
+    bound: 'max' | 'min';
     measured: number | null;
     limit: number;
     verdict: 'pass' | 'fail' | 'hold';
@@ -200,7 +204,10 @@ interface DesignEvaluation {
 
 - 欠測は `null`。0 を入れない。`null` の値は `verdict: 'hold'`（その制約）になり、合格にも不合格にも数えない。
 - `inputHash` は `requirementHash`・候補の `cadContentHash`・候補の解析入力ハッシュ（`simulationInputHash`）・`studyId` をまとめたハッシュ。
-- 判定は純粋関数 `judgeEvaluation(requirement, evaluation)` で決まる。保存された `checks`・`verdict` が再計算と合わない記録は拒否する。
+- 判定は純粋関数で決まる。評価はその時の制約（`checks` の `metric`・`bound`・`limit`）と材料値（`judged`）を自分で持つので、要求を後で変えても古い評価の判定は変わらない。
+  読み込みでは2段で確かめる。(1) 全ての評価について、`measures`・`judged`・`checks` から再計算した各 `verdict` と全体の `verdict` が保存値と合うこと（自己整合）。
+  (2) `inputHash` が今の値と一致する評価について、`judged.requirementHash` と `checks` の制約が今の要求と同じであること。
+  失効した評価は (1) だけを確かめ、今の要求では再判定しない。どちらかに合わない記録は拒否する。
 
 | 判定    | 画面の言葉 | 条件                                                                                               |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------- |
@@ -212,8 +219,10 @@ interface DesignEvaluation {
 
 - 降伏安全率 = `yieldMPa` ÷ 最終段の最大ミーゼス応力。応力が収束確認の対象でない、または未収束なら `null`。
 - 質量 = OCCTで測った候補の体積（mm³）× `densityKgM3` × 1e-9。
-- **現在の評価**は、その世代の `evaluations` のうち `inputHash` が今の要求・基準・候補から計算した値と一致する最後の1件。
-  無ければその世代は「失効」で、`currentEvaluation(record, generationId)` は `undefined` を返す。条件を変えると、古い評価は記録に残るが現在の評価ではなくなる。
+- 評価の `status` のうち `evaluated`・`held`・`solve-failed`・`geometry-rejected` を**終わった評価**、`cancelled`・`budget-exceeded` を**終わらなかった試行**と呼ぶ。
+- **現在の評価**は、その世代の終わった評価のうち、`inputHash` が今の要求・基準・候補から計算した値と一致する最後の1件。
+  無ければ `currentEvaluation(record, generationId)` は `undefined` を返す。条件を変えると古い評価は記録に残るが現在の評価ではなくなる（失効）。
+  終わらなかった試行は現在の評価にならない。記録には残り、`lastAttempt(record, generationId)` で取消・上限を表示できる。
 - `conditionsHash` が違う評価どうしは、同じグラフの線・同じ比較に混ぜない（トラックCの表示規則）。
 - 推薦 `recommendDesign(record)` は、現在の評価が `pass` かつ `provenance: 'solved'` の世代のうち質量最小のもの。無ければ `{ generationId: null, reason: 'no-passing' }`。
   合成例だけの記録では `includeSynthetic` を明示したときだけ合成の世代を対象にする（表示の開発用）。
@@ -266,6 +275,8 @@ Hostが世代IDと評価IDから取り出す口を持つ。合成例には場が
 - JSON往復で深く等しい。合成例は全て `parseDesignRecord` を通る。
 - 未知の `schemaVersion`・`format`・キー、単位の不一致（例 `unit: 'cm'`、変位に `MPa`）、範囲外の値、存在しない親ID、親子の循環を拒否する。
 - 欠測（`null`）を 0 にした記録、保存された判定が再計算と合わない記録を拒否する。
+- 変位 0.4 mm で適合だった評価は、上限を 0.3 mm に変えた後も「上限 0.5 mm で適合」のまま読み込める。現在の評価ではなくなり、同じ世代を再評価すると未達の評価が足される。
+- 取消・上限の試行は現在の評価にならず、その世代はもう一度評価できる。
 - 要求の値・材料強度・荷重・設計範囲のどれかを変えると、全世代の現在の評価が無くなり、推薦も無くなる。古い評価は記録に残る。
 - 推薦は適合の中の最軽量。保留・未達・解析失敗・失効は対象外。適合が無ければ `no-passing`。
 - `toOptimizationStudy` の写しが既存の `createOptimizationArtifact` の検査を通る（実カーネルの試験で確認、§5.4）。
@@ -364,33 +375,40 @@ L字ブラケット（単一部品、アルミ）。底板に取付穴2つ、立
 `simulation` に headless の `runDesignGenerations(record, base, environment, options)` を置く。Reactを使わない。
 
 - 入力は確認済みの設計記録と、評価する世代ID（省略時は現在の評価が無い世代）。確認済みでなければ拒否する。
-- 世代ごとに、候補の生成 → 形状検査（§4.2）→ `evaluateOptimizationCandidate`（メッシュ・求解・反力・品質・収束）→ 判定、の順に進める。
+- 世代ごとに、候補の生成 → 形状検査（§4.2）→ 解析（メッシュ・求解・反力・品質・収束）→ 判定、の順に進める。
+- 解析は `evaluateDesignCandidate(request, table, environment)`（`simulation`、新規）が `runStudy` を直接呼ぶ。引数は既存の `evaluateOptimizationCandidate` と同じで、
+  戻り値に `runStudy` の結果（各段の値、検査、`verified`/`reference`、失敗コード）を残す。既存の関数は `verified` 以外を `unavailable` にまとめて結果を捨てるため、
+  保留と求解失敗を分けられず、参考値も残せない。同じ解析を2回実行しない。
+- 結果の対応: 失敗コードが `host` なら再試行可能。それ以外の失敗（メッシュ・解法）は `solve-failed`。失敗が無く `reference` なら `held` で、実行記録と値を参考として残す。
+  `verified` なら `evaluated`。`verified` の実行記録は既存の `recordRunOp` と同じ形にし、§2.7 の写しが既存の検査を通るようにする。
 - 1世代終わるたびに評価を追記した新しい設計記録を返し、Hostが保存する。進捗は `onProgress({ generationId, stage, level? })` で通知する
   （`stage`: `geometry`・`mesh`・`solve`・`checks`・`judge`）。
 - 基準のCAD・解析は読むだけ。候補は複製に適用する。採用は §2.7 の経路だけ。
 
 ### 5.2 結果の区別
 
-| 起きたこと                                                                 | `status`            | 判定      | 古い結果の扱い                   |
-| -------------------------------------------------------------------------- | ------------------- | --------- | -------------------------------- |
-| 実行記録が `verified`                                                      | `evaluated`         | 適合/未達 | —                                |
-| 実行記録が `reference`（未収束・品質不足など）、強度の適用外、特異点の疑い | `held`              | 保留      | 値は参考として残すが推薦しない   |
-| 解法・メッシュが失敗                                                       | `solve-failed`      | 解析失敗  | —                                |
-| 形状不成立                                                                 | `geometry-rejected` | 解析失敗  | —                                |
-| 利用者の取消（`AbortSignal`）                                              | `cancelled`         | なし      | 取消後は次の世代を始めない       |
-| 評価回数・1件あたりの時間の上限                                            | `budget-exceeded`   | なし      | 上限を変えて再開できる           |
-| 要求・基準・解析条件の変更                                                 | （追記しない）      | —         | 既存の評価は失効。再評価が必要   |
-| Host側の一時的な失敗（`retryable`）                                        | 記録しない          | —         | Hostが再試行。回数は上限に数える |
+| 起きたこと                                                                 | `status`            | 判定      | 古い結果の扱い                                               |
+| -------------------------------------------------------------------------- | ------------------- | --------- | ------------------------------------------------------------ |
+| 実行記録が `verified`                                                      | `evaluated`         | 適合/未達 | —                                                            |
+| 実行記録が `reference`（未収束・品質不足など）、強度の適用外、特異点の疑い | `held`              | 保留      | 値は参考として残すが推薦しない                               |
+| 解法・メッシュが失敗                                                       | `solve-failed`      | 解析失敗  | —                                                            |
+| 形状不成立                                                                 | `geometry-rejected` | 解析失敗  | —                                                            |
+| 利用者の取消（`AbortSignal`）                                              | `cancelled`         | なし      | 取消後は次の世代を始めない。再開でその世代をもう一度実行する |
+| 評価回数・1件あたりの時間の上限                                            | `budget-exceeded`   | なし      | 上限を変えて再開できる                                       |
+| 要求・基準・解析条件の変更                                                 | （追記しない）      | —         | 既存の評価は失効。再評価が必要                               |
+| Host側の一時的な失敗（`retryable`）                                        | 記録しない          | —         | Hostが再試行。回数は上限に数える                             |
 
 ### 5.3 再開と重複
 
-- 評価の同一性は `inputHash`。再開時、現在の評価がある世代は実行しない。同じ `inputHash` の評価を2回足さない。
-- 実行中に落ちた世代は評価が無いので、再開でもう一度実行する。途中の値は残さない。
+- 評価の同一性は `inputHash`。再開時、現在の評価（終わった評価）がある世代は実行しない。
+- 取消・上限で終わらなかった世代、実行中に落ちた世代は、現在の評価が無いので再開でもう一度実行する。途中の値は残さない。
+- 世代IDを明示し `force: true` を付けた再評価（トラックCの「過去案の再評価」）は、現在の評価があっても実行し、新しい評価を末尾に足す。以後はそれが現在の評価になる。
+  明示しない再開では、同じ `inputHash` の終わった評価を2回足さない。
 - `inputHash` が違う評価は使わない（古い解の再利用なし）。
 
 ### 5.4 試験
 
-- 単体: 進捗の順序、取消後に次を出さない、上限、`retryable`、失効した評価を使わない、再開で重複実行しない、基準CADのハッシュが実行前後で同じ。
+- 単体: 進捗の順序、取消後に次を出さない、取消・上限の後の再開でその世代を実行する、`force` の再評価、未収束の値を保留として残す、求解失敗との区別、上限、`retryable`、失効した評価を使わない、再開で重複実行しない、基準CADのハッシュが実行前後で同じ。
 - 実カーネル（`*.kernel.test.ts`）: ブラケットの1候補を、手動の `runStudy` と同じ条件で実行した値（変位・応力・反力・各段の要素寸法）と照合する。
   同じ記録から `toOptimizationStudy` → `createOptimizationArtifact` が通る。
 
