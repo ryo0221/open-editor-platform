@@ -3,15 +3,23 @@ import {
   addDesignGeneration,
   beginDesignAttempt,
   designCandidate,
+  designStopReason,
   finishDesignAttempt,
   inspectDesignGeometry,
   nextDesignWork,
+  proposedGeneration,
+  proposerInput,
+  recordRejectedProposal,
+  stopDesignRun,
+  validateProposal,
   type DesignGeneration,
   type DesignOutcome,
+  type DesignProposer,
   type DesignRecord,
   type DesignRunRequest,
   type OptimizationRequest,
   type ResolvedDesignInputs,
+  type StopReason,
 } from '@editor-platform/simulation-core';
 import {
   designOutcome,
@@ -327,3 +335,84 @@ export async function reinspectDesignVolumes(
 /** Whether the saved record is still the one a slow step started from (read again, not held). */
 export const sameDesignRecord = (now: DesignRecord | undefined, then: DesignRecord): boolean =>
   !!now && JSON.stringify(now) === JSON.stringify(then);
+
+/** A proposer the user chose, with the name the record keeps for it. */
+export interface DesignProposerChoice {
+  origin: 'ai-proposal' | 'rule-proposal';
+  name: string;
+  propose: DesignProposer;
+}
+export interface DesignLoopEnd extends DesignRunEnd {
+  /** Why the loop stopped, when it is a reason the record keeps (§6.3). */
+  stop?: StopReason;
+}
+/**
+ * #307: the design loop (§6.3). The generations there are evaluated; then, until a reason to
+ * stop holds, the proposer is asked, its output is checked, a proposal that passes becomes a
+ * generation whose shape the Host's kernel inspects, and it is evaluated. A refused proposal is
+ * kept with its reasons. A proposer that fails or has nothing stops the loop: another proposer
+ * is never used in its place.
+ */
+export async function runDesignLoop(
+  ports: DesignRunPorts & { shapes: DesignShapePort; volumes: DesignVolumes },
+  proposer: DesignProposerChoice,
+  requestId: string,
+  signal: AbortSignal,
+): Promise<DesignLoopEnd> {
+  const attempted: string[] = [];
+  const stopWith = async (
+    reason: StopReason,
+    status: DesignRunEnd['status'] = 'finished',
+  ): Promise<DesignLoopEnd> => {
+    const now = ports.read();
+    if (!now) return { status: 'refused', reason: 'unavailable', attempted };
+    if (!(await ports.save(stopDesignRun(now.record, reason, ports.now()))))
+      return { status: 'not-saved', attempted };
+    return { status, attempted, stop: reason };
+  };
+  // A loop that starts again is not stopped any more: the old reason goes with the first save.
+  const begin = ports.read();
+  if (begin?.record.stop) {
+    const { stop: _stopped, ...running } = structuredClone(begin.record);
+    if (!(await ports.save(running))) return { status: 'not-saved', attempted };
+  }
+  for (;;) {
+    const ran = await runDesignGenerations(ports, { requestId, mode: 'resume' }, signal);
+    attempted.push(...ran.attempted);
+    if (ran.status === 'cancelled') return stopWith('cancelled', 'cancelled');
+    if (ran.status === 'evaluation-limit') return stopWith('evaluation-limit', 'evaluation-limit');
+    if (ran.status !== 'finished') return { ...ran, attempted };
+    const at = ports.read();
+    if (!at) return { status: 'refused', reason: 'unavailable', attempted };
+    const stop = designStopReason(at.record, at.resolved);
+    if (stop) return stopWith(stop);
+    if (signal.aborted) return stopWith('cancelled', 'cancelled');
+    let raw: unknown;
+    try {
+      raw = await proposer.propose(proposerInput(at.record, at.resolved));
+    } catch {
+      raw = null;
+    }
+    if (signal.aborted) return stopWith('cancelled', 'cancelled');
+    if (raw === null || raw === undefined) return stopWith('proposer-unavailable');
+    const check = validateProposal(at.record, at.resolved, raw);
+    const next = check.ok
+      ? await addInspectedGeneration(
+          at.record,
+          at.resolved,
+          ports.shapes,
+          { id: nextGenerationId(at.record), ...proposedGeneration(check.proposal, proposer) },
+          ports.volumes,
+        )
+      : recordRejectedProposal(at.record, {
+          at: ports.now(),
+          parent: check.parent,
+          proposer: proposer.name,
+          reasons: check.reasons,
+        });
+    // The proposal was made for the record as it was: a requirement edited meanwhile ends it.
+    if (!sameDesignRecord(ports.read()?.record, at.record))
+      return { status: 'refused', reason: 'design-run-unconfirmed', attempted };
+    if (!(await ports.save(next))) return { status: 'not-saved', attempted };
+  }
+}
