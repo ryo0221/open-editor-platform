@@ -75,7 +75,9 @@ export async function designHistoryTable(page: Page, shot: string) {
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   const surface = await savedAnalysis(page);
-  await surface.getByText('設計履歴（合成例）', { exact: true }).click();
+  // The history is a part of the design side of the panel.
+  await surface.getByRole('tab', { name: '設計', exact: true }).click();
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
   const view = surface.getByRole('region', { name: '世代の比較' });
   await expect(view.getByRole('note').first()).toContainText('合成例');
 
@@ -176,7 +178,8 @@ export async function designHistory3d(page: Page, shot: string) {
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   const surface = await savedAnalysis(page);
-  await surface.getByText('設計履歴（合成例）', { exact: true }).click();
+  await surface.getByRole('tab', { name: '設計', exact: true }).click();
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
   const view = surface.getByRole('region', { name: '世代の比較' });
   const compare = view.getByRole('region', { name: '2世代の3D比較' });
   await expect(compare.getByRole('note')).toContainText('合成');

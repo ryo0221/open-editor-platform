@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { DesignCompare } from '@editor-platform/simulation/design-compare';
 import { designViewSource } from './design-view-source';
 import {
@@ -39,6 +39,7 @@ export function DesignHistoryPanel({
   recordId,
   recordVersion,
   synthetic,
+  shown,
   assets,
 }: {
   record: DesignRecord;
@@ -48,11 +49,11 @@ export function DesignHistoryPanel({
   recordVersion: string;
   /** A hand-made example record: said on screen. */
   synthetic?: boolean;
+  /** Whether its tab is the one shown: the comparison is drawn only then. */
+  shown: boolean;
   /** The bytes of the base CAD version's imported shapes, as the analysis Host holds them. */
   assets?(sha256: string): Uint8Array | undefined;
 }) {
-  // Closed, the panel adds nothing to the analysis page but its heading.
-  const [open, setOpen] = useState(false);
   // The 3D material is this Host's: shapes made again by its kernel, fields kept in memory. One
   // source per version of the record: a record read again gets a new one, and the view shows
   // nothing an older source answered.
@@ -65,12 +66,8 @@ export function DesignHistoryPanel({
     () => ({ recordId, recordVersion, source }),
     [recordId, recordVersion, source],
   );
-  return (
-    <details className="simulation-design-history" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>設計履歴{synthetic ? '（合成例）' : ''}</summary>
-      {open && (
-        <DesignCompare record={record} resolved={resolved} synthetic={synthetic} view3d={view3d} />
-      )}
-    </details>
-  );
+  // Away, the panel adds nothing to the page.
+  return shown ? (
+    <DesignCompare record={record} resolved={resolved} synthetic={synthetic} view3d={view3d} />
+  ) : null;
 }

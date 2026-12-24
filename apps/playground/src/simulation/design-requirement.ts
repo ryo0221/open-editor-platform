@@ -1,0 +1,190 @@
+import { commitVersion, updateDraft, type Artifact } from '@editor-platform/artifact-core';
+import {
+  createDesignRecordArtifact,
+  parseDesignRecord,
+  simulationContentHash,
+  updateDesignRequirement,
+  type DesignRecord,
+  type DesignRequirement,
+  type DesignVariable,
+  type OptimizationBase,
+  type ProtectedRef,
+} from '@editor-platform/simulation-core';
+import type { StoredArtifact } from '../model';
+
+declare module '../model' {
+  interface StoredArtifact {
+    /**
+     * #304: the design record of a structural analysis (its requirement, later its generations),
+     * kept with the analysis as an immutable `cad-design-record` version per save.
+     */
+    designRecord?: Artifact<DesignRecord>;
+  }
+}
+
+/**
+ * #304: what the Host knows about a requirement besides its text. The faces a load or a fixture
+ * may name are the faces the analysed study loads and fixes: one face each, or the requirement
+ * cannot be compared with the analysis at all.
+ */
+export function designFaces(
+  base: OptimizationBase,
+  studyId: string,
+  previous: ProtectedRef[] = [],
+): ProtectedRef[] {
+  const { analysis } = base;
+  const study = analysis.studies.find((s) => s.id === studyId);
+  if (study?.kind !== 'linear-static') return [];
+  const face = (targets: { kind: string; ref?: ProtectedRef['ref'] }[]) =>
+    targets.length === 1 && targets[0]!.kind === 'face' ? targets[0]!.ref : undefined;
+  const named = (prefix: string, refs: (ProtectedRef['ref'] | undefined)[]): ProtectedRef[] =>
+    refs.flatMap((ref, i) => {
+      if (!ref) return [];
+      const role = i ? `${prefix}-${i + 1}` : prefix;
+      // What an earlier version protects on the same face (its area) stays.
+      const before = previous.find(
+        (p) => p.role === role && JSON.stringify(p.ref) === JSON.stringify(ref),
+      );
+      return [before ?? { role, kind: 'face' as const, ref }];
+    });
+  const out = [
+    ...named(
+      'mount-face',
+      analysis.constraints
+        .filter((c) => study.constraintIds.includes(c.id) && c.kind === 'fixed')
+        .map((c) => face(c.targets)),
+    ),
+    ...named(
+      'load-face',
+      analysis.loads
+        .filter((l) => study.loadIds.includes(l.id) && l.kind === 'force')
+        .map((l) => ('targets' in l ? face(l.targets) : undefined)),
+    ),
+  ];
+  // The saved order is kept (the judging hash reads the list in order): a face of today's
+  // analysis takes the place of its role, faces protected for another reason (the bolt holes)
+  // stay as they are, and only new roles are added at the end.
+  return [
+    ...previous.map((p) => out.find((o) => o.role === p.role) ?? p),
+    ...out.filter((o) => !previous.some((p) => p.role === o.role)),
+  ];
+}
+
+export const faceLabel = (role: string) =>
+  role
+    .replace(/^mount-face/, '取付面')
+    .replace(/^load-face/, '荷重面')
+    .replace(/^hole-/, '穴');
+
+/** The base CAD's length dimensions as variables, with a first range around today's value. */
+export function designVariableChoices(
+  base: OptimizationBase,
+  previous: DesignVariable[] = [],
+): (DesignVariable & { enabled: boolean })[] {
+  const round = (v: number) => Number(v.toPrecision(3));
+  const lengths = base.cad.parameters.filter(
+    (p) => p.type === 'length' && p.value !== undefined && p.value > 0,
+  );
+  // The saved variables first, in their saved order: a record with generations is compared by
+  // it. The CAD's other lengths follow as choices that are not taken yet.
+  return [
+    ...previous
+      .filter((v) => lengths.some((p) => p.id === v.parameterId))
+      .map((v) => ({ ...v, enabled: true })),
+    ...lengths
+      .filter((p) => !previous.some((v) => v.parameterId === p.id))
+      .map((p, i) => ({
+        parameterId: p.id,
+        name: p.name,
+        unit: 'mm' as const,
+        min: round(p.value! * 0.75),
+        max: round(p.value! * 2.5),
+        initial: p.value!,
+        enabled: !previous.length && i < 8,
+      })),
+  ];
+}
+
+export const baseOf = (base: OptimizationBase, studyId: string): DesignRecord['base'] => ({
+  cad: {
+    artifactId: base.analysis.source.artifactId,
+    versionId: base.analysis.source.versionId,
+    contentHash: base.analysis.source.contentHash,
+  },
+  analysis: {
+    artifactId: base.analysisId,
+    versionId: base.analysisVersion,
+    contentHash: simulationContentHash(base.analysis),
+  },
+  studyId,
+});
+
+/**
+ * The record with this requirement, not confirmed: a new one, or the stored one changed through
+ * `updateDesignRequirement`. A record with generations keeps its base (they were judged on it).
+ */
+export function recordWithRequirement(
+  stored: DesignRecord | undefined,
+  requirement: Omit<DesignRequirement, 'revision' | 'confirmation'>,
+  variables: DesignVariable[],
+  protectedRefs: ProtectedRef[],
+  base: DesignRecord['base'],
+): DesignRecord {
+  if (!stored)
+    return {
+      format: 'cad-design-record',
+      schemaVersion: 1,
+      units: 'mm-N-MPa-t-s',
+      requirement: { ...structuredClone(requirement), revision: 1, confirmation: null },
+      base,
+      variables: structuredClone(variables),
+      protectedRefs: structuredClone(protectedRefs),
+      generations: [],
+      decisions: [],
+      rejectedProposals: [],
+    };
+  const next = updateDesignRequirement(stored, { requirement, variables, protectedRefs });
+  if (!stored.generations.length) next.base = structuredClone(base);
+  return next;
+}
+
+/** The design record the analysis keeps: its latest version, when it still reads as one. */
+export function storedDesignRecord(
+  record: Pick<StoredArtifact, 'designRecord'> | undefined,
+): DesignRecord | undefined {
+  const version = record?.designRecord?.versions.at(-1);
+  return version ? parseDesignRecord(structuredClone(version.content)).record : undefined;
+}
+
+/** The analysis record with `design` kept as the next immutable version of its design record. */
+export async function keepDesignRecord<T extends Pick<StoredArtifact, 'designRecord' | 'name'>>(
+  record: T,
+  design: DesignRecord,
+): Promise<T> {
+  if (parseDesignRecord(structuredClone(design)).issues.length) throw Error('design-record');
+  const designRecord: Artifact<DesignRecord> = record.designRecord
+    ? await commitVersion(updateDraft(record.designRecord, design), null, null)
+    : await createDesignRecordArtifact(`${record.name} · 設計記録`, null, design);
+  return { ...record, designRecord };
+}
+
+/**
+ * The one way the Host saves a design record, whichever panel asks. Making the version takes
+ * time, and a permission or the record can change meanwhile: both are read again after the
+ * preparation, right before the write, and a save that lost its ground writes nothing.
+ */
+export async function saveDesignRecord<T extends Pick<StoredArtifact, 'designRecord' | 'name'>>(
+  ports: {
+    /** The analysis record as it is now. */
+    record: () => T | undefined;
+    canEdit: () => boolean;
+    persist: (record: T) => boolean | Promise<boolean>;
+  },
+  next: DesignRecord,
+): Promise<boolean> {
+  const latest = ports.record();
+  if (!latest || !ports.canEdit()) return false;
+  const kept = await keepDesignRecord(latest, next);
+  if (!ports.canEdit() || ports.record() !== latest) return false;
+  return ports.persist(kept);
+}
