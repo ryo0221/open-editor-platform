@@ -276,6 +276,31 @@ export async function designHistory3d(page: Page, shot: string) {
 
   await compare.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `work/e2e/design-history/${shot}.png` });
+
+  // Shown large (#310): the same comparison over the page, the shapes fitted again to the panes.
+  await viewport('b').evaluate((el) => ((el as HTMLElement).style.height = ''));
+  const small = (await viewport('a').boundingBox())!;
+  const smallScale = await scaleOf('a');
+  await view.getByRole('button', { name: '大きく表示' }).click();
+  await expect(view).toHaveAttribute('data-wide', 'true');
+  await expect
+    .poll(async () => (await viewport('a').boundingBox())!.height)
+    .toBeGreaterThan(small.height * 1.5);
+  await expect.poll(() => scaleOf('a')).toBeGreaterThan(smallScale * 1.2);
+  await same();
+  const page_ = page.viewportSize()!;
+  const whole = (await view.boundingBox())!;
+  expect(whole.width).toBeGreaterThan(page_.width - 2);
+  expect(await view.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await expect(pane('a')).toHaveAttribute('data-shown', 'fields');
+  await expect(view.getByRole('region', { name: '履歴の再生' })).toBeVisible();
+  await page.screenshot({ path: `work/e2e/design-history/${shot}-wide.png` });
+  await page.keyboard.press('Escape');
+  await expect(view).not.toHaveAttribute('data-wide', 'true');
+  await expect
+    .poll(async () => (await viewport('a').boundingBox())!.height)
+    .toBeLessThan(small.height + 2);
+  await same();
   expect(errors).toEqual([]);
 }
 

@@ -91,6 +91,7 @@ export function DesignCompare3D({
   source,
   a,
   b,
+  layout,
 }: {
   record: DesignRecord;
   resolved: ResolvedDesignInputs;
@@ -101,6 +102,8 @@ export function DesignCompare3D({
   /** The compared generations. */
   a: string;
   b: string;
+  /** How the panes are laid out: when it changes, the shared camera is fitted again. */
+  layout?: string;
 }) {
   const sides = useMemo(
     () =>
@@ -146,6 +149,13 @@ export function DesignCompare3D({
   const [shared, setShared] = useState<SharedView>();
   const hosts = [useRef<HTMLDivElement>(null), useRef<HTMLDivElement>(null)];
   const settled = panes.every((p) => p?.shape !== undefined);
+  // Panes of another size hold the shapes at another scale: the camera is fitted to them again.
+  const fitted = useRef(layout);
+  useEffect(() => {
+    if (fitted.current === layout) return;
+    fitted.current = layout;
+    setShared(undefined);
+  }, [layout]);
   useEffect(() => {
     if (shared || !settled) return;
     const fit = fitSharedView(
