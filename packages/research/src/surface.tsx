@@ -124,6 +124,12 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   const main = useRef<HTMLDivElement>(null);
   const details = useRef<HTMLElement>(null);
   const [revealed, setRevealed] = useState(0);
+  const revealing = useRef(false);
+  const lastView = useRef(view.displayed);
+  const reveal = () => {
+    revealing.current = true;
+    setRevealed((n) => n + 1);
+  };
 
   // A selection that no longer exists is dropped, never attached to something else.
   const target = useMemo(() => selected && resolveAddress(content, selected), [content, selected]);
@@ -136,17 +142,23 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
       elementId === undefined ? [] : [pageId === undefined ? { elementId } : { elementId, pageId }],
     );
   }, [elementId, pageId]);
-  // After following a link, bring the element it opened into sight.
+  // A new view starts at its top, except that following a link shows the element it opened.
+  const arrived = view.displayed === view.requested;
   useEffect(() => {
-    if (!revealed) return;
-    const current = main.current?.querySelector<HTMLElement>(
-      '[aria-current="true"],[aria-pressed="true"]',
-    );
-    if (!current) main.current?.scrollIntoView({ block: 'start' });
+    const top = main.current!;
+    if (!revealing.current || !arrived) {
+      if (lastView.current !== view.displayed) top.scrollTop = top.parentElement!.scrollTop = 0;
+      lastView.current = view.displayed;
+      return;
+    }
+    revealing.current = false;
+    lastView.current = view.displayed;
+    const current = top.querySelector<HTMLElement>('[aria-current="true"],[aria-pressed="true"]');
+    if (!current) top.scrollIntoView({ block: 'start' });
     current?.closest('details')?.setAttribute('open', '');
     current?.scrollIntoView({ block: 'nearest' });
     current?.focus({ preventScroll: true });
-  }, [revealed, view.displayed]);
+  }, [revealed, view.displayed, arrived]);
 
   const prepare = (edits: Edits) =>
     props.prepareEdit(typeof edits === 'function' ? edits(latest.current) : edits);
@@ -221,7 +233,7 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
       setShown((s) => ({ ...s, ...contain(to) }));
       select(to);
       view.request(homes[to.kind]);
-      setRevealed((n) => n + 1);
+      reveal();
     },
     download: props.onDownload,
   };
@@ -310,11 +322,7 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
             </div>
             <aside className="research-details" aria-label="詳細と根拠" ref={details} tabIndex={-1}>
               <p className="research-kicker">詳細 / 根拠</p>
-              <button
-                type="button"
-                className="research-link research-back"
-                onClick={() => setRevealed((n) => n + 1)}
-              >
+              <button type="button" className="research-link research-back" onClick={reveal}>
                 ビューに戻る
               </button>
               {/* A new element gets new fields, so no draft moves from one to another. */}

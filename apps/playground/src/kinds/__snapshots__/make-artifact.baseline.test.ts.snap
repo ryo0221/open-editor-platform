@@ -3420,6 +3420,1339 @@ exports[`a new Artifact of every kind (KR4 baseline) > react-ui: name, content a
 }
 `;
 
+exports[`a new Artifact of every kind (KR4 baseline) > research: name, content and extras, then save and reload 1`] = `
+{
+  "annotations": [],
+  "content": {
+    "actions": [
+      {
+        "confidence": "medium",
+        "effort": 2,
+        "findingIds": [
+          "F1",
+        ],
+        "id": "A1",
+        "impact": 4,
+        "measures": [
+          {
+            "baseline": {
+              "basis": "estimated",
+              "value": 3,
+            },
+            "id": "M1",
+            "name": "1件あたりの重複入力",
+            "target": 1,
+            "unit": "回",
+          },
+        ],
+        "rationale": "再入力は支持する根拠が2件あり、小さく試せる。",
+        "state": "testing",
+        "title": "入力の再利用",
+      },
+      {
+        "confidence": "low",
+        "effort": 4,
+        "findingIds": [
+          "F2",
+        ],
+        "id": "A2",
+        "impact": 3,
+        "measures": [],
+        "rationale": "反証もあるため、先に対象の人を絞る。",
+        "state": "idea",
+        "title": "進捗の可視化",
+      },
+      {
+        "confidence": "low",
+        "effort": 3,
+        "findingIds": [
+          "F3",
+        ],
+        "id": "A3",
+        "impact": 2,
+        "measures": [],
+        "rationale": "",
+        "state": "idea",
+        "title": "通知の設定",
+      },
+      {
+        "confidence": "unknown",
+        "findingIds": [
+          "F2",
+        ],
+        "id": "A4",
+        "measures": [],
+        "rationale": "工数を確認してから評価する。",
+        "state": "idea",
+        "title": "承認者の代理設定",
+      },
+    ],
+    "codes": [
+      {
+        "id": "C1",
+        "label": "再入力",
+      },
+      {
+        "id": "C2",
+        "label": "承認の状況",
+      },
+      {
+        "id": "C3",
+        "label": "通知の量",
+      },
+    ],
+    "evidence": [
+      {
+        "codeIds": [
+          "C1",
+        ],
+        "id": "ev.ADcr38fpuALcw6hq3Oyiqg",
+        "note": "申請のたびに起きる",
+        "source": {
+          "end": 19,
+          "kind": "segment",
+          "quote": "同じ内容を何度も入力する",
+          "segmentId": "s2",
+          "start": 7,
+          "transcriptId": "tr.YgzgfX1qrm1hXnGlzN_6vA",
+        },
+      },
+      {
+        "codeIds": [
+          "C2",
+        ],
+        "id": "ev.07BgHqHoAAHVKVYfPar0Lg",
+        "note": "",
+        "source": {
+          "end": 22,
+          "kind": "segment",
+          "quote": "承認がどこで止まったか分からない",
+          "segmentId": "s2",
+          "start": 6,
+          "transcriptId": "tr.yHQEskaQAIdA4gSH01GdAA",
+        },
+      },
+      {
+        "codeIds": [
+          "C3",
+        ],
+        "id": "ev.1hib-lyDEu9yxvJ40iXJSQ",
+        "note": "",
+        "source": {
+          "end": 15,
+          "kind": "segment",
+          "quote": "通知が多く重要なものを見落とす",
+          "segmentId": "s2",
+          "start": 0,
+          "transcriptId": "tr.jg_gQN7HAd0GKPffZl1stA",
+        },
+      },
+      {
+        "codeIds": [
+          "C2",
+        ],
+        "id": "ev.PZFyluk8NC_LxenbJuR3SA",
+        "note": "",
+        "source": {
+          "end": 20,
+          "kind": "segment",
+          "quote": "承認状況は確認できています",
+          "segmentId": "s2",
+          "start": 7,
+          "transcriptId": "tr.inOqfxPozrLy5rdze1Zttg",
+        },
+      },
+      {
+        "codeIds": [
+          "C1",
+        ],
+        "id": "ev.sAbMW4oR4OEqTG17NOc5LA",
+        "note": "",
+        "source": {
+          "end": 25,
+          "kind": "answer",
+          "questionId": "Q03",
+          "quote": "入力した内容が次の画面に引き継がれず、もう一度書く",
+          "responseId": "rs.HSYEy67X596Ql6qMMJgEeg",
+          "start": 0,
+        },
+      },
+      {
+        "codeIds": [],
+        "id": "ev.5yULK8XtM6AOX1ngi0Cnbw",
+        "note": "",
+        "source": {
+          "end": 18,
+          "kind": "segment",
+          "quote": "自分が対応するものだけ知らせてほしい",
+          "segmentId": "s4",
+          "start": 0,
+          "transcriptId": "tr.jg_gQN7HAd0GKPffZl1stA",
+        },
+      },
+    ],
+    "exclusions": [
+      {
+        "id": "X1",
+        "questionId": "Q06",
+        "reason": "年間の件数を入力したと本人に確認した",
+        "responseId": "rs.x_yCwjPgauE868-OM8VazA",
+      },
+    ],
+    "findings": [
+      {
+        "claim": "supported",
+        "confirmed": {
+          "claim": "tU7Zdg-D7MHmaxeVNa2CHUzEumFAdbT6BEcpvChi6Ds",
+          "counter": "T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU",
+          "qualification": "Eq4yyx7ALQHto1gbEnwf7jsNxTVy7WuvI5choD2C4SY",
+          "quantitative": "Br8S8-DpVwiL-DmNGYV6gRb6TnwRU_kpe3m8XFx0twk",
+          "statement": "H2akkiYlPUiYOAfFFErOXDEREeP81ASfmcVqXWDFL58",
+          "support": "VghJXOI3w757BEGCK0WyblSxI8f5VcpB22pUBUlr88Y",
+        },
+        "counterIds": [],
+        "id": "F1",
+        "qualification": "",
+        "statement": "同じ内容の再入力が、申請する人の負担になっている。",
+        "supportIds": [
+          "ev.ADcr38fpuALcw6hq3Oyiqg",
+          "ev.sAbMW4oR4OEqTG17NOc5LA",
+        ],
+        "themeIds": [
+          "T1",
+        ],
+        "viewIds": [
+          "V1",
+        ],
+      },
+      {
+        "claim": "supported",
+        "counterIds": [
+          "ev.PZFyluk8NC_LxenbJuR3SA",
+        ],
+        "id": "F2",
+        "qualification": "一覧を使って確認できている人もいる。",
+        "statement": "承認の進み具合が見えにくいと感じる人がいる。",
+        "supportIds": [
+          "ev.07BgHqHoAAHVKVYfPar0Lg",
+        ],
+        "themeIds": [
+          "T2",
+        ],
+        "viewIds": [],
+      },
+      {
+        "claim": "hypothesis",
+        "counterIds": [],
+        "id": "F3",
+        "qualification": "",
+        "statement": "通知の量が、対応すべきものの見落としにつながる。",
+        "supportIds": [
+          "ev.1hib-lyDEu9yxvJ40iXJSQ",
+        ],
+        "themeIds": [
+          "T3",
+        ],
+        "viewIds": [
+          "V2",
+        ],
+      },
+    ],
+    "interviews": [
+      {
+        "id": "iv.X7JSAa0Vi31RqF2qiDtxPw",
+        "key": "IV-P01",
+        "participantId": "P01",
+        "questionSetId": "qs.djyZxKiQg94w36yeKy1ZUg",
+        "title": "P01 聞き取り",
+      },
+      {
+        "id": "iv.0Cqy7CRJAeZA9lEFApz4VA",
+        "key": "IV-P02",
+        "participantId": "P02",
+        "questionSetId": "qs.djyZxKiQg94w36yeKy1ZUg",
+        "title": "P02 聞き取り",
+      },
+      {
+        "id": "iv._wm-n-HPtmQm6vp4Mdlg9Q",
+        "key": "IV-P03",
+        "participantId": "P03",
+        "questionSetId": "qs.djyZxKiQg94w36yeKy1ZUg",
+        "title": "P03 聞き取り",
+      },
+      {
+        "id": "iv.OylfrsrNvCmMDMOVtytJ_w",
+        "key": "IV-P04",
+        "participantId": "P04",
+        "questionSetId": "qs.djyZxKiQg94w36yeKy1ZUg",
+        "title": "P04 聞き取り",
+      },
+    ],
+    "journeys": [
+      {
+        "entries": [
+          {
+            "basis": "self-reported",
+            "evidenceIds": [
+              "ev.ADcr38fpuALcw6hq3Oyiqg",
+            ],
+            "id": "JE1",
+            "lane": "action",
+            "note": "",
+            "stageId": "ST1",
+            "text": "申請内容を入力する",
+          },
+          {
+            "basis": "self-reported",
+            "evidenceIds": [
+              "ev.07BgHqHoAAHVKVYfPar0Lg",
+            ],
+            "id": "JE2",
+            "lane": "action",
+            "note": "",
+            "stageId": "ST2",
+            "text": "承認を待つ",
+          },
+          {
+            "basis": "self-reported",
+            "evidenceIds": [
+              "ev.1hib-lyDEu9yxvJ40iXJSQ",
+            ],
+            "id": "JE3",
+            "lane": "touchpoint",
+            "note": "",
+            "stageId": "ST3",
+            "text": "通知",
+          },
+          {
+            "basis": "inferred",
+            "emotion": -1,
+            "evidenceIds": [
+              "ev.07BgHqHoAAHVKVYfPar0Lg",
+            ],
+            "id": "JE4",
+            "lane": "emotion",
+            "note": "進み具合が分からないという発言からの推定",
+            "stageId": "ST2",
+            "text": "止まっていないか不安",
+          },
+          {
+            "basis": "self-reported",
+            "evidenceIds": [
+              "ev.ADcr38fpuALcw6hq3Oyiqg",
+              "ev.sAbMW4oR4OEqTG17NOc5LA",
+            ],
+            "id": "JE5",
+            "lane": "pain",
+            "note": "",
+            "stageId": "ST1",
+            "text": "同じ内容を入力し直す",
+          },
+          {
+            "basis": "self-reported",
+            "evidenceIds": [
+              "ev.07BgHqHoAAHVKVYfPar0Lg",
+              "ev.PZFyluk8NC_LxenbJuR3SA",
+            ],
+            "id": "JE6",
+            "lane": "pain",
+            "note": "確認できている人もいる",
+            "stageId": "ST2",
+            "text": "承認の進捗が不明",
+          },
+          {
+            "basis": "inferred",
+            "evidenceIds": [],
+            "id": "JE7",
+            "lane": "opportunity",
+            "note": "再入力の負担から考えた改善の案",
+            "stageId": "ST1",
+            "text": "前回の入力を再利用する",
+          },
+        ],
+        "id": "J1",
+        "label": "申請業務のジャーニー",
+        "personaId": "PS1",
+        "stages": [
+          {
+            "id": "ST1",
+            "label": "入力",
+          },
+          {
+            "id": "ST2",
+            "label": "承認待ち",
+          },
+          {
+            "id": "ST3",
+            "label": "結果確認",
+          },
+        ],
+      },
+    ],
+    "namedViews": [
+      {
+        "base": "valid",
+        "filters": [],
+        "id": "V1",
+        "label": "満足度の分布",
+        "lineageId": "Q01-line",
+        "questionSetIds": [
+          "qs.djyZxKiQg94w36yeKy1ZUg",
+        ],
+      },
+      {
+        "base": "target",
+        "crossBy": {
+          "attribute": "department",
+        },
+        "filters": [],
+        "id": "V2",
+        "label": "部署別の困る場面",
+        "lineageId": "Q02-line",
+        "questionSetIds": [
+          "qs.djyZxKiQg94w36yeKy1ZUg",
+        ],
+      },
+    ],
+    "participants": [
+      {
+        "attributes": {
+          "department": "営業",
+          "role": "申請者",
+        },
+        "id": "P01",
+        "pseudonym": "参加者 P01",
+      },
+      {
+        "attributes": {
+          "department": "開発",
+          "role": "申請者",
+        },
+        "id": "P02",
+        "pseudonym": "参加者 P02",
+      },
+      {
+        "attributes": {
+          "department": "管理",
+          "role": "申請者",
+        },
+        "id": "P03",
+        "pseudonym": "参加者 P03",
+      },
+      {
+        "attributes": {
+          "department": "営業",
+          "role": "承認者",
+        },
+        "id": "P04",
+        "pseudonym": "参加者 P04",
+      },
+      {
+        "attributes": {
+          "department": "開発",
+          "role": "申請者",
+        },
+        "id": "P05",
+        "pseudonym": "参加者 P05",
+      },
+      {
+        "attributes": {
+          "department": "管理",
+          "role": "申請者",
+        },
+        "id": "P06",
+        "pseudonym": "参加者 P06",
+      },
+      {
+        "attributes": {
+          "department": "営業",
+          "role": "申請者",
+        },
+        "id": "P07",
+        "pseudonym": "参加者 P07",
+      },
+      {
+        "attributes": {
+          "department": "開発",
+          "role": "承認者",
+        },
+        "id": "P08",
+        "pseudonym": "参加者 P08",
+      },
+      {
+        "attributes": {
+          "department": "管理",
+          "role": "申請者",
+        },
+        "id": "P09",
+        "pseudonym": "参加者 P09",
+      },
+      {
+        "attributes": {
+          "department": "営業",
+          "role": "申請者",
+        },
+        "id": "P10",
+        "pseudonym": "参加者 P10",
+      },
+      {
+        "attributes": {
+          "department": "開発",
+          "role": "申請者",
+        },
+        "id": "P11",
+        "pseudonym": "参加者 P11",
+      },
+      {
+        "attributes": {
+          "role": "承認者",
+        },
+        "id": "P12",
+        "pseudonym": "参加者 P12",
+      },
+    ],
+    "personas": [
+      {
+        "claims": [
+          {
+            "evidenceIds": [
+              "ev.ADcr38fpuALcw6hq3Oyiqg",
+            ],
+            "id": "CL1",
+            "kind": "goal",
+            "text": "申請を手戻りなく完了したい",
+          },
+          {
+            "evidenceIds": [
+              "ev.1hib-lyDEu9yxvJ40iXJSQ",
+            ],
+            "id": "CL2",
+            "kind": "behavior",
+            "text": "通知を見て対応するものを探す",
+          },
+          {
+            "evidenceIds": [
+              "ev.5yULK8XtM6AOX1ngi0Cnbw",
+            ],
+            "id": "CL3",
+            "kind": "need",
+            "text": "自分が対応するものをすぐ知りたい",
+          },
+          {
+            "evidenceIds": [
+              "ev.07BgHqHoAAHVKVYfPar0Lg",
+            ],
+            "id": "CL4",
+            "kind": "pain",
+            "text": "承認がどこで止まっているか分からない",
+          },
+          {
+            "evidenceIds": [
+              "ev.PZFyluk8NC_LxenbJuR3SA",
+            ],
+            "id": "CL5",
+            "kind": "counterexample",
+            "text": "承認状況を確認できている人もいる",
+          },
+        ],
+        "criteria": [
+          {
+            "attribute": "role",
+            "values": [
+              "申請者",
+            ],
+          },
+        ],
+        "id": "PS1",
+        "limitations": "聞き取りは4名で、すべて同じ会社の人。",
+        "name": "申請業務の利用者",
+      },
+    ],
+    "placements": [
+      {
+        "evidenceId": "ev.ADcr38fpuALcw6hq3Oyiqg",
+        "id": "PL1",
+        "stance": "supports",
+        "themeId": "T1",
+      },
+      {
+        "evidenceId": "ev.07BgHqHoAAHVKVYfPar0Lg",
+        "id": "PL2",
+        "stance": "supports",
+        "themeId": "T2",
+      },
+      {
+        "evidenceId": "ev.1hib-lyDEu9yxvJ40iXJSQ",
+        "id": "PL3",
+        "stance": "supports",
+        "themeId": "T3",
+      },
+      {
+        "evidenceId": "ev.PZFyluk8NC_LxenbJuR3SA",
+        "id": "PL4",
+        "stance": "counters",
+        "themeId": "T2",
+      },
+      {
+        "evidenceId": "ev.sAbMW4oR4OEqTG17NOc5LA",
+        "id": "PL5",
+        "stance": "supports",
+        "themeId": "T1",
+      },
+    ],
+    "questionSets": [
+      {
+        "id": "qs.djyZxKiQg94w36yeKy1ZUg",
+        "label": "申請業務の質問票 v1",
+        "questions": [
+          {
+            "hypothesisIds": [
+              "H1",
+            ],
+            "id": "Q01",
+            "lineageId": "Q01-line",
+            "required": true,
+            "scale": {
+              "max": 5,
+              "maxLabel": "非常に満足",
+              "min": 1,
+              "minLabel": "非常に不満",
+            },
+            "text": "申請業務の使いやすさを評価してください",
+            "type": "scale",
+          },
+          {
+            "hypothesisIds": [
+              "H1",
+              "H2",
+            ],
+            "id": "Q02",
+            "lineageId": "Q02-line",
+            "options": [
+              {
+                "id": "input",
+                "label": "内容の入力",
+              },
+              {
+                "id": "approval",
+                "label": "承認待ち",
+              },
+              {
+                "id": "notice",
+                "label": "通知の確認",
+              },
+            ],
+            "required": false,
+            "text": "困ることがある場面をすべて選んでください",
+            "type": "multi",
+          },
+          {
+            "hypothesisIds": [
+              "H1",
+              "H2",
+            ],
+            "id": "Q03",
+            "lineageId": "Q03-line",
+            "required": true,
+            "text": "申請業務で困難な点は何ですか？",
+            "type": "text",
+          },
+          {
+            "hypothesisIds": [],
+            "id": "Q04",
+            "lineageId": "Q04-line",
+            "required": false,
+            "text": "どのような改善を希望しますか？",
+            "type": "text",
+          },
+          {
+            "hypothesisIds": [],
+            "id": "Q05",
+            "lineageId": "Q05-line",
+            "options": [
+              {
+                "id": "daily",
+                "label": "ほぼ毎日",
+              },
+              {
+                "id": "weekly",
+                "label": "週に数回",
+              },
+              {
+                "id": "monthly",
+                "label": "月に数回",
+              },
+            ],
+            "required": false,
+            "text": "申請業務を行う頻度を選んでください",
+            "type": "single",
+          },
+          {
+            "hypothesisIds": [],
+            "id": "Q06",
+            "lineageId": "Q06-line",
+            "range": {
+              "min": 0,
+              "unit": "件",
+            },
+            "required": false,
+            "text": "1か月の申請件数を入力してください",
+            "type": "number",
+          },
+        ],
+        "state": "published",
+      },
+    ],
+    "responses": [
+      {
+        "answers": [
+          {
+            "questionId": "Q01",
+            "value": 1,
+          },
+          {
+            "questionId": "Q02",
+            "value": [
+              "input",
+              "approval",
+            ],
+          },
+          {
+            "questionId": "Q03",
+            "value": "同じ内容を何度も入力する",
+          },
+          {
+            "questionId": "Q04",
+            "value": "入力した内容を次の申請でも使えるようにしてほしい",
+          },
+          {
+            "questionId": "Q05",
+            "value": "daily",
+          },
+          {
+            "questionId": "Q06",
+            "value": 42,
+          },
+        ],
+        "id": "rs.tF4ZBUVWdTLW2zMDO-8fOg",
+        "key": "R-01",
+        "participantId": "P01",
+        "questionSetId": "qs.djyZxKiQg94w36yeKy1ZUg",
+      },
+      {
+        "answers": [
+          {
+            "questionId": "Q01",
+            "value": 2,
+          },
+          {
+            "questionId": "Q02",
+            "value": [
+              "approval",
+            ],
+          },
+          {
+            "questionId": "Q03",
+            "value": "承認がどこで止まったか分からない",
+          },
+          {
+            "missing": "not-applicable",
+            "questionId": "Q04",
+          },
+          {
+            "questionId": "Q05",
+            "value": "weekly",
+          },
+          {
+            "questionId": "Q06",
+            "value": 12,
+          },
+        ],
+        "id": "rs.XV71dRZ9BEDltJ77qsa5AA",
+        "key": "R-02",
+        "participantId": "P02",
+        "questionSetId": "qs.djyZxKiQg94w36yeKy1ZUg",
+      },
+      {
+        "answers": [
+          {
+            "questionId": "Q01",
+            "value": 2,
+          },
+          {
+            "questionId": "Q02",
+            "value": [
+              "approval",
+              "notice",
+            ],
+          },
+          {
+            "questionId": "Q03",
+            "value": "通知が多く重要なものを見落とす",
+          },
+          {
+            "missing": "unknown",
+            "questionId": "Q04",
+          },
+          {
+            "questionId": "Q05",
+            "value": "weekly",
+          },
+          {
+            "questionId": "Q06",
+            "value": 9,
+          },
+        ],
+        "id": "rs.19jS1wAMYrlfCs31g2eS4A",
+        "key": "R-03",
+        "participantId": "P03",
+        "questionSetId": "qs.djyZxKiQg94w36yeKy1ZUg",
+      },
+      {
+        "answers": [
+          {
+            "questionId": "Q01",
+            "value": 4,
+          },
+          {
+            "questionId": "Q02",
+            "value": [
+              "input",
+            ],
+          },
+          {
+            "missing": "skipped",
+            "questionId": "Q03",
+          },
+          {
+            "questionId": "Q04",
+            "value": "入力した内容を次の申請でも使えるようにしてほしい",
+          },
+          {
+            "questionId": "Q05",
+            "value": "daily",
+          },
+          {
+            "questionId": "Q06",
+            "value": 30,
+          },
+        ],
+        "id": "rs.VKU9MmJUMixfjxqSIAoNOw",
+        "key": "R-04",
+        "participantId": "P04",
+        "questionSetId": "qs.djyZxKiQg94w36yeKy1ZUg",
+      },
+      {
+        "answers": [
+          {
+            "questionId": "Q01",
+            "value": 2,
+          },
+          {
+            "questionId": "Q02",
+            "value": [
+              "input",
+              "notice",
+            ],
+          },
+          {
+            "questionId": "Q03",
+            "value": "入力した内容が次の画面に引き継がれず、もう一度書く",
+          },
+          {
+            "missing": "not-applicable",
+            "questionId": "Q04",
+          },
+          {
+            "questionId": "Q05",
+            "value": "daily",
+          },
+          {
+            "questionId": "Q06",
+            "value": 38,
+          },
+        ],
+        "id": "rs.HSYEy67X596Ql6qMMJgEeg",
+        "key": "R-05",
+        "participantId": "P05",
+        "questionSetId": "qs.djyZxKiQg94w36yeKy1ZUg",
+      },
+      {
+        "answers": [
+          {
+            "questionId": "Q01",
+            "value": 3,
+          },
+          {
+            "questionId": "Q02",
+            "value": [
+              "input",
+              "approval",
+              "notice",
+            ],
+          },
+          {
+            "missing": "unknown",
+            "questionId": "Q04",
+          },
+          {
+            "questionId": "Q05",
+            "value": "monthly",
+          },
+          {
+            "questionId": "Q06",
+            "value": 3,
+          },
+        ],
+        "id": "rs.yCpkZrUWiN0evvWztV8Zcg",
+        "key": "R-06",
+        "participantId": "P06",
+        "questionSetId": "qs.djyZxKiQg94w36yeKy1ZUg",
+      },
+      {
+        "answers": [
+          {
+            "questionId": "Q01",
+            "value": 3,
+          },
+          {
+            "questionId": "Q02",
+            "value": [
+              "notice",
+            ],
+          },
+          {
+            "questionId": "Q03",
+            "value": "特にない",
+          },
+          {
+            "questionId": "Q04",
+            "value": "入力した内容を次の申請でも使えるようにしてほしい",
+          },
+          {
+            "questionId": "Q05",
+            "value": "monthly",
+          },
+          {
+            "questionId": "Q06",
+            "value": 2,
+          },
+        ],
+        "id": "rs.yVBKyXJYvHMUpRM0mZJTQQ",
+        "key": "R-07",
+        "participantId": "P07",
+        "questionSetId": "qs.djyZxKiQg94w36yeKy1ZUg",
+      },
+      {
+        "answers": [
+          {
+            "questionId": "Q01",
+            "value": 4,
+          },
+          {
+            "questionId": "Q02",
+            "value": [
+              "approval",
+            ],
+          },
+          {
+            "questionId": "Q03",
+            "value": "上長が不在のとき進み具合が見えない",
+          },
+          {
+            "missing": "not-applicable",
+            "questionId": "Q04",
+          },
+          {
+            "questionId": "Q05",
+            "value": "weekly",
+          },
+          {
+            "questionId": "Q06",
+            "value": 8,
+          },
+        ],
+        "id": "rs.SC8l_jnOdmwvngrc4pUTIQ",
+        "key": "R-08",
+        "participantId": "P08",
+        "questionSetId": "qs.djyZxKiQg94w36yeKy1ZUg",
+      },
+      {
+        "answers": [
+          {
+            "questionId": "Q01",
+            "value": 4,
+          },
+          {
+            "questionId": "Q02",
+            "value": [
+              "input",
+            ],
+          },
+          {
+            "missing": "skipped",
+            "questionId": "Q03",
+          },
+          {
+            "missing": "unknown",
+            "questionId": "Q04",
+          },
+          {
+            "questionId": "Q05",
+            "value": "monthly",
+          },
+          {
+            "questionId": "Q06",
+            "value": 4,
+          },
+        ],
+        "id": "rs.nRRXPhFGiZfQ1Xxf--JZZQ",
+        "key": "R-09",
+        "participantId": "P09",
+        "questionSetId": "qs.djyZxKiQg94w36yeKy1ZUg",
+      },
+      {
+        "answers": [
+          {
+            "questionId": "Q01",
+            "value": 5,
+          },
+          {
+            "questionId": "Q02",
+            "value": [
+              "notice",
+            ],
+          },
+          {
+            "questionId": "Q03",
+            "value": "困っていない",
+          },
+          {
+            "questionId": "Q04",
+            "value": "入力した内容を次の申請でも使えるようにしてほしい",
+          },
+          {
+            "questionId": "Q05",
+            "value": "monthly",
+          },
+          {
+            "questionId": "Q06",
+            "value": 1,
+          },
+        ],
+        "id": "rs.1r4bSVg0xPk1ksMR1aesDw",
+        "key": "R-10",
+        "participantId": "P10",
+        "questionSetId": "qs.djyZxKiQg94w36yeKy1ZUg",
+      },
+      {
+        "answers": [
+          {
+            "missing": "skipped",
+            "questionId": "Q01",
+          },
+          {
+            "questionId": "Q02",
+            "value": [
+              "input",
+              "approval",
+            ],
+          },
+          {
+            "questionId": "Q03",
+            "value": "添付の付け直しが多い",
+          },
+          {
+            "missing": "not-applicable",
+            "questionId": "Q04",
+          },
+          {
+            "questionId": "Q05",
+            "value": "weekly",
+          },
+          {
+            "questionId": "Q06",
+            "value": 11,
+          },
+        ],
+        "id": "rs.68YqRRNBcks8o9R4-4LvsA",
+        "key": "R-11",
+        "participantId": "P11",
+        "questionSetId": "qs.djyZxKiQg94w36yeKy1ZUg",
+      },
+      {
+        "answers": [
+          {
+            "questionId": "Q02",
+            "value": [
+              "approval",
+            ],
+          },
+          {
+            "missing": "skipped",
+            "questionId": "Q03",
+          },
+          {
+            "missing": "unknown",
+            "questionId": "Q04",
+          },
+          {
+            "questionId": "Q05",
+            "value": "monthly",
+          },
+          {
+            "questionId": "Q06",
+            "value": 400,
+          },
+        ],
+        "id": "rs.x_yCwjPgauE868-OM8VazA",
+        "key": "R-12",
+        "participantId": "P12",
+        "questionSetId": "qs.djyZxKiQg94w36yeKy1ZUg",
+      },
+    ],
+    "schemaVersion": 1,
+    "study": {
+      "attributes": [
+        {
+          "key": "department",
+          "label": "部署",
+        },
+        {
+          "key": "role",
+          "label": "役割",
+        },
+      ],
+      "hypotheses": [
+        {
+          "id": "H1",
+          "text": "入力の繰り返しが満足度を下げている",
+        },
+        {
+          "id": "H2",
+          "text": "承認の進み具合が見えないことが不安につながっている",
+        },
+      ],
+      "purpose": "申請から承認までのつまずきを見つけ、次に試す改善を決める。",
+      "title": "申請業務の使いやすさ",
+    },
+    "themes": [
+      {
+        "id": "T1",
+        "label": "入力の重複",
+        "questionLineageIds": [
+          "Q03-line",
+        ],
+      },
+      {
+        "id": "T2",
+        "label": "進捗の把握",
+        "questionLineageIds": [
+          "Q03-line",
+        ],
+      },
+      {
+        "id": "T3",
+        "label": "通知の負担",
+        "questionLineageIds": [
+          "Q02-line",
+          "Q03-line",
+        ],
+      },
+    ],
+    "transcripts": [
+      {
+        "id": "tr.YgzgfX1qrm1hXnGlzN_6vA",
+        "interviewId": "iv.X7JSAa0Vi31RqF2qiDtxPw",
+        "segments": [
+          {
+            "id": "s1",
+            "label": "インタビュアー",
+            "speaker": "interviewer",
+            "startMs": 0,
+            "text": "申請業務で困難な点は何ですか？",
+          },
+          {
+            "id": "s2",
+            "label": "P01",
+            "speaker": "participant",
+            "startMs": 14000,
+            "text": "申請のたびに、同じ内容を何度も入力するのが負担です。",
+          },
+          {
+            "id": "s3",
+            "label": "インタビュアー",
+            "speaker": "interviewer",
+            "startMs": 30000,
+            "text": "改善を希望する点を教えてください。",
+          },
+          {
+            "id": "s4",
+            "label": "P01",
+            "speaker": "participant",
+            "startMs": 42000,
+            "text": "前回の申請を写して使えると助かります。",
+          },
+        ],
+      },
+      {
+        "id": "tr.yHQEskaQAIdA4gSH01GdAA",
+        "interviewId": "iv.0Cqy7CRJAeZA9lEFApz4VA",
+        "segments": [
+          {
+            "id": "s1",
+            "label": "インタビュアー",
+            "speaker": "interviewer",
+            "startMs": 0,
+            "text": "申請業務で困難な点は何ですか？",
+          },
+          {
+            "id": "s2",
+            "label": "P02",
+            "speaker": "participant",
+            "startMs": 14000,
+            "text": "出したあと、承認がどこで止まったか分からないことがあります。",
+          },
+          {
+            "id": "s3",
+            "label": "インタビュアー",
+            "speaker": "interviewer",
+            "startMs": 30000,
+            "text": "改善を希望する点を教えてください。",
+          },
+          {
+            "id": "s4",
+            "label": "P02",
+            "speaker": "participant",
+            "startMs": 42000,
+            "text": "今どの人のところにあるかを見たいです。",
+          },
+        ],
+      },
+      {
+        "id": "tr.jg_gQN7HAd0GKPffZl1stA",
+        "interviewId": "iv._wm-n-HPtmQm6vp4Mdlg9Q",
+        "segments": [
+          {
+            "id": "s1",
+            "label": "インタビュアー",
+            "speaker": "interviewer",
+            "startMs": 0,
+            "text": "申請業務で困難な点は何ですか？",
+          },
+          {
+            "id": "s2",
+            "label": "P03",
+            "speaker": "participant",
+            "startMs": 14000,
+            "text": "通知が多く重要なものを見落とすことがあります。",
+          },
+          {
+            "id": "s3",
+            "label": "インタビュアー",
+            "speaker": "interviewer",
+            "startMs": 30000,
+            "text": "改善を希望する点を教えてください。",
+          },
+          {
+            "id": "s4",
+            "label": "P03",
+            "speaker": "participant",
+            "startMs": 42000,
+            "text": "自分が対応するものだけ知らせてほしいです。",
+          },
+        ],
+      },
+      {
+        "id": "tr.inOqfxPozrLy5rdze1Zttg",
+        "interviewId": "iv.OylfrsrNvCmMDMOVtytJ_w",
+        "segments": [
+          {
+            "id": "s1",
+            "label": "インタビュアー",
+            "speaker": "interviewer",
+            "startMs": 0,
+            "text": "申請業務で困難な点は何ですか？",
+          },
+          {
+            "id": "s2",
+            "label": "P04",
+            "speaker": "participant",
+            "startMs": 14000,
+            "text": "一覧を開けば、承認状況は確認できています。",
+          },
+          {
+            "id": "s3",
+            "label": "インタビュアー",
+            "speaker": "interviewer",
+            "startMs": 30000,
+            "text": "改善を希望する点を教えてください。",
+          },
+          {
+            "id": "s4",
+            "label": "P04",
+            "speaker": "participant",
+            "startMs": 42000,
+            "text": "今のままで大きな不満はありません。",
+          },
+        ],
+      },
+      {
+        "id": "tr.e0fMHAr_mIbXossMZdyKlw",
+        "interviewId": "iv.0Cqy7CRJAeZA9lEFApz4VA",
+        "segments": [
+          {
+            "id": "s1",
+            "label": "インタビュアー",
+            "speaker": "interviewer",
+            "startMs": 0,
+            "text": "申請業務で困難な点は何ですか？",
+          },
+          {
+            "id": "s2",
+            "label": "P02",
+            "speaker": "participant",
+            "startMs": 14000,
+            "text": "出したあと、承認がどこで止まったか分からないことがあります。",
+          },
+          {
+            "id": "s3",
+            "label": "インタビュアー",
+            "speaker": "interviewer",
+            "startMs": 30000,
+            "text": "改善を希望する点を教えてください。",
+          },
+          {
+            "id": "s4",
+            "label": "P02",
+            "speaker": "participant",
+            "startMs": 42000,
+            "text": "今どの人のところにあるかを見たいです。",
+          },
+          {
+            "id": "s5",
+            "label": "P02",
+            "speaker": "participant",
+            "startMs": 55000,
+            "text": "急ぎのときは電話で聞いています。",
+          },
+        ],
+        "supersedesId": "tr.yHQEskaQAIdA4gSH01GdAA",
+      },
+    ],
+  },
+  "extras": [
+    "provenance",
+    "schemaVersion",
+  ],
+  "extrasHash": "f897d77411e11a3cd850c7c5f6ba34b1d114de6d5818e9abdd02d29a0a38f6b3",
+  "id": "artifact_00000000-0000-4000-8000-000000000005",
+  "kind": "research",
+  "name": "申請業務の使いやすさ調査 1",
+  "versions": 0,
+}
+`;
+
 exports[`a new Artifact of every kind (KR4 baseline) > review: name, content and extras, then save and reload 1`] = `
 {
   "annotations": [],

@@ -53,6 +53,8 @@ test('all eight views fit a phone, with and without a selection (R14)', async ({
   await create(page, 'research');
   for (const [i, view] of researchViews.entries()) {
     await showView(page, view);
+    // Every view starts at its top, whatever was scrolled before.
+    await expect(surface(page).getByRole('heading', { level: 2 })).toBeInViewport();
     await page.screenshot({ path: info.outputPath(`research-mobile-${i + 1}.png`) });
     expect(await overflowing(page), view).toEqual([]);
     const pick = surface(page)

@@ -52,7 +52,7 @@ const pending = createHeadless(inputs);
 inputs.timeZone = 'UTC';
 const sdk = await pending;
 assert.deepEqual(sdk.unavailable, []);
-assert.equal(sdk.kinds().length, 31);
+assert.equal(sdk.kinds().length, 32);
 assert.deepEqual(sdk.kinds().sort(), catalog.kinds.map((row) => row.kind).sort());
 let supported = 0;
 for (const row of catalog.kinds) {
