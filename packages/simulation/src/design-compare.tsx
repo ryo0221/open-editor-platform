@@ -356,6 +356,7 @@ export function DesignCompare({
                     className="design-chart-gap"
                     data-generation={gap.generationId}
                     data-missing={gap.reason}
+                    aria-label={`${gap.generationId}: ${missingLabels[gap.reason]}`}
                     x={gap.x}
                     y={H - pad.bottom - 3}
                     textAnchor={
@@ -366,9 +367,8 @@ export function DesignCompare({
                           : 'middle'
                     }
                   >
-                    {/* Many missing values side by side: a dot each, the word in the tooltip. */}
+                    {/* Many missing values side by side: a dot each; the word stays in the label. */}
                     {s.points.length > gapWords ? '·' : missingLabels[gap.reason]}
-                    <title>{`${gap.generationId}: ${missingLabels[gap.reason]}`}</title>
                   </text>
                 ))}
                 {g.marks.map((m) => {
