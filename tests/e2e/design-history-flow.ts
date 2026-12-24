@@ -208,8 +208,23 @@ export async function designHistory3d(page: Page, shot: string) {
     Math.max(stress('G1'), stress('G2')),
     3,
   );
+  // Stress is drawn on the shape where it stands; the deformation moves it, by one scale.
+  await expect(legend.locator('[data-deformation="0"]')).toBeVisible();
+  await compare.getByRole('radio', { name: '変形' }).check();
+  await expect(legend).toHaveAttribute('data-scalar', 'displacement');
+  await expect(legend).toContainText('mm');
   const scale = compare.getByLabel('変形倍率');
-  expect(Number(await scale.inputValue())).toBeGreaterThan(0);
+  expect(Number(await scale.inputValue())).toBeGreaterThan(1);
+  await legend.getByRole('button', { name: '実寸' }).click();
+  await expect(scale).toHaveValue('1');
+  // The shapes themselves stay one choice away while results are loaded.
+  await compare.getByRole('radio', { name: '形状' }).check();
+  for (const side of ['a', 'b'] as const)
+    await expect(pane(side)).toHaveAttribute('data-shown', 'shape');
+  await expect(legend).toHaveCount(0);
+  await compare.getByRole('radio', { name: '応力' }).check();
+  for (const side of ['a', 'b'] as const)
+    await expect(pane(side)).toHaveAttribute('data-shown', 'fields');
 
   // The same scale in both panes, read back from each camera.
   const scaleOf = async (side: 'a' | 'b') =>

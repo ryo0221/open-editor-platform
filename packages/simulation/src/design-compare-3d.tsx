@@ -13,6 +13,7 @@ import {
 } from '@editor-platform/simulation-core';
 import { verdictMark } from './design-chart';
 import {
+  compareModes,
   fitSharedView,
   keepAnswer,
   meshBounds,
@@ -103,17 +104,23 @@ export function DesignCompare3D({
   );
   const panes = [usePane(source, sides[0].request), usePane(source, sides[1].request)];
   const fields = panes.map((p) => (p?.fields && !isMissing(p.fields) ? p.fields : undefined));
-  const scalars = sharedScalars(fields);
-  const [scalarId, setScalarId] = useState<string>();
-  const scalar = scalars.find((s) => s.id === scalarId) ?? scalars[0];
+  // Results solved under different loads are not laid over one legend: shapes only.
+  const [ea, eb] = [sides[0].current, sides[1].current];
+  const mixed = !!ea && !!eb && ea.conditionsHash !== eb.conditionsHash;
+  const modes = compareModes(mixed ? [] : sharedScalars(fields));
+  const [modeId, setModeId] = useState<string>();
+  // Results are shown once both sides have them; the shape stays one choice away.
+  const mode = modes.find((m) => m.id === modeId) ?? modes[1] ?? modes[0];
+  const scalar = mode.scalar;
   const auto = sharedDeformationScale(fields);
   const [ownScale, setOwnScale] = useState<number>();
-  const scale = ownScale ?? auto;
+  const scale = mode.deforms ? (ownScale ?? auto) : 0;
   const range = scalar ? sharedRange(fields, scalar.id) : undefined;
   const shown = useMemo(
     () =>
       panes.map((p, i) => {
         const f = fields[i];
+        // The shape itself in shape mode, and for a side that has no result to colour.
         if (f && scalar && range) {
           const display = resultDisplay(f, scalar.id, scale, range);
           return { mesh: display.mesh, colors: display.colors };
@@ -152,8 +159,12 @@ export function DesignCompare3D({
           const mark = verdictMark(side.current?.verdict ?? null);
           const notes = [
             pane?.shape && isMissing(pane.shape) ? sentence(pane.shape.missing) : undefined,
-            pane?.fields && isMissing(pane.fields) && !(pane.shape && isMissing(pane.shape))
-              ? sentence(pane.fields.missing)
+            // Asked for a result this side does not have: its shape alone, and why.
+            scalar &&
+            pane?.fields &&
+            isMissing(pane.fields) &&
+            !(pane.shape && isMissing(pane.shape))
+              ? `この世代には${mode.label}の結果がありません。${sentence(pane.fields.missing)}`
               : undefined,
           ].filter((x) => x !== undefined);
           return (
@@ -164,7 +175,7 @@ export function DesignCompare3D({
               data-side={i ? 'b' : 'a'}
               data-generation={side.generationId}
               data-evaluation={side.current?.id}
-              data-shown={shown[i] ? (fields[i] && scalar ? 'fields' : 'shape') : 'none'}
+              data-shown={shown[i] ? (shown[i].colors ? 'fields' : 'shape') : 'none'}
             >
               <figcaption>
                 <strong>{side.generationId}</strong>
@@ -195,40 +206,51 @@ export function DesignCompare3D({
           );
         })}
       </div>
+      <div className="design-compare-modes" role="radiogroup" aria-label="表示">
+        {modes.map((m) => (
+          <label key={m.id}>
+            <input
+              type="radio"
+              name="design-compare-mode"
+              checked={m.id === mode.id}
+              onChange={() => setModeId(m.id)}
+            />
+            {m.label}
+          </label>
+        ))}
+      </div>
+      {mixed && (
+        <p className="simulation-note" role="note">
+          2世代の荷重条件が異なるため、形状だけを比べます。
+        </p>
+      )}
       {scalar && range ? (
         <div className="simulation-legend-bar design-compare-legend" data-scalar={scalar.id}>
           <div className="simulation-range">
-            {scalars.length > 1 ? (
-              <select
-                aria-label="表示する場"
-                value={scalar.id}
-                onChange={(e) => setScalarId(e.currentTarget.value)}
-              >
-                {scalars.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label} ({s.unit})
-                  </option>
-                ))}
-              </select>
+            <strong>
+              {scalar.label} ({scalar.unit})
+            </strong>
+            {mode.deforms ? (
+              <label>
+                変形 ×
+                <input
+                  type="number"
+                  aria-label="変形倍率"
+                  min={0}
+                  step="any"
+                  value={Number(scale.toPrecision(3))}
+                  onChange={(e) => {
+                    const v = e.currentTarget.valueAsNumber;
+                    setOwnScale(Number.isFinite(v) && v >= 0 ? v : undefined);
+                  }}
+                />
+                <button type="button" onClick={() => setOwnScale(1)}>
+                  実寸
+                </button>
+              </label>
             ) : (
-              <strong>
-                {scalar.label} ({scalar.unit})
-              </strong>
+              <span data-deformation="0">変形 ×0（形は動かしません）</span>
             )}
-            <label>
-              変形倍率 ×
-              <input
-                type="number"
-                aria-label="変形倍率"
-                min={0}
-                step="any"
-                value={Number(scale.toPrecision(3))}
-                onChange={(e) => {
-                  const v = e.currentTarget.valueAsNumber;
-                  setOwnScale(Number.isFinite(v) && v >= 0 ? v : undefined);
-                }}
-              />
-            </label>
           </div>
           <span className="simulation-gradient" style={{ background: resultGradient }} />
           <div className="simulation-range">
@@ -242,9 +264,9 @@ export function DesignCompare3D({
           </div>
         </div>
       ) : (
-        <p className="simulation-note">
-          色で比べられる場が両方にありません。形状だけを並べています。
-        </p>
+        mode.id !== 'shape' && (
+          <p className="simulation-note">色で比べられる結果が両方にありません。</p>
+        )
       )}
     </section>
   );

@@ -593,3 +593,15 @@
     height: 180px;
   }
 }
+.design-compare-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: 0.85rem;
+}
+.design-compare-modes label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+}

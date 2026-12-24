@@ -21,18 +21,21 @@ export function DesignHistoryPanel({
   record,
   resolved,
   synthetic,
+  assets,
 }: {
   record: DesignRecord;
   resolved: ResolvedDesignInputs;
   /** A hand-made example record: said on screen. */
   synthetic?: boolean;
+  /** The bytes of the base CAD version's imported shapes, as the analysis Host holds them. */
+  assets?(sha256: string): Uint8Array | undefined;
 }) {
   // Closed, the panel adds nothing to the analysis page but its heading.
   const [open, setOpen] = useState(false);
   // The 3D material is this Host's: shapes made again by its kernel, fields kept in memory.
   const source = useMemo(
-    () => designViewSource(record, resolved, { synthetic }),
-    [record, resolved, synthetic],
+    () => designViewSource(record, resolved, { synthetic, assets }),
+    [record, resolved, synthetic, assets],
   );
   useEffect(() => () => source.dispose(), [source]);
   const view3d = useMemo(

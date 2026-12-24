@@ -220,3 +220,28 @@ export function sharedScalars(sources: readonly (ResultSource | undefined)[]) {
     .filter((s) => rest.every((r) => r.scalars.some((x) => x.id === s.id && x.unit === s.unit)))
     .map(({ id, label, unit }) => ({ id, label, unit }));
 }
+
+export interface CompareMode {
+  id: string;
+  label: string;
+  /** The field the panes are coloured by; none for the shape. */
+  scalar?: { id: string; label: string; unit: string };
+  /** The shape is moved by the displacement (a length field); a stress is drawn where it is. */
+  deforms: boolean;
+}
+/**
+ * What both panes can show: always the shape, then one mode per field both sides have. A field
+ * in mm is the deformation; any other is coloured on the shape as it stands.
+ */
+export function compareModes(
+  scalars: readonly { id: string; label: string; unit: string }[],
+): CompareMode[] {
+  return [
+    { id: 'shape', label: '形状', deforms: false },
+    ...scalars.map((scalar) => {
+      const deforms = scalar.unit === 'mm';
+      const label = deforms ? '変形' : scalar.unit === 'MPa' ? '応力' : scalar.label;
+      return { id: scalar.id, label, scalar, deforms };
+    }),
+  ];
+}

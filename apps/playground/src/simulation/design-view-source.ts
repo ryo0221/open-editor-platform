@@ -80,7 +80,11 @@ export function syntheticDesignFields(
 export function designViewSource(
   record: DesignRecord,
   resolved: ResolvedDesignInputs,
-  options: { synthetic?: boolean } = {},
+  options: {
+    synthetic?: boolean;
+    /** The bytes of the base version's imported shapes, by hash: the kernel needs them to rebuild. */
+    assets?(sha256: string): Uint8Array | undefined;
+  } = {},
 ): GenerationViewSource & {
   keepFields(evaluationId: string, inputHash: string, fields: ResultSource): void;
   dispose(): void;
@@ -115,6 +119,7 @@ export function designViewSource(
     const port = new WorkerKernelPort({
       spawn: () => new KernelWorker() as never,
       build,
+      ...(options.assets ? { assets: options.assets } : {}),
       onMeshes: (h, m) => {
         if (h === hash) meshes = m;
       },

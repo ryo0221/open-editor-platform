@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CadViewportView } from '@editor-platform/cad/viewport';
 import {
+  compareModes,
   fitSharedView,
   fromSharedView,
   keepAnswer,
@@ -171,5 +172,18 @@ describe('one legend for two panes', () => {
     expect(sharedScalars([a, b]).map((s) => s.id)).toEqual(['von-mises']);
     expect(sharedScalars([a, undefined]).map((s) => s.id)).toEqual(['von-mises', 'displacement']);
     expect(sharedScalars([])).toEqual([]);
+  });
+});
+
+describe('what both panes show', () => {
+  it('always offers the shape, and moves the shape only for the deformation', () => {
+    const a = source([1, 2, 3], 0.3);
+    expect(compareModes(sharedScalars([a, a]))).toMatchObject([
+      { id: 'shape', label: '形状', deforms: false },
+      { id: 'von-mises', label: '応力', deforms: false, scalar: { unit: 'MPa' } },
+      { id: 'displacement', label: '変形', deforms: true, scalar: { unit: 'mm' } },
+    ]);
+    // No field on either side, or other load conditions: the shape alone.
+    expect(compareModes([]).map((m) => m.id)).toEqual(['shape']);
   });
 });
