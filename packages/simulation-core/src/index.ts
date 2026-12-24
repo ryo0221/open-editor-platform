@@ -15,3 +15,6 @@ export { optimizationFixture } from './study-fixture';
 export * from './design-record';
 export * from './design-adoption';
 export { createDesignRecordArtifact, designRecordFixtures } from './design-record-fixture';
+export * from './design-geometry';
+export { bracketDesignFixture } from './design-bracket-fixture';
+export { lBracket, lBracketCad, type LBracketOptions } from './design-bracket-cad';

@@ -141,7 +141,8 @@ interface ProtectedRef {
   role: string; // 'mount-face' | 'hole-1' | 'hole-2' | 'load-face' など
   kind: 'face';
   ref: CadTopologyRef;
-  expect?: { holeDiameterMm?: number; centreMm?: [number, number, number] };
+  // 穴は直径と軸上の1点、平面は面積。無ければ「一意に見つかること」だけを確かめる
+  expect?: { holeDiameterMm?: number; centreMm?: [number, number, number]; areaMm2?: number };
 }
 ```
 
@@ -440,29 +441,39 @@ L字ブラケット（単一部品、アルミ）。底板に取付穴2つ、立
 | 隅R `r`      | 1〜8       | 2      |
 
 保護するもの: 取付面（底板の下面）、穴1・穴2（直径と中心位置）、荷重面。外形寸法・穴位置・荷重面の位置は固定の寸法で、設計変数の式に依存させない。
-数値は実装時に実カーネルで初期案が未達、範囲内に適合案があることを確かめて決め、検証記録に残す。
+固定の寸法は、底板 60 × 40 mm、高さ 50 mm、リブの脚 25 mm、穴は直径 7 mm で中心 (45, 10)・(45, 30)。
+初期案が未達で範囲内に適合案があることは、解析が要るので #306 で実カーネル・実解法により確かめ、検証記録に残す
+（片持ち梁の手計算では、板厚 4 mm は変位・安全率とも未達、10 mm は適合の見込み）。
 
-作り方は既存の操作だけ（押し出し、ブーリアン、フィレット）。`cad-core` のフィクスチャとして置き、合成入力（§2.10 の要求）で #304 の完成を待たずに着手する。
+作り方は既存の操作だけ（箱、押し出し、円柱、ブーリアン、フィレット）。`simulation-core` に `lBracketCad()` として置き、
+要求・解析・保護参照を付けた設計記録の例題は同じ package の `bracketDesignFixture()`（#304 の完成を待たない合成入力）。
+底板の下面を1枚の面に保つため、立ち板は底板の上に載せる。隅Rはリブを足す前に付ける（リブの後では角の稜線が2本に分かれる）。
 
 ### 4.2 候補ごとの形状検査
 
-`optimizationCandidate` で候補を作り、Hostがカーネルで評価した結果を `inspectDesignGeometry`（`simulation`）で検査する。
+`optimizationCandidate` で候補を作り、Hostがカーネルで評価した結果を `inspectDesignGeometry`（`simulation-core`。カーネルを呼ばない純粋な関数で、評価結果と面の表を受け取る）で検査する。
 
 | 検査                                                                | 不成立の理由コード                                |
 | ------------------------------------------------------------------- | ------------------------------------------------- |
 | カーネル評価が成功し、閉じた単一の立体で、体積が正                  | `kernel-failed`、`not-closed`、`not-single-solid` |
 | 保護参照が候補で一意に解決する                                      | `face-missing`、`face-ambiguous`                  |
-| 穴1・穴2が円筒面として残り、直径と中心が許容差内                    | `hole-missing`、`hole-moved`                      |
+| 穴1・穴2が円筒面として残り、直径と中心が許容差（0.0001 mm）内       | `hole-missing`、`hole-moved`                      |
 | リブ・隅Rが穴や荷重面に重ならない（保護面の面積・境界が変わらない） | `protected-changed`                               |
 | 保存した候補を読み直しても面の対応が同じ                            | `face-unstable`                                   |
 
 1つでも不成立なら `geometry.status: 'rejected'` とし、その候補は解析に進めない（評価は `geometry-rejected`、判定は解析失敗）。
-質量は成立した候補だけで計算する。
+質量は成立した候補だけで計算する（不成立の候補は `volumeMm3: null`）。
+
+穴は「面の縁が、直径どおりの円2本と継ぎ目1本だけ」で確かめる。リブや隅Rが穴に掛かると縁が円でなくなるか縁の数が増えるので `protected-changed`、
+円のまま位置か直径が違えば `hole-moved`。取付面は面積（`expect.areaMm2`）、荷重面は一意に見つかることを確かめる。
+保存後の対応は、保存した候補を読み直して評価し直した面の表で、同じ参照が一意に、同じ位置・同じ面積の面へ解決することで確かめる。
 
 ### 4.3 試験
 
 - 実カーネル: 複数の寸法案（最小・最大・中間）を再生成し、閉じた立体、体積、質量（体積×密度）、保存後の面対応を検査する。
-- 反例: リブ厚を上げて穴に重なる案、隅Rが板厚に対して大きすぎる案、面参照が曖昧になる案が止まる。正常例と反例の値をフィクスチャに残す。
+- 反例: リブが穴に重なる案、隅Rが大きすぎて穴に掛かる案、面参照が曖昧になる案が止まる。正常例と反例の値をフィクスチャと試験に残す。
+  設計変数の範囲内ではリブも隅Rも穴に届かない（穴の縁は x = 41.5 mm から、リブは x = 35 mm まで）。反例は、範囲の外の値や固定寸法を変えた形
+  （`lBracketCad({ holeX: 20, holeY: [17, 30] })`、`{ r: 45 }`、`{ slot: true }`）で作る。隅R 30 mm はカーネルでは成立するので、失敗例には使わない。
 - 変数の単位・範囲外の値の拒否（既存の `optimization-range`）。
 
 ## 5. 連続実行（#306）
@@ -477,7 +488,7 @@ L字ブラケット（単一部品、アルミ）。底板に取付穴2つ、立
 | `simulation-core`（純粋） | `nextDesignWork(record, resolved, request)`: 次に評価すべき世代IDの並びを返す（§5.3 の規則）。確認済みでなければ拒否                                                                                                                                                |
 | `simulation-core`（純粋） | `beginDesignAttempt(record, generationId, request)`: `started` の行を足した記録を返す。`evaluationsUsed` が上限なら、解析に出さない印として `budget-exceeded`（理由 `evaluation-limit`）の行を足して返す。この行は使った回数に数えず、同じ世代に続けて2行は足さない |
 | `simulation-core`（純粋） | `finishDesignAttempt(record, evaluationId, outcome)`: その行を最終の状態（`evaluated`・`held`・`solve-failed`・`geometry-rejected`・`cancelled`・`budget-exceeded`・`host-failed`）にし、判定を付けた記録を返す                                                     |
-| `simulation`（1候補）     | `inspectDesignGeometry`（§4.2）、`evaluateDesignCandidate`（下記）。どちらも1候補だけを扱い、繰り返しを持たない                                                                                                                                                     |
+| `simulation`（1候補）     | `evaluateDesignCandidate`（下記）。`inspectDesignGeometry`（§4.2）は `simulation-core`。どちらも1候補だけを扱い、繰り返しを持たない                                                                                                                                 |
 | Host（Playground）        | 実行の繰り返し `apps/playground/src/simulation/design-runner.ts`: `nextDesignWork` → 世代ごとに `beginDesignAttempt` → 保存 → 形状検査 → 解析 → `finishDesignAttempt` → 保存。取消（`AbortSignal`）、1件あたりの時間、並列数、Host側の失敗の再試行、進捗表示を持つ  |
 
 - Hostは `started` を保存してから解析に出す。こうすると、再読込や再開の後でも使った回数が記録から分かり、再開を繰り返しても上限を超えない。
