@@ -79,8 +79,10 @@ export function inspectDesignGeometry(
   const { evaluation, topology, reloaded } = input;
   const reasons = new Set<DesignGeometryReason>();
   const faces = record.protectedRefs.map(({ role }) => ({ role, resolved: false }));
-  const body = evaluation.status === 'ok' ? evaluation.bodies[input.bodyId] : undefined;
-  if (evaluation.status !== 'ok') reasons.add('kernel-failed');
+  // A substitute build's evaluation is for display only: nothing is measured on it.
+  const made = evaluation.status === 'ok' && !evaluation.reference;
+  const body = made ? evaluation.bodies[input.bodyId] : undefined;
+  if (!made) reasons.add('kernel-failed');
   else if (body?.kind !== 'solid' || !(body.volumeMm3 > 0) || !topology) reasons.add('not-closed');
   else if ((body.solids ?? 1) !== 1) reasons.add('not-single-solid');
   if (!reasons.size && topology) {
@@ -109,12 +111,12 @@ export function inspectDesignGeometry(
       faces[i]!.resolved = true;
     });
   }
-  const ok = !reasons.size && evaluation.status === 'ok' && body?.kind === 'solid';
+  const ok = !reasons.size && body?.kind === 'solid';
   return {
     status: ok ? 'ok' : 'rejected',
     reasons: [...reasons],
     volumeMm3: ok ? body.volumeMm3 : null,
-    kernelBuild: evaluation.status === 'ok' ? evaluation.buildHash : null,
+    kernelBuild: made ? evaluation.buildHash : null,
     faces,
   };
 }

@@ -183,6 +183,13 @@ describe('inspecting a candidate’s shape', () => {
       volumeMm3: null,
     });
     expect(failed.faces.every((f) => !f.resolved)).toBe(true);
+    // A substitute kernel build's result is for display only: not a shape to measure.
+    expect(inspect(() => {}, { ...solid(), reference: true } as CadEvaluation)).toMatchObject({
+      status: 'rejected',
+      reasons: ['kernel-failed'],
+      volumeMm3: null,
+      kernelBuild: null,
+    });
     expect(inspect(() => {}, solid(0)).reasons).toEqual(['not-closed']);
     expect(inspect(() => {}, solid(17621, { solids: 2 })).reasons).toEqual(['not-single-solid']);
     const sheet = solid();

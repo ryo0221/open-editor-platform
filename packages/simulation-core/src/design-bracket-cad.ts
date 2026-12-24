@@ -75,9 +75,9 @@ export function lBracketCad(options: LBracketOptions = {}): CadDocument {
   let doc = applyCadOperation(f01Empty(), {
     type: 'insertFeatures',
     parameters: [
-      { id: 't', name: 'Thickness', type: 'length', value: t! },
-      { id: 'rib', name: 'Rib thickness', type: 'length', value: rib! },
-      { id: 'r', name: 'Corner radius', type: 'length', value: r! },
+      { id: 't', name: '板厚', type: 'length', value: t! },
+      { id: 'rib', name: 'リブ厚', type: 'length', value: rib! },
+      { id: 'r', name: '隅R', type: 'length', value: r! },
     ],
     profiles: [
       {
