@@ -4069,7 +4069,7 @@ test('run the design generations of the bracket and keep what happened (#306)', 
   const g1 = await cells(1);
   expect(g1[2]).toContain('解析失敗');
   expect(g1[2]).toContain('mesh-quality');
-  expect(g1.slice(3)).toEqual(['解析失敗', '—', '—', '—']);
+  expect(g1.slice(3)).toEqual(['解析失敗', '—', '—', '—', '手入力']);
   await page.screenshot({ path: test.info().outputPath('design-run.png') });
 
   // The record is saved: after a reload the generations and their evaluations are there, and
