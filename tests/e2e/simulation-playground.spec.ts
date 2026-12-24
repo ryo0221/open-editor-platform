@@ -3847,6 +3847,11 @@ test('read, complete and confirm the design requirement of the bracket (#304)', 
   await confirm.click();
   await expect(state).toHaveText('確認済み（要求 REQ-1・第 1 版）');
   await expect(confirm).toBeDisabled();
+  // Another part of the design side takes the requirement's place, not a place below it.
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  await expect(panel).toBeHidden();
+  await surface.getByRole('tab', { name: '設計要求' }).click();
+  await expect(panel).toBeVisible();
   // What is typed stays while the analysis side is looked at.
   await sides.getByRole('tab', { name: '解析' }).click();
   await expect(panel).toBeHidden();

@@ -23,6 +23,7 @@ import type {
 import {
   simulationContentHash,
   simulationEditorCommand,
+  type DesignRecord,
   type SimulationDocument,
   type SimulationOperation,
 } from '@editor-platform/simulation-core';
@@ -476,10 +477,17 @@ export default function SimulationHost({
        const saved=[...current.versions].reverse().find(v=>v.contentHash===hash);
        const base={cad:kept,analysis:doc,analysisId:current.id,analysisVersion:saved?.versionId??''};
        const design=storedDesignRecord(current);
+       // The version is made asynchronously: the permission is read again right before the write.
+       const saveDesign=async(next:DesignRecord)=>{
+        const latest=record();
+        if(!latest||readOnlyNow.current)return false;
+        const kept=await keepDesignRecord(latest,next);
+        return !readOnlyNow.current&&record()===latest&&persistRecord(kept);
+       };
        // #304: one part of the design side at a time; #306 and the history add their tabs here.
        return <DesignTabs tabs={[{id:'requirement',label:'設計要求',content:()=>
         <DesignRequirementPanel key={['design',hash,study.id,saved?.versionId].join('/')} base={base} study={study} stored={design}
-         save={async next=>{const latest=record();return !!latest&&!readOnlyNow.current&&persistRecord(await keepDesignRecord(latest,next));}}/>},
+         save={saveDesign}/>},
         {id:'history',label:'設計履歴',content:shown=><DesignHistoryPanel {...designExample} synthetic shown={shown}/>}]}/>;
       }:undefined}
     />

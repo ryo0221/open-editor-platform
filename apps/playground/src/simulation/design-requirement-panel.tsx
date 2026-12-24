@@ -7,6 +7,7 @@ import {
   parseRequirementDraft,
   requirementConditionsOpen,
   requirementDraftOpen,
+  removeDraftItem,
   requirementFromDraft,
   requirementHash,
   ruleRequirementExtractor,
@@ -212,10 +213,17 @@ export function DesignRequirementPanel({
         await extractors[origin]!.extract(text),
       );
       if (parsed) {
-        // Values the user gave by hand for what the text does not say are kept.
+        // Values the user gave by hand for what the text does not say are kept. What the text
+        // says but leaves open (an approximate or contradictory value) is asked again.
         const m = draft.material;
         const filled = Object.fromEntries(
-          Object.entries(parsed.material).map(([k, v]) => [k, v ?? m[k as keyof typeof m]]),
+          Object.entries(parsed.material).map(([k, v]) => [
+            k,
+            v ??
+              (parsed.open.some((o) => o.field === `material.${k}`)
+                ? null
+                : m[k as keyof typeof m]),
+          ]),
         ) as RequirementDraft['material'];
         edit(() => setDraft({ ...parsed, material: filled }));
         setMessage('要求文から項目を読み取りました。原文と見比べて確かめてください。');
@@ -366,7 +374,10 @@ export function DesignRequirementPanel({
               />
               <small>
                 出所: {from(c.span)}{' '}
-                <button type="button" onClick={() => patch((d) => void d.constraints.splice(i, 1))}>
+                <button
+                  type="button"
+                  onClick={() => edit(() => setDraft((d) => removeDraftItem(d, 'constraints', i)))}
+                >
                   削除
                 </button>
               </small>
@@ -432,7 +443,10 @@ export function DesignRequirementPanel({
               )}
               <small>
                 出所: {from(l.span)}{' '}
-                <button type="button" onClick={() => patch((d) => void d.loads.splice(i, 1))}>
+                <button
+                  type="button"
+                  onClick={() => edit(() => setDraft((d) => removeDraftItem(d, 'loads', i)))}
+                >
                   削除
                 </button>
               </small>
@@ -460,7 +474,10 @@ export function DesignRequirementPanel({
                 patch((d) => void (d.fixtures[i]!.role = role)),
               )}
               <small>
-                <button type="button" onClick={() => patch((d) => void d.fixtures.splice(i, 1))}>
+                <button
+                  type="button"
+                  onClick={() => edit(() => setDraft((d) => removeDraftItem(d, 'fixtures', i)))}
+                >
                   削除
                 </button>
               </small>

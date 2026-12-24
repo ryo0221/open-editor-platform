@@ -116,7 +116,12 @@ const numbersIn = (text: string) =>
   [...halfWidth(text).matchAll(/[-+]?(?:\d[\d,]*\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi)].map((m) =>
     Number(m[0].replaceAll(',', '')),
   );
-const vague = /約|程度|くらい|ぐらい|ほど|前後|およそ|ほぼ|about|around|approx/i;
+// A value the text does not fix: an approximation, or a range (`3〜4`, `3から4`).
+const vague =
+  /約|程度|くらい|ぐらい|ほど|前後|およそ|ほぼ|about|around|approx|[〜～~]|\d\s*から\s*\d/i;
+/** The unit words in a piece of text (`kN`, `N/mm2`, `g/cm³`), as written. */
+const unitsIn = (text: string) =>
+  [...(halfWidth(text).match(/[a-zA-Zµμ][a-zA-Zµμ/³²^0-9]*/g) ?? [])] as string[];
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -187,6 +192,14 @@ export function parseRequirementDraft(
     if (said !== undefined && vague.test(said)) {
       open(field, 'ambiguous', `「${said}」は値が定まりません`);
       return { value: null, span: at };
+    }
+    // The unit is read from the text as well: 275 MPa returned as 275 GPa is not what it says.
+    const named = halfWidth(unit).trim();
+    if (said !== undefined && named && named !== '1' && !unitsIn(said).includes(named)) {
+      if (named !== '倍' || !said.includes('倍')) {
+        open(field, 'conflict', `原文「${said}」に単位 ${unit} がありません`);
+        return { value: null, span: at };
+      }
     }
     const converted = convertQuantity(v.value, unit, dimension);
     if (!converted.ok) {
@@ -298,8 +311,26 @@ export function parseRequirementDraft(
         'conditions',
       ])
     ) {
-      const of = (key: string, field: string, dimension: Dimension) =>
-        quantity(m[key], `$.material.${key}`, `material.${field}`, dimension).value;
+      // A quantity the text gives more than once comes as a list: one value, or a conflict.
+      const of = (key: string, field: string, dimension: Dimension) => {
+        const path = `$.material.${key}`;
+        if (!Array.isArray(m[key]))
+          return quantity(m[key], path, `material.${field}`, dimension).value;
+        const before = draft.open.length;
+        const values = list(m[key], path).map(
+          (q, i) => quantity(q, `${path}[${i}]`, `material.${field}`, dimension).value,
+        );
+        if (draft.open.length > before) return null;
+        if (new Set(values).size > 1) {
+          open(
+            `material.${field}`,
+            'conflict',
+            `原文に2つの値があります（${values.join(' と ')}）`,
+          );
+          return null;
+        }
+        return values[0] ?? null;
+      };
       draft.material = {
         name: text(m.name, '$.material.name'),
         youngsModulusMPa: of('youngsModulus', 'youngsModulusMPa', 'pressure'),
@@ -443,16 +474,33 @@ export const defaultDesignLimits: DesignRequirement['limits'] = Object.freeze({
 export function requirementFromDraft(
   draft: RequirementDraft,
   context: RequirementContext,
-  previous?: Pick<DesignRequirement, 'id' | 'limits' | 'loadCase'>,
+  previous?: Pick<DesignRequirement, 'id' | 'limits' | 'loadCase'> &
+    Partial<Pick<DesignRequirement, 'constraints'>>,
 ): Omit<DesignRequirement, 'revision' | 'confirmation'> | undefined {
   if (requirementDraftOpen(draft, context).length) return undefined;
   const m = draft.material;
+  // A load that is still the saved one keeps its saved vector: a magnitude and a direction read
+  // from it and multiplied again differ from it in the last digits, which is no change.
+  const force = (l: DraftLoad) => {
+    const before = previous?.loadCase.loads.find((p) => {
+      const d = draftLoadOf(p);
+      return (
+        p.role === l.role &&
+        d.magnitudeN === l.magnitudeN &&
+        JSON.stringify(d.direction) === JSON.stringify(l.direction)
+      );
+    });
+    return before ? ([...before.forceN] as [number, number, number]) : forceOf(l)!;
+  };
   return {
     id: previous?.id ?? 'REQ-1',
     sourceText: draft.sourceText,
     objective: draft.objective!,
     constraints: draft.constraints.map((c) => ({
-      id: c.metric === 'max-displacement' ? 'C-disp' : 'C-sf',
+      // An edited requirement keeps the ids its constraints had (one per measure).
+      id:
+        previous?.constraints?.find((p) => p.metric === c.metric)?.id ??
+        (c.metric === 'max-displacement' ? 'C-disp' : 'C-sf'),
       metric: c.metric,
       bound: c.bound,
       value: c.value!,
@@ -461,7 +509,7 @@ export function requirementFromDraft(
     })),
     loadCase: {
       id: previous?.loadCase.id ?? 'LC-1',
-      loads: draft.loads.map((l) => ({ role: l.role!, forceN: forceOf(l)!, ...spanOf(l.span) })),
+      loads: draft.loads.map((l) => ({ role: l.role!, forceN: force(l), ...spanOf(l.span) })),
       fixtures: draft.fixtures.map((f) => ({ role: f.role!, kind: f.kind })),
     },
     material: {
@@ -478,6 +526,34 @@ export function requirementFromDraft(
   };
 }
 
+const draftLoadOf = (l: DesignRequirement['loadCase']['loads'][number]): DraftLoad => ({
+  role: l.role,
+  magnitudeN: Number(Math.hypot(...l.forceN).toPrecision(12)),
+  direction: unit(l.forceN).map((x) => Number(x.toPrecision(12)) + 0) as [number, number, number],
+  ...spanOf(l.span),
+});
+
+/**
+ * The draft without one of its items. What the text left open about that item goes with it, and
+ * what it left open about the items after it follows them to their new places.
+ */
+export function removeDraftItem(
+  draft: RequirementDraft,
+  list: 'constraints' | 'loads' | 'fixtures',
+  index: number,
+): RequirementDraft {
+  const next = structuredClone(draft);
+  next[list].splice(index, 1);
+  next.open = next.open.flatMap((o) => {
+    const m = /^(\w+)\[(\d+)\](.*)$/.exec(o.field);
+    if (!m || m[1] !== list) return [o];
+    const at = Number(m[2]);
+    if (at === index) return [];
+    return [at > index ? { ...o, field: `${list}[${at - 1}]${m[3]}` } : o];
+  });
+  return next;
+}
+
 /** A saved requirement as a draft again, to show and edit it. */
 export function draftFromRequirement(requirement: DesignRequirement): RequirementDraft {
   return {
@@ -489,16 +565,7 @@ export function draftFromRequirement(requirement: DesignRequirement): Requiremen
       value: c.value,
       ...spanOf(c.span),
     })),
-    loads: requirement.loadCase.loads.map((l) => ({
-      role: l.role,
-      magnitudeN: Number(Math.hypot(...l.forceN).toPrecision(12)),
-      direction: unit(l.forceN).map((x) => Number(x.toPrecision(12)) + 0) as [
-        number,
-        number,
-        number,
-      ],
-      ...spanOf(l.span),
-    })),
+    loads: requirement.loadCase.loads.map(draftLoadOf),
     fixtures: requirement.loadCase.fixtures.map((f) => ({ ...f })),
     material: { ...requirement.material },
     open: requirement.open.map((o) => ({ ...o })),
@@ -541,7 +608,9 @@ const directions: [RegExp, [number, number, number]][] = [
   [/[-−ー－]\s*[zZｚＺ]|[zZｚＺ]\s*(?:軸)?\s*(?:の)?(?:負|マイナス)|下向き/, [0, 0, -1]],
 ];
 const number = String.raw`(?:約|およそ)?\s*([-+]?(?:\d[\d,]*\.?\d*|\.\d+))`;
-const tail = String.raw`\s*(?:以下|以内|以上|未満|超|程度|前後|くらい|ぐらい|ほど|倍)*`;
+// What may follow a value and belongs to it: a bound, a word that makes it approximate, the
+// other end of a range. The span takes them, so the check of the text sees them.
+const tail = String.raw`\s*(?:以下|以内|以上|未満|超|程度|前後|くらい|ぐらい|ほど|倍|(?:[〜～~]|から)\s*[\d.,]+\s*[a-zA-Zµμ/³²^\d]*)*`;
 /**
  * The rule extractor (U4): reads the demo's kind of sentence without an AI. Its result goes
  * through `parseRequirementDraft` like any other extractor's. It reads only what the text says:
@@ -601,45 +670,75 @@ export function ruleRequirementExtractor(
         span: at(m.index!, m.index! + m[0].length),
       })),
     ];
-    const loads = all(
+    const forces = all(
       new RegExp(String.raw`${number}\s*(kN|N|kgf|kg|lbf|ｋＮ|Ｎ)(?![a-zA-Z/])${tail}`, 'g'),
-    )
-      .filter((m) => /荷重|力|かけ|加え|負荷/.test(sentence(m.index!)))
-      .map((m) => {
-        const around = sentence(m.index!);
-        const direction = directions.find(([re]) => re.test(around))?.[1];
-        // The span takes the direction's words when they stand right before the number.
-        const lead =
-          /(?:[+＋\-−ー－]\s*[xyzXYZｘｙｚＸＹＺ]|上向き|下向き)\s*(?:方向)?(?:に|へ)?\s*$/.exec(
-            text.slice(0, m.index!),
-          );
-        return {
-          role: role(m.index!),
-          value: value(m),
-          unit: halfWidth(m[2]!),
-          ...(direction ? { direction } : {}),
-          span: at(lead ? lead.index : m.index!, m.index! + m[0].length),
-        };
-      });
+    ).filter((m) => /荷重|力|かけ|加え|負荷/.test(sentence(m.index!)));
+    /**
+     * The direction said for the force at [from, to): the one right before its value (`+x方向
+     * 500 N`) or right after it (`500 Nを下向きに`). A sentence with one force may say its
+     * one direction anywhere. A direction that may belong to another force is not taken.
+     */
+    const directionAt = (from: number, to: number) => {
+      const first = start(from);
+      const stop = text.indexOf('。', from);
+      const last = stop < 0 ? text.length : stop;
+      const found = directions.flatMap(([re, vector]) =>
+        [...text.slice(first, last).matchAll(new RegExp(re.source, 'g'))].map((d) => ({
+          at: first + d.index!,
+          end: first + d.index! + d[0].length,
+          vector,
+        })),
+      );
+      const beside =
+        found.find(
+          (d) => d.end <= from && /^\s*(?:方向)?(?:に|へ)?\s*$/.test(text.slice(d.end, from)),
+        ) ?? found.find((d) => d.at >= to && /^\s*[をはが]?\s*$/.test(text.slice(to, d.at)));
+      if (beside) return beside.vector;
+      const alone = !forces.some((f) => f.index! !== from && f.index! >= first && f.index! < last);
+      const said = new Set(found.map((d) => JSON.stringify(d.vector)));
+      return alone && said.size === 1 ? found[0]!.vector : undefined;
+    };
+    const loads = forces.map((m) => {
+      const direction = directionAt(m.index!, m.index! + m[0].length);
+      // The span takes the direction's words when they stand right before the number.
+      const lead =
+        /(?:[+＋\-−ー－]\s*[xyzXYZｘｙｚＸＹＺ]|上向き|下向き)\s*(?:方向)?(?:に|へ)?\s*$/.exec(
+          text.slice(0, m.index!),
+        );
+      return {
+        role: role(m.index!),
+        value: value(m),
+        unit: halfWidth(m[2]!),
+        ...(direction ? { direction } : {}),
+        span: at(lead ? lead.index : m.index!, m.index! + m[0].length),
+      };
+    });
     const fixtures = all(/固定|拘束/g)
       .map((m) => ({ role: role(m.index!), kind: 'fixed' }))
       .filter((f, i, list) => list.findIndex((g) => g.role === f.role) === i);
+    // Every place the text gives the quantity: two that differ are a conflict, not a choice.
     const quantity = (re: RegExp) => {
-      const m = re.exec(text);
-      return m
-        ? { value: value(m), unit: m[2] ?? '', span: at(m.index, m.index + m[0].length) }
-        : undefined;
+      const found = all(new RegExp(re.source, 'g')).map((m) => ({
+        value: value(m),
+        unit: m[2] ?? '',
+        span: at(m.index!, m.index! + m[0].length),
+      }));
+      return found.length > 1 ? found : found[0];
     };
     const units = String.raw`\s*([a-zA-Z/³²^\d]*[a-zA-Z³²\d])?`;
     const name = /(?:材料|材質|材種)[はを：:\s]*([A-Za-z0-9][A-Za-z0-9-]*)/.exec(text)?.[1];
     const source = /(?:出典|出所)[はを：:\s]*([^。\n]+)/.exec(text)?.[1];
     const material = {
       ...(name ? { name } : {}),
-      youngsModulus: quantity(new RegExp(String.raw`ヤング率[^。\n\d約]{0,6}${number}${units}`)),
-      poissonsRatio: quantity(new RegExp(String.raw`ポアソン比[^。\n\d約]{0,6}${number}()`)),
-      density: quantity(new RegExp(String.raw`密度[^。\n\d約]{0,6}${number}${units}`)),
+      youngsModulus: quantity(
+        new RegExp(String.raw`ヤング率[^。\n\d約]{0,6}${number}${units}${tail}`),
+      ),
+      poissonsRatio: quantity(new RegExp(String.raw`ポアソン比[^。\n\d約]{0,6}${number}()${tail}`)),
+      density: quantity(new RegExp(String.raw`密度[^。\n\d約]{0,6}${number}${units}${tail}`)),
       yield: quantity(
-        new RegExp(String.raw`(?:降伏強さ|降伏応力|降伏点|耐力)[^。\n\d約]{0,6}${number}${units}`),
+        new RegExp(
+          String.raw`(?:降伏強さ|降伏応力|降伏点|耐力)[^。\n\d約]{0,6}${number}${units}${tail}`,
+        ),
       ),
       ...(source ? { strengthSource: source.trim() } : {}),
     };

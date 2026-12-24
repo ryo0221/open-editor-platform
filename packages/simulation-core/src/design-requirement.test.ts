@@ -11,6 +11,7 @@ import {
   requirementConditionsOpen,
   requirementDraftOpen,
   requirementFromDraft,
+  removeDraftItem,
   ruleRequirementExtractor,
   updateDesignRequirement,
   type RequirementContext,
@@ -342,6 +343,134 @@ describe('an extractor’s output is data', () => {
       'missing material.densityKgM3',
       'missing material.yieldMPa',
       'missing material.strengthSource',
+    ]);
+  });
+});
+
+describe('what the review of #304 found', () => {
+  const head = '取付面を固定する。軽くしたい。材料はA6061-T6。';
+  const body = '荷重面に+x方向500 Nの荷重。変位は0.5 mm以下、安全率は3以上。';
+  /** The draft of a text with only the material values the text does not speak of filled in. */
+  const partly = async (sourceText: string) => {
+    const draft = await read(sourceText);
+    for (const [key, value] of Object.entries(record.requirement.material))
+      if (
+        draft.material[key as keyof RequirementDraft['material']] === null &&
+        !draft.open.some((o) => o.field === `material.${key}`)
+      )
+        (draft.material as Record<string, unknown>)[key] = value;
+    return draft;
+  };
+
+  it('asks about a material value the text gives twice, approximately or as a range', async () => {
+    const open = async (sentence: string) => fields(await partly(`${head}${body}${sentence}`));
+    expect(await open('降伏強さは275 MPa。降伏強さは300 MPa。')).toEqual([
+      'conflict material.yieldMPa',
+    ]);
+    // The same value twice is one value.
+    expect(await open('降伏強さは275 MPa。耐力は0.275 GPa。')).toEqual([]);
+    expect(await open('降伏強さは275 MPa程度。')).toEqual(['ambiguous material.yieldMPa']);
+    expect(await open('降伏強さは約300 MPa。')).toEqual(['ambiguous material.yieldMPa']);
+    expect(await open('密度は2.7〜2.8 g/cm3。')).toEqual(['ambiguous material.densityKgM3']);
+    expect(
+      fields(await partly(`${head}荷重面に+x方向500 Nの荷重。変位は0.5 mm以下、安全率は3〜4。`)),
+    ).toEqual(['ambiguous constraints[1].value']);
+    expect(
+      fields(
+        await partly(`${head}荷重面に+x方向500 Nの荷重。変位は0.3から0.5 mm、安全率は3以上。`),
+      ),
+    ).toEqual(['ambiguous constraints[0].value']);
+  });
+
+  it('reads each load’s direction from its own words', async () => {
+    const two = await read(
+      `${head}荷重面に+x方向500 N、取付面に-z方向100 Nの荷重。変位は0.5 mm以下、安全率は3以上。`,
+    );
+    expect(two.loads.map((l) => [l.role, l.magnitudeN, l.direction])).toEqual([
+      ['load-face', 500, [1, 0, 0]],
+      ['mount-face', 100, [0, 0, -1]],
+    ]);
+    // The direction after the value, and a second load that says none.
+    const after = await read(`${head}荷重面に500 Nを下向きにかけ、取付面に100 Nの力。`);
+    expect(after.loads.map((l) => l.direction)).toEqual([[0, 0, -1], null]);
+  });
+
+  it('checks the unit against the text as well as the number', () => {
+    const source = `${text}降伏強さは275 MPa。荷重は0.5 kN。`;
+    const span = (part: string): [number, number] => {
+      const start = [...source.slice(0, source.indexOf(part))].length;
+      return [start, start + [...part].length];
+    };
+    const parse = (unit: string) =>
+      parseRequirementDraft(source, {
+        material: { yield: { value: 275, unit, span: span('降伏強さは275 MPa') } },
+        loads: [
+          {
+            role: 'load-face',
+            value: 0.5,
+            unit: unit === 'MPa' ? 'kN' : 'N',
+            span: span('0.5 kN'),
+          },
+        ],
+      }).draft!;
+    expect(parse('MPa')).toMatchObject({ material: { yieldMPa: 275 }, open: [] });
+    expect(parse('MPa').loads[0]!.magnitudeN).toBe(500);
+    const wrong = parse('GPa');
+    expect(wrong.material.yieldMPa).toBeNull();
+    // `N` is not the unit of `0.5 kN`.
+    expect(wrong.loads[0]!.magnitudeN).toBeNull();
+    expect(wrong.open.map((o) => `${o.kind} ${o.field}`)).toEqual([
+      'conflict loads[0].magnitudeN',
+      'conflict material.yieldMPa',
+    ]);
+  });
+
+  it('keeps what is open with its item when another item is removed', async () => {
+    const draft = await filled(
+      `${head}荷重面に+x方向500 Nの荷重。変位は0.5 mm以下、安全率は3程度。`,
+    );
+    expect(fields(draft)).toEqual(['ambiguous constraints[1].value']);
+    const one = removeDraftItem(draft, 'constraints', 0);
+    expect(one.open.map((o) => o.field)).toEqual(['constraints[0].value']);
+    expect(fields(one)).toEqual(['ambiguous constraints[0].value']);
+    one.constraints[0]!.value = 3;
+    expect(fields(one)).toEqual([]);
+    // Removing the open item itself takes its question with it.
+    expect(removeDraftItem(draft, 'constraints', 1).open).toEqual([]);
+    // Another list's items are not touched.
+    expect(removeDraftItem(draft, 'loads', 0).open.map((o) => o.field)).toEqual([
+      'constraints[1].value',
+    ]);
+  });
+
+  it('keeps a saved requirement the same through the draft: its load vector and its ids', async () => {
+    const requirement = requirementFromDraft(await filled(), context)!;
+    const saved = {
+      ...requirement,
+      revision: 1,
+      confirmation: null,
+      constraints: requirement.constraints.map((c, i) => ({
+        ...c,
+        id: ['max-deflection', 'sf'][i]!,
+      })),
+      loadCase: {
+        ...requirement.loadCase,
+        loads: [
+          {
+            ...requirement.loadCase.loads[0]!,
+            forceN: [100, 200, 300] as [number, number, number],
+          },
+        ],
+      },
+    };
+    const again = requirementFromDraft(draftFromRequirement(saved), context, saved)!;
+    expect(again.loadCase.loads[0]!.forceN).toEqual([100, 200, 300]);
+    expect(again.constraints.map((c) => c.id)).toEqual(['max-deflection', 'sf']);
+    // An edited load is the edited one.
+    const edited = draftFromRequirement(saved);
+    edited.loads[0]!.magnitudeN = 400;
+    expect(requirementFromDraft(edited, context, saved)!.loadCase.loads[0]!.forceN).not.toEqual([
+      100, 200, 300,
     ]);
   });
 });

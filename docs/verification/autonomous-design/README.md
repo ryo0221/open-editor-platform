@@ -132,7 +132,7 @@ Codex のレビュー（`6048851`）の1件を反映した: 文書の指定す�
 
 | 確認                                                                                       | 結果                                  |
 | ------------------------------------------------------------------------------------------ | ------------------------------------- |
-| `vitest run packages/simulation-core/src/design-requirement.test.ts`                       | PASS（10件）                          |
+| `vitest run packages/simulation-core/src/design-requirement.test.ts`                       | PASS（15件）                          |
 | `vitest run apps/playground/src/simulation/design-requirement.test.ts`                     | PASS（3件）                           |
 | `vitest run packages/simulation-core/src/design-record.test.ts`・`design-geometry.test.ts` | PASS（25件・7件）                     |
 | `npm run typecheck`、`eslint`（変更ファイル）、`check:files`、`check:areas`                | PASS                                  |
@@ -145,3 +145,22 @@ E2E（#304）は、ブラケットのCADと解析を読み込み、要求文の�
 解析版と違う荷重（600 N）の矛盾表示、設計変数の成り立たない範囲の拒否、確認して保存、再読込後の復元、編集で確認が外れること（保存済みの記録でも）、
 再確認で第2版になることを通す。同じ試験の最後に幅 390 px にして、4つの欄が縦1列に並び横にはみ出さないことを確かめる。
 この spec は `mobile` プロジェクトの対象外（`*mobile.spec.ts` だけが対象）なので、モバイル幅は画面幅の切り替えで確かめた。画面写真はデスクトップ幅と 390 px 幅を目で確認した。
+
+`test:e2e:affected` のうち `simulation-playground.spec.ts` 以外の 10 spec は、タブに分ける前の木（`2e25690`）で実カーネルありで流し、149 件 PASS、1 件 FAIL
+（`editor-collaboration.spec.ts` の R5-02 design。単独の再実行で PASS。今回の変更と関係のない画面）だった。
+
+タブに分けた後（`ec2b65c`）は、`simulation-playground.spec.ts` の全体をデスクトップで、実カーネルと実メッシャ（`FEM_MESHER_DIST`）ありで流した。
+32 件 PASS、29 件 skip、2 件 FAIL。FAIL の 2 件（FE70 と FE90）は「Run on Reference Host」のボタンを待つ箇所で、計算用 Host がこの環境に無いためで、
+右側のパネルの変更とは関係しない。既存の最適化の試験と VS9b は PASS した（VS9b が以前この環境で時間切れになったのは、メッシャを置いていなかったため）。
+設計履歴の E2E（デスクトップとモバイル）は、タブを開く操作に直して PASS。Codex の指摘を直した後（このコミット）は、#304 と設計履歴の E2E 3 件と関わる単体試験だけを流し直した。
+
+Codex の指摘で直したこと（回帰試験は `design-requirement.test.ts` の「what the review of #304 found」）:
+
+- 原文が曖昧・矛盾とした材料値に、前に入れた値を引き継がない。
+- 制約・荷重・取付を消すと、未確定の一覧の番号も付け替える（`removeDraftItem`）。
+- 保存済みの荷重ベクトルと制約の ID は、下書きを経ても変わらない（`[100, 200, 300]` N がそのまま戻る）。
+- 材料値が原文に2回あって違えば「矛盾」。「程度」「約」や範囲（`3〜4`）は「曖昧」。
+- 1文に荷重が2つあるとき、向きはそれぞれの値のすぐ前か後ろの語から読む。どちらの荷重のものか決まらない向きは読まない。
+- 抽出器が返した単位が原文のその箇所に無ければ「矛盾」（`275 MPa` を `GPa` と返す、`0.5 kN` を `N` と返す）。
+- 版を作る非同期の処理の後、書き込みの直前に編集権限を確かめ直す。
+- 「設計」の中で選んでいない部分は隠す（`hidden` が grid の指定に負けていた）。
