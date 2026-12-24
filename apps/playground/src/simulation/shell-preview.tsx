@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { FacetShell } from '@editor-platform/cad-core';
 
 /** Orthographic preview for reviewing a proposed shell before entering CAD. */
@@ -6,17 +6,25 @@ export function ShellPreview({
   shell,
   thickness,
   clearance,
+  diagnostic = false,
 }: {
   shell: FacetShell;
+  diagnostic?: boolean;
   clearance?: [number, number, number][];
   thickness?: { thin: number[]; unknown: number[] };
 }) {
+  const [angle, turn] = useState(0);
   const drawing = useMemo(() => {
-    const points = [...shell.vertices, ...(clearance ?? [])].map(([x, y, z]) => [
-      (x - y) / Math.sqrt(2),
-      (x + y - 2 * z) / Math.sqrt(6),
-      (x + y + z) / Math.sqrt(3),
-    ]);
+    const u = Math.cos((angle * Math.PI) / 180),
+      v = Math.sin((angle * Math.PI) / 180);
+
+    const points = [...shell.vertices, ...(clearance ?? [])]
+      .map(([x, y, z]) => [x * u - y * v, x * v + y * u, z])
+      .map(([x, y, z]) => [
+        (x - y) / Math.sqrt(2),
+        (x + y - 2 * z) / Math.sqrt(6),
+        (x + y + z) / Math.sqrt(3),
+      ]);
     const range = (k: number) => {
       const values = points.map((p) => p[k]);
       return [Math.min(...values), Math.max(...values)];
@@ -60,26 +68,41 @@ export function ShellPreview({
       faces: faces.sort((a, b) => a.z - b.z),
       gap: clearance?.map((_, i) => project(shell.vertices.length + i)).join(' '),
     };
-  }, [shell, thickness, clearance]);
+  }, [shell, thickness, clearance, angle]);
   return (
-    <svg
-      viewBox="0 0 300 192"
-      role="img"
-      aria-label="再構成立体の等角投影図"
-      style={{ width: '100%', background: '#f1f5f9', borderRadius: 6 }}
-    >
-      {drawing.faces.map(({ path, fill }, i) => (
-        <polygon key={i} points={path} fill={fill} stroke={fill} strokeWidth=".4" />
-      ))}
-      {drawing.gap && (
-        <polyline
-          points={drawing.gap}
-          stroke="#b91c1c"
-          strokeWidth="4"
-          strokeLinecap="round"
-          aria-label="殻間最小距離"
-        />
+    <>
+      <svg
+        viewBox="0 0 300 192"
+        role="img"
+        aria-label="再構成立体の等角投影図"
+        style={{ width: '100%', background: '#f1f5f9', borderRadius: 6 }}
+      >
+        {drawing.faces.map(({ path, fill }, i) => (
+          <polygon key={i} points={path} fill={fill} stroke={fill} strokeWidth=".4" />
+        ))}
+        {drawing.gap && (
+          <polyline
+            points={drawing.gap}
+            stroke="#b91c1c"
+            strokeWidth="4"
+            strokeLinecap="round"
+            aria-label={diagnostic ? '隅Rの不足位置と干渉候補' : '殻間最小距離'}
+          />
+        )}
+      </svg>
+      {diagnostic && (
+        <label>
+          投影の回転 {angle}°
+          <input
+            type="range"
+            min="0"
+            max="360"
+            step="5"
+            value={angle}
+            onChange={(e) => turn(Number(e.target.value))}
+          />
+        </label>
       )}
-    </svg>
+    </>
   );
 }

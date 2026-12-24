@@ -1,0 +1,184 @@
+"""Conditional opposing-wall lower bound and independent OCCT material chords."""
+
+import base64
+import hashlib
+import json
+import math
+import sys
+import tempfile
+from fractions import Fraction as Q
+from pathlib import Path
+
+from wall_certificate import load_step, certify
+
+
+def sample(solid, threshold):
+    """Only use interior hits on adjacent crossings. A miss cannot prove thickness."""
+    import cadquery as cq
+    from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+    from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepLProp import BRepLProp_SLProps
+    from OCP.gp import gp_Pnt, gp_Dir, gp_Lin
+    from OCP.TopAbs import TopAbs_IN, TopAbs_REVERSED
+
+    case = cq.Shape.cast(solid)
+    bounds = case.BoundingBox()
+    faces = case.Faces()
+    if len(faces) > 2048:
+        raise ValueError("face budget")
+    lo = (bounds.xmin, bounds.ymin, bounds.zmin)
+    span = (bounds.xlen, bounds.ylen, bounds.zlen)
+    step = max(span)
+    ray = IntCurvesFace_ShapeIntersector()
+    tol = 1.0e-8
+    ray.Load(solid, tol)
+    classifier = BRepClass3d_SolidClassifier(solid)
+    best = None
+    samples = 0
+    for axis in range(3):
+        direction = gp_Dir(*[int(i == axis) for i in range(3)])
+        for i in range(9):
+            for j in range(9):
+                factors = [(i + 0.5) / 9, (j + 0.5) / 9]
+                factors.insert(axis, -1.0)
+                start = gp_Pnt(*(x + f * d for x, d, f in zip(lo, span, factors)))
+                ray.Perform(gp_Lin(start, direction), 0, 4 * step)
+                if not ray.IsDone():
+                    continue
+                hits = []
+                for k in range(1, ray.NbPnt() + 1):
+                    f = ray.Face(k)
+                    prop = BRepLProp_SLProps(
+                        BRepAdaptor_Surface(f),
+                        ray.UParameter(k),
+                        ray.VParameter(k),
+                        1,
+                        tol,
+                    )
+                    if ray.State(k) != TopAbs_IN or not prop.IsNormalDefined():
+                        hits.append(None)
+                        continue
+                    n = prop.Normal()
+                    if f.Orientation() == TopAbs_REVERSED:
+                        n = n.Reversed()
+                    hits.append((ray.Pnt(k), n, f))
+                for a, b in zip(hits, hits[1:]):
+                    if not a or not b:
+                        continue
+                    left, n, f = a
+                    right, m, g = b
+                    if (
+                        n.Dot(m) > threshold
+                        or n.Dot(direction) >= -tol
+                        or m.Dot(direction) <= tol
+                    ):
+                        continue
+                    mid = gp_Pnt(
+                        *[(x + y) * 0.5 for x, y in zip(left.Coord(), right.Coord())]
+                    )
+                    classifier.Perform(mid, tol)
+                    if classifier.State() != TopAbs_IN:
+                        continue
+                    samples += 1
+                    length = left.Distance(right)
+                    if not best or length < best["lengthMm"]:
+                        best = dict(
+                            lengthMm=length,
+                            pointsMm=[left.Coord(), right.Coord()],
+                            faces=[
+                                next(
+                                    i
+                                    for i, r in enumerate(faces, 1)
+                                    if r.wrapped.IsSame(t)
+                                )
+                                for t in (f, g)
+                            ],
+                            normalDot=n.Dot(m),
+                        )
+    return dict(count=samples, shortest=best)
+
+
+def study(path, request, budget=50000):
+    fields = {k: request[k] for k in ("conversionMm", "numericalMm", "manufacturingMm")}
+    minimum = request["minimumMm"]
+    if (
+        not all(
+            type(v) in (int, float) and math.isfinite(v) and 0 <= v <= 1.0e6
+            for v in (*fields.values(), minimum)
+        )
+        or minimum <= 0
+    ):
+        raise ValueError("invalid wall allowance")
+    oblique = request["oblique"]
+    if type(oblique) is not bool:
+        raise ValueError("invalid normal threshold")
+    target = Q(minimum) + 2 * sum(map(Q, fields.values()))
+    threshold = float(target)
+    if threshold < target:
+        threshold = math.nextafter(threshold, math.inf)
+    cosine = -0.25 if oblique else -0.5
+    result = dict(
+        stepHash="sha256:" + hashlib.sha256(path.read_bytes()).hexdigest(),
+        minimumMm=minimum,
+        perFaceMm=fields,
+        requiredStepMm=threshold,
+        normalDotMax=cosine,
+        scope="Interior chords of one imported STEP solid. Bounds require the stated per-face displacement limits, unchanged topology and opposing pairs.",
+        status="unresolved",
+        conditionalLowerMm=None,
+        measuredUpperMm=None,
+        unresolved=["whole solid"],
+    )
+    try:
+        patches = load_step(path)
+        measures = sample(patches.solid, cosine)
+        result["samples"] = measures
+        best = measures["shortest"]
+        if best:
+            result["measuredUpperMm"] = best["lengthMm"]
+            # Intersections are floating point, so a near tie is inconclusive.
+            # Never lower the exact threshold or let a near tie prove a pass.
+            if best["lengthMm"] < threshold - 1.0e-7:
+                result.update(
+                    status=(
+                        "thin-sample"
+                        if best["lengthMm"] < minimum
+                        else "allowance-not-met"
+                    )
+                )
+                return result
+        proof = certify(
+            patches, threshold, budget=budget, material=True, oblique=oblique
+        )
+        result["proof"] = proof
+        if (
+            proof["status"] == "certified"
+            and proof["lowerMm"] == threshold
+            and not proof["conditionalOnOcctSide"]
+        ):
+            result.update(
+                conditionalLowerMm=minimum, status="conditional", unresolved=[]
+            )
+        else:
+            result["unresolved"] = [
+                proof.get("reason", "unknown"),
+                "remaining surface pairs",
+            ]
+    except (ValueError, ArithmeticError, RuntimeError) as exc:
+        result.update(unresolved=[str(exc), "whole solid"])
+    return result
+
+
+if __name__ == "__main__":
+    import contextlib
+
+    data = json.load(sys.stdin)
+    payload = base64.b64decode(data["bytes"], validate=True)
+    if "sha256:" + hashlib.sha256(payload).hexdigest() != data["hash"]:
+        raise ValueError("STEP digest")
+    with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(sys.stderr):
+        path = Path(tmp) / "solid.step"
+        path.write_bytes(payload)
+        report = study(path, data)
+    print(json.dumps(report, allow_nan=False))

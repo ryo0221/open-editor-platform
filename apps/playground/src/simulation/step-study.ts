@@ -68,6 +68,7 @@ export function stepActions(
   doc: SimulationDocument,
   id: string,
   source: Identity & { parts?: Identity[] },
+  discovery = false,
 ) {
   const study = doc.studies.find((s) => s.id === id);
   const p = doc.preparation;
@@ -84,7 +85,7 @@ export function stepActions(
     doc.spotWelds?.length ||
     doc.seals?.length ||
     (doc.bodies?.length ?? 0) !== (source.parts?.length ?? 0) ||
-    !!doc.bonds?.length !== !!source.parts?.length ||
+    (!discovery && !!doc.bonds?.length !== !!source.parts?.length) ||
     doc.overrides?.length ||
     p.removeFaces.length ||
     p.removeFilletsBelow ||
@@ -120,6 +121,32 @@ export function stepActions(
   });
 }
 
+type JointAudit = NonNullable<NonNullable<RunLevel['boundaryAudit']>['joint']>;
+type BondPeak = NonNullable<JointAudit['peaks']>[number];
+
+function validBondPeak(p: BondPeak, owners: number[]) {
+  const r = p.resultant;
+  return (
+    Number.isFinite(p.vm) &&
+    Number.isFinite(p.principal) &&
+    !!r &&
+    Array.isArray(r.owners) &&
+    r.owners.length === 2 &&
+    owners.every((i) => r.owners.includes(i)) &&
+    Number.isInteger(r.quadraturePoints) &&
+    r.quadraturePoints > 0 &&
+    Number.isFinite(r.areaMm2) &&
+    r.areaMm2 > 0 &&
+    Number.isFinite(r.tractionImbalanceN) &&
+    r.tractionImbalanceN >= 0 &&
+    Number.isFinite(r.displacementJumpMm) &&
+    r.displacementJumpMm >= 0 &&
+    Array.isArray(r.forceN) &&
+    r.forceN.length === 2 &&
+    r.forceN.every((v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite))
+  );
+}
+
 export async function solveStep(
   source: Source,
   doc: SimulationDocument,
@@ -127,35 +154,35 @@ export async function solveStep(
   progress: (p: RunProgress) => void,
   signal: AbortSignal,
   compare = false,
+  refineFixedRim = false,
+  sweepX = false,
+  collar?: number,
 ): Promise<StudyRun> {
-  const input = independentInputs(doc, id);
-  const study = input.studies.find((s) => s.id === id);
-  if (study?.kind !== 'linear-static') throw Error('静解析を選択してください');
-  const actions = stepActions(input, id, source);
-  let joint;
-  if (source.parts?.length) {
-    if (compare) throw Error('接合後の境界変更比較には対応していません');
-    const parts = source.parts.map((part, i) => {
-      const material = doc.materials.find((m) => m.id === doc.bodies?.[i]?.materialId);
-      if (!material) throw Error('材料未設定');
-      return {
-        hash: part.hash,
-        bytes: encodeBytes(part.bytes),
-        placement: part.placement,
-        material,
-      };
-    });
-    const bonds = (input.bonds ?? []).map((bond) => {
-      if (bond.contact || bond.on.length !== 1 || bond.follower.length !== 1)
-        throw Error('各接合に一致面を1組指定してください');
-      const targets = [bond.on[0]!, bond.follower[0]!];
-      const owners = targets.map((t) => owner(input, t));
-      if (owners[0] === owners[1]) throw Error('同一ボディ内の接合です');
-      return { owners, faces: targets.map((t) => signature(input, source, t)) };
-    });
-    joint = { ...parts[0]!, extra: parts.slice(1), bonds };
-  }
+  const { study, actions, joint } = prepare(source, doc, id);
+  const stepped =
+    collar !== undefined &&
+    actions.reduce((n, a) => n + (a.kind === 'fixed' ? a.faces.length : 0), 0) > 1;
   const sizes = convergenceLevelSettings(doc.mesh, study.convergence.levels);
+  if (collar !== undefined) {
+    if (joint || sweepX || !(collar > 0 && collar < 1e10)) throw Error('支持条件が不正です');
+    sizes.forEach((mesh, i) => {
+      const ratio =
+        stepped && i >= 2
+          ? 0.8 - (i - 1) * 0.08
+          : i === 0
+            ? 1
+            : i === 1
+              ? 0.8
+              : 0.73 * Math.SQRT1_2 ** (i - 2);
+      mesh.size = doc.mesh.size * ratio;
+      mesh.minSize = doc.mesh.minSize * ratio;
+      if (stepped) {
+        // Avoid arithmetic roundoff changing Gmsh triangulation across equivalent inputs.
+        mesh.size = Number(mesh.size.toPrecision(14));
+        mesh.minSize = mesh.size * (doc.mesh.minSize / doc.mesh.size);
+      }
+    });
+  }
   const limits = compare ? [0, 0.1, 0.3, 0.05, 0.3] : [0];
   const series = limits.map((): RunLevel[] => []);
   const failures = new Map<number, string>();
@@ -171,6 +198,12 @@ export async function solveStep(
       signal,
       body: JSON.stringify({
         bytes,
+        refineFixedRim,
+        sweepX,
+        collar,
+        displacementOrder: stepped ? 3 : undefined,
+        guardedBoundary: stepped && compare,
+        sweepZ: collar !== undefined && !stepped,
         compare,
         joint,
         placement: source.placement,
@@ -187,6 +220,8 @@ export async function solveStep(
       throw Error('STEP解析サービスが未設定です');
     const base = await response.json();
     if (!response.ok) throw Error(base.error ?? '解析失敗');
+    if (stepped && base.displacementOrder !== 3) throw Error('変位近似次数の照合に失敗');
+    if (collar !== undefined && base.collar !== collar) throw Error('支持条件の照合に失敗');
     for (const [index, limit] of limits.entries()) {
       const r = index === 0 ? base : base.trials?.[index - 1];
       if (!r || r.limit !== limit || (index > 0 && r.shear !== (index === 4)))
@@ -196,6 +231,8 @@ export async function solveStep(
         if (r.contact) contacts.set(index, r.contact);
         continue;
       }
+      if (stepped && index && r.clearance?.transition?.profile !== 'cubic-distance')
+        throw Error('保護面の遷移条件が一致しません');
       const levels = series[index]!;
       if (
         !base.mesh ||
@@ -219,8 +256,7 @@ export async function solveStep(
           !Array.isArray(r.joint.peaks) ||
           r.joint.peaks.length !== joint.bonds.length ||
           r.joint.peaks.some(
-            (p: { vm: number; principal: number }) =>
-              !Number.isFinite(p.vm) || !Number.isFinite(p.principal),
+            (p: BondPeak, i: number) => !validBondPeak(p, joint.bonds[i]!.owners),
           ) ||
           Math.abs(joint.bonds.reduce((sum, b) => sum + b.faces[0]![3]!, 0) - r.joint.area) >
             1e-5 * joint.bonds.length ||
@@ -318,11 +354,21 @@ export async function solveStep(
   }
   const makeRun = (levels: RunLevel[]): StudyRun => ({
     studyId: id,
+    supportOverride: collar
+      ? { kind: 'sin2-cylindrical-spring', localAxis: 'Z', peakNPerMm3: collar }
+      : undefined,
     levels,
     builds: {
       kernel: 'STEP ' + source.hash,
       solver: 'NGSolve ' + solver,
-      mesher: 'Gmsh ' + mesher,
+      mesher:
+        'Gmsh ' +
+        mesher +
+        (collar ? ' · 完全固定を分布ばね支持に置換 Z sin² 最大' + collar + ' N/mm³' : '') +
+        (stepped ? ' · 二次形状・三次変位' : '') +
+        (stepped && compare ? ' · 指定面の外接箱保護・三次関数で遷移' : '') +
+        (sweepX ? ' · X軸スイープ' : '') +
+        (refineFixedRim ? ' · 円形拘束縁を局所細分化' : ''),
     },
     mapping: [],
     status: studyStatus({
@@ -341,4 +387,67 @@ export async function solveStep(
           : { limit, shear: i === 3, run: makeRun(series[i + 1]!) },
       );
   return result;
+}
+
+function prepare(source: Source, doc: SimulationDocument, id: string, discovery = false) {
+  const input = independentInputs(doc, id);
+  const study = input.studies.find((s) => s.id === id);
+  if (study?.kind !== 'linear-static') throw Error('静解析を選択してください');
+  const actions = stepActions(input, id, source, discovery);
+  let joint;
+  if (source.parts?.length) {
+    const parts = source.parts.map((part, i) => {
+      const material = doc.materials.find((m) => m.id === doc.bodies?.[i]?.materialId);
+      if (!material) throw Error('材料未設定');
+      return {
+        hash: part.hash,
+        bytes: encodeBytes(part.bytes),
+        placement: part.placement,
+        material,
+      };
+    });
+    const bonds = (input.bonds ?? []).map((bond) => {
+      if (bond.contact || bond.on.length !== 1 || bond.follower.length !== 1)
+        throw Error('各接合に一致面を1組指定してください');
+      const targets = [bond.on[0]!, bond.follower[0]!];
+      const owners = targets.map((t) => owner(input, t));
+      if (owners[0] === owners[1]) throw Error('同一ボディ内の接合です');
+      return { owners, faces: targets.map((t) => signature(input, source, t)) };
+    });
+    joint = { ...parts[0]!, extra: parts.slice(1), bonds };
+  }
+  return { study, actions, joint };
+}
+export async function solveAssembly(
+  source: Source,
+  doc: SimulationDocument,
+  id: string,
+  assembly: unknown,
+  signal: AbortSignal,
+) {
+  const discovery =
+    !!assembly &&
+    typeof assembly === 'object' &&
+    ('autoGapMm' in assembly || 'rigidScan' in assembly);
+  const { actions, joint } = prepare(source, doc, id, discovery);
+  if (!joint) throw Error('接合が必要です');
+  const settings = convergenceLevelSettings(doc.mesh, 3)[0]!;
+  const response = await fetch('/__step-study', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal,
+    body: JSON.stringify({
+      assembly,
+      bytes: encodeBytes(source.bytes),
+      hash: source.hash,
+      material: doc.materials.find((m) => m.id === doc.materialId),
+      joint,
+      actions,
+      placement: source.placement,
+      size: settings.size,
+      minSize: settings.minSize,
+    }),
+  });
+  if (!response.ok) throw Error('組立解析失敗');
+  return response.json();
 }

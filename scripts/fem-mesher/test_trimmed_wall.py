@@ -1,0 +1,454 @@
+"""Run in the CadQuery interpreter."""
+
+import tempfile, unittest
+from pathlib import Path
+from fractions import Fraction as Q
+import cadquery as cq
+from wall_certificate import (
+    crosses_void,
+    outside_midpoints,
+    trim_hulls,
+    trim_segments,
+    uv_exclusion,
+    load_step,
+    certify,
+    polygon_exclusion,
+)
+
+
+class Trim(unittest.TestCase):
+    def test_hole_and_diagonal(self):
+        frame = cq.Workplane().rect(10, 10).rect(4, 4).extrude(1).faces(">Z").val()
+        outside = polygon_exclusion(frame)
+
+        def box(a, b):
+            return [(Q(a), Q(b))] * 2 + [(Q(1), Q(1))]
+
+        self.assertTrue(outside(box(0, 1)))
+        self.assertFalse(outside(box(0, 2)))
+        self.assertFalse(outside(box(3, 4)))
+        triangle = (
+            cq.Workplane()
+            .polyline([(0, 0), (5, 0), (0, 5)])
+            .close()
+            .extrude(1)
+            .faces(">Z")
+            .val()
+        )
+        self.assertTrue(polygon_exclusion(triangle)(box(3, 4)))
+        self.assertFalse(polygon_exclusion(triangle)(box(2, 3)))
+
+    def test_rational_trim(self):
+        arcs = list(
+            trim_segments([(Q(0), Q(0), Q(1)), (Q(2), Q(-2), Q(2)), (Q(2), Q(0), Q(1))])
+        )
+        self.assertEqual(arcs[7][-1], (1, Q(-2, 3)))
+        outside = trim_hulls(arcs + [[(Q(2), Q(0)), (Q(0), Q(0))]])
+        self.assertTrue(outside(tuple(map(Q, [0, 2, -2, -1]))))
+        self.assertFalse(outside((Q(1), Q(1), Q(-1, 2), Q(-1, 2))))
+
+    def test_extruded_spline_with_trim(self):
+        plate = (
+            cq.Workplane("XZ")
+            .moveTo(0, 0)
+            .lineTo(8, 0)
+            .lineTo(8, 2)
+            .spline([(6, 2.3), (4, 2), (2, 2.3), (0, 2)], includeCurrent=True)
+            .close()
+            .extrude(8)
+        )
+        plate = plate.cut(cq.Workplane().center(4, -4).circle(1.5).extrude(4))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "free.step"
+            cq.exporters.export(plate, str(path))
+            patches = load_step(path)
+            self.assertEqual(
+                certify(patches, 1.0, material=True)["status"], "certified"
+            )
+            self.assertEqual(
+                certify(patches, 2.1, material=True)["status"], "unresolved"
+            )
+
+    def test_frustum(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "frustum.step"
+            cq.exporters.export(cq.Solid.makeCone(4, 2, 5), str(path))
+            patches = load_step(path)
+            self.assertEqual(certify(patches, 0.24)["status"], "certified")
+            self.assertEqual(certify(patches, 5.01)["status"], "unresolved")
+
+    def test_annular_void(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ring.step"
+            for offset in [0, 0.35]:
+                ring = cq.Workplane().circle(3).center(offset, 0).circle(2).extrude(3)
+                cq.exporters.export(cq.Workplane().box(12, 12, 12).cut(ring), str(path))
+                a = load_step(path)
+                result = certify(a, 1.1, material=True, oblique=True)
+                self.assertEqual(result["status"], "certified")
+                self.assertGreater(result["annularExclusions"], 0)
+                self.assertEqual(
+                    certify(a, 3.1, material=True, budget=100)["status"], "unresolved"
+                )
+            from wall_certificate import outside_midpoints
+
+            def box(x):
+                return [(Q(i), Q(i)) for i in (x, 0, 1)]
+
+            self.assertTrue(outside_midpoints(box(2.5), box(2.75), a, [5000]))
+            self.assertFalse(outside_midpoints(box(-1), box(1), a, [5000]))
+            self.assertFalse(outside_midpoints(box(2), box(4), a, [5000]))
+
+    def test_off_grid_torus(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "thin-torus.step"
+            ring = cq.Solid.makeTorus(4, 0.08)
+            cq.exporters.export(cq.Workplane().box(14, 14, 14).cut(ring), str(path))
+            patches = load_step(path)
+            a, b = [(Q(0), Q(0))] * 3, [(Q(6), Q(6)), (Q(0), Q(0)), (Q(0), Q(0))]
+            self.assertFalse(
+                any(
+                    outside_midpoints(a, b, patches, [50000], Q(k, 8))
+                    for k in range(1, 8)
+                )
+            )
+            self.assertTrue(crosses_void(a, b, patches, [50000]))
+            self.assertFalse(crosses_void(a, b, patches, [1]))
+
+    def test_ring_void(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "torus.step"
+            ring = cq.Solid.makeTorus(4, 0.5)
+            cq.exporters.export(cq.Workplane().box(14, 14, 14).cut(ring), str(path))
+            patches = load_step(path)
+            self.assertEqual(len(patches.rings), 1)
+
+            def pt(x):
+                return [(x, x), (Q(0), Q(0)), (Q(0), Q(0))]
+
+            a, b = pt(Q(-16, 3)), pt(Q(16, 3))
+            self.assertFalse(outside_midpoints(a, b, patches, [50000]))
+            self.assertTrue(crosses_void(a, b, patches, [50000]))
+            self.assertFalse(crosses_void(pt(Q(-2)), pt(Q(2)), patches, [50000]))
+            for oblique in (False, True):
+                result = certify(patches, 1.1, oblique=oblique, material=True)
+                self.assertEqual(result["status"], "certified")
+                self.assertGreater(result["torusVoidExclusions"], 0)
+            self.assertEqual(certify(patches, 1.1, budget=100)["status"], "unresolved")
+            self.assertEqual(
+                certify(patches, 2.6, budget=100, material=True)["status"], "unresolved"
+            )
+
+    def test_thin_void_between_sample_stations(self):
+        from wall_certificate import in_cavity
+
+        cell = [[(Q(101, 1000), Q(102, 1000)), (Q(-1), Q(1)), (Q(-1), Q(1))]]
+
+        def box(x, half=Q(0)):
+            return [(x - half, x + half), (Q(0), Q(0)), (Q(0), Q(0))]
+
+        for a, b in ((0, 1), (1, 0)):
+            self.assertTrue(in_cavity(box(a), box(b), cell))
+            self.assertFalse(in_cavity(box(a, Q(1, 100)), box(b, Q(1, 100)), cell))
+        self.assertFalse(in_cavity(box(0), box(Q(101, 1000)), cell))
+
+    def test_nonconvex(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "slot.step"
+            # L-shaped closed cavity. A chord across the notch can be material.
+            hole = (
+                cq.Workplane("XY")
+                .polyline([(0, 0), (3, 0), (3, 1), (1, 1), (1, 3), (0, 3)])
+                .close()
+                .extrude(4)
+            )
+            cq.exporters.export(cq.Workplane().box(12, 12, 12).cut(hole), str(path))
+            patches = load_step(path)
+            self.assertGreater(len(patches.cells), 1)
+            from wall_certificate import in_cavity
+
+            def point(x, y):
+                return [(Q(v), Q(v)) for v in (x, y, 0.5)]
+
+            self.assertFalse(in_cavity(point(1, 2), point(2, 1), patches.cells))
+            self.assertTrue(in_cavity(point(0, 2), point(1, 2), patches.cells))
+            proof = certify(patches, 1.1, material=True)
+            self.assertGreater(proof["nonconvexExclusions"], 0)
+            self.assertEqual(proof["status"], "certified")
+            self.assertEqual(
+                certify(patches, 2.1, material=True)["status"], "unresolved"
+            )
+
+    def test_nonconvex_diagonal(self):
+        # Chord from (1+e,1,0) to (1,1+e,1) stays in material except its
+        # endpoints, despite both ends lying on the same cavity.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "shallow.step"
+            hole = (
+                cq.Workplane("XY")
+                .polyline([(0, 0), (3, 0), (3, 1), (1, 1), (1, 3), (0, 3)])
+                .close()
+                .extrude(1)
+            )
+            cq.exporters.export(cq.Workplane().box(12, 12, 12).cut(hole), str(path))
+            self.assertEqual(
+                certify(load_step(path), 1.1, material=True)["status"], "unresolved"
+            )
+
+    def test_rounded_reentrant_cavity_below_saddle(self):
+        def section(y, side):
+            return cq.Wire.makePolygon(
+                [
+                    cq.Vector(x, y, z)
+                    for x, z in [
+                        (-5, 0),
+                        (5, 0),
+                        (5, 2 + side * 0.4),
+                        (-5, 2 - side * 0.4),
+                    ]
+                ],
+                close=True,
+            )
+
+        block = cq.Solid.makeLoft([section(-5, -1), section(5, 1)], ruled=True)
+        cut = (
+            cq.Workplane()
+            .workplane(offset=0.65)
+            .polyline([(-2, -2), (2, -2), (2, -1), (-1, -1), (-1, 2), (-2, 2)])
+            .close()
+            .extrude(0.5)
+            .edges()
+            .fillet(0.18)
+            .val()
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "saddle.step"
+            block.cut(cut).exportStep(str(path))
+            result = certify(load_step(path), 0.55, material=True, budget=50000)
+            self.assertEqual(result["status"], "certified")
+            self.assertFalse(result["conditionalOnOcctSide"])
+
+    def test_exterior_section(self):
+        from wall_certificate import exterior_section
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rounded.step"
+            hole = (
+                cq.Workplane()
+                .polyline([(0, 0), (5, 0), (5, 2), (2, 2), (2, 5), (0, 5)])
+                .close()
+                .extrude(3)
+                .edges()
+                .fillet(0.3)
+            )
+            cq.exporters.export(cq.Workplane().box(14, 14, 14).cut(hole), str(path))
+            patches = load_step(path)
+
+            def box(x, y):
+                return [(Q(x), Q(x)), (Q(y), Q(y)), (Q(1), Q(1))]
+
+            a, b = box(4, 0), box(4, 2)
+            self.assertTrue(exterior_section(a, b, patches, Q(21, 10), [50000]))
+            self.assertFalse(exterior_section(a, b, patches, Q(21, 10), [1]))
+            self.assertFalse(
+                exterior_section(box(4, 2), box(2, 4), patches, Q(3), [50000])
+            )
+
+    def test_void(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "void.step"
+            for hole in [cq.Workplane().box(1, 1, 1), cq.Workplane().sphere(0.5)]:
+                cq.exporters.export(cq.Workplane().box(10, 10, 10).cut(hole), str(path))
+                patches = load_step(path)
+                self.assertEqual(certify(patches, 1.1)["status"], "unresolved")
+                result = certify(patches, 1.1, material=True)
+                self.assertGreater(result["convexVoidExclusions"], 0)
+                self.assertEqual(result["status"], "certified")
+                self.assertEqual(
+                    certify(patches, 4.6, material=True)["status"], "unresolved"
+                )
+
+    def test_uv(self):
+        frame = cq.Workplane().rect(10, 10).rect(4, 4).extrude(1).faces(">Z").val()
+        self.assertIsNotNone(uv_exclusion(frame))
+        curves = [
+            [(Q(0), Q(0)), (Q(1), Q(-1)), (Q(2), Q(0))],
+            [(Q(2), Q(0)), (Q(2), Q(2))],
+            [(Q(2), Q(2)), (Q(0), Q(2))],
+            [(Q(0), Q(2)), (Q(0), Q(0))],
+        ]
+        check = trim_hulls(curves)
+        self.assertFalse(check((Q(1), Q(1), Q(-1, 2), Q(-1, 2))))
+        self.assertFalse(check((Q(1), Q(1), Q(1), Q(1))))
+        self.assertTrue(check((Q(1), Q(1), Q(-2), Q(-2))))
+        self.assertIsNone(trim_hulls(curves[:-1]))
+
+    def test_slanted_hull(self):
+        a, b, c = (Q(0), Q(0)), (Q(4), Q(4)), (Q(0), Q(4))
+        test = trim_hulls([[a, (Q(2), Q(1)), b], [b, c], [c, a]])
+        self.assertTrue(test((Q(3), Q(4), Q(0), Q(1))))
+        # Inside the chord strip but strictly outside the control triangle.
+        self.assertTrue(test((Q(1), Q(1), Q(1, 4), Q(1, 4))))
+        self.assertFalse(test((Q(1), Q(1), Q(1, 2), Q(1, 2))))
+        self.assertFalse(test((Q(2), Q(2), Q(1), Q(1))))
+        self.assertFalse(test((Q(1), Q(1), Q(3), Q(3))))
+
+    def test_ring(self):
+        with tempfile.TemporaryDirectory() as root:
+            step = Path(root) / "ring.step"
+            cq.Solid.makeTorus(8, 1).exportStep(str(step))
+            patches = load_step(step)
+            self.assertTrue(patches[0].torus)
+            self.assertEqual(certify(patches, 0.25)["status"], "certified")
+            self.assertEqual(certify(patches, 2.1)["status"], "unresolved")
+
+
+class ExactSpline(unittest.TestCase):
+    def test_weighted_multiple_spans(self):
+        from OCP.TColgp import TColgp_Array2OfPnt
+        from OCP.TColStd import (
+            TColStd_Array2OfReal,
+            TColStd_Array1OfReal,
+            TColStd_Array1OfInteger,
+        )
+        from OCP.Geom import Geom_BSplineSurface
+        from OCP.gp import gp_Pnt
+        from wall_certificate import exact_spline_patches
+        from math import comb, dist
+
+        xyz = TColgp_Array2OfPnt(1, 6, 1, 4)
+        weights = TColStd_Array2OfReal(1, 6, 1, 4)
+        for i in range(1, 7):
+            for j in range(1, 5):
+                xyz.SetValue(i, j, gp_Pnt(i, j, i * j % 4))
+                weights.SetValue(i, j, 1 + i * j / 30)
+
+        def array(kind, values):
+            a = kind(1, len(values))
+            for i, x in enumerate(values, 1):
+                a.SetValue(i, x)
+            return a
+
+        knots = array(TColStd_Array1OfReal, [0.0, 0.375, 1.0])
+        mult = lambda x: array(TColStd_Array1OfInteger, x)
+        s = Geom_BSplineSurface(
+            xyz,
+            weights,
+            knots,
+            knots,
+            mult([4, 2, 4]),
+            mult([3, 1, 3]),
+            3,
+            2,
+            False,
+            False,
+        )
+        pieces = list(exact_spline_patches(s))
+        self.assertEqual(len(pieces), 4)
+
+        def basis(n, i, t):
+            return comb(n, i) * t**i * (1 - t) ** (n - i)
+
+        for net, (a, b, c, d) in pieces:
+            for u, v in [(Q(0), Q(1)), (Q(1, 3), Q(2, 5)), (Q(1), Q(0))]:
+                h = [
+                    sum(
+                        basis(3, i, u) * basis(2, j, v) * p[k]
+                        for i, row in enumerate(net)
+                        for j, p in enumerate(row)
+                    )
+                    for k in range(4)
+                ]
+                expected = s.Value(
+                    float(a + (b - a) * u), float(c + (d - c) * v)
+                ).Coord()
+                self.assertLess(dist(expected, [float(x / h[3]) for x in h[:3]]), 1e-12)
+        self.assertEqual(pieces[0][0][-1], pieces[2][0][0])
+
+    def test_all_spline_bore_after_step(self):
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_NurbsConvert
+
+        plate = cq.Workplane().box(10, 8, 2).faces(">Z").workplane().hole(3).val()
+        shape = cq.Shape.cast(BRepBuilderAPI_NurbsConvert(plate.wrapped, True).Shape())
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bore.step"
+            cq.exporters.export(shape, str(path))
+            self.assertEqual(
+                {
+                    f.geomType()
+                    for f in cq.importers.importStep(str(path)).val().Faces()
+                },
+                {"BSPLINE"},
+            )
+            patches = load_step(path)
+            result = certify(patches, 1.99, material=True, budget=50000)
+            self.assertEqual(result["status"], "certified")
+            self.assertFalse(result["conditionalOnOcctSide"])
+            self.assertEqual(
+                certify(patches, 2.01, material=True, budget=50000)["status"],
+                "unresolved",
+            )
+
+
+class PeriodicSurface(unittest.TestCase):
+    def test_both_seams_and_unclamped_ends(self):
+        from OCP.Geom import Geom_ToroidalSurface
+        from OCP.GeomConvert import GeomConvert
+        from OCP.gp import gp_Ax3
+        from wall_certificate import exact_spline_patches
+        from math import comb, dist
+
+        def evaluate(s):
+            pieces = list(exact_spline_patches(s))
+            self.assertEqual(len(pieces), 9)
+            for net, (a, b, c, d) in pieces:
+                for u, v in [(Q(0), Q(1)), (Q(1, 3), Q(2, 5)), (Q(1), Q(0))]:
+
+                    def basis(n, i, t):
+                        return comb(n, i) * t**i * (1 - t) ** (n - i)
+
+                    h = [
+                        sum(
+                            basis(s.UDegree(), i, u) * basis(s.VDegree(), j, v) * p[k]
+                            for i, row in enumerate(net)
+                            for j, p in enumerate(row)
+                        )
+                        for k in range(4)
+                    ]
+                    expected = s.Value(
+                        float(a + (b - a) * u), float(c + (d - c) * v)
+                    ).Coord()
+                    self.assertLess(
+                        dist(expected, [float(x / h[3]) for x in h[:3]]), 1.0e-12
+                    )
+
+        s = GeomConvert.SurfaceToBSplineSurface_s(Geom_ToroidalSurface(gp_Ax3(), 3, 1))
+        self.assertTrue(s.IsUPeriodic() and s.IsVPeriodic())
+        evaluate(s)
+        s.IncreaseDegree(4, 3)
+        evaluate(s)
+        s.SetUNotPeriodic()
+        evaluate(s)
+        s.SetVNotPeriodic()
+        evaluate(s)
+
+    def test_periodic_lift_and_rational_crop(self):
+        from wall_certificate import lifted_trim, trim_interval
+
+        pts = [(Q(9), Q(0)), (Q(11), Q(0)), (Q(11), Q(2)), (Q(9), Q(2))]
+        outside = lifted_trim(
+            [[p, q] for p, q in zip(pts, pts[1:] + pts[:1])], (Q(10), None)
+        )
+        self.assertFalse(outside((Q(0), Q(1, 2), Q(1), Q(3, 2))))
+        self.assertFalse(outside((Q(1), Q(2), Q(1), Q(3, 2))))
+        self.assertTrue(outside((Q(2), Q(8), Q(1), Q(3, 2))))
+        curve = [(Q(0), Q(0), Q(1)), (Q(2), Q(4), Q(2)), (Q(2), Q(0), Q(1))]
+        part = trim_interval(curve, Q(1, 4), Q(3, 4))
+        for t, pt in [(Q(1, 4), part[0]), (Q(3, 4), part[-1])]:
+            self.assertEqual(
+                pt,
+                tuple(
+                    (1 - t) ** 2 * a + 2 * t * (1 - t) * b + t**2 * c
+                    for a, b, c in zip(*curve)
+                ),
+            )

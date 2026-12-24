@@ -1476,7 +1476,11 @@ function twoBars(colors: [string, string] = ['#9aa4b1', '#9aa4b1'], variable = f
       id: `${id}-profile`,
       name: `${id} outline`,
       plane: { origin: position(x, 0, 0), orientation: identityQuaternion() },
-      shape: { type: 'rectangle' as const, width: variable && id === 'right' ? { parameterId: 'span' } : mm(100), height: mm(20) },
+      shape: {
+        type: 'rectangle' as const,
+        width: variable && id === 'right' ? { parameterId: 'span' } : mm(100),
+        height: mm(20),
+      },
     },
     feature: {
       id: `${id}-extrude`,
@@ -2969,6 +2973,22 @@ test('rounded cavity pair STEP adoption and Undo', async ({ page }) => {
   const result = await response.json();
   expect(result.parts).toHaveLength(2);
   expect(result.volume).toBeCloseTo(11460, 3);
+  if (process.env.CAD_CORNER_CHECK) {
+    const audit = result.parts[0].cornerAudit;
+    expect(audit.corners).toHaveLength(8);
+    for (const row of audit.corners) expect(row.surfaceUpperMm).toBeLessThan(1e-8);
+    const excessive = await page.request.post(origin + '/__simp-round', {
+      headers: { Origin: origin },
+      data: { ...JSON.parse(await readFile(dir + '/multi.input.json', 'utf8')), radius: 50 },
+      timeout: 120000,
+    });
+    const report = await excessive.json();
+    expect(report.setback.affectedBodies).toEqual([0, 1]);
+    expect(report.setback.shortageMm).toBeCloseTo(41, 8);
+    expect(report.setback.uncertaintyMm).toBeLessThan(1e-8);
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(test.info().outputPath('corner.json'), JSON.stringify({ audit, report }));
+  }
   const count = async () =>
     ((await nativeArtifact(page)).draft.content as CadDocument).bodies.length;
   const initial = await count();
@@ -2991,6 +3011,21 @@ test('rounded cavity pair STEP adoption and Undo', async ({ page }) => {
   await undoStudyAdoption(page);
   expect(await count()).toBe(initial + 1);
   await page.screenshot({ path: test.info().outputPath('cavity.png') });
+  if (process.env.CAD_CORNER_CHECK) {
+    const redo = page.getByRole('button', { name: 'Redo', exact: true });
+    if (!(await redo.isVisible()))
+      await page.getByRole('button', { name: 'More artifact actions', exact: true }).click();
+    await redo.click();
+    await page.keyboard.press('Escape');
+    await cadReady(page);
+    await expect.poll(count).toBe(initial + 2);
+    await save(page, 1);
+    await page.reload();
+    await cadReady(page);
+    await expect.poll(count).toBe(initial + 2);
+    await page.getByRole('button', { name: 'Fit view' }).click();
+    await page.screenshot({ path: test.info().outputPath('pair-restored.png') });
+  }
 });
 
 const roundedCases = [
@@ -3216,7 +3251,7 @@ for (const native of [false, true])
           !dir || (native && !process.env.FEM_STEP_SERVICE),
           'SIMP or L STEP and configured solver required',
         );
-        test.setTimeout(1200000);
+        test.setTimeout(process.env.CAD_CUBIC_CONTROL ? 3400000 : 1200000);
         const { cad } = await openRoundedStudy(page, dir!, compare ? 'bar' : shape);
         const empty = await nativeArtifact(page);
         const { doc } = optimizationFixture();
@@ -3344,6 +3379,49 @@ for (const native of [false, true])
             });
           }
         }
+        if (compare && process.env.CAD_CONTROL_DIR) {
+          await panel.getByText('79.60% 独立CAD比較').click();
+          if (process.env.CAD_CUBIC_CONTROL) {
+            await panel.getByLabel('変位要素と分割').selectOption('3');
+            await panel.getByRole('button', { name: '変更STEP生成と再メッシュ' }).click();
+            await expect(panel.getByText('独立CAD比較完了')).toBeVisible({ timeout: 2200000 });
+            const target = panel.getByText('独立CADと節点移動の全段を保存');
+            const audit = JSON.parse(
+              decodeURIComponent((await target.getAttribute('href'))!.split(',')[1]!),
+            );
+            await writeFile(test.info().outputPath('cubic.json'), JSON.stringify(audit));
+            expect(audit.rows).toHaveLength(6);
+            for (const row of audit.rows) {
+              expect(row.correspondence.within).toBe(true);
+              expect(row.rows).toHaveLength(3);
+              for (const r of row.rows) {
+                expect(r.reaction[0]).toBeCloseTo(-620, 4);
+                expect(r.displacementOrder).toBe(3);
+              }
+            }
+            await expect(panel.getByText(/体積補償 0.3 mm/)).toContainText(
+              '連続2段と基準差が2%以内',
+            );
+            await expect(panel.getByText(/収縮 0.3 mm/)).toContainText('2%超過・判定保留');
+            await target.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+            await page.screenshot({ path: test.info().outputPath('cubic.png') });
+            return;
+          }
+          const ready = page.waitForResponse((r) => r.url().endsWith('/__cad-audit'), {
+            timeout: 180000,
+          });
+          await panel.getByRole('button', { name: '変更STEP生成と再メッシュ' }).click();
+          const response = await ready;
+          expect(response.ok()).toBeTruthy();
+          const audit = await response.json();
+          expect(audit.cadSamples).toHaveLength(6);
+          expect(audit.reaction[0]).toBeCloseTo(-620, 4);
+          await writeFile(test.info().outputPath('audit.json'), JSON.stringify(audit));
+          await panel.getByText('基準 2 / 6').scrollIntoViewIfNeeded();
+          await page.screenshot({ path: test.info().outputPath('audit.png') });
+          await panel.getByRole('button', { name: '比較を中止' }).click();
+          await expect(panel.getByText('中止', { exact: true })).toBeVisible();
+        }
         if (compare) {
           await panel.getByLabel('き裂条件').selectOption('cracked');
           await panel.getByRole('checkbox').check();
@@ -3372,6 +3450,7 @@ for (const bore of [false, true])
       : 'placed STEP side load preserves equilibrium in the editor',
     async ({ page }) => {
       const dir = process.env.CAD_POSE_DIR;
+      const stepped = bore && process.env.CAD_STEPPED_BORE === '1';
       test.skip(!dir || !process.env.FEM_STEP_SERVICE, 'STEP fixture and solver required');
       test.setTimeout(600000);
       await page.goto('/');
@@ -3408,11 +3487,15 @@ for (const bore of [false, true])
       const hash = cad.assets.find((a) => a.kind === 'normalized-brep')!.sha256;
       for (const [i, action] of [doc.constraints[0]!, doc.loads[0]!].entries()) {
         if (!('targets' in action)) throw Error('targets');
-        for (const t of action.targets) {
+        if (stepped && i === 0) action.targets.push(structuredClone(action.targets[0]!));
+        for (const [index, t] of action.targets.entries()) {
           t.ref.featureId = placed.id;
-          t.ref.hint = bore
-            ? { centroid: i ? [6, 20, 8] : [13, 16, 8], size: i ? 120 : 36 * Math.PI }
-            : { centroid: [i ? 12 : 20, 16, 8], size: 72 };
+          t.ref.hint =
+            stepped && i === 0
+              ? { centroid: [13, 16, index ? 9.5 : 6.5], size: (index ? 27 : 18) * Math.PI }
+              : bore
+                ? { centroid: i ? [6, 20, 8] : [13, 16, 8], size: i ? 120 : 36 * Math.PI }
+                : { centroid: [i ? 12 : 20, 16, 8], size: 72 };
           t.ref.name = [
             [
               'brep',
@@ -3425,15 +3508,48 @@ for (const bore of [false, true])
       const load = doc.loads[0]!;
       if (load.kind !== 'force') throw Error();
       load.force = bore ? [0, 0, -100] : [-90, 0, 0];
-      doc.mesh.size = 2.8;
-      doc.mesh.minSize = 1.68;
+      doc.mesh.size = stepped ? 2 : 2.8;
+      doc.mesh.minSize = stepped ? 1.2 : 1.68;
       doc.materials[0]!.youngsModulus = 196000;
-      doc.materials[0]!.poissonsRatio = 0;
+      const spring = bore && process.env.CAD_SPRING_CHECK === '1';
+      const graded = spring || (bore && process.env.CAD_RIM_CHECK === '1');
+      doc.materials[0]!.poissonsRatio = graded ? 0.3 : 0;
+      if (graded) {
+        doc.mesh.minSize = spring ? 0.65 : 0.95;
+        doc.mesh.size = spring ? 1 : 2;
+        if (stepped && spring) {
+          doc.mesh.size = 1.25;
+          doc.mesh.minSize = 0.8125;
+          doc.studies[0]!.convergence.levels = 4;
+        }
+      }
       const panel = (await saveEndStudy(page, doc, empty)).locator('.simulation-strength-study');
       await panel.getByText('現在の条件で独立再メッシュ・安全率', { exact: true }).click();
       await panel.getByText('曲面STEPのサーバー解析').click();
-      await panel.getByRole('button', { name: 'STEPを送信して境界誤差を比較' }).click();
-      await expect(panel.getByRole('status')).toHaveText('解析完了', { timeout: 300000 });
+      if (spring) {
+        test.setTimeout(process.env.CAD_SEAT_COMPARE ? 2400000 : 1500000);
+        await panel.getByText('円筒面の分布ばね支持（完全固定とは別条件）').click();
+        await panel.getByLabel('中央の支持剛性').fill('50000');
+        await panel.getByLabel('降伏耐力 MPa').fill('250');
+        await panel.getByLabel('脆性引張強度 MPa').fill('400');
+        await panel.getByLabel('強度の出典').fill('合成値・対照試験専用');
+        await panel.getByLabel('温度・使用条件').fill('20°C 静的・分布ばね支持');
+        await panel.getByLabel('材料強度と静的評価の適用条件を確認').check();
+      }
+      await panel
+        .getByRole('button', {
+          name: spring
+            ? process.env.CAD_SEAT_COMPARE
+              ? 'STEPを送信して分布ばね支持の境界誤差を比較'
+              : 'STEPを送信して分布ばね支持で再解析'
+            : graded
+              ? 'STEPを送信して円形拘束縁を局所細分化・比較'
+              : 'STEPを送信して境界誤差を比較',
+        })
+        .click();
+      await expect(panel.getByRole('status')).toHaveText('解析完了', {
+        timeout: spring ? (process.env.CAD_SEAT_COMPARE ? 2100000 : 1200000) : 300000,
+      });
       const data = JSON.parse(
         decodeURIComponent((await panel.getByRole('link').getAttribute('href'))!.split(',')[1]!),
       );
@@ -3443,9 +3559,9 @@ for (const bore of [false, true])
       for (const l of data.levels) {
         if (bore) {
           expect(l.metrics['reaction-force']).toBeCloseTo(100, 4);
-          expect(Math.abs(l.boundaryAudit.targets[0].area / (36 * Math.PI) - 1)).toBeLessThan(
-            0.001,
-          );
+          expect(
+            Math.abs(l.boundaryAudit.targets[0].area / ((stepped ? 45 : 36) * Math.PI) - 1),
+          ).toBeLessThan(0.001);
         } else {
           expect(l.metrics['max-von-mises']).toBeCloseTo(1.25, 5);
           expect(l.metrics['max-displacement']).toBeCloseTo(10 / 196000, 9);
@@ -3453,10 +3569,65 @@ for (const bore of [false, true])
         for (const [i, m] of l.boundaryAudit.appliedMoment.entries())
           expect(m + l.boundaryAudit.reactionMoment[i]).toBeCloseTo(0, 5);
       }
+      if (spring) {
+        await panel.getByRole('status').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+        await panel.screenshot({ path: test.info().outputPath('spring.png') });
+        await page.screenshot({ path: test.info().outputPath('spring-editor.png') });
+        expect(data.builds.mesher).toContain('分布ばね支持');
+        if (stepped) {
+          if (process.env.CAD_SEAT_COMPARE) {
+            expect(data.comparisons).toHaveLength(4);
+            for (const row of data.comparisons) {
+              if (row.error) {
+                expect(row.assessment).toBeUndefined();
+                expect(row.limit).toBe(0.3);
+                continue;
+              }
+              for (const l of row.assessment.levels)
+                expect(l.boundaryAudit.clearance.transition.profile).toBe('cubic-distance');
+              if (row.limit <= 0.1) expect(row.assessment.holds).toEqual([]);
+              if (row.assessment.holds.length) expect(row.assessment.yield.factor).toBeUndefined();
+            }
+          }
+          expect(data.levels).toHaveLength(4);
+          expect(data.builds.mesher).toContain('三次変位');
+          for (const i of [2, 3]) {
+            const a = data.levels[i - 1],
+              b = data.levels[i];
+            for (const key of ['max-von-mises', 'max-displacement'])
+              expect(Math.abs(a.metrics[key] / b.metrics[key] - 1)).toBeLessThanOrEqual(0.02);
+            expect(Math.abs(a.trace[4] / b.trace[4] - 1)).toBeLessThanOrEqual(0.02);
+          }
+          expect(data.holds).toEqual([]);
+          expect(data.yield.factor).toBeCloseTo(250 / data.levels[3].metrics['max-von-mises'], 6);
+          expect(data.brittle.factor).toBeCloseTo(400 / data.levels[3].trace[4], 6);
+          return;
+        }
+        expect(data.holds).toEqual([]);
+        expect(data.yield.factor).toBeCloseTo(18.783, 3);
+        expect(data.brittle.factor).toBeCloseTo(34.919, 3);
+        expect(data.levels).toHaveLength(3);
+        expect(data.levels.at(-1).metrics['max-von-mises']).toBeCloseTo(13.31, 1);
+        return;
+      }
       expect(data.comparisons).toHaveLength(4);
       for (const row of data.comparisons) {
         if (!bore) expect(row.error).toBeUndefined();
         else {
+          if (stepped && row.contact) {
+            expect(row.error).toContain('境界接触または分離未確認');
+            expect(row.assessment).toBeUndefined();
+            continue;
+          }
+          if (graded && row.limit === 0.3) {
+            expect(row.error).toContain('境界接触または分離未確認');
+            expect([...row.contact.faces].sort()).toEqual([5, 7]);
+            expect(row.contact.start).toHaveLength(12);
+            expect(row.contact.end).toHaveLength(12);
+            expect(row.assessment).toBeUndefined();
+            expect(row.levels).toBeUndefined();
+            continue;
+          }
           expect(row.error).toContain('基準解が未確定');
           expect(row.assessment).toBeUndefined();
           expect(row.levels).toHaveLength(3);
@@ -3547,7 +3718,12 @@ for (const conformal of ['chain', true, false])
         ? 'conformal rounded STEP joint'
         : 'rebond independently rounded STEP bodies and remesh after reload',
     async ({ page }) => {
-      test.setTimeout(600000);
+      test.setTimeout(process.env.CAD_COUPLED_SERIES ? 1500000 : 600000);
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      page.on('console', (m) => {
+        if (m.type() === 'error') errors.push(m.text());
+      });
       const dir = process.env.CAD_ROUND_MULTI_DIR;
       test.skip(!dir, 'round-multi.py fixtures required');
       const { readFile, writeFile } = await import('node:fs/promises');
@@ -3555,6 +3731,7 @@ for (const conformal of ['chain', true, false])
       await create(page, 'cad');
       await cadReady(page);
       const chain = conformal === 'chain';
+      if (chain && process.env.CAD_NOTCH_CHECK) test.setTimeout(1500000);
       for (const i of chain ? [0, 1, 0] : [0, 1]) {
         await page
           .getByLabel('STEP file', { exact: true })
@@ -3564,6 +3741,15 @@ for (const conformal of ['chain', true, false])
       }
       const record = await nativeArtifact(page);
       const cad = record.draft.content as CadDocument;
+      const gap = process.env.CAD_GAP_CHECK && !chain;
+      if (gap) {
+        const placed = cad.features.find((f) => f.id === cad.bodies[1]!.resultFeatureId);
+        if (placed?.type !== 'transform') throw Error('gap placement');
+        placed.args.translation = position(0.2, 0, 0);
+        await importJson(page, 'gap.json', { ...record, name: 'Separated pair' });
+        await expect(page.getByLabel('Artifact name')).toHaveValue('Separated pair');
+        await cadReady(page);
+      }
       if (chain) {
         const placed = cad.features.find((f) => f.id === cad.bodies[2]!.resultFeatureId);
         if (placed?.type !== 'transform') throw Error('placement');
@@ -3588,11 +3774,22 @@ for (const conformal of ['chain', true, false])
       doc.source = (empty.draft.content as SimulationDocument).source;
       const ends = JSON.parse(await readFile(dir + '/ends.json', 'utf8'));
 
+      if (gap) ends[1][0] += 0.2;
+      const sleeve = process.env.CAD_SLEEVE_CHECK && !chain;
+      const sides: import('@editor-platform/simulation-core').SimulationTarget[] = [];
       doc.schemaVersion = 2;
       doc.bodies = cad.bodies
         .filter((b) => b.id !== doc.source.bodyId)
         .map((b) => ({ bodyId: b.id, materialId: doc.materialId }));
       doc.materials[0]!.poissonsRatio = 0;
+      if (process.env.CAD_CORNER_MOTION && gap) {
+        doc.materials[0]!.youngsModulus = 2000;
+        doc.materials[0]!.poissonsRatio = 0.3;
+      }
+      if (process.env.CAD_ADAPTIVE_CHECK && gap) {
+        doc.materials[0]!.youngsModulus = 180;
+        doc.materials[0]!.poissonsRatio = 0.3;
+      }
       if (chain) {
         ends[1][0] = 60;
         doc.materials.push({
@@ -3622,13 +3819,508 @@ for (const conformal of ['chain', true, false])
           ],
         ];
         t.ref.hint = { centroid: ends[i].slice(0, 3), size: ends[i][3] };
+        const side = structuredClone(t);
+        side.ref.name = [
+          ['brep', asset.sha256, [0, 0, 3, 36 * Math.PI].map((v) => v.toFixed(7)).join(',')],
+        ];
+        side.ref.hint = { centroid: [0, 0, 3], size: 36 * Math.PI };
+        sides.push(side);
       }
-      doc.mesh.size = 4;
+      const bracket = !!process.env.CAD_ROUND_BRACKET;
+      if (process.env.CAD_FRONT_SERIES) doc.materials[0]!.youngsModulus = 200000;
+      doc.mesh.size = bracket ? 1.65 : 4;
       doc.mesh.minSize = 0.6;
+      if (sleeve) {
+        doc.mesh.size = 1.4;
+        doc.mesh.minSize = 0.7;
+        doc.materials[0]!.youngsModulus = 200000;
+        doc.bonds = [
+          {
+            id: 'pin-sleeve',
+            name: 'Pin sleeve',
+            on: [sides[0]!],
+            follower: [sides[1]!],
+            tolerance: 0.001,
+          },
+        ];
+      }
       await saveEndStudy(page, doc, empty);
+      if (gap) {
+        const panel = surface.locator('.simulation-strength-study');
+        await panel.getByText('現在の条件で独立再メッシュ・安全率', { exact: true }).click();
+        const view = panel.getByText('組立STEPの界面解析').locator('..');
+        await panel.getByText('組立STEPの界面解析').click();
+        const field = view.getByLabel('組立界面条件');
+        const cfg = JSON.parse(await field.inputValue());
+        if (process.env.CAD_ADAPTIVE_CHECK) {
+          const settings = {
+            rigidScan: true,
+            movingBody: 1,
+            pivot: [4.2, 0, 0],
+            axis: [1, 0, 0],
+            poses: Array.from({ length: 13 }, (_, i) => [0, 0, 0, i * 15]),
+            surfaceLayer: {
+              layerMm: 0.5,
+              kn: 100,
+              kt: 50,
+              mu: 0.3,
+              sizeMm: 0.16,
+              elasticCores: {
+                fitGrips: true,
+                finiteStrain: true,
+                adaptiveCoupling: true,
+                projectionBandMm: 0.002,
+                reportGap: true,
+                maxElasticMm: 0.11,
+                sizeMm: 0.5,
+                gripsMm: [
+                  [
+                    [-3, -3, -3],
+                    [-1, 3, 3],
+                  ],
+                  [
+                    [5.2, -3, -3],
+                    [7, 3, 3],
+                  ],
+                ],
+              },
+            },
+          };
+          const ellipsoid = !!process.env.CAD_ELLIPSOID;
+          if (ellipsoid) {
+            test.setTimeout(2400000);
+            settings.poses.splice(1, 0, [0, 0, 0, 0.01]);
+            settings.poses.push([1, 0, 0, 180], [0, 0, 0, 180]);
+            settings.surfaceLayer.elasticCores.maxElasticMm = 0.102;
+          }
+          const levels = ellipsoid
+            ? ([
+                [0.26, 0.11],
+                [0.24, 0.1],
+                [0.22, 0.096],
+                [0.21, 0.092],
+              ] as const)
+            : process.env.CAD_COUPLED_SERIES
+              ? ([
+                  [0.26, 0.091],
+                  [0.24, 0.089],
+                  [0.23, 0.087],
+                ] as const)
+              : ([[0.5, 0.16]] as const);
+          for (const [core, skin] of levels) {
+            settings.surfaceLayer.sizeMm = skin;
+            settings.surfaceLayer.elasticCores.sizeMm = core;
+            await field.fill(JSON.stringify(settings));
+            await view.getByRole('button', { name: '組立解析を実行' }).click();
+            await expect(view.getByText('姿勢検査完了')).toBeVisible({ timeout: 590000 });
+            const data = JSON.parse(
+              decodeURIComponent(
+                (await view.getByRole('link').getAttribute('href'))!.split(',')[1]!,
+              ),
+            );
+            await writeFile(
+              test.info().outputPath('adaptive-' + core + '.json'),
+              JSON.stringify(data),
+            );
+            expect(data.history).toHaveLength(settings.poses.length);
+            for (const [i, state] of data.history.entries()) {
+              const result = state.pairs[0].surfaceLayer;
+              if (ellipsoid && i === 14) {
+                expect(result.sites).toHaveLength(0);
+                continue;
+              }
+              if (ellipsoid) expect(result.deformedPatch.complete).toBe(true);
+              expect(result.minimumJacobian).toBeGreaterThan(0);
+              expect(result.peakGreenStrainNorm).toBeGreaterThan(0.04);
+              expect(result.forceResidual).toBeLessThan(1e-7);
+            }
+          }
+          await view.locator('section summary').last().click();
+          await view.screenshot({ path: test.info().outputPath('adaptive.png') });
+          return;
+        }
+        if (process.env.CAD_CORNER_MOTION) {
+          test.setTimeout(1500000);
+          const poses = [
+            [0, -0.3, 0, 0],
+            [0, -0.15, 0, 0],
+            ...Array.from({ length: 7 }, (_, i) => [0, 0, 0, i * 15]),
+            [-0.15, 0, 0, 90],
+            [-0.3, 0, 0, 90],
+            [-0.3, 0.4, 0, 90],
+            [-0.3, 0, 0, 90],
+          ];
+          for (const [core, skin] of [
+            [0.25, 0.1],
+            [0.21, 0.084],
+            [0.18, 0.072],
+            [0.15, 0.06],
+          ] as const) {
+            await field.fill(
+              JSON.stringify({
+                rigidScan: true,
+                movingBody: 1,
+                axis: [0, 0, 1],
+                pivot: [0.5, 0.5, 0],
+                poses,
+                surfaceLayer: {
+                  layerMm: 0.35,
+                  kn: 100,
+                  kt: 50,
+                  mu: 0.3,
+                  sizeMm: skin,
+                  elasticCores: {
+                    fitGrips: true,
+                    sizeMm: core,
+                    maxElasticMm: 0.055,
+                    finiteStrain: true,
+                    adaptiveCoupling: true,
+                    reportGap: true,
+                    projectionBandMm: 0.001,
+                    gripsMm: [
+                      [
+                        [-2, -2, -2],
+                        [-0.6, 2, 2],
+                      ],
+                      [
+                        [3, -1, -2],
+                        [4, 2, 2],
+                      ],
+                    ],
+                  },
+                },
+              }),
+            );
+            await view.getByRole('button', { name: '組立解析を実行' }).click();
+            await expect(view.getByText('姿勢検査完了')).toBeVisible({ timeout: 400000 });
+            const report = JSON.parse(
+              decodeURIComponent(
+                (await view.getByRole('link').getAttribute('href'))!.split(',')[1]!,
+              ),
+            );
+            await writeFile(
+              test.info().outputPath('motion-' + core + '.json'),
+              JSON.stringify(report),
+            );
+            expect(report.history).toHaveLength(poses.length);
+            const ids = new Set<number>();
+            for (const [index, row] of report.history.entries()) {
+              const pair = row.pairs[0];
+              const patch = pair.surfaceLayer;
+              if (pair.nearestSourcePairs.length === 1) ids.add(pair.nearestSourcePairs[0][0]);
+              if (index === 11) {
+                expect(patch.sites).toHaveLength(0);
+                continue;
+              }
+              expect(patch.deformedPatch.complete).toBe(true);
+              expect(patch.minimumJacobian).toBeGreaterThan(0);
+              expect(patch.forceResidual).toBeLessThan(1e-7);
+            }
+            expect(ids.size).toBeGreaterThanOrEqual(3);
+          }
+          await view.locator('section summary').last().click();
+          const canvas = view.getByRole('img', { name: '変形後の接触面圧の3D表示' }).last();
+          await expect(canvas).toBeVisible();
+          const pixels = () =>
+            canvas.evaluate((element: HTMLCanvasElement) => {
+              const context = element.getContext('2d')!;
+              const data = context.getImageData(0, 0, element.width, element.height).data;
+              let filled = 0,
+                red = 0,
+                blue = 0;
+              for (let i = 0; i < data.length; i += 4) {
+                if (data[i + 3]) {
+                  filled++;
+                  if (data[i]! > data[i + 2]!) red++;
+                  else blue++;
+                }
+              }
+              return { filled, red, blue };
+            });
+          const initial = await pixels();
+          expect(initial.red).toBeGreaterThan(50);
+          expect(initial.blue).toBeGreaterThan(50);
+          const angle = view.getByRole('slider', { name: /方位角/ }).last();
+          await angle.press('Home');
+          await expect.poll(async () => (await pixels()).filled).not.toBe(initial.filled);
+          await angle.press('ArrowRight');
+          await angle.press('PageUp');
+          await canvas.screenshot({ path: test.info().outputPath('patch.png') });
+          await view.screenshot({ path: test.info().outputPath('motion.png') });
+          return;
+        }
+        if (process.env.CAD_FACE_SWITCH_CHECK) {
+          await field.fill(
+            JSON.stringify({
+              rigidScan: true,
+              movingBody: 0,
+              pivot: [0, 0, 0],
+              axis: [0, 0, 1],
+              poses: [0, 90, 180, 270, 360].map((angle) => [0, 0, 0, angle]),
+            }),
+          );
+          await view.getByRole('button', { name: '組立解析を実行' }).click();
+          await expect(view.getByText('姿勢検査完了')).toBeVisible();
+          const report = JSON.parse(
+            decodeURIComponent((await view.getByRole('link').getAttribute('href'))!.split(',')[1]!),
+          );
+          const faces = new Set<number>();
+          for (const [index, state] of report.history.entries()) {
+            const pair = state.pairs[0];
+            expect(pair.distanceMm).toBeCloseTo(0.2, 5);
+            expect(pair.changedSourcePairs).toBe(index > 0);
+            expect(pair.nearestSourcePairs).toHaveLength(1);
+            faces.add(pair.nearestSourcePairs[0][0]);
+          }
+          expect(faces.size).toBe(4);
+          await writeFile(test.info().outputPath('switch.json'), JSON.stringify(report));
+          await view.locator('section summary').nth(1).click();
+          await page.screenshot({ path: test.info().outputPath('switch.png') });
+          await panel.getByText('組立STEPの界面解析').click();
+          const wall = panel.getByText('STEPの最小肉厚', { exact: true }).locator('..');
+          await panel.getByText('STEPの最小肉厚', { exact: true }).click();
+          await wall.getByLabel('必要肉厚 (mm)').fill('1');
+          await wall.getByText('STEPを送信して肉厚を検査').click();
+          await expect(wall.getByText('肉厚検査完了')).toBeVisible({ timeout: 180000 });
+          const data = JSON.parse(
+            decodeURIComponent(
+              (await wall.getByText('肉厚検査JSON').getAttribute('href'))!.split(',')[1]!,
+            ),
+          );
+          await writeFile(test.info().outputPath('wedge.json'), JSON.stringify(data));
+          await page.screenshot({ path: test.info().outputPath('wedge.png') });
+          expect(data.conditionalLowerMm).toBe(1);
+          expect(errors).toEqual([]);
+          return;
+        }
+        if (process.env.CAD_SPIN_CHECK) {
+          await field.fill(
+            JSON.stringify({
+              rigidScan: true,
+              movingBody: 1,
+              pivot: [4.2, 0, 0],
+              axis: [0, 0, 1],
+              poses: Array.from({ length: 13 }, (_, i) => [0, 0, 0, 15 * i]),
+              pointContact: { layerMm: 0.3, stiffnessNPerMm: 100, mu: 0.3 },
+            }),
+          );
+          await view.getByRole('button', { name: '組立解析を実行' }).click();
+          await expect(view.getByText('姿勢検査完了')).toBeVisible();
+          const report = JSON.parse(
+            decodeURIComponent((await view.getByRole('link').getAttribute('href'))!.split(',')[1]!),
+          );
+          await writeFile(test.info().outputPath('spin.json'), JSON.stringify(report));
+          expect(report.history.at(-1).pairs[0].pointContact.frictionNmm).toBeCloseTo(
+            6 * Math.PI,
+            4,
+          );
+          await view.locator('section summary').last().click();
+          await view.screenshot({ path: test.info().outputPath('spin.png') });
+          const layer = {
+            rigidScan: true,
+            movingBody: 1,
+            pivot: [4.2, 0, 0],
+            axis: [1, 0, 0],
+            poses: [0, 0.01, ...Array.from({ length: 36 }, (_, i) => 5 * (i + 1))]
+              .map((a) => [0, 0, 0, a])
+              .concat([
+                [1, 0, 0, 180],
+                [0, 0, 0, 180],
+              ]),
+            surfaceLayer: { layerMm: 0.5, kn: 100, kt: 50, mu: 0.3, sizeMm: 0.16 },
+          };
+          await field.fill(JSON.stringify(layer));
+          await view.getByRole('button', { name: '組立解析を実行' }).click();
+          await expect(view.getByText('姿勢検査完了')).toBeVisible();
+          const multi = JSON.parse(
+            decodeURIComponent((await view.getByRole('link').getAttribute('href'))!.split(',')[1]!),
+          );
+          await writeFile(test.info().outputPath('layer.json'), JSON.stringify(multi));
+          const last = multi.history.at(-3).pairs[0].surfaceLayer;
+          expect(last.sites.length).toBeGreaterThan(10);
+          expect(Math.abs(last.forceN[0] / 30.350029 - 1)).toBeLessThan(0.02);
+          expect(multi.history.at(-2).pairs[0].surfaceLayer.sites).toHaveLength(0);
+          const details = view.locator('section details').nth(37);
+          await details.locator('summary').click();
+          await details.screenshot({ path: test.info().outputPath('layer.png') });
+          const coupled = {
+            ...layer,
+            surfaceLayer: {
+              ...layer.surfaceLayer,
+              elasticCores: {
+                fitGrips: true,
+                release: {
+                  consistentMass: true,
+                  dtSeconds: 1e-8,
+                  steps: 200,
+                  massTPerMm2: 1e-9,
+                  dampingRatio: 0.15,
+                },
+                sizeMm: 0.24,
+                maxElasticMm: 0.02,
+                gripsMm: [
+                  [
+                    [-3, -3, -3],
+                    [-1, 3, 3],
+                  ],
+                  [
+                    [5.2, -3, -3],
+                    [7, 3, 3],
+                  ],
+                ],
+              },
+            },
+          };
+          const solveRelease = async (size: number) => {
+            coupled.surfaceLayer.elasticCores.sizeMm = size;
+            await field.fill(JSON.stringify(coupled));
+            await view.getByRole('button', { name: '組立解析を実行' }).click();
+            await expect(view.getByText('姿勢検査完了')).toBeVisible();
+            const report = JSON.parse(
+              decodeURIComponent(
+                (await view.getByRole('link').getAttribute('href'))!.split(',')[1]!,
+              ),
+            );
+            await writeFile(
+              test.info().outputPath('release-' + size + '.json'),
+              JSON.stringify(report),
+            );
+            return report;
+          };
+          const sizes = process.env.CAD_RELEASE_SERIES ? [0.225, 0.217, 0.21] : [0.24];
+          const results = [];
+          let previous: number[] = [];
+          for (const size of sizes) {
+            const report = await solveRelease(size);
+            const rows = report.history.at(-2).pairs[0].surfaceLayer.releaseMotion.history;
+            expect(rows).toHaveLength(201);
+            const energy: number[] = rows.map((row: { bulkNmm: number }, i: number) => {
+              expect(rows[i].seconds).toBeCloseTo(i * 1e-8, 14);
+              return row.bulkNmm;
+            });
+            if (previous.length) {
+              const diff =
+                Math.max(...energy.map((u, i) => Math.abs(u - previous[i]!))) / Math.max(...energy);
+              expect(diff).toBeLessThan(0.02);
+            }
+            previous = energy;
+            results.push(report);
+          }
+          const elastic = results.at(-1);
+          await writeFile(test.info().outputPath('elastic.json'), JSON.stringify(elastic));
+          const solved = elastic.history.at(-3).pairs[0].surfaceLayer;
+          expect(solved.bulkNmm).toBeGreaterThan(0);
+          expect(solved.residualMm).toBeLessThan(1e-10);
+          expect(solved.reactionsN[0][0]).toBeCloseTo(-solved.forceN[0], 5);
+          expect(elastic.history.at(-2).pairs[0].surfaceLayer.bulkNmm).toBe(0);
+          await details.locator('summary').click();
+          await expect(details.getByText(/両母材/).last()).toBeVisible();
+          await details.screenshot({ path: test.info().outputPath('elastic.png') });
+          const motion = elastic.history.at(-2).pairs[0].surfaceLayer.releaseMotion;
+          expect(motion.initialNmm).toBeCloseTo(solved.bulkNmm + solved.storedNmm, 7);
+          expect(motion.history.at(-1).dissipatedNmm).toBeGreaterThan(0);
+          const opened = view.locator('section details').nth(38);
+          await opened.locator('summary').click();
+          await expect(opened.getByText(/完全離間後/).last()).toBeVisible();
+          await opened.screenshot({ path: test.info().outputPath('release.png') });
+          const finite = {
+            ...layer,
+            surfaceLayer: {
+              ...layer.surfaceLayer,
+              elasticCores: {
+                ...coupled.surfaceLayer.elasticCores,
+                release: undefined,
+                sizeMm: 0.5,
+                reportGap: true,
+                maxElasticMm: 0.075,
+                finiteStrain: true,
+              },
+            },
+          };
+          await field.fill(JSON.stringify(finite));
+          await view.getByRole('button', { name: '組立解析を実行' }).click();
+          await expect(view.getByText('姿勢検査完了')).toBeVisible();
+          const updated = JSON.parse(
+            decodeURIComponent((await view.getByRole('link').getAttribute('href'))!.split(',')[1]!),
+          );
+          await writeFile(test.info().outputPath('finite.json'), JSON.stringify(updated));
+          const moving = updated.history.at(-3).pairs[0].surfaceLayer;
+          expect(moving.facetSwitches).toBeGreaterThan(0);
+          expect(moving.gapSamples.some((p: number[]) => p[3] > 0)).toBe(true);
+          expect(moving.gapSamples.some((p: number[]) => p[3] < 0)).toBe(true);
+          expect(moving.forceResidual).toBeLessThan(1e-7);
+          await details.locator('summary').click();
+          await expect(details.getByText(/有限ひずみ/).last()).toBeVisible();
+          await details.screenshot({ path: test.info().outputPath('finite.png') });
+          return;
+        }
+        cfg.path = [0, 0.1, 0.2, 0.201, 0.2, 0.1, 0].map((d) => [-d, 0, 0]);
+        await field.fill(JSON.stringify(cfg));
+        const run = view.getByRole('button', { name: '組立解析を実行' });
+        await run.click();
+        await expect(view.getByText('組立解析完了')).toBeVisible();
+        const read = async () =>
+          JSON.parse(
+            decodeURIComponent((await view.getByRole('link').getAttribute('href'))!.split(',')[1]!),
+          );
+        const data = await read();
+        await writeFile(test.info().outputPath('gap.json'), JSON.stringify(data));
+        expect(data.discovered.distanceMm).toBeCloseTo(0.2, 6);
+        expect(data.history[1].force[0]).toBeCloseTo(0, 5);
+        expect(data.history[3].force[0]).toBeCloseTo(-220.321, 2);
+        expect(data.history.at(-1).force[0]).toBeCloseTo(0, 5);
+        for (let k = 0; k < 3; k++) await view.getByRole('slider').press('ArrowLeft');
+        await view.screenshot({ path: test.info().outputPath('gap.png') });
+        await view.getByText('大回転の姿勢検査の例を入力').click();
+        const move = JSON.parse(await field.inputValue());
+        move.pivot = [20.2, 5, 5];
+        await field.fill(JSON.stringify(move));
+        await run.click();
+        await expect(view.getByText('姿勢検査完了')).toBeVisible();
+        const scan = await read();
+        await writeFile(test.info().outputPath('poses.json'), JSON.stringify(scan));
+        expect(scan.history[1].pairs[0].intersectionMm3).toBeCloseTo(96, 4);
+        expect(scan.history.at(-1).pairs[0].distanceMm).toBeCloseTo(0.2, 6);
+        await view.locator('section summary').nth(1).click();
+        await view.screenshot({ path: test.info().outputPath('poses.png') });
+        return;
+      }
+      if (sleeve) {
+        const panel = surface.locator('.simulation-strength-study');
+        await panel.getByText('現在の条件で独立再メッシュ・安全率', { exact: true }).click();
+        const view = panel.getByText('組立STEPの界面解析').locator('..');
+        await panel.getByText('組立STEPの界面解析').click();
+        await view.getByLabel('組立界面条件').fill(
+          JSON.stringify({
+            path: [0, 1, 3, 6.2, 0].map((z) => [0.001, 0, z]),
+            maxPenetration: 0.001,
+            interfaces: [
+              { law: 'friction', mu: 0.2, gap: 0, kn: 10000, kt: 5000, largeSliding: true },
+            ],
+          }),
+        );
+        await view.getByRole('button', { name: '組立解析を実行' }).click();
+        await expect(view.getByText('組立解析完了')).toBeVisible();
+        const out = JSON.parse(
+          decodeURIComponent((await view.getByRole('link').getAttribute('href'))!.split(',')[1]!),
+        );
+        await writeFile(test.info().outputPath('sleeve.json'), JSON.stringify(out));
+        const [first, slide, , open, again] = out.history;
+        expect(slide.force[2]).toBeGreaterThan(0);
+        expect(Math.max(...open.masterTriangles)).toBe(-1);
+        expect(Math.hypot(...open.force)).toBeLessThan(1e-5);
+        expect(again.force[0]).toBeCloseTo(first.force[0], 4);
+        expect(Math.abs(open.balanceResidualNmm)).toBeLessThan(1e-5);
+        await view.getByRole('slider').press('Home');
+        await view.getByRole('slider').press('ArrowRight');
+        await view.screenshot({ path: test.info().outputPath('sleeve.png') });
+        return;
+      }
       const button = (name: string) => surface.getByRole('button', { name, exact: true });
       await button('Find bond candidates').click();
-      await expect(surface.getByRole('list', { name: 'Bond candidates' })).toContainText('64 mm²');
+      await expect(surface.getByRole('list', { name: 'Bond candidates' })).toContainText(
+        process.env.CAD_FRONT_SERIES ? '16 mm²' : '64 mm²',
+      );
       await button('Take').and(surface.locator('button:enabled')).first().click();
       const taken = surface.getByRole('list', { name: 'Bonds taken' }).getByRole('listitem');
       await expect(taken).toHaveCount(1);
@@ -3655,6 +4347,394 @@ for (const conformal of ['chain', true, false])
         await panel
           .getByText('現在の条件で独立再メッシュ・安全率', { exact: true })
           .click({ timeout: 180000 });
+        if (process.env.CAD_WALL_CHECK && !chain) {
+          const view = panel.getByText('STEPの最小肉厚', { exact: true }).locator('..');
+          await panel.getByText('STEPの最小肉厚', { exact: true }).click();
+          for (const label of ['CAD変換誤差', '数値誤差', '製造公差']) {
+            await view.getByLabel(label + ' (mm)').fill('0.001');
+          }
+          const input = view.getByLabel('必要肉厚 (mm)');
+          for (const [value, expected] of [
+            ['3.99', 'conditional'],
+            ['4.01', 'thin-sample'],
+          ] as const) {
+            await input.fill(value);
+            await expect(view.getByText('肉厚検査JSON')).toHaveCount(0);
+            await view.getByText('STEPを送信して肉厚を検査').click();
+            await expect(view.getByText('肉厚検査完了')).toBeVisible();
+            const url = await view.getByText('肉厚検査JSON').getAttribute('href');
+            const data = JSON.parse(decodeURIComponent(url!.split(',')[1]!));
+            await writeFile(
+              test.info().outputPath('wall-' + value + '.json'),
+              JSON.stringify(data),
+            );
+            expect(data.measuredUpperMm).toBeCloseTo(4, 8);
+            expect(data.status).toBe(expected);
+            expect(data.conditionalLowerMm).toEqual(expected === 'conditional' ? 3.99 : null);
+            if (expected === 'conditional')
+              await view.screenshot({ path: test.info().outputPath('wall.png') });
+          }
+          await panel.getByText('STEPの最小肉厚', { exact: true }).click();
+          if (!process.env.CAD_SLIDE_CHECK) {
+            expect(errors).toEqual([]);
+            return;
+          }
+        }
+        if (process.env.CAD_SLIDE_CHECK && !chain) {
+          const view = panel.getByText('組立STEPの界面解析').locator('..');
+          await panel.getByText('組立STEPの界面解析').click();
+          const field = view.getByLabel('組立界面条件');
+          const config = JSON.parse(await field.inputValue());
+          if (process.env.CAD_FRONT_SERIES) {
+            test.setTimeout(process.env.CAD_SECTOR_SERIES ? 3800000 : 2100000);
+            const sector = !!process.env.CAD_SECTOR_SERIES;
+            const jointRefinement = !!process.env.CAD_REFINE_BOTH && !sector;
+            const fit = sector || jointRefinement || !!process.env.CAD_FIT_CAPS;
+            const ratio = fit ? 0.1 : 0.34;
+            const sizes = sector
+              ? [0.5, 0.4, 0.35]
+              : jointRefinement
+                ? [4 / 6, 0.5, 0.4]
+                : fit
+                  ? [0.5, 4 / 9, 0.4]
+                  : [0.65, 0.6, 0.55];
+            for (const [level, h] of sizes.entries()) {
+              for (const [label, value] of [
+                ['Smallest element size (mm)', h * ratio],
+                ['Element size (mm)', h],
+              ] as const) {
+                const input = surface.getByLabel(label, { exact: true });
+                await input.fill(String(value));
+                await input.press('Enter');
+              }
+              if (!(await field.isVisible())) {
+                if (!(await panel.getByText('組立STEPの界面解析').isVisible()))
+                  await panel
+                    .getByText('現在の条件で独立再メッシュ・安全率', { exact: true })
+                    .click();
+                await panel.getByText('組立STEPの界面解析').click();
+              }
+              await field.fill(
+                JSON.stringify({
+                  path: [
+                    ...Array.from({ length: 17 }, (_, i) => (i * 0.003) / 16),
+                    0.006,
+                    0.009,
+                    0.012,
+                  ].map((x) => [x, 0, 0]),
+                  bulkPhase: {
+                    bonded: true,
+                    source: 'synthetic',
+                    seedQuadrature: sector ? 3 : 4,
+                    ...(sector
+                      ? {
+                          sweepMesh: {
+                            kind: 'sector',
+                            band: 30 + level * 2,
+                            angles: 9 + level,
+                            core: 3 + level,
+                            ligament: 5 + level,
+                          },
+                        }
+                      : fit
+                        ? { alignedBoxes: true, fitCaps: true }
+                        : { refineSeed: true }),
+                    ...(jointRefinement ? { axialSizeMm: 8 / (8 + level * 4) } : {}),
+                    GcNPerMm: [0.02, 0.03],
+                    lengthMm: 1.5,
+                    seeds: [
+                      { centerMm: [6, 2, 2], normal: [1, 0, 0], radiusMm: 1.9, halfWidthMm: 0.7 },
+                    ],
+                  },
+                  interfaces: [],
+                  interfaceRefinements: 0,
+                  maxPenetration: 0.01,
+                }),
+              );
+              await view.getByRole('button', { name: '組立解析を実行' }).click();
+              await expect(view.getByText('母材進展計算完了')).toBeVisible({
+                timeout: sector ? 1190000 : 590000,
+              });
+              const href = await view.getByText('母材進展JSON').getAttribute('href');
+              const data = JSON.parse(decodeURIComponent(href!.split(',')[1]!));
+              expect(data.size).toBeCloseTo(h, 10);
+              expect(data.minSize).toBeCloseTo(h * ratio, 10);
+              expect(data.history).toHaveLength(20);
+              expect(data.safety).toBeNull();
+              await writeFile(test.info().outputPath('front-' + h + '.json'), JSON.stringify(data));
+            }
+            await view.screenshot({ path: test.info().outputPath('front.png') });
+            expect(errors).toEqual([]);
+            return;
+          }
+          if (process.env.CAD_PRISM_SERIES) {
+            test.setTimeout(2000000);
+            const travel = [
+              0, 0.002, 0.004, 0.005, 0.0052, 0.00525, 0.0053, 0.00535, 0.0054, 0.00545, 0.0055,
+              0.0056, 0.006,
+            ];
+            const gate = process.env.CAD_PRISM_GATE === '1';
+            const levels = [1.55, 1.4, 1.25];
+            for (const [level, h] of (gate ? [1.25] : levels).entries()) {
+              for (const [label, value] of [
+                ['Smallest element size (mm)', h * 0.1],
+                ['Element size (mm)', h],
+              ] as const) {
+                const input = surface.getByLabel(label, { exact: true });
+                await input.fill(String(value));
+                await input.press('Enter');
+              }
+              if (!(await field.isVisible())) {
+                if (!(await panel.getByText('組立STEPの界面解析').isVisible()))
+                  await panel
+                    .getByText('現在の条件で独立再メッシュ・安全率', { exact: true })
+                    .click();
+                await panel.getByText('組立STEPの界面解析').click();
+              }
+              await field.fill(
+                JSON.stringify({
+                  path: travel.map((x) => [x, 0, 0]),
+                  bulkPhase: {
+                    bonded: true,
+                    source: 'synthetic',
+                    GcNPerMm: [0.2, 0.3],
+                    lengthMm: 4,
+                    forceSpectrum: true,
+                    spectrumRangeMm: [0.00199, 0.00601],
+                    seedQuadrature: 3,
+                    ...(gate
+                      ? {
+                          sweepSeries: {
+                            kind: 'prism',
+                            levels: levels.map((size, idx) => ({
+                              size,
+                              minSize: 0.1 * size,
+                              band: 6 + idx,
+                            })),
+                            coarseIndices: [0, 1, 2, 3, 5, 7, 9, 11, 12],
+                          },
+                        }
+                      : { sweepMesh: { kind: 'prism', band: 6 + level } }),
+                    seeds: [
+                      { centerMm: [10, 4, 4], normal: [1, 0, 0], radiusMm: 3.95, halfWidthMm: 2.8 },
+                    ],
+                  },
+                }),
+              );
+              await view.getByRole('button', { name: '組立解析を実行' }).click();
+              await expect(view.getByText('母材進展計算完了')).toBeVisible({
+                timeout: gate ? 1190000 : 590000,
+              });
+              const href = await view.getByText('母材進展JSON').getAttribute('href');
+              const data = JSON.parse(decodeURIComponent(href!.split(',')[1]!));
+              await writeFile(test.info().outputPath('prism-' + h + '.json'), JSON.stringify(data));
+              expect(data.size).toBeCloseTo(h, 10);
+              expect(data.history).toHaveLength(travel.length);
+              expect(data.safety).toBeNull();
+              expect(data.stabilityWindow).not.toBeNull();
+              const [left, right] = data.stabilityWindow.indices;
+              expect(data.history[left].trialWork.spectrum.lowerNPerMm).toBeGreaterThan(0);
+              expect(data.history[right].trialWork.spectrum.trialNPerMm).toBeLessThan(0);
+              await view.getByLabel(/荷重段階/).fill(String(right));
+              await expect(view.getByText(/損傷が進む負の方向を検出/)).toBeVisible();
+              if (gate) {
+                expect(data.series.accepted).toBe(true);
+                expect(data.series.records.map((s: unknown[]) => s.length)).toEqual([3, 3]);
+                expect(data.series.travelMm).toEqual([0.00535, 0.0054]);
+                expect(data.series.numericalLimitN).toBeCloseTo(62.409, 2);
+                await expect(view.getByText(/荷重制御での数値上の不安定化限界/)).toBeVisible();
+                await view
+                  .getByText('母材進展JSON')
+                  .evaluate((el) => el.scrollIntoView({ block: 'end' }));
+                await page.screenshot({ path: test.info().outputPath('limit.png') });
+                await view
+                  .getByRole('img', { name: '母材の節点損傷分布' })
+                  .evaluate((el) => el.scrollIntoView({ block: 'center' }));
+                await page.screenshot({ path: test.info().outputPath('damage.png') });
+              }
+            }
+            await view.getByLabel('回転角').press('ArrowRight');
+            await view.screenshot({ path: test.info().outputPath('prism.png') });
+            expect(errors).toEqual([]);
+            return;
+          }
+          if (process.env.CAD_BULK_CHECK) {
+            const travel = bracket
+              ? [
+                  0,
+                  0.002,
+                  ...Array.from({ length: 33 }, (_, i) => 0.004 + i * (0.002 / 32)),
+                  0.008,
+                  0.01,
+                  0.012,
+                  0.014,
+                  0.016,
+                ]
+              : Array.from({ length: 9 }, (_, i) => 0.002 * i);
+            await field.fill(
+              JSON.stringify({
+                path: travel.map((x) => [x, 0, 0]),
+                bulkPhase: {
+                  bonded: true,
+                  source: 'synthetic',
+                  GcNPerMm: [0.2, 0.3],
+                  lengthMm: 4,
+                  forceSpectrum: true,
+                  ...(bracket ? { spectrumRangeMm: [0.00556249, 0.00562501] } : {}),
+                  seedQuadrature: 4,
+                  seeds: [
+                    { centerMm: [10, 4, 4], normal: [1, 0, 0], radiusMm: 3.95, halfWidthMm: 2.8 },
+                  ],
+                },
+              }),
+            );
+            await view.getByRole('button', { name: '組立解析を実行' }).click();
+            await expect(view.getByText('母材進展計算完了')).toBeVisible({ timeout: 500000 });
+            const link = view.getByText('母材進展JSON');
+            const data = JSON.parse(
+              decodeURIComponent((await link.getAttribute('href'))!.split(',')[1]!),
+            );
+            expect(data.history).toHaveLength(travel.length);
+            if (bracket) {
+              expect(data.stabilityWindow.indices).toEqual([27, 28]);
+              expect(data.unstableFractureN).toBeNull();
+              await view.getByLabel(/荷重段階/).fill('28');
+            }
+            await expect(view.getByText(/荷重制御の最小固有値/)).toBeVisible();
+            for (const state of bracket ? data.history.slice(27, 29) : data.history.slice(1)) {
+              expect(Number.isFinite(state.trialWork.spectrum.minEigenNmm)).toBe(true);
+            }
+            expect(data.safety).toBeNull();
+            expect(data.history.at(-1).damageVolumeMm3).toBeGreaterThan(
+              data.history[0].damageVolumeMm3,
+            );
+            await writeFile(test.info().outputPath('bulk.json'), JSON.stringify(data));
+            await view.getByLabel('回転角').press('ArrowRight');
+            await view.getByLabel(/荷重段階/).press('ArrowLeft');
+            await view.getByRole('img', { name: '母材の節点損傷分布' }).scrollIntoViewIfNeeded();
+            await view.screenshot({ path: test.info().outputPath('bulk.png') });
+            return;
+          }
+          config.interfaces[0] = {
+            ...config.interfaces[0],
+            law: 'friction',
+            mu: 0.2,
+            largeSliding: true,
+          };
+          config.substeps = process.env.CAD_INCREMENT_CHECK ? 16 : 1;
+          config.release = {
+            index: 4 * config.substeps - 1,
+            dtSeconds: 2e-8,
+            steps: 200,
+            coatingMode: { frequencyHz: 500000, dampingRatio: 0.15 },
+          };
+          config.path = [
+            [-0.001, 0, 0],
+            [-0.001, 0.001, 0],
+            [-0.001, 4.1, 0],
+            [-0.001, 9, 0],
+            [-0.001, 10.1, 0],
+            [-0.001, 0, 0],
+          ];
+          await field.fill(JSON.stringify(config));
+          const downloaded = page.waitForEvent('download');
+          await view.getByRole('button', { name: '組立条件を保存' }).click();
+          const settings = test.info().outputPath('contact-settings.json');
+          await (await downloaded).saveAs(settings);
+          await field.fill('{}');
+          const uploader = view.getByLabel('組立条件を読込');
+          await uploader.setInputFiles({
+            name: 'wrong.json',
+            mimeType: 'application/json',
+            buffer: Buffer.from(
+              JSON.stringify({
+                format: 'cad-assembly/v1',
+                binding: 'different',
+                conditions: config,
+              }),
+            ),
+          });
+          await expect(view.getByText(/組立条件の形式/)).toBeVisible();
+          await expect(field).toHaveValue('{}');
+          await uploader.setInputFiles(settings);
+          await expect(view.getByText(/組立条件を復元/)).toBeVisible();
+          expect(JSON.parse(await field.inputValue())).toEqual(config);
+          await view.getByRole('button', { name: '組立解析を実行' }).click();
+          await expect(view.getByText('組立解析完了')).toBeVisible();
+          const output = JSON.parse(
+            decodeURIComponent((await view.getByRole('link').getAttribute('href'))!.split(',')[1]!),
+          );
+          await writeFile(test.info().outputPath('slide.json'), JSON.stringify(output));
+          expect(output.releaseMotion.history).toHaveLength(201);
+          expect(output.releaseMotion.history.at(-1).coating.dissipatedNmm).toBeGreaterThan(0);
+          expect(output.releaseMotion.history[100].kineticNmm).toBeGreaterThan(0);
+          expect(output.releaseMotion.safety).toBeNull();
+          const [initial, stick, partial, edge, open, again] = output.history.filter(
+            (r: { substep: number }) => r.substep === config.substeps,
+          );
+          expect(output.history).toHaveLength(config.path.length * config.substeps);
+          expect(stick.force[1]).toBeGreaterThan(0);
+          expect(partial.force[1]).toBeCloseTo(-0.2 * partial.force[0], 4);
+          expect(open.frictionWork).toBeGreaterThan(0);
+          expect(Math.abs(open.balanceResidualNmm)).toBeLessThan(1e-6);
+          expect(output.safety).toBeNull();
+          expect(initial.force[0]).toBeLessThan(partial.force[0]);
+          expect(partial.force[0]).toBeLessThan(0);
+          expect(partial.force[0]).toBeLessThan(edge.force[0]);
+          expect(edge.force[0]).toBeLessThan(0);
+          expect(Math.max(...edge.masterTriangles)).toBeGreaterThanOrEqual(0);
+          expect(Math.max(...open.masterTriangles)).toBe(-1);
+          expect(open.force[0]).toBeCloseTo(0, 4);
+          if (config.substeps === 1) expect(again.force[0]).toBeCloseTo(initial.force[0], 4);
+          else {
+            expect(again.force[1]).toBeLessThan(0);
+            expect(Math.abs(again.force[0] / initial.force[0] - 1)).toBeLessThan(0.001);
+            expect(Math.abs(open.backwardFrictionWork / open.frictionWork - 1)).toBeLessThan(0.02);
+          }
+          await view.getByRole('slider').press('Home');
+          for (let i = 1; i < 3 * config.substeps; i++)
+            await view.getByRole('slider').press('ArrowRight');
+          await view.getByRole('button', { name: '界面を90度回転' }).click();
+          await view
+            .getByRole('img', { name: '界面節点の等角投影' })
+            .evaluate((el) => el.scrollIntoView({ block: 'center' }));
+          await page.screenshot({ path: test.info().outputPath('interface.png') });
+          await view.screenshot({ path: test.info().outputPath('slide.png') });
+          if (process.env.CAD_FRONT_CHECK) {
+            delete config.release;
+            config.substeps = 1;
+            config.interfaceRefinements = 2;
+            config.machineNPerMm = 0;
+            config.stabilityModes = true;
+            config.interfaces[0] = {
+              ...config.interfaces[0],
+              law: 'cohesive',
+              largeSliding: false,
+              crack: { center: [20, 2, 2], radius: 1.8 },
+            };
+            config.path = [0, 0.003, 0.007, 0.025, 0.065].map((d) => [d, 0, 0]);
+            await field.fill(JSON.stringify(config));
+            await view.getByRole('button', { name: '組立解析を実行' }).click();
+            await expect(view.getByText('組立解析完了')).toBeVisible();
+            const crack = JSON.parse(
+              decodeURIComponent(
+                (await view.getByRole('link').getAttribute('href'))!.split(',')[1]!,
+              ),
+            );
+            await writeFile(test.info().outputPath('front.json'), JSON.stringify(crack));
+            expect(crack.history[0].crackFront.length).toBeGreaterThan(0);
+            expect(crack.history.at(-1).growthArea).toBeGreaterThan(0);
+            await view.getByRole('slider').press('Home');
+            await view.screenshot({ path: test.info().outputPath('front.png') });
+            expect(crack.history[2].directionalWork.spectrum.status).toBe('negative witness');
+            expect(crack.forceControl.unstableFractureN).toBeNull();
+            expect(crack.forceControl.machine.negativeInterval).not.toBeNull();
+            await view.getByRole('slider').press('ArrowRight');
+            await view.getByRole('slider').press('ArrowRight');
+            await view.screenshot({ path: test.info().outputPath('work.png') });
+          }
+          return;
+        }
         for (const [label, value] of [
           ['降伏耐力 MPa', '275'],
           ['脆性引張強度 MPa', '340'],
@@ -3678,10 +4758,21 @@ for (const conformal of ['chain', true, false])
           timeout: 400000,
         });
         await expect(panel.getByRole('status')).toHaveText('解析完了');
+        if (chain) {
+          const rows = panel.locator('fieldset').filter({ hasText: '界面剥離開始' });
+          await expect(rows).toHaveCount(2);
+          for (const row of await rows.all()) {
+            await row.getByLabel('強度データの種別').selectOption('synthetic');
+            for (const [i, v] of ['0.1', '20', '15', '23', 'synthetic', 'dry'].entries())
+              await row.locator('input').nth(i).fill(v);
+            await row.getByRole('checkbox').check();
+          }
+        }
         const link = panel.getByRole('link');
         const data = JSON.parse(
           decodeURIComponent((await link.getAttribute('href'))!.split(',')[1]),
         );
+        if (chain) expect(data.interfaces[0].series.at(-1).normalMPa).toBeGreaterThan(0);
         await writeFile(
           test.info().outputPath('joint-strength.json'),
           JSON.stringify(data, null, 2),
@@ -3690,6 +4781,108 @@ for (const conformal of ['chain', true, false])
         await page.screenshot({ path: test.info().outputPath('editor.png') });
         await panel.screenshot({ path: test.info().outputPath('panel.png') });
         if (chain) {
+          await panel.getByText('接触・き裂の対照試験').click();
+          for (const [label, pattern] of [
+            ['部分接触の例', /滑り 20.00 MPa/],
+            ['初期き裂の例', /進展開始倍率 4.193/],
+          ] as const) {
+            await panel.getByRole('button', { name: label }).click();
+            await panel.getByRole('button', { name: '対照計算を実行' }).click();
+            await expect(panel).toContainText(pattern);
+            await page.screenshot({ path: test.info().outputPath(label + '.png') });
+          }
+          if (process.env.CAD_NOTCH_CHECK) {
+            await panel.getByRole('button', { name: 'AS4/PEEK 層間剥離試験' }).click();
+            await panel.getByRole('button', { name: '対照計算を実行' }).click();
+            const region = panel.getByRole('region', { name: '層間剥離照合' });
+            await expect(region).toContainText('149.73 N');
+            const saved = await panel.getByText('対照条件と結果を保存').getAttribute('href');
+            const comparison = JSON.parse(decodeURIComponent(saved!.split(',')[1]!));
+            expect(comparison.laminate.cases).toHaveLength(5);
+            for (const row of comparison.laminate.cases) {
+              expect(row.converged).toBe(true);
+              expect(row.safety).toBeNull();
+              expect(row.levels).toHaveLength(3);
+            }
+            await writeFile(test.info().outputPath('laminate.json'), JSON.stringify(comparison));
+            await region.scrollIntoViewIfNeeded();
+            await page.screenshot({ path: test.info().outputPath('laminate.png') });
+            await panel.getByRole('button', { name: 'PMMA切欠き試験' }).click();
+            await panel.getByRole('button', { name: '対照計算を実行' }).click();
+            const preview = panel.getByRole('region', { name: 'PMMA切欠き照合' });
+            await expect(preview).toContainText('旧鋭角形状のピーク安全率は保留', {
+              timeout: 400000,
+            });
+            const url = await panel.getByText('対照条件と結果を保存').getAttribute('href');
+            const report = JSON.parse(decodeURIComponent(url!.split(',')[1]!));
+            expect(report.safety).toBeNull();
+            expect(report.notch.specimens).toHaveLength(10);
+            expect(report.notch.dcb).toHaveLength(8);
+            for (const r of report.notch.dcb) {
+              expect(r.loadConverged).toBeTruthy();
+              expect(r.safety).toBeNull();
+            }
+            await preview.getByText('DCB試験片の破壊荷重と進展開始角の照合').click();
+            await expect(preview).toContainText('幅150 mm');
+            for (const r of report.notch.specimens) expect(r.converged).toBeTruthy();
+            await writeFile(test.info().outputPath('notch.json'), JSON.stringify(report));
+            await preview.screenshot({ path: test.info().outputPath('notch.png') });
+          }
+          await panel.getByText('接触・き裂の対照試験').click();
+          await panel.getByText('組立STEPの界面解析').click();
+          await panel.getByRole('button', { name: '組立解析を実行' }).click();
+          await expect(panel.getByText('組立解析完了')).toBeVisible();
+          const history = JSON.parse(
+            decodeURIComponent(
+              (await panel.getByText('組立履歴JSON').getAttribute('href'))!.split(',')[1]!,
+            ),
+          );
+          expect(history.history).toHaveLength(3);
+          await writeFile(test.info().outputPath('assembly.json'), JSON.stringify(history));
+          await panel.getByRole('img', { name: '界面節点の等角投影' }).scrollIntoViewIfNeeded();
+          await page.screenshot({ path: test.info().outputPath('assembly.png') });
+          if (process.env.CAD_SWEEP_CHECK) {
+            const field = panel.getByLabel('組立界面条件');
+            const original = await field.inputValue();
+            for (const mode of ['crack', 'friction']) {
+              const settings = JSON.parse(original);
+              if (mode === 'crack') {
+                settings.interfaces[0].crack = { center: [20, 2, 2], radius: 1.8 };
+                settings.path = [
+                  [0.003, 0, 0],
+                  [0.007, 0, 0],
+                  [0.025, 0, 0],
+                  [0.065, 0, 0],
+                ];
+              } else {
+                Object.assign(settings.interfaces[0], { law: 'friction', mu: 0.01 });
+                settings.path = [
+                  [-0.001, 0, 0],
+                  [-0.001, 0.002, 0],
+                  [0.001, 0.002, 0],
+                  [-0.001, 0.002, 0],
+                ];
+              }
+              await field.fill(JSON.stringify(settings));
+              await panel.getByRole('button', { name: '組立解析を実行' }).click();
+              await expect(panel.getByText('組立解析完了')).toBeVisible({ timeout: 300000 });
+              const historyFile = JSON.parse(
+                decodeURIComponent(
+                  (await panel.getByText('組立履歴JSON').getAttribute('href'))!.split(',')[1]!,
+                ),
+              );
+              await writeFile(test.info().outputPath(mode + '.json'), JSON.stringify(historyFile));
+              if (mode === 'crack') expect(historyFile.history[3].growthArea).toBeGreaterThan(0);
+              else {
+                expect(historyFile.history[1].slip.some(Boolean)).toBeTruthy();
+                expect(Math.abs(historyFile.history[2].force[0])).toBeLessThan(0.0001);
+                expect(historyFile.history[3].force[0]).toBeLessThan(0);
+              }
+              await panel.getByRole('img', { name: '界面節点の等角投影' }).scrollIntoViewIfNeeded();
+              await page.screenshot({ path: test.info().outputPath(mode + '.png') });
+            }
+          }
+          await panel.getByText('組立STEPの界面解析').click();
           expect(data.holds).toEqual([]);
           expect(data.byMaterial).toHaveLength(2);
           for (const m of data.byMaterial)
@@ -3702,12 +4895,39 @@ for (const conformal of ['chain', true, false])
                 7,
               );
             }
+          if (process.env.CAD_SWEEP_CHECK) {
+            await panel.getByText('曲面STEPのサーバー解析').click();
+            await panel.getByText('X軸に並ぶ一定断面の接合をスイープ分割して再解析').click();
+            await expect(panel.getByRole('status')).toHaveText('解析完了', { timeout: 480000 });
+            const swept = JSON.parse(
+              decodeURIComponent((await link.getAttribute('href'))!.split(',')[1]!),
+            );
+            await writeFile(test.info().outputPath('sweep.json'), JSON.stringify(swept));
+            expect(swept.holds).toEqual([]);
+            expect(swept.interfaces).toHaveLength(2);
+            for (const i of swept.interfaces) {
+              expect(i.multiplier).toBeCloseTo(20 / 7.8125, 5);
+              expect(i.factor).toBeNull();
+            }
+            await panel
+              .getByText(/標本から推定した開始安全率/)
+              .first()
+              .scrollIntoViewIfNeeded();
+            await page.screenshot({ path: test.info().outputPath('sweep.png') });
+          }
           await panel.getByLabel('Soft steel 降伏耐力 MPa').fill('170');
           const changed = JSON.parse(
             decodeURIComponent((await link.getAttribute('href'))!.split(',')[1]),
           );
           expect(changed.yield.factor).toBeUndefined();
           expect(data.joint.perBond).toHaveLength(2);
+          for (const l of data.levels)
+            for (const peak of l.boundaryAudit.joint.peaks) {
+              expect(peak.resultant.displacementJumpMm).toBeLessThan(1e-8);
+              expect(peak.resultant.tractionImbalanceN).toBeLessThan(10);
+              for (const f of peak.resultant.forceN)
+                expect(Math.abs(Math.abs(f[0]) - 500)).toBeLessThan(10);
+            }
           for (const l of data.levels) {
             expect(l.metrics['reaction-force']).toBeCloseTo(500, 3);
             expect(l.metrics['max-displacement']).toBeCloseTo((7.8125 * 80) / 210000, 4);

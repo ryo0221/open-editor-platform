@@ -51,6 +51,31 @@ it('requires all checks on every mesh, unchanged boundary and convergence of bot
   expect(result(true).brittle.factor).toBeUndefined();
   expect(result().yield.factor).toBe(3);
   expect(result().brittle.factor).toBe(4);
+  const fixedInput = result().input;
+  run.supportOverride = {
+    kind: 'sin2-cylindrical-spring',
+    localAxis: 'Z',
+    peakNPerMm3: 50000,
+  };
+  expect(result().input).not.toBe(fixedInput);
+  expect(result().supportOverride).toEqual(run.supportOverride);
+  const fixed = doc.constraints[0]!;
+  if (fixed.kind !== 'fixed') throw Error();
+  fixed.targets.push(structuredClone(fixed.targets[0]!));
+  study.convergence.tolerance = 0.02;
+  run.levels[0]!.trace![4] = 122.42;
+  expect(result().brittle.factor).toBeUndefined();
+  run.levels[2]!.trace![4] = 0;
+  expect(result().changes[1]).toBeNull();
+  run.levels[2]!.trace![4] = 120;
+  study.convergence.tolerance = 0.01;
+  run.levels[0]!.trace![4] = 130;
+  expect(result().brittle.factor).toBeUndefined();
+  expect(result().holds).toContain('複数円筒面の分布ばね支持で連続2段の収束未確認');
+  run.levels[0]!.trace![4] = 120;
+  expect(result().brittle.factor).toBe(4);
+  fixed.targets.pop();
+  delete run.supportOverride;
   const first = run.levels[0]!;
   first.boundaryAudit!.deviation = 0.01;
   expect(result().yield.factor).toBeUndefined();
@@ -65,8 +90,20 @@ it('requires all checks on every mesh, unchanged boundary and convergence of bot
     bulk: { vm: 100, principal: 120, minimum: -100 },
     seam: { vm: 75, principal: 80, minimum: -1 },
   };
+  const balanced = {
+    owners: [0, 1],
+    forceN: [
+      [500, 0, 0],
+      [-500, 0, 0],
+    ],
+    areaMm2: 64,
+    tractionImbalanceN: 0,
+    displacementJumpMm: 0,
+    quadraturePoints: 42,
+  };
   for (const level of run.levels)
     level.boundaryAudit!.joint = {
+      peaks: [{ vm: 75, principal: 80, resultant: balanced }],
       domains: [domain, domain],
       hash: 'second',
       area: 64,
@@ -78,6 +115,20 @@ it('requires all checks on every mesh, unchanged boundary and convergence of bot
   expect(result().joint?.yield.factor).toBe(4);
   expect(result().joint?.brittle.factor).toBe(6);
   const joint = run.levels[2]!.boundaryAudit!.joint!;
+  const peak = joint.peaks![0]!;
+  peak.resultant = {
+    ...balanced,
+    forceN: [
+      [500, 0, 0],
+      [500, 0, 0],
+    ],
+  };
+  expect(result().joint?.yield.factor).toBeUndefined();
+  peak.resultant = { ...balanced, displacementJumpMm: 1e-4 };
+  expect(result().joint?.yield.factor).toBeUndefined();
+  delete peak.resultant;
+  expect(result().joint?.yield.factor).toBeUndefined();
+  peak.resultant = balanced;
   run.levels[2]!.trace![5] = -100;
   expect(result().joint?.brittle.factor).toBe(6);
   run.levels[2]!.trace![5] = 0;
@@ -100,8 +151,8 @@ it('requires all checks on every mesh, unchanged boundary and convergence of bot
     j.domains = [domain, domain, domain];
     j.hashes = ['second', 'third'];
     j.peaks = [
-      { vm: 75, principal: 80 },
-      { vm: 10, principal: 20 },
+      { vm: 75, principal: 80, resultant: balanced },
+      { vm: 10, principal: 20, resultant: balanced },
     ];
   }
   expect(result().joint?.brittle.factor).toBe(6);

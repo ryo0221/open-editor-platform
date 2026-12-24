@@ -13,24 +13,29 @@ import gmsh as g
 import numpy as np
 
 
-def solve(data, actions, pose=None):
+def solve(data, actions, pose=None, refine=False, collar=None):
     request = dict(
         bytes=base64.b64encode(data).decode(),
         hash="sha256:" + hashlib.sha256(data).hexdigest(),
         size=2,
-        minSize=1.2,
+        minSize=0.45 if refine else 1.2,
+        refineFixedRim=refine,
         material=dict(youngsModulus=196000, poissonsRatio=0, density=7.85e-9),
         tolerance=1e-9,
         iterations=10000,
         actions=actions,
         compare=True,
     )
+    if collar is not None:
+        request["collar"] = collar
+        request["sweepZ"] = True
     if pose:
         request["placement"] = pose
     return json.loads(
         subprocess.check_output(
             [sys.executable, Path(__file__).with_name("study-step.py")],
             input=json.dumps(request),
+            stderr=subprocess.PIPE,
             text=True,
         )
     )
@@ -74,6 +79,73 @@ class Pose(unittest.TestCase):
             np.testing.assert_allclose(
                 np.add(row["appliedMoment"], row["reactionMoment"]), 0, atol=1e-5
             )
+
+    def test_changed_bore_reselection(self):
+        self.check_seat(4.5, False)
+
+    def test_thin_seat_reselection(self):
+        self.check_seat(3.25, True)
+
+    def test_stepped_collar(self):
+        self.check_seat(4.5, False, collar=50000)
+
+    def check_seat(self, radius, refine, collar=None):
+        with tempfile.TemporaryDirectory() as temp:
+            g.initialize()
+            try:
+                g.option.setNumber("General.Terminal", 0)
+                occ = g.model.occ
+                blank = occ.addBox(0, 0, 0, 20, 14, 6)
+                path = Path(temp) / "plate.step"
+                occ.synchronize()
+                g.write(str(path))
+                solid = path.read_bytes()
+                bore = occ.addCylinder(6, 7, -1, 0, 0, 8, 3)
+                seat = occ.addCylinder(6, 7, 3, 0, 0, 4, radius)
+                occ.cut([(3, blank)], [(3, bore), (3, seat)])
+                occ.synchronize()
+                g.write(str(path))
+                stepped = path.read_bytes()
+            finally:
+                g.finalize()
+            loads = [
+                dict(id="hole", kind="fixed", faces=[[6, 7, 3, 36 * np.pi]]),
+                dict(
+                    id="load",
+                    kind="force",
+                    value=[0, 0, -100],
+                    faces=[[10, 14, 3, 120]],
+                ),
+            ]
+            for data in (solid, stepped):
+                with self.assertRaises(subprocess.CalledProcessError) as error:
+                    solve(data, loads)
+                self.assertIn("missing or ambiguous face", error.exception.stderr)
+            loads[0]["faces"] = [
+                [6, 7, 1.5, 18 * np.pi],
+                [6, 7, 4.5, 6 * radius * np.pi],
+            ]
+            settings = Path(temp) / "loads.json"
+            settings.write_text(json.dumps(loads))
+            restored = json.loads(settings.read_text())
+            self.assertEqual(restored, loads)
+            result = solve(path.read_bytes(), restored, refine=refine, collar=collar)
+            self.assertIn("mapping", result)
+            for row in [result, *result["trials"]]:
+                if collar is not None:
+                    spans = sorted(row["collarSpans"].values())
+                    np.testing.assert_allclose(spans, [[0, 3], [3, 6]], atol=1e-5)
+                if refine and "error" in row:
+                    self.assertNotIn("vm", row)
+                    print(
+                        "held modified seat", row["limit"], row["shear"], row["error"]
+                    )
+                    continue
+                self.assertEqual(row["mapping"], result["mapping"])
+                np.testing.assert_allclose(row["reaction"], [0, 0, 100], atol=1e-5)
+                np.testing.assert_allclose(
+                    np.add(row["appliedMoment"], row["reactionMoment"]), 0, atol=1e-5
+                )
 
     def test_side_load(self):
         with tempfile.TemporaryDirectory() as temp:

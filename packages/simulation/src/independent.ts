@@ -47,13 +47,41 @@ function evaluate(
   const material = doc.materials.find((m) => m.id === doc.materialId);
   const last = levels.at(-1);
   const previous = levels.at(-2);
-  const changes = (['max-von-mises', 'principal', 'max-displacement'] as const).map((k) => {
-    const a = k === 'principal' ? previous?.trace?.[4] : previous?.metrics[k];
-    const b = k === 'principal' ? last?.trace?.[4] : last?.metrics[k];
-    if (a == null || b == null || !Number.isFinite(a) || !Number.isFinite(b)) return null;
-    return a === b ? 0 : Math.abs(a - b) / Math.max(Math.abs(a), Math.abs(b));
-  });
+  const changeAt = (index: number) => {
+    const previous = levels.at(index - 1);
+    const last = levels.at(index);
+    return (['max-von-mises', 'principal', 'max-displacement'] as const).map((k) => {
+      const a = k === 'principal' ? previous?.trace?.[4] : previous?.metrics[k];
+      const b = k === 'principal' ? last?.trace?.[4] : last?.metrics[k];
+      if (a == null || b == null || !Number.isFinite(a) || !Number.isFinite(b)) return null;
+      // Compare to the refined solution. A nonzero-to-zero step has no
+      // finite relative error and must hold the decision.
+      if (a === b) return 0;
+      if (b === 0) return null;
+      const change = Math.abs(a - b) / Math.abs(b);
+      return Number.isFinite(change) ? change : null;
+    });
+  };
+  const changes = changeAt(-1);
   const holds: string[] = [];
+  const supportFaces = doc.constraints.reduce(
+    (n, c) => n + (study.constraintIds.includes(c.id) && c.kind === 'fixed' ? c.targets.length : 0),
+    0,
+  );
+  if (
+    run.supportOverride &&
+    supportFaces > 1 &&
+    (levels.length < 3 ||
+      [...changes, ...changeAt(-2)].some(
+        (x) => x === null || x > Math.min(settings.tolerance, 0.02),
+      ))
+  )
+    holds.push('複数円筒面の分布ばね支持で連続2段の収束未確認');
+  if (
+    reference &&
+    JSON.stringify(reference.supportOverride) !== JSON.stringify(run.supportOverride)
+  )
+    holds.push('支持モデルが一致しません');
   if (values.cracked) holds.push('き裂あり。未き裂材の静的評価は適用できません');
   if (
     run.studyId !== study.id ||
@@ -92,6 +120,37 @@ function evaluate(
     }),
   );
   if (doc.bodies?.length || seam) {
+    const equilibrated = levels.every((l) => {
+      const peaks = l.boundaryAudit?.joint?.peaks;
+      return (
+        peaks?.length === doc.bonds?.length &&
+        peaks?.every(({ resultant: r }) => {
+          if (
+            !r ||
+            !Number.isFinite(r.displacementJumpMm) ||
+            r.displacementJumpMm < 0 ||
+            r.displacementJumpMm > 1e-8 ||
+            !Number.isFinite(r.tractionImbalanceN) ||
+            r.tractionImbalanceN < 0 ||
+            r.forceN.length !== 2 ||
+            !r.forceN.every((v) => v.length === 3 && v.every(Number.isFinite))
+          )
+            return false;
+          const [a, b] = r.forceN;
+          const imbalance = Math.hypot(...a!.map((x, i) => x + b![i]!));
+          const scale = Math.max(
+            l.metrics['reaction-force'] ?? 0,
+            Math.hypot(...a!),
+            Math.hypot(...b!),
+          );
+          return (
+            Math.abs(imbalance - r.tractionImbalanceN) <= 1e-8 * Math.max(1, scale) &&
+            imbalance <= Math.max(1e-6, Math.min(0.02, settings.tolerance) * scale)
+          );
+        })
+      );
+    });
+    if (!equilibrated) holds.push('接合面両側の積分力または変位の連続性が未確認');
     if (
       !doc.bodies?.length ||
       !doc.bonds?.length ||
@@ -111,6 +170,27 @@ function evaluate(
       jointChanges.some((v) => !Number.isFinite(v) || v > settings.tolerance)
     )
       holds.push('接合面の応力未確定');
+  }
+  if (reference && seam) {
+    const original = reference.levels.at(-1)?.boundaryAudit?.joint;
+    const samples = (joint: typeof original) => [
+      ...(joint?.peaks ?? []),
+      ...(joint?.domains ?? []).flatMap((d) => [d.bulk, d.seam]),
+    ];
+    const refs = samples(original),
+      current = samples(seam);
+    if (
+      !original ||
+      original.hash !== seam.hash ||
+      !refs.length ||
+      refs.length !== current.length ||
+      current.some((p, i) =>
+        (['vm', 'principal'] as const).some(
+          (k) => Math.abs(p[k] - refs[i]![k]) > settings.tolerance * Math.abs(refs[i]![k]),
+        ),
+      )
+    )
+      holds.push('接合面または各立体の境界誤差超過');
   }
   const boundary = compareBoundaries(reference ? [reference, run] : [run], settings.tolerance).at(
     -1,
@@ -290,7 +370,10 @@ function evaluate(
             ),
           }
         : undefined,
-    input: simulationInputHash(doc),
+    input:
+      simulationInputHash(doc) +
+      (run.supportOverride ? ':' + JSON.stringify(run.supportOverride) : ''),
+    supportOverride: run.supportOverride,
     source: doc.source,
     preparation: doc.preparation,
     overrides: doc.overrides,

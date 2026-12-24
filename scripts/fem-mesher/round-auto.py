@@ -204,41 +204,115 @@ def polygon(points):
     )
 
 
+class SetbackError(ValueError):
+    def __init__(self, message, details):
+        super().__init__(message)
+        self.details = details
+
+
+def arc_candidates(edge, mid, axis, cross, half):
+    """Extrema of absolute transverse offset on an axially clipped circular arc."""
+    import math
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+
+    curve = BRepAdaptor_Curve(edge.wrapped)
+    circle = curve.Circle()
+    origin = cq.Vector(circle.Location()) - mid
+    u = cq.Vector(circle.XAxis().Direction()).multiply(circle.Radius())
+    v = cq.Vector(circle.YAxis().Direction()).multiply(circle.Radius())
+    start, end = curve.FirstParameter(), curve.LastParameter()
+    angles = [start, end]
+
+    def roots(a, b, c):
+        length = math.hypot(a, b)
+        if not length or abs(c) > length + 1e-10:
+            return
+        phase = math.atan2(b, a)
+        delta = math.acos(max(-1, min(1, c / length)))
+        for base in [phase - delta, phase + delta]:
+            t = base + math.tau * math.ceil((start - base) / math.tau)
+            if t <= end:
+                angles.append(t)
+
+    for bound in [-half, half]:
+        roots(u.dot(axis), v.dot(axis), bound - origin.dot(axis))
+    roots(u.dot(cross), v.dot(cross), -origin.dot(cross))
+    roots(v.dot(cross), -u.dot(cross), 0)
+    for t in angles:
+        point = cq.Vector(curve.Value(t)) - mid
+        x = point.dot(axis)
+        if abs(x) <= half + 1e-9:
+            yield x, abs(point.dot(cross))
+
+
 def setback(inside, incident, radius):
-    """Measure the tangent setback available at each straight contour midpoint."""
-    worst = None
-    for e in inside:
-        a, b = incident[e]
-        if e.geomType() != "LINE" or any(f.geomType() != "PLANE" for f in (a, b)):
+    """Measure the tangent setback available over straight contours against polygonal trims."""
+    from line_setback import line_shortage
+
+    candidates=[]
+    unchecked=0
+    for edge_id,e in enumerate(inside):
+        a,b=incident[e]
+        if e.geomType()!="LINE" or any(f.geomType()!="PLANE" for f in (a,b)):
+            unchecked+=1
             continue
-        need = radius * np.tan(a.normalAt().getAngle(b.normalAt()) / 2)
-        mid = e.Center()
-        for face in (a, b):
-            normal = face.normalAt()
-            axis = e.tangentAt()
-            cross = normal.cross(axis)
-            distances = []
-            for other in face.Edges():
-                if other.isSame(e) or other.geomType() != "LINE":
+        need=radius*np.tan(a.normalAt().getAngle(b.normalAt())/2)
+        mid=e.Center()
+        axis=e.tangentAt()
+        half=e.Length()/2
+        for side,(face,neighbor) in enumerate(((a,b),(b,a))):
+            normal=face.normalAt()
+            cross=normal.cross(axis)
+            for trim_id,other in enumerate(face.Edges()):
+                if other.isSame(e):continue
+                data=dict(edgeIndex=edge_id,side=side,trimIndex=trim_id,
+                          faceCenterMm=face.Center().toTuple(),
+                          edgeEndsMm=[e.startPoint().toTuple(),e.endPoint().toTuple()])
+                if other.geomType()=="LINE":
+                    hit=line_shortage(e,other,normal,neighbor.normalAt(),radius)
+                    if hit:
+                        candidates.append(dict(data,**hit,kind="line"))
                     continue
-                p, q = other.startPoint() - mid, other.endPoint() - mid
-                x, y = p.dot(axis), q.dot(axis)
-                if x * y > 0 or abs(x - y) < 1e-9:
+                if other.geomType() in ("BEZIER", "BSPLINE"):
+                    from trim_setback import projected
+                    candidate=projected(other,mid,axis,cross,half)
+                    if not candidate:
+                        unchecked+=1
+                        continue
+                    options=[candidate]
+                    kind="spline"
+                elif other.geomType()=="CIRCLE":
+                    options=[(t,w,None) for t,w in arc_candidates(other,mid,axis,cross,half)]
+                    kind="circle"
+                else:
+                    unchecked+=1
                     continue
-                distance = abs((p + (q - p).multiply(x / (x - y))).dot(cross))
-                if distance > 1e-8:
-                    distances.append(distance)
-            if distances:
-                available = min(distances)
-                if need > available and (worst is None or need - available > worst[0]):
-                    worst = (need - available, available, mid.toTuple())
-    if worst:
-        short, width, point = worst
-        return f"断面幅 {width:.5g} mm、接線まで {short:.5g} mm 不足、位置 {tuple(round(v,5) for v in point)}"
+                for t,width,error in options:
+                    if width<need:
+                        candidates.append(dict(data,kind=kind,pointMm=(mid+axis.multiply(t)).toTuple(),
+                            availableMm=width,shortageMm=need-width,uncertaintyMm=error))
+    if candidates:
+        candidates.sort(key=lambda c:-c["shortageMm"])
+        worst=candidates[0]
+        kind=worst["kind"]
+        width,short,point,center=(worst[k] for k in ("availableMm","shortageMm","pointMm","faceCenterMm"))
+        trim = {"circle": "円弧", "line": "直線", "spline": "スプライン"}[kind]
+        message = f"断面幅 {width:.5g} mm、接線まで {short:.5g} mm 不足、位置 {tuple(round(v,5) for v in point)}、面中心 {tuple(round(v,5) for v in center)}（{trim}境界の推定）"
+        return SetbackError(
+            f"指定R {radius:g} mm。{message}",
+            dict(worst,radiusMm=radius,
+                 method={"line":"linear projection and tangent distance on supplied coordinates",
+                         "circle":"projected circular trim",
+                         "spline":"rational Bezier hull, projected curve only"}[kind],
+                 candidates=candidates[:256],
+                 omitted=max(0,len(candidates)-256),
+                 unsupported=unchecked,
+                 scope="Local projection only. Does not prove infeasibility of a coupled blend."),
+        )
     return None
 
 
-def analytic(v, t, locked, r, target, solid):
+def analytic(v, t, locked, r, target, solid, *, reverse=False, distributed=False):
     faces = {i: polygon(v[t[i]]) for i in locked}
     # Classify using the oriented edge in the first incident face.
     incident = {}
@@ -276,6 +350,7 @@ def analytic(v, t, locked, r, target, solid):
             separate = [group for group in boundaries if group]
             if len(separate) > 1:
                 yield separate
+                yield separate[::-1]
         yield [inside]
         by_axis = {}
         for edge in inside:
@@ -323,6 +398,8 @@ def analytic(v, t, locked, r, target, solid):
     valid = False
     excess = float("inf")
     for batches in attempts():
+        if reverse:
+            batches = [group[::-1] for group in batches[::-1]]
         try:
             shape = solid
             for group in batches:
@@ -336,7 +413,7 @@ def analytic(v, t, locked, r, target, solid):
                 continue
             valid = True
             excess = min(excess, shape.Volume() - target)
-            result = compensate(shape, spare, inside, faces, locked, r, target)
+            result = compensate(shape, spare, inside, faces, locked, r, target, distributed)
             if result:
                 out, info = result
                 info["passes"] = len(batches)
@@ -347,16 +424,16 @@ def analytic(v, t, locked, r, target, solid):
     if not valid:
         shortage = setback(inside, incident, r)
         if shortage:
-            raise ValueError(f"指定R {r:g} mm。{shortage}")
+            raise shortage
         raise ValueError(
-            f"指定R {r:g} mm で入り隅を処理できません。検査対象の稜線中心 mm {locations}"
+            f"指定R {r:g} mm の探索範囲内で解なし。幾何的な不成立は未確定。検査対象の稜線中心 mm {locations}"
         )
     raise ValueError(
         f"保護面を保った体積補正に失敗。補正前の余剰 {excess:.6g} mm³、稜線中心 mm {locations}"
     )
 
 
-def compensate(shape, spare, inside, faces, locked, r, target):
+def compensate(shape, spare, inside, faces, locked, r, target, distributed=False):
     candidates = sorted(
         spare,
         key=lambda x: (-abs(x.tangentAt().dot(inside[0].tangentAt())), -x.Length()),
@@ -377,6 +454,10 @@ def compensate(shape, spare, inside, faces, locked, r, target):
                     separated.append(edge)
             if len(separated) > 1:
                 groups.append(separated)
+    if distributed:
+        # For an independent control, try multiple convex edges first. Report
+        # the actual locations, including any fallback to one edge.
+        groups.sort(key=lambda group: len(group) == 1)
     for keep in groups:
         try:
 
@@ -410,12 +491,13 @@ def compensate(shape, spare, inside, faces, locked, r, target):
                     edges=len(inside),
                     compensationRadius=z,
                     compensationEdges=len(keep),
+                    compensationCentresMm=[edge.Center().toTuple() for edge in keep],
                 )
         except Exception:
             continue
 
 
-def run(job):
+def run(job, *, reverse=False, distributed=False):
     if not isinstance(job.get("refit", False), bool):
         raise ValueError("曲面モードが不正です")
     v, t, locked, r, total, components = read(job)
@@ -426,23 +508,50 @@ def run(job):
         raise ValueError("複数の殻には稜線フィレットを使用してください")
     results = []
     solids = []
-    for solid, ids, target, cavities in regions(v, t, components):
+    failures = []
+    for body, (solid, ids, target, cavities) in enumerate(regions(v, t, components)):
         unique, indices = np.unique(t[ids], return_inverse=True)
         triangles = indices.reshape(-1, 3)
         protected = np.flatnonzero(np.isin(ids, locked))
         before = clearance(solid) if cavities else None
-        shape, info = analytic(v[unique], triangles, protected, r, target, solid)
+        try:
+            shape, info = analytic(v[unique], triangles, protected, r, target, solid, reverse=reverse, distributed=distributed)
+        except SetbackError as error:
+            error.details["bodyIndex"]=body
+            for candidate in error.details["candidates"]:
+                candidate["bodyIndex"]=body
+            failures.append(error)
+            continue
         if before:
             info["originalShellClearance"] = before
         item, saved = export(
             shape, info, v[unique], triangles, protected, r, target, cavities, False
         )
+        try:
+            from corner_bound import audit
+            item["cornerAudit"] = audit(solid, saved, r)
+        except ModuleNotFoundError as exc:
+            if exc.name != "mpmath":
+                raise
+            item["cornerAudit"] = {"corners": [], "scope": "unavailable (mpmath missing)"}
         for other in solids:
             if saved.distance(other) < 1e-7 or saved.intersect(other).Volume() > 1e-8:
                 raise ValueError("丸めたボディ同士が干渉しています")
         solids.append(saved)
         item["sourceFaces"] = ids
         results.append(item)
+    if failures:
+        # Do not return a partial STEP. Include all affected bodies even
+        # when the first region also exceeds the requested tangent width.
+        top=max(failures,key=lambda x:x.details["shortageMm"])
+        rows=sorted((c for error in failures for c in error.details["candidates"]),
+                    key=lambda c:-c["shortageMm"])
+        omitted=sum(e.details["omitted"] for e in failures)
+        unavailable=sum(e.details["unsupported"] for e in failures)
+        top.details.update(candidates=rows[:256],omitted=omitted+max(0,len(rows)-256),
+                           unsupported=unavailable,
+                           affectedBodies=[e.details["bodyIndex"] for e in failures])
+        raise top
     if not any(x["edges"] for x in results):
         raise ValueError("入り隅がありません")
     if len(results) == 1:
@@ -553,11 +662,16 @@ if __name__ == "__main__":
         print(
             json.dumps(
                 dict(
+                    **(
+                        {"setback": exc.details}
+                        if isinstance(exc, SetbackError)
+                        else {}
+                    ),
                     error=(
                         str(exc)[:180]
                         if isinstance(exc, ValueError)
                         else "指定半径で閉立体を生成できません"
-                    )
+                    ),
                 ),
                 ensure_ascii=False,
             )

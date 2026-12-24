@@ -3,7 +3,32 @@ import type { FacetShell } from '@editor-platform/cad-core';
 import { ShellPreview } from './shell-preview';
 import { downloadBlob } from '../download-blob';
 
+type Position = [number, number, number];
+type Location = {
+  pointMm: Position;
+  faceCenterMm: Position;
+  bodyIndex?: number;
+  trimPointMm?: Position;
+  edgeIndex?: number;
+  side?: number;
+  trimIndex?: number;
+  shortageMm: number;
+  availableMm: number;
+  kind?: string;
+  uncertaintyMm?: number | null;
+};
 type Candidate = {
+  cornerAudit?: {
+    unclassifiedEdges?: unknown[];
+    corners: {
+      vertexMm: Position;
+      localSplineRoot?: boolean;
+      sourceFaces?: number[];
+      surfaceUpperMm?: number | null;
+      radialUpperMm?: number | null;
+      trimArcUpperMm?: number | null;
+    }[];
+  };
   method: string;
   radius: number;
   volume: number;
@@ -35,13 +60,20 @@ export function RoundPanel({
     [refit, setRefit] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
+    [diagnostic, setDiagnostic] = useState<
+      Location & { candidates?: Location[]; omitted?: number; unsupported?: number }
+    >(),
+    [location, choose] = useState(0),
     [output, setResult] = useState<{ parts: Candidate[]; volume: number; original: number }>(),
     [index, setIndex] = useState(0);
   const result = output?.parts[index];
+  const selected = diagnostic?.candidates?.[location] ?? diagnostic;
+  const corners = result?.cornerAudit?.corners;
   const active = useRef<AbortController | null>(null);
   useEffect(() => {
     setResult(undefined);
     setError('');
+    setDiagnostic(undefined);
     setBusy(false);
     return () => {
       active.current?.abort();
@@ -52,7 +84,9 @@ export function RoundPanel({
     const controller = new AbortController();
     active.current = controller;
     setBusy(true);
+    choose(0);
     setError('');
+    setDiagnostic(undefined);
     setResult(undefined);
     try {
       const res = await fetch('/__simp-round', {
@@ -64,6 +98,16 @@ export function RoundPanel({
       if (!res.headers.get('content-type')?.includes('application/json'))
         throw Error('隅R計算サービスが利用できません。');
       const value = await res.json();
+      if (
+        active.current === controller &&
+        !controller.signal.aborted &&
+        value.error &&
+        value.setback &&
+        [value.setback.pointMm, value.setback.faceCenterMm].every(
+          (p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite),
+        )
+      )
+        setDiagnostic(value.setback);
       if (!res.ok || value.error) throw Error(value.error || '計算失敗');
       if (!controller.signal.aborted) {
         setIndex(0);
@@ -100,6 +144,7 @@ export function RoundPanel({
               setRadius(Number(e.target.value));
               setResult(undefined);
               setError('');
+              setDiagnostic(undefined);
             }}
           />
         </label>
@@ -111,6 +156,7 @@ export function RoundPanel({
               setRefit(e.target.checked);
               setResult(undefined);
               setError('');
+              setDiagnostic(undefined);
             }}
           />
           矩形両端の棒は自由曲面で再設計する
@@ -132,6 +178,58 @@ export function RoundPanel({
         </button>
       )}
       <p role="status">{busy ? 'OCCT で体積補正中…' : error}</p>
+      {error && diagnostic && selected && (
+        <>
+          {!!diagnostic.candidates?.length && (
+            <label>
+              干渉候補
+              <select
+                value={location}
+                onChange={(e) => choose(Number(e.target.value))}
+                style={{ maxWidth: '100%' }}
+              >
+                {diagnostic.candidates.map((c, i) => (
+                  <option key={i} value={i}>
+                    ボディ {(c.bodyIndex ?? 0) + 1} · 稜線 {(c.edgeIndex ?? 0) + 1} · 側面{' '}
+                    {(c.side ?? 0) + 1} · 境界 {(c.trimIndex ?? 0) + 1}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <ShellPreview
+            shell={shell}
+            clearance={[selected.pointMm, selected.trimPointMm ?? selected.faceCenterMm]}
+            diagnostic
+          />
+          <p>
+            赤線は不足位置から{selected.trimPointMm ? '投影先の境界' : '面中心'}まで。位置 (
+            {selected.pointMm.map((v) => v.toPrecision(5)).join(', ')}) mm。断面幅{' '}
+            {selected.availableMm.toPrecision(6)} mm、指定Rに対する不足{' '}
+            {selected.shortageMm.toPrecision(6)} mm。
+          </p>
+          <p>
+            {selected.uncertaintyMm == null
+              ? '誤差上限は未確定。'
+              : (selected.kind === 'line'
+                  ? '入力座標に対する不足量の計算誤差上限 '
+                  : '曲線投影のみの誤差上限 ') +
+                selected.uncertaintyMm.toExponential(3) +
+                ' mm。'}
+            未対応 {diagnostic.unsupported ?? 0}、表示省略 {diagnostic.omitted ?? 0}
+            。局所断面の評価です。交差部を含めた不成立は未確定です。
+          </p>
+          <a
+            download="setback.json"
+            href={
+              'data:application/json;charset=utf-8,' +
+              encodeURIComponent(JSON.stringify(diagnostic))
+            }
+          >
+            不足位置を保存
+          </a>
+        </>
+      )}
       {result && (
         <>
           {output && output.parts.length > 1 && (
@@ -152,6 +250,7 @@ export function RoundPanel({
               </label>
             </>
           )}
+          <WallReport key={result.sha256} hash={result.sha256} />
           <ShellPreview shell={result.preview} clearance={result.shellClearance?.points} />
           <button
             type="button"
@@ -174,6 +273,30 @@ export function RoundPanel({
               {result.shellClearance.mm.toFixed(5)} mm（再読込後の殻{' '}
               {result.shellClearance.shells.join(' / ')}）。同一殻の肉厚は別途確認してください。
             </p>
+          )}
+          {!!result.cornerAudit?.unclassifiedEdges?.length && (
+            <p>
+              交差部の分類を保留した稜線が {result.cornerAudit.unclassifiedEdges.length}{' '}
+              本あります。位置と面番号はJSONに記録しました。
+            </p>
+          )}
+          {!!corners?.length && (
+            <details>
+              <summary>STEP再読込後の交差部 {corners.length} 箇所</summary>
+              <p>
+                3本のトリム辺が閉じた面と一致する場合の、理想球面との双方向距離の上限です。加工公差は含みません。
+              </p>
+              {corners.map((row, i) => (
+                <p key={i}>
+                  ({row.vertexMm.map((v) => v.toPrecision(5)).join(', ')}) mm ·{' '}
+                  {row.sourceFaces && '元の面番号 ' + row.sourceFaces.join(' / ') + ' · '}
+                  {row.localSplineRoot && 'スプラインの局所解のみ · '}
+                  {row.surfaceUpperMm == null
+                    ? '面全域は未確定'
+                    : row.surfaceUpperMm.toExponential(3) + ' mm以下'}
+                </p>
+              ))}
+            </details>
           )}
           {result.passes && (
             <p>
@@ -228,6 +351,70 @@ export function RoundPanel({
           </button>
         </>
       )}
+    </details>
+  );
+}
+function WallReport({ hash }: { hash: string }) {
+  const [text, set] = useState('');
+  const pending = useRef(0);
+  return (
+    <details>
+      <summary>肉厚検査JSONを照合</summary>
+      <p>同じSTEPに対する inspect-wall.py の出力を選択します。外部報告の表示専用です。</p>
+      <input
+        type="file"
+        accept=".json"
+        aria-label="肉厚検査JSON"
+        onChange={async (e) => {
+          const file = e.target.files?.[0],
+            ticket = ++pending.current;
+          set('');
+          if (!file) return;
+          try {
+            if (file.size > 5_000_000) throw Error();
+            const data = JSON.parse(await file.text());
+            if (ticket !== pending.current) return;
+            const { perFaceMm: b, conditionalLowerMm: lower, wall, certificate: c } = data;
+            if (
+              data.stepHash !== hash ||
+              ![b.conversion, b.numerical, b.manufacturing].every(
+                (v) => Number.isFinite(v) && v >= 0,
+              )
+            )
+              throw Error();
+            const measured = Number.isFinite(wall?.sampleMm) ? wall.sampleMm : '未評価';
+            const bound =
+              data.status === 'certified' &&
+              c?.status === 'certified' &&
+              Number.isFinite(lower) &&
+              lower > 0 &&
+              c.lowerMm === data.requiredStepMm &&
+              c.lowerMm >= lower + 2 * (b.conversion + b.numerical + b.manufacturing);
+            set(
+              '変換 ' +
+                b.conversion +
+                '、数値 ' +
+                b.numerical +
+                '、製造 ' +
+                b.manufacturing +
+                ' mm / 面。標本値 ' +
+                measured +
+                ' mm。' +
+                (bound
+                  ? '報告上の条件付き下限 ' +
+                    lower +
+                    ' mm（法線内積 ≤ ' +
+                    c.maximumNormalCosine +
+                    '）。'
+                  : '保証保留。' + String(c?.reason ?? data.reason ?? data.status)) +
+                ' 対応点が変わる加工は未評価。',
+            );
+          } catch {
+            if (ticket === pending.current) set('STEP不一致または検査JSON不正。保証保留。');
+          }
+        }}
+      />
+      <p>{text}</p>
     </details>
   );
 }

@@ -9,7 +9,11 @@ const stepScript = fileURLToPath(new URL('../fem-mesher/study-step.py', import.m
 export function roundingHost() {
   let active = 0;
   const handle = async (req, res, live = false) => {
-    const step = live === 'step';
+    const wall = live === 'wall';
+    const control = live === 'interface';
+    const audit = live === 'audit';
+    const variant = live === 'variant';
+    const step = live === 'step' || audit || variant || wall;
     if (step) res.setHeader('Cache-Control', 'no-store');
     const fail = (code, message) => {
       res.statusCode = code;
@@ -31,16 +35,35 @@ export function roundingHost() {
     try {
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > (step ? 12000000 : live ? 256 : 1500000)) return fail(413, '入力サイズ上限');
+        if (size > (control ? 16000 : step ? 12000000 : live ? 256 : 1500000))
+          return fail(413, '入力サイズ上限');
         chunks.push(chunk);
       }
       if (active >= 2) return fail(429, '別の計算が実行中です');
 
+      const body = Buffer.concat(chunks);
+      const bulk = live === 'step' ? JSON.parse(body.toString('utf8'))?.assembly?.bulkPhase : null;
+      const sweep = bulk?.sweepMesh || bulk?.sweepSeries;
       const child = execFile(
-        live ? process.env.CAD_GRADED_PYTHON || 'python3' : 'python3',
-        [step ? stepScript : live ? liveScript : script],
+        variant || wall || !live
+          ? process.env.CAD_CONTROL_PYTHON || 'python3'
+          : live
+            ? process.env.CAD_GRADED_PYTHON || 'python3'
+            : 'python3',
+        control
+          ? [
+              fileURLToPath(new URL('../fem-mesher/interface-controls.py', import.meta.url)),
+              '--stdin',
+            ]
+          : wall
+            ? [fileURLToPath(new URL('../fem-mesher/wall_study.py', import.meta.url))]
+            : variant
+              ? [fileURLToPath(new URL('../fem-mesher/cad-variant.py', import.meta.url))]
+              : audit
+                ? [stepScript, '--audit-control']
+                : [step ? stepScript : live ? liveScript : script],
         {
-          timeout: live ? 600000 : 90000,
+          timeout: sweep ? 1200000 : live ? 600000 : 90000,
           maxBuffer: live ? 45000000 : 12000000,
           env: { ...process.env, OPENBLAS_NUM_THREADS: '1', OMP_NUM_THREADS: '1' },
         },
@@ -59,7 +82,7 @@ export function roundingHost() {
       child.stdin.on('error', () => {
         /* execFile reports early exit */
       });
-      child.stdin.end(Buffer.concat(chunks));
+      child.stdin.end(body);
     } catch {
       fail(400, '入力を確認してください');
     }
@@ -69,6 +92,14 @@ export function roundingHost() {
       server.middlewares.use('/__simp-round', (req, res) => handle(req, res));
     if (process.env.FEM_STEP_SERVICE === '1')
       server.middlewares.use('/__step-study', (req, res) => handle(req, res, 'step'));
+    if (process.env.FEM_STEP_SERVICE === '1' && process.env.CAD_CONTROL_PYTHON)
+      server.middlewares.use('/__cad-wall', (req, res) => handle(req, res, 'wall'));
+    if (process.env.CAD_CONTROL_DIR && process.env.FEM_STEP_SERVICE === '1') {
+      for (const path of ['audit', 'variant'])
+        server.middlewares.use('/__cad-' + path, (req, res) => handle(req, res, path));
+    }
+    if (process.env.FEM_STEP_SERVICE === '1')
+      server.middlewares.use('/__cad-interface', (req, res) => handle(req, res, 'interface'));
     if (process.env.CAD_GRADED_CASES)
       server.middlewares.use('/__graded-solve', (req, res) => handle(req, res, true));
   };
