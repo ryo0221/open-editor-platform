@@ -250,7 +250,7 @@ describe('an extractor’s output is data', () => {
       { role: 'load-face', value: 500, unit: 'N', direction: [1, 0, 0], span: at('+x方向500 N') },
     ],
     fixtures: [{ role: 'mount-face', kind: 'fixed' }],
-    material: { name: 'A6061-T6', yield: { value: 275, unit: 'MPa' } },
+    material: { name: 'A6061-T6' },
   };
   const codes = (raw: unknown) => {
     const result = parseRequirementDraft(text, raw);
@@ -268,7 +268,7 @@ describe('an extractor’s output is data', () => {
     expect(draft).toMatchObject({
       constraints: [{ metric: 'max-displacement', value: 0.5, span: at('変位は0.5 mm以下') }],
       loads: [{ magnitudeN: 500, direction: [1, 0, 0] }],
-      material: { name: 'A6061-T6', yieldMPa: 275, densityKgM3: null },
+      material: { name: 'A6061-T6', yieldMPa: null, densityKgM3: null },
       open: [],
     });
     expect(codes({})).toEqual([]);
@@ -423,6 +423,28 @@ describe('what the review of #304 found', () => {
       'conflict loads[0].magnitudeN',
       'conflict material.yieldMPa',
     ]);
+  });
+
+  it('takes no number without its place in the text, and no bound as a material value', async () => {
+    const source = '降伏強さは275 MPa。';
+    const invented = parseRequirementDraft(source, {
+      material: { yield: { value: 1000, unit: 'MPa' } },
+      loads: [{ role: 'load-face', value: 500, unit: 'N' }],
+    }).draft!;
+    expect(invented.material.yieldMPa).toBeNull();
+    expect(invented.loads[0]!.magnitudeN).toBeNull();
+    expect(invented.open.map((o) => `${o.kind} ${o.field}`)).toEqual([
+      'ambiguous loads[0].magnitudeN',
+      'ambiguous material.yieldMPa',
+    ]);
+    const open = async (sentence: string) => fields(await partly(`${head}${body}${sentence}`));
+    expect(await open('降伏強さは275 MPa未満。')).toEqual(['ambiguous material.yieldMPa']);
+    expect(await open('降伏強さは275 MPa以上。')).toEqual(['ambiguous material.yieldMPa']);
+    expect(
+      fields(
+        await partly(`${head}荷重面に+x方向500 N以下の荷重。変位は0.5 mm以下、安全率は3以上。`),
+      ),
+    ).toEqual(['ambiguous loads[0].magnitudeN']);
   });
 
   it('keeps what is open with its item when another item is removed', async () => {

@@ -176,6 +176,8 @@ export function parseRequirementDraft(
     path: string,
     field: string,
     dimension: Dimension,
+    /** A constraint is a bound; a load or a material value is one value, never "at most". */
+    bounded = false,
   ): { value: number | null; span?: [number, number] } => {
     if (v === undefined || v === null) return { value: null };
     if (!keys(v, path, ['value', 'unit', 'span'])) return { value: null };
@@ -185,6 +187,16 @@ export function parseRequirementDraft(
       return (bad(`${path}.unit`, 'value'), { value: null });
     const unit = v.unit ?? '';
     const said = at ? slice(sourceText, at) : undefined;
+    // A number with no place in the text has nothing to be checked against: it is not taken.
+    if (said === undefined) {
+      if (v.span === undefined)
+        open(field, 'ambiguous', `${v.value} ${unit} は原文のどこにあるか示されていません`);
+      return { value: null };
+    }
+    if (!bounded && /以下|以内|以上|未満|超/.test(said)) {
+      open(field, 'ambiguous', `「${said}」は範囲で、1つの値ではありません`);
+      return { value: null, span: at };
+    }
     if (said !== undefined && !numbersIn(said).includes(v.value)) {
       open(field, 'conflict', `原文「${said}」に ${v.value} がありません`);
       return { value: null, span: at };
@@ -250,6 +262,7 @@ export function parseRequirementDraft(
       path,
       field,
       displacement ? 'length' : 'ratio',
+      true,
     );
     // §2: a displacement is an upper bound and a safety factor a lower bound, nothing else.
     const bound = displacement ? 'max' : 'min';

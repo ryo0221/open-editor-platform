@@ -132,7 +132,7 @@ Codex のレビュー（`6048851`）の1件を反映した: 文書の指定す�
 
 | 確認                                                                                       | 結果                                  |
 | ------------------------------------------------------------------------------------------ | ------------------------------------- |
-| `vitest run packages/simulation-core/src/design-requirement.test.ts`                       | PASS（15件）                          |
+| `vitest run packages/simulation-core/src/design-requirement.test.ts`                       | PASS（16件）                          |
 | `vitest run apps/playground/src/simulation/design-requirement.test.ts`                     | PASS（3件）                           |
 | `vitest run packages/simulation-core/src/design-record.test.ts`・`design-geometry.test.ts` | PASS（25件・7件）                     |
 | `npm run typecheck`、`eslint`（変更ファイル）、`check:files`、`check:areas`                | PASS                                  |
@@ -162,5 +162,6 @@ Codex の指摘で直したこと（回帰試験は `design-requirement.test.ts`
 - 材料値が原文に2回あって違えば「矛盾」。「程度」「約」や範囲（`3〜4`）は「曖昧」。
 - 1文に荷重が2つあるとき、向きはそれぞれの値のすぐ前か後ろの語から読む。どちらの荷重のものか決まらない向きは読まない。
 - 抽出器が返した単位が原文のその箇所に無ければ「矛盾」（`275 MPa` を `GPa` と返す、`0.5 kN` を `N` と返す）。
+- 抽出器が位置を示さない数値は受け取らない。材料値と荷重の「以下」「未満」「以上」は1つの値ではないので「曖昧」。
 - 版を作る非同期の処理の後、書き込みの直前に編集権限を確かめ直す。
 - 「設計」の中で選んでいない部分は隠す（`hidden` が grid の指定に負けていた）。
