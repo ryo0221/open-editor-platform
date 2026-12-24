@@ -243,15 +243,28 @@ export interface RunFailure {
 import { femVolume } from '@editor-platform/geometry-fem';
 import { stressPeaks } from './assessment';
 export interface RunLevel {
+  jointAudit?: { forces: number[][]; maxJump: number; bodies: string[] };
   trace?: number[];
   boundaryAudit?: {
+    joint?: {domains?:Record<'bulk'|'seam',{vm:number;principal:number;minimum:number}>[];hashes?:string[];peaks?:{vm:number;principal:number}[];hash:string; nodes:number; area:number; face:number; vm:number; principal:number};
     limit: number;
     deviation: number;
     worst?: number[];
     fixedNodes?: number;
     originalMesh?: string;
     referenceHash?: string;
+    clearance?: {
+      shells: number;
+      incidentPairs: number;
+      wall?: {sampleMm?:number; samples:number; unresolved:number; oblique:number; faces?:number[]; points?:number[][]}[];
+      before?: {lowerMm:number;upperMm:number;triangles:number[];points:number[][]};
+      after?: {lowerMm:number;upperMm:number;triangles:number[];points:number[][]};
+    };
     principalPoint?: number[];
+    displacementPoint?: number[];
+    placement?: {rotation:readonly number[];translation:number[]};
+    appliedMoment?: number[];
+    reactionMoment?: number[];
     principalEdge?: ReturnType<typeof nearestReentrant>;
     misesEdge?: ReturnType<typeof nearestReentrant>;
     volume: number;
@@ -335,7 +348,7 @@ export interface ModalRunFields {
   modes: { frequency: number; shape: Float64Array; effectiveMass: [number, number, number] }[];
 }
 export interface StudyRun {
-  boundaryTrials?: { limit: number; run?: StudyRun; error?: string }[];
+  boundaryTrials?: { contact?: import('./contact-preview').ContactPatch; limit: number; shear?: boolean; run?: StudyRun; error?: string }[];
   studyId: string;
   status: StudyStatus;
   levels: RunLevel[];
@@ -728,6 +741,7 @@ export async function runStudy(
         elements: out.elements,
         metrics: out.metrics,
         checks: out.checks,
+        ...(out.jointAudit ? {jointAudit:out.jointAudit} : {}),
       });
       fields = out.fields;
       measureTest();

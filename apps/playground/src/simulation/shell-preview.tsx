@@ -5,12 +5,14 @@ import type { FacetShell } from '@editor-platform/cad-core';
 export function ShellPreview({
   shell,
   thickness,
+  clearance,
 }: {
   shell: FacetShell;
+  clearance?: [number, number, number][];
   thickness?: { thin: number[]; unknown: number[] };
 }) {
   const drawing = useMemo(() => {
-    const points = shell.vertices.map(([x, y, z]) => [
+    const points = [...shell.vertices, ...(clearance ?? [])].map(([x, y, z]) => [
       (x - y) / Math.sqrt(2),
       (x + y - 2 * z) / Math.sqrt(6),
       (x + y + z) / Math.sqrt(3),
@@ -54,8 +56,11 @@ export function ShellPreview({
         },
       ];
     });
-    return faces.sort((a, b) => a.z - b.z);
-  }, [shell, thickness]);
+    return {
+      faces: faces.sort((a, b) => a.z - b.z),
+      gap: clearance?.map((_, i) => project(shell.vertices.length + i)).join(' '),
+    };
+  }, [shell, thickness, clearance]);
   return (
     <svg
       viewBox="0 0 300 192"
@@ -63,9 +68,18 @@ export function ShellPreview({
       aria-label="再構成立体の等角投影図"
       style={{ width: '100%', background: '#f1f5f9', borderRadius: 6 }}
     >
-      {drawing.map(({ path, fill }, i) => (
+      {drawing.faces.map(({ path, fill }, i) => (
         <polygon key={i} points={path} fill={fill} stroke={fill} strokeWidth=".4" />
       ))}
+      {drawing.gap && (
+        <polyline
+          points={drawing.gap}
+          stroke="#b91c1c"
+          strokeWidth="4"
+          strokeLinecap="round"
+          aria-label="殻間最小距離"
+        />
+      )}
     </svg>
   );
 }

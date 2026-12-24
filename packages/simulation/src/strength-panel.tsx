@@ -102,6 +102,19 @@ export function StrengthPanel({
     <details className="simulation-strength">
       <summary>応力履歴・境界誤差・材料評価</summary>
       {run?.levels.map(
+        ({ jointAudit: a }, i) =>
+          a && (
+            <div key={i} style={{ overflowWrap: 'anywhere' }}>
+              段階 {i + 1} · 接合の最大変位差成分 {a.maxJump.toExponential(4)} mm
+              {a.forces.map((f, k) => (
+                <p key={k}>
+                  {a.bodies[k]} · 界面合力 N ({f.map((v) => v.toPrecision(6)).join(', ')})
+                </p>
+              ))}
+            </div>
+          ),
+      )}
+      {run?.levels.map(
         (l, i) =>
           l.trace && (
             <details key={i}>
@@ -164,6 +177,12 @@ export function StrengthPanel({
       {growth.nearCorner && (
         <p>
           ミーゼス応力のピーク近傍に入り隅があります。応力特異性の有無は形状と細分化履歴から検討してください。
+        </p>
+      )}
+      {growth.principalNearCorner && <p>最大主応力のピーク近傍に入り隅があります。</p>}
+      {(growth.nearCorner || growth.principalNearCorner) && !growth.cornerConfirmed && (
+        <p>
+          入り隅の応力が連続2回の細分化で2%以内に安定したことを確認できません。ピーク位置とメッシュを確認してください。
         </p>
       )}
       {growth.steps.map((step, i) => (

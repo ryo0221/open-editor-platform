@@ -74,6 +74,9 @@ function useSourceShape(
   const [shape, setShape] = useState<{ key: string; shape: SimulationShape }>();
   const key = `${hash}/${bodyId}`;
   useEffect(() => {
+    // Undo can return to this key before the next evaluation completes.
+    // The previous measurement callback owns a disposed worker.
+    setShape(undefined);
     if (!content || !hash || !featureId) return;
     const resolved = analysisKernel(content);
     if ('code' in resolved) {
@@ -285,14 +288,23 @@ export default function SimulationHost({
     const latest = record();
     if (shared || !choice || !latest) return 'The version is no longer available.';
     if (readOnlyNow.current) return 'The analysis is read only.';
+    const changed = cadContentHash(choice.content) !== doc.source.contentHash;
+    const resetBonds = changed ? doc.bonds ?? [] : [];
+    if (resetBonds.length && !window.confirm(
+      'Changing geometry clears the current bonds. Find and confirm the matching faces again before solving. Continue?',
+    )) return;
+    const before = simulationContentHash(doc);
     // Kept first, so the edit that names it is never saved without it.
     if (!(await persistRecord(stageSimulationSource(latest, choice.content,choice.cadResources))))
       return 'The version could not be kept with the analysis.';
+    if (simulationContentHash(session.content) !== before)
+      return 'The analysis changed while switching versions. Please try again.';
     // CR5e (Codex on #977): a thickness stays only on a body still a sheet in the version.
     const stale = (doc.sheets ?? []).filter(
       (t) => choice.content.bodies.find((b) => b.id === t.bodyId)?.kind !== 'sheet',
     );
     return apply([
+      ...resetBonds.map(({ id }) => ({ type: 'removeBond' as const, id })),
       {
         type: 'setSource',
         source: {
@@ -318,7 +330,9 @@ export default function SimulationHost({
   // R3e-4c: each run is its own Worker with the kernel and Netgen builds; cancel terminates it.
   // R3f-3: a Host run asks the Worker to cancel the Host job first, then terminates it.
   const kernel = kept ? analysisKernel(kept) : { code: 'source-not-kept' };
-  const step=!shared&&kept?stepSource(kept,doc.source.bodyId,assets):undefined;
+  const primary=!shared&&kept?stepSource(kept,doc.source.bodyId,assets):undefined;
+  const parts=(doc.bodies??[]).map(b=>primary&&kept?stepSource(kept,b.bodyId,assets):undefined);
+  const step=primary&&parts.every(p=>p!==undefined)?{...primary,parts}:undefined;
   const runner: SimulationRunner = {
     stepSolve:step?(id,progress,signal,compare)=>solveStep(step,doc,id,progress,signal,compare):undefined,
     supportsIndependent: true,

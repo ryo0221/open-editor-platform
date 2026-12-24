@@ -81,10 +81,41 @@ export function trend(levels: RunLevel[]) {
     const audit = l.boundaryAudit;
     return audit?.misesEdge && audit.misesEdge.distanceMm <= l.trace![3];
   });
+  // A second agreeing increment is required before reporting finite
+  // stresses at a sharp feature. A migrating peak is not a local limit.
+  const principalNearCorner = tail.some((l) => {
+    const edge = l.boundaryAudit?.principalEdge;
+    return edge && edge.distanceMm <= l.trace![3];
+  });
+  const cornerConfirmed =
+    tail.length === 3 &&
+    tail.slice(1).every((b, i) => {
+      const a = tail[i]!;
+      const within = (x: number | undefined, y: number | undefined) =>
+        x != null &&
+        y != null &&
+        Number.isFinite(x) &&
+        Number.isFinite(y) &&
+        Math.abs(x - y) <= 0.02 * Math.max(Math.abs(x), Math.abs(y));
+      if (
+        !within(a.metrics['max-von-mises'], b.metrics['max-von-mises']) ||
+        !within(a.trace![4], b.trace![4])
+      )
+        return false;
+      if (!principalNearCorner) return true;
+      const x = a.boundaryAudit?.principalPoint,
+        y = b.boundaryAudit?.principalPoint;
+      return (
+        x?.length === 3 &&
+        y?.length === 3 &&
+        Math.hypot(...x.map((p, k) => p - y[k]!)) <= a.trace![3]
+      );
+    });
   const unresolved =
-    (nearCorner || !!levels.at(-1)?.settings.refinePeak) &&
-    (steps.length < 2 || steps.slice(-2).some((s) => s !== 'refined'));
-  return { drift, suspect, steps, unresolved, nearCorner };
+    ((nearCorner || principalNearCorner) && !cornerConfirmed) ||
+    ((nearCorner || principalNearCorner || !!levels.at(-1)?.settings.refinePeak) &&
+      (steps.length < 2 || steps.slice(-2).some((s) => s !== 'refined')));
+  return { drift, suspect, steps, unresolved, nearCorner, principalNearCorner, cornerConfirmed };
 }
 export function stable(run: StudyRun, tolerance: number) {
   const [a, b] = run.levels.slice(-2);

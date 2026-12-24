@@ -163,6 +163,7 @@ export interface BondedLevelInput {
 
 export type BondedLevelResult =
   | {
+      jointAudit?: { forces: number[][]; maxJump: number; bodies: string[] };
       nodes: number;
       elements: number;
       metrics: Partial<Record<SimulationMetric, number>>;
@@ -207,7 +208,7 @@ export async function runBondedLevel(input: BondedLevelInput): Promise<BondedLev
         'surface',
         `${name}: ${result.detail ? `${result.code}: ${result.detail}` : result.code}`,
       );
-    const surface = result.surface;
+    let surface = result.surface;
     if (body.table && !input.sameTable(surface.bodyTopology, body.table))
       return fail('table-mismatch', `${name}: the kernel evaluated another body table`);
 
@@ -275,6 +276,52 @@ export async function runBondedLevel(input: BondedLevelInput): Promise<BondedLev
       });
     } catch (e) {
       return fail('mesh', `${name}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    // Re-tessellate an imported fillet on its own BRep. Keep the same face
+    // table and chord/edge limits so existing joints can be resolved again.
+    const placed = input.cad.features.find(
+      (f) => f.id === input.cad.bodies.find((b) => b.id === name)?.resultFeatureId,
+    );
+    if (
+      placed?.type === 'transform' &&
+      input.cad.features.some((f) => f.id === placed.inputFeatureIds[0] && f.type === 'imported')
+    ) {
+      for (const angularDeflectionRad of [1.3, 0.8, 0.5, 0.35]) {
+        if (!meshShapeQuality(report.mesh).below.length && report.minJacobian >= curvedJacobianMin)
+          break;
+        await input.step('surface');
+        const retry = await input.surface(input.cad, {
+          ...body.request,
+          minEdgeMm: settings.minSize,
+          seedFaces: true,
+          angularDeflectionRad,
+        });
+        if (
+          !('surface' in retry) ||
+          !input.sameTable(retry.surface.bodyTopology, surface.bodyTopology)
+        )
+          continue;
+        await input.step('mesh');
+        let candidate: MeshReport;
+        try {
+          candidate = input.mesh(retry.surface, {
+            type: 'tet10',
+            size: settings.size,
+            minSize: settings.minSize,
+            grading: settings.grading,
+          });
+        } catch {
+          continue;
+        }
+        if (
+          candidate.minJacobian >= curvedJacobianMin &&
+          !meshShapeQuality(candidate.mesh).below.length
+        ) {
+          surface = retry.surface;
+          report = candidate;
+          break;
+        }
+      }
     }
     const mesh = report.mesh;
     nodes += mesh.nodes.length / 3;
@@ -815,6 +862,9 @@ export async function runBondedLevel(input: BondedLevelInput): Promise<BondedLev
         detail: `force ${force} of ${forceScale}, moment ${moment} of ${r.momentScale}`,
       },
     ],
+    ...(r.jointAudit
+      ? { jointAudit: { ...r.jointAudit, bodies: prepared.map((p) => p.body.bodyId) } }
+      : {}),
     fields: { kind: 'bonded-static', bodies: fields },
   };
 }

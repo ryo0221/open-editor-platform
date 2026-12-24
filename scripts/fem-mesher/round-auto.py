@@ -204,6 +204,40 @@ def polygon(points):
     )
 
 
+def setback(inside, incident, radius):
+    """Measure the tangent setback available at each straight contour midpoint."""
+    worst = None
+    for e in inside:
+        a, b = incident[e]
+        if e.geomType() != "LINE" or any(f.geomType() != "PLANE" for f in (a, b)):
+            continue
+        need = radius * np.tan(a.normalAt().getAngle(b.normalAt()) / 2)
+        mid = e.Center()
+        for face in (a, b):
+            normal = face.normalAt()
+            axis = e.tangentAt()
+            cross = normal.cross(axis)
+            distances = []
+            for other in face.Edges():
+                if other.isSame(e) or other.geomType() != "LINE":
+                    continue
+                p, q = other.startPoint() - mid, other.endPoint() - mid
+                x, y = p.dot(axis), q.dot(axis)
+                if x * y > 0 or abs(x - y) < 1e-9:
+                    continue
+                distance = abs((p + (q - p).multiply(x / (x - y))).dot(cross))
+                if distance > 1e-8:
+                    distances.append(distance)
+            if distances:
+                available = min(distances)
+                if need > available and (worst is None or need - available > worst[0]):
+                    worst = (need - available, available, mid.toTuple())
+    if worst:
+        short, width, point = worst
+        return f"断面幅 {width:.5g} mm、接線まで {short:.5g} mm 不足、位置 {tuple(round(v,5) for v in point)}"
+    return None
+
+
 def analytic(v, t, locked, r, target, solid):
     faces = {i: polygon(v[t[i]]) for i in locked}
     # Classify using the oriented edge in the first incident face.
@@ -253,6 +287,19 @@ def analytic(v, t, locked, r, target, solid):
         if 1 < len(groups) <= 16:
             yield groups
             yield groups[::-1]
+        # Group nonintersecting contours and try the most constrained group first.
+        if 2 <= len(inside) <= 32:
+            layers = []
+            for e in sorted(inside, key=lambda e: e.Length()):
+                for layer in layers:
+                    if all(e.distance(other) > 2 * r for other in layer):
+                        layer.append(e)
+                        break
+                else:
+                    layers.append([e])
+            if 1 < len(layers) < len(inside):
+                yield layers
+                yield layers[::-1]
         if len(inside) <= 20:
             for reverse in [False, True]:
                 yield [
@@ -274,6 +321,7 @@ def analytic(v, t, locked, r, target, solid):
         return result
 
     valid = False
+    excess = float("inf")
     for batches in attempts():
         try:
             shape = solid
@@ -287,6 +335,7 @@ def analytic(v, t, locked, r, target, solid):
             if shape.Volume() <= target:
                 continue
             valid = True
+            excess = min(excess, shape.Volume() - target)
             result = compensate(shape, spare, inside, faces, locked, r, target)
             if result:
                 out, info = result
@@ -294,11 +343,17 @@ def analytic(v, t, locked, r, target, solid):
                 return out, info
         except Exception:
             continue
+    locations = [tuple(round(x, 5) for x in e.Center().toTuple()) for e in inside[:6]]
     if not valid:
+        shortage = setback(inside, incident, r)
+        if shortage:
+            raise ValueError(f"指定R {r:g} mm。{shortage}")
         raise ValueError(
-            "指定Rで入り隅が干渉します。形状または加工半径を確認してください"
+            f"指定R {r:g} mm で入り隅を処理できません。検査対象の稜線中心 mm {locations}"
         )
-    raise ValueError("保護面を維持できる体積補正がありません")
+    raise ValueError(
+        f"保護面を保った体積補正に失敗。補正前の余剰 {excess:.6g} mm³、稜線中心 mm {locations}"
+    )
 
 
 def compensate(shape, spare, inside, faces, locked, r, target):
@@ -314,6 +369,14 @@ def compensate(shape, spare, inside, faces, locked, r, target):
     if len(free) > 1:
         groups.extend([free[:n] for n in [2, 4, 8, 16, 32] if n <= len(free)])
         groups.append(free)
+        # Adjacent edges can collide while separated contours still fit.
+        for first in free[:8]:
+            separated = [first]
+            for edge in free:
+                if all(edge.distance(other) > 2 * r for other in separated):
+                    separated.append(edge)
+            if len(separated) > 1:
+                groups.append(separated)
     for keep in groups:
         try:
 
@@ -323,8 +386,16 @@ def compensate(shape, spare, inside, faces, locked, r, target):
             def error(x):
                 return (trimmed(x) if x else shape).Volume() - target
 
+            # A large initial trial can already collide even when a smaller
+            # compensation fillet (on convex edges only) fits.
             hi = r
-            for _ in range(5):
+            for _ in range(8):
+                try:
+                    error(hi)
+                    break
+                except Exception:
+                    hi *= 0.5
+            for _ in range(8):
                 if error(hi) <= 0:
                     break
                 hi *= 1.5
@@ -359,7 +430,10 @@ def run(job):
         unique, indices = np.unique(t[ids], return_inverse=True)
         triangles = indices.reshape(-1, 3)
         protected = np.flatnonzero(np.isin(ids, locked))
+        before = clearance(solid) if cavities else None
         shape, info = analytic(v[unique], triangles, protected, r, target, solid)
+        if before:
+            info["originalShellClearance"] = before
         item, saved = export(
             shape, info, v[unique], triangles, protected, r, target, cavities, False
         )
@@ -374,6 +448,34 @@ def run(job):
     if len(results) == 1:
         return results[0]
     return dict(parts=results, original=total, volume=sum(x["volume"] for x in results))
+
+
+def clearance(shape):
+    """Minimum distance between distinct shell boundaries, not same-shell wall thickness."""
+    shells = shape.Shells()
+    if len(shells) > 64:
+        raise ValueError("殻間距離の検査上限を超えました")
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+
+    best = None
+    for i, a in enumerate(shells):
+        for j, b in enumerate(shells[:i]):
+            distance = BRepExtrema_DistShapeShape(a.wrapped, b.wrapped)
+            if not distance.IsDone() or distance.NbSolution() < 1:
+                raise ValueError(f"殻 {i} と {j} の距離未確定")
+            gap = distance.Value()
+            if not np.isfinite(gap) or gap <= 1e-7:
+                raise ValueError(f"殻 {i} と {j} の接触または距離未確定")
+            if best is None or gap < best["mm"]:
+                best = dict(
+                    mm=gap,
+                    shells=[i, j],
+                    points=[
+                        distance.PointOnShape1(1).Coord(),
+                        distance.PointOnShape2(1).Coord(),
+                    ],
+                )
+    return best
 
 
 def export(shape, info, v, t, locked, r, target, cavities, refit):
@@ -397,6 +499,8 @@ def export(shape, info, v, t, locked, r, target, cavities, refit):
         raise ValueError("STEP再読込後の体積または立体が不正です")
     if len(saved.Shells()) != cavities + 1:
         raise ValueError("内殻数が変化しました")
+    if cavities:
+        info["shellClearance"] = clearance(saved)
     if not refit:
         # Each straight re-entrant edge must leave an inward cylindrical blend.
         from OCP.BRepAdaptor import BRepAdaptor_Surface
@@ -434,7 +538,7 @@ def export(shape, info, v, t, locked, r, target, cavities, refit):
             volume=measured,
             sha256=hashlib.sha256(step).hexdigest(),
             step=step.decode("ascii"),
-            preview=dict(vertices=[p.toTuple() for p in vertices], triangles=triangles)
+            preview=dict(vertices=[p.toTuple() for p in vertices], triangles=triangles),
         ),
         saved,
     )

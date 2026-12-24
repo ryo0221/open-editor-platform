@@ -21,6 +21,14 @@ it('maps only active actions on the selected STEP and rejects stale face referen
   expect(read().at(-1)).toMatchObject({ kind: 'force', value: [15, 0, 10], faces: [[0, 2, 3, 4]] });
   s.loadIds.push('gravity');
   expect(read().at(-1)).toMatchObject({ kind: 'gravity', value: [0, -9810, 0] });
+  doc.bodies = [{ bodyId: 'other', materialId: doc.materialId, idealisation: 'shell' }];
+  doc.bonds = [{ id: 'join', name: 'join', on: [], follower: [], tolerance: 0.01 }];
+  const pair = () => stepActions(doc, s.id, { ...source, parts: [source] });
+  expect(pair).toThrow();
+  doc.bodies[0]!.idealisation = 'solid';
+  expect(pair).not.toThrow();
+  delete doc.bodies;
+  delete doc.bonds;
   source.brep = 'changed';
   expect(read).toThrow();
 });

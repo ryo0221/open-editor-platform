@@ -350,9 +350,15 @@ export function simplifyFacets(
       if ([...neighbors].filter((k) => other.has(k)).length !== 2) continue;
       const next = ring.map((i) => faces[i].map((j) => (j === v ? u : j)) as Vec3);
       if (
-        next.some(
-          (t) => new Set(t).size === 3 && !(dot(normal(t.map((j) => s.vertices[j])), first) > 0.98),
-        )
+        next.some((t) => {
+          if (new Set(t).size < 3) return false;
+          const [a, b, c] = t.map((j) => s.vertices[j]);
+          const n = cross(sub(b, a), sub(c, a));
+          const length = Math.hypot(...n);
+          // A nearly collinear cap can have a matching unit normal due
+          // to round-off. Apply the same area floor as facetProblem.
+          return length < 1e-10 || !(dot(n, first) > 0.98 * length);
+        })
       )
         continue;
       if (curved) {
