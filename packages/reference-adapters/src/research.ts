@@ -43,16 +43,19 @@ class Page {
     this.y += height + 6;
   }
   bars(rows: readonly { label: string; count: number; percent: number | null }[]) {
+    const labelWidth = 220;
     for (const row of rows) {
+      const lines = textLines(row.label, labelWidth, { fontSize: 14 }).length;
+      const height = Math.max(30, lines * 14 * 1.5 + 4);
       const line = (x: number, w: number, text: string) =>
         this.add({
           kind: 'text',
-          bounds: { x, y: this.y, width: w, height: 30 },
+          bounds: { x, y: this.y, width: w, height },
           text,
           fill: ink,
           typography: { fontSize: 14, padding: 0 },
         });
-      line(margin, 220, row.label);
+      line(margin, labelWidth, row.label);
       const bar = (w: number, fill: string) =>
         this.add({
           kind: 'shape',
@@ -64,7 +67,7 @@ class Page {
       bar(400, '#e8efeb');
       if (row.percent) bar(4 * row.percent, '#2b8876');
       line(665, 115, `${row.count}件 ${percentText(row.percent)}`);
-      this.y += 32;
+      this.y += height + 2;
     }
   }
   /** `weights` share the width between the columns; without them every column is equal. */
@@ -99,9 +102,22 @@ class Page {
   }
   /** Rated actions as their numbers in a grid: impact upwards, effort to the right. */
   grid(points: readonly { number: number; impact: number; effort: number }[]) {
-    const [left, cell, row] = [60, 130, 44];
+    const [left, cell] = [60, 130];
+    const typography = { fontSize: 16, bold: true, color: ink, padding: 6 };
+    // Three numbers a line, so that no number is broken in two.
+    const numbersAt = (impact: number, effort: number) => {
+      const numbers = points
+        .filter((p) => p.impact === impact && p.effort === effort)
+        .map((p) => p.number);
+      const lines: string[] = [];
+      for (let at = 0; at < numbers.length; at += 3)
+        lines.push(numbers.slice(at, at + 3).join('・'));
+      return lines;
+    };
     for (let impact = 5; impact >= 1; impact--) {
       const y = this.y;
+      const most = Math.max(...[1, 2, 3, 4, 5].map((effort) => numbersAt(impact, effort).length));
+      const row = Math.max(44, most * 16 * 1.5 + 16);
       this.add({
         kind: 'text',
         bounds: { x: margin, y, width: 34, height: row },
@@ -113,10 +129,7 @@ class Page {
         this.add({
           kind: 'shape',
           bounds: { x: left + (effort - 1) * cell, y, width: cell, height: row },
-          text: points
-            .filter((p) => p.impact === impact && p.effort === effort)
-            .map((p) => p.number)
-            .join('・'),
+          text: numbersAt(impact, effort).join('\n'),
           fill:
             impact >= 4 && effort <= 2
               ? '#e2f2ea'
@@ -125,7 +138,7 @@ class Page {
                 : '#ffffff',
           stroke: '#c5d3cd',
           strokeWidth: 1,
-          typography: { fontSize: 16, bold: true, color: ink },
+          typography,
         });
       this.y += row;
     }

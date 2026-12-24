@@ -24,13 +24,28 @@ const snapshotOf = (content: ResearchContent): ReferenceSnapshot => ({
   content,
   dependencies: [],
 });
-const draw = (target: ReferenceTarget, content = sampleResearch()) => {
+const draw = (target: ReferenceTarget, content = sampleResearch(), raw = false) => {
   const snapshot = snapshotOf(content);
   adapter.validate(snapshot);
   const { src } = adapter.project(snapshot, target) as { src: string };
   const svg = Buffer.from(src.slice(src.indexOf(',') + 1), 'base64').toString();
-  return svg.replace(/(<[^>]*>)+/g, '|');
+  return raw ? svg : svg.replace(/(<[^>]*>)+/g, '|');
 };
+/** Every text with the box that clips it: the room it has, and the baseline of its last line. */
+const clipped = (svg: string) =>
+  [
+    ...svg.matchAll(/<clipPath id="(text-[^"]+)">.*?<rect([^>]*)>.*?url\(#\1\)"[^>]*>(.*?)<\/g>/gs),
+  ].map(([, , rect, inner]) => {
+    const box = (name: string) => Number(new RegExp(` ${name}="([^"]+)"`).exec(rect!)![1]);
+    const lines = [...inner!.matchAll(/<tspan x="[^"]+" y="([^"]+)"/g)].map((m) => Number(m[1]));
+    return {
+      text: inner!.replace(/<[^>]*>/g, ''),
+      lines: lines.length,
+      top: box('y'),
+      bottom: box('y') + box('height'),
+      last: Math.max(...lines),
+    };
+  });
 const refusal = (run: () => unknown) => {
   try {
     run();
@@ -52,6 +67,59 @@ describe('research references (R12, R25)', () => {
     const findings = draw({ kind: 'research-findings', viewId: 'findings' });
     for (const text of ['根拠で支持', '要再確認', '仮説']) expect(findings).toContain(text);
     expect(draw({ kind: 'research-priority', viewId: 'actions' })).toContain('未評価');
+  });
+
+  it('gives long option labels and crowded cells the height they need', () => {
+    const label = '承認の状態が今どこで止まっているのか分からず毎回聞くこと・その';
+    const options = ['一', '二', '三'].map((end, i) => ({ id: `o${i}`, label: label + end }));
+    const question = {
+      id: 'Q1',
+      lineageId: 'Q1-line',
+      text: '問い',
+      required: false,
+      hypothesisIds: [],
+      type: 'multi' as const,
+      options,
+    };
+    const set = { id: 'd', label: '', state: 'draft' as const, questions: [question] };
+    const { after, moves } = prepareResearchEdit(emptyResearchContent('長い選択肢'), [
+      { type: 'put', collection: 'questionSets', item: set },
+      { type: 'publish', questionSetId: 'd' },
+    ]);
+    after.namedViews = [
+      {
+        id: 'V',
+        label: '',
+        lineageId: 'Q1-line',
+        questionSetIds: [moves[0]!.to.elementId],
+        filters: [],
+        base: 'valid',
+      },
+    ];
+    const texts = clipped(draw({ kind: 'research-aggregate', viewId: 'V' }, after, true));
+    const labels = texts.filter((t) => t.text.startsWith('承認の状態'));
+    expect(labels.map((t) => t.text)).toEqual(options.map((o) => o.label));
+    labels.forEach((t, i) => {
+      expect(t.lines).toBe(3);
+      expect(t.last).toBeLessThan(t.bottom);
+      if (i) expect(t.top).toBeGreaterThanOrEqual(labels[i - 1]!.bottom);
+    });
+
+    const content = sampleResearch();
+    const [action] = content.actions;
+    content.actions = Array.from({ length: 60 }, (_, i) => ({
+      ...action!,
+      id: `A${i}`,
+      impact: 5,
+      effort: 1,
+      measures: [],
+    }));
+    const cell = clipped(
+      draw({ kind: 'research-priority', viewId: 'actions' }, content, true),
+    ).find((t) => t.text.startsWith('1・2・34・5・6'))!;
+    expect(cell).toMatchObject({ lines: 20 });
+    expect(cell.text.endsWith('58・59・60')).toBe(true);
+    expect(cell.last).toBeLessThan(cell.bottom);
   });
 
   it('shows a dash, not a zero, where nothing can be calculated', () => {

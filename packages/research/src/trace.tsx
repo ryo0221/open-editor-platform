@@ -1,20 +1,14 @@
-import { evidenceReader, findingReader, findingStates } from '@editor-platform/research-core';
+import { findingStates } from '@editor-platform/research-core';
 import type { Evidence, ResearchContent, Stance } from '@editor-platform/research-core';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { useResearch } from './context';
 import type { Edits } from './context';
 import { EditButton, Tag } from './fields';
 import { counterText, stances, timeText } from './labels';
 
-/** The tracing functions of the shown content, built once per content for a whole view. */
-export function useTrace() {
-  const { content } = useResearch();
-  return useMemo(
-    () => ({ evidence: evidenceReader(content), findings: findingReader(content) }),
-    [content],
-  );
-}
+/** The tracing functions of the shown content. The Surface builds them once for all cards. */
+export const useTrace = () => useResearch().trace;
 export const personName = (content: ResearchContent, id: string) =>
   content.participants.find((p) => p.id === id)?.pseudonym || id;
 

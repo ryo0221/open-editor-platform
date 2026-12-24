@@ -3,6 +3,8 @@ import type { EditorWorkspaceProps } from '@editor-platform/editor-ui';
 import type { EditorCommand, EditorInputs } from '@editor-platform/editor-core';
 import {
   addressOf,
+  evidenceReader,
+  findingReader,
   moveAddress,
   resolveAddress,
   sameAddress,
@@ -152,6 +154,10 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   // A selection that no longer exists is dropped, never attached to something else.
   const target = useMemo(() => selected && resolveAddress(content, selected), [content, selected]);
   const known = target && selected;
+  const trace = useMemo(
+    () => ({ evidence: evidenceReader(content), findings: findingReader(content) }),
+    [content],
+  );
   const notify = useRef(props.onSelection);
   notify.current = props.onSelection;
   const [elementId, pageId] = [known?.elementId, known?.pageId];
@@ -410,6 +416,7 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   };
   const context: ResearchContext = {
     content,
+    trace,
     readOnly,
     prepare,
     commit,

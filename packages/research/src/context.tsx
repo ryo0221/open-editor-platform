@@ -1,5 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react';
 import type {
+  evidenceReader,
+  findingReader,
   PreparedResearchEdit,
   ResearchAddress,
   ResearchContent,
@@ -41,6 +43,11 @@ export interface PendingInput {
 export interface ResearchContext {
   content: ResearchContent;
   readOnly: boolean;
+  /** From evidence and findings to their sources, on `content`. */
+  trace: {
+    evidence: ReturnType<typeof evidenceReader>;
+    findings: ReturnType<typeof findingReader>;
+  };
   /** Prepare without running, for a preview. */
   prepare(edits: Edits): Prepared;
   /** Run a prepared edit unchanged, then follow the elements whose IDs it replaced. */
