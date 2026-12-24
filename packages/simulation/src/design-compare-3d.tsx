@@ -28,6 +28,7 @@ import {
   type PaneRequest,
   type SharedView,
 } from './design-view';
+import { provenanceLabels } from './design-words';
 import { resultDisplay, resultGradient, type ResultSource } from './results';
 import { SimulationViewport } from './viewport';
 
@@ -192,9 +193,7 @@ export function DesignCompare3D({
                 <span data-verdict={side.current?.verdict ?? 'none'}>
                   {mark.mark} {mark.label}
                 </span>
-                {side.current && (
-                  <span>{side.current.provenance === 'synthetic' ? '合成' : '実求解'}</span>
-                )}
+                {side.current && <span>{provenanceLabels[side.current.provenance]}</span>}
               </figcaption>
               <SimulationViewport
                 label={`${side.generationId} の3D`}

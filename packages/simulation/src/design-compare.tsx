@@ -12,10 +12,10 @@ import {
   generationState,
   historyLeaves,
   historyPath,
+  historyWindow,
   metricSeries,
   playback,
   requirementLine,
-  type DesignGeneration,
   type DesignRecord,
   type GenerationState,
   type MeasureName,
@@ -23,7 +23,10 @@ import {
   type ResolvedDesignInputs,
 } from '@editor-platform/simulation-core';
 import {
+  axisLabels,
+  branchLabel,
   chartGeometry,
+  chartWindowText,
   chartSize,
   designSelection,
   type DesignCompareSelection,
@@ -35,6 +38,7 @@ import {
   stateLabel,
   verdictMark,
 } from './design-chart';
+import { originLabels, provenanceLabels, resultReasonText } from './design-words';
 import { DesignCompare3D } from './design-compare-3d';
 import { DesignDecisions, type DesignDecisionPorts } from './design-decision';
 import { DesignReplay } from './design-replay';
@@ -42,13 +46,9 @@ import type { GenerationViewSource } from './design-view';
 
 export type { DesignDecisionPorts };
 
+/** Up to this many points a missing value is named on the chart itself. */
+const gapWords = 12;
 const charted: MeasureName[] = ['mass', 'max-displacement', 'yield-safety-factor'];
-const origins: Record<DesignGeneration['origin'], string> = {
-  initial: '初期',
-  'ai-proposal': 'AI提案',
-  'rule-proposal': '規則提案',
-  manual: '手動',
-};
 const signed = (metric: MeasureName, delta: number | undefined) => {
   if (delta === undefined) return '—';
   const { text, unit } = displayMeasure(metric, Math.abs(delta));
@@ -105,11 +105,17 @@ export function DesignCompare({
       path.map((g) => [g.id, generationState(evaluationHistory(record, resolved, g.id))]),
     );
     const like = states.get(selection.b)?.current ? selection.b : undefined;
-    const series = charted.map((metric) => metricSeries(record, resolved, metric, path, like));
+    // The list and the selectors hold the whole branch; only the charts are limited, to a
+    // window that holds the generation looked at.
+    const window = historyWindow(path, selection.b);
+    const series = charted.map((metric) =>
+      metricSeries(record, resolved, metric, window.shown, like),
+    );
     return {
       path,
       states,
       series,
+      window,
       issue: evaluationHistory(record, resolved, path[0].id).conditionsIssue,
     };
   }, [record, resolved, selection]);
@@ -141,7 +147,7 @@ export function DesignCompare({
     [record, selection, playing, onSelection, setPlaying],
   );
   if (!selection || !view) return <p className="simulation-note">世代がありません。</p>;
-  const { path, states, series, issue } = view;
+  const { path, states, series, window, issue } = view;
   // A choice made by hand is kept: it stops the replay, which would move it at the next tick.
   const select = (next: DesignCompareSelection) => {
     setPlaying(false);
@@ -188,9 +194,7 @@ export function DesignCompare({
           >
             {leaves.map((id) => (
               <option key={id} value={id}>
-                {historyPath(record, id)
-                  .map((g) => g.id)
-                  .join(' → ')}
+                {branchLabel(historyPath(record, id).map((g) => g.id))}
               </option>
             ))}
           </select>
@@ -251,6 +255,17 @@ export function DesignCompare({
       )}
 
       <div className="design-compare-charts">
+        {window.limited && (
+          <p
+            className="simulation-note design-chart-window"
+            role="note"
+            data-total={window.total}
+            data-from={window.shown[0].id}
+            data-to={window.shown.at(-1)!.id}
+          >
+            {chartWindowText(window.total, window.shown[0].id, window.shown.at(-1)!.id)}
+          </p>
+        )}
         {series.map((s) => {
           const line = requirementLine(record, s.metric);
           const g = chartGeometry(s, line);
@@ -322,17 +337,19 @@ export function DesignCompare({
                 {g.lines.map((points) => (
                   <polyline key={points} className="design-chart-line" points={points} />
                 ))}
-                {s.points.map((p) => (
-                  <text
-                    key={p.generationId}
-                    className="design-chart-tick"
-                    x={g.x(p.index)}
-                    y={H - 4}
-                    textAnchor="middle"
-                  >
-                    {p.generationId}
-                  </text>
-                ))}
+                {axisLabels(s.points.length)
+                  .map((at) => s.points[at])
+                  .map((p) => (
+                    <text
+                      key={p.generationId}
+                      className="design-chart-tick"
+                      x={g.x(p.index)}
+                      y={H - 4}
+                      textAnchor="middle"
+                    >
+                      {p.generationId}
+                    </text>
+                  ))}
                 {g.gaps.map((gap) => (
                   <text
                     key={gap.generationId}
@@ -349,7 +366,9 @@ export function DesignCompare({
                           : 'middle'
                     }
                   >
-                    {missingLabels[gap.reason]}
+                    {/* Many missing values side by side: a dot each, the word in the tooltip. */}
+                    {s.points.length > gapWords ? '·' : missingLabels[gap.reason]}
+                    <title>{`${gap.generationId}: ${missingLabels[gap.reason]}`}</title>
                   </text>
                 ))}
                 {g.marks.map((m) => {
@@ -369,10 +388,7 @@ export function DesignCompare({
                       data-best={g.best === m.generationId || undefined}
                       onClick={() => choose(m.generationId)}
                     >
-                      <title>
-                        {m.generationId}: {displayMeasure(s.metric, s.points[m.index].value).text}（
-                        {verdictMark(m.verdict).label}）
-                      </title>
+                      <title>{`${m.generationId}: ${displayMeasure(s.metric, s.points[m.index].value).text}（${verdictMark(m.verdict).label}）`}</title>
                       <circle className="design-chart-hit" cx={m.x} cy={m.y} r={11} />
                       <text x={m.x} y={m.y + 4} textAnchor="middle">
                         {verdictMark(m.verdict).mark}
@@ -433,11 +449,11 @@ export function DesignCompare({
                     >
                       {gen.id}
                     </button>
-                    <small>{origins[gen.origin]}</small>
+                    <small>{originLabels[gen.origin]}</small>
                   </th>
                   <td data-verdict={e?.verdict ?? 'none'}>
                     {mark.mark} {mark.label}
-                    {e && <small>{e.provenance === 'synthetic' ? '合成' : '実求解'}</small>}
+                    {e && <small>{provenanceLabels[e.provenance]}</small>}
                   </td>
                   <td data-state={state.kind} data-attempt={state.attempt}>
                     {stateLabel(state)}
@@ -473,6 +489,7 @@ export function DesignCompare({
                   <td>
                     {[...(e?.reasons ?? []), ...gen.geometry.reasons]
                       .filter((r, i, a) => a.indexOf(r) === i)
+                      .map(resultReasonText)
                       .join('、') || '—'}
                   </td>
                 </tr>

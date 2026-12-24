@@ -488,7 +488,7 @@ export default function SimulationHost({
          request={designRun} solved={designFieldsKept.keep}/>},
         {id:'history',label:'設計履歴',content:shown=><StoredDesignHistory artifact={current.designRecord} base={base}
          baseKey={[hash,doc.source.contentHash,study.id,saved?.versionId,volumesTick].join('/')} assets={assetOf} volumes={designVolumesKept} shown={shown}
-         cad={cad} load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())} save={saveDesign} lock={designLockPort} analysisId={current.id} openCad={openCad} written={written} fields={designFieldsKept}
+         cad={cad} load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())} save={saveDesign} lock={designLockPort} analysisId={current.id} studyId={study.id} canWrite={()=>!readOnlyNow.current} openCad={openCad} written={written} fields={designFieldsKept}
          solve={designRun?designSolvePort(()=>new StudyWorker(),()=>designRequest.current):undefined}/>}]}/>;
       }:undefined}
     />
