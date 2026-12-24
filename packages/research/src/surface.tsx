@@ -6,6 +6,7 @@ import {
   moveAddress,
   resolveAddress,
   sameAddress,
+  stageResearchEdits,
 } from '@editor-platform/research-core';
 import type {
   AggregateConditions,
@@ -186,6 +187,23 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   const held = useRef<PendingInput>(undefined);
   const committing = useRef(false);
   const moving = useRef(false);
+  // While the mouse button or finger is down, until after the click that follows.
+  const pressing = useRef(false);
+  const afterPress = useRef<(() => void)[]>([]);
+  useEffect(() => {
+    const end = () =>
+      setTimeout(() => {
+        pressing.current = false;
+        for (const say of afterPress.current.splice(0)) say();
+      });
+    const ends = ['mouseup', 'dragend', 'blur'] as const;
+    for (const type of ends) window.addEventListener(type, end);
+    return () => {
+      for (const type of ends) window.removeEventListener(type, end);
+    };
+  }, []);
+  // Why the view still waits after Escape gave up only one of several refused texts.
+  const [stillHeld, setStillHeld] = useState('');
   const registry = useRef(inputs);
   registry.current = inputs;
   const changed = () => registry.current.changed();
@@ -193,36 +211,60 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
     [...pending.current].filter(
       (input) => input.read().waiting && (!within || within.contains(input.element())),
     );
-  /** Check all of them on top of each other. The first refusal stands for all. */
-  const prepareInputs = (list: PendingInput[]): (() => Outcome) | { reason: string } => {
-    let edits: ResearchEdit[] = [];
-    let prepared: PreparedResearchEdit | undefined;
-    const no = (input: PendingInput, reason: string) => {
-      held.current = input;
-      input.refuse(reason);
-      return { reason };
-    };
+  type Refusal = { input: PendingInput; reason: string };
+  /** Check them as one edit, so that values that are only valid together pass. */
+  const check = (list: PendingInput[]): { prepared?: PreparedResearchEdit } | Refusal => {
+    const edits: ResearchEdit[] = [];
+    const steps: { input: PendingInput; end: number }[] = [];
+    let base = latest.current;
     for (const input of list)
       try {
-        const own = input.edits(prepared?.after ?? latest.current);
-        if ('reason' in own) return no(input, own.reason);
+        const own = input.edits(base);
+        if ('reason' in own) return { input, reason: own.reason };
         if (!own.length) continue;
-        const next = props.prepareEdit((edits = [...edits, ...own]));
-        if ('reason' in next) return no(input, next.reason);
-        prepared = next;
+        base = stageResearchEdits(base, own).after;
+        steps.push({ input, end: edits.push(...own) });
       } catch (error) {
-        return no(input, refused(error).reason);
+        return { input, ...refused(error) };
       }
-    return () => {
-      const outcome: Outcome = prepared ? commit(prepared) : { ok: true };
-      if (outcome.ok) for (const input of list) input.confirmed();
-      else held.current = list[0];
-      return outcome;
-    };
+    // The refusal belongs to the first field after the longest part that passes.
+    let refusal: Refusal | undefined;
+    for (const { input, end } of steps.reverse()) {
+      const prepared = prepare(edits.slice(0, end));
+      if (!('reason' in prepared)) return refusal ?? { prepared };
+      refusal = { input, reason: prepared.reason };
+    }
+    return refusal ?? {};
+  };
+  const refuse = ({ input, reason }: Refusal) => {
+    held.current = input;
+    const say = () => input.refuse(reason);
+    if (!pressing.current) return say();
+    // A reason that appears during a press would move the button away from under the pointer.
+    afterPress.current.push(() => {
+      if (input.read().waiting) say();
+    });
+  };
+  const confirm = (list: PendingInput[], prepared: PreparedResearchEdit | undefined): boolean => {
+    const { ok } = prepared ? commit(prepared) : { ok: true };
+    if (ok) for (const input of list) input.confirmed();
+    else held.current = list[0];
+    return ok;
   };
   const settle = (list: PendingInput[]): boolean => {
-    const run = prepareInputs(list.filter((input) => input.read().waiting));
-    return !('reason' in run) && run().ok;
+    const result = check(list);
+    if (!('reason' in result)) return confirm(list, result.prepared);
+    refuse(result);
+    return false;
+  };
+  /** Confirm one field, or all of them when it is only valid together with the others. */
+  const settleField = (input: PendingInput) => {
+    if (!input.read().waiting) return;
+    const all = waiting();
+    const alone = check([input]);
+    const together = 'reason' in alone && all.length > 1 ? check(all) : alone;
+    if (!('reason' in together)) confirm('reason' in alone ? all : [input], together.prepared);
+    else if ('reason' in alone) refuse(alone);
   };
   /** Moving the focus to a refusal is not leaving a field: what was typed there still waits. */
   const focusOn = (input: PendingInput | undefined) => {
@@ -250,9 +292,12 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
         };
       },
       prepare: () => {
-        const run = prepareInputs(waiting());
-        if ('reason' in run) throw new Error(run.reason);
-        return () => run().ok;
+        setStillHeld('');
+        const list = waiting();
+        const result = check(list);
+        if (!('reason' in result)) return () => confirm(list, result.prepared);
+        refuse(result);
+        throw new Error(result.reason);
       },
       focus: () => {
         const composing = [...pending.current].find((input) => input.read().composing);
@@ -264,6 +309,9 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   );
   /** Text is never thrown away: what holds it stays until the text is confirmed or cancelled. */
   const holds = (root: Element | null = details.current) => {
+    // What was typed for an element goes with it when the user removes the element.
+    const removed = selected && !resolveAddress(latest.current, selected);
+    if (removed && root === details.current) return false;
     if (!root || settle(waiting(root))) return false;
     focusOn(held.current);
     return true;
@@ -274,10 +322,11 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
       const [name, id] = box.dataset.shown!.split(' ') as [keyof ShownItems, string];
       return { box, name, id };
     });
-  const commit = (prepared: PreparedResearchEdit): Outcome => {
+  const commit = (prepared: PreparedResearchEdit, replaces?: Element | null): Outcome => {
     // An element that gets another ID gets new fields, which would lose what waits in the old ones.
     const renamed = (at: ResearchAddress) => !sameAddress(at, moveAddress(at, prepared.moves));
     const replaced = [
+      ...(replaces ? [replaces] : []),
       ...(known && renamed(known) ? [details.current!] : []),
       ...shownBoxes()
         .filter(({ id }) => renamed({ elementId: id }))
@@ -296,11 +345,13 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
       committing.current = false;
     }
     latest.current = prepared.after;
+    // A new version must not replace the one on screen, which was shown only as the last one.
+    const sheet = shownBoxes().find(({ name }) => name === 'questionSet')?.id;
     setSelected((at) => at && moveAddress(at, prepared.moves));
     setShown((items) => {
       const move = (id: string | undefined) =>
         id === undefined ? id : moveAddress({ elementId: id }, prepared.moves).elementId;
-      return { ...items, questionSet: move(items.questionSet) };
+      return { ...items, questionSet: move(items.questionSet ?? sheet) };
     });
     return { ok: true };
   };
@@ -351,13 +402,15 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
       };
     },
     changed,
-    settle: (input) => void settle([input]),
+    settle: settleField,
     leave: (input) => {
-      if (!moving.current) settle([input]);
+      if (!moving.current) settleField(input);
     },
-    run: (edits) => {
+    run: (edits, replaces) => {
       const prepared = prepare(edits);
-      return 'reason' in prepared ? { ok: false, reason: prepared.reason } : commit(prepared);
+      return 'reason' in prepared
+        ? { ok: false, reason: prepared.reason }
+        : commit(prepared, replaces);
     },
     selected: known,
     isSelected: (to) => {
@@ -427,13 +480,22 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
           view.events.onPointerDownCapture(event);
           stay(event.nativeEvent);
         }}
+        onMouseDownCapture={() => {
+          pressing.current = true;
+        }}
         onInputCapture={(event) => stay(event.nativeEvent)}
         onKeyDownCapture={(event) => {
           if (event.key !== 'Escape') stay(event.nativeEvent);
         }}
         onKeyUp={(event) => {
           // After Escape gives up a refused text, the others are confirmed and the view follows.
-          if (event.key === 'Escape' && view.pending) settle(waiting());
+          if (event.key !== 'Escape' || !view.pending) return;
+          const list = waiting();
+          const result = check(list);
+          if (!('reason' in result)) return void confirm(list, result.prepared);
+          refuse(result);
+          setStillHeld(`${result.input.label}: ${result.reason}`);
+          focusOn(result.input);
         }}
       >
         <div className="research-frame">
@@ -474,9 +536,9 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
               <header className="research-heading">
                 <h2>{current.label}</h2>
                 <p>{current.about}</p>
-                {view.pending && view.reason && (
+                {view.pending && (stillHeld || view.reason) && (
                   <p role="status" className="research-warning">
-                    {view.reason}
+                    {stillHeld || view.reason}
                   </p>
                 )}
                 {readOnly && <p className="research-note">閲覧専用です。編集はできません。</p>}

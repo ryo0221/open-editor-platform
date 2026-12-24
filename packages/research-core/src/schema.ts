@@ -85,6 +85,14 @@ function checkQuestionSets(c: ResearchContent) {
   for (const set of c.questionSets) {
     if (set.state === 'published' && !set.questions.length)
       refuse('questionSets', set.id, '確定版には質問が1件以上必要です');
+    // Checked on the result, not on each step: two fields may change both ends one after the other.
+    for (const { id, scale, range } of set.questions) {
+      const steps = scale ? scale.max - scale.min : 1;
+      if (steps < 1 || steps > 10)
+        refuse('questionSets', set.id, `質問 ${id} の尺度は2段階以上11段階以下にしてください`);
+      if (range?.min !== undefined && range.max !== undefined && range.min > range.max)
+        refuse('questionSets', set.id, `質問 ${id} の数値の範囲が逆です`);
+    }
     const lineages = set.questions.map((q) => q.lineageId);
     if (new Set(lineages).size !== lineages.length)
       refuse('questionSets', set.id, '同じ系統の質問が2件あります');

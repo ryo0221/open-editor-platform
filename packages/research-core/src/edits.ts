@@ -470,10 +470,10 @@ export interface AppliedResearchEdits {
   moves: AddressMove[];
 }
 /**
- * Apply edits in order and check the result with rule K1. The one path for screens, imports,
- * proposals and headless use: it throws a named reason and changes nothing on any refusal.
+ * Apply edits in order without the final check, for a later edit that builds on them. The result
+ * may be invalid, so it is never stored: `applyResearchEdits` runs the same steps and checks them.
  */
-export function applyResearchEdits(
+export function stageResearchEdits(
   content: ResearchContent,
   edits: readonly ResearchEdit[],
 ): AppliedResearchEdits {
@@ -531,8 +531,19 @@ export function applyResearchEdits(
         : new ResearchError('編集', '', `${edit.type} の形が正しくありません`);
     }
   }
-  assertResearchContent(after);
   return { after, moves };
+}
+/**
+ * Apply edits in order and check the result with rule K1. The one path for screens, imports,
+ * proposals and headless use: it throws a named reason and changes nothing on any refusal.
+ */
+export function applyResearchEdits(
+  content: ResearchContent,
+  edits: readonly ResearchEdit[],
+): AppliedResearchEdits {
+  const applied = stageResearchEdits(content, edits);
+  assertResearchContent(applied.after);
+  return applied;
 }
 
 /** The message of a command prepared before the content changed. Hosts show their own words. */

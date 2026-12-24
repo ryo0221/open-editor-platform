@@ -159,12 +159,6 @@ const question: Check = (value, field) => {
   if (choice !== (q.options !== undefined)) fail(`質問 ${q.id} の型と選択肢が合いません`);
   if ((q.type === 'scale') !== (q.scale !== undefined)) fail(`質問 ${q.id} の型と尺度が合いません`);
   if (q.type !== 'number' && q.range !== undefined) fail(`質問 ${q.id} に数値の範囲は使えません`);
-  if (q.scale) {
-    const steps = q.scale.max - q.scale.min;
-    if (steps < 1 || steps > 10) fail(`質問 ${q.id} の尺度は2段階以上11段階以下にしてください`);
-  }
-  if (q.range?.min !== undefined && q.range.max !== undefined && q.range.min > q.range.max)
-    fail(`質問 ${q.id} の数値の範囲が逆です`);
 };
 const answerValue: Check = (value, field) => {
   if (typeof value === 'number') number(value, field);

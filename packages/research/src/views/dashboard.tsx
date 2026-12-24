@@ -491,7 +491,7 @@ export function NamedViewDetails({
   conditions: AggregateConditions | undefined;
 }) {
   const { content, select, prepare, commit, readOnly } = useResearch();
-  const [prepared, setPrepared] = useState<PreparedResearchEdit>();
+  const [preview, setPreview] = useState<{ of: string; prepared: PreparedResearchEdit }>();
   const [reason, setReason] = useState('');
   const view = content.namedViews.find((v) => v.id === id);
   if (!view) return null;
@@ -502,9 +502,10 @@ export function NamedViewDetails({
     label: view.label,
     ...conditionsOf(current),
   };
-  const same =
-    !next ||
-    JSON.stringify(next) === JSON.stringify({ id, label: view.label, ...conditionsOf(view) });
+  const wanted = JSON.stringify(next);
+  const same = !next || wanted === JSON.stringify({ id, label: view.label, ...conditionsOf(view) });
+  // Other conditions need another preview: what is stored is what the screen shows.
+  const prepared = preview?.of === wanted ? preview.prepared : undefined;
   return (
     <>
       <TextField
@@ -522,7 +523,7 @@ export function NamedViewDetails({
             if ('reason' in result) setReason(result.reason);
             else {
               setReason('');
-              setPrepared(result);
+              setPreview({ of: wanted, prepared: result });
             }
           }}
         >
@@ -534,10 +535,10 @@ export function NamedViewDetails({
           action="条件を更新"
           onConfirm={() => {
             const outcome = commit(prepared);
-            if (outcome.ok) setPrepared(undefined);
+            if (outcome.ok) setPreview(undefined);
             else setReason(outcome.reason);
           }}
-          onCancel={() => setPrepared(undefined)}
+          onCancel={() => setPreview(undefined)}
         >
           <p>
             この集計を裏付けにする発見が {findings}件あります。

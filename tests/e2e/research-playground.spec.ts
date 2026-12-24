@@ -600,6 +600,14 @@ test('unfinished input holds a view, a save and read-only until it is settled', 
   const nav = page.getByRole('navigation', { name: '調査のビュー' });
   await nav.getByRole('button', { name: 'ペルソナ', exact: true }).click();
   await expect(surface(page).getByRole('heading', { level: 2 })).toHaveText('インタビュー');
+  // Neither a save nor read-only goes through while the form is unfinished.
+  await page.keyboard.press('Control+s');
+  await expect(surface(page).locator('[role=alert]')).toContainText('Escで取り消してください');
+  await page.getByRole('button', { name: 'More artifact actions', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Read only', exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: 'Read only', exact: true })).not.toBeChecked();
+  await expect(field(region(page, '参加者と属性'), '参加者ID')).toHaveValue('P13');
+  await nav.getByRole('button', { name: 'ペルソナ', exact: true }).click();
   await field(region(page, '参加者と属性'), '参加者ID').press('Escape');
   await expect(surface(page).getByRole('heading', { level: 2 })).toHaveText('ペルソナ');
   // A text field settles by itself when the version is saved.

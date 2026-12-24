@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import type { ButtonHTMLAttributes, KeyboardEvent, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, KeyboardEvent, ReactNode, RefObject } from 'react';
 import type { AttributeFilter } from '@editor-platform/research-core';
 import type { Edits } from './context';
 import { usePendingInput, useResearch } from './context';
@@ -120,8 +120,8 @@ export function readNumber(label: string, text: string): number | undefined | { 
 export function useEdit() {
   const { run } = useResearch();
   const [reason, setReason] = useState('');
-  const apply = (edits: Edits, done?: () => void) => {
-    const outcome = run(edits);
+  const apply = (edits: Edits, done?: () => void, replaces?: Element | null) => {
+    const outcome = run(edits, replaces);
     setReason(outcome.ok ? '' : outcome.reason);
     if (outcome.ok) done?.();
     return outcome.ok;
@@ -158,11 +158,14 @@ export function Choice({
   options,
   edits,
   hideLabel,
+  replaces,
 }: {
   label: string;
   value: string;
   options: readonly (readonly [value: string, label: string])[];
   edits(value: string): Edits;
+  /** The fields that another choice takes away. */
+  replaces?: RefObject<HTMLElement | null>;
   hideLabel?: boolean;
 }) {
   const { readOnly } = useResearch();
@@ -174,7 +177,9 @@ export function Choice({
         <select
           value={value}
           disabled={readOnly}
-          onChange={(event) => apply(edits(event.currentTarget.value))}
+          onChange={(event) =>
+            apply(edits(event.currentTarget.value), undefined, replaces?.current)
+          }
         >
           {options.map(([key, text]) => (
             <option key={key} value={key}>

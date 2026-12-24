@@ -34,7 +34,13 @@ export * from './analysis';
 export * from './findings';
 export { researchTransitionProblems } from './transition';
 export * from './address';
-export { applyResearchEdits, buildResearchEdit, prepareResearchEdit, staleEdit } from './edits';
+export {
+  applyResearchEdits,
+  buildResearchEdit,
+  prepareResearchEdit,
+  stageResearchEdits,
+  staleEdit,
+} from './edits';
 export type {
   AppliedResearchEdits,
   OrderedCollection,

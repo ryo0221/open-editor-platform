@@ -8,7 +8,7 @@ import {
   sameWording,
 } from '@editor-platform/research-core';
 import type { Question, QuestionSet, QuestionType } from '@editor-platform/research-core';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useResearch } from '../context';
 import {
   Checks,
@@ -281,8 +281,7 @@ function NextVersionButton({ set }: { set: QuestionSet }) {
         onClick={() => {
           const draft = draftFrom(set, `${set.label}（次の版）`);
           apply([{ type: 'put', collection: 'questionSets', item: draft }], () => {
-            show({ questionSet: draft.id });
-            select(undefined);
+            if (show({ questionSet: draft.id })) select(undefined);
           });
         }}
       >
@@ -325,6 +324,7 @@ function AddQuestionButton({ set }: { set: QuestionSet }) {
 export function QuestionDetails({ setId, questionId }: { setId: string; questionId: string }) {
   const { content, select, readOnly } = useResearch();
   const [same, setSame] = useState(false);
+  const format = useRef<HTMLDivElement>(null);
   const { reason, apply } = useEdit();
   const set = content.questionSets.find((s) => s.id === setId);
   const q = set?.questions.find((x) => x.id === questionId);
@@ -374,6 +374,7 @@ export function QuestionDetails({ setId, questionId }: { setId: string; question
         label="回答の形式"
         value={q.type}
         options={Object.entries(questionTypes)}
+        replaces={format}
         edits={(type) =>
           change({
             options: undefined,
@@ -389,113 +390,115 @@ export function QuestionDetails({ setId, questionId }: { setId: string; question
         value={q.required ? ['required'] : []}
         edits={(ids) => change({ required: ids.length > 0 })}
       />
-      {options && (
-        <fieldset className="research-options">
-          <legend>選択肢</legend>
-          {options.map((o, i) => (
-            <div key={o.id} className="research-row">
+      <div ref={format} hidden={q.type === 'text'}>
+        {options && (
+          <fieldset className="research-options">
+            <legend>選択肢</legend>
+            {options.map((o, i) => (
+              <div key={o.id} className="research-row">
+                <TextField
+                  label={`選択肢 ${i + 1}`}
+                  hideLabel
+                  value={o.label}
+                  edits={(label) =>
+                    change((now) => ({
+                      options: now.options!.map((x) => (x.id === o.id ? { ...x, label } : x)),
+                    }))
+                  }
+                />
+                <MoveOption
+                  index={i}
+                  count={options.length}
+                  edits={(to) => change((now) => ({ options: moved(now.options!, i, to) }))}
+                />
+                <EditButton
+                  aria-label={`選択肢 ${i + 1} を削除`}
+                  disabled={options.length <= 2}
+                  edits={change((now) => ({ options: now.options!.filter((x) => x.id !== o.id) }))}
+                >
+                  削除
+                </EditButton>
+              </div>
+            ))}
+            <TextField
+              label="選択肢を追加"
+              adds
+              value=""
+              placeholder="選択肢を入力してEnter"
+              edits={(label) =>
+                change((now) => ({ options: [...now.options!, { id: newId(), label }] }))
+              }
+            />
+          </fieldset>
+        )}
+        {scale && (
+          <fieldset className="research-options">
+            <legend>尺度</legend>
+            {(['min', 'max'] as const).map((end) => (
+              <div key={end} className="research-pair">
+                <TextField
+                  label={end === 'min' ? '最小' : '最大'}
+                  numeric
+                  value={String(scale[end])}
+                  edits={(text) => {
+                    const value = readNumber('尺度', text);
+                    if (typeof value === 'object') return value;
+                    if (value === undefined) return { reason: '尺度の値を入力してください' };
+                    return change((now) => ({ scale: { ...now.scale!, [end]: value } }));
+                  }}
+                />
+                <TextField
+                  label={end === 'min' ? '最小の意味' : '最大の意味'}
+                  value={scale[`${end}Label`] ?? ''}
+                  edits={(label) =>
+                    change((now) => {
+                      const next = { ...now.scale! };
+                      if (label) next[`${end}Label`] = label;
+                      else delete next[`${end}Label`];
+                      return { scale: next };
+                    })
+                  }
+                />
+              </div>
+            ))}
+          </fieldset>
+        )}
+        {q.type === 'number' && (
+          <fieldset className="research-options">
+            <legend>数値の範囲</legend>
+            {(['min', 'max'] as const).map((end) => (
               <TextField
-                label={`選択肢 ${i + 1}`}
-                hideLabel
-                value={o.label}
-                edits={(label) =>
-                  change((now) => ({
-                    options: now.options!.map((x) => (x.id === o.id ? { ...x, label } : x)),
-                  }))
-                }
-              />
-              <MoveOption
-                index={i}
-                count={options.length}
-                edits={(to) => change((now) => ({ options: moved(now.options!, i, to) }))}
-              />
-              <EditButton
-                aria-label={`選択肢 ${i + 1} を削除`}
-                disabled={options.length <= 2}
-                edits={change((now) => ({ options: now.options!.filter((x) => x.id !== o.id) }))}
-              >
-                削除
-              </EditButton>
-            </div>
-          ))}
-          <TextField
-            label="選択肢を追加"
-            adds
-            value=""
-            placeholder="選択肢を入力してEnter"
-            edits={(label) =>
-              change((now) => ({ options: [...now.options!, { id: newId(), label }] }))
-            }
-          />
-        </fieldset>
-      )}
-      {scale && (
-        <fieldset className="research-options">
-          <legend>尺度</legend>
-          {(['min', 'max'] as const).map((end) => (
-            <div key={end} className="research-pair">
-              <TextField
-                label={end === 'min' ? '最小' : '最大'}
+                key={end}
+                label={end === 'min' ? '最小（なしも可）' : '最大（なしも可）'}
                 numeric
-                value={String(scale[end])}
+                value={range?.[end] === undefined ? '' : String(range[end])}
                 edits={(text) => {
-                  const value = readNumber('尺度', text);
+                  const value = readNumber('範囲', text);
                   if (typeof value === 'object') return value;
-                  if (value === undefined) return { reason: '尺度の値を入力してください' };
-                  return change((now) => ({ scale: { ...now.scale!, [end]: value } }));
+                  return change((now) => {
+                    const next = { ...now.range };
+                    if (value === undefined) delete next[end];
+                    else next[end] = value;
+                    return { range: next };
+                  });
                 }}
               />
-              <TextField
-                label={end === 'min' ? '最小の意味' : '最大の意味'}
-                value={scale[`${end}Label`] ?? ''}
-                edits={(label) =>
-                  change((now) => {
-                    const next = { ...now.scale! };
-                    if (label) next[`${end}Label`] = label;
-                    else delete next[`${end}Label`];
-                    return { scale: next };
-                  })
-                }
-              />
-            </div>
-          ))}
-        </fieldset>
-      )}
-      {q.type === 'number' && (
-        <fieldset className="research-options">
-          <legend>数値の範囲</legend>
-          {(['min', 'max'] as const).map((end) => (
+            ))}
             <TextField
-              key={end}
-              label={end === 'min' ? '最小（なしも可）' : '最大（なしも可）'}
-              numeric
-              value={range?.[end] === undefined ? '' : String(range[end])}
-              edits={(text) => {
-                const value = readNumber('範囲', text);
-                if (typeof value === 'object') return value;
-                return change((now) => {
+              label="単位"
+              value={range?.unit ?? ''}
+              edits={(unit) =>
+                change((now) => {
                   const next = { ...now.range };
-                  if (value === undefined) delete next[end];
-                  else next[end] = value;
+                  if (unit) next.unit = unit;
+                  else delete next.unit;
                   return { range: next };
-                });
-              }}
+                })
+              }
             />
-          ))}
-          <TextField
-            label="単位"
-            value={range?.unit ?? ''}
-            edits={(unit) =>
-              change((now) => {
-                const next = { ...now.range };
-                if (unit) next.unit = unit;
-                else delete next.unit;
-                return { range: next };
-              })
-            }
-          />
-        </fieldset>
-      )}
+          </fieldset>
+        )}
+      </div>
       <Checks
         label="関係する仮説"
         options={hypotheses}

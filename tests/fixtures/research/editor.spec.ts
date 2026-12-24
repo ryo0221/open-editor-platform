@@ -1342,3 +1342,106 @@ for (const [width, height] of [
       }
     }
   });
+
+test('adding a version or a sheet keeps a refused name on the screen', async ({ page }) => {
+  const long = 'あ'.repeat(4001);
+  const sheet = region(page, '質問票');
+  const name = field(sheet, '質問票の名前');
+  const sets = (await draft(page)).questionSets.length;
+  for (const [i, add] of ['次の版を作る', '質問票を追加'].entries()) {
+    await name.fill(long);
+    await sheet.getByRole('button', { name: add }).click();
+    await expect(name).toHaveValue(long);
+    await expect(name).toBeFocused();
+    await expect(sheet.locator('[role=alert]').first()).toBeVisible();
+    await name.press('Escape');
+    expect((await draft(page)).questionSets).toHaveLength(sets + i + 1);
+  }
+});
+
+test('a preview of new conditions ends when the conditions change', async ({ page }) => {
+  await showView(page, '集計ダッシュボード');
+  const conditions = region(page, '集計条件');
+  await region(page, '名前付き集計')
+    .getByRole('button', { name: /^満足度の分布/ })
+    .click();
+  const before = (await draft(page)).namedViews;
+  const base = choice(conditions, '割合の分母');
+  await base.selectOption('target');
+  const update = details(page).getByRole('button', { name: '今の条件で更新' });
+  const confirm = details(page).getByRole('button', { name: '条件を更新', exact: true });
+  await update.click();
+  await expect(confirm).toBeVisible();
+  await choice(conditions, 'クロス軸').selectOption('a:department');
+  await expect(confirm).toBeHidden();
+  await update.click();
+  await confirm.click();
+  expect((await draft(page)).namedViews).toEqual(
+    before.map((v) =>
+      v.label === '満足度の分布'
+        ? { ...v, base: 'target', crossBy: { attribute: 'department' } }
+        : v,
+    ),
+  );
+});
+
+test('two ends that are only valid together are confirmed together', async ({ page }) => {
+  const sheet = region(page, '質問票');
+  await sheet.getByRole('button', { name: '次の版を作る' }).click();
+  await sheet.getByRole('button', { name: /^問1 / }).click();
+  const min = field(details(page), '最小');
+  const max = field(details(page), '最大');
+  await min.fill('20');
+  await min.press('Tab');
+  await expect(refusal(page)).toBeVisible();
+  await max.fill('25');
+  await max.press('Enter');
+  await expect(refusal(page)).toHaveCount(0);
+  const scale = async () => (await draft(page)).questionSets.at(-1)!.questions[0]!.scale;
+  expect(await scale()).toMatchObject({ min: 20, max: 25 });
+  await undo(page).click();
+  expect(await scale()).toMatchObject({ min: 1, max: 5 });
+
+  // Another format would take the field away, so refused text holds it.
+  await max.fill('5点');
+  const format = choice(details(page), '回答の形式');
+  await format.selectOption('text');
+  await expect(format).toHaveValue('scale');
+  await expect(max).toHaveValue('5点');
+  await expect(max).toBeFocused();
+  await max.press('Escape');
+  await format.selectOption('text');
+  await expect(max).toBeHidden();
+});
+
+test('the reason follows the refused field, and a press after it is not lost', async ({ page }) => {
+  const { baseline, target } = await refusedBaseline(page);
+  await target.fill('少し');
+  await viewButton(page, 'ペルソナ').click();
+  const status = surface(page).locator('.research-heading [role=status]');
+  await expect(status).toContainText('基準値は数値で');
+  await expect(baseline).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(status).toContainText('目標は数値で');
+  await expect(status).not.toContainText('基準値');
+  await expect(target).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(surface(page).getByRole('heading', { level: 2 })).toHaveText('ペルソナ');
+
+  // One press on a button below a field that is refused as it is left.
+  await refusedBaseline(page);
+  await details(page).getByRole('button', { name: '指標 1 を削除' }).click();
+  expect((await draft(page)).actions[0]!.measures).toHaveLength(0);
+
+  // Text typed for a deleted entry goes with it, as one Undo step.
+  await showView(page, 'ジャーニーマップ');
+  const map = region(page, 'ジャーニーマップ');
+  const entries = async () => (await draft(page)).journeys[0]!.entries;
+  const all = await entries();
+  await map.locator('td button').first().click();
+  await field(details(page), '内容').fill('あ'.repeat(4001));
+  await details(page).getByRole('button', { name: '項目を削除' }).click();
+  expect(await entries()).toHaveLength(all.length - 1);
+  await undo(page).click();
+  expect(await entries()).toEqual(all);
+});

@@ -45,7 +45,8 @@ export interface ResearchContext {
   prepare(edits: Edits): Prepared;
   /** Run a prepared edit unchanged, then follow the elements whose IDs it replaced. */
   commit(prepared: PreparedResearchEdit): Outcome;
-  run(edits: Edits): Outcome;
+  /** `replaces` is a part of the screen that the edit takes away: text waiting there refuses it. */
+  run(edits: Edits, replaces?: Element | null): Outcome;
   /** Text that is on the screen but not in the content yet. The Surface settles it in one place. */
   register(input: PendingInput): () => void;
   changed(): void;
