@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { DesignCompare } from '@editor-platform/simulation/design-compare';
+import { designViewSource } from './design-view-source';
 import {
   designRecordFixtures,
   type DesignRecord,
@@ -28,10 +29,22 @@ export function DesignHistoryPanel({
 }) {
   // Closed, the panel adds nothing to the analysis page but its heading.
   const [open, setOpen] = useState(false);
+  // The 3D material is this Host's: shapes made again by its kernel, fields kept in memory.
+  const source = useMemo(
+    () => designViewSource(record, resolved, { synthetic }),
+    [record, resolved, synthetic],
+  );
+  useEffect(() => () => source.dispose(), [source]);
+  const view3d = useMemo(
+    () => ({ recordId: record.requirement.id, recordVersion: 'example', source }),
+    [record, source],
+  );
   return (
     <details className="simulation-design-history" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>設計履歴{synthetic ? '（合成例）' : ''}</summary>
-      {open && <DesignCompare record={record} resolved={resolved} synthetic={synthetic} />}
+      {open && (
+        <DesignCompare record={record} resolved={resolved} synthetic={synthetic} view3d={view3d} />
+      )}
     </details>
   );
 }

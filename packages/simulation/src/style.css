@@ -542,3 +542,54 @@
   min-height: 28px;
   min-width: 40px;
 }
+
+/* Two generations in 3D: side by side, one above the other on a narrow screen. */
+.design-compare-3d {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.design-compare-panes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.design-compare-pane {
+  margin: 0;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.design-compare-pane figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-size: 0.85rem;
+}
+.design-compare-pane .simulation-viewport {
+  position: relative;
+  height: 220px;
+  min-height: 0;
+}
+.design-compare-pane > p {
+  margin: 0;
+}
+.design-compare-legend input {
+  width: 6em;
+  font: inherit;
+}
+.design-compare-legend .simulation-range {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+  font-size: 0.8rem;
+}
+@media (max-width: 480px) {
+  .design-compare-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .design-compare-pane .simulation-viewport {
+    height: 180px;
+  }
+}
