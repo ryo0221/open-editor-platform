@@ -20,10 +20,11 @@ import {
   f98SealSimulation,
   showerStudy,
   simulationMaterialPresets,
+  type DesignRecord,
   type SimulationDocument,
 } from '@editor-platform/simulation-core';
 import { spawnSync } from 'node:child_process';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { create, expect, nativeArtifact, save, test } from './fixtures';
 
 // Needs the development kernel (CAD_OCCT_DIST); without it the Playground offers neither CAD nor
@@ -3972,15 +3973,8 @@ test('read, complete and confirm the design requirement of the bracket (#304)', 
   await page.screenshot({ path: test.info().outputPath('design-requirement-mobile.png') });
 });
 
-// #306 (docs/autonomous-design/execution-design.md §5): the confirmed requirement of the bracket
-// is run. The first generation is made from the base CAD and solved by the analysis' own Worker;
-// its values come from the run, not from the form. A generation given by hand is solved next.
-// What was solved, and what stopped, is in the saved record and in the history tab.
-test('run the design generations of the bracket and keep what happened (#306)', async ({
-  page,
-}) => {
-  test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
-  test.setTimeout(1_200_000);
+/** The bracket analysis, saved, with the design side open: where #304, #306 and #309 start. */
+async function bracketAnalysis(page: Page) {
   const { base, record } = bracketDesignFixture();
   const surface = await analysePlate(page, base.cad);
   await expect(surface.getByText('Click faces in the view to select them.')).toBeVisible({
@@ -3999,12 +3993,10 @@ test('run the design generations of the bracket and keep what happened (#306)', 
   const sides = surface.getByRole('tablist', { name: 'パネルの切り替え' });
   await expect(sides).toBeVisible({ timeout: 300_000 });
   await sides.getByRole('tab', { name: '設計' }).click();
-  const run = surface.locator('.design-run');
-  const state = run.getByRole('status', { name: '設計実行の状態' });
-  // Nothing runs before the requirement is confirmed.
-  await surface.getByRole('tab', { name: '設計実行' }).click();
-  await expect(state).toContainText('設計要求がまだ保存されていません');
-  await expect(run.getByRole('button', { name: '初期案を作って評価' })).toBeDisabled();
+  return { surface, sides, record };
+}
+/** Reads, completes and confirms the bracket's requirement in the 設計要求 tab. */
+async function confirmBracketRequirement(surface: Locator, record: DesignRecord) {
   await surface.getByRole('tab', { name: '設計要求' }).click();
   const panel = surface.locator('.design-requirement');
   await panel.getByLabel('要求文').fill(record.requirement.sourceText);
@@ -4022,6 +4014,25 @@ test('run the design generations of the bracket and keep what happened (#306)', 
   await expect(panel.getByRole('status', { name: '設計要求の状態' })).toHaveText(
     '確認済み（要求 REQ-1・第 1 版）',
   );
+}
+
+// #306 (docs/autonomous-design/execution-design.md §5): the confirmed requirement of the bracket
+// is run. The first generation is made from the base CAD and solved by the analysis' own Worker;
+// its values come from the run, not from the form. A generation given by hand is solved next.
+// What was solved, and what stopped, is in the saved record and in the history tab.
+test('run the design generations of the bracket and keep what happened (#306)', async ({
+  page,
+}) => {
+  test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
+  test.setTimeout(1_200_000);
+  const { surface, sides, record } = await bracketAnalysis(page);
+  const run = surface.locator('.design-run');
+  const state = run.getByRole('status', { name: '設計実行の状態' });
+  // Nothing runs before the requirement is confirmed.
+  await surface.getByRole('tab', { name: '設計実行' }).click();
+  await expect(state).toContainText('設計要求がまだ保存されていません');
+  await expect(run.getByRole('button', { name: '初期案を作って評価' })).toBeDisabled();
+  await confirmBracketRequirement(surface, record);
 
   await surface.getByRole('tab', { name: '設計実行' }).click();
   await expect(state).toHaveText(/評価 0 \/ \d+ 回、世代 0 \/ \d+/);
@@ -4082,4 +4093,95 @@ test('run the design generations of the bracket and keep what happened (#306)', 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.setViewportSize({ width: 390, height: 2400 });
   await page.screenshot({ path: test.info().outputPath('design-run-mobile.png') });
+});
+
+// #309 (docs/autonomous-design/comparison-history-design.md, 過去案の再評価 and 採用・却下), on
+// the saved record of a real run: a generation is evaluated again under a new evaluation, a
+// cancelled re-evaluation leaves the one before it current, a rejection is saved without touching
+// the CAD, and a generation that does not pass is not adopted. All of it is still there after a
+// reload.
+test('evaluate again, cancel and reject a solved generation from the history (#309)', async ({
+  page,
+}) => {
+  test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
+  test.setTimeout(1_500_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const { surface, sides, record } = await bracketAnalysis(page);
+  await confirmBracketRequirement(surface, record);
+  await surface.getByRole('tab', { name: '設計実行' }).click();
+  const run = surface.locator('.design-run');
+  const state = run.getByRole('status', { name: '設計実行の状態' });
+  await run.getByRole('button', { name: '初期案を作って評価' }).click();
+  await expect(run.getByRole('status', { name: '設計実行の結果' })).toHaveText(
+    '実行が終わりました。',
+    { timeout: 600_000 },
+  );
+  await expect(state).toHaveText(/評価 1 \/ \d+ 回、世代 1 \/ \d+/);
+  const cadBefore = JSON.stringify((await nativeArtifact(page)).draft.content);
+
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  const view = surface.getByRole('region', { name: '世代の比較' });
+  const decisions = view.getByRole('region', { name: 'この世代の操作' });
+  const step = view.locator('.design-replay-step');
+  const button = (name: string) => decisions.getByRole('button', { name, exact: true });
+  await expect(decisions).toHaveAttribute('data-generation', 'G0');
+  await expect(decisions.locator('[data-stand-in]')).toHaveCount(0);
+  // Solved and short of the safety factor: looked at and evaluated again, not adopted.
+  await expect(button('採用…')).toBeDisabled();
+  await expect(decisions.locator('[data-reason="not-passing"]')).toContainText('採用');
+  await expect(step.locator('[data-verdict]')).toHaveAttribute('data-verdict', 'fail');
+  const shown = () =>
+    view.getByRole('table', { name: '世代の一覧' }).locator('tr[data-generation="G0"]').innerText();
+  const first = await shown();
+
+  // Evaluated again by the analysis' own solver: one more evaluation, the same judgement.
+  await button('再評価').click();
+  await expect(decisions.locator('[data-running="G0"]')).toBeVisible();
+  await expect(button('却下')).toBeDisabled();
+  await expect(decisions.locator('[data-notice="true"]')).toContainText('再評価が終わりました', {
+    timeout: 600_000,
+  });
+  await expect(step.locator('[data-verdict]')).toHaveAttribute('data-verdict', 'fail');
+  expect(await shown()).toBe(first);
+  await surface.getByRole('tab', { name: '設計実行' }).click();
+  await expect(state).toHaveText(/評価 2 \/ \d+ 回、世代 1 \/ \d+/);
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+
+  // Cancelled: the attempt is kept as cancelled; the evaluation before it stays current.
+  await button('再評価').click();
+  await expect(decisions.locator('[data-running="G0"]')).toBeVisible();
+  await button('再評価を取消').click();
+  await expect(decisions.locator('[data-notice="false"]')).toContainText('取り消しました', {
+    timeout: 120_000,
+  });
+  await expect(step).toContainText('評価あり（再評価は取消）');
+  await expect(step.locator('[data-verdict]')).toHaveAttribute('data-verdict', 'fail');
+  // The same values and verdict; only the state names the cancelled attempt.
+  expect((await shown()).replace('（再評価は取消）', '')).toBe(first);
+
+  // Rejected: one decision on the current evaluation, saved with the record.
+  await button('却下').click();
+  await expect(decisions.locator('[data-result="true"]')).toContainText('CADは変えていません');
+  const history = decisions.getByRole('list', { name: 'この世代の判断の履歴' });
+  await expect(history.locator('li')).toHaveCount(1);
+  await expect(history.locator('li')).toHaveAttribute('data-action', 'rejected');
+  const rejected = await history.locator('li').getAttribute('data-evaluation');
+  await expect(button('却下')).toBeDisabled();
+  await decisions.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('design-decisions.png') });
+  // The analysis' own content was not touched by any of it.
+  expect(JSON.stringify((await nativeArtifact(page)).draft.content)).toBe(cadBefore);
+
+  // Saved: after a reload the evaluations, the cancelled attempt and the rejection are there.
+  await page.reload();
+  await expect(sides).toBeVisible({ timeout: 300_000 });
+  await sides.getByRole('tab', { name: '設計' }).click();
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  await expect(decisions).toHaveAttribute('data-generation', 'G0');
+  await expect(history.locator('li')).toHaveAttribute('data-evaluation', rejected!);
+  await expect(step).toContainText('評価あり（再評価は取消）');
+  await expect(button('却下')).toBeDisabled();
+  await expect(decisions.locator('[data-reason="rejected"]')).toBeVisible();
+  expect(errors).toEqual([]);
 });

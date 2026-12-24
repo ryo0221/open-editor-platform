@@ -271,6 +271,9 @@ const decisionReasons: Record<string, string> = {
   dimension: 'CADの下書きから寸法を読めないため、確認を始められません。',
   rejected: 'この評価は却下済みです。',
   'not-saved': '保存できなかったため、記録していません。',
+  'volume-unverified':
+    '形状の体積をこの環境でまだ測り直していません。「設計実行」を開くと測り直します。',
+  base: '解析が、設計記録の基準にした版と違います。',
 };
 /** Why an entry is closed, in words. A reason without words of its own is shown by its code. */
 export const decisionReasonText = (reason: string) =>

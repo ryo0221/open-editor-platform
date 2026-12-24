@@ -30,6 +30,8 @@ export interface DesignDecisionPorts {
   running?: { generationId: string; note?: string };
   /** A generation applied to the draft and not saved yet. */
   pending?: string;
+  /** How the last re-evaluation ended, when the Host has something to say about it. */
+  notice?: { ok: boolean; text: string };
   /** Re-evaluations here are answered by a stand-in, not solved: said on screen. */
   standIn?: boolean;
   reevaluate?(generationId: string): void;
@@ -174,6 +176,15 @@ export function DesignDecisions({
       {running && (
         <p className="simulation-note" role="status" data-running={running.generationId}>
           {running.generationId} を再評価しています{running.note ? `（${running.note}）` : ''}。
+        </p>
+      )}
+      {!running && ports.notice && (
+        <p
+          className="simulation-note"
+          role={ports.notice.ok ? 'status' : 'alert'}
+          data-notice={ports.notice.ok}
+        >
+          {ports.notice.text}
         </p>
       )}
       {ports.standIn && (
