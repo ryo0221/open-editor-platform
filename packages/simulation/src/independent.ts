@@ -232,6 +232,10 @@ function evaluate(
     };
     return { id, name, bulk: rate(bulk), seam: rate(seam) };
   });
+  const interfaceMinimum =
+    seam?.domains?.length === ids.length
+      ? Math.min(...seam.domains.map((d) => d.seam.minimum))
+      : NaN;
   const calculate = (mode: Strength['mode'], strength: number, local = false) => {
     if (mixed) {
       const results = byMaterial.map(
@@ -246,7 +250,7 @@ function evaluate(
       { ...values, mode, strength, unit: 'MPa', widthMm: 0, halfCrackMm: 0, depthMm: 0, forceN: 0 },
       local ? seam!.vm : (last?.metrics['max-von-mises'] ?? NaN),
       local ? seam!.principal : (last?.trace?.[4] ?? NaN),
-      last?.trace?.[5] ?? NaN,
+      local ? interfaceMinimum : (last?.trace?.[5] ?? NaN),
       !holds.length,
     );
   };

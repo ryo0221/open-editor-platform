@@ -1399,4 +1399,4 @@ Chromiumの1440×1000と390×844タッチ設定で強度を応力で割った独
 異材3立体の接合面は紫、拘束面は緑、荷重面は赤で示す。
 「接合面安全率」は接合面に接する材料の評価、「立体全体」は全材料での最小値を示す。
 
-[デスクトップ表示](images/cad-283-290/mixed-desktop.png) · [モバイル相当の表示](images/cad-283-290/mixed-mobile.png)
+両画面の検証画像は [PR #291](https://github.com/ryo0221/open-editor-platform/pull/291) に掲載した。

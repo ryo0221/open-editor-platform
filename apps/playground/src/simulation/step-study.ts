@@ -74,6 +74,7 @@ export function stepActions(
   if (
     study?.kind !== 'linear-static' ||
     study.idealisation === 'shell' ||
+    doc.bodies?.some((body) => body.idealisation === 'shell') ||
     study.test ||
     study.fatigue ||
     doc.mesh.local.length ||

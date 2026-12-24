@@ -61,8 +61,13 @@ it('requires all checks on every mesh, unchanged boundary and convergence of bot
   doc.bodies = [{ bodyId: 'other', materialId: doc.materialId }];
   doc.bonds = [{ id: 'joint', name: 'joint', tolerance: 0.01, on: [], follower: [] }];
   expect(result().yield.factor).toBeUndefined();
+  const domain = {
+    bulk: { vm: 100, principal: 120, minimum: -100 },
+    seam: { vm: 75, principal: 80, minimum: -1 },
+  };
   for (const level of run.levels)
     level.boundaryAudit!.joint = {
+      domains: [domain, domain],
       hash: 'second',
       area: 64,
       nodes: 10,
@@ -73,6 +78,12 @@ it('requires all checks on every mesh, unchanged boundary and convergence of bot
   expect(result().joint?.yield.factor).toBe(4);
   expect(result().joint?.brittle.factor).toBe(6);
   const joint = run.levels[2]!.boundaryAudit!.joint!;
+  run.levels[2]!.trace![5] = -100;
+  expect(result().joint?.brittle.factor).toBe(6);
+  run.levels[2]!.trace![5] = 0;
+  joint.domains = [domain];
+  expect(result().joint?.brittle.factor).toBeUndefined();
+  joint.domains = [domain, domain];
   for (const k of ['vm', 'principal'] as const) {
     joint[k] += 5;
     expect(result().joint?.yield.factor).toBeUndefined();
@@ -86,6 +97,7 @@ it('requires all checks on every mesh, unchanged boundary and convergence of bot
   doc.bonds.push({ ...doc.bonds[0]!, id: 'other' });
   for (const l of run.levels) {
     const j = l.boundaryAudit!.joint!;
+    j.domains = [domain, domain, domain];
     j.hashes = ['second', 'third'];
     j.peaks = [
       { vm: 75, principal: 80 },
