@@ -236,6 +236,16 @@ export function parseRequirementDraft(
       open(field, 'ambiguous', `「${said}」は範囲で、1つの値ではありません`);
       return { value: null, span: at };
     }
+    // A span that stops inside a number (`1` of `1e1`, `27` of `275`) says another number.
+    const rest = halfWidth(points(sourceText).slice(at![1]).join(''));
+    const before = halfWidth(points(sourceText).slice(0, at![0]).join(''));
+    if (
+      (/\d$/.test(halfWidth(said)) && /^(?:\d|[.,]\d|e[-+]?\d)/i.test(rest)) ||
+      (/^[\d.]/.test(halfWidth(said)) && /\d[.,]?$/.test(before))
+    ) {
+      open(field, 'conflict', `原文「${said}」は数値の途中で切れています`);
+      return { value: null, span: at };
+    }
     if (said !== undefined && !numbersIn(said).includes(v.value)) {
       open(field, 'conflict', `原文「${said}」に ${v.value} がありません`);
       return { value: null, span: at };
@@ -263,7 +273,8 @@ export function parseRequirementDraft(
       );
       return { value: null, span: at };
     }
-    if (!(converted.value > 0)) {
+    // A Poisson's ratio may be zero or negative (-1 < ν < 0.5, as the analysis takes it).
+    if (!(converted.value > 0) && field !== 'material.poissonsRatio') {
       open(field, 'conflict', `${v.value} ${unit} は正の値ではありません`);
       return { value: null, span: at };
     }
@@ -416,6 +427,15 @@ export function parseRequirementDraft(
       ...spanOf(at),
     });
   });
+  // One fixture per face. Statements that agree are one; when one of them is taken back
+  // (`固定する。…固定しない。`) the face stays open, whatever order they come in.
+  for (let i = draft.fixtures.length - 1; i > 0; i--) {
+    const f = draft.fixtures[i]!;
+    const first = draft.fixtures.findIndex((g) => g.role !== null && g.role === f.role);
+    if (first < 0 || first === i) continue;
+    const settled = draft.fixtures[first]!.kind !== null;
+    Object.assign(draft, removeDraftItem(draft, 'fixtures', settled ? first : i));
+  }
   if (raw.material !== undefined && raw.material !== null) {
     const m = raw.material;
     if (
@@ -561,8 +581,9 @@ export function requirementDraftOpen(
   need('densityKgM3', '密度');
   need('yieldMPa', '降伏強さ');
   need('strengthSource', '強度の出典');
-  if (m.poissonsRatio !== null && !(m.poissonsRatio > 0 && m.poissonsRatio < 0.5))
-    add('material.poissonsRatio', 'conflict', 'ポアソン比は 0 より大きく 0.5 より小さい値です');
+  // The range the analysis and the saved record take.
+  if (m.poissonsRatio !== null && !(m.poissonsRatio > -1 && m.poissonsRatio < 0.5))
+    add('material.poissonsRatio', 'conflict', 'ポアソン比は -1 より大きく 0.5 より小さい値です');
   for (const key of ['youngsModulusMPa', 'densityKgM3', 'yieldMPa'] as const)
     if (m[key] !== null && !(m[key]! > 0)) add(`material.${key}`, 'conflict', '正の数です');
 
@@ -858,18 +879,17 @@ export function ruleRequirementExtractor(
     });
     // The clause that says it goes with the fixture, so the check can read the whole of it
     // (`固定せず` is returned as it stands and stopped there, like any extractor's).
-    const fixtures = all(/固定|拘束/g)
-      .map((m) => {
-        const from =
-          Math.max(...['、', '，', ',', '。', '\n'].map((c) => text.lastIndexOf(c, m.index! - 1))) +
-          1;
-        const ends = ['、', '，', ',', '。', '\n']
-          .map((c) => text.indexOf(c, m.index!))
-          .filter((i) => i >= 0);
-        const to = ends.length ? Math.min(...ends) : text.length;
-        return { role: role(m.index!), kind: 'fixed', span: at(from, to) };
-      })
-      .filter((f, i, list) => list.findIndex((g) => g.role === f.role) === i);
+    const fixtures = all(/固定|拘束/g).map((m) => {
+      const from =
+        Math.max(...['、', '，', ',', '。', '\n'].map((c) => text.lastIndexOf(c, m.index! - 1))) +
+        1;
+      const ends = ['、', '，', ',', '。', '\n']
+        .map((c) => text.indexOf(c, m.index!))
+        .filter((i) => i >= 0);
+      const to = ends.length ? Math.min(...ends) : text.length;
+      return { role: role(m.index!), kind: 'fixed', span: at(from, to) };
+    });
+    // Every statement is returned: the check keeps one per face, and a contradiction open.
     // Every place the text gives the quantity: two that differ are a conflict, not a choice.
     const quantity = (re: RegExp) => {
       const found = all(new RegExp(re.source, 'g')).map((m) => ({

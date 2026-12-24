@@ -638,4 +638,48 @@ describe('what the review of #304 found', () => {
     const same = requirementFromDraft(draftFromRequirement(saved), context, saved)!;
     expect({ ...same, revision: 1, confirmation: null }).toEqual(saved);
   });
+
+  it('keeps a contradicted fixture open, reads whole numbers and takes the analysis’ Poisson range', async () => {
+    for (const said of [
+      '取付面を固定する。取付面は固定しない。',
+      '取付面は固定しない。取付面を固定する。',
+    ]) {
+      const draft = await filled(`${said}${text.replace('取付面をボルトで固定し、', '')}`);
+      expect(draft.fixtures, said).toMatchObject([{ role: 'mount-face', kind: null }]);
+      expect(fields(draft), said).toEqual(['ambiguous fixtures[0].kind']);
+    }
+    // Said twice the same way is one fixture.
+    const twice = await filled(`取付面を拘束する。${text}`);
+    expect(twice.fixtures).toMatchObject([{ role: 'mount-face', kind: 'fixed' }]);
+    expect(fields(twice)).toEqual([]);
+    // `1e1` is 10, not 1: a number cut short is not taken.
+    const sci = await filled(text.replace('安全率は3以上', '安全率は1e1以上'));
+    expect(sci.constraints[1]!.value === 10 || sci.constraints[1]!.value === null).toBe(true);
+    const source = text.replace('安全率は3以上', '安全率は1e1以上');
+    const start = [...source.slice(0, source.indexOf('1e1'))].length;
+    const cut = parseRequirementDraft(source, {
+      constraints: [
+        { metric: 'yield-safety-factor', bound: 'min', value: 1, span: [start, start + 1] },
+      ],
+    }).draft!;
+    expect(cut.constraints[0]!.value).toBeNull();
+    expect(cut.open.map((o) => `${o.kind} ${o.field}`)).toEqual(['conflict constraints[0].value']);
+    // -1 < ν < 0.5, as the analysis and the record take it.
+    const draft = await filled();
+    for (const [ratio, ok] of [
+      [0, true],
+      [-0.2, true],
+      [-1, false],
+      [0.5, false],
+    ] as const) {
+      draft.material.poissonsRatio = ratio;
+      expect(fields(draft).includes('conflict material.poissonsRatio'), String(ratio)).toBe(!ok);
+    }
+    const auxetic = 'ポアソン比は-0.2。';
+    expect(
+      parseRequirementDraft(auxetic, {
+        material: { poissonsRatio: { value: -0.2, span: [0, [...auxetic].length - 1] } },
+      }).draft!,
+    ).toMatchObject({ material: { poissonsRatio: -0.2 }, open: [] });
+  });
 });
