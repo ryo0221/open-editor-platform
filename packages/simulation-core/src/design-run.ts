@@ -18,6 +18,7 @@ import {
 } from './design-record';
 import type { SimulationRunRecord } from './model';
 import type { OptimizationBase } from './optimization';
+import { convergenceChange } from './status';
 
 /**
  * The pure transitions of a design run (execution-design.md §5). The order of the work, the
@@ -174,11 +175,11 @@ export function finishDesignAttempt(
     const before = run.levels.at(-2)?.metrics;
     const study = base.analysis.studies.find((x) => x.id === record.base.studyId);
     const tolerance = study?.convergence.tolerance;
-    // The change between the two finest levels, relative to the finest (as the run's check).
+    // The change between the two finest levels, by the run's own calculation.
     const converged = (metric: 'max-displacement' | 'max-von-mises') => {
       const [a, b] = [before?.[metric], final?.[metric]];
       if (a === undefined || b === undefined || tolerance === undefined) return undefined;
-      const change = b === 0 ? Math.abs(a) : Math.abs(b - a) / Math.abs(b);
+      const change = convergenceChange(a, b);
       return { change, tolerance, pass: change <= tolerance };
     };
     next = designEvaluation(record, g, {

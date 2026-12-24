@@ -48,3 +48,16 @@ export async function evaluateDesignCandidate(
   const run = await runStudy(analysis, cad, contentHash, studyId, table, environment);
   return { outcome: designOutcome(analysis, run), run };
 }
+
+/**
+ * What an attempt that threw becomes. The generation's shape was inspected and found sound when
+ * it was added, so a Worker that cannot make that shape again did not reject the geometry: the
+ * analysis failed, and the cause is kept. Anything else is the Host's failure, which may be tried
+ * again.
+ */
+export function designThrownOutcome(error: unknown): DesignOutcome {
+  const message = error instanceof Error ? error.message : String(error);
+  return message === 'candidate-geometry'
+    ? { status: 'solve-failed', reasons: ['candidate-geometry'] }
+    : { status: 'host-failed', reasons: [message.slice(0, 200) || 'host'] };
+}

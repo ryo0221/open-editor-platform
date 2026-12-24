@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { cadContentHash, type CadEvaluation } from '@editor-platform/cad-core';
 import {
   addDesignGeneration,
+  adoptableGeneration,
+  designRecordFixtures,
+  recommendDesign,
   bracketDesignFixture,
   confirmDesignRequirement,
   convergenceLevelSettings,
@@ -16,6 +19,7 @@ import {
 import type { StudyRun } from '@editor-platform/simulation';
 import {
   addInspectedGeneration,
+  designVolumes,
   nextGenerationId,
   resolvedDesignInputs,
   runDesignGenerations,
@@ -27,6 +31,7 @@ import {
 const fixture = bracketDesignFixture();
 const { base } = fixture;
 const at = '2026-12-24T12:00:00Z';
+const volumes = designVolumes();
 const shape = (record: DesignRecord, ok = true): DesignGeneration['geometry'] => ({
   status: ok ? 'ok' : 'rejected',
   reasons: ok ? [] : ['hole-moved'],
@@ -93,7 +98,7 @@ function host(start: DesignRecord, solve?: DesignRunPorts['solve'], prefix = 'E'
   const ports: DesignRunPorts = {
     read: () => ({
       record: versions.at(-1)!,
-      resolved: resolvedDesignInputs(versions.at(-1)!, base),
+      resolved: resolvedDesignInputs(versions.at(-1)!, base, volumes),
     }),
     save: async (record) => {
       expect(parseDesignRecord(structuredClone(record)).issues).toEqual([]);
@@ -138,7 +143,7 @@ describe('the design run of the Playground (#306)', () => {
     ]);
     expect(h.progress.at(-1)).toBeUndefined();
     expect(cadContentHash(base.cad)).toBe(before);
-    const resolved = resolvedDesignInputs(h.now(), base);
+    const resolved = resolvedDesignInputs(h.now(), base, volumes);
     expect(currentEvaluation(h.now(), resolved, 'G0')?.measures['max-displacement'].value).toBe(
       0.3,
     );
@@ -298,9 +303,10 @@ describe('the design run of the Playground (#306)', () => {
     const failed = { status: 'failed' } as unknown as CadEvaluation;
     const next = await addInspectedGeneration(
       record,
-      resolvedDesignInputs(record, base),
+      resolvedDesignInputs(record, base, volumes),
       { kernelBuild: 'kernel', shape: async () => ({ evaluation: failed, topology: undefined }) },
       { id: 'G0', parent: null, origin: 'initial', values: [4, 3, 2] },
+      volumes,
     );
     expect(parseDesignRecord(structuredClone(next)).issues).toEqual([]);
     expect(next.generations[0]!.geometry).toMatchObject({
@@ -324,7 +330,7 @@ describe('the design run of the Playground (#306)', () => {
     const asked: string[] = [];
     await runDesignGenerations(
       {
-        read: () => ({ record: stored, resolved: resolvedDesignInputs(stored, base) }),
+        read: () => ({ record: stored, resolved: resolvedDesignInputs(stored, base, volumes) }),
         save: async (next) => ((stored = next), true),
         solve: async (request) => {
           asked.push(request.studyId);
@@ -337,5 +343,73 @@ describe('the design run of the Playground (#306)', () => {
       new AbortController().signal,
     );
     expect(asked).toEqual([stored.base.studyId]);
+  });
+
+  it('keeps a Worker that cannot make an inspected shape again as a failed analysis, and goes on', async () => {
+    let calls = 0;
+    const h = host(
+      recordOf([
+        [4, 3, 2],
+        [6, 5, 2],
+      ]),
+      async (request) => {
+        if (!calls++) throw Error('candidate-geometry');
+        return studyRun(request);
+      },
+    );
+    const end = await runDesignGenerations(h.ports, resume('R1'), live());
+    expect(end).toEqual({ status: 'finished', attempted: ['G0', 'G1'] });
+    // Saved (every save is parsed by the host above) and read back as it is.
+    const reloaded = parseDesignRecord(JSON.parse(JSON.stringify(h.now())));
+    expect(reloaded.issues).toEqual([]);
+    const [g0, g1] = reloaded.record!.generations;
+    expect(g0!.geometry.status).toBe('ok');
+    expect(g0!.evaluations.at(-1)).toMatchObject({
+      status: 'solve-failed',
+      verdict: 'error',
+      reasons: ['candidate-geometry'],
+    });
+    expect(g1!.evaluations.at(-1)!.status).toBe('evaluated');
+    // Nothing is left as started, and nothing is asked again.
+    expect(rows(h.now()).flat()).not.toContain('started');
+    expect((await runDesignGenerations(h.ports, resume('R2'), live())).attempted).toEqual([]);
+  });
+
+  it('checks a mass against the volume the Host measured, not the one the record says', async () => {
+    const { record, resolved } = designRecordFixtures({ solved: true });
+    // What this Host's kernel measured for each shape, kept outside the record.
+    const measured = designVolumes();
+    for (const g of record.generations)
+      if (g.cadContentHash !== null && g.geometry.kernelBuild)
+        measured.set(
+          g.cadContentHash,
+          g.geometry.kernelBuild,
+          resolved.volumeOf(g.cadContentHash)!,
+        );
+    const inputs = (r: DesignRecord, volumes = measured) =>
+      resolvedDesignInputs(r, resolved.base, volumes);
+    expect(adoptableGeneration(record, inputs(record), 'G2')).toMatchObject({ ok: true });
+    // A record whose G2 claims half the volume and half the mass still parses...
+    const light = structuredClone(record);
+    const g2 = light.generations.find((g) => g.id === 'G2')!;
+    g2.geometry.volumeMm3! /= 2;
+    for (const e of g2.evaluations) if (e.measures.mass.value !== null) e.measures.mass.value /= 2;
+    expect(parseDesignRecord(structuredClone(light)).issues).toEqual([]);
+    // ...and is refused, as with inputs made independently of it.
+    expect(adoptableGeneration(light, resolved, 'G2')).toEqual({ ok: false, reason: 'volume' });
+    expect(adoptableGeneration(light, inputs(light), 'G2')).toEqual({
+      ok: false,
+      reason: 'volume',
+    });
+    expect(recommendDesign(light, inputs(light))).not.toMatchObject({ generationId: 'G2' });
+    // After a reload nothing is measured yet: no generation can be adopted until it is.
+    expect(adoptableGeneration(record, inputs(record, designVolumes()), 'G2')).toEqual({
+      ok: false,
+      reason: 'volume-unverified',
+    });
+    // A volume measured with another kernel build than the record names does not count.
+    const other = designVolumes();
+    other.set(g2.cadContentHash!, 'another-build', resolved.volumeOf(g2.cadContentHash!)!);
+    expect(inputs(record, other).volumeOf(g2.cadContentHash!)).toBeUndefined();
   });
 });

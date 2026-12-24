@@ -13,7 +13,12 @@ import {
   type OptimizationRequest,
   type ResolvedDesignInputs,
 } from '@editor-platform/simulation-core';
-import { designOutcome, type RunProgress, type StudyRun } from '@editor-platform/simulation';
+import {
+  designOutcome,
+  designThrownOutcome,
+  type RunProgress,
+  type StudyRun,
+} from '@editor-platform/simulation';
 
 /**
  * #306: the Playground's design run (execution-design.md §5). The order of the generations, the
@@ -114,10 +119,7 @@ async function attempt(
   } catch (e) {
     if (signal.aborted) return { status: 'cancelled', reasons: ['user'] };
     if (late) return { status: 'budget-exceeded', reasons: ['time-limit'] };
-    const message = e instanceof Error ? e.message : String(e);
-    return message === 'candidate-geometry'
-      ? { status: 'geometry-rejected', reasons: ['kernel-failed'] }
-      : { status: 'host-failed', reasons: [message.slice(0, 200) || 'host'] };
+    return designThrownOutcome(e);
   } finally {
     timer.clear(handle);
     signal.removeEventListener('abort', stop);
@@ -203,6 +205,8 @@ export async function addInspectedGeneration(
     proposal?: DesignGeneration['proposal'];
     reasons?: Record<string, string>;
   },
+  /** Where the Host keeps the volume its kernel measured, outside the record. */
+  volumes: DesignVolumes,
 ): Promise<DesignRecord> {
   const rejected = (reasons: string[]): DesignGeneration['geometry'] => ({
     status: 'rejected',
@@ -232,6 +236,8 @@ export async function addInspectedGeneration(
       }),
       kernelBuild: kernel.kernelBuild,
     };
+    if (geometry.status === 'ok' && geometry.volumeMm3 !== null)
+      volumes.set(contentHash, kernel.kernelBuild, geometry.volumeMm3);
   }
   return addDesignGeneration(record, resolved.base, { ...input, geometry });
 }
@@ -240,18 +246,81 @@ export async function addInspectedGeneration(
 export const nextGenerationId = (record: DesignRecord) =>
   `G${Math.max(-1, ...record.generations.map((g) => Number(/^G(\d+)$/.exec(g.id)?.[1] ?? -1))) + 1}`;
 
-/** What the shared judgement needs besides the record: the volumes come from the inspections. */
+/**
+ * The volumes this Host's kernel measured, by candidate CAD and kernel build (§2.6). They are
+ * kept outside the record: a record is data that may have been changed, and its own volume
+ * cannot be what its mass is checked against. Nothing is kept across a reload; a generation is
+ * measured again (`reinspectDesignVolumes`) before it can be recommended or adopted.
+ */
+export interface DesignVolumes {
+  get(cadContentHash: string, kernelBuild: string): number | undefined;
+  set(cadContentHash: string, kernelBuild: string, volumeMm3: number): void;
+}
+export function designVolumes(): DesignVolumes {
+  const kept = new Map<string, number>();
+  const key = (hash: string, build: string) => `${build}\n${hash}`;
+  return {
+    get: (hash, build) => kept.get(key(hash, build)),
+    set: (hash, build, volume) => void kept.set(key(hash, build), volume),
+  };
+}
+
+/**
+ * What the shared judgement needs besides the record. A generation's volume is the one this Host
+ * measured for that CAD with the kernel build the record names; with none measured it is
+ * unknown, and the judgement answers `volume-unverified`.
+ */
 export const resolvedDesignInputs = (
   record: DesignRecord,
   base: ResolvedDesignInputs['base'],
+  volumes: DesignVolumes,
   adopted: ResolvedDesignInputs['adopted'] = [],
 ): ResolvedDesignInputs => ({
   base,
-  volumeOf: (hash) =>
-    record.generations.find((g) => g.cadContentHash === hash && g.geometry.status === 'ok')
-      ?.geometry.volumeMm3 ?? undefined,
+  volumeOf: (hash) => {
+    const g = record.generations.find(
+      (x) => x.cadContentHash === hash && x.geometry.status === 'ok',
+    );
+    return g?.geometry.kernelBuild ? volumes.get(hash, g.geometry.kernelBuild) : undefined;
+  },
   adopted,
 });
+
+/**
+ * Measures again the generations whose volume this Host does not hold (after a reload, or for a
+ * record made elsewhere). Returns how many it measured. A shape the kernel no longer makes, or
+ * makes on another build than the record names, stays unverified.
+ */
+export async function reinspectDesignVolumes(
+  record: DesignRecord,
+  base: ResolvedDesignInputs['base'],
+  kernel: DesignShapePort,
+  volumes: DesignVolumes,
+  signal?: AbortSignal,
+): Promise<number> {
+  let measured = 0;
+  for (const g of record.generations) {
+    if (signal?.aborted) break;
+    if (g.geometry.status !== 'ok' || g.geometry.kernelBuild !== kernel.kernelBuild) continue;
+    if (g.cadContentHash === null) continue;
+    if (volumes.get(g.cadContentHash, kernel.kernelBuild) !== undefined) continue;
+    const candidate = designCandidate(record, base, g.id);
+    if (!candidate.ok || candidate.request.contentHash !== g.cadContentHash) continue;
+    const { cad, contentHash } = candidate.request;
+    const made = await kernel.shape(cad, contentHash).catch(() => undefined);
+    if (!made) continue;
+    const geometry = inspectDesignGeometry(record, {
+      evaluation: made.evaluation,
+      bodyId: base.analysis.source.bodyId,
+      topology: made.topology,
+      reloaded: made.topology,
+    });
+    if (geometry.status !== 'ok' || geometry.volumeMm3 === null) continue;
+    volumes.set(contentHash, kernel.kernelBuild, geometry.volumeMm3);
+    measured++;
+  }
+  return measured;
+}
 
 /** Whether the saved record is still the one a slow step started from (read again, not held). */
 export const sameDesignRecord = (now: DesignRecord | undefined, then: DesignRecord): boolean =>

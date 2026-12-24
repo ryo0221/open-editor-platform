@@ -3,7 +3,7 @@ import type { Artifact } from '@editor-platform/artifact-core';
 import type { DesignRecord, OptimizationBase } from '@editor-platform/simulation-core';
 import { DesignHistoryPanel, designExample } from './design-history-panel';
 import { parseStoredDesignRecord } from './design-requirement';
-import { resolvedDesignInputs } from './design-runner';
+import { resolvedDesignInputs, type DesignVolumes } from './design-runner';
 
 /**
  * The history tab on the record the analysis keeps (#306): once the design run has made a
@@ -16,6 +16,7 @@ export function StoredDesignHistory({
   base,
   baseKey,
   assets,
+  volumes,
   shown,
 }: {
   artifact: Artifact<DesignRecord> | undefined;
@@ -23,6 +24,8 @@ export function StoredDesignHistory({
   /** What `base` is made of: it changes when, and only when, the base does. */
   baseKey: string;
   assets(sha256: string): Uint8Array | undefined;
+  /** The volumes the Host's kernel measured (see `resolvedDesignInputs`). */
+  volumes: DesignVolumes;
   shown: boolean;
 }) {
   const version = artifact?.versions.at(-1);
@@ -33,8 +36,8 @@ export function StoredDesignHistory({
   const latest = useRef(base);
   latest.current = base;
   const resolved = useMemo(
-    () => (record ? resolvedDesignInputs(record, latest.current) : undefined),
-    [record, baseKey],
+    () => (record ? resolvedDesignInputs(record, latest.current, volumes) : undefined),
+    [record, baseKey, volumes],
   );
   if (!artifact || !version || !record?.generations.length || !resolved)
     return <DesignHistoryPanel {...designExample} synthetic shown={shown} />;

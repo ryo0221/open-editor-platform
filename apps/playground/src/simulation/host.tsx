@@ -6,6 +6,7 @@ import {OptimizationPanel} from './optimization-panel';
 import {DesignRequirementPanel} from './design-requirement-panel';
 import {DesignTabs} from './design-tabs';
 import {DesignRunPanel} from './design-run-panel';
+import {designVolumes} from './design-runner';
 import {saveDesignRecord,storedDesignRecord} from './design-requirement';
 import {StoredDesignHistory} from './design-history-stored';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -231,6 +232,9 @@ export default function SimulationHost({
   const at = cad?.versions.findIndex((v) => v.versionId === doc.source.versionId) ?? -1;
   // The CAD Artifact may since be renamed, changed or deleted: the kept version still evaluates.
   const assets = useMemo(()=>new Map((current?.cadResources??[]).filter(r=>kept?.assets.some(a=>a.sha256===r.sha256)).map(r=>[r.sha256,decodeBytes(r.bytes)])),[kept,current?.cadResources]);
+  // #306: the volumes this Host's kernel measured for the design generations, kept for the page.
+  const designVolumesKept = useMemo(()=>designVolumes(),[current?.id]);
+  const [volumesTick,setVolumesTick] = useState(0);
   const assetOf = useCallback((sha256:string)=>assets.get(sha256),[assets]);
   const shape = useSourceShape(kept, doc.source.bodyId, body?.resultFeatureId,assets);
   const cadName = cad && at >= 0 ? `${cad.name} · v${at + 1}` : 'A saved 3D CAD version';
@@ -462,14 +466,14 @@ export default function SimulationHost({
          save={saveDesign}/>},
         {id:'run',label:'設計実行',content:()=><DesignRunPanel base={base} stored={design} assets={assets}
          load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())}
-         save={saveDesign}
+         save={saveDesign} volumes={designVolumesKept} onVolumes={()=>setVolumesTick(t=>t+1)}
          kernel={'code' in kernel?undefined:kernel.build} unavailable={runner.unavailable} spawn={()=>new StudyWorker()}
          request={'code' in kernel||!mesher||shape?.status!=='ok'?undefined:{
           type:'run',doc,cad:kept,assets,cadContentHash:doc.source.contentHash,studyId:study.id,table:shape.mesh.topology,kernel:kernel.build,
           mesher:{...mesher,moduleUrl:new URL(mesher.moduleUrl,location.href).href,wasmUrl:new URL(mesher.wasmUrl,location.href).href}
          }}/>},
         {id:'history',label:'設計履歴',content:shown=><StoredDesignHistory artifact={current.designRecord} base={base}
-         baseKey={[hash,doc.source.contentHash,study.id,saved?.versionId].join('/')} assets={assetOf} shown={shown}/>}]}/>;
+         baseKey={[hash,doc.source.contentHash,study.id,saved?.versionId,volumesTick].join('/')} assets={assetOf} volumes={designVolumesKept} shown={shown}/>}]}/>;
       }:undefined}
     />
   );

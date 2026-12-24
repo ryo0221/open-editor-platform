@@ -382,4 +382,22 @@ describe('the transitions of a design run (#306)', () => {
     valid(late);
     expect(work(late, resume('R2'))).toEqual(['G0']);
   });
+
+  it('reads convergence as the run does, also when a value falls between the levels', () => {
+    // 100 → 98.02 MPa: 1.98% by the run's calculation (of the larger value), within 2%.
+    const record = started([4, 3, 2]);
+    const a = begin(record, 'G0');
+    const falling = run(a.record, 'G0', 0.3, 98.02, -(1.98 / 98.02));
+    expect(falling.levels.at(-2)!.metrics['max-von-mises']).toBeCloseTo(100, 9);
+    const done = finishDesignAttempt(a.record, base, a.evaluationId, {
+      status: 'held',
+      reasons: ['mapping'],
+      run: falling,
+    });
+    valid(done);
+    const e = done.generations[0]!.evaluations.at(-1)!;
+    expect(e.convergence[1]!.change).toBeCloseTo(0.0198, 12);
+    // Held for another reason, with the stress converged: the safety factor is kept.
+    expect(e.measures['yield-safety-factor'].value).toBeCloseTo(275 / 98.02, 9);
+  });
 });

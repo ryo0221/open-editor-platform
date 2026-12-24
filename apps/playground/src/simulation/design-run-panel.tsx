@@ -21,8 +21,10 @@ import type { StudyRunRequest } from '@editor-platform/simulation';
 import {
   addInspectedGeneration,
   nextGenerationId,
+  reinspectDesignVolumes,
   resolvedDesignInputs,
   sameDesignRecord,
+  type DesignVolumes,
   runDesignGenerations,
   type DesignRunEnd,
   type DesignRunProgress,
@@ -119,6 +121,8 @@ export function DesignRunPanel({
   request,
   spawn,
   unavailable,
+  volumes,
+  onVolumes,
 }: {
   base: OptimizationBase;
   stored: DesignRecord | undefined;
@@ -131,6 +135,10 @@ export function DesignRunPanel({
   request?: StudyRunRequest;
   spawn(): Worker;
   unavailable?: string;
+  /** The volumes the Host's kernel measured: kept by the Host, outside the record. */
+  volumes: DesignVolumes;
+  /** Told when a volume was measured, so what is judged with it is drawn again. */
+  onVolumes?(): void;
 }) {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<DesignRunProgress>();
@@ -153,10 +161,34 @@ export function DesignRunPanel({
         : !request || !kernel
           ? (unavailable ?? '解析する形状の準備ができていません。')
           : '';
+  // After a reload the Host holds no volume: the saved generations are measured again by its
+  // kernel, in the background, before any of them can be recommended or adopted.
+  const shapes = stored?.generations
+    .filter((g) => g.geometry.status === 'ok')
+    .map((g) => g.cadContentHash)
+    .join('\n');
+  const told = useRef(onVolumes);
+  told.current = onVolumes;
+  useEffect(() => {
+    const record = load();
+    if (!record || !kernel || !shapes) return;
+    const stop = new AbortController();
+    void reinspectDesignVolumes(
+      record,
+      now.current.base,
+      designShapePort(kernel, assets, now.current.base.analysis.source.bodyId),
+      volumes,
+      stop.signal,
+    ).then((measured) => {
+      if (measured && !stop.signal.aborted) told.current?.();
+    });
+    return () => stop.abort();
+    // `load` and `assets` are the Host's own and read when the work starts.
+  }, [shapes, kernel, volumes]);
   const read = () => {
     const record = load();
     return record
-      ? { record, resolved: resolvedDesignInputs(record, now.current.base) }
+      ? { record, resolved: resolvedDesignInputs(record, now.current.base, volumes) }
       : undefined;
   };
   const working = async (work: (signal: AbortSignal) => Promise<string>) => {
@@ -193,7 +225,9 @@ export function DesignRunPanel({
         origin,
         values: generationValues,
       },
+      volumes,
     );
+    onVolumes?.();
     // The inspection took time: a requirement edited or confirmed meanwhile is not written over.
     if (!sameDesignRecord(load(), at.record))
       return '形状を調べている間に記録が変わりました。もう一度やり直してください。';
@@ -245,7 +279,7 @@ export function DesignRunPanel({
         : endLabels[end.status];
     });
 
-  const resolved = stored ? resolvedDesignInputs(stored, base) : undefined;
+  const resolved = stored ? resolvedDesignInputs(stored, base, volumes) : undefined;
   const typed = stored?.variables.map((v, i) => values[i] ?? '') ?? [];
   const manual = typed.map(Number);
   const manualIssue = !stored

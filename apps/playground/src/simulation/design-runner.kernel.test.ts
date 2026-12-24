@@ -27,6 +27,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { cadKernelBuild } from '../../../../scripts/cad-kernel/build.mjs';
 import {
   addInspectedGeneration,
+  designVolumes,
+  reinspectDesignVolumes,
   nextGenerationId,
   resolvedDesignInputs,
   runDesignGenerations,
@@ -80,16 +82,23 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
   };
   const shapes: DesignShapePort = { kernelBuild: build, shape: (cad) => shapeOf(cad) };
   const { record: start, base } = bracketDesignFixture();
+  const volumes = designVolumes();
 
   it('runs the generations, judges them and hands a passing one to the existing study', async () => {
     let record: DesignRecord = confirmDesignRequirement(start, 'user', '2026-12-24T12:00:00Z');
     const add = async (origin: 'initial' | 'manual', values: number[]) => {
-      record = await addInspectedGeneration(record, resolvedDesignInputs(record, base), shapes, {
-        id: nextGenerationId(record),
-        parent: record.generations.at(-1)?.id ?? null,
-        origin,
-        values,
-      });
+      record = await addInspectedGeneration(
+        record,
+        resolvedDesignInputs(record, base, volumes),
+        shapes,
+        {
+          id: nextGenerationId(record),
+          parent: record.generations.at(-1)?.id ?? null,
+          origin,
+          values,
+        },
+        volumes,
+      );
     };
     // t, rib, r: the initial bracket, a rib that reaches over a bolt hole, a thicker bracket.
     await add('initial', [4, 3, 2]);
@@ -104,7 +113,7 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
     let serial = 0;
     const stages: string[] = [];
     const ports: DesignRunPorts = {
-      read: () => ({ record, resolved: resolvedDesignInputs(record, base) }),
+      read: () => ({ record, resolved: resolvedDesignInputs(record, base, volumes) }),
       save: async (next) => {
         expect(parseDesignRecord(structuredClone(next)).issues).toEqual([]);
         record = next;
@@ -131,7 +140,7 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
       new AbortController().signal,
     );
     expect(cadContentHash(base.cad)).toBe(before);
-    const resolved = resolvedDesignInputs(record, base);
+    const resolved = resolvedDesignInputs(record, base, volumes);
     expect(end).toEqual({ status: 'finished', attempted: ['G0', 'G1', 'G2'] });
     const of = (id: string) => currentEvaluation(record, resolved, id)!;
     // G0, the initial bracket: solved, verified on two mesh levels, and short of the safety factor.
@@ -181,6 +190,17 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
     });
     expect(recommendDesign(record, resolved)).toEqual({ generationId: null, reason: 'no-passing' });
     expect(stages.some((x) => x.startsWith('G0:'))).toBe(true);
+    // After a reload the Host holds no volume: the record's own is not taken for it, and the
+    // kernel measures the shapes again.
+    const reloaded = designVolumes();
+    const blind = resolvedDesignInputs(record, base, reloaded);
+    expect(blind.volumeOf(record.generations[0]!.cadContentHash)).toBeUndefined();
+    expect(await reinspectDesignVolumes(record, base, shapes, reloaded)).toBe(3);
+    expect(blind.volumeOf(record.generations[0]!.cadContentHash)).toBeCloseTo(
+      record.generations[0]!.geometry.volumeMm3!,
+      6,
+    );
+    expect(await reinspectDesignVolumes(record, base, shapes, reloaded)).toBe(0);
     // A second request with nothing left to do attempts nothing.
     const again = await runDesignGenerations(
       ports,
