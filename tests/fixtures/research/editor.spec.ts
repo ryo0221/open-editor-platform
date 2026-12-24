@@ -1,0 +1,885 @@
+import { readFile } from 'node:fs/promises';
+import { contentHash, type Artifact } from '@editor-platform/artifact-core';
+import type { ResearchContent } from '@editor-platform/research-core';
+import { expect, test as base, type Page } from '@playwright/test';
+import {
+  choice,
+  covered,
+  details,
+  field,
+  overflowing,
+  region,
+  researchViews,
+  selectText,
+  showView,
+  surface,
+} from '../../playwright/research';
+
+type Study = Artifact<ResearchContent>;
+const storageKey = 'open-editor-platform.research.embed.v1';
+
+const test = base.extend<{ browserErrors: void }>({
+  browserErrors: [
+    async ({ page }, use) => {
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      page.on('console', (message) => {
+        if (message.type() === 'error') errors.push(message.text());
+      });
+      await use();
+      expect(errors, 'No browser console errors or uncaught exceptions').toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+test.beforeEach(async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(surface(page)).toBeVisible();
+});
+
+const undo = (page: Page) => page.getByRole('button', { name: '元に戻す', exact: true });
+const redo = (page: Page) => page.getByRole('button', { name: 'やり直す', exact: true });
+const hostStatus = (page: Page) => page.locator('.host-bar [role=status]');
+const hostError = (page: Page) => page.locator('.host-error');
+async function menu(page: Page, open = true) {
+  const box = page.locator('.host-bar details');
+  if ((await box.evaluate((node) => (node as HTMLDetailsElement).open)) !== open)
+    await box.locator('summary').click();
+  return box;
+}
+const stored = (page: Page) =>
+  page
+    .evaluate((key) => localStorage.getItem(key), storageKey)
+    .then((v) => JSON.parse(v!) as Study);
+async function save(page: Page, version: number) {
+  await page.getByRole('button', { name: '版を保存', exact: true }).click();
+  await expect(hostStatus(page)).toHaveText(`第${version}版を保存しました`);
+  return stored(page);
+}
+async function restore(page: Page, version: number) {
+  await (await menu(page)).getByRole('button', { name: `第${version}版に戻す` }).click();
+  await expect(hostStatus(page)).toHaveText(`第${version}版の内容に戻しました`);
+  await menu(page, false);
+}
+async function propose(page: Page, edits: unknown) {
+  const box = await menu(page);
+  await box.getByRole('textbox', { name: /^提案/ }).fill(JSON.stringify(edits));
+  await box.getByRole('button', { name: '提案を確認' }).click();
+  await menu(page, false);
+}
+/** The draft as the Host would save it. */
+async function draft(page: Page): Promise<ResearchContent> {
+  const pending = page.waitForEvent('download');
+  await (await menu(page)).getByRole('button', { name: 'JSONを書き出す' }).click();
+  const text = await readFile((await (await pending).path())!, 'utf8');
+  await menu(page, false);
+  return (JSON.parse(text) as Study).draft.content;
+}
+async function downloaded(page: Page, button: string) {
+  const pending = page.waitForEvent('download');
+  await surface(page).getByRole('button', { name: button, exact: true }).click();
+  return readFile((await (await pending).path())!, 'utf8');
+}
+const csvFile = (name: string, text: string) => ({
+  name,
+  mimeType: 'text/csv',
+  buffer: Buffer.from(text),
+});
+
+test('questionnaire: purpose, hypotheses, a new version, its lineage and publishing (R21)', async ({
+  page,
+}) => {
+  await field(region(page, '調査の目的'), '調査名').fill('申請の調査');
+  await field(region(page, '調査の目的'), '調査名').press('Enter');
+  const add = field(surface(page), '仮説を追加');
+  await add.fill('通知が多すぎる');
+  await add.press('Enter');
+  await expect(add).toHaveValue('');
+  await expect(field(surface(page), '仮説 3')).toHaveValue('通知が多すぎる');
+
+  const sheet = region(page, '質問票');
+  // A published question has facts, not fields.
+  await sheet.getByRole('button', { name: /^問1 / }).click();
+  await expect(details(page).getByText('申請業務の質問票 v1（確定）')).toBeVisible();
+  await expect(details(page).getByRole('textbox')).toHaveCount(0);
+
+  await sheet.getByRole('button', { name: '次の版を作る' }).click();
+  await expect(sheet.getByText('下書き', { exact: true })).toBeVisible();
+  await sheet.getByRole('button', { name: /^問3 / }).click();
+  const relation = details(page).getByRole('group', { name: '前の版との関係' });
+  await expect(relation).toContainText('前の版と同じ質問です');
+  const words = field(details(page), '質問文');
+  await words.fill('申請でどんな点に困りますか？');
+  await words.press('Control+Enter');
+  await expect(relation).toContainText('別の質問として、集計を分けます');
+  await relation.getByRole('checkbox').check();
+  await expect(relation).toContainText('同じ意味と確認済み');
+  // Another structure is never the same question, whatever the box says.
+  await choice(details(page), '回答の形式').selectOption({ label: '単一選択' });
+  await expect(details(page).locator('[role=alert]')).toContainText('同じ系統にできません');
+  await expect(choice(details(page), '回答の形式')).toHaveValue('text');
+  await relation.getByRole('checkbox').uncheck();
+  await choice(details(page), '回答の形式').selectOption({ label: '単一選択' });
+  await expect(relation).toContainText('別の質問として');
+  await undo(page).click();
+  await expect(relation).toContainText('同じ意味と確認済み');
+
+  await sheet.getByRole('button', { name: '＋ 質問を追加' }).click();
+  await expect(details(page).getByText('この版で追加した質問です。')).toBeVisible();
+  await choice(details(page), '回答の形式').selectOption({ label: '単一選択' });
+  const option = field(details(page), '選択肢を追加');
+  await option.fill('その他');
+  await option.press('Enter');
+  await expect(field(details(page), '選択肢 3')).toHaveValue('その他');
+  await sheet.getByRole('button', { name: '問7を前へ' }).click();
+  await expect(sheet.getByRole('button', { name: '問6を後へ' })).toBeEnabled();
+  await field(details(page), '質問文').fill('利用する端末は？');
+  // Publishing takes the text still in the field with it.
+  await sheet.getByRole('button', { name: 'この版を確定' }).click();
+  await expect(sheet.getByText('確定した質問は変更できません')).toBeVisible();
+  // The selection follows the draft to its certified ID.
+  await expect(
+    details(page).getByRole('heading', { name: '利用する端末は？', exact: true }),
+  ).toBeVisible();
+  const { draft: saved } = await save(page, 1);
+  const [first, second] = saved.content.questionSets;
+  expect(second!.supersedesId).toBe(first!.id);
+  const [before, after] = [first!, second!].map((s) => s.questions.find((q) => q.id === 'Q03')!);
+  expect(after!.lineageId).toBe(before!.lineageId);
+  expect(after!.sameMeaning).toBeTruthy();
+
+  // The first version has answers and evidence, so it stays.
+  await choice(sheet, '版').selectOption({ index: 0 });
+  await sheet.getByRole('button', { name: '確定版を削除' }).click();
+  await expect(sheet.getByText(/参照されているため削除できません/)).toBeVisible();
+});
+
+test('interview: evidence from original words, a corrected transcript and rebinding (R21, R22)', async ({
+  page,
+}) => {
+  await showView(page, 'インタビュー');
+  const record = region(page, 'インタビュー記録');
+  await record.getByRole('button', { name: /^00:42/ }).click();
+  await selectText(field(details(page), '原文'), '前回の申請を写して');
+  await expect(details(page).getByText('選択中: 「前回の申請を写して」')).toBeVisible();
+  await details(page).getByRole('button', { name: '＋ 選択範囲を根拠に追加' }).click();
+  await expect(record.locator('mark', { hasText: '前回の申請を写して' })).toBeVisible();
+  await details(page)
+    .getByRole('button', { name: /前回の申請を写して/ })
+    .click();
+  await details(page).getByRole('checkbox', { name: '再入力' }).check();
+  await field(details(page), 'メモ').fill('改善の希望');
+  await field(details(page), 'メモ').press('Control+Enter');
+  // The interviewer's words are not evidence.
+  await record.getByRole('button', { name: /^00:00/ }).click();
+  await expect(details(page).getByText('面接者の発言は根拠にできません。')).toBeVisible();
+  await expect(details(page).getByRole('textbox')).toHaveCount(0);
+
+  // The evidence of P02 quotes the replaced transcript. Confirm F2 first, then rebind.
+  await showView(page, 'アフィニティマップ');
+  await region(page, '発見の一覧')
+    .getByRole('button', { name: /進み具合が見えにくい/ })
+    .click();
+  await details(page).getByRole('button', { name: '確認した' }).click();
+  await expect(details(page).getByText('根拠で支持（確認済み）')).toBeVisible();
+  await region(page, 'テーマ 進捗の把握')
+    .getByRole('article')
+    .filter({ hasText: '承認がどこで止まったか' })
+    .getByRole('button', { name: '原文を開く' })
+    .click();
+  await expect(choice(record, '記録の版')).toHaveValue(/.+/);
+  await expect(details(page).getByText('旧版の記録には新しい根拠を作れません')).toBeVisible();
+  await selectText(field(details(page), '原文'), '承認');
+  await expect(
+    details(page).getByRole('button', { name: '＋ 選択範囲を根拠に追加' }),
+  ).toBeDisabled();
+  await details(page)
+    .getByRole('button', { name: /承認がどこで止まったか/ })
+    .click();
+  const rebind = details(page).getByRole('region', { name: '旧版の根拠の付け替え' });
+  await rebind.getByRole('button', { name: '付け替えを確認' }).click();
+  await expect(rebind.locator('mark')).toHaveCount(2);
+  await expect(rebind.locator('dl')).toContainText('確認が保たれる発見1件要再確認になる発見0件');
+  await rebind.getByRole('button', { name: '同じ観察として付け替える' }).click();
+  await expect(rebind).toHaveCount(0);
+  // The selection follows the evidence to its new ID.
+  await expect(
+    details(page).getByRole('article').filter({ hasText: '承認がどこで止まったか' }),
+  ).toBeVisible();
+  await expect(details(page).getByText('配置 1件、発見 1件', { exact: false })).toBeVisible();
+  await showView(page, 'アフィニティマップ');
+  await expect(
+    region(page, '発見の一覧').getByRole('button', { name: /進み具合が見えにくい/ }),
+  ).toContainText('根拠で支持（確認済み）');
+
+  // A correction is another version; it is previewed as it will be stored.
+  await showView(page, 'インタビュー');
+  await region(page, 'インタビュー一覧').getByRole('button', { name: /P03/ }).click();
+  await record.getByText('訂正した記録を貼り付ける').click();
+  const paste = record.getByRole('form', { name: '記録の貼り付け' });
+  await paste
+    .getByRole('textbox')
+    .fill(
+      '[00:00] インタビュアー: 困る点は？\n[00:14] P03: 通知が多く重要なものを見落とすことがよくあります。',
+    );
+  await paste.getByRole('button', { name: '内容を確認' }).click();
+  await expect(paste.getByRole('group', { name: '確認' })).toContainText('よくあります');
+  expect((await draft(page)).transcripts).toHaveLength(5);
+  await paste
+    .getByRole('group', { name: /確認/ })
+    .or(paste)
+    .getByRole('button', { name: '取り消す' })
+    .click();
+  await expect(paste.getByRole('textbox')).toHaveValue(/P03/);
+  await paste.getByRole('button', { name: '内容を確認' }).click();
+  await paste.getByRole('button', { name: 'この記録を追加' }).click();
+  await expect(record.getByText('第2版（現在）')).toBeAttached();
+  await expect(region(page, '根拠の一覧')).not.toContainText('通知が多く');
+
+  // Participants, attributes and codes.
+  const people = region(page, '参加者と属性');
+  await field(people, '参加者ID').fill('P13');
+  await field(people, '仮名').fill('参加者 P13');
+  await people.getByRole('button', { name: '参加者を追加' }).click();
+  await people.getByRole('button', { name: '参加者 P13', exact: true }).click();
+  await field(details(page), '部署').fill('営業');
+  await field(details(page), '部署').press('Enter');
+  await expect(people.getByRole('row', { name: /P13/ })).toContainText('営業');
+  await field(region(page, 'コード'), 'コードを追加').fill('代理承認');
+  await field(region(page, 'コード'), 'コードを追加').press('Enter');
+  await expect(field(region(page, 'コード'), 'コード 代理承認')).toBeVisible();
+  const { draft: saved } = await save(page, 1);
+  expect(saved.content.transcripts).toHaveLength(6);
+  expect(saved.content.participants.at(-1)).toMatchObject({ attributes: { department: '営業' } });
+});
+
+test('affinity map: move, drop, share, merge, and a finding that asks again after a change (R22)', async ({
+  page,
+}) => {
+  await showView(page, 'アフィニティマップ');
+  const theme = (name: string) => region(page, `テーマ ${name}`);
+  const card = (name: string, text: string) =>
+    theme(name).getByRole('article').filter({ hasText: text });
+  await choice(card('入力の重複', '同じ内容を何度も'), '移動先').selectOption({
+    label: '進捗の把握',
+  });
+  await expect(card('進捗の把握', '同じ内容を何度も')).toBeVisible();
+  await undo(page).click();
+  await expect(card('入力の重複', '同じ内容を何度も')).toBeVisible();
+
+  await region(page, '未分類')
+    .locator('.research-draggable')
+    .filter({ hasText: '自分が対応するもの' })
+    .dragTo(theme('通知の負担'));
+  await expect(card('通知の負担', '自分が対応するもの')).toBeVisible();
+  await card('通知の負担', '自分が対応するもの').getByText('立場・別のテーマ').click();
+  await choice(card('通知の負担', '自分が対応するもの'), '別のテーマにも追加').selectOption({
+    label: '進捗の把握',
+  });
+  await expect(card('進捗の把握', '自分が対応するもの')).toBeVisible();
+  await choice(card('通知の負担', '自分が対応するもの'), '立場').selectOption({ label: '反証' });
+  // One piece of evidence may not both support and counter one theme.
+  await theme('通知の負担').getByRole('button', { name: '通知の負担', exact: true }).click();
+  await choice(details(page), '統合先').selectOption({ label: '進捗の把握' });
+  await details(page).getByRole('button', { name: '「進捗の把握」に統合' }).click();
+  await expect(details(page).getByText(/食い違う/)).toBeVisible();
+  await choice(card('通知の負担', '自分が対応するもの'), '立場').selectOption({ label: '支持' });
+  await details(page).getByRole('button', { name: '「進捗の把握」に統合' }).click();
+  await expect(theme('通知の負担')).toHaveCount(0);
+  await expect(theme('進捗の把握').getByRole('article')).toHaveCount(4);
+  await expect(field(details(page), 'テーマの名前')).toHaveValue('進捗の把握');
+
+  await theme('進捗の把握').getByRole('button', { name: '発見を作る' }).click();
+  const list = region(page, '発見の一覧');
+  await field(details(page), '発見の文').fill('対応するものが分かりにくい。');
+  await field(details(page), '発見の文').press('Control+Enter');
+  // With counter-evidence, "supported" needs its limits in words first.
+  await choice(details(page), '主張').selectOption({ label: '根拠で支持されている' });
+  await expect(details(page).getByText(/限定条件が必要です/)).toBeVisible();
+  await field(details(page), '限定条件').fill('通知を受け取る人に限る');
+  await field(details(page), '限定条件').press('Control+Enter');
+  await choice(details(page), '主張').selectOption({ label: '根拠で支持されている' });
+  await details(page).getByRole('button', { name: '確認した' }).click();
+  const item = list.getByRole('button', { name: /対応するものが分かりにくい/ });
+  await expect(item).toContainText('根拠で支持（確認済み）');
+  await field(details(page), '限定条件').fill('聞き取りの範囲');
+  await field(details(page), '限定条件').press('Control+Enter');
+  await expect(item).toContainText('要再確認');
+  await expect(details(page).getByText(/確認の後に変わった点: .*限定条件/)).toBeVisible();
+  await undo(page).click();
+  await expect(item).toContainText('根拠で支持（確認済み）');
+  // A theme's name is only a label.
+  await theme('進捗の把握').getByRole('button', { name: '進捗の把握', exact: true }).click();
+  await field(details(page), 'テーマの名前').fill('状況の把握');
+  await field(details(page), 'テーマの名前').press('Enter');
+  await expect(item).toContainText('根拠で支持（確認済み）');
+});
+
+test('matrix: states stay apart and a cell leads to the original words (R03)', async ({ page }) => {
+  await showView(page, '分析マトリクス');
+  const cell = (name: string) => surface(page).getByRole('button', { name, exact: true });
+  await expect(cell('参加者 P01・進捗の把握: 言及なし')).toBeVisible();
+  await expect(cell('参加者 P04・進捗の把握: 反証、根拠1件')).toBeVisible();
+  await expect(cell('参加者 P06・入力の重複: 未観測（回答・記録なし）')).toBeVisible();
+  await expect(surface(page).getByRole('row', { name: /^未観測の人数/ })).toHaveText(
+    '未観測の人数333',
+  );
+  await cell('参加者 P05・入力の重複: 支持、根拠1件').click();
+  await details(page).getByRole('button', { name: '原文を開く' }).click();
+  await expect(
+    surface(page).getByRole('heading', { level: 2, name: '集計ダッシュボード' }),
+  ).toBeVisible();
+  await expect(
+    details(page).getByRole('heading', { name: '申請業務で困難な点は何ですか？' }),
+  ).toBeVisible();
+  await expect(details(page).getByText('参加者 P05・回答票 R-05')).toBeVisible();
+  expect(
+    await page.evaluate(() => JSON.parse(document.documentElement.dataset.selection!)),
+  ).toMatchObject([{ elementId: 'Q03', pageId: (await draft(page)).responses[4]!.id }]);
+
+  await showView(page, '分析マトリクス');
+  await surface(page).getByText('対象: 全参加者').click();
+  await surface(page).getByRole('checkbox', { name: '承認者' }).check();
+  await expect(surface(page).getByRole('heading', { name: /参加者 × テーマ/ })).toContainText(
+    '3名',
+  );
+  await expect(cell('参加者 P01・入力の重複: 支持、根拠1件')).toHaveCount(0);
+});
+
+test('dashboard: conditions, denominators, exclusion and named views (R04, R27)', async ({
+  page,
+}) => {
+  await showView(page, '集計ダッシュボード');
+  const result = region(page, '集計結果');
+  const fact = (name: string) =>
+    result.locator('dl > *').filter({ has: page.getByText(name, { exact: true }) });
+  await expect(result.getByRole('row', { name: /^2 / })).toContainText('30.0%');
+  await expect(fact('平均')).toContainText('3');
+  await expect(fact('有効 / 対象')).toContainText('10 / 12');
+  await expect(fact('欠損')).toContainText('スキップ 1、記録なし 1');
+  const conditions = region(page, '集計条件');
+  await choice(conditions, '割合の分母').selectOption({ label: '対象（欠損・除外を含む）' });
+  await expect(result.getByRole('row', { name: /^2 / })).toContainText('25.0%');
+  await choice(conditions, 'クロス軸').selectOption({ label: '属性: 部署' });
+  const cross = result.getByRole('table', { name: /クロス集計/ });
+  await expect(cross.getByRole('row', { name: /^営業/ })).toBeVisible();
+  await expect(cross.getByRole('row', { name: /属性なし/ })).toBeVisible();
+  const name = field(region(page, '名前付き集計'), '今の条件に名前を付けて保存');
+  await name.fill('部署別の満足度');
+  await name.press('Enter');
+  await region(page, '名前付き集計')
+    .getByRole('button', { name: /^満足度の分布/ })
+    .click();
+  await expect(choice(conditions, 'クロス軸')).toHaveValue('');
+  await expect(details(page).getByText('この集計を裏付けにする発見: 1件')).toBeVisible();
+  await choice(conditions, '割合の分母').selectOption({ label: '対象（欠損・除外を含む）' });
+  await details(page).getByRole('button', { name: '今の条件で更新' }).click();
+  await expect(details(page).getByText('この集計を裏付けにする発見が 1件あります')).toBeVisible();
+  await details(page).getByRole('button', { name: '条件を更新' }).click();
+  await region(page, '名前付き集計')
+    .getByRole('button', { name: /^部署別の満足度/ })
+    .click();
+  await expect(choice(conditions, 'クロス軸')).toHaveValue('a:department');
+
+  // Excluding an answer changes the count and keeps the answer.
+  await surface(page).getByText('回答票の一覧（12件）').click();
+  await surface(page).getByRole('button', { name: /^R-01/ }).click();
+  await details(page)
+    .getByRole('button', { name: /使いやすさを評価/ })
+    .click();
+  await field(details(page), '除外する理由').fill('入力の誤りを本人に確認');
+  await details(page).getByRole('button', { name: '集計から除外' }).click();
+  await expect(fact('有効 / 対象')).toContainText('9 / 12');
+  await expect(fact('除外')).toContainText('1');
+  await details(page).getByRole('button', { name: '除外を解除' }).click();
+  await expect(fact('有効 / 対象')).toContainText('10 / 12');
+});
+
+test('CSV: preview, cancel, take in once, and refuse a stale preview (R06, R11)', async ({
+  page,
+}) => {
+  await showView(page, '集計ダッシュボード');
+  const box = region(page, 'CSVの取り込みと出力');
+  const answers = box.getByRole('group', { name: '回答CSVの取り込み' });
+  const file = answers.locator('input[type=file]');
+  const set = (await draft(page)).questionSets[0]!.id;
+  const exported = await downloaded(page, '回答CSVを出力');
+  expect(exported.startsWith('\uFEFF')).toBe(true);
+  await file.setInputFiles(csvFile('same.csv', exported));
+  await expect(answers.getByText(/既に回答があります|既に.*あります/)).toBeVisible();
+
+  const people = box.getByRole('group', { name: '参加者CSVの取り込み' });
+  await people
+    .locator('input[type=file]')
+    .setInputFiles(
+      csvFile('people.csv', 'participant_id,pseudonym,department\r\nP13,参加者 P13,営業\r\n'),
+    );
+  await expect(people.getByText('参加者 1名を追加します')).toBeVisible();
+  expect((await draft(page)).participants).toHaveLength(12);
+  await people.getByRole('button', { name: '取り消す' }).click();
+  await expect(people.getByText('参加者 1名を追加します')).toHaveCount(0);
+  await people
+    .locator('input[type=file]')
+    .setInputFiles(
+      csvFile('people.csv', 'participant_id,pseudonym,department\r\nP13,参加者 P13,営業\r\n'),
+    );
+  await people.getByRole('button', { name: '取り込む' }).click();
+  await expect(page.getByText(/参加者 13名/).first()).toBeVisible();
+
+  const rows = (value: string) =>
+    `response_key,participant_id,question_set_id,question_id,value,missing,excluded_reason\r\nR-13,P13,${set},Q01,${value},,\r\n`;
+  await file.setInputFiles(csvFile('bad.csv', rows('9')));
+  await expect(answers.getByText(/Q01/)).toBeVisible();
+  await file.setInputFiles({
+    name: 'sjis.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from([0x83, 0x65, 0x83, 0x58]),
+  });
+  await expect(answers.getByText(/UTF-8のCSVではありません/)).toBeVisible();
+
+  await file.setInputFiles(csvFile('good.csv', rows('5')));
+  await expect(answers.getByText('回答票 1件（回答 1件、除外 0件）を追加します')).toBeVisible();
+  // A change after the preview: the preview no longer describes what would happen.
+  const name = field(region(page, '名前付き集計'), '今の条件に名前を付けて保存');
+  await name.fill('後からの変更');
+  await name.press('Enter');
+  await answers.getByRole('button', { name: '取り込む' }).click();
+  await expect(page.getByText(/内容が変わりました/).first()).toBeVisible();
+  const kept = await draft(page);
+  expect(kept.responses).toHaveLength(12);
+  expect(kept.namedViews.at(-1)!.label).toBe('後からの変更');
+  await answers.getByRole('button', { name: '取り消す' }).click();
+  await file.setInputFiles(csvFile('good.csv', rows('5')));
+  await answers.getByRole('button', { name: '取り込む' }).click();
+  await expect(region(page, '集計結果').locator('dl')).toContainText('11 / 13');
+  await undo(page).click();
+  await expect(region(page, '集計結果').locator('dl')).toContainText('10 / 12');
+  expect(await downloaded(page, 'この集計のCSV')).toContain('Q01-line');
+});
+
+test('journey: lanes, bases and the last evidence of an observation (R23)', async ({ page }) => {
+  await showView(page, 'ジャーニーマップ');
+  const map = region(page, 'ジャーニーマップ');
+  await map.getByRole('button', { name: '結果確認の感情に項目を追加' }).click();
+  await field(details(page), '内容').fill('ほっとする');
+  await field(details(page), '内容').press('Control+Enter');
+  await choice(details(page), '感情の値').selectOption('2');
+  // An observation needs evidence; until then the entry stays an inference.
+  await choice(details(page), '根拠の種類').selectOption({ label: '自己申告' });
+  await expect(
+    details(page)
+      .getByText(/根拠/)
+      .filter({ hasText: /必要|ありません|1件/ })
+      .first(),
+  ).toBeVisible();
+  await expect(choice(details(page), '根拠の種類')).toHaveValue('inferred');
+  await details(page).getByText('根拠を選んで追加').click();
+  await details(page).getByRole('searchbox').fill('承認状況は確認');
+  await details(page)
+    .getByRole('button', { name: /を根拠に追加$/ })
+    .click();
+  await choice(details(page), '根拠の種類').selectOption({ label: '自己申告' });
+  await expect(map.getByRole('button', { name: /ほっとする/ })).toContainText('自己申告');
+
+  // Removing that evidence with its references would leave the observation without any.
+  await details(page)
+    .getByRole('button', { name: /承認状況は確認できています/ })
+    .click();
+  await details(page).getByRole('button', { name: '根拠を削除' }).click();
+  await expect(details(page).getByText(/参照されているため削除できません/)).toBeVisible();
+  await details(page).getByRole('button', { name: '参照も外して削除' }).click();
+  await expect(details(page).getByText(/根拠/).last()).toBeVisible();
+  expect((await draft(page)).evidence).toHaveLength(6);
+
+  const stage = field(map, 'ステージを追加');
+  await stage.fill('振り返り');
+  await stage.press('Enter');
+  await map.getByRole('button', { name: '4. 振り返り' }).click();
+  await details(page).getByRole('button', { name: 'ステージを前へ' }).click();
+  await expect(map.getByRole('button', { name: '3. 振り返り' })).toBeVisible();
+  await map.getByRole('button', { name: '4. 結果確認' }).click();
+  await details(page).getByRole('button', { name: 'ステージを削除（項目2件も削除）' }).click();
+  await expect(map.getByRole('button', { name: /ほっとする/ })).toHaveCount(0);
+});
+
+test('persona: segment counts, claims and evidence from outside the segment (R24)', async ({
+  page,
+}) => {
+  await showView(page, 'ペルソナ');
+  const card = region(page, 'ペルソナ');
+  await expect(card).toContainText('該当 9名 / 参加者 12名');
+  await card.getByText('セグメント条件: 役割: 申請者').click();
+  await card.getByRole('checkbox', { name: '承認者' }).check();
+  await expect(card).toContainText('該当 12名 / 参加者 12名');
+  await expect(region(page, '反例')).not.toContainText('セグメント外');
+  await undo(page).click();
+  await expect(region(page, '反例')).toContainText('セグメント外 1件');
+  await region(page, '目標').getByRole('button', { name: '目標を追加' }).click();
+  await field(details(page), '内容').fill('早く終えたい');
+  await field(details(page), '内容').press('Control+Enter');
+  await choice(details(page), '種類').selectOption({ label: 'ニーズ' });
+  await expect(region(page, 'ニーズ')).toContainText('早く終えたい');
+  const limits = field(region(page, '限界'), '限界（このペルソナで言えないこと）');
+  await limits.fill('営業以外は少ない');
+  await limits.press('Control+Enter');
+  await surface(page).getByText('ペルソナを追加', { exact: true }).first().click();
+  await field(region(page, 'ペルソナの選択'), '名前').fill('承認する人');
+  await region(page, 'ペルソナの選択')
+    .getByRole('button', { name: 'ペルソナを追加', exact: true })
+    .click();
+  await expect(card).toContainText('該当 12名');
+  await expect(choice(region(page, 'ペルソナの選択'), 'ペルソナ')).toContainText('承認する人');
+  expect((await draft(page)).personas).toHaveLength(2);
+});
+
+test('priorities: order, unrated actions, measures and the way back to the source (R02, R25)', async ({
+  page,
+}) => {
+  await showView(page, '施策優先順位');
+  const table = surface(page).getByRole('group', { name: '施策の表' });
+  await table.getByRole('button', { name: /進捗の可視化/ }).click();
+  await choice(details(page), '影響（1〜5）').selectOption('5');
+  await expect(table.getByRole('button').first()).toHaveText(/進捗の可視化/);
+  await surface(page).getByRole('button', { name: '＋ 施策を追加' }).click();
+  await field(details(page), '施策の名前').fill('通知のまとめ');
+  await field(details(page), '施策の名前').press('Enter');
+  await expect(table.getByRole('row').last()).toContainText('通知のまとめ');
+  await field(details(page), '指標を追加').fill('見落とし');
+  await field(details(page), '指標を追加').press('Enter');
+  await field(details(page), '基準値').fill('とても多い');
+  await field(details(page), '基準値').press('Enter');
+  await expect(details(page).getByText('基準値は数値で入力してください')).toBeVisible();
+  await field(details(page), '基準値').fill('12');
+  await field(details(page), '基準値').press('Enter');
+  await expect(table.getByRole('row').last()).toContainText('見落とし: 12（推定） → 未設定');
+  await expect(details(page).getByText('発見につなぐと、根拠と原文までたどれます')).toBeVisible();
+  await details(page)
+    .getByRole('checkbox', { name: /通知の量が/ })
+    .check();
+
+  // Action → finding → evidence → original words.
+  const trace = details(page).getByRole('region', { name: '根拠をたどる' });
+  await expect(trace.getByText('通知が多く重要なものを見落とす')).toBeVisible();
+  await trace.getByRole('button', { name: '原文を開く' }).click();
+  await expect(surface(page).getByRole('heading', { level: 2 })).toHaveText('インタビュー');
+  await expect(region(page, 'インタビュー記録').locator('[aria-current]')).toContainText(
+    '通知が多く重要なものを見落とす',
+  );
+  await expect(region(page, 'インタビュー記録').locator('[aria-current]')).toBeFocused();
+});
+
+test('versions: V1, rebinding and merging, V2, reload, Undo/Redo and going back to V1 (R07)', async ({
+  page,
+}) => {
+  const first = await save(page, 1);
+  await showView(page, 'アフィニティマップ');
+  const old = region(page, 'テーマ 進捗の把握')
+    .getByRole('article')
+    .filter({ hasText: '承認がどこで止まったか' });
+  await old.getByRole('button', { name: /承認がどこで/ }).click();
+  await details(page).getByRole('button', { name: '付け替えを確認' }).click();
+  await details(page).getByRole('button', { name: '同じ観察として付け替える' }).click();
+  await choice(old, '移動先').selectOption({ label: '通知の負担' });
+  await region(page, 'テーマ 入力の重複')
+    .getByRole('button', { name: '入力の重複', exact: true })
+    .click();
+  await choice(details(page), '統合先').selectOption({ label: '通知の負担' });
+  await details(page).getByRole('button', { name: '「通知の負担」に統合' }).click();
+  await expect(hostStatus(page)).toHaveText('未保存の変更があります');
+  const second = await save(page, 2);
+  expect(second.versions[0]).toEqual(first.versions[0]);
+  expect(second.versions[1]!.content.themes).toHaveLength(2);
+  for (const version of second.versions)
+    expect(await contentHash(version.content)).toBe(version.contentHash);
+
+  await page.reload();
+  await showView(page, 'アフィニティマップ');
+  await expect(region(page, 'テーマ 入力の重複')).toHaveCount(0);
+  await region(page, 'テーマ 通知の負担').getByRole('button', { name: '発見を作る' }).click();
+  await expect(region(page, '発見の一覧').getByRole('listitem')).toHaveCount(4);
+  await undo(page).click();
+  await expect(region(page, '発見の一覧').getByRole('listitem')).toHaveCount(3);
+  await redo(page).click();
+  await expect(region(page, '発見の一覧').getByRole('listitem')).toHaveCount(4);
+
+  await restore(page, 1);
+  await showView(page, 'アフィニティマップ');
+  await expect(region(page, 'テーマ 入力の重複')).toBeVisible();
+  expect(await contentHash(await draft(page))).toBe(first.versions[0]!.contentHash);
+  // The saved versions stay as they were.
+  expect((await stored(page)).versions).toEqual(second.versions);
+});
+
+test('a failed save keeps the edit, says so and can be tried again (R07)', async ({ page }) => {
+  await save(page, 1);
+  await field(region(page, '調査の目的'), '調査名').fill('消えない変更');
+  await (await menu(page)).getByRole('checkbox', { name: '保存の失敗を模擬' }).check();
+  await menu(page, false);
+  await page.getByRole('button', { name: '版を保存' }).click();
+  await expect(hostError(page)).toContainText('保存に失敗しました');
+  await expect(hostStatus(page)).toHaveText('未保存の変更があります');
+  await expect(field(region(page, '調査の目的'), '調査名')).toHaveValue('消えない変更');
+  expect((await stored(page)).versions).toHaveLength(1);
+  await (await menu(page)).getByRole('checkbox', { name: '保存の失敗を模擬' }).uncheck();
+  await menu(page, false);
+  expect((await save(page, 2)).draft.content.study.title).toBe('消えない変更');
+});
+
+test('a native file is checked whole, with the element and the reason (R08)', async ({ page }) => {
+  const good = await save(page, 1);
+  const input = page.locator('.host-menu input[type=file]');
+  const load = async (text: string) => {
+    await menu(page);
+    await input.setInputFiles({
+      name: 'research.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(text),
+    });
+  };
+  await load('{ broken');
+  await expect(hostError(page)).toBeVisible();
+  for (const place of ['draft', 'version'] as const) {
+    const bad = structuredClone(good);
+    const content = place === 'draft' ? bad.draft.content : bad.versions[0]!.content;
+    content.responses[0]!.answers = [{ questionId: 'Q01', value: 5 }];
+    if (place === 'version')
+      bad.versions[0] = { ...bad.versions[0]!, contentHash: await contentHash(content) };
+    await load(JSON.stringify(bad));
+    await expect(hostError(page)).toContainText(content.responses[0]!.id);
+    await expect(hostError(page)).toContainText('IDが内容と一致しません');
+  }
+  const newer = structuredClone(good) as unknown as {
+    draft: { content: { schemaVersion: number } };
+  };
+  newer.draft.content.schemaVersion = 2;
+  await load(JSON.stringify(newer));
+  await expect(hostError(page)).toContainText(/schema|版/i);
+  expect((await stored(page)).draft).toEqual(good.draft);
+  await load(JSON.stringify(good));
+  await expect(hostStatus(page)).toHaveText('ファイルを開きました');
+});
+
+test('a proposal is previewed, applied once, refused when stale, and can be dropped (R10)', async ({
+  page,
+}) => {
+  await showView(page, '施策優先順位');
+  const title = { type: 'order', collection: 'themes', ids: ['T3', 'T1', 'T2'] };
+  const shown = page.getByRole('region', { name: '提案の確認' });
+  const before = await contentHash(await draft(page));
+  await propose(page, [title]);
+  await expect(shown).toContainText('調査の設定');
+  expect(await contentHash(await draft(page))).toBe(before);
+  await shown.getByRole('button', { name: '提案を却下' }).click();
+  await expect(shown).toHaveCount(0);
+  await expect(undo(page)).toBeDisabled();
+
+  await propose(page, [title]);
+  await shown.getByRole('button', { name: '提案を適用' }).click();
+  await expect(hostStatus(page)).toHaveText('提案を適用しました');
+  expect((await draft(page)).themes.map((t) => t.id)).toEqual(['T3', 'T1', 'T2']);
+  await undo(page).click();
+  expect(await contentHash(await draft(page))).toBe(before);
+
+  await propose(page, [title]);
+  await surface(page).getByRole('button', { name: '＋ 施策を追加' }).click();
+  await shown.getByRole('button', { name: '提案を適用' }).click();
+  await expect(hostError(page)).toContainText('提案の後に内容が変わりました');
+  expect((await draft(page)).themes.map((t) => t.id)).toEqual(['T1', 'T2', 'T3']);
+  expect((await draft(page)).actions.at(-1)!.title).toBe('新しい施策');
+  await shown.getByRole('button', { name: '提案を却下' }).click();
+
+  // Rebinding shows the words around the quote, before anything is applied.
+  const content = await draft(page);
+  const evidence = content.evidence[1]!;
+  await propose(page, [
+    {
+      type: 'rebind',
+      evidenceId: evidence.id,
+      transcriptId: content.transcripts[4]!.id,
+      segmentId: 's2',
+      start: evidence.source.start,
+      end: evidence.source.end,
+    },
+  ]);
+  await expect(shown).toContainText('発言の文脈');
+  await shown.getByRole('button', { name: '提案を却下' }).click();
+  // The selected element goes with a proposal that removes it.
+  await surface(page)
+    .getByRole('button', { name: /新しい施策$/ })
+    .click();
+  await propose(page, [{ type: 'remove', collection: 'actions', id: content.actions.at(-1)!.id }]);
+  await shown.getByRole('button', { name: '提案を適用' }).click();
+  await expect(details(page).getByText('一覧や表の項目を選ぶと')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.dataset.selection)).toBe('[]');
+
+  await propose(page, [
+    { type: 'put', collection: 'responses', item: { ...content.responses[0], answers: [] } },
+  ]);
+  await expect(hostError(page)).toContainText('IDが内容と一致しません');
+  await expect(shown).toHaveCount(0);
+});
+
+test('a prepared edit does not survive Undo (R06)', async ({ page }) => {
+  await showView(page, '集計ダッシュボード');
+  const name = field(region(page, '名前付き集計'), '今の条件に名前を付けて保存');
+  await name.fill('一つ目');
+  await name.press('Enter');
+  const people = region(page, 'CSVの取り込みと出力').getByRole('group', {
+    name: '参加者CSVの取り込み',
+  });
+  await people
+    .locator('input[type=file]')
+    .setInputFiles(csvFile('people.csv', 'participant_id,pseudonym\r\nP13,参加者 P13\r\n'));
+  await expect(people.getByText('参加者 1名を追加します')).toBeVisible();
+  await undo(page).click();
+  await people.getByRole('button', { name: '取り込む' }).click();
+  await expect(page.getByText(/内容が変わりました/).first()).toBeVisible();
+  await expect(redo(page)).toBeEnabled();
+  expect((await draft(page)).participants).toHaveLength(12);
+});
+
+test('read-only stops every entrance and still shows and exports (R09)', async ({ page }) => {
+  await (await menu(page)).getByRole('checkbox', { name: '閲覧専用' }).check();
+  await menu(page, false);
+  const before = await contentHash(await draft(page));
+  for (const view of researchViews) {
+    await showView(page, view);
+    for (const text of await surface(page).locator('details > summary').all())
+      if (await text.isVisible()) await text.click();
+    // Every field that writes is read-only or disabled; filters only change what is shown.
+    const open = await surface(page)
+      .locator('.research-main, .research-details')
+      .locator('input:not([type=checkbox]):not([type=search]), textarea')
+      .evaluateAll((nodes) =>
+        nodes
+          .filter((n) => !(n as HTMLInputElement).readOnly && !n.matches(':disabled'))
+          .map((n) => n.outerHTML.slice(0, 120)),
+      );
+    expect(open, view).toEqual([]);
+    const buttons = surface(page).getByRole('button', { name: /追加|削除|確定|統合|作る|除外/ });
+    for (const button of await buttons.all())
+      if (await button.isVisible()) await expect(button, view).toBeDisabled();
+  }
+  await showView(page, '質問票');
+  await field(region(page, '調査の目的'), '調査名').focus();
+  await page.keyboard.insertText('貼り付け');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await surface(page).getByRole('heading', { level: 2 }).click();
+  await page.keyboard.press('Control+z');
+  const box = await menu(page);
+  await expect(box.getByRole('button', { name: '提案を確認' })).toBeDisabled();
+  await menu(page, false);
+  await expect(page.getByRole('button', { name: '版を保存' })).toBeDisabled();
+  expect(await contentHash(await draft(page))).toBe(before);
+  await showView(page, '施策優先順位');
+  expect(await downloaded(page, '施策CSV')).toContain('入力の再利用');
+});
+
+test('Japanese composition is one edit, and Enter inside it does not confirm (R15)', async ({
+  page,
+}) => {
+  const title = field(region(page, '調査の目的'), '調査名');
+  await title.click();
+  await title.selectText();
+  const client = await page.context().newCDPSession(page);
+  const compose = (text: string) =>
+    client.send('Input.imeSetComposition', {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    });
+  await compose('しんせい');
+  await compose('申請');
+  // The key that confirms a candidate reaches the page as part of the composition.
+  await title.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
+  await expect(undo(page)).toBeDisabled();
+  // Saving waits for the composition instead of taking half of it.
+  await expect(title).toHaveValue('申請');
+  await client.send('Input.insertText', { text: '申請の調査' });
+  await expect(title).toHaveValue('申請の調査');
+  await expect(undo(page)).toBeDisabled();
+  await title.press('Enter');
+  await expect(undo(page)).toBeEnabled();
+  expect((await draft(page)).study.title).toBe('申請の調査');
+  await undo(page).click();
+  await expect(title).toHaveValue('申請業務の使いやすさ');
+  // Escape gives back the stored text without an edit.
+  await title.fill('途中');
+  await title.press('Escape');
+  await expect(title).toHaveValue('申請業務の使いやすさ');
+  await expect(undo(page)).toBeDisabled();
+});
+
+test('keyboard alone reaches a view, an element, its fields and Undo (R14)', async ({ page }) => {
+  const nav = page.getByRole('navigation', { name: '調査のビュー' });
+  await nav.getByRole('button', { name: '質問票', exact: true }).focus();
+  for (let i = 0; i < 7; i++) await page.keyboard.press('Tab');
+  await expect(nav.getByRole('button', { name: '施策優先順位' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  const table = surface(page).getByRole('group', { name: '施策の表' });
+  const first = table.getByRole('button').first();
+  for (let i = 0; i < 40 && !(await first.evaluate((n) => n === document.activeElement)); i++)
+    await page.keyboard.press('Tab');
+  await expect(first).toBeFocused();
+  expect(await first.evaluate((n) => getComputedStyle(n).outlineStyle)).not.toBe('none');
+  await page.keyboard.press('Enter');
+  const name = field(details(page), '施策の名前');
+  for (let i = 0; i < 40 && !(await name.evaluate((n) => n === document.activeElement)); i++)
+    await page.keyboard.press('Tab');
+  await expect(name).toBeFocused();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('Reuse');
+  await page.keyboard.press('Enter');
+  await expect(table.getByRole('button').first()).toHaveText(/Reuse/);
+  await first.focus();
+  await page.keyboard.press('Control+z');
+  await expect(first).toHaveText(/入力の再利用/);
+  await page.keyboard.press('Control+Shift+z');
+  await expect(first).toHaveText(/Reuse/);
+});
+
+test('stored text is shown as text, never as markup (R16)', async ({ page }) => {
+  const html = '<img src=x onerror="document.title=\'broken\'"><b>太字</b>';
+  await field(region(page, '調査の目的'), '調査名').fill(html);
+  await field(region(page, '調査の目的'), '調査名').press('Enter');
+  await showView(page, 'アフィニティマップ');
+  const add = field(surface(page), 'テーマを追加');
+  await add.fill(html);
+  await add.press('Enter');
+  await expect(surface(page).getByRole('button', { name: html, exact: true })).toBeVisible();
+  await expect(surface(page).locator('img, b')).toHaveCount(0);
+  await expect(page).not.toHaveTitle('broken');
+});
+
+for (const [width, height] of [
+  [1440, 900],
+  [1100, 800],
+  [900, 800],
+  [640, 800],
+  [390, 844],
+  [320, 640],
+] as const)
+  test(`nothing overlaps or runs out at ${width}px, with and without a selection (R14)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    for (const view of researchViews) {
+      await showView(page, view);
+      expect(await overflowing(page), view).toEqual([]);
+      const pick = surface(page)
+        .locator(
+          '.research-main :is(.research-item,.research-segment,.research-quote,.research-entry,tbody button)',
+        )
+        .first();
+      if (await pick.count()) {
+        await pick.scrollIntoViewIfNeeded();
+        expect(await covered(page), view).toEqual([]);
+        await pick.click();
+        await details(page).scrollIntoViewIfNeeded();
+        expect(await overflowing(page), `${view} selected`).toEqual([]);
+        expect(await covered(page), `${view} selected`).toEqual([]);
+      }
+    }
+  });

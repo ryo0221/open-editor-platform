@@ -56,7 +56,7 @@ export function InterviewView() {
                 <button
                   type="button"
                   className="research-item"
-                  aria-current={i.id === interview?.id || undefined}
+                  aria-current={i.id === interview?.id ? 'location' : undefined}
                   onClick={() => {
                     show({ interview: i.id, transcript: undefined });
                     select({ kind: 'interviews', id: i.id });

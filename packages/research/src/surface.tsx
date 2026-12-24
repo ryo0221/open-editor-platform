@@ -140,7 +140,7 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   useEffect(() => {
     if (!revealed) return;
     const current = main.current?.querySelector<HTMLElement>(
-      '[aria-current],[aria-pressed="true"]',
+      '[aria-current="true"],[aria-pressed="true"]',
     );
     if (!current) main.current?.scrollIntoView({ block: 'start' });
     current?.closest('details')?.setAttribute('open', '');

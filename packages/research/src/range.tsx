@@ -1,5 +1,5 @@
 import { splitsCharacter } from '@editor-platform/research-core';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 export interface TextRange {
@@ -50,6 +50,15 @@ export function RangePicker({
           }),
     );
   };
+  // Touch handles change the selection without a key or pointer event for React's onSelect.
+  const latest = useRef(read);
+  latest.current = read;
+  useEffect(() => {
+    const area = box.current!;
+    const changed = () => latest.current();
+    area.addEventListener('selectionchange', changed);
+    return () => area.removeEventListener('selectionchange', changed);
+  }, []);
   return (
     <div className="research-range">
       <label>
