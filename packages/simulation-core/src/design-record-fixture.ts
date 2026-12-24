@@ -185,7 +185,9 @@ export function designRecordFixtures(options: { solved?: boolean } = {}): {
         proposer: 'fixture',
       };
     record.generations.push(generation);
-    const candidate = designCandidate(record, base, row.id)!;
+    const made = designCandidate(record, base, row.id);
+    if (!made.ok) throw Error(made.reason);
+    const candidate = made.request;
     const inputHash = designInputHash(record, base, row.id)!;
     const held = row.id === 'G3';
     let run: SimulationRunRecord | undefined;

@@ -257,7 +257,10 @@ interface DesignEvaluation {
 - `inputHash` は条件の照合だけに使う。同じ実行依頼の重複は `requestId` で見分ける（§5.3）。同じ `inputHash` の終わった評価が複数あってよい。
 - 実求解の `evaluated` は、候補に対応する検証済みの実行記録が必須。`verifiedDesignEvaluation(record, resolved, generationId, evaluation)` が次を確かめ、合わない記録は読み込み・推薦・採用のどこでも拒否する（理由のコードは `designEvaluationIssue` が返す）。
   - 要求の条件が、基準の解析版が実際に解く条件と同じである（`designConditionsIssue(record, base)`）。候補の解析は基準の解析の写しなので、材料のヤング率・ポアソン比・密度が解析版の材料と等しく、
-    対象Studyの荷重・拘束が、要求の荷重（力のベクトル）・拘束と保護参照の面に1対1で対応し、余りが無いこと。合わなければ `conditions` で対象外（降伏強さは解析に入らず判定だけに使うので、ここでは比べない）。
+    対象Studyの荷重・拘束が、要求の荷重（力のベクトル）・拘束と保護参照の面に1対1で対応し、余りが無いこと（降伏強さは解析に入らず判定だけに使うので、ここでは比べない）。
+    この照合は候補を作る `designCandidate(record, base, generationId)` に入れ、解析に出す前と、推薦・採用の前で同じものを使う。合わなければ候補は作られず（理由 `conditions`）、
+    `designInputHash` も値を返さないので、その間はどの世代にも現在の評価が無い。要求の荷重を変えたら、解析版を新しい荷重に揃えて基準にし、解き直すまで判定しない。
+    `evaluationHistory` は理由を `conditionsIssue` で返す。
   - `run` があり、既存の最適化Studyと同じ検査（候補のCADハッシュ・解析入力ハッシュ・`studyId`・段数と要素寸法・`verified`）を通る。
     この検査は `optimization.ts` の内部関数 `verified` を公開して共有する（公開の追加だけで、動作は変えない）。
   - `measures` の最大変位・最大ミーゼス応力が `run` の最終段の値と一致し、安全率が今の要求の `material.yieldMPa` ÷ その応力、質量が体積 × 今の要求の `material.densityKgM3` × 1e-9 と一致する。

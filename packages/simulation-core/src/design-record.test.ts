@@ -12,6 +12,7 @@ import {
   confirmDesignRequirement,
   createDesignRecordArtifact,
   createOptimizationArtifact,
+  designCandidate,
   designConditionsIssue,
   designEvaluation,
   designInputHash,
@@ -24,6 +25,8 @@ import {
   prepareDesignAdoption,
   prepareOptimization,
   recommendDesign,
+  simulationContentHash,
+  simulationInputHash,
   studyPointIndex,
   toOptimizationStudy,
   updateDesignRequirement,
@@ -44,6 +47,11 @@ function refused(change: (record: Draft) => void, solved = false) {
   const record = structuredClone(designRecordFixtures({ solved }).record);
   change(record);
   return codes(record);
+}
+function candidateOf(record: DesignRecord, base: ResolvedDesignInputs['base'], id: string) {
+  const made = designCandidate(record, base, id);
+  if (!made.ok) throw Error(made.reason);
+  return made.request;
 }
 const generation = (record: DesignRecord, id: string) =>
   record.generations.find((g) => g.id === id)!;
@@ -261,8 +269,8 @@ describe('the requirement and stale evaluations', () => {
     expect(toOptimizationStudy(next, resolved).points).toEqual([]);
   });
 
-  it('refuses a run of the base analysis as evidence for other loads or material', () => {
-    // The candidate's analysis is the base's: a requirement that says 5000 N is not what it solved.
+  it('gives no candidate and no result while the base analysis solves other conditions', () => {
+    // The candidate's analysis is the base's: a requirement that says 5000 N is not what it solves.
     const { record, resolved } = designRecordFixtures({ solved: true });
     expect(designConditionsIssue(record, resolved.base)).toBeUndefined();
     const edits: [string, (r: DesignRecord['requirement']) => void][] = [
@@ -276,9 +284,19 @@ describe('the requirement and stale evaluations', () => {
     for (const [issue, edit] of edits) {
       const next = changed(record, edit);
       expect(designConditionsIssue(next, resolved.base)).toBe(issue);
+      expect(designCandidate(next, resolved.base, 'G2')).toEqual({
+        ok: false,
+        reason: 'conditions',
+      });
+      expect(designInputHash(next, resolved.base, 'G2')).toBeUndefined();
+      // A row written anyway, with the old run, is never current.
       for (const id of ['G1', 'G2']) again(next, resolved, id);
       expect(codes(next)).toEqual([]);
-      expect(evaluationHistory(next, resolved, 'G2').current?.verdict).toBe('pass');
+      expect(evaluationHistory(next, resolved, 'G2')).toMatchObject({
+        current: undefined,
+        conditionsIssue: issue,
+        outOfRange: false,
+      });
       expect(adoptableGeneration(next, resolved, 'G2')).toEqual({
         ok: false,
         reason: 'conditions',
@@ -289,6 +307,94 @@ describe('the requirement and stale evaluations', () => {
     // The yield strength is not in the analysis: it changes the judgement, not what was solved.
     const weaker = changed(record, (r) => (r.material.yieldMPa = 250));
     expect(designConditionsIssue(weaker, resolved.base)).toBeUndefined();
+  });
+
+  it('judges again only after the analysis is brought to the new load and solved', async () => {
+    const fixture = designRecordFixtures({ solved: true });
+    // 500 N → 600 N, confirmed again. The analysis still says 500 N.
+    const record = changed(fixture.record, (r) => (r.loadCase.loads[0].forceN = [0, 0, -600]));
+    expect(recommendDesign(record, fixture.resolved)).toEqual({
+      generationId: null,
+      reason: 'no-passing',
+    });
+    await expect(
+      prepareDesignAdoption(
+        record,
+        fixture.resolved,
+        'G2',
+        coordinatorOf(fixture.resolved).coordinator,
+      ),
+    ).rejects.toThrow('design-adoption-conditions');
+    // A new analysis version with 600 N on the same face becomes the base.
+    const analysis = structuredClone(fixture.resolved.base.analysis);
+    const load = analysis.loads[0];
+    if (load.kind !== 'force') throw Error('fixture');
+    load.force = [0, 0, -600];
+    const base = { ...fixture.resolved.base, analysis, analysisVersion: 'v2' };
+    const resolved = { ...fixture.resolved, base };
+    record.base.analysis = {
+      artifactId: base.analysisId,
+      versionId: 'v2',
+      contentHash: simulationContentHash(analysis),
+    };
+    expect(designConditionsIssue(record, base)).toBeUndefined();
+    // The 500 N rows stay stale under the new base, whatever is done with them.
+    expect(evaluationHistory(record, resolved, 'G2')).toMatchObject({
+      current: undefined,
+      completed: [{ id: 'E-G2-1', verdict: 'pass' }],
+    });
+    const stale = again(record, resolved, 'G2');
+    expect(adoptableGeneration(record, resolved, 'G2')).toEqual({
+      ok: false,
+      reason: 'run-unverified',
+    });
+    generation(record, 'G2').evaluations.pop();
+    expect(stale.run!.inputs.simulationHash).not.toBe(
+      simulationInputHash(candidateOf(record, base, 'G2').analysis),
+    );
+    // Solved again at 600 N (values scaled by hand): G2 is over the displacement limit now.
+    for (const id of ['G1', 'G2']) {
+      const g = generation(record, id);
+      const first = g.evaluations[0];
+      const run = structuredClone(first.run!);
+      run.id = `run-${id}-600`;
+      run.inputs.simulationHash = simulationInputHash(candidateOf(record, base, id).analysis);
+      for (const level of run.levels)
+        for (const metric of ['max-displacement', 'max-von-mises', 'reaction-force'] as const)
+          level.metrics[metric]! *= 1.2;
+      const final = run.levels.at(-1)!.metrics;
+      g.evaluations.push(
+        designEvaluation(record, g, {
+          id: `E-${id}-600`,
+          requestId: 'after-change',
+          at,
+          provenance: 'solved',
+          inputHash: designInputHash(record, base, id)!,
+          status: 'evaluated',
+          run,
+          environment: first.environment,
+          displacement: final['max-displacement'],
+          vonMises: final['max-von-mises'],
+        }),
+      );
+    }
+    expect(codes(record)).toEqual([]);
+    expect(evaluationHistory(record, resolved, 'G2').current).toMatchObject({
+      id: 'E-G2-600',
+      verdict: 'fail',
+    });
+    expect(evaluationHistory(record, resolved, 'G1').current?.verdict).toBe('pass');
+    expect(recommendDesign(record, resolved)).toEqual({
+      generationId: 'G1',
+      evaluationId: 'E-G1-600',
+    });
+    const prepared = await prepareDesignAdoption(
+      record,
+      resolved,
+      'G1',
+      coordinatorOf(resolved).coordinator,
+    );
+    expect(prepared.status).toBe('ready');
   });
 
   it('keeps a stale verdict as it was and adds a new one on re-evaluation', () => {

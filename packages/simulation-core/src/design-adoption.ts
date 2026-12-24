@@ -146,40 +146,53 @@ export function designConditionsIssue(
   return undefined;
 }
 
-/** The candidate CAD and analysis of a generation, made again from the base. */
+export type DesignCandidate =
+  | { ok: true; request: OptimizationRequest }
+  | { ok: false; reason: string };
+/**
+ * The candidate CAD and analysis of a generation, made again from the base, or why there is none.
+ * The same test stands before a candidate is solved and before its result is recommended or
+ * adopted: a requirement the base analysis does not solve (`conditions`) gives no candidate, so
+ * nothing is solved under the old loads and read under the new ones.
+ */
 export function designCandidate(
   record: DesignRecord,
   base: OptimizationBase,
   generationId: string,
-): OptimizationRequest | undefined {
+): DesignCandidate {
+  const no = (reason: string) => ({ ok: false as const, reason });
   const g = generationOf(record, generationId);
-  if (!g || isDesignGenerationOutOfRange(record, g)) return undefined;
+  if (!g) return no('unknown-generation');
+  if (designConditionsIssue(record, base)) return no('conditions');
+  if (isDesignGenerationOutOfRange(record, g)) return no('out-of-range');
   try {
-    return optimizationCandidate(designPlan(record), base, g.values);
+    return { ok: true, request: optimizationCandidate(designPlan(record), base, g.values) };
   } catch {
-    return undefined;
+    return no('candidate');
   }
 }
 /**
  * What an evaluation of this generation would be an evaluation of, now: the judging hash, the
- * candidate's CAD and analysis input hashes and the study. `undefined` for an out-of-range
- * generation. A candidate that cannot be made keeps empty hashes, so its rejection stays current.
+ * candidate's CAD and analysis input hashes and the study. `undefined` while the base analysis
+ * does not solve the requirement and for an out-of-range generation: neither can be evaluated,
+ * so neither has a current evaluation. A candidate that cannot be made for another reason keeps
+ * empty hashes, so its rejection stays current.
  */
 export function designInputHash(
   record: DesignRecord,
   base: OptimizationBase,
   generationId: string,
 ): string | undefined {
-  const g = generationOf(record, generationId);
-  if (!g || isDesignGenerationOutOfRange(record, g)) return undefined;
   const candidate = designCandidate(record, base, generationId);
+  if (!candidate.ok && candidate.reason !== 'candidate') return undefined;
+  const request = candidate.ok ? candidate.request : undefined;
   return bytesToHex(
     sha256(
       new TextEncoder().encode(
         canonicalJson({
           judgingHash: judgingHash(record),
-          cad: candidate?.contentHash ?? '',
-          analysis: candidate ? simulationInputHash(candidate.analysis) : '',
+          cad: request?.contentHash ?? '',
+          analysis: request ? simulationInputHash(request.analysis) : '',
           studyId: record.base.studyId,
         }),
       ),
@@ -195,6 +208,8 @@ export interface DesignEvaluationHistory {
   /** The last row, when it is an attempt that did not end (cancelled, over budget, lost). */
   lastAttempt: DesignEvaluation | undefined;
   outOfRange: boolean;
+  /** Why the base analysis does not solve the requirement (`designConditionsIssue`), if so. */
+  conditionsIssue: string | undefined;
 }
 export function evaluationHistory(
   record: DesignRecord,
@@ -202,7 +217,15 @@ export function evaluationHistory(
   generationId: string,
 ): DesignEvaluationHistory {
   const g = generationOf(record, generationId);
-  if (!g) return { current: undefined, completed: [], lastAttempt: undefined, outOfRange: false };
+  const conditionsIssue = designConditionsIssue(record, resolved.base);
+  if (!g)
+    return {
+      current: undefined,
+      completed: [],
+      lastAttempt: undefined,
+      outOfRange: false,
+      conditionsIssue,
+    };
   const inputHash = designInputHash(record, resolved.base, generationId);
   const judging = judgingHash(record);
   const done = g.evaluations.filter(isFinishedEvaluation);
@@ -213,7 +236,8 @@ export function evaluationHistory(
     current: done.filter(matches).at(-1),
     completed: done.filter((e) => !matches(e)),
     lastAttempt: last && !isFinishedEvaluation(last) ? last : undefined,
-    outOfRange: inputHash === undefined,
+    outOfRange: isDesignGenerationOutOfRange(record, g),
+    conditionsIssue,
   };
 }
 export const currentEvaluation = (
@@ -243,9 +267,10 @@ export function designEvaluationIssue(
   if (!g?.evaluations.includes(evaluation)) return 'unknown-evaluation';
   if (evaluation.provenance !== 'solved') return 'synthetic';
   if (evaluation.status !== 'evaluated' || !evaluation.run) return 'run-missing';
-  if (designConditionsIssue(record, resolved.base)) return 'conditions';
-  const candidate = designCandidate(record, resolved.base, generationId);
-  if (!candidate || candidate.contentHash !== g.cadContentHash) return 'candidate';
+  const made = designCandidate(record, resolved.base, generationId);
+  if (!made.ok) return made.reason;
+  const candidate = made.request;
+  if (candidate.contentHash !== g.cadContentHash) return 'candidate';
   const run = evaluation.run;
   try {
     if (!verifiedOptimizationRun(candidate, structuredClone(run))) return 'run-unverified';
@@ -351,7 +376,12 @@ export function adoptableGeneration(
   const g = generationOf(record, generationId);
   if (!g) return no('unknown-generation');
   if (!isDesignRequirementConfirmed(record)) return no('unconfirmed');
-  const { current, outOfRange } = evaluationHistory(record, resolved, generationId);
+  const { current, outOfRange, conditionsIssue } = evaluationHistory(
+    record,
+    resolved,
+    generationId,
+  );
+  if (conditionsIssue) return no('conditions');
   if (outOfRange) return no('out-of-range');
   if (!current) return no('no-current-evaluation');
   if (current.provenance !== 'solved') return no('synthetic');
