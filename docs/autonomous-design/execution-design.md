@@ -118,6 +118,7 @@ interface DesignRequirement {
   - 含めないもの: 原文 `sourceText` と各 `span`、要求の `id`、材料の `name`・`strengthSource`・`conditions`、変数の `name`・`initial`、実行上限 `limits`、`open`、`confirmation`、`revision` 自体。
 - 要求を変える入口は1つ（`updateDesignRequirement(record, next)`）で、順序を固定する。(1) 変更前後の `judgingItems` を比べ、差があれば `revision` を +1 する。差が無ければ変えない。
   (2) 判定項目と確定した `revision` から `judgingHash` を作る。(3) `requirementHash` を作り直し、確認を外す。
+- 世代が1つでもある記録では、設計変数の構成と順序（`parameterId` の並び）を変えられない（`design-variables-fixed`）。世代の `values` は設計変数と同順で、`changes` は `parameterId` を指すため。名前・範囲・初期値は変えられる。
 - 原文の誤字の修正、出典の文の修正、実行上限の変更では、`revision` も `judgingHash` も変わらない。確認は外れる（確認し直す）が、終わった評価は現在の評価のままで、使った評価回数も変わらない。
 - 条件を A→B→A と戻すと、`revision` は 1→2→3 と進む。`judgingHash` は `revision` を含むので、最初のAの評価は今のAの `inputHash` と一致せず、失効した履歴として読み込める（現在の評価にはならない）。
 - 読み込みでは、保存された `revision`・`judgingHash` が判定項目からの再計算と合うことを確かめる。

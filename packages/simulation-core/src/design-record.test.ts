@@ -155,6 +155,19 @@ describe('reading a design record', () => {
     expect(refused((r) => (r.requirement.constraints[0].span = [3, 999]))).toEqual(['span']);
   });
 
+  it('refuses a protected reference that is not a whole face reference', () => {
+    const ref = (change: (ref: Draft) => void) => refused((r) => change(r.protectedRefs[0].ref));
+    expect(ref((x) => (x.name = null))).toEqual(['list']);
+    expect(ref((x) => (x.name = [x.name[0], x.name[0]]))).toEqual(['list']);
+    expect(ref((x) => (x.name[0][0] = 7))).toEqual(['empty']);
+    expect(ref((x) => (x.hint = null))).toEqual(['object']);
+    expect(ref((x) => (x.hint.area = 1))).toEqual(['unknown-key']);
+    expect(ref((x) => (x.hint.centroid = [0, 0]))).toEqual(['list']);
+    expect(ref((x) => (x.kind = 'edge'))).toEqual(['value']);
+    expect(ref((x) => (x.select = { adjacent: [], other: 1 }))).toEqual(['unknown-key']);
+    expect(ref((x) => (x.select = { adjacent: [x.name] }))).toContain('judging-hash');
+  });
+
   it('refuses a missing value written as 0 and a verdict that is not its own values', () => {
     // G3 has no safety factor (stress not converged); G4 has no values at all.
     expect(
@@ -184,6 +197,10 @@ describe('reading a design record', () => {
     expect(one((e) => (e.run.levels[2].metrics['max-displacement'] = 0.2))).toEqual(['run']);
     expect(one((e) => (e.run.status = 'reference'))).toEqual(['run']);
     expect(one((e) => (e.provenance = 'synthetic'))).toEqual(['provenance']);
+    // A run that says verified beside a failed, missing or explained check.
+    expect(one((e) => (e.run.checks[0].pass = false))).toEqual(['run']);
+    expect(one((e) => e.run.checks.pop())).toEqual(['run']);
+    expect(one((e) => e.run.reasons.push('not-converged'))).toEqual(['run']);
     // A run of other inputs reads (the base is not at hand) but is never recommended or adopted.
     const { record, resolved } = designRecordFixtures({ solved: true });
     generation(record, 'G2').evaluations[0].run!.inputs.simulationHash = 'other';
@@ -329,6 +346,26 @@ describe('the requirement and stale evaluations', () => {
     // A stale row keeps the values of its time, whatever the requirement says now.
     const stale = changed(forged, (r) => (r.constraints[1].value = 2));
     expect(codes(stale)).toEqual([]);
+  });
+
+  it('keeps the variables of a record that has generations', () => {
+    const { record } = designRecordFixtures();
+    const [w, t] = structuredClone(record.variables);
+    expect(() => updateDesignRequirement(record, { variables: [t, w] })).toThrow(
+      'design-variables-fixed',
+    );
+    expect(() => updateDesignRequirement(record, { variables: [w] })).toThrow(
+      'design-variables-fixed',
+    );
+    expect(() =>
+      updateDesignRequirement(record, { variables: [w, { ...t, parameterId: 'H' }] }),
+    ).toThrow('design-variables-fixed');
+    const renamed = updateDesignRequirement(record, { variables: [{ ...w, name: '全幅' }, t] });
+    expect(renamed.requirement.revision).toBe(1);
+    expect(codes(renamed)).toEqual([]);
+    // Before the first generation the variables are free.
+    const empty = { ...record, generations: [] };
+    expect(updateDesignRequirement(empty, { variables: [t, w] }).requirement.revision).toBe(2);
   });
 
   it('keeps out-of-range generations as history only', () => {

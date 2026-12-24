@@ -3,6 +3,7 @@ import type { CadTopologyRef } from '@editor-platform/cad-core';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
 import type { SimulationRunRecord } from './model';
+import { runCheckNames } from './status';
 
 /**
  * The design record of the autonomous design demo (docs/autonomous-design/execution-design.md §2):
@@ -243,7 +244,9 @@ export const isDesignRequirementConfirmed = (record: DesignRecord) =>
 
 /**
  * The one way to change the requirement, variables or protected references. The revision goes up
- * only when a judging item changed; the confirmation is always removed.
+ * only when a judging item changed; the confirmation is always removed. Once a generation exists
+ * the variables keep their parameters and order (generation values are positional): only names,
+ * ranges and initial values may change.
  */
 export function updateDesignRequirement(
   record: DesignRecord,
@@ -260,7 +263,12 @@ export function updateDesignRequirement(
       revision: record.requirement.revision,
       confirmation: null,
     };
-  if (next.variables) result.variables = structuredClone(next.variables);
+  if (next.variables) {
+    const ids = (variables: DesignVariable[]) => variables.map((v) => v.parameterId).join('\n');
+    if (record.generations.length && ids(next.variables) !== ids(record.variables))
+      throw Error('design-variables-fixed');
+    result.variables = structuredClone(next.variables);
+  }
   if (next.protectedRefs) result.protectedRefs = structuredClone(next.protectedRefs);
   if (canonicalJson(judgingItems(result)) !== canonicalJson(judgingItems(record)))
     result.requirement.revision = record.requirement.revision + 1;
@@ -409,7 +417,6 @@ const positive = type('positive', (v) => typeof v === 'number' && Number.isFinit
 const whole = type('integer', (v) => Number.isInteger(v) && (v as number) >= 0);
 const bool = type('boolean', (v) => typeof v === 'boolean');
 const time = type('time', (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v)));
-const any: Spec = () => {};
 const oneOf = (...values: unknown[]) => type('value', (v) => values.includes(v));
 const nullable =
   (spec: Spec): Spec =>
@@ -446,6 +453,19 @@ const record =
   };
 const span = list(whole, 2, 2);
 const vector = list(finite, 3, 3);
+const faceName = list(text, 1, 64);
+const topoName = list(faceName, 1, 3);
+// A `CadTopologyRef` of a face: one face name, and nothing the type does not have.
+const faceRefSpec = object(
+  {
+    kind: oneOf('face'),
+    featureId: text,
+    name: list(faceName, 1, 1),
+    select: object({ adjacent: list(topoName) }),
+    hint: object({ centroid: vector, normal: vector, size: finite }, ['normal']),
+  },
+  ['select'],
+);
 const version = object({ artifactId: text, versionId: text, contentHash: text });
 const measure = (unit: MeasureUnit) => object({ value: nullable(finite), unit: oneOf(unit) });
 const names = oneOf(...measureNames);
@@ -585,9 +605,7 @@ const recordSpec = object(
         {
           role: text,
           kind: oneOf('face'),
-          ref: object({ kind: text, featureId: text, name: any, select: any, hint: any }, [
-            'select',
-          ]),
+          ref: faceRefSpec,
           expect: object({ holeDiameterMm: positive, centreMm: vector }, [
             'holeDiameterMm',
             'centreMm',
@@ -727,6 +745,11 @@ function checkEvaluation(
     const final = run.levels.at(-1)!.metrics;
     if (
       run.status !== (e.status === 'evaluated' ? 'verified' : 'reference') ||
+      // A verified run has no failure reason and every check of a static run, all passing.
+      (run.status === 'verified' &&
+        (run.reasons.length ||
+          run.checks.some((c) => !c.pass) ||
+          runCheckNames.some((name) => !run.checks.some((c) => c.name === name)))) ||
       !valued ||
       run.studyId !== design.base.studyId ||
       run.inputs.cadContentHash !== g.cadContentHash ||

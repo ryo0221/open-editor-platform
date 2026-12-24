@@ -26,7 +26,7 @@
 
 | 確認                                                            | 結果                                  |
 | --------------------------------------------------------------- | ------------------------------------- |
-| `vitest run packages/simulation-core/src/design-record.test.ts` | PASS（21件）                          |
+| `vitest run packages/simulation-core/src/design-record.test.ts` | PASS（22件）                          |
 | `vitest run packages/simulation-core/src/optimization.test.ts`  | PASS（6件。公開名の変更の影響なし）   |
 | `npm run typecheck`                                             | PASS                                  |
 | `eslint packages/simulation-core/src/`                          | PASS                                  |
@@ -40,6 +40,9 @@
   `npm run cad:kernel:fetch` の後にその3件だけ再実行して通った。
 - `simulation-playground.spec.ts` はCADカーネルが無いと62件が skip になる。カーネルを入れて流し直したところ、この環境では2件 PASS、1件（VS9b、シールの計測）が5分の時間切れで FAIL、
   残りは NOT RUN で打ち切った。時間切れの原因は確かめていない。今回の変更は公開関数の追加だけで、Playground からはまだ呼んでいない。
+
+Codex のレビュー（`71f79ed`）の3件を反映した: 検証済みの実行記録に失敗した検査・欠けた検査・理由があれば読み込みで拒否する。保護参照は面の `CadTopologyRef` の形を全部確かめる。
+世代がある記録では設計変数の構成と順序を変えられない（`design-variables-fixed`）。
 
 試験が検査を実際に見ていることは、検査を1つずつ外して確かめた（13件のうち12件で試験が落ちる。残る1件は `adoptableGeneration` の合成の拒否で、
 同じ拒否を `designEvaluationIssue` も行うため結果が変わらない）。
