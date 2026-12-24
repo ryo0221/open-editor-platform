@@ -5,7 +5,7 @@ import { decodeBytes } from '../cad/resources';
 import {OptimizationPanel} from './optimization-panel';
 import {DesignRequirementPanel} from './design-requirement-panel';
 import {DesignTabs} from './design-tabs';
-import {DesignRunPanel} from './design-run-panel';
+import {DesignRunPanel,designSolvePort} from './design-run-panel';
 import {designVolumes} from './design-runner';
 import {saveDesignRecord,storedDesignRecord} from './design-requirement';
 import {StoredDesignHistory} from './design-history-stored';
@@ -234,6 +234,10 @@ export default function SimulationHost({
   const assets = useMemo(()=>new Map((current?.cadResources??[]).filter(r=>kept?.assets.some(a=>a.sha256===r.sha256)).map(r=>[r.sha256,decodeBytes(r.bytes)])),[kept,current?.cadResources]);
   // #306: the volumes this Host's kernel measured for the design generations, kept for the page.
   const designVolumesKept = useMemo(()=>designVolumes(),[current?.id]);
+  // #309: a design run and a re-evaluation from the history write the same record, one at a time.
+  const designRequest = useRef<StudyRunRequest|undefined>(undefined);
+  const designLock = useRef(false);
+  const designLockPort = useMemo(()=>({get current(){return designLock.current},set current(v:boolean){designLock.current=v}}),[]);
   const [volumesTick,setVolumesTick] = useState(0);
   const assetOf = useCallback((sha256:string)=>assets.get(sha256),[assets]);
   const shape = useSourceShape(kept, doc.source.bodyId, body?.resultFeatureId,assets);
@@ -459,6 +463,12 @@ export default function SimulationHost({
        const base={cad:kept,analysis:doc,analysisId:current.id,analysisVersion:saved?.versionId??''};
        const design=storedDesignRecord(current);
        // The version is made asynchronously: the permission is read again right before the write.
+       // The analysis' own run request: the design run and a re-evaluation solve through it.
+       const designRun:StudyRunRequest|undefined='code' in kernel||!mesher||shape?.status!=='ok'?undefined:{
+        type:'run',doc,cad:kept,assets,cadContentHash:doc.source.contentHash,studyId:study.id,table:shape.mesh.topology,kernel:kernel.build,
+        mesher:{...mesher,moduleUrl:new URL(mesher.moduleUrl,location.href).href,wasmUrl:new URL(mesher.wasmUrl,location.href).href}
+       };
+       designRequest.current=designRun;
        const saveDesign=(next:DesignRecord)=>saveDesignRecord({record,canEdit:()=>!readOnlyNow.current,persist:persistRecord},next);
        // #304: one part of the design side at a time; #306 and the history add their tabs here.
        return <DesignTabs tabs={[{id:'requirement',label:'設計要求',content:()=>
@@ -466,14 +476,13 @@ export default function SimulationHost({
          save={saveDesign}/>},
         {id:'run',label:'設計実行',content:()=><DesignRunPanel base={base} stored={design} assets={assets}
          load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())}
-         save={saveDesign} volumes={designVolumesKept} onVolumes={()=>setVolumesTick(t=>t+1)}
+         save={saveDesign} volumes={designVolumesKept} onVolumes={()=>setVolumesTick(t=>t+1)} lock={designLockPort}
          kernel={'code' in kernel?undefined:kernel.build} unavailable={runner.unavailable} spawn={()=>new StudyWorker()}
-         request={'code' in kernel||!mesher||shape?.status!=='ok'?undefined:{
-          type:'run',doc,cad:kept,assets,cadContentHash:doc.source.contentHash,studyId:study.id,table:shape.mesh.topology,kernel:kernel.build,
-          mesher:{...mesher,moduleUrl:new URL(mesher.moduleUrl,location.href).href,wasmUrl:new URL(mesher.wasmUrl,location.href).href}
-         }}/>},
+         request={designRun}/>},
         {id:'history',label:'設計履歴',content:shown=><StoredDesignHistory artifact={current.designRecord} base={base}
-         baseKey={[hash,doc.source.contentHash,study.id,saved?.versionId,volumesTick].join('/')} assets={assetOf} volumes={designVolumesKept} shown={shown}/>}]}/>;
+         baseKey={[hash,doc.source.contentHash,study.id,saved?.versionId,volumesTick].join('/')} assets={assetOf} volumes={designVolumesKept} shown={shown}
+         cad={cad} load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())} save={saveDesign} lock={designLockPort}
+         solve={designRun?designSolvePort(()=>new StudyWorker(),()=>designRequest.current):undefined}/>}]}/>;
       }:undefined}
     />
   );
