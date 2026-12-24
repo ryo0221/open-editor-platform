@@ -29,6 +29,8 @@ export async function importDesignRecordFile(
     cadVersions: readonly { versionId: string; contentHash: string }[];
     /** The saved record as it is now; `undefined` result means read only. */
     load(): { record: DesignRecord | undefined } | undefined;
+    /** The record the storage last confirmed written: what a retry is compared with. */
+    confirmed(): DesignRecord | undefined;
     save(record: DesignRecord): Promise<boolean>;
     busy(): boolean;
     pending(): boolean;
@@ -40,7 +42,9 @@ export async function importDesignRecordFile(
   if (here.pending()) return { ok: false, reason: 'pending' };
   const read = readDesignRecordFile(text);
   if (!read.ok) return read;
-  const misfit = designRecordFileFits(read.record, { ...here, stored: now.record });
+  // Compared with what the storage holds for certain: after a failed write the page still
+  // shows the record it tried to write, and the same file must be writable again.
+  const misfit = designRecordFileFits(read.record, { ...here, stored: here.confirmed() });
   if (misfit) return { ok: false, reason: misfit };
   // A run that started while the file was read keeps the record: the import gives way.
   if (here.busy() || here.pending()) return { ok: false, reason: 'busy' };
@@ -75,8 +79,10 @@ export function DesignRecordFile({
   cadId,
   cadVersions,
   load,
+  confirmed,
   save,
   lock,
+  onImported,
 }: {
   artifact: Artifact<DesignRecord> | undefined;
   /** The stored record of this render, when it reads as one. */
@@ -87,8 +93,12 @@ export function DesignRecordFile({
   cadVersions: readonly { versionId: string; contentHash: string }[];
   /** The saved record as it is now; nothing once read only. */
   load(): { record: DesignRecord | undefined } | undefined;
+  /** The record the storage last confirmed written. */
+  confirmed(): DesignRecord | undefined;
   save(record: DesignRecord): Promise<boolean>;
   lock: { current: boolean };
+  /** A record was read in: panels holding a form of the old record start again from it. */
+  onImported(): void;
 }) {
   const [message, setMessage] = useState<{ text: string; ok: boolean }>();
   const [reading, setReading] = useState(false);
@@ -97,13 +107,17 @@ export function DesignRecordFile({
   const write = () => {
     if (!record || !artifact || !version) return;
     const name = `design-record-${version.versionId}.json`;
-    downloadBlob(
-      name,
-      new Blob(
-        [writeDesignRecordFile(record, { artifactId: artifact.id, versionId: version.versionId })],
-        { type: 'application/json' },
-      ),
-    );
+    let text: string;
+    try {
+      text = writeDesignRecordFile(record, {
+        artifactId: artifact.id,
+        versionId: version.versionId,
+      });
+    } catch {
+      // Larger than a file that could be read back: nothing is written out.
+      return setMessage({ text: recordFileWords.tooLargeToExport, ok: false });
+    }
+    downloadBlob(name, new Blob([text], { type: 'application/json' }));
     setMessage({ text: recordFileWords.exported(name), ok: true });
   };
   const read = async (file: File) => {
@@ -118,11 +132,13 @@ export function DesignRecordFile({
               cadId,
               cadVersions,
               load,
+              confirmed,
               save,
               busy: () => lock.current,
               pending: () => !!pendingAdoption(analysisId),
             });
       setMessage({ text: recordFileResultText(result), ok: result.ok });
+      if (result.ok) onImported();
     } catch {
       setMessage({ text: recordFileResultText({ ok: false, reason: 'not-saved' }), ok: false });
     } finally {

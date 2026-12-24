@@ -7,7 +7,15 @@ import {
 import { importDesignRecordFile, recordFileResultText } from './design-record-file';
 
 function host(record: DesignRecord, stored?: DesignRecord) {
-  const state = { stored, saved: [] as DesignRecord[], busy: false, pending: false, write: true };
+  const state = {
+    stored,
+    /** What the storage holds; a failed write leaves it behind `stored`. */
+    confirmed: stored,
+    saved: [] as DesignRecord[],
+    busy: false,
+    pending: false,
+    write: true,
+  };
   const here = {
     analysisId: record.base.analysis.artifactId,
     studyId: record.base.studyId,
@@ -16,9 +24,11 @@ function host(record: DesignRecord, stored?: DesignRecord) {
       { versionId: record.base.cad.versionId, contentHash: record.base.cad.contentHash },
     ],
     load: () => (state.write ? { record: state.stored } : undefined),
+    confirmed: () => state.confirmed,
     save: async (next: DesignRecord) => {
       state.saved.push(next);
       state.stored = next;
+      state.confirmed = next;
       return true;
     },
     busy: () => state.busy,
@@ -41,6 +51,30 @@ describe('reading a design record file into an analysis', () => {
     const again = await importDesignRecordFile(writeDesignRecordFile(record), here);
     expect(again).toEqual({ ok: false, reason: 'same' });
     expect(state.saved).toHaveLength(1);
+  });
+
+  it('writes the same file again after a write that the storage did not confirm', async () => {
+    const { record } = designRecordFixtures();
+    const older = structuredClone(record);
+    older.generations.pop();
+    const { state, here } = host(record, older);
+    // The page already shows the record it tried to write; the storage still has the older one.
+    here.save = async (next) => {
+      state.stored = next;
+      return false;
+    };
+    const text = writeDesignRecordFile(record);
+    expect(await importDesignRecordFile(text, here)).toEqual({ ok: false, reason: 'not-saved' });
+    expect(state.stored).toEqual(record);
+    let writes = 0;
+    here.save = async (next) => {
+      writes++;
+      state.stored = state.confirmed = next;
+      return true;
+    };
+    expect(await importDesignRecordFile(text, here)).toMatchObject({ ok: true });
+    expect(writes).toBe(1);
+    expect(await importDesignRecordFile(text, here)).toEqual({ ok: false, reason: 'same' });
   });
 
   it('starts the record of an analysis that has none', async () => {

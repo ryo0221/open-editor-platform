@@ -5,7 +5,7 @@ import { savedAdoptions, useDesignDecisions } from './design-decisions-host';
 import type { DesignFieldStore } from './design-fields';
 import { DesignHistoryPanel, designExample } from './design-history-panel';
 import { DesignRecordFile } from './design-record-file';
-import { parseStoredDesignRecord } from './design-requirement';
+import { parseStoredDesignRecord, storedDesignRecord } from './design-requirement';
 import { resolvedDesignInputs, type DesignRunPorts, type DesignVolumes } from './design-runner';
 import type { StoredArtifact } from '../model';
 
@@ -30,6 +30,7 @@ export function StoredDesignHistory({
   analysisId,
   studyId,
   canWrite,
+  onImported,
   openCad,
   written,
   fields,
@@ -55,6 +56,8 @@ export function StoredDesignHistory({
   studyId: string;
   /** Whether the record may be written now (not read only), read at the moment of asking. */
   canWrite(): boolean;
+  /** A record file was read in and saved. */
+  onImported(): void;
   openCad(id: string): void;
   /** An Artifact as the storage last confirmed it written. */
   written(id: string): StoredArtifact | undefined;
@@ -116,6 +119,8 @@ export function StoredDesignHistory({
       cadId={cadId}
       cadVersions={written(cadId)?.versions ?? []}
       load={() => (canWrite() ? { record: load() } : undefined)}
+      confirmed={() => storedDesignRecord(written(analysisId))}
+      onImported={onImported}
       save={save}
       lock={lock}
     />

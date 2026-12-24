@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  designRecordFileBytes,
   designRecordFileFits,
   designRecordFileLimit,
   designRecordFixtures,
   designRecordHash,
+  parseDesignRecord,
   readDesignRecordFile,
   writeDesignRecordFile,
   type DesignRecord,
@@ -69,6 +71,16 @@ describe('a design record as a file', () => {
       ok: false,
       reason: 'too-large',
     });
+    // The limit is in bytes, the same for the writer and the reader: Japanese text of fewer
+    // characters than the limit is still too large, and is never written out as a file.
+    const wide = 'あ'.repeat(Math.ceil(designRecordFileLimit / 3) + 1);
+    expect(wide.length).toBeLessThan(designRecordFileLimit);
+    expect(designRecordFileBytes(wide)).toBeGreaterThan(designRecordFileLimit);
+    expect(readDesignRecordFile(wide)).toEqual({ ok: false, reason: 'too-large' });
+    const large = structuredClone(record);
+    large.generations[1].changes[0].reason = wide;
+    expect(parseDesignRecord(structuredClone(large)).issues).toEqual([]);
+    expect(() => writeDesignRecordFile(large)).toThrow('design-record-file-too-large');
     const invalid = structuredClone(record);
     delete (invalid as Partial<DesignRecord>).variables;
     expect(() => writeDesignRecordFile(invalid)).toThrow('design-record');

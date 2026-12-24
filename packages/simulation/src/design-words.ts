@@ -106,8 +106,9 @@ export const recordFileWords = {
   export: '記録を書き出す（JSON）',
   import: '記録を読み込む（JSON）',
   exported: (name: string) => `${name} に書き出しました。`,
+  tooLargeToExport: '設計記録が大きすぎるため、書き出していません（読み込める大きさを超えます）。',
   imported: (generations: number) =>
-    `読み込んで、新しい版として保存しました（${generations}世代）。評価は記録に書かれた内容のままで、この環境では解き直していません。`,
+    `読み込んで、新しい版として保存しました（${generations}世代）。評価は記録に書かれた内容のままで、この環境では解き直していません。設計要求の欄は、読み込んだ記録の内容に置き換わります。`,
   refused: '読み込めませんでした。',
   notSaved: '保存できなかったため、読み込んでいません。',
   busy: '設計実行や再評価の実行中は読み込めません。',

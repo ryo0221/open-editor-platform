@@ -10,7 +10,10 @@ import { bytesToHex } from '@noble/hashes/utils';
 import { parseDesignRecord, type DesignRecord, type DesignRecordIssue } from './design-record';
 
 export const designRecordFileFormat = 'cad-design-record-file';
-/** The longest file read, in characters: a record of 64 generations is far below it. */
+/**
+ * The largest file written or read, in UTF-8 bytes: the writer refuses what the reader would
+ * not take back. A record of 64 generations is far below it.
+ */
 export const designRecordFileLimit = 8 * 1024 * 1024;
 
 export interface DesignRecordFile {
@@ -39,8 +42,13 @@ export function writeDesignRecordFile(
     source: source ? { artifactId: source.artifactId, versionId: source.versionId } : null,
     record,
   };
-  return `${JSON.stringify(file, null, 2)}\n`;
+  const text = `${JSON.stringify(file, null, 2)}\n`;
+  if (designRecordFileBytes(text) > designRecordFileLimit)
+    throw Error('design-record-file-too-large');
+  return text;
 }
+/** The size a text has as a file. Text of several bytes a character counts as its bytes. */
+export const designRecordFileBytes = (text: string) => new TextEncoder().encode(text).length;
 
 export type DesignRecordFileRefusal =
   /** Longer than `designRecordFileLimit`. */
@@ -61,7 +69,12 @@ const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0 
 
 /** Reads the text of a design record file. With any doubt nothing is returned. */
 export function readDesignRecordFile(source: string): DesignRecordFileRead {
-  if (source.length > designRecordFileLimit) return { ok: false, reason: 'too-large' };
+  // Cheap first: a text longer than the limit in characters is longer in bytes too.
+  if (
+    source.length > designRecordFileLimit ||
+    designRecordFileBytes(source) > designRecordFileLimit
+  )
+    return { ok: false, reason: 'too-large' };
   let json: unknown;
   try {
     json = JSON.parse(source);
@@ -122,6 +135,7 @@ export function designRecordFileFits(
     cadId: string;
     /** The saved versions of the base CAD here. */
     cadVersions: readonly { versionId: string; contentHash: string }[];
+    /** The record the storage holds for certain: a write still on its way is not it. */
     stored: DesignRecord | undefined;
   },
 ): DesignRecordFileMisfit | undefined {
