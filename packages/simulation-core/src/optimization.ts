@@ -201,7 +201,11 @@ export function optimizationCandidate(
   return { values: [...values], cad, contentHash, analysis, studyId: plan.studyId };
 }
 
-function verified(request: OptimizationRequest, run: SimulationRunRecord) {
+/**
+ * Whether a run record is the verified run of this candidate. On success the run is recorded on
+ * `request.analysis`. Shared with the design record (docs/autonomous-design/execution-design.md).
+ */
+export function verifiedOptimizationRun(request: OptimizationRequest, run: SimulationRunRecord) {
   const study = request.analysis.studies.find((s) => s.id === request.studyId)!;
   if (
     run.studyId !== study.id ||
@@ -294,7 +298,7 @@ export async function createOptimizationArtifact(
     const req = optimizationCandidate(plan, base, values);
     if (contentHash !== req.contentHash) throw Error('optimization-point');
     if (p.status === 'success') {
-      if (!verified(req, p.run)) throw Error('optimization-point');
+      if (!verifiedOptimizationRun(req, p.run)) throw Error('optimization-point');
       return { values, contentHash, status: p.status, run: p.run };
     }
     if (!['infeasible', 'unavailable', 'retryable', 'cancelled'].includes(p.status))
@@ -339,7 +343,7 @@ export async function optimizeCad(
       const reply = replies[i];
       if (reply.status === 'success') {
         try {
-          if (verified(req, reply.run)) {
+          if (verifiedOptimizationRun(req, reply.run)) {
             result.points.push({ values, contentHash, status: 'success', run: reply.run });
             return;
           }
@@ -435,7 +439,7 @@ export function reconstructMaterial(
   for (const [i, p] of study.points.entries()) {
     if (p.status !== 'success' || !Number.isFinite(score(study, p))) continue;
     const candidate = optimizationCandidate(study, base, p.values);
-    if (candidate.contentHash !== p.contentHash || !verified(candidate, p.run))
+    if (candidate.contentHash !== p.contentHash || !verifiedOptimizationRun(candidate, p.run))
       throw Error('optimization-point');
     const distance = solidError + deltas.reduce((sum, d, j) => sum + p.values[j] * d, 0);
     if (distance < error) {
@@ -461,7 +465,7 @@ export function optimizationProposal(
   const req = optimizationCandidate(study, base, p.values);
   if (
     req.contentHash !== p.contentHash ||
-    !verified(req, p.run) ||
+    !verifiedOptimizationRun(req, p.run) ||
     !Number.isFinite(score(study, p))
   )
     throw Error('optimization-point');

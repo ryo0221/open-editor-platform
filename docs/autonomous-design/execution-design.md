@@ -122,6 +122,7 @@ interface DesignRequirement {
 - 条件を A→B→A と戻すと、`revision` は 1→2→3 と進む。`judgingHash` は `revision` を含むので、最初のAの評価は今のAの `inputHash` と一致せず、失効した履歴として読み込める（現在の評価にはならない）。
 - 読み込みでは、保存された `revision`・`judgingHash` が判定項目からの再計算と合うことを確かめる。
 - 「確認済み」は `open` が空で、`confirmation.requirementHash` が今の内容と一致するときだけ。内容を変えると確認は外れる。
+- 制約の向きは指標ごとに固定する。最大変位は上限（`max`、mm）、降伏安全率は下限（`min`、単位なし）で、それ以外の組み合わせは読み込みで拒否する。
 - 荷重・拘束の `role` は §2.4 の保護参照の役割名を指す。実際の面は解析版の荷重・拘束と保護参照で決まり、両者が合わなければ `conflict`。
 
 ### 2.4 設計変数と保護参照
@@ -227,6 +228,8 @@ interface DesignEvaluation {
   (2) `inputHash` が今の値と一致する評価について、今の要求から直接取った値と照合する: `judged.judgingHash`・`judged.revision`・`judged.yieldMPa`・`judged.densityKgM3` が
   今の要求の `judgingHash`・`revision`・`material.yieldMPa`・`material.densityKgM3` と等しく、`checks` の制約（ID・`metric`・`bound`・`limit`）が今の要求の制約と1対1で等しいこと。
   ハッシュ欄の一致だけでは足りない（`judged` の降伏強さや密度だけを書き換え、安全率・質量・判定を整合させた記録を拒否するため）。
+  読み込み（`parseDesignRecord`）は基準のCAD・解析を持たないので、(2) の対象を「`judged.judgingHash` が今の `judgingHash` と等しい評価」として確かめる（`revision` が同じで `judgingHash` が違う評価も拒否）。
+  現在の評価は `inputHash` と `judged.judgingHash` の両方が今の値と一致するものに限るので、現在の評価は必ずこの照合を通っている。
   失効した評価は (1) だけを確かめ、今の要求では再判定しない。当時の判定はそのまま保持する。どちらかに合わない記録は拒否する。
   推薦・採用の対象はさらに「確認済み」の要求であること（§2.3）。確認が外れている間は推薦も採用もしない。
 
@@ -245,13 +248,13 @@ interface DesignEvaluation {
 - 使った評価回数 `evaluationsUsed(record)` は、今の `judgingHash` を持つ行のうち、実際に評価を予約した行（`started` を経た行。終わった評価と、取消・時間の上限・`host-failed`・落ちた実行）の数。
   回数の上限に達していて解析に出さなかった行（`budget-exceeded` で理由が `evaluation-limit`）は数えない。時間の上限で止めた行（理由 `time-limit`）は数える。`limits.evaluations` と比べる値はこれだけで、Hostの別の集計に頼らない。
 - **現在の評価**は、その世代の終わった評価のうち、`inputHash` が今の要求・基準・候補から計算した値と一致する最後の1件。
-  無ければ `currentEvaluation(record, generationId)` は `undefined` を返す。条件を変えると古い評価は記録に残るが現在の評価ではなくなる（失効）。
-  終わらなかった試行は現在の評価にならず、前回の現在の評価をそのまま維持する。試行は実行履歴として記録に残り、`lastAttempt(record, generationId)` で取消・上限を表示できる。
+  無ければ `currentEvaluation(record, resolved, generationId)` は `undefined` を返す（今の `inputHash` は基準のCAD・解析から作るので、Hostが解決した入力 `resolved` を受け取る）。条件を変えると古い評価は記録に残るが現在の評価ではなくなる（失効）。
+  終わらなかった試行は現在の評価にならず、前回の現在の評価をそのまま維持する。試行は実行履歴として記録に残り、`lastAttempt(record, resolved, generationId)` で取消・上限を表示できる。
 - 世代の状態は共通関数 `evaluationHistory(record, resolved, generationId)` が `{ current, completed, lastAttempt }` で返す。`current` は現在の評価（無ければ `undefined`）、
-  `completed` は今の条件に合わない終わった評価の一覧（失効した履歴）、`lastAttempt` は最後の終わらなかった試行。`currentEvaluation`・`lastAttempt` はこの結果の一部を返す短縮形。
+  `completed` は今の条件に合わない終わった評価の一覧（失効した履歴）、`lastAttempt` はその世代の最後の行が終わらなかった試行のときのその行（後に終わった評価が足されていれば `undefined`）。`currentEvaluation`・`lastAttempt` はこの結果の一部を返す短縮形。
   「初回の取消」（`completed` が空）と「旧条件で完了 → 条件変更 → 新条件で取消」（`completed` がある）をこれで区別する。
 - `inputHash` は条件の照合だけに使う。同じ実行依頼の重複は `requestId` で見分ける（§5.3）。同じ `inputHash` の終わった評価が複数あってよい。
-- 実求解の `evaluated` は、候補に対応する検証済みの実行記録が必須。`verifiedDesignEvaluation(record, resolved, generationId, evaluation)` が次を確かめ、合わない記録は読み込み・推薦・採用のどこでも拒否する。
+- 実求解の `evaluated` は、候補に対応する検証済みの実行記録が必須。`verifiedDesignEvaluation(record, resolved, generationId, evaluation)` が次を確かめ、合わない記録は読み込み・推薦・採用のどこでも拒否する（理由のコードは `designEvaluationIssue` が返す）。
   - `run` があり、既存の最適化Studyと同じ検査（候補のCADハッシュ・解析入力ハッシュ・`studyId`・段数と要素寸法・`verified`）を通る。
     この検査は `optimization.ts` の内部関数 `verified` を公開して共有する（公開の追加だけで、動作は変えない）。
   - `measures` の最大変位・最大ミーゼス応力が `run` の最終段の値と一致し、安全率が今の要求の `material.yieldMPa` ÷ その応力、質量が体積 × 今の要求の `material.densityKgM3` × 1e-9 と一致する。
@@ -267,14 +270,14 @@ interface DesignEvaluation {
 
 ### 2.7 既存Studyとの対応
 
-`toOptimizationStudy(record)` は、設計記録から既存の `OptimizationStudy` を作る写し。
+`toOptimizationStudy(record, resolved)` は、設計記録から既存の `OptimizationStudy` を作る写し。
 
 - `search`: `kind: 'pattern'`、`variables` は設計変数。探索は §6 が行うので既存の探索は動かさないが、`checkBase` が検査するため有効な値を入れる: `seed: 0`、`samples: 1`、`rounds: 0`。
 - 前提: 解析版の対象Studyは線形静解析で、収束確認が2段以上、収束指標に `max-displacement` と `max-von-mises` の両方を含む。
   満たさなければ要求の確認（§3.3）で `conflict` とし、実行に進めない。
 - `limits`: 変位は `max-displacement ≤ 値`、安全率は `max-von-mises ≤ yieldMPa ÷ 安全率` に直す。`minimize` は形式上 `max-displacement`（Studyの最良点は使わない）。
 - `points`: `adoptableGeneration` の検査のうち判定以外（現在の評価・実求解・検証済みの実行記録）を満たす世代だけ。未達の世代も点になるが、既存の `limits` の検査で採用できない。
-  順序は `generations` と同じ。点の番号は必ず共通の `studyPointIndex(record, resolved.base, generationId)` で求め、世代の並び番号を使わない（途中に保留・失敗・失効の世代があるとずれる）。
+  順序は `generations` と同じ。点の番号は必ず共通の `studyPointIndex(record, resolved, generationId)` で求め、世代の並び番号を使わない（途中に保留・失敗・失効の世代があるとずれる）。
 
 採用はこの写しを `prepareOptimization` に渡す。既存の検査（基準版の照合、実行記録の再確認、制約を満たす点だけ）がそのまま働くので、
 保留・未達・失効の世代は採用の準備で拒否される。
@@ -337,7 +340,9 @@ Hostが世代IDと評価IDから取り出す口を持つ。合成例には場が
 
 ### 2.10 合成例と試験
 
-`designRecordFixtures`（`simulation-core`）に、同じ要求・基準の合成記録を置く。値は手で決めた合成値で、`provenance: 'synthetic'`。
+`designRecordFixtures()`（`simulation-core`）が、同じ要求・基準の合成記録と、それに合う `resolved` を返す。値は手で決めた合成値で、`provenance: 'synthetic'`。
+B1 の合成例は既存の平板（`simulationFixture`、設計変数は幅と板厚）に載せる。下の表の内容は B3 でブラケットのフィクスチャに差し替えるときのもので、判定の並びは同じ。
+`designRecordFixtures({ solved: true })` は、検証済みの形をした作り物の実行記録を付けた試験用の記録を返す（カーネルも解法も通していない）。推薦・採用の経路をカーネル無しで試験するために使う。
 
 | 世代 | 内容                                          | 判定         |
 | ---- | --------------------------------------------- | ------------ |
