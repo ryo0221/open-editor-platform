@@ -144,6 +144,8 @@ export async function runDesignGenerations(
   ports: DesignRunPorts,
   request: DesignRunRequest,
   signal: AbortSignal,
+  /** Generations to leave alone this time (the loop's: the ones it already spent its tries on). */
+  skip?: ReadonlySet<string>,
 ): Promise<DesignRunEnd> {
   const attempted: string[] = [];
   const end = (status: DesignRunEnd['status'], reason?: string): DesignRunEnd => {
@@ -155,6 +157,7 @@ export async function runDesignGenerations(
   const work = nextDesignWork(first.record, first.resolved, request);
   if (!work.ok) return end('refused', work.reason);
   for (const generationId of work.generationIds) {
+    if (skip?.has(generationId)) continue;
     for (let tries = 0; tries < 2; tries++) {
       if (signal.aborted) return end('cancelled');
       const now = ports.read();
@@ -376,8 +379,30 @@ export async function runDesignLoop(
     const { stop: _stopped, ...running } = structuredClone(begin.record);
     if (!(await ports.save(running))) return { status: 'not-saved', attempted };
   }
+  // Volumes read back from a saved record are measured again first: until then its results are
+  // not verified, and a proposer is given no numbers of them.
+  if (begin)
+    await reinspectDesignVolumes(
+      begin.record,
+      begin.resolved.base,
+      ports.shapes,
+      ports.volumes,
+      signal,
+    );
+  // Told when the user stops the loop, so a proposer that never answers does not hold it.
+  const stopped = new Promise<'stopped'>((resolve) => {
+    if (signal.aborted) resolve('stopped');
+    else signal.addEventListener('abort', () => resolve('stopped'), { once: true });
+  });
   for (;;) {
-    const ran = await runDesignGenerations(ports, { requestId, mode: 'resume' }, signal);
+    // A generation this loop already spent its tries on (a Host failure and its one retry, a
+    // time limit) is not tried again on every round: that is left to an explicit resume.
+    const ran = await runDesignGenerations(
+      ports,
+      { requestId, mode: 'resume' },
+      signal,
+      new Set(attempted),
+    );
     attempted.push(...ran.attempted);
     if (ran.status === 'cancelled') return stopWith('cancelled', 'cancelled');
     if (ran.status === 'evaluation-limit') return stopWith('evaluation-limit', 'evaluation-limit');
@@ -387,13 +412,11 @@ export async function runDesignLoop(
     const stop = designStopReason(at.record, at.resolved);
     if (stop) return stopWith(stop);
     if (signal.aborted) return stopWith('cancelled', 'cancelled');
-    let raw: unknown;
-    try {
-      raw = await proposer.propose(proposerInput(at.record, at.resolved));
-    } catch {
-      raw = null;
-    }
-    if (signal.aborted) return stopWith('cancelled', 'cancelled');
+    const raw = await Promise.race([
+      proposer.propose(proposerInput(at.record, at.resolved), signal).catch(() => null),
+      stopped,
+    ]);
+    if (raw === 'stopped' || signal.aborted) return stopWith('cancelled', 'cancelled');
     if (raw === null || raw === undefined) return stopWith('proposer-unavailable');
     const check = validateProposal(at.record, at.resolved, raw);
     const next = check.ok

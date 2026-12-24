@@ -214,6 +214,24 @@ describe('checking a proposal (#307)', () => {
     });
     expect(JSON.stringify(input)).not.toContain('sourceText');
   });
+
+  it('gives no numbers of a result the Host’s kernel has not measured the volume of', () => {
+    // After a reload the Host holds no volume yet: the saved result is current, but not verified.
+    const blind: ResolvedDesignInputs = { base, volumeOf: () => undefined, adopted: [] };
+    expect(proposerInput(record, blind).generations[0]).toEqual({
+      id: 'G0',
+      parent: null,
+      values: [4, 3, 2],
+      state: 'unverified',
+    });
+    // It does not count as an improvement either, and the rule proposer has nothing to go by.
+    const more = [5, 6].reduce(
+      (r, t) => grow(r, { parent: 'G0', origin: 'manual', values: [t, 3, 2] }),
+      record,
+    );
+    expect(designStopReason(more, resolved)).toBeUndefined();
+    expect(designStopReason(more, blind)).toBe('no-improvement');
+  });
 });
 
 /** The loop of §6.3 on the made-up bracket: propose, check, add, evaluate, until it stops. */
@@ -293,6 +311,42 @@ describe('the design loop (#307)', () => {
       failed([4.219, 3.25, 2.219], 4),
     );
     expect(await ruleDesignProposer()(input)).toBeNull();
+  });
+
+  it('keeps a rounded step of the rule proposer inside the range', async () => {
+    const input = proposerInput(start(), resolved);
+    // An end of the range with more decimals than a proposal is rounded to.
+    input.variables[0]!.max = 4.0004;
+    const proposal = (await ruleDesignProposer()(input)) as {
+      changes: { parameterId: string; to: number }[];
+    };
+    expect(proposal.changes[0]).toMatchObject({ parameterId: 't', to: 4.0004 });
+  });
+
+  it('does not count history outside today’s ranges as generations without improvement', () => {
+    // G1 and G2 pass; then t is limited to 3–4.5, which leaves only G0 inside.
+    const three = [8, 9].reduce(
+      (r, t) => grow(r, { parent: 'G0', origin: 'manual', values: [t, 3, 2] }),
+      start(),
+    );
+    const narrowed = confirmDesignRequirement(
+      updateDesignRequirement(three, {
+        variables: three.variables.map((v) => (v.parameterId === 't' ? { ...v, max: 4.5 } : v)),
+      }),
+      'user',
+      at,
+    );
+    const again = beginDesignAttempt(narrowed, base, 'G0', {
+      requestId: 'R2',
+      evaluationId: 'E-again',
+      at,
+    }).record;
+    expect(proposerInput(again, resolved).generations.map((g) => g.state)).toEqual([
+      'stale',
+      'out-of-range',
+      'out-of-range',
+    ]);
+    expect(designStopReason(again, resolved)).toBeUndefined();
   });
 
   it('stops after three refused proposals in a row, the same after a reload', async () => {

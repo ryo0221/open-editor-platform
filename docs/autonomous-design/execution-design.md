@@ -583,6 +583,7 @@ Host が持つ体積: 採用の判定（§2.6）が質量を確かめる体積�
 提案器はHostの差し替え口 `DesignProposer = (input: ProposerInput) => Promise<unknown>`。
 
 - 渡すもの: 確認済みの要求、設計変数と範囲、世代ごとの寸法と**現在の評価の検証済みの値だけ**（保留・失効の値は「保留」「失効」として渡し、数値は渡さない）。
+  「検証済み」は共有の判定 `verifiedDesignEvaluation` と同じ（実解法の検証済みの実行で、体積は Host のカーネルが測った値）。合成の結果や、再読込の後でまだ体積を測り直していない結果は `unverified` として数値を渡さず、改善の判定にも数えない。反復は始める前に体積を測り直す。
 - 受け取るもの（データ）: `{ parent, changes: [{ parameterId, to, reason }], unmet, rationale, predicted }`。
 - `validateProposal(record, json)` が次を確かめ、通ったものだけ世代になる。
   - キーは上の5つだけ。要求・材料強度・荷重・範囲・判定を書き換える項目は形として受け付けない。

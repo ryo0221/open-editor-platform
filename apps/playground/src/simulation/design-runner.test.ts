@@ -516,6 +516,50 @@ describe('the design loop of the Playground (#307)', () => {
     expect(await again).toMatchObject({ stop: 'duplicate' });
   });
 
+  it('can be stopped while a proposer never answers', async () => {
+    const stop = new AbortController();
+    let asked: AbortSignal | undefined;
+    const { h, end } = looping(
+      recordOf([[4, 3, 2]]),
+      (_input, signal) => {
+        asked = signal;
+        queueMicrotask(() => stop.abort());
+        return new Promise(() => {});
+      },
+      stop.signal,
+    );
+    expect(await end).toMatchObject({ status: 'cancelled', stop: 'cancelled' });
+    // The proposer was handed the signal, so one that calls a service can end its call.
+    expect(asked?.aborted).toBe(true);
+    expect(h.now().generations).toHaveLength(1);
+  });
+
+  it('does not try a generation again on every round once its tries are spent', async () => {
+    // G1 fails on the Host each time; G0 is solved. A refused proposal makes a second round.
+    const h = host(
+      recordOf([
+        [4, 3, 2],
+        [6, 5, 2],
+      ]),
+      async (request) => studyRun(request, request.contentHash === failing ? 'host' : 'verified'),
+    );
+    const failing = h.now().generations[1]!.cadContentHash;
+    const end = await runDesignLoop(
+      { ...h.ports, shapes, volumes },
+      {
+        origin: 'rule-proposal',
+        name: 'test',
+        propose: recordedDesignProposer([step(40), step(40)]),
+      },
+      'L1',
+      live(),
+    );
+    expect(end).toMatchObject({ stop: 'proposer-unavailable', attempted: ['G0', 'G1', 'G1'] });
+    // The first try and its one retry, and no more on the rounds after the refused proposals.
+    expect(rows(h.now())[1]).toEqual(['host-failed', 'host-failed']);
+    expect(h.now().rejectedProposals).toHaveLength(2);
+  });
+
   it('ends as cancelled when the user stops it while a proposal is awaited', async () => {
     const stop = new AbortController();
     const { h, end } = looping(

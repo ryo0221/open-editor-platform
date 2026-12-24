@@ -9,6 +9,7 @@ import { evaluationsUsed } from './design-record';
 import {
   evaluationHistory,
   isDesignGenerationOutOfRange,
+  verifiedDesignEvaluation,
   type ResolvedDesignInputs,
 } from './design-adoption';
 
@@ -18,7 +19,8 @@ import {
  * only what passes becomes a generation. A proposal can change dimensions inside their ranges
  * and nothing else: not the requirement, the material, the loads, the ranges or a verdict.
  */
-export type DesignProposer = (input: ProposerInput) => Promise<unknown>;
+/** `signal` aborts when the user stops the loop: a proposer that calls a service passes it on. */
+export type DesignProposer = (input: ProposerInput, signal?: AbortSignal) => Promise<unknown>;
 
 const measureNames: MeasureName[] = [
   'mass',
@@ -38,9 +40,18 @@ export interface ProposerInput {
     /**
      * `evaluated`: a current, verified evaluation (its values follow). `held`: a reference
      * result that is not recommended. `failed`: no result. `stale`: evaluated under other
-     * conditions. `unevaluated`: not run yet. `out-of-range`: outside today's ranges.
+     * conditions. `unevaluated`: not run yet. `unverified`: a result that is not a solved,
+     * verified run with the volume the Host's kernel measured (a synthetic one, or one read
+     * back before the kernel measured again). `out-of-range`: outside today's ranges.
      */
-    state: 'evaluated' | 'held' | 'failed' | 'stale' | 'unevaluated' | 'out-of-range';
+    state:
+      | 'evaluated'
+      | 'held'
+      | 'failed'
+      | 'stale'
+      | 'unevaluated'
+      | 'unverified'
+      | 'out-of-range';
     verdict?: 'pass' | 'fail';
     measures?: Record<MeasureName, number>;
     /** The constraints this generation does not meet. */
@@ -79,6 +90,9 @@ export function proposerInput(record: DesignRecord, resolved: ResolvedDesignInpu
         values.some((v) => v === null)
       )
         return { ...head, state: 'failed' };
+      // Only what the shared judgement takes as verified gives its numbers to a proposer.
+      if (!verifiedDesignEvaluation(record, resolved, g.id, current))
+        return { ...head, state: 'unverified' };
       return {
         ...head,
         state: 'evaluated',
@@ -283,6 +297,8 @@ function standing(
   const { current } = evaluationHistory(record, resolved, g.id);
   if (!current || current.status !== 'evaluated') return undefined;
   if (current.verdict !== 'pass' && current.verdict !== 'fail') return undefined;
+  // What is not verified neither improves nor steers (the same rule as the proposer's input).
+  if (!verifiedDesignEvaluation(record, resolved, g.id, current)) return undefined;
   const mass = current.measures.mass.value;
   if (mass === null) return undefined;
   const violation = current.checks.reduce(
@@ -311,7 +327,10 @@ export function designStopReason(
   // and, once something passes, when it passes and is lighter by more than the gain.
   let best: { violation: number; mass: number } | undefined;
   let flat = 0;
+  let seen = false;
   for (const g of record.generations) {
+    // History outside today's ranges is not part of this search: it neither helps nor counts.
+    if (isDesignGenerationOutOfRange(record, g)) continue;
     const now = standing(record, resolved, g);
     const better =
       !!now &&
@@ -321,7 +340,8 @@ export function designStopReason(
           : now.violation === 0 && now.mass <= best.mass * (1 - designStopLimits.massGain)));
     if (better) best = now;
     // The first generation has nothing to improve on.
-    flat = better || g === record.generations[0] ? 0 : flat + 1;
+    flat = better || !seen ? 0 : flat + 1;
+    seen = true;
   }
   return flat >= designStopLimits.flatGenerations ? 'no-improvement' : undefined;
 }
@@ -387,7 +407,8 @@ export function ruleDesignProposer(): DesignProposer {
     };
     const valuesAt = (share: number) =>
       input.variables.map((v, i) =>
-        round(Math.min(v.max, Math.max(v.min, parent.values[i]! + share * stepOf(i)))),
+        // Rounded, then held inside the range again: rounding may step over an end of it.
+        Math.min(v.max, Math.max(v.min, round(parent.values[i]! + share * stepOf(i)))),
       );
     const tried = (values: number[]) =>
       input.generations.some((g) =>
