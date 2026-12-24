@@ -135,10 +135,15 @@ export function designViewSource(
               },
       })
       .then(
-        (): CadMesh | Missing =>
-          meshes.find((m) => m.bodyId === bodyId && !m.beforeFailure && !m.lod) ?? {
-            missing: 'not-reproduced',
-          },
+        (evaluation): CadMesh | Missing =>
+          // The whole CAD has to be made, as it was when the generation was inspected: with a
+          // feature that failed (an imported shape whose bytes are not here, say) the body
+          // drawn would not be known to be that generation's.
+          evaluation.status !== 'ok'
+            ? { missing: 'failed' }
+            : (meshes.find((m) => m.bodyId === bodyId && !m.beforeFailure && !m.lod) ?? {
+                missing: 'not-reproduced',
+              }),
         (): Missing => ({ missing: 'failed' }),
       )
       .finally(() => {
