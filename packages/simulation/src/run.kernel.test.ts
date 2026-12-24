@@ -3,6 +3,9 @@ import { assembleStiffness, elasticStress, prepareElastic } from '@editor-platfo
 import { writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { compareBoundaries, trend } from './assessment';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { StrengthPanel } from './strength-panel';
 import { reanalysis } from './reanalysis';
 import { type MappingRow } from '@editor-platform/simulation-core';
 import { boxTetMesh, localFaces } from '@editor-platform/geometry-fem';
@@ -217,6 +220,57 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
     180000,
   );
   it.skipIf(!process.env.CAD_ZOOM_INPUT)(
+    'locates every rejected tet on the saved sharp SIMP body',
+    async () => {
+      const { result, next } = JSON.parse(readFileSync(process.env.CAD_ZOOM_INPUT!, 'utf8'));
+      const table = await tableOf(result, 'output');
+      const diagnostics = [];
+      for (const [facetToleranceMm, count] of [
+        [null, 402], // Original Netgen output before conditioning
+        [0, 312], // Coplanar edge flips, no boundary displacement
+        [0.1, 16],
+      ] as const) {
+        const mesh = { ...next.mesh, facetToleranceMm };
+        if (facetToleranceMm === null) delete mesh.facetToleranceMm;
+        const trial = await runStudy(
+          { ...next, mesh },
+          result,
+          cadContentHash(result),
+          'static',
+          table,
+          env(),
+        );
+        expect(trial.failure?.code).toBe('mesh-quality');
+        const bad = trial.failure!.badElements!;
+        expect(bad).toHaveLength(count);
+        expect(bad.every((e) => e.radiusRatio < 0.05 || e.dihedralDeg < 2)).toBe(true);
+        const related = bad.flatMap((e) => e.faces);
+        expect(related.length).toBeGreaterThan(0);
+        expect(
+          related.every(
+            (f) =>
+              f.name?.[0].startsWith('facet:') &&
+              f.areaMm2 > 0 &&
+              f.edgeMm !== null &&
+              f.edgeMm > 0,
+          ),
+        ).toBe(true);
+        diagnostics.push({ facetToleranceMm, bad });
+        if (process.env.CAD_VERIFY)
+          process.stderr.write(
+            JSON.stringify({
+              facetToleranceMm,
+              rejected: bad.length,
+              linked: bad.filter((e) => e.faces.length).length,
+            }) + '\n',
+          );
+      }
+      if (process.env.CAD_QUALITY_OUTPUT)
+        writeFileSync(process.env.CAD_QUALITY_OUTPUT, JSON.stringify(diagnostics), { flag: 'wx' });
+    },
+    600000,
+  );
+  it.skipIf(!process.env.CAD_ZOOM_INPUT)(
     'continues the saved SIMP solid at the migrated peak',
     async () => {
       const { result, next } = JSON.parse(readFileSync(process.env.CAD_ZOOM_INPUT!, 'utf8'));
@@ -410,6 +464,44 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
     }
     expect(cadContentHash(built)).toBe(hash);
   }, 900000);
+  it('checks OCCT section thickness across the threshold and keeps oblique exits unknown', async () => {
+    const inspect = async (s: FacetShell) => {
+      const doc = applyCadOperation(f01Empty(), insertFacetSolid(s, 'section'));
+      const copy = JSON.parse(JSON.stringify(doc));
+      const result = await evaluateCad(oc, copy, cadContentHash(copy));
+      expect(result.evaluation.status).toBe('ok');
+      return result.meshes.find((m) => m.bodyId === 'section' && !m.lod)!;
+    };
+    const plate = materialShell(
+      boxTetMesh({ type: 'tet4', size: [10, 10, 2], divisions: [1, 1, 1] }),
+      Array(6).fill(1),
+      0.5,
+    );
+    const flat = await inspect(plate);
+    const rows = [];
+    for (const threshold of [1.99, 2, 2.01]) {
+      const report = inspectCadWall(flat, threshold);
+      const broad = report.regions.filter((r) => Math.abs(r.areaMm2 - 50) < 1e-6);
+      expect(broad).toHaveLength(4);
+      expect(report.regions.reduce((n, r) => n + r.samples, 0)).toBe(report.samples);
+      for (const region of broad) {
+        expect(region.lowerBoundMm).toBeCloseTo(2, 6);
+        expect(region.sampleMinimum).toBeCloseTo(2, 6);
+        expect(region.reason).toBe(threshold > 2 ? 'thin' : 'bounded');
+        expect(region.samples).toBeGreaterThan(4);
+      }
+      rows.push({ threshold, broad });
+    }
+    for (const p of plate.vertices) if (p[0] === 10 && p[2] === 2) p[2] += 6;
+    const slope = inspectCadWall(await inspect(plate), 2);
+    const unknown = slope.regions.filter((r) => r.reason === 'no-opposite');
+    expect(unknown.length).toBeGreaterThan(0);
+    expect(unknown.every((r) => r.lowerBoundMm === null && slope.unverified.includes(r.face))).toBe(
+      true,
+    );
+    if (process.env.CAD_VERIFY)
+      process.stderr.write(JSON.stringify({ sections: rows, unknown }) + '\n');
+  }, 180000);
   it('samples a dent outside triangle centres and a curved wall on OCCT output', async () => {
     const mesh = boxTetMesh({ type: 'tet4', size: [10, 10, 2], divisions: [2, 2, 1] });
     const dent = materialShell(mesh, Array(24).fill(1), 0.5);
@@ -501,6 +593,11 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
     const reduced = simplifyFacets(source, locked, 8192, 0, 0.00001);
     expect(reduced.before).toBeGreaterThan(8192);
     expect(reduced.topology).toEqual({ shells: 2, handles: 1 });
+    expect(reduced.originalTopology).toEqual(reduced.topology);
+    expect(reduced.protectedFaces).toBe(42 * 4 * 2);
+    expect(() => simplifyFacets(source, locked, 8192, 0, 0.00001, 1.01)).toThrow(
+      'simplification-tolerance: wall',
+    );
     for (const candidate of [source, reduced.shell]) {
       const inspection = inspectThickness(candidate, 1.01);
       expect(inspection.minimumHit?.distance).toBeCloseTo(1, 6);
@@ -530,6 +627,8 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
       process.stderr.write(
         JSON.stringify({
           before: reduced.before,
+          topology: reduced.topology,
+          protectedFaces: reduced.protectedFaces,
           after: reduced.after,
           volume: solid.volumeMm3,
           tets: report.mesh.elements.length / 10,
@@ -800,6 +899,21 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
     );
     expect(refined.levels.length, JSON.stringify(refined.failure)).toBe(3);
     expect(trend(refined.levels).drift).toHaveLength(2);
+    // Exercise the actual panel and its downloadable evidence with the solver output.
+    const markup = renderToStaticMarkup(
+      createElement(StrengthPanel, { doc: adaptive, run: refined, id: 'static', tolerance: 0.02 }),
+    );
+    expect(markup).toContain('ピーク移動');
+    expect(markup).toContain('判定保留');
+    const encoded = markup.match(/data:application\/json;charset=utf-8,([^"]+)/);
+    expect(encoded).not.toBeNull();
+    const snapshot = JSON.parse(decodeURIComponent(encoded![1]));
+    expect(snapshot.growth.steps).toEqual(['moved', 'moved']);
+    expect(snapshot.holds).toContain('unresolved-peak');
+    expect(snapshot.result.factor).toBeUndefined();
+    expect(snapshot.comparison[0].levels).toEqual(JSON.parse(JSON.stringify(refined.levels)));
+    if (process.env.CAD_VERIFY)
+      process.stderr.write(JSON.stringify({ splitPanel: snapshot }) + '\n');
     if (process.env.CAD_VERIFY)
       process.stderr.write(
         JSON.stringify({

@@ -1,4 +1,4 @@
-import { facetVolume, facetProblem, type FacetShell } from './facets';
+import { facetVolume, facetProblem, reductionInputProblem, type FacetShell } from './facets';
 import { sub, cross, dot, subsetShell } from './shells';
 import type { Vec3 } from './model';
 
@@ -130,7 +130,7 @@ function probe(s: FacetShell) {
     visit(tree);
     return remaining >= 0 && seen && value > 0 ? value : null;
   };
-  return Object.assign(cast, { bound });
+  return Object.assign(cast, { bound, boundExhausted: () => remaining <= 0 });
 }
 function mix(a: Vec3, b: Vec3, f = 0.5) {
   return a.map((x, k) => x * (1 - f) + f * b[k]) as Vec3;
@@ -150,11 +150,14 @@ export function inspectThickness(s: FacetShell, minimum: number, depth = 0) {
     face: number;
     center: Vec3;
     reason: string;
+    samples: number;
+    areaMm2: number;
     sampleMinimum: number | null;
     lowerBoundMm: number | null;
   }[] = [];
   const budget = Math.min(300000, Math.max(10000, 24 * s.triangles.length));
   for (const [i, t] of s.triangles.entries()) {
+    const start = samples;
     let best = Infinity,
       uncertain = false;
     let exhausted = false,
@@ -218,6 +221,8 @@ export function inspectThickness(s: FacetShell, minimum: number, depth = 0) {
       const bound = uncertain ? null : cast.bound(i, best);
       regions.push({
         face: i,
+        samples: samples - start,
+        areaMm2: Math.hypot(...cross(sub(b, a), sub(c, a))) / 2,
         center: mix(mix(a, b), c, 1 / 3),
         sampleMinimum: Number.isFinite(best) ? best : null,
         lowerBoundMm: bound,
@@ -229,9 +234,11 @@ export function inspectThickness(s: FacetShell, minimum: number, depth = 0) {
               ? 'depth'
               : best < minimum - 1e-8
                 ? 'thin'
-                : bound !== null && bound >= minimum
-                  ? 'bounded'
-                  : 'sample-only',
+                : bound === null && cast.boundExhausted()
+                  ? 'bound-budget'
+                  : bound !== null && bound >= minimum
+                    ? 'bounded'
+                    : 'sample-only',
       });
     }
     values.push(best === Infinity ? null : best);
@@ -248,8 +255,7 @@ export function inspectThickness(s: FacetShell, minimum: number, depth = 0) {
       .map((r) => r.face),
     unverifiedAreaMm2: regions.reduce((sum, r) => {
       if (r.reason === 'bounded' || r.reason === 'thin') return sum;
-      const [a, b, c] = s.triangles[r.face].map((j) => s.vertices[j]);
-      return sum + Math.hypot(...cross(sub(b, a), sub(c, a))) / 2;
+      return sum + r.areaMm2;
     }, 0),
     minimumHit: minimumHit as ReturnType<typeof cast> | null,
     samples,
@@ -310,6 +316,9 @@ export function simplifyFacets(
   const protectedRing = new Set<number>();
   const before = s.triangles.length;
   if (before > 65536 || s.vertices.length > 65536) throw Error('simplification-budget');
+  // A collapse can hide a pre-existing intersection or seal an invalid input.
+  const problem = reductionInputProblem(s);
+  if (problem) throw Error(problem);
   const faces = s.triangles.slice(),
     removed = new Set<number>();
   const incident = s.vertices.map(() => new Set<number>());
@@ -377,6 +386,12 @@ export function simplifyFacets(
         limit,
     );
   const kept = faces.map((_, i) => i).filter((i) => !removed.has(i));
+  const protectedFaces = s.triangles.filter((t) => t.every((j) => locked.has(j))).length;
+  if (
+    kept.filter((i) => faces[i].every((j) => locked.has(j)) && faces[i] === s.triangles[i])
+      .length !== protectedFaces
+  )
+    throw Error('simplification-protected-face');
   const shell = subsetShell({ vertices: s.vertices, triangles: faces }, kept);
   const issue = facetProblem(shell);
   if (issue) throw Error(issue);
@@ -398,6 +413,8 @@ export function simplifyFacets(
     before,
     after: shell.triangles.length,
     maxDeviation,
+    protectedFaces,
+    originalTopology: original,
     delta,
     topology,
     relativeVolumeError: delta / Math.abs(facetVolume(s)),

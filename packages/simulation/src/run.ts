@@ -11,6 +11,7 @@ import type {
   CadTopologyRef,
   CadTopologyTable,
 } from '@editor-platform/cad-core';
+import { qualityDiagnostics } from './quality-diagnostics';
 import { stiffnessTestResult } from './stiffness-test';
 import { resolveTopologyRef } from '@editor-platform/cad-core';
 import type {
@@ -232,6 +233,7 @@ export type RunFailureCode =
   /** CR5b: a spot weld row taken into the analysis has no points on this version. */
   | 'spot-weld';
 export interface RunFailure {
+  badElements?: ReturnType<typeof qualityDiagnostics>;
   code: RunFailureCode;
   detail: string;
   /** The level it stopped at (0 = the document's mesh settings), when it got that far. */
@@ -982,26 +984,24 @@ export async function runStudy(
     // the run; curved tet10s are also judged by their Jacobian (straightened below the minimum).
     const shape = meshShapeQuality(mesh);
     if (shape.below.length || !(report.minJacobian > 0)) {
-      const samples = shape.below.slice(0, 5).map((e) => {
-        const vertices = Array.from(mesh.elements.slice(10 * e, 10 * e + 4), (n) =>
-          Array.from(mesh.nodes.slice(3 * n, 3 * n + 3)),
-        );
-        const edges = vertices.flatMap((p, i) =>
-          vertices.slice(i + 1).map((q) => Math.hypot(...p.map((x, k) => x - q[k]))),
-        );
-        return {
-          element: e,
-          centre: vertices[0].map((_, k) => vertices.reduce((s, v) => s + v[k] / 4, 0)),
-          shortestMm: Math.min(...edges),
-          longestMm: Math.max(...edges),
-        };
-      });
-      return failed(
+      const badElements = qualityDiagnostics(mesh, surface, shape.below);
+      const samples = badElements
+        .slice(0, 5)
+        .map(({ element, centre, shortestMm, longestMm, faces }) => ({
+          element,
+          centre,
+          shortestMm,
+          longestMm,
+          adjacentFaces: faces.map((f) => f.face),
+        }));
+      const stopped = failed(
         'mesh-quality',
         `${shape.below.length} elements below radius ratio ${shapeQualityMin.radiusRatio} or ` +
           `dihedral ${shapeQualityMin.dihedralDeg}°; min Jacobian ratio ${report.minJacobian}, radius ${shape.minRadiusRatio}, angle ${shape.minDihedralDeg}, volume ${femVolume(mesh)}, facet adjustment ${conditioned?.deviation ?? 0} mm; planar flips ${conditioned?.swaps.length ?? 0}; examples ${JSON.stringify(samples)}`,
         level,
       );
+      stopped.failure!.badElements = badElements;
+      return stopped;
     }
     await step('mapping');
     const facesMeshed = new Set(mesh.boundary.tags);

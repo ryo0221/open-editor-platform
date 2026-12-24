@@ -687,7 +687,9 @@ export function OptimizationPanel({
             <p>
               {topology.reduction.before} → {topology.reduction.after} 面 · 殻{' '}
               {topology.reduction.topology.shells} · 貫通穴 {topology.reduction.topology.handles} ·
-              偏差上限 {topology.reduction.maxDeviation} mm · 体積差 {topology.reduction.delta} mm³
+              保護面 {topology.reduction.protectedFaces} 面 · 双方向偏差上限{' '}
+              {topology.reduction.maxDeviation} mm · 体積差 {topology.reduction.delta} mm³（
+              {(100 * topology.reduction.relativeVolumeError).toPrecision(4)}%）
             </p>
           )}
           {topology.thickness && (

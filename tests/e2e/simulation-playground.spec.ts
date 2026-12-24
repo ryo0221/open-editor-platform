@@ -2814,6 +2814,7 @@ test('evaluate static strength on a smooth tensile specimen', async ({ page }) =
     if (m.type() === 'error') errors.push(m.text());
   });
   const surface = await savedStudyBar(page, true);
+  await page.reload();
   await surface.getByRole('button', { name: 'Run study', exact: true }).click();
   const heading = surface.getByText('応力履歴・境界誤差・材料評価');
   await heading.click({ timeout: 240000 });
@@ -2824,11 +2825,39 @@ test('evaluate static strength on a smooth tensile specimen', async ({ page }) =
   await panel.getByLabel('必要安全率').fill('2');
   const confirm = panel.getByRole('checkbox');
   await confirm.check();
-  await expect(panel).toContainText('指定基準内');
-  await panel.getByLabel('評価基準').selectOption('brittle');
-  await panel.getByLabel('引張強さ').fill('1');
-  await confirm.check();
-  await expect(panel).toContainText('指定基準未達');
+  const { writeFile } = await import('node:fs/promises');
+  const evidence = async () => {
+    const href = await panel.getByRole('link', { name: /JSON保存/ }).getAttribute('href');
+    return JSON.parse(decodeURIComponent(href!.split(',')[1]));
+  };
+  const initial = await evidence();
+  expect(initial.result.demand).toBeCloseTo(500 / 400, 5);
+  for (const [mode, label] of [
+    ['yield', '降伏強さ・耐力'],
+    ['brittle', '引張強さ'],
+  ] as const) {
+    await panel.getByLabel('評価基準').selectOption(mode);
+    const l = initial.comparison[0].levels.at(-1);
+    const stress = mode === 'yield' ? l.metrics['max-von-mises'] : l.trace[4];
+    for (const factor of [2.01, 2, 1.99]) {
+      await panel.getByLabel(label).fill(String(stress * factor));
+      await confirm.check();
+      const row = await evidence();
+      expect(row.holds).toEqual([]);
+      expect(row.result.factor).toBeCloseTo(factor, 10);
+      expect(row.result.margin).toBeCloseTo(factor / 2 - 1, 10);
+      expect(row.result.result).toBe(factor >= 2 ? '指定基準内' : '指定基準未達');
+      await expect(panel.locator('.strength-result')).toContainText(row.result.result);
+      await writeFile(
+        test.info().outputPath(mode + '-' + factor + '.json'),
+        JSON.stringify(row, null, 2),
+      );
+      if (factor === 2) {
+        await panel.locator('.strength-result').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: test.info().outputPath(mode + '-equal.png') });
+      }
+    }
+  }
   await panel.getByLabel('評価基準').selectOption('crack');
   for (const [label, value] of [
     ['破壊靱性 KIC', '40'],
