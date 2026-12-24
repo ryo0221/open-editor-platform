@@ -8,7 +8,10 @@ import {
   requirementLine,
 } from '@editor-platform/simulation-core';
 import {
+  axisLabels,
+  branchLabel,
   chartGeometry,
+  chartWindowText,
   chartSize,
   designSelection,
   margin,
@@ -144,6 +147,42 @@ describe('the selection against a record that changes', () => {
       a: 'G0',
       b: 'G0',
     });
+  });
+
+  it('opens on a record with a branch of 65 generations, on the long branch and on a short one', () => {
+    const { record } = designRecordFixtures();
+    const like = structuredClone(record.generations[0]);
+    for (let n = 0; n < 65; n++)
+      record.generations.push({
+        ...structuredClone(like),
+        id: `L${n}`,
+        parent: n ? `L${n - 1}` : 'G1',
+        evaluations: [],
+      });
+    // Every branch end is walked first: the long one no longer stops the short one from opening.
+    expect(designSelection(record)).toEqual({ leaf: 'G4', a: 'G3', b: 'G4' });
+    expect(designSelection(record, { leaf: 'G4', a: 'G1', b: 'G2' })).toEqual({
+      leaf: 'G4',
+      a: 'G1',
+      b: 'G2',
+    });
+    expect(designSelection(record, { leaf: 'L64', a: 'L0', b: 'L64' })).toEqual({
+      leaf: 'L64',
+      a: 'L0',
+      b: 'L64',
+    });
+  });
+
+  it('names a long branch by its ends and thins the names under a long chart', () => {
+    expect(branchLabel(['G0', 'G1', 'G2'])).toBe('G0 → G1 → G2');
+    const ids = Array.from({ length: 65 }, (_, n) => `L${n}`);
+    expect(branchLabel(ids)).toBe('L0 → … → L64（65世代）');
+    expect(axisLabels(5)).toEqual([0, 1, 2, 3, 4]);
+    const thinned = axisLabels(64);
+    expect(thinned).toHaveLength(8);
+    expect([thinned[0], thinned.at(-1)]).toEqual([0, 63]);
+    expect(chartWindowText(65, 'L1', 'L64')).toContain('65世代');
+    expect(chartWindowText(65, 'L1', 'L64')).toContain('L1〜L64');
   });
 
   it('gives a selection once the first generations arrive', () => {

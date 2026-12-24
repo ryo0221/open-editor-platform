@@ -4,7 +4,8 @@ import type { DesignRecord, OptimizationBase } from '@editor-platform/simulation
 import { savedAdoptions, useDesignDecisions } from './design-decisions-host';
 import type { DesignFieldStore } from './design-fields';
 import { DesignHistoryPanel, designExample } from './design-history-panel';
-import { parseStoredDesignRecord } from './design-requirement';
+import { DesignRecordFile } from './design-record-file';
+import { parseStoredDesignRecord, storedDesignRecord } from './design-requirement';
 import { resolvedDesignInputs, type DesignRunPorts, type DesignVolumes } from './design-runner';
 import type { StoredArtifact } from '../model';
 
@@ -27,6 +28,9 @@ export function StoredDesignHistory({
   solve,
   lock,
   analysisId,
+  studyId,
+  canWrite,
+  onImported,
   openCad,
   written,
   fields,
@@ -48,6 +52,12 @@ export function StoredDesignHistory({
   solve?: DesignRunPorts['solve'];
   lock: { current: boolean };
   analysisId: string;
+  /** The analysed study: a record read from a file must be one of this study. */
+  studyId: string;
+  /** Whether the record may be written now (not read only), read at the moment of asking. */
+  canWrite(): boolean;
+  /** A record file was read in and saved. */
+  onImported(): void;
   openCad(id: string): void;
   /** An Artifact as the storage last confirmed it written. */
   written(id: string): StoredArtifact | undefined;
@@ -98,18 +108,43 @@ export function StoredDesignHistory({
     written,
     lock,
   });
-  if (!artifact || !version || !record?.generations.length || !resolved)
-    return <DesignHistoryPanel {...designExample} synthetic shown={shown} />;
-  return (
-    <DesignHistoryPanel
+  const cadId = base.analysis.source.artifactId;
+  // #310: the record as a file. A read file is checked against the versions the storage holds.
+  const file = (
+    <DesignRecordFile
+      artifact={artifact}
       record={record}
-      resolved={resolved}
-      recordId={artifact.id}
-      recordVersion={version.versionId}
-      assets={assets}
-      fields={fields.get}
-      shown={shown}
-      decisions={decisions}
+      analysisId={analysisId}
+      studyId={studyId}
+      cadId={cadId}
+      cadVersions={written(cadId)?.versions ?? []}
+      load={() => (canWrite() ? { record: load() } : undefined)}
+      confirmed={() => storedDesignRecord(written(analysisId))}
+      onImported={onImported}
+      save={save}
+      lock={lock}
     />
+  );
+  if (!artifact || !version || !record?.generations.length || !resolved)
+    return (
+      <>
+        {shown && file}
+        <DesignHistoryPanel {...designExample} synthetic shown={shown} />
+      </>
+    );
+  return (
+    <>
+      {shown && file}
+      <DesignHistoryPanel
+        record={record}
+        resolved={resolved}
+        recordId={artifact.id}
+        recordVersion={version.versionId}
+        assets={assets}
+        fields={fields.get}
+        shown={shown}
+        decisions={decisions}
+      />
+    </>
   );
 }
