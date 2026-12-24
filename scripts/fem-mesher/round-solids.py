@@ -7,7 +7,7 @@ import json, sys, hashlib
 from pathlib import Path
 
 
-def solve(path, h):
+def solve(path, h, *, imported=None, field=None):
     geom = OCCGeometry(str(path))
     name = path.stem.split("-")[0]
     axis, lo, hi = {
@@ -23,14 +23,29 @@ def solve(path, h):
         )
     patch = "--patch" in sys.argv
     affine = patch or "--affine" in sys.argv
-    mesh = n.Mesh(
-        OCCGeometry(geom.shape).GenerateMesh(
-            maxh=h, curvaturesafety=1 if affine and name != "multi1" else 1.5
+    if imported is not None:
+        if patch or affine:
+            raise ValueError("expected curved end traction")
+        mesh = imported
+    else:
+        mesh = n.Mesh(
+            OCCGeometry(geom.shape).GenerateMesh(
+                maxh=h, curvaturesafety=1 if affine and name != "multi1" else 1.5
+            )
         )
-    )
-    if not affine:
-        mesh.Curve(2)
+        if not affine:
+            mesh.Curve(2)
     area = n.Integrate(n.CF(1), mesh, definedon=mesh.Boundaries("tip"), order=8)
+    if imported is not None:
+        for boundary in ("fixed", "tip"):
+            exact = [f.mass for f in geom.shape.faces if f.name == boundary]
+            measured = n.Integrate(
+                1, mesh, definedon=mesh.Boundaries(boundary), order=8
+            )
+            if len(exact) != 1 or abs(measured - exact[0]) > 1e-5:
+                raise ValueError((boundary, exact, measured))
+        if abs(n.Integrate(1, mesh, order=6) / geom.shape.mass - 1) > 1e-4:
+            raise ValueError("STEP and mesh volumes disagree")
     load = 500 / area
     space = n.VectorH1(mesh, order=2, dirichlet="fixed")
     u, v = space.TnT()
@@ -90,6 +105,8 @@ def solve(path, h):
         raise ValueError("patch mismatch")
     print(path.name, h, mesh.ne, vm.max(), eig.max(), disp, file=sys.stderr, flush=True)
     xyz = n.CF((n.x, n.y, n.z))(mp).reshape(-1, 3)
+    if field is not None:
+        np.savez(field, xyz=xyz, u=g(mp).reshape(-1, 3))
     return dict(
         vmAt=xyz[vm.argmax()].tolist(),
         principalAt=xyz[eig[:, 2].argmax()].tolist(),
@@ -107,23 +124,25 @@ def solve(path, h):
     )
 
 
-n.SetNumThreads(1)
-for arg in sys.argv[1:]:
-    if arg in ("--patch", "--affine", "--refine"):
-        continue
-    path = Path(arg)
-    runs = [
-        solve(path, h) for h in ([1.75] if "--refine" in sys.argv else [5, 3.5, 2.5])
-    ]
-    print(
-        json.dumps(
-            dict(
-                affine="--affine" in sys.argv,
-                patch="--patch" in sys.argv,
-                step=path.name,
-                hash=hashlib.sha256(path.read_bytes()).hexdigest(),
-                levels=runs,
-            )
-        ),
-        flush=True,
-    )
+if __name__ == "__main__":
+    n.SetNumThreads(1)
+    for arg in sys.argv[1:]:
+        if arg in ("--patch", "--affine", "--refine"):
+            continue
+        path = Path(arg)
+        runs = [
+            solve(path, h)
+            for h in ([1.75] if "--refine" in sys.argv else [5, 3.5, 2.5])
+        ]
+        print(
+            json.dumps(
+                dict(
+                    affine="--affine" in sys.argv,
+                    patch="--patch" in sys.argv,
+                    step=path.name,
+                    hash=hashlib.sha256(path.read_bytes()).hexdigest(),
+                    levels=runs,
+                )
+            ),
+            flush=True,
+        )

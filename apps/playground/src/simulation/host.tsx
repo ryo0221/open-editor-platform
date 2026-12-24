@@ -1,3 +1,4 @@
+import {GradedPanel} from './graded-panel';
 import {importedAnalysisFaces} from './import-faces';
 import { decodeBytes } from '../cad/resources';
 import {OptimizationPanel} from './optimization-panel';
@@ -440,11 +441,11 @@ export default function SimulationHost({
       optimizationPanel={!shared&&!readOnly&&kept&&current&&cad&&at>=0?study=>{
        const hash=simulationContentHash(doc);
        const saved=[...current.versions].reverse().find(v=>v.contentHash===hash);
-       return <OptimizationPanel key={[hash,study.id,saved?.versionId].join('/')} study={study} base={{cad:kept,analysis:doc,analysisId:current.id,analysisVersion:saved?.versionId??''}} openCad={openCad}
+       return <><GradedPanel cad={kept} bodyId={doc.source.bodyId} /><OptimizationPanel key={[hash,study.id,saved?.versionId].join('/')} study={study} base={{cad:kept,analysis:doc,analysisId:current.id,analysisVersion:saved?.versionId??''}} openCad={openCad}
         unavailable={runner.unavailable} spawn={()=>new StudyWorker()} request={'code' in kernel||!mesher||shape?.status!=='ok'?undefined:{
          type:'run',doc,cad:kept,assets,cadContentHash:doc.source.contentHash,studyId:study.id,table:shape.mesh.topology,kernel:kernel.build,
          mesher:{...mesher,moduleUrl:new URL(mesher.moduleUrl,location.href).href,wasmUrl:new URL(mesher.wasmUrl,location.href).href}
-        }}/>;
+        }}/></>;
       }:undefined}
     />
   );

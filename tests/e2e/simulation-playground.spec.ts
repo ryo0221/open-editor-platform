@@ -2919,7 +2919,8 @@ test('rounded SIMP STEP adoption, Undo, Redo and reanalysis', async ({ page }) =
   }
   doc.mesh.size = 15;
   doc.mesh.minSize = 12;
-  await verifyRoundedRun(page, doc, empty);
+  await saveEndStudy(page, doc, empty);
+  await verifyRoundedRun(page);
   expect(errors).toEqual([]);
 });
 
@@ -2964,7 +2965,7 @@ test('rounded cavity pair STEP adoption and Undo', async ({ page }) => {
   await page.screenshot({ path: test.info().outputPath('cavity.png') });
 });
 
-for (const [name, size, fixed, tip] of [
+const roundedCases = [
   ['multi0', 8, [-15, 0, 0, 400], [15, 0, 1.2930557, 348.2777714]],
   ['cross0', 4, [-10, 0, 0, 200], [10, -1.105438, 0, 177.8912408]],
   ['multi1', 6, [33.7589417, 5.8192063, 0, 192], [33.7589417, 5.8192063, 5, 192]],
@@ -2973,62 +2974,50 @@ for (const [name, size, fixed, tip] of [
   ['cross0-offset', 4, [-10, 0, 0, 200], [10, -1.1161359, 0, 177.6772816]],
   ['multi1-offset', 6, [33.7591215, 5.8193411, 0, 192], [33.7591215, 5.8193411, 5, 192]],
   ['double0-offset', 7, [-25, 0, 0, 400], [25, 0, 1.7028091, 331.8876366]],
-] as const)
+] as const;
+for (const row of roundedCases) {
+  const [name] = row;
   test('rounded solid reanalysis ' + name, async ({ page }) => {
     const dir = process.env.CAD_ROUND_MULTI_DIR;
     test.skip(!dir, 'round-multi.py and round-boundary.py required');
     test.setTimeout(600000);
-    await page.goto('/');
-    await create(page, 'cad');
-    await cadReady(page);
-    await page.getByLabel('STEP file', { exact: true }).setInputFiles(dir + '/' + name + '.step');
-    await page.getByText('Insert body', { exact: true }).click();
-    await cadReady(page);
-    const cad = (await nativeArtifact(page)).draft.content as CadDocument;
-    await save(page, 1);
-    await page.reload();
-    await cadReady(page);
-    const surface = page.getByRole('region', { name: 'Structural analysis' });
-    const type = page.getByLabel('Artifact type', { exact: true });
-    if (!(await type.isVisible()))
-      await page.getByRole('button', { name: 'Toggle library', exact: true }).click();
-    await type.selectOption('simulation');
-    const part = page.getByLabel('Part to analyse', { exact: true });
-    const choice = part.locator('option').filter({ hasText: name });
-    await part.selectOption((await choice.getAttribute('value'))!);
-    await page.getByRole('button', { name: '＋ New artifact' }).click();
-    await expect(surface.getByText('Click faces in the view to select them.')).toBeVisible({
-      timeout: 120000,
-    });
-    const empty = await nativeArtifact(page);
-    const { doc } = optimizationFixture();
-    doc.source = (empty.draft.content as SimulationDocument).source;
-    const body = cad.bodies.find((b) => b.id === doc.source.bodyId)!;
-    const hash = cad.assets.find((a) => a.kind === 'normalized-brep')!.sha256;
-    doc.materials[0]!.poissonsRatio = 0;
-    doc.materials[0]!.youngsModulus = 210000;
-    const pull = doc.loads[0]!;
-    if (pull.kind !== 'force') throw Error('force');
-    pull.force = name.startsWith('multi1') ? [0, 0, 500] : [500, 0, 0];
-    for (const [idx, load] of [doc.constraints[0]!, pull].entries()) {
-      if (!('targets' in load)) throw Error('targets');
-      const t = load.targets[0]!;
-      const nums = idx ? tip : fixed;
-      t.ref.featureId = body.resultFeatureId!;
-      t.ref.hint = { centroid: [nums[0], nums[1], nums[2]], size: nums[3] };
-      t.ref.name = [['brep', hash, nums.map((x) => x.toFixed(7)).join(',')]];
-    }
-    doc.mesh.size = size;
-    doc.mesh.minSize = size * 0.6;
-    await verifyRoundedRun(page, doc, empty);
+    await setupEndStudy(page, dir!, row);
+    await verifyRoundedRun(page);
   });
-
-async function verifyRoundedRun(
+}
+async function setupEndStudy(
+  page: Page,
+  dir: string,
+  [name, size, fixed, tip]: (typeof roundedCases)[number],
+) {
+  const { cad } = await openRoundedStudy(page, dir!, name);
+  const empty = await nativeArtifact(page);
+  const { doc } = optimizationFixture();
+  doc.source = (empty.draft.content as SimulationDocument).source;
+  const body = cad.bodies.find((b) => b.id === doc.source.bodyId)!;
+  const hash = cad.assets.find((a) => a.kind === 'normalized-brep')!.sha256;
+  doc.materials[0]!.poissonsRatio = 0;
+  doc.materials[0]!.youngsModulus = 210000;
+  const pull = doc.loads[0]!;
+  if (pull.kind !== 'force') throw Error('force');
+  pull.force = name.startsWith('multi1') ? [0, 0, 500] : [500, 0, 0];
+  for (const [idx, load] of [doc.constraints[0]!, pull].entries()) {
+    if (!('targets' in load)) throw Error('targets');
+    const t = load.targets[0]!;
+    const nums = idx ? tip : fixed;
+    t.ref.featureId = body.resultFeatureId!;
+    t.ref.hint = { centroid: [nums[0], nums[1], nums[2]], size: nums[3] };
+    t.ref.name = [['brep', hash, nums.map((x) => x.toFixed(7)).join(',')]];
+  }
+  doc.mesh.size = size;
+  doc.mesh.minSize = size * 0.6;
+  return saveEndStudy(page, doc, empty);
+}
+async function saveEndStudy(
   page: Page,
   doc: SimulationDocument,
   empty: Awaited<ReturnType<typeof nativeArtifact>>,
 ) {
-  const surface = page.getByRole('region', { name: 'Structural analysis' });
   await importJson(page, 'rounded-analysis.json', {
     ...empty,
     name: 'Rounded analysis',
@@ -3037,6 +3026,11 @@ async function verifyRoundedRun(
   await expect(page.getByLabel('Artifact name')).toHaveValue('Rounded analysis');
   await save(page, 1);
   await page.reload();
+  return page.getByRole('region', { name: 'Structural analysis' });
+}
+async function verifyRoundedRun(page: Page) {
+  const doc = (await nativeArtifact(page)).draft.content as SimulationDocument;
+  const surface = page.getByRole('region', { name: 'Structural analysis' });
   await expect(surface.getByRole('button', { name: 'Run study', exact: true })).toBeEnabled({
     timeout: 120000,
   });
@@ -3081,3 +3075,65 @@ async function verifyRoundedRun(
     await page.screenshot({ path: test.info().outputPath(value + '.png') });
   }
 }
+
+async function openRoundedStudy(page: Page, dir: string, name: string) {
+  await page.goto('/');
+  await create(page, 'cad');
+  await cadReady(page);
+  await page.getByLabel('STEP file', { exact: true }).setInputFiles(dir + '/' + name + '.step');
+  await page.getByText('Insert body', { exact: true }).click();
+  await cadReady(page);
+  const cad = (await nativeArtifact(page)).draft.content as CadDocument;
+  await save(page, 1);
+  await page.reload();
+  await cadReady(page);
+  const surface = page.getByRole('region', { name: 'Structural analysis' });
+  const type = page.getByLabel('Artifact type', { exact: true });
+  if (!(await type.isVisible()))
+    await page.getByRole('button', { name: 'Toggle library', exact: true }).click();
+  await type.selectOption('simulation');
+  const part = page.getByLabel('Part to analyse', { exact: true });
+  const choice = part.locator('option').filter({ hasText: name });
+  await part.selectOption((await choice.getAttribute('value'))!);
+  await page.getByRole('button', { name: '＋ New artifact' }).click();
+  await expect(surface.getByText('Click faces in the view to select them.')).toBeVisible({
+    timeout: 120000,
+  });
+
+  return { cad, surface };
+}
+for (const name of ['cross0', 'multi0', 'double0'])
+  test('graded free wall ' + name, async ({ page }) => {
+    const dir = process.env.CAD_ROUND_MULTI_DIR;
+    const results = process.env.CAD_GRADED_DIR;
+    test.skip(!dir || !results, 'graded.py and original STEP required');
+    test.setTimeout(600000);
+    const surface = await setupEndStudy(page, dir!, roundedCases.find((row) => row[0] === name)!);
+    const summary = surface.locator('summary').filter({ hasText: '隅Rの検証' });
+    await summary.click({ timeout: 90000 });
+    const panel = summary.locator('..');
+    const input = panel.getByLabel('検算用データ');
+    if (name === 'cross0') {
+      await input.setInputFiles({
+        name: 'invalid.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from('{}'),
+      });
+      await expect(panel.getByRole('status')).toContainText('一致しません');
+    }
+    await input.setInputFiles(results + '/' + name + '.graded.json');
+    await expect(panel.getByRole('status')).toHaveText('検算完了', { timeout: 240000 });
+    await expect(panel).not.toContainText('保留');
+    const download = page.waitForEvent('download');
+    await panel.getByText('検算結果を保存').click();
+    const file = test.info().outputPath('result.json');
+    await (await download).saveAs(file);
+    const { readFile } = await import('node:fs/promises');
+    const result = JSON.parse(await readFile(file, 'utf8'));
+    expect(result.part).toBe(name);
+    for (const pair of result.factors) {
+      await expect(panel).toContainText(pair.map((x: number) => x.toFixed(3)).join(' / '));
+    }
+    await panel.screenshot({ path: test.info().outputPath('panel.png') });
+    await page.screenshot({ path: test.info().outputPath('editor.png') });
+  });
