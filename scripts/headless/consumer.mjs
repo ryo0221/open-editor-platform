@@ -75,7 +75,7 @@ for (const row of catalog.kinds) {
   );
   supported++;
 }
-assert.equal(supported, 29);
+assert.equal(supported, 30);
 const absent = await createHeadless();
 const invalid = await createHeadless({
   timeZone: '?',

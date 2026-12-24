@@ -626,6 +626,27 @@ test('a failed save keeps the edit, says so and can be tried again (R07)', async
   expect((await save(page, 2)).draft.content.study.title).toBe('消えない変更');
 });
 
+test('the selected question keeps its version, and looking around changes nothing (N03, N08)', async ({
+  page,
+}) => {
+  const sheet = region(page, '質問票');
+  await sheet.getByRole('button', { name: '次の版を作る' }).click();
+  const { questionSets } = await draft(page);
+  const selected = () =>
+    page.evaluate(() => JSON.parse(document.documentElement.dataset.selection!));
+  const before = await contentHash(await draft(page));
+  // Both versions have a question Q03; only the version tells them apart.
+  for (const [index, set] of questionSets.entries()) {
+    await choice(sheet, '版').selectOption({ index });
+    await sheet.getByRole('button', { name: /^問3 / }).click();
+    expect(await selected()).toMatchObject([{ elementId: 'Q03', pageId: set.id }]);
+    for (const view of researchViews) await showView(page, view);
+    await showView(page, '質問票');
+    expect(await selected()).toMatchObject([{ elementId: 'Q03', pageId: set.id }]);
+  }
+  expect(await contentHash(await draft(page))).toBe(before);
+});
+
 test('a native file is checked whole, with the element and the reason (R08)', async ({ page }) => {
   const good = await save(page, 1);
   const input = page.locator('.host-menu input[type=file]');

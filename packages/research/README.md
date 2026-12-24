@@ -6,11 +6,11 @@ registry. The model, the rules and the analysis are in
 [guide](../../docs/research/guide.md) for how it is used and the
 [design](../../docs/research/design.md) for its rules.
 
-| Entry      | Content                                                                                                        |
-| ---------- | -------------------------------------------------------------------------------------------------------------- |
+| Entry      | Content                                                                                                          |
+| ---------- | ---------------------------------------------------------------------------------------------------------------- |
 | `.`        | `ResearchSurface`, `ResearchView` and the props of the Surface. The entry brings its CSS, limited to `.research` |
-| `./kind`   | `researchKind`: validation, `research.edits` proposals with their review diff, and display units               |
-| `./sample` | The synthetic study of `research-core`                                                                         |
+| `./kind`   | `researchKind`: validation, `research.edits` proposals with their review diff, and display units                 |
+| `./sample` | The synthetic study of `research-core`                                                                           |
 
 ```tsx
 import { ResearchSurface } from '@editor-platform/research';
@@ -42,7 +42,11 @@ A proposal is one `research.edits` operation that holds every edit, for example:
 
 ```json
 [
-  { "type": "put", "collection": "themes", "item": { "id": "T9", "label": "…", "questionLineageIds": [] } },
+  {
+    "type": "put",
+    "collection": "themes",
+    "item": { "id": "T9", "label": "…", "questionLineageIds": [] }
+  },
   { "type": "order", "collection": "themes", "ids": ["T9", "T1", "T2", "T3"] }
 ]
 ```

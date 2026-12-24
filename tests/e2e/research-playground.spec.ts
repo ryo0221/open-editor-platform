@@ -1,5 +1,9 @@
 import { contentHash, type Artifact } from '@editor-platform/artifact-core';
+import { ReferenceResolver, type ReferenceSnapshot } from '@editor-platform/artifact-references';
+import { createDocument, makeBlock } from '@editor-platform/document/model';
+import { nativeReferenceAdapters } from '@editor-platform/reference-adapters';
 import type { ResearchContent } from '@editor-platform/research-core';
+import { sampleResearch } from '@editor-platform/research/sample';
 import type { Page } from '@playwright/test';
 import { create, expect, nativeArtifact, save, test } from './fixtures';
 import {
@@ -313,6 +317,172 @@ test('a named view is embedded in a Document and outlives its source (R12)', asy
   await open(documentName);
   await expect(picture).toHaveCount(1);
   expect(await picture.getAttribute('src')).toBe(drawn);
+});
+
+test('a failed local save keeps the edits, and a late one does not replace them (R07)', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await create(page, 'research');
+  await save(page, 1);
+  const status = page.getByRole('status').first();
+  const title = field(region(page, '調査の目的'), '調査名');
+  const rename = async (text: string) => {
+    await title.fill(text);
+    await title.press('Enter');
+  };
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (sessionStorage.getItem('simulateQuota'))
+        throw new DOMException('Injected quota failure', 'QuotaExceededError');
+      return put.apply(this, args);
+    };
+    sessionStorage.setItem('simulateQuota', 'yes');
+  });
+  await rename('保存できない変更');
+  await expect(status).toHaveText('Not saved');
+  await expect(page.getByRole('alert')).toContainText('QuotaExceededError');
+  await rename('その後の変更');
+  await page.evaluate(() => sessionStorage.removeItem('simulateQuota'));
+  await page.getByRole('button', { name: 'Retry local save', exact: true }).click();
+  await expect(status).toHaveText('Saved locally');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(title).toHaveValue('その後の変更');
+
+  // The version is still being hashed when the next edit is made.
+  await page.evaluate(() => {
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    crypto.subtle.digest = async (...args) => {
+      await new Promise<void>((resolve) =>
+        window.addEventListener('release-test-digest', () => resolve(), { once: true }),
+      );
+      return digest(...args);
+    };
+  });
+  await page.getByRole('button', { name: 'Save version', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'この版を保存', exact: true }).click();
+  await rename('保存中の変更');
+  await page.evaluate(() => window.dispatchEvent(new Event('release-test-digest')));
+  await expect.poll(async () => (await study(page)).versions.length).toBe(2);
+  await expect(status).toHaveText('Saved locally');
+  const late = await study(page);
+  expect(late.versions[1]!.content.study.title).toBe('その後の変更');
+  expect(late.draft.content.study.title).toBe('保存中の変更');
+});
+
+test('a proposal can be rejected, and is refused once the study has changed (R10)', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await create(page, 'research');
+  await save(page, 1);
+  const add = page.getByRole('button', { name: '＋ 施策を追加' });
+  await showView(page, '施策優先順位');
+  await add.click();
+  await save(page, 2);
+  const before = await study(page);
+  const dialog = page.getByRole('dialog', { name: 'External proposal preview' });
+  const propose = async () => {
+    await page.getByRole('button', { name: 'More artifact actions', exact: true }).click();
+    await page.getByRole('button', { name: 'External proposal demo', exact: true }).click();
+    await expect(dialog.getByRole('region', { name: 'Proposed changes' })).toBeVisible();
+  };
+  await propose();
+  await dialog.getByRole('button', { name: 'Reject proposal', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  expect((await study(page)).draft.content).toEqual(before.draft.content);
+
+  await propose();
+  // The dialog covers the editor, so the change comes from the page, as another entrance would.
+  await add.evaluate((button) => (button as HTMLButtonElement).click());
+  await dialog.getByRole('button', { name: 'Apply proposal', exact: true }).click();
+  await expect(page.getByRole('alert').first()).toBeVisible();
+  if (await dialog.isVisible())
+    await dialog.getByRole('button', { name: 'Reject proposal', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const after = (await study(page)).draft.content;
+  expect(after.actions).toHaveLength(before.draft.content.actions.length + 1);
+  expect(after.findings).toEqual(before.draft.content.findings);
+});
+
+test('a version over 2 MiB is not offered as a source (R12)', async ({ page }) => {
+  await page.goto('/');
+  await create(page, 'research');
+  await save(page, 1);
+  const large = await study(page);
+  for (let i = 0; i < 800; i++)
+    large.draft.content.participants.push({
+      id: `Z${i}`,
+      pseudonym: 'あ'.repeat(1000),
+      attributes: {},
+    });
+  await importFile(page, { ...large, name: '大きな調査', versions: [] });
+  await expect(page.getByLabel('Artifact name')).toHaveValue('大きな調査');
+  await save(page, 1);
+  await create(page, 'document');
+  if (!(await page.getByRole('button', { name: '参照を埋め込む', exact: true }).isVisible()))
+    await page.getByRole('button', { name: 'More editor tools', exact: true }).click();
+  await page.getByRole('button', { name: '参照を埋め込む', exact: true }).click();
+  const menu = page.getByRole('dialog', { name: '参照を埋め込む', exact: true });
+  await menu.getByRole('button', { name: '参照元を再取得', exact: true }).click();
+  const options = menu.getByLabel('埋め込みの参照元').locator('option');
+  const from = async (text: string) =>
+    (await options.allTextContents()).findIndex((label) => label.includes(text));
+  await expect.poll(() => from('大きな調査')).toBeGreaterThan(0);
+  await menu.getByLabel('埋め込みの参照元').selectOption({ index: await from('大きな調査') });
+  await menu.getByLabel('埋め込みの更新方式').selectOption('fixed');
+  await menu.getByRole('button', { name: '参照を配置', exact: true }).click();
+  await expect(menu.getByRole('alert')).toContainText('資源上限超過');
+  await expect(page.locator('.ProseMirror img')).toHaveCount(0);
+});
+
+test('a study that may no longer be read is not drawn (R12)', async ({ page }) => {
+  const content = sampleResearch();
+  // The reference Host keeps its sources under fixed IDs; the study takes the place of one.
+  const snapshot: ReferenceSnapshot = {
+    artifactId: 'relations',
+    domain: 'research',
+    versionId: 'study-v1',
+    revision: 1,
+    contentHash: await contentHash(content),
+    content,
+    dependencies: [],
+  };
+  const resolver = new ReferenceResolver(
+    { list: async () => [], subscribe: () => () => {}, read: async () => snapshot },
+    nativeReferenceAdapters,
+  );
+  const reference = await resolver.create(
+    {
+      artifactId: 'relations',
+      domain: 'research',
+      target: { kind: 'research-aggregate', viewId: 'V1' },
+    },
+    'fixed',
+  );
+  const { src } = resolver.project(reference.snapshot, reference.source.target);
+  const document = {
+    ...createDocument(),
+    blocks: [{ ...makeBlock('image'), reference, src }],
+  };
+  await page.addInitScript(
+    ([native, source]) => {
+      localStorage.setItem('reference-host-kind', 'document');
+      localStorage.setItem('reference-host:document', native!);
+      localStorage.setItem('reference-host-source:relations', source!);
+    },
+    [JSON.stringify(document), JSON.stringify(snapshot)],
+  );
+  await page.goto('/reference-host.html');
+  const picture = page.locator('.ProseMirror img[src^="data:image/svg+xml"]');
+  await expect(picture).toHaveCount(1);
+  await page.getByLabel('参照元の接続状態').selectOption('forbidden');
+  await expect(page.getByText(/参照権限がありません/).first()).toBeVisible();
+  await expect(picture).toHaveCount(0);
+  await page.getByLabel('参照元の接続状態').selectOption('online');
+  await expect(picture).toHaveCount(1);
 });
 
 test('screens of the eight views', async ({ page }, info) => {
