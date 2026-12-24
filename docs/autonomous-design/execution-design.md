@@ -238,6 +238,17 @@ interface DesignEvaluation {
 採用はこの写しを `prepareOptimization` に渡す。既存の検査（基準版の照合、実行記録の再確認、制約を満たす点だけ）がそのまま働くので、
 保留・未達・失効の世代は採用の準備で拒否される。
 
+一度採用した後は、CADの下書きが `base.cad` と一致しなくなり、`prepareOptimization` の基準照合を通らない。採用後に別の世代を採用する入口として
+`prepareDesignAdoption(record, generationId, coordinator)` を `simulation-core` の設計記録側に置く。
+
+- 対象は現在の評価が `pass` の世代だけ（推薦と同じ条件。合成の評価は不可）。
+- 照合する基準は、`decisions` に採用が無ければ `base.cad`、あればその最後の採用の `cadAfter`。下書きの内容ハッシュがこれと違えば拒否する。
+- 世代の `values` を全設計変数に `setDimensions` で設定する操作を `coordinator.prepare` に渡し、できた候補の内容ハッシュが世代の `cadContentHash` と一致することを確かめる。
+  一致しなければ拒否する（設計変数以外が変わっている）。適用は既存と同じ `coordinator.apply` で、Undo は1回。
+- 最初の採用もこの入口を通してよい。そのときの検査は `prepareOptimization` と同じ結果になる（試験で照合する）。
+
+適合でない世代の寸法へ戻す操作（復元）を許すか、その記録の形は、トラックCの設計の未決事項に従う。
+
 ### 2.8 採用・却下の記録
 
 ```ts
