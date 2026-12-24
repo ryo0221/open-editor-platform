@@ -176,7 +176,19 @@ type Fit = Omit<ReturnType<typeof aligned>, 'kind'> & {
   kind: 'box' | 'cylinder' | 'spline' | 'patches';
   rotation?: Quaternion;
   patches?: Record<number, Vec3[][]>;
-  seams?: { ridge: number; smooth: number; maxAngleDeg: number; gap: number };
+  seams?: {
+    ridge: number;
+    smooth: number;
+    maxAngleDeg: number;
+    gap: number;
+    angleBoundDeg: number;
+    worstEdge: number[];
+    worstT: number;
+    intervals: number;
+    refit: number;
+    tangent: number;
+    toleranceDeg: number;
+  };
 };
 export function fitFacets(s: FacetShell, mm: number, mm3: number): Fit {
   if (![mm, mm3].every((x) => Number.isFinite(x) && x >= 0)) throw Error('fit-tolerance');
@@ -208,7 +220,10 @@ export function fitFacets(s: FacetShell, mm: number, mm3: number): Fit {
       if (Math.hypot(...edge) < 1e-8) continue;
       const y = unit(cross(z, edge)),
         x = cross(y, z);
-      const local = { ...s, vertices: v.map((p) => [dot(p, x), dot(p, y), dot(p, z)] as Vec3) };
+      const local = {
+        ...s,
+        vertices: v.map((p) => [dot(p, x), dot(p, y), dot(p, z)] as Vec3),
+      };
       let fit;
       try {
         fit = aligned(local, mm, mm3);
@@ -225,6 +240,31 @@ export function fitFacets(s: FacetShell, mm: number, mm3: number): Fit {
       };
     }
   }
+  // Prefer a tangent pairing. For residual normal differences
+  // re-fit the same input using the other diagonal priorities. Never relabel
+  // a smooth seam as a ridge to evade the continuity test.
+  let problem: unknown;
+  let best: Fit | undefined;
+  for (let rotation = 0; rotation < 3; rotation++) {
+    try {
+      const candidate = fitPairs(s, mm, mm3, normals, rotation);
+      const audit = candidate.seams!;
+      if (audit.smooth === audit.tangent) return candidate;
+      if (!best || audit.angleBoundDeg < best.seams!.angleBoundDeg) best = candidate;
+    } catch (error) {
+      if (
+        !(error instanceof Error) ||
+        !/^fit-(normal|seam-unresolved|tolerance: no admissible patch)/.test(error.message)
+      )
+        throw error;
+      problem = error;
+    }
+  }
+  if (best) return best;
+  throw problem;
+}
+function fitPairs(s: FacetShell, mm: number, mm3: number, normals: Vec3[], rotation: number): Fit {
+  const v = s.vertices;
   // Each paired quad has a tensor-product bilinear map, degree elevated
   // to cubic. Its difference from either triangular interpolant is bounded
   // by |a-b+c-d|/4. The volume change is half the signed diagonal flip.
@@ -233,12 +273,25 @@ export function fitFacets(s: FacetShell, mm: number, mm3: number): Fit {
   const edges = new Map<string, number>();
   let deviation = 0,
     change = 0;
-  const seams = { ridge: 0, smooth: 0, maxAngleDeg: 0, gap: 0 };
+  const seams = {
+    ridge: 0,
+    smooth: 0,
+    maxAngleDeg: 0,
+    gap: 0,
+    angleBoundDeg: 0,
+    worstEdge: [] as number[],
+    worstT: 0,
+    intervals: 0,
+    refit: rotation,
+    tangent: 0,
+    toleranceDeg: (Math.acos(0.95) * 180) / Math.PI,
+  };
   const used = new Set<number>();
   const owner = s.triangles.map((_, i) => i);
   const corners = new Map<number, number[]>();
   for (const [i, t] of s.triangles.entries())
-    for (let k = 0; k < 3; k++) {
+    for (let order = 0; order < 3; order++) {
+      const k = (order + rotation) % 3;
       const from = t[k],
         to = t[(k + 1) % 3],
         j = edges.get(to + ',' + from);
@@ -288,7 +341,7 @@ export function fitFacets(s: FacetShell, mm: number, mm3: number): Fit {
       deviation = Math.max(deviation, error);
     }
   // Bilinear boundaries are straight. Their endpoint errors bound the
-  // entire seam gap. Compare patch normals at both ends and the midpoint.
+  // entire seam gap. The unnormalised normal varies linearly on each edge.
   const frames = new Map<number, Map<number, { point: Vec3; normal: Vec3 }>>();
   for (const [index, ids] of corners) {
     const net = patches[index];
@@ -319,20 +372,28 @@ export function fitFacets(s: FacetShell, mm: number, mm3: number): Fit {
     for (const id of [a, b]) {
       seams.gap = Math.max(seams.gap, Math.hypot(...sub(frame(i, id).point, frame(j, id).point)));
     }
-    for (const t of [0, 0.5, 1]) {
-      const at = (k: number) => {
-        const x = frame(k, a).normal,
-          y = frame(k, b).normal;
-        return unit(x.map((q, d) => q * (1 - t) + t * y[d]) as Vec3);
-      };
-      const cosine = dot(at(i), at(j));
-      if (!Number.isFinite(cosine) || (!ridge && cosine < 0.95)) throw Error('fit-normal: ' + i);
-      if (!ridge)
-        seams.maxAngleDeg = Math.max(
-          seams.maxAngleDeg,
-          (Math.acos(Math.min(1, cosine)) * 180) / Math.PI,
-        );
-    }
+    if (ridge) continue;
+    // The cross product of affine normals is quadratic. Check the
+    // Bernstein coefficients (including the mixed term) and scale by
+    // lower bounds on both normal lengths to certify near-parallelism.
+    const x = frame(i, a).normal,
+      y = frame(i, b).normal,
+      u = frame(j, a).normal,
+      vv = frame(j, b).normal;
+    auditNormals([x, u], [y, vv], a, b, seams);
+    const mixed = cross(x, vv).map((q, k) => (q + cross(y, u)[k]) / 2);
+    const minimum = (x: Vec3, y: Vec3) => {
+      const d = sub(y, x),
+        t = Math.min(1, Math.max(0, -dot(x, d) / (dot(d, d) || 1)));
+      return Math.hypot(...x.map((q, k) => q + t * d[k]));
+    };
+    const scale = minimum(x, y) * minimum(u, vv);
+    if (
+      scale > 0 &&
+      Math.max(Math.hypot(...cross(x, u)), Math.hypot(...mixed), Math.hypot(...cross(y, vv))) <=
+        1e-9 * scale
+    )
+      seams.tangent++;
   }
   if (seams.gap > mm) throw Error('fit-seam-gap');
   if (!used.size) throw Error('fit-tolerance: no admissible patch');
@@ -352,4 +413,52 @@ export function fitFacets(s: FacetShell, mm: number, mm3: number): Fit {
     d: 0,
     h: 0,
   };
+}
+
+// The two unnormalised normals of a bilinear patch pair vary affinely along their common edge.
+export function auditNormals(
+  start: [Vec3, Vec3],
+  end: [Vec3, Vec3],
+  a: number,
+  b: number,
+  seams: Pick<
+    NonNullable<Fit['seams']>,
+    'intervals' | 'worstEdge' | 'worstT' | 'maxAngleDeg' | 'angleBoundDeg'
+  >,
+) {
+  const at = (k: number, t: number) => {
+    const x = start[k],
+      y = end[k];
+    return unit(x.map((q, d) => q * (1 - t) + t * y[d]) as Vec3);
+  };
+  const angle = (x: Vec3, y: Vec3) =>
+    (Math.atan2(Math.hypot(...cross(x, y)), dot(x, y)) * 180) / Math.PI;
+  // On a nondegenerate affine normal segment the unit directions lie
+  // on the shorter spherical arc. Bound the relative angle by arc lengths.
+  function visit(l: number, r: number, depth: number) {
+    if (++seams.intervals > 300000) throw Error('fit-seam-budget');
+    const mid = (l + r) / 2;
+    const sample = (t: number) => {
+      const value = angle(at(0, t), at(1, t));
+      if (!Number.isFinite(value) || value > (Math.acos(0.95) * 180) / Math.PI)
+        throw Error('fit-normal: ' + a + ',' + b + ' t=' + t);
+      if (value > seams.maxAngleDeg) {
+        seams.maxAngleDeg = value;
+        seams.worstEdge = [a, b];
+        seams.worstT = t;
+      }
+      return value;
+    };
+    const left = sample(l),
+      right = sample(r),
+      center = sample(mid);
+    const arc = angle(at(0, l), at(0, r)) + angle(at(1, l), at(1, r));
+    const bound = Math.min(left, right) + arc;
+    if (bound > (Math.acos(0.95) * 180) / Math.PI || bound > Math.max(left, right, center) + 0.5) {
+      if (!depth) throw Error('fit-seam-unresolved');
+      visit(l, mid, depth - 1);
+      visit(mid, r, depth - 1);
+    } else seams.angleBoundDeg = Math.max(seams.angleBoundDeg, bound);
+  }
+  visit(0, 1, 14);
 }

@@ -1,3 +1,6 @@
+import { boxTetMesh } from '@editor-platform/geometry-fem';
+import { insertFacetSolid } from '@editor-platform/cad-core';
+import { materialShell } from './reconstruction';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -20,6 +23,7 @@ import { meshSurfaceReport, type FemMesherModule } from '@editor-platform/fem-me
 import {
   applySimulationOperation,
   emptySimulation,
+  validateSimulation,
   simulationMaterialPresets,
   type SimulationDocument,
 } from '@editor-platform/simulation-core';
@@ -118,8 +122,7 @@ describe.skipIf(!available)('a bonded study with the kernel and Netgen (R3j-4b)'
     mesh: (surface, settings) => meshSurfaceReport(fem, surface, settings),
   });
 
-  const setup = async () => {
-    const cad = twoBars();
+  const setup = async (cad = twoBars()) => {
     const evaluated = await evaluateCad(oc, cad, cadContentHash(cad));
     const tables = new Map<string, CadTopologyTable>(
       evaluated.meshes.map((m) => [m.bodyId, m.topology]),
@@ -184,6 +187,128 @@ describe.skipIf(!available)('a bonded study with the kernel and Netgen (R3j-4b)'
     });
     return { cad, doc, tables };
   };
+
+  it('transfers 500 N through the saved serial joint on both meshes', async () => {
+    let rebuilt = emptyCad({ id: 'fixture-kernel', buildHash: 'sha256:' + '0'.repeat(64) });
+    for (const [id, x] of [
+      ['left', 0],
+      ['right', 100],
+    ] as const) {
+      const shell = materialShell(
+        boxTetMesh({ type: 'tet4', size: [100, 20, 20], divisions: [1, 1, 1] }),
+        Array(6).fill(1),
+        0.5,
+      );
+      for (const point of shell.vertices) point[0] += x;
+      shell.fit = [1e-6, 1e-6];
+      rebuilt = applyCadOperation(rebuilt, insertFacetSolid(shell, id));
+    }
+    const { cad, doc, tables } = await setup(rebuilt);
+    doc.materials[0].poissonsRatio = 0;
+    const E = doc.materials[0].youngsModulus;
+    const load = doc.loads[0];
+    if (load.kind !== 'force') throw Error('force');
+    load.force = [500, 0, 0];
+    doc.studies[0].convergence = { levels: 2, metrics: ['max-displacement'], tolerance: 0.02 };
+    const saved = JSON.parse(JSON.stringify(doc));
+    const restored = JSON.parse(JSON.stringify(cad));
+    const { meshes } = await evaluateCad(oc, restored, cadContentHash(restored));
+    const reloaded = new Map(meshes.map((m) => [m.bodyId, m.topology]));
+    expect([...reloaded.keys()].sort()).toEqual([...tables.keys()].sort());
+    const run = await runStudy(
+      saved,
+      restored,
+      cadContentHash(restored),
+      'static',
+      reloaded.get('left')!,
+      env(),
+      reloaded,
+    );
+    expect(run.failure, JSON.stringify(run.failure)).toBeUndefined();
+    expect(run.levels).toHaveLength(2);
+    for (const level of run.levels) {
+      expect(level.checks.every((c) => c.pass)).toBe(true);
+      expect(level.metrics['reaction-force']).toBeCloseTo(500, 3);
+      expect(level.metrics['max-displacement']).toBeCloseTo((500 * 200) / (400 * E), 7);
+    }
+    // The runner keeps fields only for its last level. Repeat the coarse solve
+    // from the same saved study to inspect both sides of the interface there too.
+    const first = structuredClone(saved);
+    first.studies[0].convergence.levels = 1;
+    const coarse = await runStudy(
+      first,
+      restored,
+      cadContentHash(restored),
+      'static',
+      reloaded.get('left')!,
+      env(),
+      reloaded,
+    );
+    expect(coarse.levels[0].elements).toBe(run.levels[0].elements);
+    for (const current of [coarse, run]) {
+      if (current.fields?.kind !== 'bonded-static') throw Error('missing joint');
+      const tractions: number[] = [];
+      const displacements: number[] = [];
+      for (const { bodyId, fields } of current.fields.bodies) {
+        if ('kind' in fields) throw Error('solid required');
+        let count = 0,
+          stress = 0;
+        for (let i = 0; i < fields.mesh.nodes.length / 3; i++) {
+          if (Math.abs(fields.mesh.nodes[3 * i] - 100) > 1e-7) continue;
+          count++;
+          displacements.push(fields.displacement[3 * i]);
+          expect(fields.displacement[3 * i]).toBeCloseTo((500 * 100) / (400 * E), 7);
+          expect(fields.stress[6 * i] * 400).toBeCloseTo(500, 2);
+          stress += fields.stress[6 * i];
+        }
+        expect(count).toBeGreaterThan(2);
+        // Uniform axial traction, opposite normals on the two 400 mm² faces.
+        tractions.push(((bodyId === 'left' ? 1 : -1) * 400 * stress) / count);
+      }
+      const jump = Math.max(...displacements) - Math.min(...displacements);
+      expect(jump).toBeLessThan(1e-7);
+      expect(tractions[0] + tractions[1]).toBeCloseTo(0, 2);
+      if (process.env.CAD_VERIFY)
+        process.stderr.write(
+          JSON.stringify({ joint: current.levels.at(-1)?.metrics, tractions, jump }) + '\n',
+        );
+    }
+  }, 600000);
+  it('keeps touching bars independent when both are supported and no joint is selected', async () => {
+    const { cad, doc, tables } = await setup();
+    const pair = doc.bonds![0];
+    const tip = doc.loads[0],
+      clamp = doc.constraints[0];
+    if (tip.kind !== 'force' || clamp.kind !== 'fixed') throw Error('fixture');
+    doc.materials[0].poissonsRatio = 0;
+    tip.force = [500, 0, 0];
+    doc.loads.push({ ...tip, id: 'left-tip', targets: pair.on, force: [250, 0, 0] });
+    doc.constraints.push({ ...clamp, id: 'right-clamp', targets: pair.follower });
+    const study = doc.studies[0];
+    if (study.kind !== 'linear-static') throw Error('fixture');
+    study.loadIds.push('left-tip');
+    study.constraintIds.push('right-clamp');
+    delete doc.bonds;
+    const run = await runStudy(
+      JSON.parse(JSON.stringify(doc)),
+      cad,
+      cadContentHash(cad),
+      'static',
+      tables.get('left')!,
+      env(),
+      tables,
+    );
+    expect(run.failure, JSON.stringify(run.failure)).toBeUndefined();
+    if (run.fields?.kind !== 'bonded-static') throw Error('missing bodies');
+    expect(run.fields.bodies).toHaveLength(2);
+    for (const { bodyId, fields } of run.fields.bodies) {
+      if ('kind' in fields) throw Error('solid required');
+      const expected =
+        ((bodyId === 'left' ? 250 : 500) * 100) / (400 * doc.materials[0].youngsModulus);
+      expect(Math.max(...fields.displacement)).toBeCloseTo(expected, 7);
+    }
+    expect(run.levels[0].metrics['reaction-force']).toBeCloseTo(750, 3);
+  }, 600000);
 
   it('bends two bonded bars as one cantilever, each body with its own result', async () => {
     const { cad, doc, tables } = await setup();
@@ -385,6 +510,19 @@ describe.skipIf(!available)('a bonded study with the kernel and Netgen (R3j-4b)'
     const { cad, doc, tables } = await setup();
     const run = (d: SimulationDocument) =>
       runStudy(d, cad, cadContentHash(cad), 'static', tables.get('left')!, env(), tables);
+    expect(validateSimulation(doc)).toHaveLength(0);
+    for (const unsupported of [{ friction: 0.3 }, { separation: true }]) {
+      const invalid = structuredClone(doc);
+      Object.assign(invalid.bonds![0], unsupported);
+      expect(validateSimulation(invalid).some((d) => d.path.includes('bonds'))).toBe(true);
+    }
+    const ambiguous = structuredClone(doc);
+    const pair = ambiguous.bonds![0];
+    pair.on.push(...pair.follower);
+    expect(validateSimulation(ambiguous).some((d) => d.code === 'bond-side-body')).toBe(true);
+    const lost = structuredClone(doc);
+    Object.assign(lost.bonds![0].follower[0], { body: 'removed' });
+    expect(validateSimulation(lost).length).toBeGreaterThan(0);
     // Without the bond the right bar is held by nothing.
     const unbonded = structuredClone(doc);
     delete unbonded.bonds;

@@ -1,10 +1,17 @@
-import { conditionFacets, refineFacets } from './facet-mesh';
+import {
+  nearestReentrant,
+  conditionFacets,
+  refineFacets,
+  referenceReport,
+  type FacetReference,
+} from './facet-mesh';
 import type {
   CadDocument,
   CadSpotWeldPoints,
   CadTopologyRef,
   CadTopologyTable,
 } from '@editor-platform/cad-core';
+import { qualityDiagnostics } from './quality-diagnostics';
 import { stiffnessTestResult } from './stiffness-test';
 import { resolveTopologyRef } from '@editor-platform/cad-core';
 import type {
@@ -117,6 +124,10 @@ import {
  * goes in a Worker, in Node tests or on a Host; this module holds no module of its own.
  */
 export interface RunEnvironment {
+  /** Generate all levels afresh without an offline or inherited mesh. */
+  independent?: boolean;
+  /** Trusted offline levels for one immutable, untransformed planar solid. */
+  reference?: FacetReference;
   /** Worker-local copy of each resolved static level, used only after verification. */
   onStaticInput?(input: ElasticInput): void;
   /** The analysis surface of the source body (the kernel's `evaluateCad` `analysisSurface`). */
@@ -222,6 +233,7 @@ export type RunFailureCode =
   /** CR5b: a spot weld row taken into the analysis has no points on this version. */
   | 'spot-weld';
 export interface RunFailure {
+  badElements?: ReturnType<typeof qualityDiagnostics>;
   code: RunFailureCode;
   detail: string;
   /** The level it stopped at (0 = the document's mesh settings), when it got that far. */
@@ -229,7 +241,7 @@ export interface RunFailure {
 }
 
 import { femVolume } from '@editor-platform/geometry-fem';
-import { peakTrace } from './assessment';
+import { stressPeaks } from './assessment';
 export interface RunLevel {
   trace?: number[];
   boundaryAudit?: {
@@ -237,6 +249,11 @@ export interface RunLevel {
     deviation: number;
     worst?: number[];
     fixedNodes?: number;
+    originalMesh?: string;
+    referenceHash?: string;
+    principalPoint?: number[];
+    principalEdge?: ReturnType<typeof nearestReentrant>;
+    misesEdge?: ReturnType<typeof nearestReentrant>;
     volume: number;
     radius: number;
     angle: number;
@@ -318,6 +335,7 @@ export interface ModalRunFields {
   modes: { frequency: number; shape: Float64Array; effectiveMass: [number, number, number] }[];
 }
 export interface StudyRun {
+  boundaryTrials?: { limit: number; run?: StudyRun; error?: string }[];
   studyId: string;
   status: StudyStatus;
   levels: RunLevel[];
@@ -512,6 +530,7 @@ export async function runStudy(
     preparationHash: simulationPreparationHash(doc.preparation),
     kernelBuild: env.builds.kernel,
   };
+  let seedImported = false;
   const settingsList = convergenceLevelSettings(doc.mesh, study.convergence.levels);
   // Steady thermal studies are solved in the browser only (A2); a modal one there on smaller
   // meshes. VS11d-3: a transient one on a Host that solves them, without radiation between faces.
@@ -766,11 +785,18 @@ export async function runStudy(
       continue;
     }
     await step('surface');
+    if (env.independent) {
+      conditioned = undefined;
+      seedImported = false;
+    }
     const focus = doc.mesh.refinePeak ? levels.at(-1)?.trace : undefined;
     const faceSizes = levelFaceSizes(localFaces, settings);
     if (focus && !conditioned && peakFace >= 0 && !faceSizes.some((s) => s.face === peakFace))
-      faceSizes.push({ face: peakFace, maxEdgeMm: Math.max(settings.minSize, settings.size / 2) });
-    const result = await env.surface(cad, {
+      faceSizes.push({
+        face: peakFace,
+        maxEdgeMm: Math.max(settings.minSize, Math.min(settings.size / 2, focus[3] * 0.65)),
+      });
+    const surfaceRequest = {
       bodyId: doc.source.bodyId,
       deflectionMm: runDeflectionMm(settings.minSize),
       clampDeflection: true,
@@ -778,9 +804,11 @@ export async function runStudy(
       minEdgeMm: settings.minSize,
       faceSizes,
       preparation,
-    });
+    };
+    const seededRequest = { ...surfaceRequest, seedFaces: true, angularDeflectionRad: 1.3 };
+    const result = await env.surface(cad, seedImported ? seededRequest : surfaceRequest);
     if (!('surface' in result)) return failed('surface', result.code, level);
-    const surface = result.surface;
+    let surface = result.surface;
     if (!sameTable(surface.bodyTopology, table))
       return failed('table-mismatch', 'the kernel evaluated another body table', level);
 
@@ -793,6 +821,7 @@ export async function runStudy(
 
     await step('mesh');
     let report: MeshReport;
+    let exact: MeshReport | undefined;
     try {
       const sizing: MesherSettings = {
         type: 'tet10',
@@ -800,18 +829,89 @@ export async function runStudy(
         minSize: settings.minSize,
         grading: settings.grading,
       };
-      const original = conditioned ? undefined : env.mesh(surface, sizing);
+      const useReference =
+        !env.independent &&
+        doc.mesh.facetToleranceMm === 0 &&
+        env.reference &&
+        study.kind === 'linear-static' &&
+        !doc.mesh.local.length &&
+        !preparation.removeFaces.length &&
+        !preparation.removeHolesBelow &&
+        !preparation.removeFilletsBelow &&
+        !doc.masses?.length &&
+        !doc.overrides?.length;
+      if (useReference && env.reference) {
+        const body = cad.bodies.find((b) => b.id === doc.source.bodyId);
+        const placed = cad.features.find((f) => f.id === body?.resultFeatureId);
+        const facet =
+          placed?.type === 'transform'
+            ? cad.features.find((f) => f.id === placed.inputFeatureIds[0])
+            : undefined;
+        if (
+          facet?.type === 'facetSolid' &&
+          !facet.args.fit &&
+          JSON.stringify(facet.args.vertices) === JSON.stringify(env.reference.shell.vertices)
+        ) {
+          const present = new Set(surface.faces);
+          const rows = buildMapping(
+            doc,
+            table,
+            surface.history,
+            { faces: (t) => present.has(t), edges: () => false },
+            context,
+          );
+          if (
+            !mappingReady(rows) ||
+            rows.some((row) => row.kind !== 'face' || !row.analysis.length)
+          )
+            return failed('mapping', 'reference requires resolved faces', level);
+          exact = referenceReport(
+            env.reference,
+            level,
+            surface,
+            facet.args,
+            new Set(rows.flatMap((r) => r.analysis)),
+          );
+          if (level && exact.mesh.elements.length / 10 <= levels[level - 1].elements)
+            return failed('mesh-quality', 'reference refinement stalled', level);
+        }
+      }
+      let original = conditioned ? undefined : (exact ?? env.mesh(surface, sizing));
+      // Long fillet strips can turn a dense fan of boundary points into slivers.
+      // Rebuild the surface on the same BRep and retain the chord and size limits.
+      if (
+        !seedImported &&
+        !exact &&
+        original &&
+        study.kind === 'linear-static' &&
+        cad.assets.length
+      ) {
+        const body = cad.bodies.find((b) => b.id === doc.source.bodyId);
+        const placed = cad.features.find((f) => f.id === body?.resultFeatureId);
+        const imported =
+          placed?.type === 'transform' &&
+          cad.features.some((f) => f.id === placed.inputFeatureIds[0] && f.type === 'imported');
+        if (imported && meshShapeQuality(original.mesh).below.length) {
+          const retry = await env.surface(cad, seededRequest);
+          if ('surface' in retry && sameTable(retry.surface.bodyTopology, table)) {
+            surface = retry.surface;
+            original = env.mesh(surface, sizing);
+            seedImported = true;
+          }
+        }
+      }
       if (
         !conditioned &&
-        level === 0 &&
+        (level === 0 || env.independent) &&
         study.kind === 'linear-static' &&
-        doc.mesh.facetToleranceMm &&
+        doc.mesh.facetToleranceMm !== undefined &&
         !doc.mesh.local.length &&
         !preparation.removeFaces.length &&
         !preparation.removeHolesBelow &&
         !preparation.removeFilletsBelow &&
         !doc.masses?.length &&
         !doc.overrides?.length &&
+        !exact &&
         original &&
         meshShapeQuality(original.mesh).below.length
       ) {
@@ -854,7 +954,7 @@ export async function runStudy(
         // The original facets can already be much smaller than the requested global size.
         // Refine the same approximation at each level instead of moving the boundary again.
         const limit =
-          level === 0
+          level === 0 || env.independent
             ? settings.size
             : Math.min(settings.size, (conditioned.longest * settings.size) / doc.mesh.size);
         report = refineFacets(conditioned, limit, limits.elements, focus);
@@ -883,14 +983,26 @@ export async function runStudy(
     // Element shape (docs/cad/r3-analysis.md, meshingと品質): one element below the limits stops
     // the run; curved tet10s are also judged by their Jacobian (straightened below the minimum).
     const shape = meshShapeQuality(mesh);
-    if (shape.below.length || !(report.minJacobian > 0))
-      return failed(
+    if (shape.below.length || !(report.minJacobian > 0)) {
+      const badElements = qualityDiagnostics(mesh, surface, shape.below);
+      const samples = badElements
+        .slice(0, 5)
+        .map(({ element, centre, shortestMm, longestMm, faces }) => ({
+          element,
+          centre,
+          shortestMm,
+          longestMm,
+          adjacentFaces: faces.map((f) => f.face),
+        }));
+      const stopped = failed(
         'mesh-quality',
         `${shape.below.length} elements below radius ratio ${shapeQualityMin.radiusRatio} or ` +
-          `dihedral ${shapeQualityMin.dihedralDeg}°; min Jacobian ratio ${report.minJacobian}, radius ${shape.minRadiusRatio}, angle ${shape.minDihedralDeg}, volume ${femVolume(mesh)}, facet adjustment ${conditioned?.deviation ?? 0} mm`,
+          `dihedral ${shapeQualityMin.dihedralDeg}°; min Jacobian ratio ${report.minJacobian}, radius ${shape.minRadiusRatio}, angle ${shape.minDihedralDeg}, volume ${femVolume(mesh)}, facet adjustment ${conditioned?.deviation ?? 0} mm; planar flips ${conditioned?.swaps.length ?? 0}; examples ${JSON.stringify(samples)}`,
         level,
       );
-
+      stopped.failure!.badElements = badElements;
+      return stopped;
+    }
     await step('mapping');
     const facesMeshed = new Set(mesh.boundary.tags);
     mapping = buildMapping(
@@ -1217,7 +1329,7 @@ export async function runStudy(
       );
     }
     const bad = loadChecks.filter((c) => !c.ok);
-    const trace = peakTrace(mesh, r.vonMises, r.stress, r.displacement);
+    const { trace, principalPoint } = stressPeaks(mesh, r.vonMises, r.stress, r.displacement);
     let nearest = Infinity;
     if (doc.mesh.refinePeak)
       mesh.boundary.elements.forEach((e, i) => {
@@ -1240,10 +1352,22 @@ export async function runStudy(
     levels.push({
       trace,
       boundaryAudit: {
+        principalPoint,
+        ...(exact && env.reference
+          ? {
+              principalEdge: nearestReentrant(env.reference.shell, [
+                principalPoint[0],
+                principalPoint[1],
+                principalPoint[2],
+              ]),
+              misesEdge: nearestReentrant(env.reference.shell, [trace[0], trace[1], trace[2]]),
+            }
+          : {}),
         limit: doc.mesh.facetToleranceMm ?? 0,
         deviation: conditioned?.deviation ?? 0,
         worst: conditioned?.worst,
         fixedNodes: conditioned?.protectedCount,
+        ...(exact && env.reference?.sourceHash ? { referenceHash: env.reference.sourceHash } : {}),
         volume: femVolume(mesh),
         radius: shape.minRadiusRatio,
         angle: shape.minDihedralDeg,
@@ -1272,6 +1396,9 @@ export async function runStudy(
           name: 'quality',
           pass: report.minJacobian >= curvedJacobianMin,
           detail:
+            (exact
+              ? `constrained reference, plane error ${env.reference!.levels[level].planeErrorMm} mm, area error ${env.reference!.levels[level].areaErrorMm2} mm²; `
+              : '') +
             (conditioned
               ? `facet remesh, deviation ${conditioned.deviation} mm, volume ${conditioned.target + conditioned.delta} mm³, `
               : '') +

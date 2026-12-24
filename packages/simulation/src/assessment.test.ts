@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest';
-import { assess, trend, type Strength, stable, compareBoundaries } from './assessment';
+import {
+  boundaryStudyKey,
+  assess,
+  trend,
+  type Strength,
+  stable,
+  compareBoundaries,
+} from './assessment';
 import type { StudyRun } from './run';
 import { simulationInputHash, optimizationFixture } from '@editor-platform/simulation-core';
 const s: Strength = {
@@ -63,6 +70,8 @@ it('keeps mesh convergence independent of the boundary comparison', () => {
     compareBoundaries([make(0, 100, values), adjusted], 0.02)[1];
   const mismatch = compare([110, 110, 110]);
   expect(mismatch).toMatchObject({
+    relativeToReference: { vonMises: 0, principal: 10 / 110, displacement: 0 },
+    peakShiftMm: 0,
     principalDeltaMPa: -10,
     principalReady: false,
     stressDeltaMPa: 0,
@@ -76,4 +85,66 @@ it('keeps mesh convergence independent of the boundary comparison', () => {
   trial.levels.forEach((l, i) => (l.metrics['max-von-mises'] = 100 + 10 * i));
   expect(trend(trial.levels).suspect).toBe(true);
   expect(stable(trial, 0.02)).toBe(false);
+});
+
+it('withholds a stationary peak under stalled refinement and distinguishes migration', () => {
+  const sample = (r: number, x: number) => ({
+    trace: [x, 0, 0, r, 105, -10, 0],
+    metrics: { 'max-von-mises': 100, 'max-displacement': 0.1 },
+    settings: { refinePeak: true, facetToleranceMm: 0 },
+  });
+  const run = {
+    levels: [sample(4, 0), sample(2, 0), sample(2, 0)],
+    status: { status: 'verified' },
+  } as unknown as StudyRun;
+  expect(trend(run.levels).steps).toEqual(['refined', 'stalled']);
+  expect(stable(run, 0.02)).toBe(false);
+  run.levels[2].trace![3] = 1;
+  expect(stable(run, 0.02)).toBe(true);
+  run.levels[2].trace![0] = 20;
+  expect(trend(run.levels).steps).toEqual(['refined', 'moved']);
+  expect(stable(run, 0.02)).toBe(false);
+});
+it.each(['yield', 'brittle'] as const)('checks both sides and equality of the %s limit', (mode) => {
+  for (const strength of [199, 200, 201]) {
+    const result = assess(
+      { ...s, mode, strength },
+      mode === 'yield' ? 100 : 75,
+      mode === 'yield' ? 125 : 100,
+      0,
+      true,
+    );
+    expect(result.factor).toBeCloseTo(strength / 100, 10);
+    expect(result.margin).toBeCloseTo(strength / 200 - 1, 10);
+    expect(result.result).toBe(strength < 200 ? '指定基準未達' : '指定基準内');
+  }
+});
+
+it('retains trials across level counts but invalidates them on material and tolerance changes', () => {
+  const { doc } = optimizationFixture();
+  const key = () => boundaryStudyKey(doc, doc.studies[0].id);
+  const baseline = key();
+  doc.mesh.facetToleranceMm = 0.3;
+  doc.studies[0].convergence.levels = 3;
+  expect(key()).toBe(baseline);
+  doc.studies[0].convergence.tolerance /= 2;
+  expect(key()).not.toBe(baseline);
+  doc.studies[0].convergence.tolerance *= 2;
+  doc.materials[0].youngsModulus *= 2;
+  expect(key()).not.toBe(baseline);
+});
+
+it('does not use a stationary sharp-edge plateau for strength even without explicit local refinement', () => {
+  const run = {
+    status: { status: 'verified' },
+    levels: [2, 1, 1].map((h) => ({
+      settings: { facetToleranceMm: 0 },
+      trace: [0, 0, 0, h, 10, 0, 0],
+      metrics: { 'max-von-mises': 10, 'max-displacement': 0.5 },
+      boundaryAudit: { misesEdge: { distanceMm: 0, angleDeg: 270, vertices: [1, 2] } },
+    })),
+  } as unknown as StudyRun;
+  expect(trend(run.levels)).toMatchObject({ nearCorner: true, unresolved: true });
+  expect(stable(run, 0.02)).toBe(false);
+  expect(compareBoundaries([run], 0.02)[0].stressDeltaMPa).toBeNull();
 });

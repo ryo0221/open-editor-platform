@@ -28,6 +28,13 @@ import {
 
 /** How the Host runs a study (its own Worker); `unavailable` says why it cannot here. */
 export interface SimulationRunner {
+  supportsIndependent?: boolean;
+  stepSolve?: (
+    id: string,
+    progress: (p: RunProgress) => void,
+    signal: AbortSignal,
+    compare?: boolean,
+  ) => Promise<StudyRun>;
   unavailable?: string;
   /** The kernel, mesher and solver builds a run would use now, when they are known. */
   builds?: StudyRun['builds'];
@@ -52,7 +59,7 @@ export interface SimulationRunner {
      * VS4d: `yawDeg` runs a wind-tunnel study at that yaw instead of its own (one run of a yaw
      * sweep; the document is not changed, see `aeroAtYaw`).
      */
-    options?: { onHost?: boolean; yawDeg?: number },
+    options?: { onHost?: boolean; yawDeg?: number; independent?: boolean },
   ): { result: Promise<StudyRun>; cancel(): void };
 }
 

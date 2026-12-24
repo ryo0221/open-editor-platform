@@ -6,7 +6,7 @@ import {
   type MeshReport,
   type MesherSettings,
 } from '@editor-platform/fem-mesher';
-import { tet10Edges, tetShape, shapeQualityMin } from '@editor-platform/geometry-fem';
+import { femVolume, tet10Edges, tetShape, shapeQualityMin } from '@editor-platform/geometry-fem';
 
 type Tet = [number, number, number, number];
 const sub = (a: Vec3, b: Vec3) => a.map((x, i) => x - b[i]) as Vec3;
@@ -97,8 +97,17 @@ export function conditionFacets(
   settings: MesherSettings,
   mesh: (s: CadAnalysisSurface, settings: MesherSettings) => MeshReport,
 ) {
-  const { vertices: p, triangles: f } = shell;
+  const p = shell.vertices;
   const { tags, chains } = sourceFaces(s, shell);
+  const { faces: f, swaps } =
+    tolerance === 0
+      ? planarFlips(shell, new Set(tags.flatMap((tag, i) => (protectedTags.has(tag) ? [i] : []))))
+      : { faces: shell.triangles, swaps: [] };
+  for (const { before, after } of swaps) {
+    const index = chains.findIndex(([a, b]) => before.includes(a) && before.includes(b));
+    if (index < 0) throw Error('facet-chain');
+    chains[index] = after;
+  }
   const locked = new Set(f.filter((_, i) => protectedTags.has(tags[i])).flat());
   const inc = p.map(() => [] as number[]);
   f.forEach((t, i) => t.forEach((j) => inc[j].push(i)));
@@ -116,7 +125,7 @@ export function conditionFacets(
   };
   for (let it = 0; it < 8; it++) {
     for (let i = 0; i < p.length; i++) {
-      if (locked.has(i)) continue;
+      if (!tolerance || locked.has(i)) continue;
       const score = () => Math.min(...inc[i].map(tri));
       let best = score();
       if (best > 0.22) continue;
@@ -173,7 +182,7 @@ export function conditionFacets(
         .sort((a, b) => qual[a] - qual[b]);
     if (!bad.length) break;
     for (const j of new Set(bad.flatMap((i) => tet[i]))) {
-      if (locked.has(j)) continue;
+      if (locked.has(j) || (!tolerance && j < p.length)) continue;
       const base = q[j],
         min = () => Math.min(...star[j].map(quality));
       let best = base,
@@ -205,7 +214,7 @@ export function conditionFacets(
   // vertex displacement bounds the deviation over the entire surface.
   const target = facetVolume(shell),
     current = () => facetVolume({ vertices: q, triangles: f });
-  for (let it = 0; it < 3; it++) {
+  for (let it = 0; tolerance && it < 3; it++) {
     const grad = inc.map(
       (fs, i): Vec3 =>
         locked.has(i)
@@ -248,6 +257,7 @@ export function conditionFacets(
     deviation,
     worst,
     protectedCount,
+    swaps,
     delta,
     target,
     surface,
@@ -365,4 +375,202 @@ export function refineFacets(
     },
     'tet10',
   );
+}
+// Only free, exactly coplanar facets may exchange diagonals. Preserve all
+// protected triangles and keep original facet indices grouped for audit.
+export function planarFlips(shell: FacetShell, locked: Set<number>) {
+  const p = shell.vertices,
+    faces = shell.triangles.slice();
+  const edges = new Map<string, number>();
+  const register = (i: number) =>
+    faces[i].forEach((a, k) => edges.set(a + ',' + faces[i][(k + 1) % 3], i));
+  faces.forEach((_, i) => register(i));
+  const swaps: { pair: number[]; before: number[]; after: number[] }[] = [];
+  const score = (t: Vec3) =>
+    norm(normal(t, p)) / t.reduce((sum, x, k) => sum + dist(p[x], p[t[(k + 1) % 3]]) ** 2, 0);
+  for (let round = 0; round < 16; round++) {
+    const count = swaps.length;
+    for (const [i, t] of faces.entries()) {
+      if (locked.has(i)) continue;
+      for (let k = 0; k < 3; k++) {
+        const a = t[k],
+          b = t[(k + 1) % 3],
+          c = t[(k + 2) % 3],
+          j = edges.get(b + ',' + a);
+        if (j === undefined || locked.has(j)) continue;
+        const other = faces[j],
+          d = other.find((x) => x !== a && x !== b)!;
+        const n = normal(t, p);
+        if (
+          edges.has(c + ',' + d) ||
+          dot(n, sub(p[d], p[a])) !== 0 ||
+          dot(n, normal(other, p)) <= 0
+        )
+          continue;
+        const u: Vec3 = [c, a, d],
+          v: Vec3 = [d, b, c];
+        if (
+          dot(n, normal(u, p)) <= 0 ||
+          dot(n, normal(v, p)) <= 0 ||
+          Math.min(score(u), score(v)) <= Math.min(score(t), score(other)) + 1e-10
+        )
+          continue;
+        edges.delete(a + ',' + b);
+        edges.delete(b + ',' + a);
+        faces[i] = u;
+        faces[j] = v;
+        register(i);
+        register(j);
+        swaps.push({ pair: [i, j], before: [a, b], after: [c, d] });
+        break;
+      }
+    }
+    if (swaps.length === count) break;
+  }
+  return { faces, swaps };
+}
+
+/** Offline constrained mesh, generated from a verified facet feature. The
+ * Host is responsible for authenticating the archive before passing it on. */
+export interface FacetReference {
+  sourceHash?: string;
+  shell: FacetShell;
+  protected: number[];
+  levels: {
+    nodes: number[];
+    boundary: number;
+    triangles: number[];
+    tags: number[];
+    tets: number[];
+    planeErrorMm: number;
+    areaErrorMm2: number;
+  }[];
+}
+export function referenceReport(
+  input: FacetReference,
+  level: number,
+  s: CadAnalysisSurface,
+  shell: FacetShell,
+  protectedTags: Set<number>,
+) {
+  const { tags } = sourceFaces(s, shell);
+  if (
+    JSON.stringify([input.shell.vertices, input.shell.triangles]) !==
+    JSON.stringify([shell.vertices, shell.triangles])
+  )
+    throw Error('reference-source');
+  const locked = new Set(input.protected);
+  if (tags.some((tag, i) => protectedTags.has(tag) && !locked.has(i)))
+    throw Error('reference-target');
+  const l = input.levels[level];
+  if (
+    !l ||
+    !(
+      l.planeErrorMm >= 0 &&
+      l.planeErrorMm <= 1e-9 &&
+      l.areaErrorMm2 >= 0 &&
+      l.areaErrorMm2 <= 1e-8
+    )
+  )
+    throw Error('reference-boundary');
+  const { nodes, boundary, triangles, tets } = l;
+  if (
+    !Number.isSafeInteger(boundary) ||
+    boundary < 4 ||
+    boundary > nodes.length / 3 ||
+    !nodes.every(Number.isFinite) ||
+    nodes.length % 3 ||
+    tets.length % 4 ||
+    triangles.length !== l.tags.length * 3 ||
+    ![tets, triangles, l.tags].every((a) =>
+      a.every((n) => Number.isSafeInteger(n) && n >= 0 && n < 2147483647),
+    )
+  )
+    throw Error('reference-data');
+  const points = new Float64Array(nodes);
+  const faces = Uint32Array.from(l.tags, (i) => tags[i]);
+  const areas = new Map<number, number>();
+  for (const [k, j] of l.tags.entries()) {
+    if (tags[j] === undefined) throw Error('reference-tag');
+    const t = shell.triangles[j],
+      n = unit(normal(t, shell.vertices)),
+      o = shell.vertices[t[0]];
+    const v = triangles.slice(3 * k, 3 * k + 3).map((i) => point(points, i));
+    if (v.some((x) => Math.abs(dot(n, sub(x, o))) > 1e-9)) throw Error('reference-plane');
+    const area = dot(n, cross(sub(v[1], v[0]), sub(v[2], v[0]))) / 2;
+    if (!(area > 0)) throw Error('reference-winding');
+    if (locked.has(j)) {
+      for (const x of v)
+        for (let i = 0; i < 3; i++) {
+          const a = shell.vertices[t[i]],
+            b = shell.vertices[t[(i + 1) % 3]];
+          if (dot(n, cross(sub(b, a), sub(x, a))) < -1e-8) throw Error('reference-target-point');
+        }
+      areas.set(j, (areas.get(j) ?? 0) + area);
+    }
+  }
+  for (const j of locked)
+    if (!(Math.abs((areas.get(j) ?? 0) - s.measures.faceAreas[tags[j]]) < 1e-8))
+      throw Error('reference-target-area');
+  const surface = {
+    points: points.slice(0, boundary * 3),
+    triangles: new Uint32Array(triangles),
+    faces,
+    shapeFaces: s.shapeFaces,
+    shapeEdges: 0,
+    edges: { offsets: new Uint32Array([0]), nodes: new Uint32Array() },
+  };
+  checkSurface(surface);
+  const report = assembleReport(
+    surface,
+    {
+      points,
+      triangles: new Int32Array(triangles),
+      triangleFaces: new Int32Array(faces),
+      tets: new Int32Array(tets),
+    },
+    'tet10',
+  );
+  if (
+    !(Math.abs(femVolume(report.mesh) - facetVolume(shell)) < 1e-8 * Math.abs(facetVolume(shell)))
+  )
+    throw Error('reference-volume');
+  return report;
+}
+
+/** Closest re-entrant edge of a closed, outward oriented faceted solid.
+ * Measure the distance to the segment, not to its infinite extension.
+ * A sharp corner is a diagnostic, not by itself proof of singularity. */
+export function nearestReentrant(shell: FacetShell, point: Vec3) {
+  const p = shell.vertices;
+  const normals = shell.triangles.map((t) => unit(normal(t, p)));
+  const owner = new Map<string, number>();
+  let best: { vertices: [number, number]; angleDeg: number; distanceMm: number } | undefined;
+  for (const [i, t] of shell.triangles.entries()) {
+    for (let k = 0; k < 3; k++) {
+      const a = t[k],
+        b = t[(k + 1) % 3],
+        j = owner.get(b + ',' + a);
+      if (j === undefined) {
+        owner.set(a + ',' + b, i);
+        continue;
+      }
+      const e = sub(p[b], p[a]);
+      const angleDeg =
+        180 -
+        (Math.atan2(dot(unit(e), cross(normals[i], normals[j])), dot(normals[i], normals[j])) *
+          180) /
+          Math.PI;
+      if (!(angleDeg > 180 + 1e-6)) continue;
+      const s = Math.min(1, Math.max(0, dot(sub(point, p[a]), e) / dot(e, e)));
+      const distanceMm = dist(point, add(p[a], mul(e, s)));
+      if (
+        !best ||
+        distanceMm < best.distanceMm - 1e-10 ||
+        (Math.abs(distanceMm - best.distanceMm) <= 1e-10 && angleDeg > best.angleDeg)
+      )
+        best = { vertices: [Math.min(a, b), Math.max(a, b)], angleDeg, distanceMm };
+    }
+  }
+  return best;
 }

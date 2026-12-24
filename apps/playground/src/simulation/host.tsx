@@ -1,3 +1,7 @@
+import {stepSource,solveStep} from './step-study';
+import {GradedPanel} from './graded-panel';
+import {importedAnalysisFaces} from './import-faces';
+import { decodeBytes } from '../cad/resources';
 import {OptimizationPanel} from './optimization-panel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cadContentHash, type CadDocument } from '@editor-platform/cad-core';
@@ -64,6 +68,7 @@ function useSourceShape(
   content: CadDocument | undefined,
   bodyId: string,
   featureId: string | undefined,
+  assets: Map<string,Uint8Array>,
 ): SimulationShape | undefined {
   const hash = content ? cadContentHash(content) : undefined;
   const [shape, setShape] = useState<{ key: string; shape: SimulationShape }>();
@@ -81,8 +86,9 @@ function useSourceShape(
     const port = new WorkerKernelPort({
       spawn: () => new KernelWorker() as never,
       build: resolved.build,
+      assets: hash=>assets.get(hash),
       onMeshes: (h, m) => {
-        if (h === hash) meshes = m;
+        if (h === hash) meshes = m.map(item=>({...item,topology:importedAnalysisFaces(content,item.bodyId,item.topology)}));
       },
     });
     port
@@ -240,7 +246,8 @@ export default function SimulationHost({
   const body = kept?.bodies.find((b) => b.id === doc.source.bodyId);
   const at = cad?.versions.findIndex((v) => v.versionId === doc.source.versionId) ?? -1;
   // The CAD Artifact may since be renamed, changed or deleted: the kept version still evaluates.
-  const shape = useSourceShape(kept, doc.source.bodyId, body?.resultFeatureId);
+  const assets = useMemo(()=>new Map((current?.cadResources??[]).filter(r=>kept?.assets.some(a=>a.sha256===r.sha256)).map(r=>[r.sha256,decodeBytes(r.bytes)])),[kept,current?.cadResources]);
+  const shape = useSourceShape(kept, doc.source.bodyId, body?.resultFeatureId,assets);
   const cadName = cad && at >= 0 ? `${cad.name} · v${at + 1}` : 'A saved 3D CAD version';
   // A number field being typed in is pending at the Host's boundaries (save, export, switch).
   // Stable, as re-registering a dirty boundary changes the Host snapshot.
@@ -279,7 +286,7 @@ export default function SimulationHost({
     if (shared || !choice || !latest) return 'The version is no longer available.';
     if (readOnlyNow.current) return 'The analysis is read only.';
     // Kept first, so the edit that names it is never saved without it.
-    if (!(await persistRecord(stageSimulationSource(latest, choice.content))))
+    if (!(await persistRecord(stageSimulationSource(latest, choice.content,choice.cadResources))))
       return 'The version could not be kept with the analysis.';
     // CR5e (Codex on #977): a thickness stays only on a body still a sheet in the version.
     const stale = (doc.sheets ?? []).filter(
@@ -311,7 +318,10 @@ export default function SimulationHost({
   // R3e-4c: each run is its own Worker with the kernel and Netgen builds; cancel terminates it.
   // R3f-3: a Host run asks the Worker to cancel the Host job first, then terminates it.
   const kernel = kept ? analysisKernel(kept) : { code: 'source-not-kept' };
+  const step=!shared&&kept?stepSource(kept,doc.source.bodyId,assets):undefined;
   const runner: SimulationRunner = {
+    stepSolve:step?(id,progress,signal,compare)=>solveStep(step,doc,id,progress,signal,compare):undefined,
+    supportsIndependent: true,
     unavailable: !kept
       ? 'the analysed version is not kept'
       : 'code' in kernel
@@ -372,13 +382,14 @@ export default function SimulationHost({
         return { result: Promise.reject(new Error('unavailable')), cancel: () => {} };
       }
       const request: StudyRunRequest = {
+        independent:options?.independent,
         type: 'run',
         // VS4d: one run of a yaw sweep takes the study at that yaw.
         doc:
           options?.yawDeg === undefined
             ? session.content
             : aeroAtYaw(session.content, studyId, options.yawDeg),
-        cad: kept,
+        cad: kept, assets,
         cadContentHash: session.content.source.contentHash,
         studyId,
         table: shape.mesh.topology,
@@ -435,11 +446,11 @@ export default function SimulationHost({
       optimizationPanel={!shared&&!readOnly&&kept&&current&&cad&&at>=0?study=>{
        const hash=simulationContentHash(doc);
        const saved=[...current.versions].reverse().find(v=>v.contentHash===hash);
-       return <OptimizationPanel key={[hash,study.id,saved?.versionId].join('/')} study={study} base={{cad:kept,analysis:doc,analysisId:current.id,analysisVersion:saved?.versionId??''}} openCad={openCad}
+       return <><GradedPanel cad={kept} bodyId={doc.source.bodyId} /><OptimizationPanel key={[hash,study.id,saved?.versionId].join('/')} study={study} base={{cad:kept,analysis:doc,analysisId:current.id,analysisVersion:saved?.versionId??''}} openCad={openCad}
         unavailable={runner.unavailable} spawn={()=>new StudyWorker()} request={'code' in kernel||!mesher||shape?.status!=='ok'?undefined:{
-         type:'run',doc,cad:kept,cadContentHash:doc.source.contentHash,studyId:study.id,table:shape.mesh.topology,kernel:kernel.build,
+         type:'run',doc,cad:kept,assets,cadContentHash:doc.source.contentHash,studyId:study.id,table:shape.mesh.topology,kernel:kernel.build,
          mesher:{...mesher,moduleUrl:new URL(mesher.moduleUrl,location.href).href,wasmUrl:new URL(mesher.wasmUrl,location.href).href}
-        }}/>;
+        }}/></>;
       }:undefined}
     />
   );

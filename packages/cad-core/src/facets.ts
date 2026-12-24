@@ -12,13 +12,22 @@ export interface FacetShell {
 /** Validate before allocating OCCT objects. A closed shell has exactly two
  * opposite uses of every edge and a single connected fan at every vertex. */
 export function facetProblem(shell: FacetShell, singleBody = false): string | undefined {
+  return checkShell(shell, singleBody, 8192);
+}
+
+/** Preflight the larger reconstruction input without relaxing the CAD storage limit. */
+export function reductionInputProblem(shell: FacetShell) {
+  return checkShell(shell, false, 65536);
+}
+
+function checkShell(shell: FacetShell, singleBody: boolean, limit: number) {
   const { vertices, triangles } = shell;
   if (
     !Array.isArray(vertices) ||
     !Array.isArray(triangles) ||
     triangles.length < 4 ||
-    triangles.length > 8192 ||
-    vertices.length > 8192
+    triangles.length > limit ||
+    vertices.length > limit
   )
     return 'facet-count';
   if (

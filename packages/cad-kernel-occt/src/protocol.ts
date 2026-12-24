@@ -181,6 +181,8 @@ export interface CadAnalysisSurfaceRequest {
   /** Chordal deflection of the kernel's triangulation (mm). */
   deflectionMm: number;
   angularDeflectionRad?: number;
+  /** Distribute face-interior points before bisecting long triangles. */
+  seedFaces?: boolean;
   /** R3d-2b: the longest a surface triangle edge may be (mm); none keeps the kernel's triangles. */
   maxEdgeMm?: number;
   /**
