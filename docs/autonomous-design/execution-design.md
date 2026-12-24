@@ -1,6 +1,6 @@
 # AI自律設計デモ：設計記録の共通仕様と設計実行（トラックB）の設計
 
-設計の版 4（Codexレビュー1回目と Ryo の設計レビュー2回を反映）、2026-12-24 JST。元の main は `ca0d5fb`。対象は #302 のうち #303（B・C共通）と #304〜#307（トラックB）。
+設計の版 5（Codexレビュー3回と Ryo の設計レビュー2回を反映）、2026-12-24 JST。元の main は `ca0d5fb`。対象は #302 のうち #303（B・C共通）と #304〜#307（トラックB）。
 この文書は提案段階で、実装はまだ無い。採用後の約束は実装の段ごとに契約文書へ移す。
 比較表示・履歴再生・採用（#308・#309、トラックC）は 同じディレクトリの `comparison-history-design.md`、通しの検証（#310）は別の作業。
 
@@ -191,7 +191,9 @@ interface DesignEvaluation {
     | 'solve-failed'
     | 'geometry-rejected'
     | 'cancelled'
-    | 'budget-exceeded';
+    | 'budget-exceeded'
+    | 'host-failed'
+    | 'started';
   reasons: string[]; // 保留・失敗の理由コード（§5.2）
   run?: SimulationRunRecord; // 実行記録（既存の型のまま）。実求解の `evaluated` では必須
   measures: Record<MeasureName, { value: number | null; unit: 'kg' | 'mm' | 'MPa' | '1' }>;
@@ -224,11 +226,13 @@ interface DesignEvaluation {
 | `fail`  | 未達       | `evaluated` で、全制約の実測値があり、1つ以上満たさない                                            |
 | `hold`  | 保留       | `held`（未収束・品質不足・特異点の疑い・面の対応が曖昧・強度の適用外など）。値があっても推薦しない |
 | `error` | 解析失敗   | `solve-failed`・`geometry-rejected`                                                                |
-| `null`  | 判定なし   | `cancelled`・`budget-exceeded`（結果ではなく、実行が終わらなかった記録）                           |
+| `null`  | 判定なし   | `cancelled`・`budget-exceeded`・`host-failed`・`started`（結果ではなく、実行が終わらなかった記録） |
 
 - 降伏安全率 = `yieldMPa` ÷ 最終段の最大ミーゼス応力。応力が収束確認の対象でない、または未収束なら `null`。
 - 質量 = OCCTで測った候補の体積（mm³）× `densityKgM3` × 1e-9。
-- 評価の `status` のうち `evaluated`・`held`・`solve-failed`・`geometry-rejected` を**終わった評価**、`cancelled`・`budget-exceeded` を**終わらなかった試行**と呼ぶ。
+- 評価の `status` のうち `evaluated`・`held`・`solve-failed`・`geometry-rejected` を**終わった評価**、`cancelled`・`budget-exceeded`・`host-failed`・`started` を**終わらなかった試行**と呼ぶ。
+  `started` は解析に出す前に書く予約で、終わったときに同じ評価IDの行を1回だけ最終の状態に書き換える。落ちた実行は `started` のまま残る。それ以外の行は書き換えない。
+- 使った評価回数 `evaluationsUsed(record)` は、今の `judgingHash` を持つ行（終わった評価と終わらなかった試行の両方）の数。`limits.evaluations` と比べる値はこれだけで、Hostの別の集計に頼らない。
 - **現在の評価**は、その世代の終わった評価のうち、`inputHash` が今の要求・基準・候補から計算した値と一致する最後の1件。
   無ければ `currentEvaluation(record, generationId)` は `undefined` を返す。条件を変えると古い評価は記録に残るが現在の評価ではなくなる（失効）。
   終わらなかった試行は現在の評価にならず、前回の現在の評価をそのまま維持する。試行は実行履歴として記録に残り、`lastAttempt(record, generationId)` で取消・上限を表示できる。
@@ -434,20 +438,29 @@ L字ブラケット（単一部品、アルミ）。底板に取付穴2つ、立
 
 ## 5. 連続実行（#306）
 
-### 5.1 実行の口
+### 5.1 分担：実行の順序づけはHost、記録の遷移は package
 
-`simulation` に headless の `runDesignGenerations(record, base, environment, options)` を置く。Reactを使わない。
+世代をまたぐ実行の順序、並列数、取消、上限の適用、再試行、再開は Host の仕事にする（[AGENTS.md](../../AGENTS.md) の「実行の順序づけはHost」。既存の `optimizeCad` も
+スケジュール・再試行・取消・費用をHostに任せている）。package は1候補の評価と、設計記録の純粋な遷移だけを持つ。
 
-- 入力は確認済みの設計記録と、評価する世代ID（省略時は現在の評価が無い世代）。確認済みでなければ拒否する。
-- 世代ごとに、候補の生成 → 形状検査（§4.2）→ 解析（メッシュ・求解・反力・品質・収束）→ 判定、の順に進める。
+| 置き場所                  | もの                                                                                                                                                                                                                                                               |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `simulation-core`（純粋） | `nextDesignWork(record, resolved, request)`: 次に評価すべき世代IDの並びを返す（§5.3 の規則）。確認済みでなければ拒否                                                                                                                                               |
+| `simulation-core`（純粋） | `beginDesignAttempt(record, generationId, request)`: `started` の行を足した記録を返す。`evaluationsUsed` が上限なら `budget-exceeded` の行を足して返す                                                                                                             |
+| `simulation-core`（純粋） | `finishDesignAttempt(record, evaluationId, outcome)`: その行を最終の状態（`evaluated`・`held`・`solve-failed`・`geometry-rejected`・`cancelled`・`budget-exceeded`・`host-failed`）にし、判定を付けた記録を返す                                                    |
+| `simulation`（1候補）     | `inspectDesignGeometry`（§4.2）、`evaluateDesignCandidate`（下記）。どちらも1候補だけを扱い、繰り返しを持たない                                                                                                                                                    |
+| Host（Playground）        | 実行の繰り返し `apps/playground/src/simulation/design-runner.ts`: `nextDesignWork` → 世代ごとに `beginDesignAttempt` → 保存 → 形状検査 → 解析 → `finishDesignAttempt` → 保存。取消（`AbortSignal`）、1件あたりの時間、並列数、Host側の失敗の再試行、進捗表示を持つ |
+
+- Hostは `started` を保存してから解析に出す。こうすると、再読込や再開の後でも使った回数が記録から分かり、再開を繰り返しても上限を超えない。
+- Host側の一時的な失敗は `host-failed` で終える。再試行は新しい行（新しい評価ID）で、1回ずつ上限に数える。
+- 進捗は Host の実行が `{ generationId, stage, level? }`（`stage`: `geometry`・`mesh`・`solve`・`checks`・`judge`）として画面に出す。
+- 基準のCAD・解析は読むだけ。候補は複製に適用する。採用は §2.7 の経路だけ。
+- トラックCの「再評価」は、Playground のこの実行に `mode: 'reevaluate'` の依頼を渡す。ほかのHostは同じ package の関数で自分の実行を組む。
 - 解析は `evaluateDesignCandidate(request, table, environment)`（`simulation`、新規）が `runStudy` を直接呼ぶ。引数は既存の `evaluateOptimizationCandidate` と同じで、
   戻り値に `runStudy` の結果（各段の値、検査、`verified`/`reference`、失敗コード）を残す。既存の関数は `verified` 以外を `unavailable` にまとめて結果を捨てるため、
   保留と求解失敗を分けられず、参考値も残せない。同じ解析を2回実行しない。
 - 結果の対応: 失敗コードが `host` なら再試行可能。それ以外の失敗（メッシュ・解法）は `solve-failed`。失敗が無く `reference` なら `held` で、実行記録と値を参考として残す。
   `verified` なら `evaluated`。`verified` の実行記録は既存の `recordRunOp` と同じ形にし、§2.7 の写しが既存の検査を通るようにする。
-- 1世代終わるたびに評価を追記した新しい設計記録を返し、Hostが保存する。進捗は `onProgress({ generationId, stage, level? })` で通知する
-  （`stage`: `geometry`・`mesh`・`solve`・`checks`・`judge`）。
-- 基準のCAD・解析は読むだけ。候補は複製に適用する。採用は §2.7 の経路だけ。
 
 ### 5.2 結果の区別
 
@@ -458,13 +471,14 @@ L字ブラケット（単一部品、アルミ）。底板に取付穴2つ、立
 | 解法・メッシュが失敗                                                       | `solve-failed`      | 解析失敗  | —                                                            |
 | 形状不成立                                                                 | `geometry-rejected` | 解析失敗  | —                                                            |
 | 利用者の取消（`AbortSignal`）                                              | `cancelled`         | なし      | 取消後は次の世代を始めない。再開でその世代をもう一度実行する |
-| 評価回数・1件あたりの時間の上限                                            | `budget-exceeded`   | なし      | 上限を変えて再開できる                                       |
+| 評価回数・1件あたりの時間の上限                                            | `budget-exceeded`   | なし      | 上限を変えて再開できる。使った回数は記録に残る               |
 | 要求・基準・解析条件の変更                                                 | （追記しない）      | —         | 既存の評価は失効。再評価が必要                               |
-| Host側の一時的な失敗（`retryable`）                                        | 記録しない          | —         | Hostが再試行。回数は上限に数える                             |
+| Host側の一時的な失敗（`runStudy` の失敗コード `host`）                     | `host-failed`       | なし      | Hostが新しい試行で再試行する。1回ずつ上限に数える            |
+| 実行中にHostが落ちた                                                       | `started` のまま    | なし      | 上限に数える。再開でその世代をもう一度実行する               |
 
 ### 5.3 再開・再送・再評価
 
-`runDesignGenerations` の `options` は `{ requestId, mode: 'resume' | 'reevaluate', generationIds?, signal? }`。`requestId` はHostが実行依頼ごとに発行する。
+実行依頼 `request` は `{ requestId, mode: 'resume' | 'reevaluate', generationIds? }`。`requestId` はHostが実行依頼ごとに発行する。`nextDesignWork` が次の表のとおりに対象を決める。
 
 | 場合                                                           | 動作                                                                                                                                                                   |
 | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -477,7 +491,9 @@ L字ブラケット（単一部品、アルミ）。底板に取付穴2つ、立
 
 ### 5.4 試験
 
-- 単体: 進捗の順序、取消後に次を出さない、上限変更後の再開・同じ依頼の再送・同条件の明示の再評価（それぞれ別の試験）、再評価の取消で前回の評価が残る、未収束の値を保留として残す、求解失敗との区別、上限、`retryable`、失効した評価を使わない、再開で重複実行しない、基準CADのハッシュが実行前後で同じ。
+- 単体（package の遷移）: 確認済みでない記録の拒否、`started` の予約と1回だけの確定、使った回数が再読込後も同じ、`host-failed` と落ちた実行を上限に数える、再開を繰り返しても上限を超えない、
+  上限変更後の再開・同じ依頼の再送・同条件の明示の再評価（それぞれ別の試験）、再評価の取消で前回の評価が残る、未収束の値を保留として残す、求解失敗との区別、失効した評価を使わない、再開で重複実行しない。
+- Host の実行（Playground の単体・E2E）: 進捗の順序、取消後に次を出さない、1件あたりの時間の上限、基準CADのハッシュが実行前後で同じ。
 - 実カーネル（`*.kernel.test.ts`）: ブラケットの1候補を、手動の `runStudy` と同じ条件で実行した値（変位・応力・反力・各段の要素寸法）と照合する。
   途中に解析失敗の世代を挟む記録から `toOptimizationStudy` → `createOptimizationArtifact` → `prepareOptimization` が通り、点の番号が `studyPointIndex` と合う。
 
@@ -511,11 +527,14 @@ L字ブラケット（単一部品、アルミ）。底板に取付穴2つ、立
 | 停止の理由 `StopReason` | 条件                                                                                                  |
 | ----------------------- | ----------------------------------------------------------------------------------------------------- |
 | `generation-limit`      | 世代数が `limits.generations` に達した                                                                |
-| `evaluation-limit`      | 評価回数が `limits.evaluations` に達した                                                              |
+| `evaluation-limit`      | `evaluationsUsed(record)`（§2.6）が `limits.evaluations` に達した                                     |
 | `duplicate`             | 検証で拒否された提案（重複・範囲外・形式違反）が続けて3回                                             |
 | `no-improvement`        | 続けて2世代、改善が無い（未達の間は制約違反の合計が減らない。適合後は最軽量の質量が0.5%以上減らない） |
 | `cancelled`             | 利用者の取消                                                                                          |
 | `proposer-unavailable`  | 提案器が使えない・失敗した                                                                            |
+
+反復の繰り返しも Host の実行（§5.1 の `design-runner.ts`）が持つ。package は純粋関数だけを出す: `validateProposal`、検証済みの提案から世代を足す `addProposedGeneration(record, proposal)`、
+記録だけから停止の理由を決める `designStopReason(record)`（`cancelled` と `proposer-unavailable` はHostが渡す）。
 
 停止後、`recommendDesign` が適合の最軽量を返す。適合が1つも無ければ「適合案なし」と理由（どの制約が最も近かったか）を示し、未達・保留の案を推薦しない。
 停止の閾値（3回、2世代、0.5%）は初期値で、要求の `limits` と同じ場所で変えられるようにするかは実装時に決める。
@@ -540,7 +559,7 @@ L字ブラケット（単一部品、アルミ）。底板に取付穴2つ、立
 - B1 を最初に出す。トラックCは B1 の合成例で先行開発する。
 - 各段は、契約（データ・API）を `docs/autonomous-design/` の契約文書に、結果を `docs/verification/autonomous-design/` に書く。操作は [cad-optimization.md](../cad-optimization.md) に足す。
 - PRごとの試験は、変更に関わる単体試験・実カーネル試験と、関わるE2E（デスクトップ・モバイル幅）。
-- 触る場所: `simulation-core/src/design-record*.ts`、`simulation/src/design-*.ts(x)`、`cad-core` のフィクスチャ、`apps/playground/src/simulation/` の新しいパネル。
+- 触る場所: `simulation-core/src/design-record*.ts`（型・検証・判定・記録の遷移）、`simulation/src/design-*.ts`（1候補の形状検査と評価）、`apps/playground/src/simulation/design-runner.ts`（実行の繰り返し・提案の反復）、`cad-core` のフィクスチャ、`apps/playground/src/simulation/` の新しいパネル。
   既存の `optimization.ts`・`run.ts`・`assessment.ts` は読むだけ。`host.tsx` への差し込みは最小にし、トラックA（#292〜#300）・トラックCと同じ行を触らないようにする。
 
 ## 8. 未決事項
