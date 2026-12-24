@@ -115,6 +115,7 @@ function Host({ initial, problem }: { initial: Study; problem: string }) {
   }
   /** Show another study or version in a new session. */
   function open(next: Study, text: string) {
+    if (!attempt(() => inputs.flush())) return;
     artifact.current = next;
     setSession(new EditorSession(next.draft.content));
     setInputs(new EditorInputs());

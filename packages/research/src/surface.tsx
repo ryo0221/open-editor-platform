@@ -200,11 +200,14 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   const pressing = useRef(false);
   const afterPress = useRef<(() => void)[]>([]);
   useEffect(() => {
-    const end = () =>
+    const end = (event: Event) => {
+      // A field that loses the focus is the start of a press; only the window's own blur ends one.
+      if (event.type === 'blur' && event.target !== window) return;
       setTimeout(() => {
         pressing.current = false;
         for (const say of afterPress.current.splice(0)) say();
       });
+    };
     // A drag ends without a mouseup, and without a dragend when the drop moves its card away.
     const ends = ['mouseup', 'drop', 'dragend', 'keydown', 'blur'] as const;
     for (const type of ends) window.addEventListener(type, end, true);

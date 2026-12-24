@@ -49,6 +49,9 @@ export function TextField(props: TextFieldProps) {
     edits: (content) => {
       const text = pending.current;
       if (text === null || text === value) return [];
+      // The same number in another form, such as full-width digits, changes nothing.
+      if (numeric && text.trim() && value && Number(text.normalize('NFKC')) === Number(value))
+        return [];
       if (started.current !== value)
         return { reason: '内容が変わりました。Escで取り消して、もう一度入力してください' };
       const edits = props.edits(text);

@@ -1418,6 +1418,17 @@ test('two ends that are only valid together are confirmed together', async ({ pa
   await expect(max).toBeHidden();
 });
 
+/** A press as long as a person's, during which nothing may move. */
+async function press(page: Page, button: Locator) {
+  await button.scrollIntoViewIfNeeded();
+  const at = (await button.boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(120);
+  expect((await button.boundingBox())!.y).toBe(at.y);
+  await page.mouse.up();
+}
+
 test('the reason follows the refused field, and a press after it is not lost', async ({ page }) => {
   const { baseline, target } = await refusedBaseline(page);
   await target.fill('少し');
@@ -1434,7 +1445,7 @@ test('the reason follows the refused field, and a press after it is not lost', a
 
   // One press on a button below a field that is refused as it is left.
   await refusedBaseline(page);
-  await details(page).getByRole('button', { name: '指標 1 を削除' }).click();
+  await press(page, details(page).getByRole('button', { name: '指標 1 を削除' }));
   expect((await draft(page)).actions[0]!.measures).toHaveLength(0);
 
   // Text typed for a deleted entry goes with it, as one Undo step.
@@ -1496,4 +1507,38 @@ test('a proposal is not adopted over unfinished text', async ({ page }) => {
   await page.getByRole('button', { name: '提案を適用', exact: true }).click();
   await expect(hostStatus(page)).toHaveText('提案を適用しました');
   await expect(name).toHaveValue('提案');
+});
+
+test('a refused name does not swallow the press that follows it', async ({ page }) => {
+  const title = field(region(page, '調査の目的'), '調査名');
+  const sets = (await draft(page)).questionSets.length;
+  await title.fill('あ'.repeat(4001));
+  await press(page, region(page, '質問票').getByRole('button', { name: '質問票を追加' }));
+  await expect(region(page, '調査の目的').locator('[role=alert]')).toBeVisible();
+  expect((await draft(page)).questionSets).toHaveLength(sets + 1);
+});
+
+test('the same number in another form is not an edit', async ({ page }) => {
+  const { baseline } = await refusedBaseline(page);
+  for (const same of ['３', '3.0']) {
+    await baseline.fill(same);
+    await baseline.press('Enter');
+    await expect(baseline).toHaveValue('3');
+    await expect(undo(page)).toBeDisabled();
+  }
+  await baseline.fill('４');
+  await baseline.press('Enter');
+  await expect(baseline).toHaveValue('4');
+  await expect(undo(page)).toBeEnabled();
+});
+
+test('restoring a version waits for refused text', async ({ page }) => {
+  await save(page, 1);
+  const name = field(region(page, '質問票'), '質問票の名前');
+  await name.fill('あ'.repeat(4001));
+  await (await menu(page)).getByRole('button', { name: '第1版に戻す' }).click();
+  await expect(hostError(page)).toContainText('質問票の名前');
+  await expect(name).toHaveValue('あ'.repeat(4001));
+  await name.press('Escape');
+  await restore(page, 1);
 });
