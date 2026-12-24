@@ -28,6 +28,8 @@ export function ShellPreview({
         .map((x) => x.toFixed(2))
         .join(',');
     };
+    const thin = new Set(thickness?.thin),
+      unknown = new Set(thickness?.unknown);
     const faces = shell.triangles.flatMap((face, index) => {
       const [a, b, c] = face.map((i) => points[i]);
       const u = b.map((x, k) => x - a[k]),
@@ -44,9 +46,9 @@ export function ShellPreview({
         {
           z: a[2] + b[2] + c[2],
           path: face.map(project).join(' '),
-          fill: thickness?.thin.includes(index)
+          fill: thin.has(index)
             ? '#dc2626'
-            : thickness?.unknown.includes(index)
+            : unknown.has(index)
               ? '#eab308'
               : 'hsl(171 55% ' + Math.round(38 + light * 24) + '%)',
         },

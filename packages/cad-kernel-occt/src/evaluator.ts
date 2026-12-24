@@ -7413,7 +7413,9 @@ export async function evaluateCad(
                   : {}),
                 maxTriangles: analysisSurfaceTriangles,
                 // CR5e: a sheet's faces meshed one by one (`seedSurface`).
-                ...(sheet ? { seed: true } : {}),
+                ...(sheet || (options.analysisSurface.seedFaces && maxEdgeMm !== undefined)
+                  ? { seed: true }
+                  : {}),
               },
               preparation,
               idealised,

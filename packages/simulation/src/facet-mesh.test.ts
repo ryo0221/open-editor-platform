@@ -10,7 +10,7 @@ import {
   cornerVolume6,
 } from '@editor-platform/geometry-fem';
 import { optimizationFixture, validateSimulation } from '@editor-platform/simulation-core';
-import { conditionFacets, refineFacets } from './facet-mesh';
+import { nearestReentrant, conditionFacets, refineFacets, planarFlips } from './facet-mesh';
 
 function fixture() {
   const shell: FacetShell = {
@@ -110,4 +110,48 @@ it('bounds the persisted facet tolerance and allows disabling repair', () => {
       !(x >= 0 && x <= 0.3),
     );
   }
+});
+
+it('exchanges only planar, unprotected diagonals and leaves the CAD input unchanged', () => {
+  const shell: FacetShell = {
+    vertices: [
+      [0, 0, 0],
+      [3, 0, 0],
+      [3, 3, 0],
+      [0, 1, 0],
+    ],
+    triangles: [
+      [0, 1, 2],
+      [2, 3, 0],
+    ],
+  };
+  const copy = structuredClone(shell);
+  expect(planarFlips(shell, new Set()).swaps).toHaveLength(1);
+  expect(shell).toEqual(copy);
+  expect(planarFlips(shell, new Set([1])).swaps).toHaveLength(0);
+  shell.vertices[3][2] = 1e-7;
+  expect(planarFlips(shell, new Set()).swaps).toHaveLength(0);
+});
+
+it('distinguishes a re-entrant edge from an outward corner and clamps projection', () => {
+  const s: FacetShell = {
+    vertices: [
+      [0, 0, 0],
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ],
+    triangles: [
+      [0, 1, 2],
+      [1, 0, 3],
+    ],
+  };
+  expect(nearestReentrant(s, [2, 0, 0])).toEqual({
+    vertices: [0, 1],
+    angleDeg: 270,
+    distanceMm: 1,
+  });
+  expect(nearestReentrant(s, [0.5, 0, 0])?.distanceMm).toBe(0);
+  s.vertices[3][2] = -1;
+  expect(nearestReentrant(s, [0.5, 0, 0])).toBeUndefined();
 });

@@ -16,16 +16,19 @@ export const aeroSolverBuild = 'geometry-cfd';
 
 /** A verified Netgen build: the loader and the Wasm whose SHA-256 must be `buildHash`. */
 export interface FemMesherBuild {
+  referenceHash?: string;
   buildHash: string;
   moduleUrl: string;
   wasmUrl: string;
 }
 export interface StudyRunRequest {
   type: 'run';
+  independent?: boolean;
   candidate?: boolean;
   topology?: import('./reconstruction').TopologyOptions;
   doc: SimulationDocument;
   cad: CadDocument;
+  assets?: Map<string, Uint8Array>;
   cadContentHash: string;
   studyId: string;
   /** The source body's table from the Host's display evaluation of the same version. */

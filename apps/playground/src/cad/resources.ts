@@ -66,6 +66,7 @@ const key = (kind: string, sha256: string) => `${kind} ${sha256}`;
  */
 const contents = (record: StoredArtifact): { assets?: readonly CadAssetRef[] }[] => [
   ...([record.draft.content, ...record.versions.map((v) => v.content)] as CadDocument[]),
+  ...(record.kind === 'simulation' ? (record.simulationSources ?? []).map(s => s.content) : []),
   ...(record.kind === 'cad' ? cadPartClosure(record).reached.values() : []),
 ];
 /** The kinds of record that keep asset bytes beside their content. */

@@ -44,20 +44,30 @@ export function StrengthPanel({
   const boundary = comparison.at(-1);
   const boundaryReady =
     !adjusted ||
-    (boundary?.stressDeltaMPa != null &&
-      Math.abs(boundary.stressDeltaMPa) <=
-        tolerance * Math.abs(last?.metrics['max-von-mises'] ?? 0) &&
-      boundary.displacementDeltaMm != null &&
-      Math.abs(boundary.displacementDeltaMm) <=
-        tolerance * Math.abs(last?.metrics['max-displacement'] ?? 0));
+    (boundary?.relativeToReference.vonMises != null &&
+      boundary.relativeToReference.vonMises <= tolerance &&
+      boundary.relativeToReference.displacement != null &&
+      boundary.relativeToReference.displacement <= tolerance &&
+      (s.mode !== 'brittle' ||
+        (boundary.relativeToReference.principal != null &&
+          boundary.relativeToReference.principal <= tolerance)));
+  const reconstructed = doc.mesh.facetToleranceMm !== undefined;
+  const holds = [
+    ...(growth.suspect ? ['suspected-singularity'] : []),
+    ...(!reliable ? ['unverified-analysis'] : []),
+    ...(growth.unresolved ? ['unresolved-peak'] : []),
+    ...(!boundaryReady ? ['boundary-unverified'] : []),
+    ...(s.mode === 'brittle' && !boundary?.principalReady ? ['principal-unverified'] : []),
+    ...(s.mode === 'crack' && reconstructed ? ['unsupported-crack-geometry'] : []),
+    ...(!s.applicable ||
+    !s.source.trim() ||
+    !s.conditions.trim() ||
+    !(s.strength > 0 && s.required > 0)
+      ? ['material-unconfirmed']
+      : []),
+  ];
   const result = trace
-    ? assess(
-        s,
-        last!.metrics['max-von-mises']!,
-        trace[4],
-        trace[5],
-        reliable && boundaryReady && (s.mode !== 'brittle' || !!boundary?.principalReady),
-      )
+    ? assess(s, last!.metrics['max-von-mises']!, trace[4], trace[5], holds.length === 0)
     : undefined;
   const snapshot = {
     id,
@@ -66,6 +76,10 @@ export function StrengthPanel({
     source: doc.source,
     s,
     result,
+    builds: run?.builds,
+    holds,
+    tolerance,
+    relativeDenominator: 'absolute unadjusted reference; 0/0 = 0, nonzero/0 = unavailable',
     comparison: comparison.map((c, i) => ({ ...c, limit: rows[i].limit })),
     growth,
   };
@@ -103,6 +117,23 @@ export function StrengthPanel({
                 移動 {growth.drift[i - 1] ?? 0} mm · 最大 {l.metrics['max-von-mises']} MPa ·
                 ピーク位置の変位 {l.trace[6]} mm
               </p>
+              <p>
+                最大主応力 {l.trace[4]} MPa{' '}
+                {l.boundaryAudit?.principalPoint &&
+                  '位置 (' +
+                    l.boundaryAudit.principalPoint.map((x) => x.toPrecision(5)).join(', ') +
+                    ') mm'}
+              </p>
+              {[l.boundaryAudit?.misesEdge, l.boundaryAudit?.principalEdge].map(
+                (edge, k) =>
+                  edge && (
+                    <p key={k}>
+                      {k ? '最大主応力' : 'ミーゼス応力'}のピークから入り隅（辺{' '}
+                      {edge.vertices.join('–')}、内角 {edge.angleDeg.toFixed(2)}°）まで{' '}
+                      {edge.distanceMm.toPrecision(4)} mm
+                    </p>
+                  ),
+              )}
               <p>近傍 (x,y,z mm, σvM MPa)</p>
               {l.trace.slice(7).map(
                 (_, k) =>
@@ -121,19 +152,65 @@ export function StrengthPanel({
       <p>
         {growth.suspect
           ? '特異点の疑い。判定保留'
-          : reliable
-            ? '応力・変位は指定許容差内'
-            : '判定保留。細分化不足と特異点を区別できない場合があります。'}
+          : growth.unresolved
+            ? '局所細分化の停滞・ピーク移動または段階不足のため判定保留'
+            : reliable
+              ? '応力・変位は指定許容差内'
+              : '判定保留。細分化不足と特異点を区別できない場合があります。'}
       </p>
       <p>
         上限0 mmの収束解を基準に比較します。各実行後に比較に追加してから上限を変更してください。
       </p>
+      {growth.nearCorner && (
+        <p>
+          ミーゼス応力のピーク近傍に入り隅があります。応力特異性の有無は形状と細分化履歴から検討してください。
+        </p>
+      )}
+      {growth.steps.map((step, i) => (
+        <p key={i}>
+          段階 {i + 2} ·{' '}
+          {
+            {
+              moved: 'ピーク移動',
+              stalled: '局所寸法が停滞',
+              refined: '局所寸法が縮小',
+            }[step]
+          }{' '}
+          · 移動 {growth.drift[i].toPrecision(4)} mm
+        </p>
+      ))}
       {comparison.map((c, i) => (
         <p key={i}>
+          {(c.stressDeltaMPa !== null || c.displacementDeltaMm !== null) && (
+            <>
+              基準値に対する差（基準0で差がある場合は未評価）
+              {Object.entries(c.relativeToReference).map(([key, value]) => (
+                <span key={key}>
+                  {' '}
+                  {
+                    {
+                      vonMises: 'ミーゼス応力',
+                      displacement: '変位',
+                      principal: '最大主応力',
+                    }[key]
+                  }{' '}
+                  {value === null
+                    ? '未評価'
+                    : (value * 100).toFixed(3) +
+                      '% ' +
+                      (value <= tolerance ? '範囲内' : '許容差外')}
+                </span>
+              ))}{' '}
+              · ピーク移動{' '}
+              {c.peakShiftMm === null ? '未評価' : c.peakShiftMm.toPrecision(4) + ' mm'} ·{' '}
+            </>
+          )}
           上限 {rows[i].limit} mm · {c.status.status} ·{' '}
           {c.reason?.detail ?? c.levels.at(-1)?.checks.find((x) => x.name === 'quality')?.detail} ·{' '}
           {c.stressDeltaMPa === null
-            ? '境界の影響未評価'
+            ? c.displacementDeltaMm === null
+              ? '境界の影響未評価'
+              : `応力の境界影響は未評価、変位差 ${c.displacementDeltaMm} mm`
             : `ミーゼス応力差 ${c.stressDeltaMPa} MPa / 変位差 ${c.displacementDeltaMm} mm / 最大主応力差 ${c.principalDeltaMPa === null ? '未評価' : c.principalDeltaMPa + ' MPa'}`}
         </p>
       ))}
@@ -174,7 +251,9 @@ export function StrengthPanel({
           >
             <option value="yield">等方性延性材・初降伏（ミーゼス）</option>
             <option value="brittle">未き裂脆性材・最大主応力（引張）</option>
-            <option value="crack">中央貫通き裂板・モードI</option>
+            <option value="crack" disabled={reconstructed}>
+              中央貫通き裂板・モードI
+            </option>
           </select>
           {numeric(
             'strength',
@@ -184,6 +263,7 @@ export function StrengthPanel({
                 ? '破壊靱性 KIC'
                 : '引張強さ',
           )}
+          {reconstructed && <p>再構成立体には中央貫通き裂板の式を適用できません。</p>}
           {s.mode === 'crack' ? (
             <>
               <p>
@@ -200,7 +280,11 @@ export function StrengthPanel({
               aria-label="強度単位"
               value={s.unit}
               onChange={(e) =>
-                set({ ...s, applicable: false, unit: e.target.value as Strength['unit'] })
+                set({
+                  ...s,
+                  applicable: false,
+                  unit: e.target.value as Strength['unit'],
+                })
               }
             >
               <option>MPa</option>

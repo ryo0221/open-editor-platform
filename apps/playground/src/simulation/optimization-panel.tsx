@@ -1,3 +1,4 @@
+import { RoundPanel } from './round-panel';
 import { ShellPreview } from './shell-preview';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -628,6 +629,24 @@ export function OptimizationPanel({
       {topology?.shell && (
         <>
           <ShellPreview shell={topology.shell} thickness={topology.thickness} />
+          <RoundPanel
+            onPreview={(step, radius) => {
+              proposals.set(source.artifactId, {
+                step,
+                cadId: source.artifactId,
+                versionId: source.versionId,
+                baseHash: source.contentHash,
+                analysisId: pin.artifactId,
+                analysisVersion: pin.versionId,
+                analysisHash: pin.contentHash,
+                label: '材料配置 · 最小隅R ' + radius + ' mm',
+              });
+              openCad(source.artifactId);
+            }}
+            shell={topology.shell}
+            protectedFaces={topology.protectedFaces}
+            designVolume={topology.designVolume}
+          />
           <p>
             立体 {topology.bodies} · 内殻 {topology.cavities} · しきい値{' '}
             {topology.threshold.toPrecision(6)}
@@ -651,13 +670,26 @@ export function OptimizationPanel({
             <p>
               {topology.fit.kind} · 偏差上限 {topology.fit.deviation} mm · 体積差{' '}
               {topology.fit.delta} mm³
+              {topology.fit.seams && (
+                <>
+                  {' '}
+                  · 継ぎ目の法線角上限 {topology.fit.seams.angleBoundDeg.toFixed(3)}° · 稜線{' '}
+                  {topology.fit.seams.ridge} 本 · 接線一致 {topology.fit.seams.tangent} /{' '}
+                  {topology.fit.seams.smooth} · 許容 {topology.fit.seams.toleranceDeg.toFixed(3)}° ·
+                  最大角の辺 {topology.fit.seams.worstEdge.join('–')} (t=
+                  {topology.fit.seams.worstT.toFixed(3)}) · 再フィット {topology.fit.seams.refit}
+                </>
+              )}
             </p>
           )}
           {topology.fitError && <p>曲面復元を見送り、三角形を保持しました。{topology.fitError}</p>}
           {topology.reduction && (
             <p>
-              {topology.reduction.before} → {topology.reduction.after} 面 · 偏差{' '}
-              {topology.reduction.maxDeviation} mm · 体積差 {topology.reduction.delta} mm³
+              {topology.reduction.before} → {topology.reduction.after} 面 · 殻{' '}
+              {topology.reduction.topology.shells} · 貫通穴 {topology.reduction.topology.handles} ·
+              保護面 {topology.reduction.protectedFaces} 面 · 双方向偏差上限{' '}
+              {topology.reduction.maxDeviation} mm · 体積差 {topology.reduction.delta} mm³（
+              {(100 * topology.reduction.relativeVolumeError).toPrecision(4)}%）
             </p>
           )}
           {topology.thickness && (
@@ -669,12 +701,39 @@ export function OptimizationPanel({
             </p>
           )}
           {topology.cadWall?.map((w, i) => (
-            <p key={i}>
-              OCCT立体 {i + 1} · 最小実測 {w.minimumHit?.distance ?? '不明'} mm · 位置{' '}
-              {w.minimumHit?.point.join(', ')} · 方向 {w.minimumHit?.direction.join(', ')} · 測定幅{' '}
-              {w.spread} mm · 薄肉 {w.thin.length} 面 · 未評価 {w.unknown.length}{' '}
-              面（測定幅は誤差上限ではありません）
-            </p>
+            <details key={i}>
+              <summary>OCCT立体 {i + 1} の肉厚検査</summary>
+              <ShellPreview
+                shell={w.tessellation}
+                thickness={{
+                  thin: w.thin,
+                  unknown: w.unverified,
+                }}
+              />
+              <p>
+                赤は薄肉、黄は下限未確定。下限は表示三角形の法線方向のみ。面ごとの結果はJSONに記録します。
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  downloadBlob(
+                    'wall-' + i + '.json',
+                    new Blob([JSON.stringify({ minimumMm: topology.options.minimumWall, ...w })], {
+                      type: 'application/json',
+                    }),
+                  )
+                }
+              >
+                肉厚検査JSON
+              </button>
+              <p>
+                OCCT立体 {i + 1} · 最小実測 {w.minimumHit?.distance ?? '不明'} mm · 位置{' '}
+                {w.minimumHit?.point.join(', ')} · 方向 {w.minimumHit?.direction.join(', ')} ·
+                測定幅 {w.spread} mm · 薄肉 {w.thin.length} 面 · 下限未確定{' '}
+                {w.unverifiedAreaMm2.toPrecision(5)} mm² · 測定不能 {w.unknown.length}{' '}
+                面（測定幅は誤差上限ではありません）
+              </p>
+            </details>
           ))}
           {topology.recheck && (
             <details>

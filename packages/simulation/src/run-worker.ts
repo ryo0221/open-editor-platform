@@ -4,6 +4,7 @@ import {
   cadContentHash,
   insertFacetSolid,
 } from '@editor-platform/cad-core';
+import { independentInputs } from './independent';
 import { reanalysis } from './reanalysis';
 /**
  * R3e-4c: the browser Worker that runs one study (docs/cad/r3-analysis.md: heavy work in a
@@ -93,14 +94,36 @@ scope.onmessage = async (event) => {
   // CR5f-5: the run's evaluations of the version (each body's analysis surface, the spot weld
   // rows) build its features once and read them from here after.
   const features = new FeatureCache();
+  const assets = r.assets;
   try {
     const [oc, fem] = await Promise.all([
       loadVerifiedBuild(r.kernel),
       loadVerifiedMesher(r.mesher),
     ]);
+    let reference: import('./facet-mesh').FacetReference | undefined;
+    if (
+      !r.independent &&
+      r.mesher.referenceHash &&
+      r.doc.mesh.facetToleranceMm === 0 &&
+      kind === 'linear-static'
+    ) {
+      const response = await fetch('/fem-mesher/reference.json', { credentials: 'same-origin' });
+      if (!response.ok) throw Error('reference-unavailable');
+      const bytes = await response.arrayBuffer();
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+      if (
+        Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('') !==
+        r.mesher.referenceHash
+      )
+        throw Error('reference-digest');
+      reference = {
+        ...JSON.parse(new TextDecoder().decode(bytes)),
+        sourceHash: r.mesher.referenceHash,
+      };
+    }
     let table = r.table;
     if (r.candidate) {
-      const evaluated = await evaluateCad(oc, r.cad, r.cadContentHash, { features });
+      const evaluated = await evaluateCad(oc, r.cad, r.cadContentHash, { features, assets });
       const body = evaluated.meshes.find(
         (m) => m.bodyId === r.doc.source.bodyId && !m.beforeFailure && !m.lod,
       );
@@ -109,12 +132,14 @@ scope.onmessage = async (event) => {
     }
     let resolved: ElasticInput | undefined;
     const run = await runStudy(
-      r.doc,
+      r.independent ? independentInputs(r.doc, r.studyId) : r.doc,
       r.cad,
       r.cadContentHash,
       r.studyId,
       table,
       {
+        reference,
+        independent: r.independent,
         onStaticInput: (input) => {
           if (r.topology) resolved = input;
         },
@@ -171,6 +196,7 @@ scope.onmessage = async (event) => {
           const out = await evaluateCad(oc, cad, r.cadContentHash, {
             analysisSurface: request,
             features,
+            assets,
           });
           if (!out.analysisSurface) throw new Error('analysis-surface-missing');
           return out.analysisSurface;
@@ -180,6 +206,7 @@ scope.onmessage = async (event) => {
         spotWelds: async (cad) => {
           const { evaluation, meshes } = await evaluateCad(oc, cad, r.cadContentHash, {
             features,
+            assets,
           });
           return {
             rows: evaluation.status === 'ok' ? (evaluation.spotWelds ?? []) : [],
@@ -201,7 +228,7 @@ scope.onmessage = async (event) => {
       const op = insertFacetSolid(topology.shell, id);
       const cad = applyCadOperation(r.cad, op),
         hash = cadContentHash(cad);
-      const { evaluation, meshes } = await evaluateCad(oc, cad, hash, { features });
+      const { evaluation, meshes } = await evaluateCad(oc, cad, hash, { features, assets });
       if (evaluation.status !== 'ok' || op.type !== 'insertFeatures')
         throw Error('reconstruction-kernel');
       let volume = 0;
