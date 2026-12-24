@@ -251,3 +251,25 @@ export function designSelection(
     b: keep(previous?.b, leaf),
   };
 }
+
+const decisionReasons: Record<string, string> = {
+  'read-only': '読み取り専用のため操作できません。',
+  running: '再評価の実行中です。',
+  'no-draft': 'CADの下書きを確かめられません。',
+  pending: '採用済みで未保存の世代があります。保存するか、Undoで戻してください。',
+  applied: 'この世代はいまのCADに適用中です。',
+  unconfirmed: '要求の確認が外れています。要求を確認し直してください。',
+  conditions: '要求の条件が基準の解析と合っていません。',
+  'out-of-range': 'いまの設計変数の範囲に入らないため、閲覧だけできます。',
+  'no-current-evaluation': '現在の評価がありません。再評価してください。',
+  synthetic: '合成の評価は採用できません。実際に解いた評価が必要です。',
+  'not-passing': '判定が適合ではありません。',
+  stale: 'CADの下書きが基準版から変更されています。',
+  candidate: '候補を再現できません。',
+  'evaluation-changed': '確認中に評価が変わりました。内容を確かめ直してください。',
+  rejected: 'この評価は却下済みです。',
+  'not-saved': '保存できなかったため、記録していません。',
+};
+/** Why an entry is closed, in words. A reason without words of its own is shown by its code. */
+export const decisionReasonText = (reason: string) =>
+  decisionReasons[reason] ?? `操作できません（${reason}）。`;

@@ -19,3 +19,4 @@ export { createDesignRecordArtifact, designRecordFixtures } from './design-recor
 export * from './design-geometry';
 export { bracketDesignFixture } from './design-bracket-fixture';
 export { lBracket, lBracketCad, type LBracketOptions } from './design-bracket-cad';
+export * from './design-decision';

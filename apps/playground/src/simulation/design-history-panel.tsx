@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { DesignCompare } from '@editor-platform/simulation/design-compare';
+import {
+  DesignCompare,
+  type DesignDecisionPorts,
+} from '@editor-platform/simulation/design-compare';
+import { useStandInDecisions } from './design-stand-in';
 import { designViewSource } from './design-view-source';
 import {
   designRecordFixtures,
@@ -34,12 +38,13 @@ export const designExample = (() => {
  * comparison-history-design.md). The record is the caller's: this panel only shows it.
  */
 export function DesignHistoryPanel({
-  record,
+  record: given,
   resolved,
   recordId,
   recordVersion,
   synthetic,
   assets,
+  decisions,
 }: {
   record: DesignRecord;
   resolved: ResolvedDesignInputs;
@@ -50,7 +55,16 @@ export function DesignHistoryPanel({
   synthetic?: boolean;
   /** The bytes of the base CAD version's imported shapes, as the analysis Host holds them. */
   assets?(sha256: string): Uint8Array | undefined;
+  /**
+   * The Host's ports for re-evaluating, adopting and rejecting. Left out, a stored record is only
+   * read, and the example answers by a stand-in kept in this view.
+   */
+  decisions?: DesignDecisionPorts;
 }) {
+  const standIn = useStandInDecisions(given, resolved);
+  const example = !!synthetic && !decisions;
+  const record = example ? standIn.record : given;
+  const ports = example ? standIn.ports : decisions;
   // Closed, the panel adds nothing to the analysis page but its heading.
   const [open, setOpen] = useState(false);
   // The 3D material is this Host's: shapes made again by its kernel, fields kept in memory. One
@@ -69,7 +83,13 @@ export function DesignHistoryPanel({
     <details className="simulation-design-history" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>設計履歴{synthetic ? '（合成例）' : ''}</summary>
       {open && (
-        <DesignCompare record={record} resolved={resolved} synthetic={synthetic} view3d={view3d} />
+        <DesignCompare
+          record={record}
+          resolved={resolved}
+          synthetic={synthetic}
+          view3d={view3d}
+          decisions={ports}
+        />
       )}
     </details>
   );

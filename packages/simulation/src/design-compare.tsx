@@ -36,8 +36,11 @@ import {
   verdictMark,
 } from './design-chart';
 import { DesignCompare3D } from './design-compare-3d';
+import { DesignDecisions, type DesignDecisionPorts } from './design-decision';
 import { DesignReplay } from './design-replay';
 import type { GenerationViewSource } from './design-view';
+
+export type { DesignDecisionPorts };
 
 const charted: MeasureName[] = ['mass', 'max-displacement', 'yield-safety-factor'];
 const origins: Record<DesignGeneration['origin'], string> = {
@@ -64,6 +67,7 @@ export function DesignCompare({
   synthetic,
   view3d,
   replayIntervalMs,
+  decisions,
   selection: controlled,
   onSelection,
 }: {
@@ -78,6 +82,11 @@ export function DesignCompare({
   view3d?: { recordId: string; recordVersion: string; source: GenerationViewSource };
   /** The pause between generations while playing (2 s by default). */
   replayIntervalMs?: number;
+  /**
+   * The Host's ports for re-evaluating, adopting and rejecting the generation looked at (比較先).
+   * Without them the record is only read.
+   */
+  decisions?: DesignDecisionPorts;
   selection?: DesignCompareSelection;
   onSelection?(selection: DesignCompareSelection): void;
 }) {
@@ -208,6 +217,15 @@ export function DesignCompare({
         dispatch={replay}
         intervalMs={replayIntervalMs}
       />
+
+      {decisions && (
+        <DesignDecisions
+          record={record}
+          resolved={resolved}
+          generationId={selection.b}
+          ports={decisions}
+        />
+      )}
 
       {view3d && (
         <DesignCompare3D
