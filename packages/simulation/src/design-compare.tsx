@@ -320,7 +320,7 @@ export function DesignCompare({
       </div>
 
       <div className="design-compare-scroll">
-        <table className="simulation-levels design-compare-table" aria-label="世代の一覧">
+        <table className="design-compare-levels design-compare-table" aria-label="世代の一覧">
           <thead>
             <tr>
               <th scope="col">世代</th>
@@ -403,7 +403,7 @@ export function DesignCompare({
       </div>
 
       <div className="design-compare-scroll">
-        <table className="simulation-levels design-compare-diff" aria-label="2世代の差">
+        <table className="design-compare-levels design-compare-diff" aria-label="2世代の差">
           <caption>
             {selection.a} → {selection.b}
           </caption>

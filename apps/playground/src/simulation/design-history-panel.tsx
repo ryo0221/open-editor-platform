@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { DesignCompare } from '@editor-platform/simulation/design-compare';
 import {
   designRecordFixtures,
@@ -25,10 +26,15 @@ export function DesignHistoryPanel({
   /** A hand-made example record: said on screen. */
   synthetic?: boolean;
 }) {
+  // Closed, the panel adds nothing to the analysis page but its heading.
+  const [open, setOpen] = useState(false);
   return (
-    <details className="simulation-optimization design-history">
+    <details
+      className="simulation-optimization design-history"
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
       <summary>設計履歴{synthetic ? '（合成例）' : ''}</summary>
-      <DesignCompare record={record} resolved={resolved} synthetic={synthetic} />
+      {open && <DesignCompare record={record} resolved={resolved} synthetic={synthetic} />}
     </details>
   );
 }

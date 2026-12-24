@@ -487,6 +487,17 @@
   min-width: 0;
   overflow-x: auto;
 }
+.design-compare-levels {
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  width: 100%;
+}
+.design-compare-levels th,
+.design-compare-levels td {
+  border-bottom: 1px solid var(--line, #d0d5dd);
+  padding: 2px 4px;
+  text-align: right;
+}
 .design-compare-table,
 .design-compare-diff {
   font-variant-numeric: tabular-nums;
