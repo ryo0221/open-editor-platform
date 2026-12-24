@@ -1542,3 +1542,80 @@ test('restoring a version waits for refused text', async ({ page }) => {
   await name.press('Escape');
   await restore(page, 1);
 });
+
+test('valid text does not swallow the press that follows it', async ({ page }) => {
+  const add = (scope: Locator, label: string, text: string) => field(scope, label).fill(text);
+  await add(surface(page), '仮説を追加', '承認の遅れが不満を生む');
+  await press(page, region(page, '質問票').getByRole('button', { name: '質問票を追加' }));
+  let now = await draft(page);
+  expect(now.study.hypotheses.at(-1)!.text).toBe('承認の遅れが不満を生む');
+  expect(now.questionSets.at(-1)!.label).toBe('新しい質問票');
+
+  await showView(page, 'インタビュー');
+  await add(region(page, 'コード'), 'コードを追加', '承認');
+  const person = region(page, '参加者と属性').getByRole('button', { name: /P03/ }).first();
+  await press(page, person);
+  await expect(person).toHaveAttribute('aria-current', 'true');
+  expect((await draft(page)).codes.at(-1)!.label).toBe('承認');
+
+  await refusedBaseline(page);
+  await field(details(page), '基準値').press('Escape');
+  const actions = (await draft(page)).actions.length;
+  await add(details(page), '指標を追加', '問い合わせ件数');
+  await press(page, details(page).getByRole('button', { name: '施策を削除' }));
+  now = await draft(page);
+  expect(now.actions).toHaveLength(actions - 1);
+  // The measure and the removal are two steps.
+  await undo(page).click();
+  expect((await draft(page)).actions[0]!.measures.at(-1)!.name).toBe('問い合わせ件数');
+});
+
+test('a press on a list confirms the field before the choice', async ({ page }) => {
+  await refusedBaseline(page);
+  await field(details(page), '基準値').fill('7');
+  await choice(details(page), '基準値の種類').click();
+  await page.keyboard.press('Escape');
+  await expect(undo(page)).toBeEnabled();
+  expect((await draft(page)).actions[0]!.measures[0]!.baseline!.value).toBe(7);
+});
+
+test('text for a deleted journey does not move to another one', async ({ page }) => {
+  await showView(page, 'ジャーニーマップ');
+  await surface(page).getByText('ジャーニーを追加', { exact: true }).first().click();
+  const add = surface(page).getByRole('form').first();
+  await add.getByRole('textbox').first().fill('別のジャーニー');
+  await add.getByRole('button').last().click();
+  const stage = field(region(page, 'ジャーニーマップ'), 'ステージを追加');
+  await stage.fill('あ'.repeat(4001));
+  await press(page, surface(page).getByRole('button', { name: 'ジャーニーを削除' }));
+  await expect(choice(surface(page), 'ジャーニー').locator('option:checked')).not.toHaveText(
+    '別のジャーニー',
+  );
+  await expect(stage).toHaveValue('');
+});
+
+test('a cross axis that the chosen versions lack stays visible until it is changed', async ({
+  page,
+}) => {
+  const sheet = region(page, '質問票');
+  const first = (await draft(page)).questionSets[0]!;
+  await sheet.getByRole('button', { name: '次の版を作る' }).click();
+  await field(sheet, '質問票の名前').fill('第2版');
+  await field(sheet, '質問票の名前').press('Enter');
+  await sheet.getByRole('button', { name: '質問を追加' }).click();
+  await field(details(page), '質問文').fill('経験の長さ');
+  await choice(details(page), '回答の形式').selectOption('scale');
+  await sheet.getByRole('button', { name: 'この版を確定' }).click();
+  await showView(page, '集計ダッシュボード');
+  const conditions = region(page, '集計条件');
+  const versions = conditions.getByRole('group', { name: '質問票の版' });
+  await versions.getByRole('checkbox', { name: '第2版' }).check();
+  await versions.getByRole('checkbox', { name: first.label }).uncheck();
+  const axis = choice(conditions, 'クロス軸');
+  await axis.selectOption({ label: '質問: 経験の長さ' });
+  await versions.getByRole('checkbox', { name: first.label }).check();
+  await expect(axis.locator('option:checked')).toContainText('経験の長さ（選んだ版に');
+  await axis.selectOption('');
+  await expect(region(page, '集計結果')).not.toContainText('選んだ版に質問がありません');
+  await expect(axis.locator('option', { hasText: '経験の長さ' })).toHaveCount(0);
+});

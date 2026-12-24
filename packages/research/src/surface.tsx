@@ -196,20 +196,32 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   const held = useRef<PendingInput>(undefined);
   const committing = useRef(false);
   const moving = useRef(false);
-  // While the mouse button or finger is down, until after the click that follows.
+  // A field that is left by a press is confirmed as the press ends, just before the click. Earlier
+  // it could move the button away from under the pointer, and the click would be lost.
   const pressing = useRef(false);
-  const afterPress = useRef<(() => void)[]>([]);
+  const left = useRef<PendingInput[]>([]);
+  const endPress = useRef(() => {});
+  endPress.current = () => {
+    pressing.current = false;
+    for (const input of left.current.splice(0)) if (pending.current.has(input)) settleField(input);
+  };
   useEffect(() => {
     const end = (event: Event) => {
-      // A field that loses the focus is the start of a press; only the window's own blur ends one.
+      // Fields also send blur and change as they are left, which is the start of a press.
       if (event.type === 'blur' && event.target !== window) return;
-      setTimeout(() => {
-        pressing.current = false;
-        for (const say of afterPress.current.splice(0)) say();
-      });
+      if (event.type === 'change' && !(event.target instanceof HTMLSelectElement)) return;
+      endPress.current();
     };
-    // A drag ends without a mouseup, and without a dragend when the drop moves its card away.
-    const ends = ['mouseup', 'drop', 'dragend', 'keydown', 'blur'] as const;
+    // Not every press has a mouseup: a drag ends with drop or dragend, a list with its choice.
+    const ends = [
+      'mouseup',
+      'drop',
+      'dragend',
+      'change',
+      'contextmenu',
+      'keydown',
+      'blur',
+    ] as const;
     for (const type of ends) window.addEventListener(type, end, true);
     return () => {
       for (const type of ends) window.removeEventListener(type, end, true);
@@ -251,12 +263,7 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   };
   const refuse = ({ input, reason }: Refusal) => {
     held.current = input;
-    const say = () => input.refuse(reason);
-    if (!pressing.current) return say();
-    // A reason that appears during a press would move the button away from under the pointer.
-    afterPress.current.push(() => {
-      if (input.read().waiting) say();
-    });
+    input.refuse(reason);
   };
   const confirm = (list: PendingInput[], prepared: PreparedResearchEdit | undefined): boolean => {
     const { ok } = prepared ? commit(prepared) : { ok: true };
@@ -416,7 +423,9 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
     changed,
     settle: settleField,
     leave: (input) => {
-      if (!moving.current) settleField(input);
+      if (moving.current) return;
+      if (pressing.current) left.current.push(input);
+      else settleField(input);
     },
     run: (edits, replaces) => {
       const prepared = prepare(edits);

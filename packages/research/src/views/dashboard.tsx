@@ -130,6 +130,10 @@ function Conditions({
       ? `a:${value.crossBy.attribute}`
       : `q:${value.crossBy.lineageId}`
     : '';
+  // Another choice of versions can leave the axis behind. It stays visible until it is changed.
+  const lost =
+    value.crossBy?.lineageId !== undefined &&
+    axes.every((q) => q.lineageId !== value.crossBy!.lineageId);
   const without = ({ crossBy: _, ...rest }: AggregateConditions) => rest;
   return (
     <section className="research-panel" aria-label="集計条件">
@@ -185,6 +189,11 @@ function Conditions({
                 質問: {q.text}
               </option>
             ))}
+            {lost && (
+              <option value={cross}>
+                質問: {questions.get(value.crossBy!.lineageId!)?.text}（選んだ版にそろっていません）
+              </option>
+            )}
           </select>
         </label>
         <label className="research-field">

@@ -73,7 +73,7 @@ export function JourneyView() {
         {journey && <JourneySettings journey={journey} />}
       </section>
       {journey ? (
-        <JourneyMap journey={journey} />
+        <JourneyMap key={journey.id} journey={journey} />
       ) : (
         <p className="research-panel research-note">ジャーニーはまだありません</p>
       )}
