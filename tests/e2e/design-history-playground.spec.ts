@@ -1,5 +1,10 @@
 import { test } from './fixtures';
-import { designHistory3d, designHistoryReplay, designHistoryTable } from './design-history-flow';
+import {
+  designHistory3d,
+  designHistoryDecisions,
+  designHistoryReplay,
+  designHistoryTable,
+} from './design-history-flow';
 
 // Needs the development kernel (CAD_OCCT_DIST): without it the Playground offers no analysis.
 test.skip(!process.env.CAD_OCCT_DIST, 'CAD_OCCT_DIST is not set');
@@ -23,4 +28,11 @@ test('design history: replay steps through a branch with its reasons and changes
 }) => {
   test.setTimeout(420_000);
   await designHistoryReplay(page, 'c4-desktop');
+});
+
+test('design history: re-evaluate, cancel and reject on the example; nothing synthetic is adopted (C5)', async ({
+  page,
+}) => {
+  test.setTimeout(420_000);
+  await designHistoryDecisions(page, 'c5-desktop');
 });

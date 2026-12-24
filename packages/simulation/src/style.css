@@ -742,3 +742,45 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+
+.design-decisions {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--line, #d0d5dd);
+}
+.design-decisions-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 0;
+}
+.design-decisions-entries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.design-decisions-entries button {
+  font: inherit;
+  min-height: 32px;
+}
+.design-decisions-reasons,
+.design-decisions-history {
+  margin: 0;
+  padding-left: 1.2em;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.design-decisions-review {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--line, #d0d5dd);
+  border-radius: 6px;
+  overflow-x: auto;
+}
+.design-decisions-review p {
+  margin: 0;
+}
