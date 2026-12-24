@@ -464,13 +464,13 @@ export function DesignRunPanel({
             <thead>
               <tr>
                 <th>世代</th>
-                <th>出所</th>
                 <th>寸法 (mm)</th>
                 <th>状態</th>
                 <th>判定</th>
                 <th>質量 (kg)</th>
                 <th>変位 (mm)</th>
                 <th>安全率</th>
+                <th>出所</th>
               </tr>
             </thead>
             <tbody>
@@ -481,7 +481,6 @@ export function DesignRunPanel({
                 return (
                   <tr key={g.id}>
                     <th scope="row">{g.id}</th>
-                    <td>{originLabels[g.origin]}</td>
                     <td>{g.values.map((v) => number(v, 4)).join(' / ')}</td>
                     <td>
                       {isDesignGenerationOutOfRange(stored, g)
@@ -504,6 +503,7 @@ export function DesignRunPanel({
                     <td>{number(row?.measures.mass.value)}</td>
                     <td>{number(row?.measures['max-displacement'].value)}</td>
                     <td>{number(row?.measures['yield-safety-factor'].value)}</td>
+                    <td>{originLabels[g.origin]}</td>
                   </tr>
                 );
               })}
