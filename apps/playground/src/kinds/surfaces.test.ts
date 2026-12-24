@@ -10,7 +10,7 @@ vi.mock('virtual:playground-manga-tools', () => ({ MangaArtTools: undefined }));
 const { kindHooks } = await import('./surfaces');
 const { kindRegistry } = await import('../model');
 const kinds = kindRegistry.all().map((entry) => entry.kind);
-const enterpriseKinds = ['business-process', 'business-finance', 'kpi-tree'];
+const enterpriseKinds = ['business-process', 'business-finance', 'kpi-tree', 'research'];
 const where = (pick: (hooks: ReturnType<typeof kindHooks>) => unknown) =>
   kinds.filter((kind) => pick(kindHooks(kind)));
 
@@ -136,7 +136,7 @@ it('keeps the record handling each kind had in records and import', async () => 
       'kpi-tree',
     ].sort(),
   );
-  expect(pick((h) => h.invalidReason)).toEqual(['structured-graph']);
+  expect(pick((h) => h.invalidReason)).toEqual(['research', 'structured-graph']);
   expect(pick((h) => h.parseNative)).toEqual(['fiction-map']);
   expect(pick((h) => h.importKeepsId)).toEqual(['geo']);
   expect(pick((h) => h.importExtras)).toEqual(

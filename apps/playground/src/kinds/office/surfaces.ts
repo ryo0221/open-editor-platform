@@ -17,6 +17,7 @@ import { kpiTreeSurface } from './kpi-tree';
 import { mindmapSurface } from './mindmap';
 import { graphSurface } from './structured-graph';
 import { reactUiSurface } from './react-ui';
+import { researchSurface } from './research';
 import { reviewSurface } from './review';
 import { scheduleSurface } from './schedule';
 import { slideSurface } from './slide';
@@ -34,6 +35,7 @@ export function officeSurfaces({ estimateGeometry }: OfficeConnections) {
     businessProcessSurface,
     businessFinanceSurface,
     kpiTreeSurface,
+    researchSurface,
     animationSurface,
     fictionMapSurface,
     geoSurface,

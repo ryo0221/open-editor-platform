@@ -258,6 +258,59 @@
       }
     },
     {
+      "kind": "research",
+      "area": "office",
+      "label": "リサーチ",
+      "status": "declared",
+      "operationsContract": "5786f07752d474873e5578fad139fadd168348844626772bbda2a177a3ff09a7",
+      "operations": [
+        {
+          "id": "research.edits",
+          "version": "1.0.0",
+          "title": "Edit the research study (a batch of put, remove, order, publish, rebind, mergeThemes and confirm edits as JSON)",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edits"
+            ],
+            "properties": {
+              "edits": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            }
+          }
+        }
+      ],
+      "contentPatch": null,
+      "reviewDiff": "research",
+      "hostInputs": [],
+      "conformance": {
+        "rules": {
+          "prepared": "pass",
+          "source-unchanged": "pass",
+          "outside-refused": "exempt",
+          "atomic": "pass",
+          "identical": "pass",
+          "diff": "pass",
+          "recheck": "pass",
+          "contract-change": "pass",
+          "undo": "pass"
+        },
+        "outsideExempt": "Research offers no content.patch; every change goes through research.edits"
+      },
+      "adoption": {
+        "headless": "pass",
+        "undo": "pass"
+      },
+      "ui": {
+        "project": "desktop",
+        "spec": "tests/e2e/agent-operations.spec.ts",
+        "test": "リサーチ: declared operations are prepared, applied as checked, then one Undo"
+      }
+    },
+    {
       "kind": "animation",
       "area": "office",
       "label": "Animation",

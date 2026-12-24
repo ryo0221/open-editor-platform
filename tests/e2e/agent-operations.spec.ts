@@ -4,6 +4,7 @@ import { businessFinanceKind } from '@editor-platform/business-finance/kind';
 import { businessProcessKind } from '@editor-platform/business-process/kind';
 import { documentKind } from '@editor-platform/document/kind';
 import { kpiTreeKind } from '@editor-platform/kpi-tree/kind';
+import { researchKind } from '@editor-platform/research/kind';
 import { bimKind } from '@editor-platform/bim/kind';
 import { pcbKind } from '@editor-platform/pcb/kind';
 import { schematicKind } from '@editor-platform/schematic/kind';
@@ -184,6 +185,16 @@ for (const [label, kind, content, operation, check] of [
     'kpi.edits@1.0.0',
     (c: unknown) =>
       JSON.stringify(c) !== JSON.stringify(kpiTreeKind.operations!.conformance!.content()),
+  ],
+  [
+    'リサーチ',
+    'research',
+    researchKind.operations!.conformance!.content(),
+    'research.edits@1.0.0',
+    (c: unknown) =>
+      (c as { findings: { qualification: string }[] }).findings[0]!.qualification.endsWith(
+        '(agent)',
+      ),
   ],
   [
     '見積・積算',

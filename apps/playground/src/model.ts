@@ -4,6 +4,7 @@ import type { EstimateDocument } from '@editor-platform/estimate-core';
 import { isAnalysis, type AnalysisDocument } from '@editor-platform/analysis-core';
 import type { FinanceContent } from '@editor-platform/business-finance-core';
 import type { KpiContent } from '@editor-platform/kpi-tree-core';
+import type { ResearchContent } from '@editor-platform/research-core';
 import type { ProcessContent } from '@editor-platform/business-process-core';
 import { assertGeo, type GeoDocument } from '@editor-platform/geo-core';
 import type { SourceClosure } from './geo/geo-source-envelope';
@@ -85,6 +86,7 @@ export type Content =
   | ProcessContent
   | FinanceContent
   | KpiContent
+  | ResearchContent
   | AnimationContentV1
   | AnimationContent2
   | GeoDocument
@@ -117,6 +119,7 @@ export type Kind =
   | 'business-process'
   | 'business-finance'
   | 'kpi-tree'
+  | 'research'
   | 'animation'
   | 'geo'
   | 'structured-graph'
@@ -387,7 +390,9 @@ export function createLocalSession(content: Content): EditorSession<Content> {
         ? 'business-finance'
         : 'calendar' in content && 'metrics' in content && validContent('kpi-tree', content)
           ? 'kpi-tree'
-          : undefined;
+          : 'study' in content && validContent('research', content)
+            ? 'research'
+            : undefined;
   if (data) assertDataReadable(content);
   if (validContent('geo', content))
     assertGeo(content, {

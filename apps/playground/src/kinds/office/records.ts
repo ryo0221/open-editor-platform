@@ -17,6 +17,8 @@ import { geoKind } from '@editor-platform/geo-inspector/kind';
 import { kpiTreeKind } from '@editor-platform/kpi-tree/kind';
 import { assertKpiHistory } from '@editor-platform/kpi-tree-core';
 import { mindmapKind } from '@editor-platform/mindmap/kind';
+import { researchInvalidReason } from '@editor-platform/research-core';
+import { researchKind } from '@editor-platform/research/kind';
 import { fileKind, reviewKind } from '@editor-platform/review-surfaces/kind';
 import { hasSlideAnimations } from '@editor-platform/slide';
 import { slideKind } from '@editor-platform/slide/kind';
@@ -52,6 +54,12 @@ export const officeRecords = [
     storedVersionHashes: true,
     verifyStored: checkKpiRecord,
     importExtras: checkKpiRecord,
+    reusableAdapter: noReusable,
+  }),
+  recordKind(researchKind, {
+    storedVersionHashes: true,
+    // The element, its ID and the reason, the same as a refused edit shows.
+    invalidReason: (content) => researchInvalidReason(content) ?? 'Invalid research content',
     reusableAdapter: noReusable,
   }),
   recordKind(animationKind, { storedVersionHashes: true, reusableAdapter: noReusable }),

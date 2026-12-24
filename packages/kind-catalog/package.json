@@ -25,6 +25,7 @@
     "@editor-platform/fiction-map": "*",
     "@editor-platform/geo-inspector": "*",
     "@editor-platform/kpi-tree": "*",
+    "@editor-platform/research": "*",
     "@editor-platform/ladder": "*",
     "@editor-platform/mindmap": "*",
     "@editor-platform/pcb": "*",

@@ -8,6 +8,7 @@ import { estimateKind } from '@editor-platform/estimate/kind';
 import { fictionMapKind } from '@editor-platform/fiction-map/kind';
 import { geoKind } from '@editor-platform/geo-inspector/kind';
 import { kpiTreeKind } from '@editor-platform/kpi-tree/kind';
+import { researchKind } from '@editor-platform/research/kind';
 import { mindmapKind } from '@editor-platform/mindmap/kind';
 import { reactUiKind } from '@editor-platform/react-ui/kind';
 import { fileKind, reviewKind } from '@editor-platform/review-surfaces/kind';
@@ -45,6 +46,7 @@ const builtins: readonly KindDefinition<unknown>[] = [
   businessProcessKind,
   businessFinanceKind,
   kpiTreeKind,
+  researchKind,
   animationKind,
   fictionMapKind,
   geoKind,

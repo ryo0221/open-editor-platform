@@ -69,6 +69,7 @@ const nonNativeKinds = [
   'drawing',
   'factory',
   'mindmap',
+  'research',
 ];
 
 export interface TemplateAuthoring {
@@ -196,6 +197,7 @@ async function createFromTemplate(
             r.kind !== 'drawing' &&
             r.kind !== 'factory' &&
             r.kind !== 'mindmap' &&
+            r.kind !== 'research' &&
             r.kind !== 'animation',
         )
         .map(nativeRecord),
@@ -206,6 +208,7 @@ async function createFromTemplate(
         record.kind !== 'structured-graph' &&
         record.kind !== 'geo' &&
         record.kind !== 'kpi-tree' &&
+        record.kind !== 'research' &&
         record.kind !== 'cad' &&
         record.kind !== 'bim' &&
         record.kind !== 'character' &&
@@ -345,7 +348,8 @@ function ReuseBatchHost({ host, onClose }: { host: DialogHost; onClose(): void }
     active.kind !== 'cosim' &&
     active.kind !== 'drawing' &&
     active.kind !== 'factory' &&
-    active.kind !== 'mindmap'
+    active.kind !== 'mindmap' &&
+    active.kind !== 'research'
       ? [active]
       : [];
   return (
@@ -490,6 +494,7 @@ function ReuseDialogs({
     active.kind !== 'drawing' &&
     active.kind !== 'factory' &&
     active.kind !== 'mindmap' &&
+    active.kind !== 'research' &&
     active.kind !== 'animation'
       ? active
       : undefined;
