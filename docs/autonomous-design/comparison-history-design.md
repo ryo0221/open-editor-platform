@@ -191,11 +191,11 @@ interface GenerationViewSource {
 ### 過去案の再評価
 
 - 任意の世代で「再評価」を押すと、Host の依頼口 `reevaluate(generationId)` を呼びます。実体は設計実行の
-  `runDesignGenerations(record, base, environment, { generationIds })`（#306）です。先行開発では、合成の応答を
+  `runDesignGenerations(record, base, environment, { requestId, mode: 'reevaluate', generationIds })`（#306）です。先行開発では、合成の応答を
   返す代用を Playground に置き、「合成」と表示します。
 - 設計実行と共有する契約：明示的な再評価は、条件と入力ハッシュが同じでも新しい評価IDで `evaluations` の
   末尾に追記します（再読込で場を失った世代を再評価できるようにするため）。元の評価は上書きしません。
-  現在の評価がある世代の再評価は `force: true` で依頼します。取消や上限到達は「終わらなかった試行」として
+  再評価は `mode: 'reevaluate'` と新しい `requestId` で依頼します。取消や上限到達は「終わらなかった試行」として
   残り、`currentEvaluation()` には入らないので、世代の現在の評価は前回のまま維持されます。終わらなかった
   試行は `lastAttempt()` で読み、世代の詳細に「取消」「上限到達」と表示します。今の条件と入力ハッシュに合わない
   評価は失効として表示します。
@@ -224,7 +224,8 @@ interface GenerationViewSource {
 | 読み取り専用・共有セッション                                      | 採用・却下・再評価の入口を無効にし、依頼口でも拒否する    |
 
 - 共通判定：`adoptionCheck` は独自の規則を持たず、#303 が定める「現在の評価・実求解・適合・検証済みの run」の
-  共通判定を呼び、その理由を利用者に表示します。推薦（#307）と採用が別々の基準にならないようにします。
+  共通判定 `adoptableGeneration(record, base, generationId)` を呼び、その理由を利用者に表示します。推薦
+  （`recommendDesign`、#307）と採用の準備（`prepareDesignAdoption`）も同じ述語を呼ぶので、基準は1つです。
 - 適用直前の再確認：既存の `prepareOptimization` は Study の点を検査しますが、設計記録に固有の失効や合成由来は
   認識しません。Host は apply の直前に、確認画面を開いたときの評価IDが今も世代の現在の評価であること、
   共通判定が適合のままであること、基準版が変わっていないことを確かめます。確認画面を開いている間に
