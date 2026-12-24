@@ -12,9 +12,14 @@ import {
   evaluationsUsed,
   isDesignGenerationOutOfRange,
   isDesignRequirementConfirmed,
+  ruleDesignProposer,
   type DesignEvaluation,
+  type DesignGeneration,
+  type DesignProposer,
   type DesignRecord,
   type DesignRunRequest,
+  type MeasureName,
+  type StopReason,
   type OptimizationBase,
 } from '@editor-platform/simulation-core';
 import type { StudyRunRequest } from '@editor-platform/simulation';
@@ -26,7 +31,9 @@ import {
   sameDesignRecord,
   type DesignVolumes,
   runDesignGenerations,
+  runDesignLoop,
   type DesignRunEnd,
+  type DesignRunPorts,
   type DesignRunProgress,
   type DesignShapePort,
 } from './design-runner';
@@ -104,6 +111,57 @@ const refusals: Record<string, string> = {
   unavailable: '記録を書き込めません。',
   'design-run-unconfirmed': '実行中に設計要求が変わりました。確認し直してください。',
 };
+const stopLabels: Record<StopReason, string> = {
+  'generation-limit': '世代数の上限に達しました。',
+  'evaluation-limit': '評価回数の上限に達しました。',
+  duplicate: '提案が3回続けて受け付けられませんでした（重複・範囲外・形式違反）。',
+  'no-improvement': '2世代続けて改善がありませんでした。',
+  cancelled: '中止しました。',
+  'proposer-unavailable':
+    '提案器が使えないか、提案がありませんでした。ほかの提案器には切り替えていません。',
+};
+const originLabels: Record<DesignGeneration['origin'], string> = {
+  initial: '初期案',
+  manual: '手入力',
+  'ai-proposal': 'AI の提案',
+  'rule-proposal': '規則の提案',
+};
+const measureLabels: Record<MeasureName, string> = {
+  mass: '質量 (kg)',
+  'max-displacement': '変位 (mm)',
+  'max-von-mises': '応力 (MPa)',
+  'yield-safety-factor': '安全率',
+};
+export interface DesignProposerOption {
+  id: string;
+  label: string;
+  origin: 'ai-proposal' | 'rule-proposal';
+  /** The name the record keeps for it. */
+  name: string;
+  propose?: DesignProposer;
+  /** Why it cannot be used here. It is shown; no other proposer takes its place. */
+  unavailable?: string;
+}
+/**
+ * The Playground's proposers. The AI one needs a Host service that keeps the model's key on a
+ * server (execution-design.md §6.2, U1); this Host has none, so it is offered as unavailable.
+ */
+export const defaultProposers: DesignProposerOption[] = [
+  {
+    id: 'rule',
+    label: '規則（AIを使わない）',
+    origin: 'rule-proposal',
+    name: 'rule',
+    propose: ruleDesignProposer(),
+  },
+  {
+    id: 'ai',
+    label: 'AI',
+    origin: 'ai-proposal',
+    name: 'ai',
+    unavailable: 'AI の提案は、この Host に AI を呼ぶサービスが設定されていないので使えません。',
+  },
+];
 const number = (v: number | null | undefined, digits = 3) =>
   v === null || v === undefined ? '—' : String(Number(v.toPrecision(digits)));
 
@@ -124,6 +182,7 @@ export function DesignRunPanel({
   unavailable,
   volumes,
   onVolumes,
+  proposers = defaultProposers,
 }: {
   base: OptimizationBase;
   stored: DesignRecord | undefined;
@@ -140,7 +199,10 @@ export function DesignRunPanel({
   volumes: DesignVolumes;
   /** Told when a volume was measured, so what is judged with it is drawn again. */
   onVolumes?(): void;
+  /** The proposers the user may choose from (#307). One that cannot be used says why. */
+  proposers?: DesignProposerOption[];
 }) {
+  const [proposerId, setProposerId] = useState(proposers[0]?.id ?? '');
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<DesignRunProgress>();
   const [message, setMessage] = useState('');
@@ -234,53 +296,76 @@ export function DesignRunPanel({
       return '形状を調べている間に記録が変わりました。もう一度やり直してください。';
     return (await save(next)) ? undefined : '記録を保存できませんでした。';
   };
-  const run = (design: DesignRunRequest) =>
-    working(async (signal) => {
-      const first = read();
-      if (first && !first.record.generations.length) {
-        const failed = await addGeneration(
-          'initial',
-          first.record.variables.map((v) => v.initial),
-        );
-        if (failed) return failed;
-      }
-      const end = await runDesignGenerations(
+  const ports = (): DesignRunPorts => ({
+    read,
+    save,
+    solve: async (candidate, stop, say) => {
+      const study = now.current.request;
+      if (!study) throw Error('unavailable');
+      const { run } = await evaluate(
+        spawn,
         {
-          read,
-          save,
-          solve: async (candidate, stop, say) => {
-            const study = now.current.request;
-            if (!study) throw Error('unavailable');
-            const { run } = await evaluate(
-              spawn,
-              {
-                ...study,
-                doc: candidate.analysis,
-                cad: candidate.cad,
-                cadContentHash: candidate.contentHash,
-                // The record's study, whichever study the panel shows.
-                studyId: candidate.studyId,
-                candidate: true,
-              },
-              stop,
-              () => {},
-              say,
-            );
-            return run;
-          },
-          id: () => `E-${crypto.randomUUID()}`,
-          now: () => new Date().toISOString(),
-          progress: setProgress,
+          ...study,
+          doc: candidate.analysis,
+          cad: candidate.cad,
+          cadContentHash: candidate.contentHash,
+          // The record's study, whichever study the panel shows.
+          studyId: candidate.studyId,
+          candidate: true,
         },
-        design,
+        stop,
+        () => {},
+        say,
+      );
+      return run;
+    },
+    id: () => `E-${crypto.randomUUID()}`,
+    now: () => new Date().toISOString(),
+    progress: setProgress,
+  });
+  const first = async () => {
+    const at = read();
+    return at && !at.record.generations.length
+      ? addGeneration(
+          'initial',
+          at.record.variables.map((v) => v.initial),
+        )
+      : undefined;
+  };
+  const said = (end: DesignRunEnd) =>
+    end.status === 'refused'
+      ? `${endLabels.refused}: ${refusals[end.reason ?? ''] ?? end.reason}`
+      : endLabels[end.status];
+  // #307: evaluate, ask the chosen proposer, check, add, evaluate, until a reason to stop.
+  const loop = () =>
+    working(async (signal) => {
+      const chosen = proposers.find((p) => p.id === proposerId);
+      if (!chosen?.propose || !kernel) return chosen?.unavailable ?? '提案器を使えません。';
+      const failed = await first();
+      if (failed) return failed;
+      const end = await runDesignLoop(
+        {
+          ...ports(),
+          shapes: designShapePort(kernel, assets, now.current.base.analysis.source.bodyId),
+          volumes,
+        },
+        { origin: chosen.origin, name: chosen.name, propose: chosen.propose },
+        `L-${crypto.randomUUID()}`,
         signal,
       );
-      return end.status === 'refused'
-        ? `${endLabels.refused}: ${refusals[end.reason ?? ''] ?? end.reason}`
-        : endLabels[end.status];
+      onVolumes?.();
+      return end.stop ? `停止しました: ${stopLabels[end.stop]}` : said(end);
+    });
+  const run = (design: DesignRunRequest) =>
+    working(async (signal) => {
+      const failed = await first();
+      if (failed) return failed;
+      const end = await runDesignGenerations(ports(), design, signal);
+      return said(end);
     });
 
   const resolved = stored ? resolvedDesignInputs(stored, base, volumes) : undefined;
+  const proposer = proposers.find((p) => p.id === proposerId);
   const typed = stored?.variables.map((v, i) => values[i] ?? '') ?? [];
   const manual = typed.map(Number);
   const manualIssue = !stored
@@ -312,6 +397,39 @@ export function DesignRunPanel({
           中止
         </button>
       </div>
+      <fieldset className="simulation-group" disabled={busy || !!why}>
+        <legend>提案して続ける</legend>
+        <label className="simulation-field">
+          <span>提案器</span>
+          <select
+            aria-label="提案器"
+            value={proposerId}
+            onChange={(e) => setProposerId(e.target.value)}
+          >
+            {proposers.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {proposer?.unavailable && <p className="simulation-note">{proposer.unavailable}</p>}
+        <button type="button" disabled={!proposer?.propose} onClick={() => void loop()}>
+          評価して提案を続ける
+        </button>
+      </fieldset>
+      {stored?.stop && !busy && (
+        <p className="simulation-note" role="status" aria-label="停止の理由">
+          停止の理由: {stopLabels[stored.stop.reason]}
+        </p>
+      )}
+      {!!stored?.rejectedProposals.length && (
+        <p className="simulation-note" role="status" aria-label="受け付けなかった提案">
+          受け付けなかった提案 {stored.rejectedProposals.length} 件（
+          {stored.rejectedProposals.map((p) => `${p.proposer}: ${p.reasons.join('・')}`).join('、')}
+          ）
+        </p>
+      )}
       {busy && (
         <p className="simulation-note" role="status" aria-label="設計実行の進捗">
           {progress
@@ -332,6 +450,7 @@ export function DesignRunPanel({
             <thead>
               <tr>
                 <th>世代</th>
+                <th>出所</th>
                 <th>寸法 (mm)</th>
                 <th>状態</th>
                 <th>判定</th>
@@ -348,6 +467,7 @@ export function DesignRunPanel({
                 return (
                   <tr key={g.id}>
                     <th scope="row">{g.id}</th>
+                    <td>{originLabels[g.origin]}</td>
                     <td>{g.values.map((v) => number(v, 4)).join(' / ')}</td>
                     <td>
                       {isDesignGenerationOutOfRange(stored, g)
@@ -377,6 +497,37 @@ export function DesignRunPanel({
           </table>
         </div>
       )}
+      {resolved &&
+        stored?.generations
+          .filter((g) => g.proposal)
+          .map((g) => {
+            const measured = evaluationHistory(stored, resolved, g.id).current?.measures;
+            const predicted = Object.entries(g.proposal!.predicted) as [MeasureName, number][];
+            return (
+              <section key={g.id} className="design-run-proposal" aria-label={`${g.id} の提案`}>
+                <strong>
+                  {g.id}（{originLabels[g.origin]}・{g.proposal!.proposer}、親 {g.parent}）
+                </strong>
+                <p>{g.proposal!.rationale || '理由の記載なし'}</p>
+                <ul>
+                  {g.changes.map((c) => (
+                    <li key={c.parameterId}>
+                      {stored.variables.find((v) => v.parameterId === c.parameterId)?.name ??
+                        c.parameterId}
+                      : {number(c.from, 4)} → {number(c.to, 4)} mm
+                      {c.reason ? `（${c.reason}）` : ''}
+                    </li>
+                  ))}
+                </ul>
+                {predicted.map(([metric, value]) => (
+                  <p key={metric}>
+                    {measureLabels[metric]}: 予測 {number(value)}、実測{' '}
+                    {number(measured?.[metric].value)}
+                  </p>
+                ))}
+              </section>
+            );
+          })}
       {confirmed && !!stored?.generations.length && (
         <fieldset className="simulation-group" disabled={busy || !!why}>
           <legend>寸法を指定して世代を足す</legend>
