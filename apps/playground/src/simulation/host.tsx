@@ -6,13 +6,8 @@ import {OptimizationPanel} from './optimization-panel';
 import {DesignHistoryPanel,designExample} from './design-history-panel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cadContentHash, type CadDocument } from '@editor-platform/cad-core';
-import {
-  resolveKernelBuild,
-  WorkerKernelPort,
-  type CadCatalogBuild,
-  type CadMesh,
-} from '@editor-platform/cad-kernel-occt';
-import KernelWorker from '@editor-platform/cad-kernel-occt/worker?worker';
+import type { CadMesh } from '@editor-platform/cad-kernel-occt';
+import {analysisKernel,sourceKernelPort} from './source-kernel';
 import type {
   EditorInputBoundary,
   EditorInputs,
@@ -35,30 +30,11 @@ import StudyWorker from '@editor-platform/simulation/run-worker?worker';
 import mesher from 'virtual:fem-mesher-build';
 import computeHost from 'virtual:simulation-compute-host';
 import '@editor-platform/simulation/style.css';
-import { cadKernel, cadKernels, type StoredArtifact } from '../model';
+import type { StoredArtifact } from '../model';
 import {
   localSimulationSource, simulationSourceOf, simulationVersionChoices, stageSimulationSource,
 } from './source';
 import type { EditorDraftPort } from '../kinds/editor-draft-port';
-
-/**
- * The exact kernel build the analysed version names, from the Host's catalog (current or
- * retained). A read-only substitute is not enough: an analysis measures the shape.
- */
-function analysisKernel(content: CadDocument): { build: CadCatalogBuild } | { code: string } {
-  if (!cadKernel) return { code: 'kernel-build-unavailable' };
-  const absolute = (b: CadCatalogBuild): CadCatalogBuild => ({
-    ...b,
-    moduleUrl: new URL(b.moduleUrl, location.href).href,
-    wasmUrl: new URL(b.wasmUrl, location.href).href,
-  });
-  const r = resolveKernelBuild(
-    { ...cadKernels, current: absolute(cadKernel), retained: cadKernels.retained?.map(absolute) },
-    content.kernelProfile,
-  );
-  if (r.mode === 'exact') return { build: r.build };
-  return { code: r.mode === 'reference' ? 'kernel-build-reference-only' : r.code };
-}
 
 /**
  * R3e-4b: the analysed version evaluated once by its own kernel Worker, for the body's display
@@ -87,8 +63,7 @@ function useSourceShape(
     let meshes: CadMesh[] = [];
     let live = true;
     let distanceRuns = 0;
-    const port = new WorkerKernelPort({
-      spawn: () => new KernelWorker() as never,
+    const port = sourceKernelPort({
       build: resolved.build,
       assets: hash=>assets.get(hash),
       onMeshes: (h, m) => {

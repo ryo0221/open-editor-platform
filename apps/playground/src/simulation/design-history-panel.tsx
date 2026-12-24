@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { DesignCompare } from '@editor-platform/simulation/design-compare';
+import { designViewSource } from './design-view-source';
 import {
   designRecordFixtures,
   type DesignRecord,
@@ -10,7 +11,23 @@ import {
  * The shared hand-made example, shown until the design run (#306) keeps a real record here. Its
  * values are not solved: the panel says so and offers nothing but reading.
  */
-export const designExample = designRecordFixtures();
+export const designExample = (() => {
+  const { record, resolved } = designRecordFixtures();
+  // The example is not a stored Artifact, so it has no Artifact id or version of its own. It is
+  // addressed by a name no stored record can have and by what it holds. A stored record passes
+  // its Artifact id and version id instead (the design run, #306).
+  const last = record.generations.at(-1);
+  return {
+    record,
+    resolved,
+    recordId: 'design-record-example',
+    recordVersion: [
+      record.requirement.confirmation?.requirementHash ?? 'unconfirmed',
+      record.generations.length,
+      last?.evaluations.at(-1)?.id ?? '',
+    ].join('/'),
+  };
+})();
 
 /**
  * The generations of a design record in the analysis panel (docs/autonomous-design/
@@ -19,19 +36,41 @@ export const designExample = designRecordFixtures();
 export function DesignHistoryPanel({
   record,
   resolved,
+  recordId,
+  recordVersion,
   synthetic,
+  assets,
 }: {
   record: DesignRecord;
   resolved: ResolvedDesignInputs;
+  /** The record's Artifact and the version shown: what its 3D material is addressed by. */
+  recordId: string;
+  recordVersion: string;
   /** A hand-made example record: said on screen. */
   synthetic?: boolean;
+  /** The bytes of the base CAD version's imported shapes, as the analysis Host holds them. */
+  assets?(sha256: string): Uint8Array | undefined;
 }) {
   // Closed, the panel adds nothing to the analysis page but its heading.
   const [open, setOpen] = useState(false);
+  // The 3D material is this Host's: shapes made again by its kernel, fields kept in memory. One
+  // source per version of the record: a record read again gets a new one, and the view shows
+  // nothing an older source answered.
+  const source = useMemo(
+    () => designViewSource(record, resolved, { synthetic, assets }),
+    [record, resolved, recordId, recordVersion, synthetic, assets],
+  );
+  useEffect(() => () => source.dispose(), [source]);
+  const view3d = useMemo(
+    () => ({ recordId, recordVersion, source }),
+    [recordId, recordVersion, source],
+  );
   return (
     <details className="simulation-design-history" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>設計履歴{synthetic ? '（合成例）' : ''}</summary>
-      {open && <DesignCompare record={record} resolved={resolved} synthetic={synthetic} />}
+      {open && (
+        <DesignCompare record={record} resolved={resolved} synthetic={synthetic} view3d={view3d} />
+      )}
     </details>
   );
 }

@@ -165,3 +165,113 @@ export async function designHistoryTable(page: Page, shot: string) {
   await page.screenshot({ path: `work/e2e/design-history/${shot}-tables.png` });
   expect(errors).toEqual([]);
 }
+
+/**
+ * C3: the two compared generations in 3D share one camera, one scale (px per mm, whatever the
+ * sizes of the panes), one colour range and one deformation scale; a generation with no shape
+ * says so instead of drawing one.
+ */
+export async function designHistory3d(page: Page, shot: string) {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  const surface = await savedAnalysis(page);
+  await surface.getByText('設計履歴（合成例）', { exact: true }).click();
+  const view = surface.getByRole('region', { name: '世代の比較' });
+  const compare = view.getByRole('region', { name: '2世代の3D比較' });
+  await expect(compare.getByRole('note')).toContainText('合成');
+  const pane = (side: 'a' | 'b') => compare.locator(`.design-compare-pane[data-side="${side}"]`);
+  const viewport = (side: 'a' | 'b') => pane(side).locator('.simulation-viewport');
+
+  // G3 → G4 by default: G4 has no shape, and says so; G3 is drawn with its fields.
+  await expect(pane('a')).toHaveAttribute('data-generation', 'G3');
+  await expect(pane('a')).toHaveAttribute('data-shown', 'fields', { timeout: 120_000 });
+  await expect(pane('b')).toHaveAttribute('data-shown', 'none');
+  await expect(pane('b').getByRole('status')).toHaveText('この世代は形状を作れませんでした。');
+
+  await view.getByLabel('比較元の世代').selectOption('G1');
+  await view.getByLabel('比較先の世代').selectOption('G2');
+  for (const side of ['a', 'b'] as const)
+    await expect(pane(side)).toHaveAttribute('data-shown', 'fields', { timeout: 120_000 });
+  await expect(pane('a').locator('figcaption')).toContainText('G1');
+  await expect(pane('a').locator('figcaption')).toContainText('合成');
+  await expect(pane('b')).toHaveAttribute('data-evaluation', 'E-G2-1');
+
+  // One legend: the range spans both sides (G1 52 MPa, G2 61 MPa), with its unit.
+  const { record } = designRecordFixtures();
+  const stress = (id: string) =>
+    record.generations.find((g) => g.id === id)!.evaluations[0].measures['max-von-mises'].value!;
+  const legend = compare.locator('.design-compare-legend');
+  await expect(legend).toHaveAttribute('data-scalar', 'von-mises');
+  await expect(legend).toContainText('MPa');
+  expect(Number(await legend.locator('[data-range-hi]').getAttribute('data-range-hi'))).toBeCloseTo(
+    Math.max(stress('G1'), stress('G2')),
+    3,
+  );
+  // Stress is drawn on the shape where it stands; the deformation moves it, by one scale.
+  await expect(legend.locator('[data-deformation="0"]')).toBeVisible();
+  await compare.getByRole('radio', { name: '変形' }).check();
+  await expect(legend).toHaveAttribute('data-scalar', 'displacement');
+  await expect(legend).toContainText('mm');
+  const scale = compare.getByLabel('変形倍率');
+  expect(Number(await scale.inputValue())).toBeGreaterThan(1);
+  await legend.getByRole('button', { name: '実寸' }).click();
+  await expect(scale).toHaveValue('1');
+  // The shapes themselves stay one choice away while results are loaded.
+  await compare.getByRole('radio', { name: '形状' }).check();
+  for (const side of ['a', 'b'] as const)
+    await expect(pane(side)).toHaveAttribute('data-shown', 'shape');
+  await expect(legend).toHaveCount(0);
+  await compare.getByRole('radio', { name: '応力' }).check();
+  for (const side of ['a', 'b'] as const)
+    await expect(pane(side)).toHaveAttribute('data-shown', 'fields');
+
+  // The same scale in both panes, read back from each camera.
+  const scaleOf = async (side: 'a' | 'b') =>
+    Number(await viewport(side).getAttribute('data-px-per-mm'));
+  const same = async () => {
+    await expect
+      .poll(async () => Math.abs((await scaleOf('a')) / (await scaleOf('b')) - 1))
+      .toBeLessThan(1e-4);
+    for (const name of ['data-view-target', 'data-view-position'])
+      await expect
+        .poll(async () => viewport('b').getAttribute(name))
+        .toBe(await viewport('a').getAttribute(name));
+  };
+  await expect.poll(() => scaleOf('a')).toBeGreaterThan(0);
+  await same();
+  // Panes of different sizes: the smaller one shows less, at the same px per mm.
+  const before = await scaleOf('a');
+  await viewport('b').evaluate((el) => ((el as HTMLElement).style.height = '140px'));
+  await expect
+    .poll(async () => (await viewport('b').boundingBox())!.height)
+    .toBeLessThan((await viewport('a').boundingBox())!.height - 20);
+  await same();
+  expect(await scaleOf('a')).toBeCloseTo(before, 3);
+
+  // Turning one pane turns the other; zooming one zooms the other.
+  await viewport('a').scrollIntoViewIfNeeded();
+  const box = (await viewport('a').boundingBox())!;
+  const position = await viewport('a').getAttribute('data-view-position');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 25, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => viewport('a').getAttribute('data-view-position')).not.toBe(position);
+  await same();
+  await page.mouse.wheel(0, -240);
+  await expect.poll(() => scaleOf('a')).not.toBeCloseTo(before, 3);
+  await same();
+
+  // Another generation keeps the camera the user has.
+  const kept = await viewport('a').getAttribute('data-view-position');
+  await view.getByLabel('比較先の世代').selectOption('G3');
+  await expect(pane('b')).toHaveAttribute('data-generation', 'G3');
+  await expect(pane('b')).toHaveAttribute('data-shown', 'fields', { timeout: 120_000 });
+  expect(await viewport('a').getAttribute('data-view-position')).toBe(kept);
+  await same();
+
+  await compare.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `work/e2e/design-history/${shot}.png` });
+  expect(errors).toEqual([]);
+}
