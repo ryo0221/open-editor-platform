@@ -46,6 +46,7 @@ const templateExcludedKinds = [
   'drawing',
   'factory',
   'mindmap',
+  'research',
 ];
 const nonNativeKinds = [
   'analysis',
@@ -67,6 +68,7 @@ const nonNativeKinds = [
   'drawing',
   'factory',
   'mindmap',
+  'research',
 ];
 
 export interface HistoryControls {

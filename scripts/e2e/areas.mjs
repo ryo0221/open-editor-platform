@@ -106,6 +106,7 @@ export const specRules = [
     owners: ['business-process', 'business-finance'],
   },
   { match: /^kpi-tree-playground(-mobile)?$/, area: 'office', owners: ['kpi-tree'] },
+  { match: /^research-playground(-mobile)?$/, area: 'office', owners: ['research'] },
   { match: /^animation-2d$/, area: 'office', owners: ['animation'], suite: 'animation-2d' },
   {
     match: /^animation-connection$/,
@@ -313,6 +314,7 @@ export const kindPackages = {
   mindmap: ['mindmap'],
   pcb: ['pcb'],
   'react-ui': ['react-ui'],
+  research: ['research', 'research-core'],
   review: ['review-surfaces'],
   schedule: ['schedule'],
   schematic: ['schematic'],

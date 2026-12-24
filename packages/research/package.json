@@ -1,0 +1,21 @@
+{
+  "name": "@editor-platform/research",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./kind": "./src/kind.ts",
+    "./sample": "./src/sample.ts"
+  },
+  "dependencies": {
+    "@editor-platform/artifact-core": "*",
+    "@editor-platform/artifact-kinds": "*",
+    "@editor-platform/editor-core": "*",
+    "@editor-platform/editor-ui": "*",
+    "@editor-platform/research-core": "*"
+  },
+  "peerDependencies": {
+    "react": "^19.1.1"
+  }
+}

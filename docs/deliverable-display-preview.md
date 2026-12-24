@@ -10,6 +10,7 @@ Design: [deliverable-display-design.md](deliverable-display-design.md), section 
 | business-process | outline | 6 lines: 案 2件：As-Is、To-Be | PASS |
 | business-finance | outline | 5 lines: 前提 5件：opening、price、quantity ほか | PASS |
 | kpi-tree | outline | 8 lines: 指標 11件：営業利益率、営業利益、売上 ほか | PASS |
+| research | outline | 12 lines (+3): 質問票 1件：申請業務の質問票 v1 | PASS |
 | animation | outline | 2 lines: コンポジション 1件：Main | PASS |
 | fiction-map | outline | 2 lines: 地物 2件：港、街道 | PASS |
 | geo | outline | 2 lines: 地物 2件：p1、p2 | PASS |

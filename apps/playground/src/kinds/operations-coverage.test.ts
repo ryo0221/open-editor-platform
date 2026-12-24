@@ -54,6 +54,7 @@ const uiRuns: Record<
   'business-process': loop('業務プロセス'),
   'business-finance': loop('事業収支'),
   'kpi-tree': loop('KPIツリー'),
+  research: loop('リサーチ'),
   animation: loop('Animation'),
   'fiction-map': loop('Fiction Map'),
   geo: loop('Geo'),

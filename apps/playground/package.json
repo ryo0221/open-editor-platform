@@ -55,6 +55,8 @@
     "@editor-platform/kind-catalog": "*",
     "@editor-platform/kpi-tree": "*",
     "@editor-platform/kpi-tree-core": "*",
+    "@editor-platform/research": "*",
+    "@editor-platform/research-core": "*",
     "@editor-platform/ladder": "*",
     "@editor-platform/ladder-core": "*",
     "@editor-platform/mindmap": "*",

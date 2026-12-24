@@ -1,0 +1,16 @@
+{
+  "name": "@editor-platform/research-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./sample": "./src/sample.ts"
+  },
+  "dependencies": {
+    "@editor-platform/artifact-core": "*",
+    "@editor-platform/editor-core": "*",
+    "@editor-platform/structured-data": "*",
+    "@noble/hashes": "1.8.0"
+  }
+}

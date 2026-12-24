@@ -13,6 +13,7 @@ import { geoKind } from '@editor-platform/geo-inspector/kind';
 import { kpiTreeKind } from '@editor-platform/kpi-tree/kind';
 import { mindmapKind } from '@editor-platform/mindmap/kind';
 import { reactUiKind } from '@editor-platform/react-ui/kind';
+import { researchKind } from '@editor-platform/research/kind';
 import { fileKind, reviewKind } from '@editor-platform/review-surfaces/kind';
 import { scheduleKind } from '@editor-platform/schedule/kind';
 import { slideKind } from '@editor-platform/slide/kind';
@@ -51,6 +52,7 @@ export const officeDefinitions: readonly KindDefinition<unknown>[] = [
   businessProcessKind,
   businessFinanceKind,
   kpiTreeKind,
+  researchKind,
   animationKind,
   fictionMapKind,
   geoKind,

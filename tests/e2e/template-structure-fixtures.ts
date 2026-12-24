@@ -14,6 +14,7 @@ function nativeContent(content: Content): NativeContent {
     'studies' in content ||
     'calendar' in content ||
     'variants' in content ||
+    'study' in content ||
     'axes' in content ||
     'board' in content ||
     'wires' in content ||

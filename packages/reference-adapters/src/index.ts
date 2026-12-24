@@ -2,6 +2,8 @@ import { fictionMapReferenceAdapter } from './fiction-map';
 export { fictionMapReferenceAdapter } from './fiction-map';
 import { mindmapReferenceAdapter } from './mindmap';
 export { mindmapReferenceAdapter } from './mindmap';
+import { researchReferenceAdapter } from './research';
+export { researchReferenceAdapter } from './research';
 import { assertGeo, renderGeoSvg, fitGeoExtent, type GeoDocument } from '@editor-platform/geo-core';
 import { resolveGeoBackgrounds } from '@editor-platform/geo-core/backgrounds';
 import {
@@ -331,4 +333,5 @@ export const nativeReferenceAdapters = [
   graphReferenceAdapter,
   geoReferenceAdapter,
   mindmapReferenceAdapter,
+  researchReferenceAdapter,
 ];

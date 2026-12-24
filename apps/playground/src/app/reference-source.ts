@@ -15,6 +15,7 @@ import { counterReferenceExtension } from '@editor-platform/extension-sample';
 import counterEntrySource from '@editor-platform/extension-sample?raw';
 import type { GeoDocument } from '@editor-platform/geo-core';
 import { isStructuredData } from '@editor-platform/structured-data';
+import { isResearchContent } from '@editor-platform/research-core';
 import { isMindmap } from '@editor-platform/mindmap-core';
 import {
   upgradeGraphDocument,
@@ -342,6 +343,16 @@ export function savedRecordReferences(context: {
                 target: { kind: 'mindmap-branch', viewId: 'map', nodeIds: [id] },
               },
             });
+        } else if (a.kind === 'research' && isResearchContent(content)) {
+          const add = (kind: string, viewId: string, label: string) =>
+            options.push({
+              label: `${a.name} · ${label}`,
+              source: { artifactId: a.id, domain: 'research', target: { kind, viewId } },
+            });
+          for (const view of content.namedViews)
+            add('research-aggregate', view.id, `集計 ${view.label || view.id}`);
+          add('research-findings', 'findings', '発見の一覧');
+          add('research-priority', 'actions', '施策の優先順位');
         } else if (a.kind === 'geo' && validContent('geo', content)) {
           for (const view of [
             { id: 'default', name: 'Current map' },

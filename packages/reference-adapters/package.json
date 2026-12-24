@@ -15,6 +15,7 @@
     "@editor-platform/schedule": "*",
     "@editor-platform/time-axis": "*",
     "@editor-platform/fiction-map": "0.0.0",
-    "@editor-platform/mindmap-core": "*"
+    "@editor-platform/mindmap-core": "*",
+    "@editor-platform/research-core": "*"
   }
 }

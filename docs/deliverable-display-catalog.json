@@ -693,6 +693,269 @@
       }
     },
     {
+      "kind": "research",
+      "label": "リサーチ",
+      "status": "declared",
+      "family": "diagram",
+      "iconName": "analysis",
+      "units": [
+        {
+          "id": "settings",
+          "label": {
+            "ja": "調査の設定",
+            "en": "study settings"
+          }
+        },
+        {
+          "id": "questionSets",
+          "label": {
+            "ja": "質問票",
+            "en": "questionnaire"
+          },
+          "at": "/questionSets"
+        },
+        {
+          "id": "participants",
+          "label": {
+            "ja": "参加者",
+            "en": "participant"
+          },
+          "at": "/participants"
+        },
+        {
+          "id": "responses",
+          "label": {
+            "ja": "回答票",
+            "en": "response"
+          },
+          "at": "/responses"
+        },
+        {
+          "id": "exclusions",
+          "label": {
+            "ja": "除外",
+            "en": "exclusion"
+          },
+          "at": "/exclusions"
+        },
+        {
+          "id": "interviews",
+          "label": {
+            "ja": "インタビュー",
+            "en": "interview"
+          },
+          "at": "/interviews"
+        },
+        {
+          "id": "transcripts",
+          "label": {
+            "ja": "記録",
+            "en": "transcript"
+          },
+          "at": "/transcripts"
+        },
+        {
+          "id": "evidence",
+          "label": {
+            "ja": "根拠",
+            "en": "evidence item"
+          },
+          "at": "/evidence"
+        },
+        {
+          "id": "codes",
+          "label": {
+            "ja": "コード",
+            "en": "code"
+          },
+          "at": "/codes"
+        },
+        {
+          "id": "themes",
+          "label": {
+            "ja": "テーマ",
+            "en": "theme"
+          },
+          "at": "/themes"
+        },
+        {
+          "id": "placements",
+          "label": {
+            "ja": "配置",
+            "en": "placement"
+          },
+          "at": "/placements"
+        },
+        {
+          "id": "findings",
+          "label": {
+            "ja": "発見",
+            "en": "finding"
+          },
+          "at": "/findings"
+        },
+        {
+          "id": "journeys",
+          "label": {
+            "ja": "ジャーニー",
+            "en": "journey"
+          },
+          "at": "/journeys"
+        },
+        {
+          "id": "personas",
+          "label": {
+            "ja": "ペルソナ",
+            "en": "persona"
+          },
+          "at": "/personas"
+        },
+        {
+          "id": "actions",
+          "label": {
+            "ja": "施策",
+            "en": "action"
+          },
+          "at": "/actions"
+        },
+        {
+          "id": "namedViews",
+          "label": {
+            "ja": "名前付き集計",
+            "en": "named view"
+          },
+          "at": "/namedViews"
+        }
+      ],
+      "countsByElementId": true,
+      "preview": {
+        "capability": "outline"
+      },
+      "reviewDiff": "research",
+      "conformance": {
+        "rules": {
+          "declaration": "pass",
+          "counted": "pass",
+          "deterministic": "pass",
+          "no-change": "pass",
+          "units": "pass"
+        },
+        "units": {
+          "questionSets": "pass",
+          "participants": "pass",
+          "responses": "not-run",
+          "exclusions": "pass",
+          "interviews": "pass",
+          "transcripts": "not-run",
+          "evidence": "pass",
+          "codes": "pass",
+          "themes": "pass",
+          "placements": "pass",
+          "findings": "pass",
+          "journeys": "pass",
+          "personas": "pass",
+          "actions": "pass",
+          "namedViews": "pass"
+        },
+        "unitChecks": {
+          "questionSets": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "participants": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "responses": {
+            "added": "pass",
+            "changed": "not-run",
+            "removed": "pass",
+            "notes": [
+              "changed: no field change the kind accepts"
+            ]
+          },
+          "exclusions": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "interviews": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "transcripts": {
+            "added": "pass",
+            "changed": "not-run",
+            "removed": "pass",
+            "notes": [
+              "changed: no field change the kind accepts"
+            ]
+          },
+          "evidence": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "codes": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "themes": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "placements": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "findings": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "journeys": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "personas": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "actions": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          },
+          "namedViews": {
+            "added": "pass",
+            "changed": "pass",
+            "removed": "pass",
+            "notes": []
+          }
+        }
+      }
+    },
+    {
       "kind": "animation",
       "label": "Animation",
       "status": "declared",

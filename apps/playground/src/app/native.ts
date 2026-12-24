@@ -3,6 +3,7 @@ import type { EstimateDocument } from '@editor-platform/estimate-core';
 import type { AnalysisDocument } from '@editor-platform/analysis-core';
 import type { FinanceContent } from '@editor-platform/business-finance-core';
 import type { KpiContent } from '@editor-platform/kpi-tree-core';
+import type { ResearchContent } from '@editor-platform/research-core';
 import type { ProcessContent } from '@editor-platform/business-process-core';
 import type { Artifact } from '@editor-platform/artifact-core';
 import type { BimDocument } from '@editor-platform/bim-core';
@@ -34,6 +35,7 @@ export type NativeContent = Exclude<
   | AnalysisDocument
   | FinanceContent
   | KpiContent
+  | ResearchContent
   | ProcessContent
   | ReactUiDocument
   | GraphDocument
@@ -61,6 +63,7 @@ export function nativeContent(content: Content): NativeContent {
   if ('money' in content && ('variants' in content || 'drivers' in content))
     throw Error('Business Editors have no template/reuse adapter');
   if (validContent('kpi-tree', content)) throw Error('KPI has no template/reuse adapter');
+  if (validContent('research', content)) throw Error('Research has no template/reuse adapter');
   if (validContent('animation', content))
     throw new Error('Animation has no template/reuse adapter');
   if (validContent('geo', content)) throw new Error('Geo has no template/reuse adapter');
