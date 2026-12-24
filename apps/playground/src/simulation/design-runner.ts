@@ -92,7 +92,9 @@ async function attempt(
   if (generation.geometry.status !== 'ok')
     return { status: 'geometry-rejected', reasons: [...generation.geometry.reasons] };
   const candidate = designCandidate(record, resolved.base, generation.id);
-  if (!candidate.ok) return { status: 'geometry-rejected', reasons: [candidate.reason] };
+  // The request was checked for this before the attempt began; a base that changed in between
+  // is a failed analysis of a shape that was sound, not a rejected shape.
+  if (!candidate.ok) return { status: 'solve-failed', reasons: ['candidate-unavailable'] };
   const timer = ports.timer ?? globalTimer;
   const limit = new AbortController();
   let late = false;

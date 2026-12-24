@@ -56,20 +56,26 @@ export function nextDesignWork(
     const chosen = ids.map((id) => record.generations.find((g) => g.id === id));
     if (chosen.some((g) => !g)) return no('unknown-generation');
     if (chosen.some((g) => isDesignGenerationOutOfRange(record, g!))) return no('out-of-range');
-    return { ok: true, generationIds: chosen.filter((g) => !finishedHere(g!)).map((g) => g!.id) };
+    return available(chosen.filter((g) => !finishedHere(g!)).map((g) => g!));
   }
   if (request.generationIds) return no('generations');
-  return {
-    ok: true,
-    generationIds: record.generations
-      .filter(
-        (g) =>
-          !isDesignGenerationOutOfRange(record, g) &&
-          !finishedHere(g) &&
-          !evaluationHistory(record, resolved, g.id).current,
-      )
-      .map((g) => g.id),
-  };
+  return available(
+    record.generations.filter(
+      (g) =>
+        !isDesignGenerationOutOfRange(record, g) &&
+        !finishedHere(g) &&
+        !evaluationHistory(record, resolved, g.id).current,
+    ),
+  );
+  // A shape that was inspected came from a candidate of the record's base. When that candidate
+  // cannot be made now, the base at hand is not the record's (an analysis edited since): nothing
+  // is begun, so no attempt is counted for work that cannot be done.
+  function available(generations: DesignGeneration[]): DesignWork {
+    const lost = generations.some(
+      (g) => g.geometry.status === 'ok' && !designCandidate(record, resolved.base, g.id).ok,
+    );
+    return lost ? no('base') : { ok: true, generationIds: generations.map((g) => g.id) };
+  }
 }
 
 const replaceGeneration = (

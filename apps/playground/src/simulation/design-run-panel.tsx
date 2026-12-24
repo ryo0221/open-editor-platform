@@ -100,6 +100,7 @@ const endLabels: Record<DesignRunEnd['status'], string> = {
 const refusals: Record<string, string> = {
   unconfirmed: '設計要求が確認されていません。',
   conditions: '解析の条件が設計要求と合っていません。',
+  base: '解析が、設計記録の基準にした版と違います。基準の版に戻すか、設計要求を確認し直してください。',
   unavailable: '記録を書き込めません。',
   'design-run-unconfirmed': '実行中に設計要求が変わりました。確認し直してください。',
 };

@@ -412,4 +412,29 @@ describe('the design run of the Playground (#306)', () => {
     other.set(g2.cadContentHash!, 'another-build', resolved.volumeOf(g2.cadContentHash!)!);
     expect(inputs(record, other).volumeOf(g2.cadContentHash!)).toBeUndefined();
   });
+
+  it('begins nothing when the analysis at hand is not the record’s base any more', async () => {
+    // The mesh size was edited after the generation was made: its candidate cannot be made.
+    const edited = structuredClone(base);
+    edited.analysis.mesh.size += 1;
+    let stored = recordOf([[4, 3, 2]]);
+    const saved: DesignRecord[] = [];
+    const end = await runDesignGenerations(
+      {
+        read: () => ({ record: stored, resolved: resolvedDesignInputs(stored, edited, volumes) }),
+        save: async (next) => (saved.push(next), (stored = next), true),
+        solve: async () => {
+          throw Error('not reached');
+        },
+        id: () => 'E1',
+        now: () => at,
+      },
+      resume('R1'),
+      live(),
+    );
+    expect(end).toMatchObject({ status: 'refused', reason: 'base', attempted: [] });
+    // No attempt was reserved: the evaluation budget is untouched.
+    expect(saved).toEqual([]);
+    expect(evaluationsUsed(stored)).toBe(0);
+  });
 });
