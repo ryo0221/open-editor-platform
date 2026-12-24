@@ -128,6 +128,7 @@ import {
   type BondDistanceMeasure,
 } from './bond-candidates';
 import { RecordPanel } from './run-record';
+import { awayProps, TabStrip } from './tabs';
 import {
   bendingTestForceN,
   bendingTestOps,
@@ -194,6 +195,11 @@ export const simulationMarkColors = {
 
 export interface SimulationSurfaceProps {
   optimizationPanel?: (study: SimulationStaticStudy) => ReactNode;
+  /**
+   * #304: what the Host shows for designing on a static study. With it the side panel has two
+   * tabs, the analysis (as it always was) and this, so neither makes the other longer.
+   */
+  designPanel?: (study: SimulationStaticStudy) => ReactNode;
   doc: SimulationDocument;
   /** The analysed version, as the picker named it, and the body's name; undefined if not kept. */
   source?: { label: string; bodyName: string };
@@ -1549,6 +1555,7 @@ const fmtMm = (x: number) => String(Number(x.toPrecision(4)));
 
 export function SimulationSurface({
   optimizationPanel,
+  designPanel,
   doc,
   source,
   shape,
@@ -1577,6 +1584,9 @@ export function SimulationSurface({
       : runState;
   const lastRun = shownState.status === 'done' ? shownState : undefined;
   const [imported, setImported] = useState<ResultSource>();
+  const [side, setSide] = useState<'analysis' | 'design'>('analysis');
+  const design = study?.kind === 'linear-static' ? designPanel?.(study) : undefined;
+  const shownSide = design ? side : 'analysis';
   const [resultError, setResultError] = useState('');
   const runFields = lastRun?.run.fields;
   // R3j-6c: the body of a bonded run shown, or every body together.
@@ -2085,7 +2095,23 @@ export function SimulationSurface({
               </p>
             )}
           </div>
-          <div className="simulation-panel">
+          <div className="simulation-panel" data-side={shownSide}>
+            {!!design && (
+              <TabStrip
+                label="パネルの切り替え"
+                tabs={[
+                  { id: 'analysis', label: '解析' },
+                  { id: 'design', label: '設計' },
+                ]}
+                chosen={shownSide}
+                onChoose={setSide}
+              />
+            )}
+            {!!design && (
+              <div className="simulation-design-side" {...awayProps(shownSide !== 'design')}>
+                {design}
+              </div>
+            )}
             {study?.kind === 'linear-static' &&
               study.idealisation !== 'shell' &&
               !study.fatigue &&

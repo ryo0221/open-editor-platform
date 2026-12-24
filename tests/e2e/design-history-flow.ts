@@ -75,7 +75,9 @@ export async function designHistoryTable(page: Page, shot: string) {
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   const surface = await savedAnalysis(page);
-  await surface.getByText('設計履歴（合成例）', { exact: true }).click();
+  // The history is a part of the design side of the panel.
+  await surface.getByRole('tab', { name: '設計', exact: true }).click();
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
   const view = surface.getByRole('region', { name: '世代の比較' });
   await expect(view.getByRole('note').first()).toContainText('合成例');
 
@@ -176,7 +178,8 @@ export async function designHistory3d(page: Page, shot: string) {
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   const surface = await savedAnalysis(page);
-  await surface.getByText('設計履歴（合成例）', { exact: true }).click();
+  await surface.getByRole('tab', { name: '設計', exact: true }).click();
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
   const view = surface.getByRole('region', { name: '世代の比較' });
   const compare = view.getByRole('region', { name: '2世代の3D比較' });
   await expect(compare.getByRole('note')).toContainText('合成');
@@ -289,7 +292,8 @@ export async function designHistoryReplay(page: Page, shot: string) {
   const undo = page.getByRole('button', { name: 'Undo', exact: true });
   // The narrow header keeps Undo in its menu: there the Artifact's own state is what is compared.
   const undoable = (await undo.isVisible()) ? await undo.isEnabled() : undefined;
-  await surface.getByText('設計履歴（合成例）', { exact: true }).click();
+  await surface.getByRole('tab', { name: '設計', exact: true }).click();
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
   const view = surface.getByRole('region', { name: '世代の比較' });
   const replay = view.getByRole('region', { name: '履歴の再生' });
   const step = replay.locator('.design-replay-step');
@@ -364,7 +368,8 @@ export async function designHistoryDecisions(page: Page, shot: string) {
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   const surface = await savedAnalysis(page);
   const before = JSON.stringify(await nativeArtifact(page));
-  await surface.getByText('設計履歴（合成例）', { exact: true }).click();
+  await surface.getByRole('tab', { name: '設計', exact: true }).click();
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
   const view = surface.getByRole('region', { name: '世代の比較' });
   const decisions = view.getByRole('region', { name: 'この世代の操作' });
   const step = view.locator('.design-replay-step');
