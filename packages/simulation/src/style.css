@@ -393,6 +393,28 @@
 }
 
 /* Design history (docs/autonomous-design/comparison-history-design.md): charts and tables. */
+.simulation-design-history {
+  min-width: 0;
+  border: 1px solid var(--line, #d0d5dd);
+  border-radius: 8px;
+  padding: 12px;
+}
+.simulation-design-history > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.simulation-design-history > :not(summary) {
+  margin-top: 10px;
+}
+.simulation-design-history select {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 480px) {
+  .simulation-design-history .simulation-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .design-compare {
   display: grid;
   gap: 10px;

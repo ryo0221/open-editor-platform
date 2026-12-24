@@ -29,10 +29,7 @@ export function DesignHistoryPanel({
   // Closed, the panel adds nothing to the analysis page but its heading.
   const [open, setOpen] = useState(false);
   return (
-    <details
-      className="simulation-optimization design-history"
-      onToggle={(e) => setOpen(e.currentTarget.open)}
-    >
+    <details className="simulation-design-history" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>設計履歴{synthetic ? '（合成例）' : ''}</summary>
       {open && <DesignCompare record={record} resolved={resolved} synthetic={synthetic} />}
     </details>
