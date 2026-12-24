@@ -416,7 +416,10 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
    * replaced is asked first, so either all of it changes or nothing does.
    */
   const go = (to: Destination, leaves = false): boolean => {
-    const { show: items = {} } = to;
+    // Selecting inside an item also settles on it: an Undo that brings a deleted one back does not
+    // put that one beside the details of this one.
+    const within = to.select && 'parentId' in to.select ? contain(to.select) : {};
+    const items = { ...within, ...to.show };
     const replaced = ({ shows = {} }: InputOwner) =>
       Object.entries(shows).some(([name, id]) => {
         const next = items[name as keyof ShownItems];

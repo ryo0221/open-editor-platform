@@ -1965,6 +1965,40 @@ test('another item is shown together with its selection, or neither changes (IR-
   }
 });
 
+test('a deleted item that Undo brings back does not come beside the details of another', async ({
+  page,
+}) => {
+  const selection = page.locator('html');
+  // A questionnaire, then a journey: delete the shown one, select inside the other, and Undo.
+  const sheet = region(page, '質問票');
+  const version = choice(sheet, '版').locator('option:checked');
+  await sheet.getByRole('button', { name: '次の版を作る' }).click();
+  await expect(version).toContainText('下書き');
+  await sheet.getByRole('button', { name: '下書きを削除' }).click();
+  await expect(version).toContainText('確定');
+  await sheet.getByRole('button', { name: /^問2 / }).click();
+  await undo(page).click();
+  await expect(choice(sheet, '版').locator('option')).toHaveCount(2);
+  await expect(version).toContainText('確定');
+  await expect(selection).toHaveAttribute('data-selection', /"Q02"/);
+
+  await showView(page, 'ジャーニーマップ');
+  const chooser = region(page, 'ジャーニーの選択');
+  const shown = choice(chooser, 'ジャーニー').locator('option:checked');
+  const first = (await shown.textContent())!;
+  await chooser.getByText('ジャーニーを追加', { exact: true }).first().click();
+  await field(chooser, '名前').fill('別のジャーニー');
+  await field(chooser, '名前').press('Enter');
+  await expect(shown).toHaveText('別のジャーニー');
+  await chooser.getByRole('button', { name: 'ジャーニーを削除' }).click();
+  await expect(shown).toHaveText(first);
+  await region(page, 'ジャーニーマップ').getByRole('button', { name: '2. 承認待ち' }).click();
+  await undo(page).click();
+  await expect(choice(chooser, 'ジャーニー').locator('option')).toHaveCount(2);
+  await expect(shown).toHaveText(first);
+  await expect(field(details(page), 'ステージの名前')).toHaveValue('承認待ち');
+});
+
 test('a cross axis that the chosen versions lack stays visible until it is changed', async ({
   page,
 }) => {

@@ -353,7 +353,7 @@ ID は `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`（先頭は英数字。CSV の式の�
 | 回答                                                                  | 回答票の ID | 質問 ID     |
 
 - 選択は1つの範囲（同じ `pageId`）のアドレスだけを持つ（Playground の `SurfaceSelect(ids, region?, pageId?)` に1回で渡せる形）。範囲をまたぐ複数選択はしない。選択はアドレスで持つ。ビュー切替・再読込・Undo/Redo の後は `addressOf` で同じ対象を探し、なければ選択を外す（別の対象に結び直さない）。Surface は選んだ対象の種類と親も持ち、同じ ID が別の種類の要素や別の親の子に使われたときも選択を外す（Host へ渡すアドレスの形は変わらない）。
-- ID が変わる編集の後の選択: `publish` は下書きのアドレスを確定版のアドレス（同じ質問 ID）へ、`rebind` は元の根拠を新しい根拠（または統合先）へ移す。型は1つに決める: `buildResearchEdit(content, edits)` は `EditorCommand` だけを返し（`editBatchOperations` にそのまま渡す）、`prepareResearchEdit(content, edits)` は `{ command, moves, after }` を返すか `ResearchError` を throw し、Surface の `prepareEdit` は `{ command, moves, after }` か `{ reason }` を返す（`after` は適用後の content で、preview の表示だけに使う。`rebind` の preview の件数は Surface が付け替える根拠を参照する発見を core の K4 `referencesTo` で探し、各発見の表示する状態を core の `findingBasis` で `before` と `after` について比べて数え、確認の規則を Surface で作り直さない）。`moves` は `research-core` の `edits` が編集を適用するときに計算し（Surface は計算しない）、`moves` が「古いアドレス→新しいアドレス」の対応で、Surface は実行に成功したらそれで選択を移す。`editBatchOperations` に渡す adapter は `command` だけを使い、提案の採用後の選択は `resolveAddress` で探し、なければ外す。対応のない削除は選択を外す。
+- ID が変わる編集の後の選択: `publish` は下書きのアドレスを確定版のアドレス（同じ質問 ID）へ、`rebind` は元の根拠を新しい根拠（または統合先）へ移す。型は1つに決める: `buildResearchEdit(content, edits)` は `EditorCommand` だけを返し（`editBatchOperations` にそのまま渡す）、`prepareResearchEdit(content, edits)` は `{ command, moves, after }` を返すか `ResearchError` を throw し、Surface の `prepareEdit` は `{ command, moves, after }` か `{ reason }` を返す（`after` は適用後の content で、preview の表示だけに使う。`rebind` の preview の件数は Surface が付け替える根拠を参照する発見を core の K4 `referencesTo` で探し、各発見の表示する状態を core の `findingBasis` で `before` と `after` について比べて数え、確認の規則を Surface で作り直さない）。`moves` は `research-core` の `edits` が編集を適用するときに計算し（Surface は計算しない）、`moves` が「古いアドレス→新しいアドレス」の対応で、Surface は実行に成功したらそれで選択を移す。`editBatchOperations` に渡す adapter は `command` だけを使い、提案の採用後の選択は `addressOf` で探し、なければ外す。対応のない削除は選択を外す。
 - 発言内の範囲は Evidence の `source` が持ち、`ElementAddress` の region には入れない（§4）。
 
 ### 5.8 command の境界（stale の拒否）
@@ -440,7 +440,7 @@ ID は `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`（先頭は英数字。CSV の式の�
 - 範囲の最小と最大、尺度の最小と最大は1組の欄とする。片方を確定するとき、もう片方の入力も待っていれば、2つを1編集で確定するか、2つとも残す。組でない欄は巻き込まない。先に入れた方が単独で正しければ、離れた時点でその編集として確定し、後の方は別の編集になる。
 - 確定していない入力（拒否された入力、ボタンで確定する入力の途中）は、確定するか Esc で取り消すまで捨てない。入力欄は、属する要素（または「数値の質問である」などの条件）を持ち、`ResearchSurface` が1か所で判定する。
   - 編集の結果に、その要素がない（削除、親の削除、連鎖削除、形式の変更、ID が変わる確定・付け替え）なら、編集全体を断り、その欄に focus して理由を示す。文書・履歴・選択・入力は変わらない。
-  - 別の要素の選択と、別のインタビュー・質問票・ジャーニー・ペルソナの表示も、同じ持ち主で判定して保留する。表示と選択を一緒に変える操作は、置き換わる欄をすべて先に確かめ、両方を変えるか、どちらも変えない。
+  - 別の要素の選択と、別のインタビュー・質問票・ジャーニー・ペルソナの表示も、同じ持ち主で判定して保留する。表示と選択を一緒に変える操作は、置き換わる欄をすべて先に確かめ、両方を変えるか、どちらも変えない。質問・ステージなどの中の要素を選ぶと、それを含む項目の表示も確定し、別の項目の削除を Undo しても表示と選択はずれない。
 - ビューの切替は、その入力を Esc で取り消すと進む。別の入力や操作を始めると切替をやめる（入力のたびに切替を試して focus を移さないため）。
 - 質問票に版や質問票を追加しても、途中の入力があれば今の質問票を表示し続ける。確定や追加を Undo すると、その前に表示していた質問票に戻る。
 - 提案の適用は、途中の入力がある間は Host が断る。
