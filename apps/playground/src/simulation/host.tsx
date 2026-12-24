@@ -194,6 +194,7 @@ function useSourceShape(
  */
 export default function SimulationHost({
   openCad,
+  written,
   session,
   shared,
   readOnly,
@@ -204,6 +205,8 @@ export default function SimulationHost({
   persistRecord,
 }: {
   openCad(id:string):void;
+  /** An Artifact as the storage last confirmed it written (its versions are really saved). */
+  written(id:string):StoredArtifact|undefined;
   session: EditorDraftPort<SimulationDocument>;
   shared: boolean;
   readOnly: boolean;
@@ -481,7 +484,7 @@ export default function SimulationHost({
          request={designRun}/>},
         {id:'history',label:'設計履歴',content:shown=><StoredDesignHistory artifact={current.designRecord} base={base}
          baseKey={[hash,doc.source.contentHash,study.id,saved?.versionId,volumesTick].join('/')} assets={assetOf} volumes={designVolumesKept} shown={shown}
-         cad={cad} load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())} save={saveDesign} lock={designLockPort} analysisId={current.id} openCad={openCad}
+         cad={cad} load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())} save={saveDesign} lock={designLockPort} analysisId={current.id} openCad={openCad} written={written}
          solve={designRun?designSolvePort(()=>new StudyWorker(),()=>designRequest.current):undefined}/>}]}/>;
       }:undefined}
     />

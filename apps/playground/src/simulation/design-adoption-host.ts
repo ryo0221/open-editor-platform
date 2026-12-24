@@ -16,9 +16,12 @@ import type { StoredArtifact } from '../model';
 
 /**
  * A generation applied to the CAD draft through a confirmed adoption and not recorded yet (#309,
- * 保存とUndo). Held in memory like the proposals: the record gets the adoption only once the CAD
- * with exactly that content is saved as a new version; an Undo or another edit before that ends
- * it with nothing recorded.
+ * 保存とUndo). The record gets the adoption only once the CAD with exactly that content is saved
+ * as a new version; an Undo or another edit before that ends it with nothing recorded. It is
+ * kept beside the proposals in memory and, as plain data, in this browser's storage, so a reload
+ * between the apply, the save and the next look at the analysis does not lose it. Nothing in it
+ * is executed: it names a generation and hashes, and what is recorded is checked again against
+ * the record and the saved CAD.
  */
 export interface PendingAdoption {
   cadId: string;
@@ -29,8 +32,46 @@ export interface PendingAdoption {
   /** The saved versions that were there at the apply: the adoption's version is a later one. */
   known: string[];
 }
-/** By the id of the analysis that keeps the record. */
-export const pendingAdoptions = new Map<string, PendingAdoption>();
+const pendingAdoptions = new Map<string, PendingAdoption>();
+const pendingKey = (analysisId: string) =>
+  'design-adoption-pending-v1/' + encodeURIComponent(analysisId);
+const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+function readPending(value: unknown): PendingAdoption | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const { cadId, generationId, evaluationId, resultHash, known } = value as Record<string, unknown>;
+  if (![cadId, generationId, evaluationId, resultHash].every(text)) return undefined;
+  if (!Array.isArray(known) || known.length > 10_000 || !known.every(text)) return undefined;
+  return { cadId, generationId, evaluationId, resultHash, known: [...known] } as PendingAdoption;
+}
+/** The adoption applied and not recorded yet, by the id of the analysis that keeps the record. */
+export function pendingAdoption(analysisId: string): PendingAdoption | undefined {
+  const live = pendingAdoptions.get(analysisId);
+  if (live) return live;
+  try {
+    const raw = localStorage.getItem(pendingKey(analysisId));
+    const kept = raw ? readPending(JSON.parse(raw)) : undefined;
+    if (kept) pendingAdoptions.set(analysisId, kept);
+    return kept;
+  } catch {
+    return undefined;
+  }
+}
+export function keepPendingAdoption(analysisId: string, pending: PendingAdoption) {
+  pendingAdoptions.set(analysisId, pending);
+  try {
+    localStorage.setItem(pendingKey(analysisId), JSON.stringify(pending));
+  } catch {
+    // Storage refused it: it is still held for this page.
+  }
+}
+export function dropPendingAdoption(analysisId: string) {
+  pendingAdoptions.delete(analysisId);
+  try {
+    localStorage.removeItem(pendingKey(analysisId));
+  } catch {
+    // Nothing was kept there.
+  }
+}
 
 type Inputs = { record: DesignRecord; resolved: ResolvedDesignInputs };
 
@@ -115,10 +156,13 @@ export function designAdoptionProposal(
  * Where an applied adoption stands against the stored CAD: still the draft and unsaved
  * (`pending`), saved as a new version with that content (`saved`, to be recorded with that
  * version), or no longer the draft before any save (`gone`: undone or edited, nothing recorded).
+ * `written` is the CAD Artifact as the storage last confirmed it: a version whose write is still
+ * queued, or was refused, is not a saved version, whatever the page's own records show.
  */
 export function settleAdoption(
   pending: PendingAdoption | undefined,
-  cad: Pick<StoredArtifact, 'id' | 'versions' | 'draft'> | undefined,
+  cad: Pick<StoredArtifact, 'id' | 'draft'> | undefined,
+  written: Pick<StoredArtifact, 'id' | 'versions'> | undefined,
 ):
   | { state: 'none' }
   | { state: 'pending' }
@@ -126,9 +170,12 @@ export function settleAdoption(
   | { state: 'saved'; cadAfter: DesignVersion } {
   if (!pending) return { state: 'none' };
   if (!cad || cad.id !== pending.cadId) return { state: 'gone' };
-  const saved = [...cad.versions]
-    .reverse()
-    .find((v) => v.contentHash === pending.resultHash && !pending.known.includes(v.versionId));
+  const saved =
+    written?.id === cad.id
+      ? [...written.versions]
+          .reverse()
+          .find((v) => v.contentHash === pending.resultHash && !pending.known.includes(v.versionId))
+      : undefined;
   if (saved)
     return {
       state: 'saved',

@@ -27,6 +27,7 @@ export function StoredDesignHistory({
   lock,
   analysisId,
   openCad,
+  written,
 }: {
   artifact: Artifact<DesignRecord> | undefined;
   base: OptimizationBase;
@@ -46,6 +47,8 @@ export function StoredDesignHistory({
   lock: { current: boolean };
   analysisId: string;
   openCad(id: string): void;
+  /** An Artifact as the storage last confirmed it written. */
+  written(id: string): StoredArtifact | undefined;
 }) {
   const version = artifact?.versions.at(-1);
   const record = useMemo(
@@ -87,6 +90,7 @@ export function StoredDesignHistory({
     cad: cad && record && cad.id === record.base.cad.artifactId ? cad : undefined,
     analysisId,
     openCad,
+    written,
     lock,
   });
   if (!artifact || !version || !record?.generations.length || !resolved)

@@ -4338,6 +4338,14 @@ test('adopt a solved generation into the CAD, undo it, and record it once saved 
   await expect(history.locator('li')).toHaveCount(0);
   await decisions.scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath('design-adoption-pending.png') });
+  // Kept over a reload: the draft is still the adopted shape, and it is still to be saved.
+  await page.reload();
+  await expect(sides).toBeVisible({ timeout: 300_000 });
+  await sides.getByRole('tab', { name: '設計' }).click();
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  await expect(decisions).toHaveAttribute('data-generation', 'G1');
+  await expect(decisions.locator('[data-state="pending"]')).toBeVisible();
+  await expect(history.locator('li')).toHaveCount(0);
 
   // The CAD is saved as its second version: the adoption is recorded with that version.
   await open(/Plate/);
@@ -4363,5 +4371,12 @@ test('adopt a solved generation into the CAD, undo it, and record it once saved 
   await expect(decisions).toHaveAttribute('data-generation', 'G1');
   await expect(history.locator('li')).toHaveAttribute('data-action', 'adopted');
   await expect(decisions).toHaveAttribute('data-applied', 'true');
+  await expect(decisions.locator('[data-state="pending"]')).toHaveCount(0);
+  await expect(history.locator('li')).toHaveCount(1);
+  expect(
+    await page.evaluate(() =>
+      Object.keys(localStorage).filter((k) => k.startsWith('design-adoption-pending')),
+    ),
+  ).toEqual([]);
   expect(errors).toEqual([]);
 });

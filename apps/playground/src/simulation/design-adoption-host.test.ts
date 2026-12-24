@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { applyCadOperation, cadContentHash } from '@editor-platform/cad-core';
 import {
   designRecordFixtures,
@@ -9,6 +9,9 @@ import {
 } from '@editor-platform/simulation-core';
 import {
   designAdoptionProposal,
+  dropPendingAdoption,
+  keepPendingAdoption,
+  pendingAdoption,
   settleAdoption,
   type PendingAdoption,
 } from './design-adoption-host';
@@ -153,33 +156,139 @@ describe('where an applied adoption stands against the stored CAD', () => {
     resultHash: g2.contentHash,
     known: ['v1'],
   };
-  const stored = (content: unknown, versions: { versionId: string; contentHash: string }[]) =>
+  type Version = { versionId: string; contentHash: string };
+  const stored = (content: unknown, versions: Version[]) =>
     ({ id: 'cad', draft: { content }, versions }) as never;
+  /** The page's record and what the storage confirmed, the same unless said otherwise. */
+  const settle = (p: PendingAdoption | undefined, content: unknown, versions: Version[]) =>
+    settleAdoption(p, stored(content, versions), stored(content, versions));
   const v1 = { versionId: 'v1', contentHash: cadContentHash(now.resolved.base.cad) };
+  const v2 = { versionId: 'v2', contentHash: g2.contentHash };
 
   it('is pending while that content is the unsaved draft, and gone once it is not', () => {
-    expect(settleAdoption(undefined, stored(g2.cad, [v1]))).toEqual({ state: 'none' });
-    expect(settleAdoption(pending, stored(g2.cad, [v1]))).toEqual({ state: 'pending' });
+    expect(settle(undefined, g2.cad, [v1])).toEqual({ state: 'none' });
+    expect(settle(pending, g2.cad, [v1])).toEqual({ state: 'pending' });
     // Undone, or edited on top: nothing to record.
-    expect(settleAdoption(pending, stored(now.resolved.base.cad, [v1]))).toEqual({ state: 'gone' });
-    expect(settleAdoption(pending, undefined)).toEqual({ state: 'gone' });
-    expect(settleAdoption({ ...pending, cadId: 'other' }, stored(g2.cad, [v1]))).toEqual({
-      state: 'gone',
-    });
+    expect(settle(pending, now.resolved.base.cad, [v1])).toEqual({ state: 'gone' });
+    expect(settleAdoption(pending, undefined, undefined)).toEqual({ state: 'gone' });
+    expect(settle({ ...pending, cadId: 'other' }, g2.cad, [v1])).toEqual({ state: 'gone' });
   });
 
   it('is saved only by a version made after the apply with exactly that content', () => {
-    const v2 = { versionId: 'v2', contentHash: g2.contentHash };
-    expect(settleAdoption(pending, stored(g2.cad, [v1, v2]))).toEqual({
+    expect(settle(pending, g2.cad, [v1, v2])).toEqual({
       state: 'saved',
       cadAfter: { artifactId: 'cad', versionId: 'v2', contentHash: g2.contentHash },
     });
+    // Saved, then edited further: the saved version is still what the adoption made.
+    expect(
+      settleAdoption(pending, stored(now.resolved.base.cad, [v1, v2]), stored(g2.cad, [v1, v2])),
+    ).toMatchObject({ state: 'saved' });
     // A later version with other content does not record it; the draft decides.
-    const other = { versionId: 'v2', contentHash: 'other' };
-    expect(settleAdoption(pending, stored(g2.cad, [v1, other]))).toEqual({ state: 'pending' });
-    // A version that was already there at the apply (the same shape, adopted before) is not it.
-    expect(settleAdoption({ ...pending, known: ['v1', 'v2'] }, stored(g2.cad, [v1, v2]))).toEqual({
+    expect(settle(pending, g2.cad, [v1, { versionId: 'v2', contentHash: 'other' }])).toEqual({
       state: 'pending',
     });
+    // A version that was already there at the apply (the same shape, adopted before) is not it.
+    expect(settle({ ...pending, known: ['v1', 'v2'] }, g2.cad, [v1, v2])).toEqual({
+      state: 'pending',
+    });
+  });
+
+  it('does not take a version the storage has not confirmed for a saved one', () => {
+    // The page shows v2, its write is queued or was refused: not saved yet.
+    expect(settleAdoption(pending, stored(g2.cad, [v1, v2]), stored(g2.cad, [v1]))).toEqual({
+      state: 'pending',
+    });
+    expect(settleAdoption(pending, stored(g2.cad, [v1, v2]), undefined)).toEqual({
+      state: 'pending',
+    });
+    // What another Artifact's storage holds says nothing about this one.
+    expect(
+      settleAdoption(pending, stored(g2.cad, [v1, v2]), {
+        id: 'other',
+        versions: [v1, v2],
+      } as never),
+    ).toEqual({ state: 'pending' });
+  });
+});
+
+describe('the applied adoption that is kept until it is recorded', () => {
+  const pending: PendingAdoption = {
+    cadId: 'cad',
+    generationId: 'G2',
+    evaluationId: 'E-G2-1',
+    resultHash: 'hash',
+    known: ['v1'],
+  };
+  const withStorage = (work: (items: Map<string, string>) => void) => {
+    const items = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => items.get(k) ?? null,
+      setItem: (k: string, v: string) => void items.set(k, v),
+      removeItem: (k: string) => void items.delete(k),
+    });
+    try {
+      work(items);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  };
+
+  it('is found again after the page’s memory is gone, and dropped for good', () =>
+    withStorage((items) => {
+      keepPendingAdoption('analysis-a', pending);
+      expect(pendingAdoption('analysis-a')).toEqual(pending);
+      expect(pendingAdoption('analysis-b')).toBeUndefined();
+      // As after a reload: only what the storage holds.
+      const [[key, raw]] = [...items];
+      dropPendingAdoption('analysis-a');
+      expect(pendingAdoption('analysis-a')).toBeUndefined();
+      items.set(key, raw);
+      expect(pendingAdoption('analysis-a')).toEqual(pending);
+      dropPendingAdoption('analysis-a');
+      expect(items.size).toBe(0);
+      expect(pendingAdoption('analysis-a')).toBeUndefined();
+    }));
+
+  it('reads stored data as data: anything that is not exactly an adoption is nothing', () =>
+    withStorage((items) => {
+      keepPendingAdoption('probe', pending);
+      const [[key]] = [...items];
+      dropPendingAdoption('probe');
+      const stored = key.replace('probe', 'analysis-c');
+      for (const bad of [
+        'not json',
+        'null',
+        '[]',
+        JSON.stringify({ ...pending, known: 'v1' }),
+        JSON.stringify({ ...pending, known: [1] }),
+        JSON.stringify({ ...pending, resultHash: '' }),
+        JSON.stringify({ ...pending, generationId: 7 }),
+        JSON.stringify({ ...pending, cadId: undefined }),
+      ]) {
+        items.set(stored, bad);
+        expect(pendingAdoption('analysis-c')).toBeUndefined();
+      }
+      // Fields it does not know are not carried along.
+      items.set(stored, JSON.stringify({ ...pending, operation: { type: 'anything' } }));
+      expect(pendingAdoption('analysis-c')).toEqual(pending);
+      dropPendingAdoption('analysis-c');
+    }));
+
+  it('is still held for the page when the storage refuses it', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => null,
+      setItem: () => {
+        throw Error('quota');
+      },
+      removeItem: () => {},
+    });
+    try {
+      keepPendingAdoption('analysis-d', pending);
+      expect(pendingAdoption('analysis-d')).toEqual(pending);
+      dropPendingAdoption('analysis-d');
+      expect(pendingAdoption('analysis-d')).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

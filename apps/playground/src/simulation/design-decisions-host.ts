@@ -12,7 +12,13 @@ import {
   type DesignDecisionPorts,
 } from '@editor-platform/simulation/design-compare';
 import { proposals } from '../cad/study-proposal';
-import { designAdoptionProposal, pendingAdoptions, settleAdoption } from './design-adoption-host';
+import {
+  designAdoptionProposal,
+  dropPendingAdoption,
+  keepPendingAdoption,
+  pendingAdoption,
+  settleAdoption,
+} from './design-adoption-host';
 import { designRunEndText, designStageLabels } from './design-run-panel';
 import { runDesignGenerations, type DesignRunPorts } from './design-runner';
 import type { StoredArtifact } from '../model';
@@ -42,6 +48,9 @@ export function savedAdoptions(
   );
 }
 
+const recheckMs = 2000;
+const retryMs = 6000;
+
 /**
  * The Host's side of the history's decisions on the saved record (#309). A re-evaluation is the
  * design run's own entry with `mode: 'reevaluate'`: it appends a new evaluation and never writes
@@ -58,6 +67,8 @@ export function useDesignDecisions(host: {
   cad?: StoredArtifact;
   /** The analysis that keeps the record: what an applied adoption is remembered under. */
   analysisId: string;
+  /** An Artifact as the storage last confirmed it written: its versions are really saved. */
+  written(id: string): StoredArtifact | undefined;
   /** Opens the CAD Artifact, where a proposed adoption is reviewed and applied. */
   openCad(id: string): void;
   /** Held while a run or a re-evaluation writes the record. */
@@ -71,46 +82,71 @@ export function useDesignDecisions(host: {
   // Leaving the history stops the re-evaluation; its attempt ends as cancelled if it can be saved.
   useEffect(() => () => abort.current?.abort(), []);
   const available = !!host.solve;
-  // An adoption applied in the CAD and not recorded yet: recorded once that content is saved as
-  // a new version, forgotten once the draft is something else (Undo, another edit).
-  const [, redraw] = useState(0);
-  const settled = settleAdoption(pendingAdoptions.get(host.analysisId), host.cad);
+  // An adoption applied in the CAD and not recorded yet: recorded once that content is a saved
+  // version the storage confirmed, forgotten once the draft is something else (Undo, an edit).
+  // While one waits it is looked at again every few seconds: a CAD write still queued becomes
+  // confirmed, and a record that could not be saved is tried again.
+  const [tick, setTick] = useState(0);
+  const waiting = pendingAdoption(host.analysisId);
+  const settled = settleAdoption(waiting, host.cad, host.cad && host.written(host.cad.id));
   const savedVersion = settled.state === 'saved' ? settled.cadAfter.versionId : undefined;
-  if (settled.state === 'gone') pendingAdoptions.delete(host.analysisId);
-  const recording = useRef<string | undefined>(undefined);
+  const recording = useRef(false);
+  const retryAt = useRef(0);
   useEffect(() => {
-    const pending = pendingAdoptions.get(host.analysisId);
-    if (settled.state !== 'saved' || !pending || recording.current === savedVersion) return;
-    recording.current = savedVersion;
-    const at = now.current.read();
+    if (!waiting) return;
+    const timer = setInterval(() => setTick((n) => n + 1), recheckMs);
+    return () => clearInterval(timer);
+  }, [!waiting]);
+  useEffect(() => {
+    if (settled.state === 'gone') {
+      dropPendingAdoption(host.analysisId);
+      return setTick((n) => n + 1);
+    }
+    if (settled.state !== 'saved' || !waiting || recording.current) return;
+    if (Date.now() < retryAt.current) return;
+    recording.current = true;
     void (async () => {
       try {
+        // Read again right before the write; the adoption is added to the record as it is now.
+        const at = now.current.read();
         if (!at) throw Error('read-only');
-        const next = recordAdoption(at.record, {
-          generationId: pending.generationId,
-          evaluationId: pending.evaluationId,
-          cadAfter: settled.cadAfter,
-          actor: null,
-          at: new Date().toISOString(),
-        });
-        if (!(await now.current.save(next))) throw Error('not-saved');
-        pendingAdoptions.delete(host.analysisId);
+        const already = at.record.decisions.some(
+          (d) => d.action === 'adopted' && d.cadAfter.versionId === settled.cadAfter.versionId,
+        );
+        if (
+          !already &&
+          !(await now.current.save(
+            recordAdoption(at.record, {
+              generationId: waiting.generationId,
+              evaluationId: waiting.evaluationId,
+              cadAfter: settled.cadAfter,
+              actor: null,
+              at: new Date().toISOString(),
+            }),
+          ))
+        )
+          throw Error('not-saved');
+        dropPendingAdoption(host.analysisId);
         setNotice({
           ok: true,
-          text: `${pending.generationId} の採用を記録しました（CADの版 ${settled.cadAfter.versionId}）。`,
+          text: `${waiting.generationId} の採用を記録しました（CADの版 ${settled.cadAfter.versionId}）。`,
         });
       } catch {
-        // Kept as applied and unsaved: nothing is recorded that could not be written.
-        recording.current = undefined;
-        setNotice({ ok: false, text: '採用の記録を保存できませんでした。' });
+        // Kept as applied and unrecorded: nothing is recorded that could not be written, and
+        // the write is tried again.
+        retryAt.current = Date.now() + retryMs;
+        setNotice({
+          ok: false,
+          text: '採用の記録を保存できませんでした。しばらくして、もう一度保存を試みます。',
+        });
+      } finally {
+        recording.current = false;
+        setTick((n) => n + 1);
       }
-      redraw((n) => n + 1);
     })();
-  }, [savedVersion, host.analysisId]);
+  }, [settled.state, savedVersion, host.analysisId, tick]);
   const pending =
-    settled.state === 'pending' || settled.state === 'saved'
-      ? pendingAdoptions.get(host.analysisId)?.generationId
-      : undefined;
+    settled.state === 'pending' || settled.state === 'saved' ? waiting?.generationId : undefined;
   const draft = host.cad?.draft.content as CadDocument | undefined;
   return useMemo<DesignDecisionPorts>(
     () => ({
@@ -129,13 +165,23 @@ export function useDesignDecisions(host: {
           {
             cad: cad.draft.content as CadDocument,
             running: lock.current ? opened.generationId : undefined,
-            pending: pendingAdoptions.get(analysisId)?.generationId,
+            pending: pendingAdoption(analysisId)?.generationId,
           },
           {
             read: () => now.current.read(),
             reasonText: decisionReasonText,
-            applied: (applied) => pendingAdoptions.set(analysisId, applied),
-            versions: () => (now.current.cad?.versions ?? []).map((v) => v.versionId),
+            applied: (applied) => keepPendingAdoption(analysisId, applied),
+            versions: () => {
+              const { cad: live, written } = now.current;
+              // Every version known at the apply, confirmed or still being written.
+              return [
+                ...new Set(
+                  [...(live?.versions ?? []), ...((live && written(live.id))?.versions ?? [])].map(
+                    (v) => v.versionId,
+                  ),
+                ),
+              ];
+            },
           },
         );
         if (!made.ok) return made;
