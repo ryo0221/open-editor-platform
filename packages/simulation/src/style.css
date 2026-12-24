@@ -311,7 +311,63 @@
   }
 }
 
+/* #304: the side panel's tabs. Only the chosen side is laid out; the other keeps its state. */
+.simulation-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--line, #d0d5dd);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface, #fff);
+}
+.simulation-tabs button {
+  flex: 1 1 0;
+  min-height: 40px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: none;
+  font-weight: 600;
+  color: var(--muted, #667085);
+  cursor: pointer;
+}
+.simulation-tabs button[aria-selected='true'] {
+  border-bottom-color: var(--accent, #2563eb);
+  color: inherit;
+}
+.simulation-panel[data-side='design'] > :not(.simulation-tabs, .simulation-design-side),
+.simulation-panel[data-side='analysis'] > .simulation-design-side {
+  display: none;
+}
+.simulation-design-side,
+.simulation-design {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.simulation-design input,
+.simulation-design select,
+.simulation-design fieldset {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 480px) {
+  .simulation-design .simulation-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* #304: the requirement text beside its items; one column where the panel is narrow. */
+.design-requirement {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.design-requirement > p {
+  margin: 0;
+}
 .design-requirement .design-columns {
   display: grid;
   /* Side by side where the panel is wide enough for two readable columns. */

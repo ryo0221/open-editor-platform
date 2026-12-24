@@ -287,8 +287,7 @@ export function DesignRequirementPanel({
     </label>
   );
   return (
-    <details className="simulation-optimization design-requirement">
-      <summary>設計要求</summary>
+    <div className="design-requirement">
       <p className="simulation-note" role="status" aria-label="設計要求の状態">
         {confirmed
           ? `確認済み（要求 ${stored.requirement.id}・第 ${stored.requirement.revision} 版）`
@@ -591,6 +590,6 @@ export function DesignRequirementPanel({
           {message}
         </p>
       )}
-    </details>
+    </div>
   );
 }

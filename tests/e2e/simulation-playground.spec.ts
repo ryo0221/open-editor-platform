@@ -3777,11 +3777,20 @@ test('read, complete and confirm the design requirement of the bracket (#304)', 
   await expect(page.getByLabel('Artifact name')).toHaveValue('Bracket analysis');
   await save(page, 1);
   const panel = surface.locator('.design-requirement');
+  // The design side is a tab of the side panel: the analysis shows first, as it always did.
+  const sides = surface.getByRole('tablist', { name: 'パネルの切り替え' });
   const open = async () => {
-    await expect(panel).toBeVisible({ timeout: 300_000 });
-    await panel.getByText('設計要求', { exact: true }).click();
+    await expect(sides).toBeVisible({ timeout: 300_000 });
+    await sides.getByRole('tab', { name: '設計' }).click();
+    await expect(panel).toBeVisible();
   };
+  // Until the design tab is chosen the analysis side is as before, and the requirement is away.
+  await expect(sides).toBeVisible({ timeout: 300_000 });
+  await expect(panel).toBeHidden();
+  await expect(surface.getByText('Loads and constraints')).toBeVisible();
   await open();
+  await expect(surface.getByText('Loads and constraints')).toBeHidden();
+  await expect(surface.locator('.simulation-optimization').first()).toBeHidden();
   const state = panel.getByRole('status', { name: '設計要求の状態' });
   const todo = panel.getByRole('list', { name: '未確定の項目' }).getByRole('listitem');
   const confirm = panel.getByRole('button', { name: '確認して保存' });
@@ -3838,10 +3847,18 @@ test('read, complete and confirm the design requirement of the bracket (#304)', 
   await confirm.click();
   await expect(state).toHaveText('確認済み（要求 REQ-1・第 1 版）');
   await expect(confirm).toBeDisabled();
-  // A tall window for the picture, so the whole panel shows.
-  await page.setViewportSize({ width: 1440, height: 2600 });
+  // What is typed stays while the analysis side is looked at.
+  await sides.getByRole('tab', { name: '解析' }).click();
+  await expect(panel).toBeHidden();
+  await expect(surface.getByText('Loads and constraints')).toBeVisible();
+  await open();
+  await expect(panel.getByLabel('最大変位 以下')).toHaveValue('0.5');
+  await sides.evaluate((e) => e.parentElement!.scrollTo(0, 0));
   await page.screenshot({ path: test.info().outputPath('design-requirement.png') });
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.screenshot({
+    path: test.info().outputPath('design-requirement-full.png'),
+    fullPage: true,
+  });
   const kept = async () =>
     (
       (await nativeArtifact(page)) as unknown as {

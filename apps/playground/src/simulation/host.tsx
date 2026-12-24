@@ -4,6 +4,7 @@ import {importedAnalysisFaces} from './import-faces';
 import { decodeBytes } from '../cad/resources';
 import {OptimizationPanel} from './optimization-panel';
 import {DesignRequirementPanel} from './design-requirement-panel';
+import {DesignTabs} from './design-tabs';
 import {keepDesignRecord,storedDesignRecord} from './design-requirement';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cadContentHash, type CadDocument } from '@editor-platform/cad-core';
@@ -462,16 +463,22 @@ export default function SimulationHost({
       optimizationPanel={!shared&&!readOnly&&kept&&current&&cad&&at>=0?study=>{
        const hash=simulationContentHash(doc);
        const saved=[...current.versions].reverse().find(v=>v.contentHash===hash);
-       const base={cad:kept,analysis:doc,analysisId:current.id,analysisVersion:saved?.versionId??''};
-       const design=storedDesignRecord(current);
        return <><GradedPanel cad={kept} bodyId={doc.source.bodyId} />
-        <DesignRequirementPanel key={['design',hash,study.id,saved?.versionId].join('/')} base={base} study={study} stored={design}
-         save={async next=>{const latest=record();return !!latest&&!readOnlyNow.current&&persistRecord(await keepDesignRecord(latest,next));}}/>
         <OptimizationPanel key={[hash,study.id,saved?.versionId].join('/')} study={study} base={{cad:kept,analysis:doc,analysisId:current.id,analysisVersion:saved?.versionId??''}} openCad={openCad}
         unavailable={runner.unavailable} spawn={()=>new StudyWorker()} request={'code' in kernel||!mesher||shape?.status!=='ok'?undefined:{
          type:'run',doc,cad:kept,assets,cadContentHash:doc.source.contentHash,studyId:study.id,table:shape.mesh.topology,kernel:kernel.build,
          mesher:{...mesher,moduleUrl:new URL(mesher.moduleUrl,location.href).href,wasmUrl:new URL(mesher.wasmUrl,location.href).href}
         }}/></>;
+      }:undefined}
+      designPanel={!shared&&!readOnly&&kept&&current&&cad&&at>=0?study=>{
+       const hash=simulationContentHash(doc);
+       const saved=[...current.versions].reverse().find(v=>v.contentHash===hash);
+       const base={cad:kept,analysis:doc,analysisId:current.id,analysisVersion:saved?.versionId??''};
+       const design=storedDesignRecord(current);
+       // #304: one part of the design side at a time; #306 and the history add their tabs here.
+       return <DesignTabs tabs={[{id:'requirement',label:'設計要求',content:()=>
+        <DesignRequirementPanel key={['design',hash,study.id,saved?.versionId].join('/')} base={base} study={study} stored={design}
+         save={async next=>{const latest=record();return !!latest&&!readOnlyNow.current&&persistRecord(await keepDesignRecord(latest,next));}}/>}]}/>;
       }:undefined}
     />
   );
