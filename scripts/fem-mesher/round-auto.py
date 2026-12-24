@@ -142,7 +142,7 @@ def frames(v):
     yield from sorted(frames, key=lambda frame: -np.ptp(v @ frame[:, 0]))
 
 
-def radial(v, t, locked, r, target):
+def radial(v, t, locked, r, target, *, reverse=False, distributed=False):
     if 2 * len(v) - len(t) != 4:
         raise ValueError("穴や内殻を含む形状は曲面置換できません")
     for frame in frames(v):
@@ -171,10 +171,15 @@ def radial(v, t, locked, r, target):
         w[abs(w[:, k]) < 1e-9, k] = 0
     D = smooth.profile(dict(vertices=w, triangles=t))
 
+    # Preserve both end rows and tangents. Taper compensation into the
+    # central band to avoid a step in displacement across its boundary.
+    weights = np.zeros(len(smooth.x))
+    weights[2:-2] = 1
+    if distributed:
+        weights[[2, 3, -4, -3]] = [1 / 3, 2 / 3, 2 / 3, 1 / 3]
+
     def at(k):
-        d = D.copy()
-        d[:, 2:-2] *= k
-        return smooth.poles(d)
+        return smooth.poles(D * (1 + (k - 1) * weights[None, :, None]))
 
     P = at(brentq(lambda k: smooth.volume(at(k)) * scale.prod() - target, 0.25, 2))
     smooth.check_edges(P)
@@ -193,8 +198,12 @@ def radial(v, t, locked, r, target):
                 cq.Wire.makePolygon([cq.Vector(*p[i, 0]) for p in world], close=True)
             )
         )
+    if reverse:
+        faces.reverse()
     return cq.Solid.makeSolid(cq.Shell.makeShell(faces)), dict(
-        method="曲面再フィット", sampleRadius=sampled
+        method="曲面再フィット", sampleRadius=sampled,
+        compensationWeights=weights.tolist(),
+        reversedFaceAssembly=reverse,
     )
 
 
@@ -402,10 +411,12 @@ def analytic(v, t, locked, r, target, solid, *, reverse=False, distributed=False
             batches = [group[::-1] for group in batches[::-1]]
         try:
             shape = solid
+            sequence = []
             for group in batches:
                 contour = group if shape is solid else remaining(shape, group)
                 if len(contour) < len(group):
                     raise ValueError("lost contour")
+                sequence.append([e.Center().toTuple() for e in contour])
                 shape = shape.fillet(r, contour)
                 if not shape.isValid():
                     raise ValueError("invalid blend")
@@ -417,6 +428,7 @@ def analytic(v, t, locked, r, target, solid, *, reverse=False, distributed=False
             if result:
                 out, info = result
                 info["passes"] = len(batches)
+                info["contourCentresMm"] = sequence
                 return out, info
         except Exception:
             continue
@@ -502,7 +514,7 @@ def run(job, *, reverse=False, distributed=False):
         raise ValueError("曲面モードが不正です")
     v, t, locked, r, total, components = read(job)
     if len(components) == 1 and job.get("refit"):
-        shape, info = radial(v, t, locked, r, total)
+        shape, info = radial(v, t, locked, r, total, reverse=reverse, distributed=distributed)
         return export(shape, info, v, t, locked, r, total, 0, True)[0]
     if job.get("refit"):
         raise ValueError("複数の殻には稜線フィレットを使用してください")
@@ -587,6 +599,34 @@ def clearance(shape):
     return best
 
 
+def reloaded_radius(saved, radius):
+    """Recheck the four reloaded cubic side surfaces on the expected knot grid."""
+    from OCP.BRep import BRep_Tool
+
+    nets = []
+    for face in saved.Faces():
+        if face.geomType() == "PLANE":
+            continue
+        surface = BRep_Tool.Surface_s(face.wrapped)
+        if (not hasattr(surface, "NbUPoles") or surface.IsURational()
+                or surface.IsVRational() or surface.IsUPeriodic() or surface.IsVPeriodic()):
+            raise ValueError("再読込した曲面形式が一致しません")
+        for axis, knots in (("U", smooth.X), ("V", smooth.Y)):
+            count = len(knots)
+            if (getattr(surface, axis + "Degree")() != 3
+                    or getattr(surface, "Nb" + axis + "Knots")() != count
+                    or getattr(surface, "Nb" + axis + "Poles")() != count + 2
+                    or any(getattr(surface, axis + "Knot")(i) != value
+                           or getattr(surface, axis + "Multiplicity")(i) != (4 if i in (1, count) else 1)
+                           for i, value in enumerate(knots, 1))):
+                raise ValueError("再読込した曲面の節点列が一致しません")
+        nets.append([[surface.Pole(i+1, j+1).Coord() for j in range(len(smooth.y))]
+                     for i in range(len(smooth.x))])
+    if len(nets) != 4:
+        raise ValueError("再読込した側面数が一致しません")
+    return smooth.certify(np.asarray(nets), radius)
+
+
 def export(shape, info, v, t, locked, r, target, cavities, refit):
     info["cavities"] = cavities
     with tempfile.TemporaryDirectory() as folder:
@@ -632,10 +672,32 @@ def export(shape, info, v, t, locked, r, target, cavities, refit):
         )
         if chi != len(v) - len(t) // 2:
             raise ValueError("穴の数が変化しました")
-        for i in locked:
-            patch = polygon(v[t[i]])
-            if abs(saved.intersect(patch).Area() - patch.Area()) > 1e-6:
-                raise ValueError("保護面が変化しました")
+    else:
+        info["reloadedRadiusDepth"] = reloaded_radius(saved, r)
+    worst = 0.0
+    planes = [face for face in saved.Faces() if face.geomType() == "PLANE"]
+    for i in locked:
+        patch = polygon(v[t[i]])
+        # An internal triangle can intersect the solid over its full area.
+        # Require coverage on the actual reloaded boundary.
+        covered = sum(
+            face.intersect(patch).Area() for face in planes
+            if face.distance(patch) < 1e-7
+            and abs(face.normalAt().dot(patch.normalAt())) > 1 - 1e-10
+        )
+        if not np.isfinite(covered) or covered <= 0:
+            raise ValueError("保護面が再読込した境界上にありません")
+        worst = max(worst, abs(covered - patch.Area()))
+        if worst > 1e-6:
+            raise ValueError("保護面が変化しました")
+    info["stepAudit"] = dict(
+        shells=len(saved.Shells()), expectedShells=cavities + 1,
+        protectedTriangles=len(locked), maxAreaErrorMm2=worst,
+        areaToleranceMm2=1e-6, radiusToleranceMm=1e-7,
+        volumeToleranceMm3=max(1e-6, target * 1e-7),
+        volumeErrorMm3=abs(measured - target),
+        retainedVolumeRatio=measured / target,
+    )
     vertices, triangles = saved.tessellate(0.03, 0.2)
     if len(triangles) > 50000:
         raise ValueError("表示面数上限")
