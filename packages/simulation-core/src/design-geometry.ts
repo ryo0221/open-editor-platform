@@ -32,8 +32,9 @@ const close = (a: number, b: number) =>
 const minus = (a: number[], b: number[]) => a.map((x, i) => x - b[i]!);
 const dot = (a: number[], b: number[]) => a.reduce((n, x, i) => n + x * b[i]!, 0);
 
-// A through hole is one cylindrical face between two whole circles. Anything that cuts into it
-// (a rib over the hole, a fillet through its rim) leaves other edges, or rims that are no circle.
+// A through hole is one cylindrical face between two whole circles, open at both. Anything that
+// cuts into it (a rib over the hole, a fillet through its rim) leaves other edges, or rims that
+// are no circle.
 function holeReason(
   table: CadTopologyTable,
   index: number,
@@ -44,6 +45,14 @@ function holeReason(
   const rims = edges.filter((e) => new Set(e.faces).size === 2);
   if (rims.length !== 2 || edges.length > 3) return 'protected-changed';
   const [a, b] = rims as [(typeof rims)[number], (typeof rims)[number]];
+  // Each rim opens onto a different face that goes on past it. The floor of a blind bore is a
+  // face with the rim as its only edge: such a hole no longer passes through.
+  const beyond = rims.map((rim) => rim.faces.find((f) => f !== index)!);
+  if (
+    beyond[0] === beyond[1] ||
+    beyond.some((f) => table.edges.filter((e) => e.faces.includes(f)).length < 2)
+  )
+    return 'protected-changed';
   if (Math.abs(a.length - circle) > positionMm || Math.abs(b.length - circle) > positionMm)
     return close(a.length, b.length) ? 'hole-moved' : 'protected-changed';
   const axis = minus(b.centroid, a.centroid);

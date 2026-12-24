@@ -234,6 +234,19 @@ describe('inspecting a candidate’s shape', () => {
     });
     expect(cut.reasons).toEqual(['protected-changed']);
     expect(inspect((t) => (t.faces[2]!.area *= 1.1)).reasons).toEqual(['protected-changed']);
+    // A blind bore: the hole opens on the top face but ends on a floor inside the plate.
+    const blind = inspect((t) => {
+      t.faces.push({
+        name: ['tool:hole-1-body-placement', 'bottom'],
+        centroid: [45, 10, 1],
+        area: 38.48,
+      });
+      t.edges[2]!.faces = [5, 2];
+      t.edges[2]!.centroid[2] = 1;
+      t.faces[2]!.area = Math.PI * 7 * 3;
+    });
+    expect(blind.reasons).toEqual(['protected-changed']);
+    expect(blind.faces[1]).toEqual({ role: 'hole-1', resolved: false });
     // The mount face lost area to something else.
     expect(inspect((t) => (t.faces[0]!.area -= 40)).reasons).toEqual(['protected-changed']);
   });
