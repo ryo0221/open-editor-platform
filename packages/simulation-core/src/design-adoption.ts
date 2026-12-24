@@ -70,12 +70,81 @@ export function designPlan(record: DesignRecord): OptimizationPlan {
   };
 }
 
+const near = (a: number, b: number, relative: number) =>
+  Math.abs(a - b) <= relative * Math.max(Math.abs(a), Math.abs(b));
 const generationOf = (record: DesignRecord, id: string) =>
   record.generations.find((g) => g.id === id);
 /** A generation whose dimensions the current ranges do not hold is history only (§5.3). */
 export const isDesignGenerationOutOfRange = (record: DesignRecord, g: DesignGeneration) =>
   g.values.length !== record.variables.length ||
   record.variables.some((v, i) => !(g.values[i] >= v.min && g.values[i] <= v.max));
+
+/**
+ * Why the base analysis does not solve what the requirement says, or `undefined` when it does. A
+ * candidate's analysis is a copy of the base, so its run is evidence for the requirement only when
+ * the study's material, loads and fixtures are the requirement's: the same elastic values and
+ * density, and one force or fixed support on each named protected face, nothing more.
+ */
+export function designConditionsIssue(
+  record: DesignRecord,
+  base: OptimizationBase,
+): string | undefined {
+  const { analysis } = base;
+  const { material, loadCase } = record.requirement;
+  const study = analysis.studies.find((s) => s.id === record.base.studyId);
+  if (study?.kind !== 'linear-static') return 'study';
+  const solved = analysis.materials.find((m) => m.id === analysis.materialId);
+  if (
+    !solved ||
+    solved.youngsModulus !== material.youngsModulusMPa ||
+    solved.poissonsRatio !== material.poissonsRatio ||
+    !near(solved.density, material.densityKgM3 * 1e-12, 1e-9)
+  )
+    return 'material';
+  const refOf = (role: string) => record.protectedRefs.find((p) => p.role === role)?.ref;
+  // Each side one to one: every requirement item names one analysis item and none is left over.
+  const paired = <T>(
+    wanted: { role: string }[],
+    items: T[],
+    match: (w: never, item: T) => boolean,
+  ) => {
+    const left = [...items];
+    for (const w of wanted) {
+      const i = left.findIndex((item) => match(w as never, item));
+      if (i < 0) return false;
+      left.splice(i, 1);
+    }
+    return !left.length;
+  };
+  const on = (targets: { kind: string; ref?: unknown }[], role: string) =>
+    targets.length === 1 &&
+    targets[0].kind === 'face' &&
+    canonicalJson(targets[0].ref) === canonicalJson(refOf(role));
+  const loads = analysis.loads.filter((l) => study.loadIds.includes(l.id));
+  if (
+    loads.length !== study.loadIds.length ||
+    !paired(
+      loadCase.loads,
+      loads,
+      (w: (typeof loadCase.loads)[number], l) =>
+        l.kind === 'force' &&
+        canonicalJson(l.force) === canonicalJson(w.forceN) &&
+        on(l.targets, w.role),
+    )
+  )
+    return 'loads';
+  const fixtures = analysis.constraints.filter((c) => study.constraintIds.includes(c.id));
+  if (
+    fixtures.length !== study.constraintIds.length ||
+    !paired(
+      loadCase.fixtures,
+      fixtures,
+      (w: (typeof loadCase.fixtures)[number], c) => c.kind === w.kind && on(c.targets, w.role),
+    )
+  )
+    return 'fixtures';
+  return undefined;
+}
 
 /** The candidate CAD and analysis of a generation, made again from the base. */
 export function designCandidate(
@@ -158,8 +227,6 @@ export const lastAttempt = (
   generationId: string,
 ) => evaluationHistory(record, resolved, generationId).lastAttempt;
 
-const near = (a: number, b: number, relative: number) =>
-  Math.abs(a - b) <= relative * Math.max(Math.abs(a), Math.abs(b));
 /**
  * Why a solved result is not backed by a verified run of its own candidate, or `undefined` when it
  * is. The values are compared with the requirement as it is now and with the Host's kernel, so a
@@ -176,6 +243,7 @@ export function designEvaluationIssue(
   if (!g?.evaluations.includes(evaluation)) return 'unknown-evaluation';
   if (evaluation.provenance !== 'solved') return 'synthetic';
   if (evaluation.status !== 'evaluated' || !evaluation.run) return 'run-missing';
+  if (designConditionsIssue(record, resolved.base)) return 'conditions';
   const candidate = designCandidate(record, resolved.base, generationId);
   if (!candidate || candidate.contentHash !== g.cadContentHash) return 'candidate';
   const run = evaluation.run;

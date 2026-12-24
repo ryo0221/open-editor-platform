@@ -26,7 +26,7 @@
 
 | 確認                                                            | 結果                                  |
 | --------------------------------------------------------------- | ------------------------------------- |
-| `vitest run packages/simulation-core/src/design-record.test.ts` | PASS（22件）                          |
+| `vitest run packages/simulation-core/src/design-record.test.ts` | PASS（23件）                          |
 | `vitest run packages/simulation-core/src/optimization.test.ts`  | PASS（6件。公開名の変更の影響なし）   |
 | `npm run typecheck`                                             | PASS                                  |
 | `eslint packages/simulation-core/src/`                          | PASS                                  |
@@ -43,6 +43,9 @@
 
 Codex のレビュー（`71f79ed`）の3件を反映した: 検証済みの実行記録に失敗した検査・欠けた検査・理由があれば読み込みで拒否する。保護参照は面の `CadTopologyRef` の形を全部確かめる。
 世代がある記録では設計変数の構成と順序を変えられない（`design-variables-fixed`）。
+
+Codex のレビュー（`88a8bec`）の1件を反映した: 候補の解析は基準の解析の写しなので、要求の材料・荷重・拘束が基準の解析版と合わないとき（`designConditionsIssue`）は、
+実行記録を要求の証拠として扱わない。推薦・採用・Studyへの写しは `conditions` で拒否する。
 
 試験が検査を実際に見ていることは、検査を1つずつ外して確かめた（13件のうち12件で試験が落ちる。残る1件は `adoptableGeneration` の合成の拒否で、
 同じ拒否を `designEvaluationIssue` も行うため結果が変わらない）。

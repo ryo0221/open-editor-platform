@@ -12,6 +12,7 @@ import {
   confirmDesignRequirement,
   createDesignRecordArtifact,
   createOptimizationArtifact,
+  designConditionsIssue,
   designEvaluation,
   designInputHash,
   designRecordFixtures,
@@ -258,6 +259,36 @@ describe('the requirement and stale evaluations', () => {
     expect(evaluationsUsed(next)).toBe(0);
     expect(recommendDesign(next, resolved)).toEqual({ generationId: null, reason: 'no-passing' });
     expect(toOptimizationStudy(next, resolved).points).toEqual([]);
+  });
+
+  it('refuses a run of the base analysis as evidence for other loads or material', () => {
+    // The candidate's analysis is the base's: a requirement that says 5000 N is not what it solved.
+    const { record, resolved } = designRecordFixtures({ solved: true });
+    expect(designConditionsIssue(record, resolved.base)).toBeUndefined();
+    const edits: [string, (r: DesignRecord['requirement']) => void][] = [
+      ['loads', (r) => (r.loadCase.loads[0].forceN = [0, 0, -5000])],
+      ['loads', (r) => (r.loadCase.loads[0].role = 'fixed-face')],
+      ['loads', (r) => r.loadCase.loads.push({ role: 'load-face', forceN: [0, 0, -500] })],
+      ['fixtures', (r) => (r.loadCase.fixtures[0].role = 'load-face')],
+      ['material', (r) => (r.material.youngsModulusMPa = 70_000)],
+      ['material', (r) => (r.material.densityKgM3 = 2800)],
+    ];
+    for (const [issue, edit] of edits) {
+      const next = changed(record, edit);
+      expect(designConditionsIssue(next, resolved.base)).toBe(issue);
+      for (const id of ['G1', 'G2']) again(next, resolved, id);
+      expect(codes(next)).toEqual([]);
+      expect(evaluationHistory(next, resolved, 'G2').current?.verdict).toBe('pass');
+      expect(adoptableGeneration(next, resolved, 'G2')).toEqual({
+        ok: false,
+        reason: 'conditions',
+      });
+      expect(recommendDesign(next, resolved)).toEqual({ generationId: null, reason: 'no-passing' });
+      expect(toOptimizationStudy(next, resolved).points).toEqual([]);
+    }
+    // The yield strength is not in the analysis: it changes the judgement, not what was solved.
+    const weaker = changed(record, (r) => (r.material.yieldMPa = 250));
+    expect(designConditionsIssue(weaker, resolved.base)).toBeUndefined();
   });
 
   it('keeps a stale verdict as it was and adds a new one on re-evaluation', () => {
