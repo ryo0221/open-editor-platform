@@ -69,7 +69,11 @@ export interface ProtectedRef {
   role: string;
   kind: 'face';
   ref: CadTopologyRef;
-  expect?: { holeDiameterMm?: number; centreMm?: [number, number, number] };
+  /**
+   * What must stay true of the face on every candidate: a through hole's diameter and a point on
+   * its axis, or a flat face's area. Without it the face only has to be found again.
+   */
+  expect?: { holeDiameterMm?: number; centreMm?: [number, number, number]; areaMm2?: number };
 }
 export type DesignEvaluationStatus =
   | 'evaluated'
@@ -606,9 +610,10 @@ const recordSpec = object(
           role: text,
           kind: oneOf('face'),
           ref: faceRefSpec,
-          expect: object({ holeDiameterMm: positive, centreMm: vector }, [
+          expect: object({ holeDiameterMm: positive, centreMm: vector, areaMm2: positive }, [
             'holeDiameterMm',
             'centreMm',
+            'areaMm2',
           ]),
         },
         ['expect'],
