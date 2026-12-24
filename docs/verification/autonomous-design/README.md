@@ -58,3 +58,55 @@ Codex のレビュー（`8a00fc3`）の2件を反映した: 保護参照の面�
 
 試験が検査を実際に見ていることは、検査を1つずつ外して確かめた（13件のうち12件で試験が落ちる。残る1件は `adoptableGeneration` の合成の拒否で、
 同じ拒否を `designEvaluationIssue` も行うため結果が変わらない）。
+
+## B3: ブラケットの生成と形状検査（#305）
+
+対象: `packages/simulation-core/src/design-bracket-cad.ts`（`lBracketCad`）、`packages/simulation-core/src/design-bracket-fixture.ts`（`bracketDesignFixture`）、
+`packages/simulation-core/src/design-geometry.ts`（`inspectDesignGeometry`）、`ProtectedRef.expect.areaMm2` の追加。
+
+- 保護するもの: 取付面（面積 60 × 40 − 穴2つ）、穴1・穴2（直径 7 mm、中心 (45, 10)・(45, 30)）、荷重面（立ち板の上面）。
+- 設計変数: 板厚 `t` 3〜10 mm、リブ厚 `rib` 2〜10 mm、隅R `r` 1〜8 mm（単位は mm のみ。範囲外は `optimization-range`、mm 以外は読み込みで拒否）。
+- 材料は A6061-T6 相当の合成試験値（68,900 MPa、0.33、2,700 kg/m³、降伏 275 MPa）。実材の保証値ではない。
+
+実カーネル（`cad-kernel-443e3d7b6a1c`）での結果（`packages/simulation/src/design-bracket.kernel.test.ts`）:
+
+| 案（t, rib, r）mm | 結果 | 体積 mm³（カーネル） | 質量 g（体積 × 2,700 kg/m³） |
+| ----------------- | ---- | -------------------- | ---------------------------- |
+| 4, 3, 2（初期）   | 成立 | 17,621.4             | 47.58                        |
+| 3, 2, 1（最小）   | 成立 | 13,242.2             | 35.75                        |
+| 6.5, 6, 4.5       | 成立 | 手計算と一致         | 体積から計算                 |
+| 10, 10, 8（最大） | 成立 | 42,767.3             | 115.47                       |
+| 3, 10, 8          | 成立 | 手計算と一致         | 体積から計算                 |
+| 10, 2, 1          | 成立 | 手計算と一致         | 体積から計算                 |
+
+6案とも、閉じた単一の立体で、体積は手計算（底板＋立ち板＋リブの三角柱＋隅Rの埋め分−穴2つ）と6桁で一致し、
+保護する4面は保存（JSON に書いて読み直し）の後の再評価でも同じ位置・同じ面積の面へ一意に解決した。
+
+| 反例                                                 | 理由コード                        | 解決できない保護面 |
+| ---------------------------------------------------- | --------------------------------- | ------------------ |
+| 穴をリブの下へ動かす（`holeX: 20, holeY: [17, 30]`） | `protected-changed`、`hole-moved` | 穴1、穴2           |
+| 取付面を横切る溝（`slot: true`）                     | `face-ambiguous`                  | 取付面             |
+| 隅R 45 mm（範囲の外。穴に掛かる）                    | 不成立（穴1を含む）               | 穴1 ほか           |
+
+不成立の候補は体積を持たず（`volumeMm3: null`）、質量を計算しない。`geometry.status: 'rejected'` の世代を解析に出さないことは、実行（#306）で確かめる。
+
+### 結果
+
+| 確認                                                                             | 結果                                    |
+| -------------------------------------------------------------------------------- | --------------------------------------- |
+| `vitest run packages/simulation-core/src/design-geometry.test.ts`                | PASS（7件）                             |
+| `vitest run packages/simulation-core/src/design-record.test.ts`                  | PASS（25件）                            |
+| `vitest run packages/simulation/src/design-bracket.kernel.test.ts`（実カーネル） | PASS（2件）                             |
+| `npm run typecheck`                                                              | PASS                                    |
+| `eslint`（変更したファイル）                                                     | PASS                                    |
+| `npm run check:files`・`npm run check:areas`                                     | PASS                                    |
+| 解析での確認（初期案が未達、範囲内に適合案がある）                               | NOT RUN（メッシャーと解法が要る。#306） |
+| 全体の単体試験・全E2E・build                                                     | NOT RUN（PRごとには流さない取り決め）   |
+
+画面の変更は無い。
+
+Codex のレビュー（`52eaaee`）の1件を反映した: 穴の縁2本が、それぞれ別の、縁の先へ続く面に開いていることを確かめる。
+途中で止まる穴（底が円板1枚の面になる）は `protected-changed` で不成立にする（試験あり）。
+
+Codex のレビュー（`6048851`）の1件を反映した: 文書の指定するカーネル版が無いときの代替版による評価（`reference: true`、表示専用）は、
+形状の根拠にしない。`kernel-failed` で不成立にし、体積もカーネル版も記録しない（試験あり）。
