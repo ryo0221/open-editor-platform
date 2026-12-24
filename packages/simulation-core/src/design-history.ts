@@ -3,7 +3,7 @@
  * (docs/autonomous-design/comparison-history-design.md). Nothing here changes the record or a CAD
  * document, and nothing judges: states and verdicts come from the shared record functions.
  */
-import type { CadDocument } from '@editor-platform/cad-core';
+import { applyCadOperation, cadContentHash, type CadDocument } from '@editor-platform/cad-core';
 import {
   adoptableGeneration,
   adoptionBasis,
@@ -239,6 +239,43 @@ export function compareGenerations(
       })
     : [];
   return { comparable, dimensions, measures };
+}
+
+export type GenerationCad =
+  | { ok: true; cad: CadDocument; contentHash: string }
+  | { ok: false; reason: 'unknown-generation' | 'shape-not-made' | 'base' | 'not-reproduced' };
+/**
+ * The CAD content of a generation, made again for looking at it: the base version with the
+ * generation's dimensions, accepted only when its content hash is the one the generation was
+ * recorded with. History is shown as it was, so today's ranges and load conditions are not asked:
+ * a generation outside a since-narrowed range is still drawn. Whether it may be evaluated or
+ * adopted is `designCandidate` and `adoptableGeneration`, never this.
+ */
+export function generationCad(
+  record: DesignRecord,
+  base: CadDocument,
+  generationId: string,
+): GenerationCad {
+  const g = record.generations.find((x) => x.id === generationId);
+  if (!g) return { ok: false, reason: 'unknown-generation' };
+  if (!g.cadContentHash) return { ok: false, reason: 'shape-not-made' };
+  if (cadContentHash(base) !== record.base.cad.contentHash) return { ok: false, reason: 'base' };
+  if (g.values.length !== record.variables.length) return { ok: false, reason: 'not-reproduced' };
+  try {
+    const cad = applyCadOperation(base, {
+      type: 'setDimensions',
+      dimensions: record.variables.map((v, i) => ({
+        parameterId: v.parameterId,
+        value: g.values[i],
+      })),
+    });
+    const contentHash = cadContentHash(cad);
+    return contentHash === g.cadContentHash
+      ? { ok: true, cad, contentHash }
+      : { ok: false, reason: 'not-reproduced' };
+  } catch {
+    return { ok: false, reason: 'not-reproduced' };
+  }
 }
 
 export type AdoptionCheck =

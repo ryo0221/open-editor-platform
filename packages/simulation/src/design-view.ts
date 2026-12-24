@@ -37,6 +37,11 @@ export interface GenerationViewSource {
 
 /** One side's request, as it was when it was sent. */
 export interface PaneRequest {
+  /**
+   * The source the answer is asked of, by identity. Another source is another store of shapes
+   * and fields: its answers never complete or replace this one's, whatever the ids say.
+   */
+  source: object;
   recordId: string;
   /** The record's version: an answer for an older version of the record is dropped. */
   recordVersion: string;
@@ -47,6 +52,7 @@ export interface PaneRequest {
 export const sameRequest = (a: PaneRequest | undefined, b: PaneRequest | undefined) =>
   !!a &&
   !!b &&
+  a.source === b.source &&
   a.recordId === b.recordId &&
   a.recordVersion === b.recordVersion &&
   a.generationId === b.generationId &&
@@ -244,4 +250,39 @@ export function compareModes(
       return { id: scalar.id, label, scalar, deforms };
     }),
   ];
+}
+
+/** What one pane draws, and what it says when it draws less than was asked for. */
+export interface PaneDisplay {
+  kind: 'fields' | 'shape' | 'none';
+  /** A code for the missing shape, or for the missing result; said in words by the view. */
+  missingShape?: string;
+  missingFields?: string;
+}
+/**
+ * One pane under the shared mode. In shape mode both sides are their CAD shapes. A side whose
+ * result is missing shows its shape alone and always says why, in every mode: without the reason
+ * an evaluated generation with only a shape would look as if there were nothing more to see.
+ */
+export function paneDisplay(
+  mode: Pick<CompareMode, 'scalar'>,
+  shape: unknown | GenerationMissing | undefined,
+  fields: unknown | GenerationMissing | undefined,
+  coloured: boolean,
+): PaneDisplay {
+  const missing = (x: unknown) =>
+    !!x && typeof x === 'object' && 'missing' in x
+      ? String((x as GenerationMissing).missing)
+      : undefined;
+  const missingShape = missing(shape);
+  const missingFields = missing(fields);
+  const hasShape = shape !== undefined && missingShape === undefined;
+  const hasFields = fields !== undefined && missingFields === undefined;
+  const kind = mode.scalar && hasFields && coloured ? 'fields' : hasShape ? 'shape' : 'none';
+  return {
+    kind,
+    ...(missingShape ? { missingShape } : {}),
+    // A missing shape already explains the pane; "not evaluated" is said by the verdict beside it.
+    ...(missingFields && !missingShape ? { missingFields } : {}),
+  };
 }

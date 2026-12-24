@@ -17,6 +17,7 @@ import {
   fitSharedView,
   keepAnswer,
   meshBounds,
+  paneDisplay,
   sameRequest,
   sharedDeformationScale,
   sharedRange,
@@ -45,28 +46,38 @@ const isMissing = (x: unknown): x is GenerationMissing =>
 const fmt = (v: number) => (Number.isFinite(v) ? Number(v.toPrecision(3)).toString() : '—');
 
 type Loaded = PaneAnswers<CadMesh | GenerationMissing, ResultSource | GenerationMissing>;
-/** One side's material, kept only while it answers what the side asks for now. */
-function usePane(source: GenerationViewSource, request: PaneRequest) {
+/**
+ * One side's material, kept only while it answers what the side asks for now. A request names
+ * its source: when the Host hands another source (a record read again, another record), nothing
+ * held from the old one is shown, and its answers are dropped however late they come.
+ */
+function usePane(request: PaneRequest) {
   const [loaded, setLoaded] = useState<Loaded>();
   const wanted = useRef(request);
   wanted.current = request;
-  const { recordId, recordVersion, generationId, evaluationId } = request;
+  const { source, recordId, recordVersion, generationId, evaluationId } = request;
   useEffect(() => {
-    const asked: PaneRequest = { recordId, recordVersion, generationId, evaluationId };
-    // A late answer for what was shown before is dropped here, not drawn over the new choice.
-    const keep = (part: Pick<Loaded, 'shape' | 'fields'>) =>
-      setLoaded((now) => keepAnswer(wanted.current, now, asked, part));
+    const asked: PaneRequest = { source, recordId, recordVersion, generationId, evaluationId };
+    const from = source as GenerationViewSource;
+    // An answer that comes after this request was replaced changes nothing.
+    let live = true;
+    const keep = (part: Pick<Loaded, 'shape' | 'fields'>) => {
+      if (live) setLoaded((now) => keepAnswer(wanted.current, now, asked, part));
+    };
     const failed = (): GenerationMissing => ({ missing: 'failed' });
-    source.shape({ recordId, generationId }).then(
+    from.shape({ recordId, generationId }).then(
       (shape) => keep({ shape }),
       () => keep({ shape: failed() }),
     );
     if (evaluationId === undefined) keep({ fields: { missing: 'not-evaluated' } });
     else
-      source.fields({ recordId, generationId, evaluationId }).then(
+      from.fields({ recordId, generationId, evaluationId }).then(
         (fields) => keep({ fields }),
         () => keep({ fields: failed() }),
       );
+    return () => {
+      live = false;
+    };
   }, [source, recordId, recordVersion, generationId, evaluationId]);
   return sameRequest(loaded?.request, request) ? loaded : undefined;
 }
@@ -97,12 +108,12 @@ export function DesignCompare3D({
         return {
           generationId,
           current,
-          request: { recordId, recordVersion, generationId, evaluationId: current?.id },
+          request: { source, recordId, recordVersion, generationId, evaluationId: current?.id },
         };
       }),
-    [record, resolved, recordId, recordVersion, a, b],
+    [record, resolved, source, recordId, recordVersion, a, b],
   );
-  const panes = [usePane(source, sides[0].request), usePane(source, sides[1].request)];
+  const panes = [usePane(sides[0].request), usePane(sides[1].request)];
   const fields = panes.map((p) => (p?.fields && !isMissing(p.fields) ? p.fields : undefined));
   // Results solved under different loads are not laid over one legend: shapes only.
   const [ea, eb] = [sides[0].current, sides[1].current];
@@ -157,14 +168,12 @@ export function DesignCompare3D({
         {sides.map((side, i) => {
           const pane = panes[i];
           const mark = verdictMark(side.current?.verdict ?? null);
+          const display = paneDisplay(mode, pane?.shape, pane?.fields, !!shown[i]?.colors);
           const notes = [
-            pane?.shape && isMissing(pane.shape) ? sentence(pane.shape.missing) : undefined,
-            // Asked for a result this side does not have: its shape alone, and why.
-            scalar &&
-            pane?.fields &&
-            isMissing(pane.fields) &&
-            !(pane.shape && isMissing(pane.shape))
-              ? `この世代には${mode.label}の結果がありません。${sentence(pane.fields.missing)}`
+            display.missingShape ? sentence(display.missingShape) : undefined,
+            // Said in every mode: an evaluated generation with only its shape needs the reason.
+            display.missingFields && display.missingFields !== 'not-evaluated'
+              ? `この世代には応力・変形の結果がありません。${sentence(display.missingFields)}`
               : undefined,
           ].filter((x) => x !== undefined);
           return (
@@ -175,7 +184,8 @@ export function DesignCompare3D({
               data-side={i ? 'b' : 'a'}
               data-generation={side.generationId}
               data-evaluation={side.current?.id}
-              data-shown={shown[i] ? (shown[i].colors ? 'fields' : 'shape') : 'none'}
+              data-shown={display.kind}
+              data-missing-fields={display.missingFields}
             >
               <figcaption>
                 <strong>{side.generationId}</strong>

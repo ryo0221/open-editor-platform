@@ -1,26 +1,15 @@
+import type { CadMesh } from '@editor-platform/cad-kernel-occt';
 import {
-  resolveKernelBuild,
-  WorkerKernelPort,
-  type CadCatalogBuild,
-  type CadMesh,
-} from '@editor-platform/cad-kernel-occt';
-import KernelWorker from '@editor-platform/cad-kernel-occt/worker?worker';
-import {
-  designCandidate,
+  generationCad,
   type DesignEvaluation,
   type DesignRecord,
   type ResolvedDesignInputs,
 } from '@editor-platform/simulation-core';
 import type { GenerationViewSource } from '@editor-platform/simulation/design-compare';
 import type { ResultSource } from '@editor-platform/simulation';
-import { cadKernel, cadKernels } from '../model';
+import { analysisKernel, currentKernelBuild, sourceKernelPort } from './source-kernel';
 
 type Missing = { missing: string };
-const absolute = (b: CadCatalogBuild): CadCatalogBuild => ({
-  ...b,
-  moduleUrl: new URL(b.moduleUrl, location.href).href,
-  wasmUrl: new URL(b.wasmUrl, location.href).href,
-});
 
 /**
  * Fields made by hand over a shape's own display mesh, for a hand-made evaluation: a bending
@@ -71,18 +60,28 @@ export function syntheticDesignFields(
   };
 }
 
+/** A hand-made example: every evaluation it holds says so itself. */
+const isExample = (record: DesignRecord) =>
+  record.generations.every((g) => g.evaluations.every((e) => e.provenance === 'synthetic'));
+
 /**
- * The Playground's 3D material for a design record. A shape is made again from the base version
- * and the generation's values and shown only when its content hash is the generation's. Fields
- * of solved evaluations are the ones kept here at solve time under the evaluation's input hash;
- * they live in memory, so after a reload a generation is evaluated again to be shown.
+ * The Playground's 3D material for a design record. A shape is the base version with the
+ * generation's dimensions (`generationCad`), drawn only when its content hash is the
+ * generation's, by the same kernel port as the analysed shape: the build the version names and
+ * the Host's asset bytes. Fields of solved evaluations are the ones kept here at solve time
+ * under the evaluation's input hash; they live in memory, so after a reload a generation is
+ * evaluated again to be shown.
+ *
+ * One source is one store. The Host makes another for another record or another version of it,
+ * and the view tells the two apart by identity.
  */
 export function designViewSource(
   record: DesignRecord,
   resolved: ResolvedDesignInputs,
   options: {
+    /** The record is the hand-made example: said on every pane. */
     synthetic?: boolean;
-    /** The bytes of the base version's imported shapes, by hash: the kernel needs them to rebuild. */
+    /** The bytes of the base version's imported shapes, by hash, as the analysis Host holds them. */
     assets?(sha256: string): Uint8Array | undefined;
   } = {},
 ): GenerationViewSource & {
@@ -91,35 +90,29 @@ export function designViewSource(
 } {
   const kept = new Map<string, { inputHash: string; fields: ResultSource }>();
   const shapes = new Map<string, Promise<CadMesh | Missing>>();
-  const ports = new Set<WorkerKernelPort>();
+  const ports = new Set<ReturnType<typeof sourceKernelPort>>();
   const bodyId = resolved.base.analysis.source.bodyId;
+  // The example names the fixture's kernel, which no Host has: it alone is drawn by this Host's
+  // current build, as an example. A record with any solved evaluation is never drawn that way.
+  const example = !!options.synthetic && isExample(record);
   const generation = (id: string) => record.generations.find((g) => g.id === id);
   function shape(generationId: string): Promise<CadMesh | Missing> {
-    const g = generation(generationId);
-    if (!g) return Promise.resolve({ missing: 'failed' });
-    if (!g.cadContentHash) return Promise.resolve({ missing: 'shape-not-made' });
-    const made = designCandidate(record, resolved.base, generationId);
-    // The candidate must be the generation's own CAD content, or nothing is drawn for it.
-    if (!made.ok || made.request.contentHash !== g.cadContentHash)
-      return Promise.resolve({ missing: 'not-reproduced' });
-    if (!cadKernel) return Promise.resolve({ missing: 'kernel-build-unavailable' });
-    const catalog = {
-      ...cadKernels,
-      current: absolute(cadKernel),
-      retained: cadKernels.retained?.map(absolute),
-    };
-    const exact = resolveKernelBuild(catalog, made.request.cad.kernelProfile);
-    // The hand-made example names the fixture kernel: it is drawn by this Host's kernel, as an
-    // example. A real record is drawn only by the build it names.
-    const build =
-      exact.mode === 'exact' ? exact.build : options.synthetic ? catalog.current : undefined;
-    if (!build) return Promise.resolve({ missing: 'kernel-build-unavailable' });
+    const made = generationCad(record, resolved.base.cad, generationId);
+    if (!made.ok)
+      return Promise.resolve({
+        missing: made.reason === 'shape-not-made' ? made.reason : 'not-reproduced',
+      });
+    const exact = analysisKernel(made.cad);
+    const build = 'build' in exact ? exact.build : example ? currentKernelBuild() : undefined;
+    if (!build)
+      return Promise.resolve({
+        missing: 'code' in exact ? exact.code : 'kernel-build-unavailable',
+      });
+    const hash = made.contentHash;
     let meshes: CadMesh[] = [];
-    const hash = made.request.contentHash;
-    const port = new WorkerKernelPort({
-      spawn: () => new KernelWorker() as never,
+    const port = sourceKernelPort({
       build,
-      ...(options.assets ? { assets: options.assets } : {}),
+      assets: options.assets,
       onMeshes: (h, m) => {
         if (h === hash) meshes = m;
       },
@@ -132,11 +125,11 @@ export function designViewSource(
         baseHash: '',
         candidateHash: hash,
         document:
-          exact.mode === 'exact'
-            ? made.request.cad
+          'build' in exact
+            ? made.cad
             : {
-                ...made.request.cad,
-                kernelProfile: { ...made.request.cad.kernelProfile, buildHash: build.buildHash },
+                ...made.cad,
+                kernelProfile: { ...made.cad.kernelProfile, buildHash: build.buildHash },
               },
       })
       .then(
@@ -157,7 +150,7 @@ export function designViewSource(
     return made;
   };
   return {
-    synthetic: options.synthetic,
+    synthetic: example,
     shape: ({ generationId }) => shapeOf(generationId),
     async fields({ generationId, evaluationId }) {
       const evaluation = generation(generationId)?.evaluations.find((e) => e.id === evaluationId);

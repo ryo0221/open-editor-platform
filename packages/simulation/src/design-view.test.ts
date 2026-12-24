@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CadViewportView } from '@editor-platform/cad/viewport';
 import {
   compareModes,
+  paneDisplay,
   fitSharedView,
   fromSharedView,
   keepAnswer,
@@ -108,7 +109,9 @@ describe('one camera for two panes', () => {
 });
 
 describe('answers that are still wanted', () => {
+  const store = {};
   const request: PaneRequest = {
+    source: store,
     recordId: 'r',
     recordVersion: 'v1',
     generationId: 'G2',
@@ -120,6 +123,7 @@ describe('answers that are still wanted', () => {
     expect(sameRequest(request, { ...request, evaluationId: 'E-G2-2' })).toBe(false);
     expect(sameRequest(request, { ...request, recordVersion: 'v2' })).toBe(false);
     expect(sameRequest(request, { ...request, recordId: 'other' })).toBe(false);
+    expect(sameRequest(request, { ...request, source: {} })).toBe(false);
     expect(sameRequest(request, undefined)).toBe(false);
     expect(sameRequest(undefined, undefined)).toBe(false);
   });
@@ -185,5 +189,74 @@ describe('what both panes show', () => {
     ]);
     // No field on either side, or other load conditions: the shape alone.
     expect(compareModes([]).map((m) => m.id)).toEqual(['shape']);
+  });
+});
+
+describe('a record read again under the same ids', () => {
+  const old: PaneRequest = {
+    source: { name: 'before' },
+    recordId: 'artifact-1',
+    recordVersion: 'v1',
+    generationId: 'G2',
+    evaluationId: 'E-G2-1',
+  };
+  // The same Artifact, version, generation and evaluation ids, from the source made after it.
+  const now: PaneRequest = { ...old, source: { name: 'after' } };
+
+  it('does not keep the shape of the old source under the fields of the new one', () => {
+    const held = keepAnswer<string, string>(old, undefined, old, { shape: 'old-shape' });
+    // The new fields arrive first: the old shape goes, it is not completed by them.
+    const next = keepAnswer(now, held, now, { fields: 'new-fields' });
+    expect(next).toEqual({ request: now, fields: 'new-fields' });
+    expect(sameRequest(held!.request, now)).toBe(false);
+  });
+
+  it('drops the answers of the old source when they arrive last', () => {
+    let held = keepAnswer<string, string>(now, undefined, now, { fields: 'new-fields' });
+    held = keepAnswer(now, held, now, { shape: 'new-shape' });
+    const done = held;
+    // In reverse order: the old source answers after the new one has finished.
+    held = keepAnswer(now, held, old, { shape: 'old-shape' });
+    held = keepAnswer(now, held, old, { fields: 'old-fields' });
+    expect(held).toBe(done);
+    expect(held).toEqual({ request: now, shape: 'new-shape', fields: 'new-fields' });
+  });
+});
+
+describe('what one pane draws under the shared mode', () => {
+  const [shapeMode, stress] = compareModes([{ id: 'von-mises', label: 'von Mises', unit: 'MPa' }]);
+  const mesh = { mesh: true };
+  const result = { result: true };
+
+  it('shows both sides as their CAD shapes in shape mode', () => {
+    expect(paneDisplay(shapeMode, mesh, result, false)).toEqual({ kind: 'shape' });
+    expect(paneDisplay(stress, mesh, result, true)).toEqual({ kind: 'fields' });
+  });
+
+  it('draws the shape alone, with the reason, on the one side that has no result', () => {
+    expect(paneDisplay(stress, mesh, { missing: 'no-fields' }, false)).toEqual({
+      kind: 'shape',
+      missingFields: 'no-fields',
+    });
+    // The other side is coloured as usual.
+    expect(paneDisplay(stress, mesh, result, true)).toEqual({ kind: 'fields' });
+  });
+
+  it('keeps the reason when neither side has a result and only the shape can be chosen', () => {
+    for (const side of [0, 1])
+      expect(paneDisplay(shapeMode, mesh, { missing: 'no-fields' }, false), String(side)).toEqual({
+        kind: 'shape',
+        missingFields: 'no-fields',
+      });
+  });
+
+  it('draws nothing for a generation with no shape, and says that once', () => {
+    expect(
+      paneDisplay(stress, { missing: 'shape-not-made' }, { missing: 'no-fields' }, false),
+    ).toEqual({
+      kind: 'none',
+      missingShape: 'shape-not-made',
+    });
+    expect(paneDisplay(stress, undefined, undefined, false)).toEqual({ kind: 'none' });
   });
 });
