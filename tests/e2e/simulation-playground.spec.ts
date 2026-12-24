@@ -4064,7 +4064,7 @@ test('run the design generations of the bracket and keep what happened (#306)', 
   const cells = async (i: number) => rows.nth(i).locator('th, td').allInnerTexts();
   const g0 = await cells(0);
   expect(g0.slice(0, 4)).toEqual(['G0', '4 / 3 / 2', '評価済み', '未達']);
-  expect(Number(g0[4])).toBeGreaterThan(0.04);
+  expect(Number(g0[4])).toBeGreaterThan(40);
   expect(Number(g0[5])).toBeGreaterThan(0.3);
   expect(Number(g0[5])).toBeLessThan(0.35);
   expect(Number(g0[6])).toBeGreaterThan(0.9);
