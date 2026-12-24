@@ -1577,6 +1577,55 @@ test('no edit takes unfinished text away (IR-01)', async ({ page }) => {
   await keepsUnfinishedText(page, { read: () => draft(page), undo: undo(page) });
 });
 
+test('a form stays while the people it lists are deleted, and sends the choice it shows (IR-01)', async ({
+  page,
+}) => {
+  const { draft: opened, ...rest } = await save(page, 1);
+  const [first, second] = opened.content.participants;
+  const lists = Object.entries(opened.content).filter(([, value]) => Array.isArray(value));
+  const content = {
+    ...opened.content,
+    ...Object.fromEntries(lists.map(([name]) => [name, []])),
+    participants: [first!, second!],
+  };
+  await menu(page);
+  await page.locator('.host-menu input[type=file]').setInputFiles({
+    name: 'research.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...rest, draft: { ...opened, content } })),
+  });
+  await expect(hostStatus(page)).toHaveText('ファイルを開きました');
+  await menu(page, false);
+  await showView(page, 'インタビュー');
+  const list = region(page, 'インタビュー一覧');
+  await list.getByText('インタビューを追加', { exact: true }).click();
+  const title = field(list, '題名');
+  const remove = async (name: string) => {
+    await region(page, '参加者と属性').getByRole('button', { name }).first().click();
+    await details(page).getByRole('button', { name: '参加者を削除' }).click();
+  };
+  await choice(list, '参加者').selectOption(second!.id);
+  await title.fill('初回');
+  await remove(second!.pseudonym);
+  await expect(choice(list, '参加者')).toHaveValue(first!.id);
+  await expect(title).toHaveValue('初回');
+
+  // Without anyone left there is no form, so the last person stays while it is unfinished.
+  await remove(first!.pseudonym);
+  await expect(title).toHaveValue('初回');
+  await expect(details(page).getByRole('alert')).toContainText('の入力を確定するか、Escで');
+  expect((await draft(page)).participants).toEqual([first]);
+
+  await list.getByRole('button', { name: '追加', exact: true }).click();
+  await expect(title).toHaveValue('');
+  expect((await draft(page)).interviews).toMatchObject([
+    { participantId: first!.id, title: '初回' },
+  ]);
+  await undo(page).click();
+  await remove(first!.pseudonym);
+  await expect(list).toContainText('先に参加者を追加してください');
+});
+
 /** How often the Host checked the whole study for an edit since the last call. */
 const checks = (page: Page) =>
   page.evaluate(() => {

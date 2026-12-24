@@ -66,48 +66,50 @@ export function InterviewView() {
             <p className="research-note">インタビューはまだありません</p>
           )}
           {content.participants.length > 0 ? (
-            <details>
-              <summary>インタビューを追加</summary>
-              <Form
-                label="インタビューの追加"
-                action="追加"
-                fields={[
-                  {
-                    name: 'participantId',
-                    label: '参加者',
-                    kind: 'select',
-                    options: content.participants.map((p) => [p.id, p.pseudonym || p.id]),
-                  },
-                  {
-                    name: 'questionSetId',
-                    label: '使った質問票',
-                    kind: 'select',
-                    options: [...sets.map((s) => [s.id, s.label] as const), ['', 'なし']],
-                  },
-                  { name: 'title', label: '題名' },
-                ]}
-                edits={({ participantId, questionSetId, title }) => [
-                  {
-                    type: 'put',
-                    collection: 'interviews',
-                    item: {
-                      key: newId(),
-                      participantId: participantId!,
-                      ...(questionSetId ? { questionSetId } : {}),
-                      title: title!,
+            <Owned by={(c) => c.participants.length > 0}>
+              <details>
+                <summary>インタビューを追加</summary>
+                <Form
+                  label="インタビューの追加"
+                  action="追加"
+                  fields={[
+                    {
+                      name: 'participantId',
+                      label: '参加者',
+                      kind: 'select',
+                      options: content.participants.map((p) => [p.id, p.pseudonym || p.id]),
                     },
-                  },
-                ]}
-                onDone={({ after }) => {
-                  const { id } = after.interviews.at(-1)!;
-                  if (show({ interview: id, transcript: undefined }))
-                    select({ kind: 'interviews', id });
-                }}
-              />
-              <p className="research-note">
-                参加者と質問票は後から変えられません。違ったときは削除して作り直します。
-              </p>
-            </details>
+                    {
+                      name: 'questionSetId',
+                      label: '使った質問票',
+                      kind: 'select',
+                      options: [...sets.map((s) => [s.id, s.label] as const), ['', 'なし']],
+                    },
+                    { name: 'title', label: '題名' },
+                  ]}
+                  edits={({ participantId, questionSetId, title }) => [
+                    {
+                      type: 'put',
+                      collection: 'interviews',
+                      item: {
+                        key: newId(),
+                        participantId: participantId!,
+                        ...(questionSetId ? { questionSetId } : {}),
+                        title: title!,
+                      },
+                    },
+                  ]}
+                  onDone={({ after }) => {
+                    const { id } = after.interviews.at(-1)!;
+                    if (show({ interview: id, transcript: undefined }))
+                      select({ kind: 'interviews', id });
+                  }}
+                />
+                <p className="research-note">
+                  参加者と質問票は後から変えられません。違ったときは削除して作り直します。
+                </p>
+              </details>
+            </Owned>
           ) : (
             <p className="research-note">先に参加者を追加してください</p>
           )}

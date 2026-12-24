@@ -41,6 +41,14 @@ export function Form({
     ]),
   );
   const [draft, setDraft] = useState<Record<string, string>>({});
+  // An option that is gone gives way to the first choice: what is shown is what is sent.
+  const values = Object.fromEntries(
+    fields.map((f) => {
+      const value = draft[f.name];
+      const known = f.kind !== 'select' || f.options?.some(([option]) => option === value);
+      return [f.name, (known ? value : undefined) ?? initial[f.name]!];
+    }),
+  );
   const [composing, setComposing] = useState(false);
   const [reason, setReason] = useState('');
   const [prepared, setPrepared] = useState<PreparedResearchEdit>();
@@ -74,7 +82,7 @@ export function Form({
   const submit = () => {
     if (composing || readOnly) return;
     try {
-      const next = prepare(edits({ ...initial, ...draft }));
+      const next = prepare(edits(values));
       if ('reason' in next) {
         setReason(next.reason);
         return;
@@ -110,7 +118,7 @@ export function Form({
         {fields.map((f) => {
           const shared = {
             id: `${id}-${f.name}`,
-            value: draft[f.name] ?? initial[f.name],
+            value: values[f.name],
             placeholder: f.placeholder,
             onChange: (event: { currentTarget: { value: string } }) => {
               const { value } = event.currentTarget;
