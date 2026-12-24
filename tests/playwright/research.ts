@@ -26,6 +26,7 @@ export const field = (scope: Locator, name: string) =>
 
 export async function showView(page: Page, name: ResearchViewName) {
   const nav = page.getByRole('navigation', { name: '調査のビュー' });
+  await expect(nav).toBeVisible();
   const button = nav.getByRole('button', { name, exact: true });
   if (await button.isVisible()) await button.click();
   else await choice(nav, 'ビュー').selectOption({ label: name });

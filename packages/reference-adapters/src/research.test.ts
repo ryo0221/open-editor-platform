@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { ReferenceSnapshot, ReferenceTarget } from '@editor-platform/artifact-references';
+import { contentHash } from '@editor-platform/artifact-core';
+import {
+  ReferenceError,
+  ReferenceResolver,
+  type ReferenceSnapshot,
+  type ReferenceTarget,
+} from '@editor-platform/artifact-references';
 import { sampleResearch } from '@editor-platform/research-core/sample';
-import type { ResearchContent } from '@editor-platform/research-core';
+import { isResearchContent, type ResearchContent } from '@editor-platform/research-core';
 import { researchReferenceAdapter as adapter } from './research';
 
 const snapshotOf = (content: ResearchContent): ReferenceSnapshot => ({
@@ -70,5 +76,47 @@ describe('research references (R12, R25)', () => {
     expect(refusal(() => draw({ kind: 'research-findings', viewId: 'findings' }, broken))).toBe(
       'error',
     );
+  });
+
+  it('works with the shared resolver: fixed only, up to its size, and hidden without access', async () => {
+    let content = sampleResearch();
+    let allowed = true;
+    const resolver = new ReferenceResolver(
+      {
+        list: async () => [],
+        subscribe: () => () => {},
+        checkAccess: () => {
+          if (!allowed) throw new ReferenceError('forbidden', '参照権限がありません');
+        },
+        read: async () => ({ ...snapshotOf(content), contentHash: await contentHash(content) }),
+      },
+      [adapter],
+    );
+    const source = {
+      artifactId: 'study',
+      domain: 'research',
+      target: { kind: 'research-aggregate', viewId: 'V1' },
+    };
+    const reference = await resolver.create(source, 'fixed');
+    const drawn = await resolver.refresh(reference);
+    expect(drawn.status).toBe('ready');
+    await expect(resolver.create(source, 'follow')).rejects.toMatchObject({
+      status: 'unsupported',
+    });
+
+    // The kept version draws the same picture after the named view is gone from the source.
+    content = { ...content, namedViews: [], findings: [] };
+    expect((await resolver.refresh(reference)).projection).toEqual(drawn.projection);
+    await expect(resolver.create(source, 'fixed')).rejects.toBeInstanceOf(ReferenceError);
+
+    allowed = false;
+    const lost = await resolver.refresh(reference);
+    expect(lost).toEqual({ status: 'forbidden', message: '参照権限がありません' });
+    allowed = true;
+    content = sampleResearch();
+    for (let i = 0; i < 800; i++)
+      content.participants.push({ id: `Z${i}`, pseudonym: 'あ'.repeat(1000), attributes: {} });
+    expect(isResearchContent(content)).toBe(true);
+    await expect(resolver.create(source, 'fixed')).rejects.toThrow('資源上限超過');
   });
 });
