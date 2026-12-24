@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./surface": "./src/surface.tsx",
     "./viewport": "./src/viewport.tsx",
+    "./design-compare": "./src/design-compare.tsx",
     "./run-worker": "./src/run-worker.ts",
     "./style.css": "./src/style.css",
     "./kind": "./src/kind.ts"

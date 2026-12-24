@@ -12,6 +12,7 @@ import {
   type ResolvedDesignInputs,
 } from './design-adoption';
 import {
+  designLimits,
   measureUnits,
   type DesignEvaluation,
   type DesignGeneration,
@@ -162,10 +163,29 @@ export function seriesSegments(points: readonly SeriesPoint[]): SeriesPoint[][] 
   if (run.length) runs.push(run);
   return runs;
 }
-/** The requirement on a measure, as a line of its chart; mass is the objective and has none. */
+/**
+ * The requirement on a measure, as the line of its chart; mass is the objective and has none.
+ * With several constraints on one measure every one of them is judged (`designLimits`), so the
+ * line is the tightest: a value on the passing side of it passes them all.
+ */
 export function requirementLine(record: DesignRecord, metric: MeasureName) {
-  const c = record.requirement.constraints.find((x) => x.metric === metric);
-  return c ? { bound: c.bound, value: c.value, unit: c.unit } : undefined;
+  const limits = designLimits(record).filter((l) => l.metric === metric);
+  if (!limits.length) return undefined;
+  const { bound } = limits[0];
+  // The record reads one direction per measure; a mixed pair would need two lines, not one.
+  if (limits.some((l) => l.bound !== bound)) throw Error('design-history-bounds');
+  const tightest = limits.reduce((a, b) =>
+    (bound === 'max' ? b.limit < a.limit : b.limit > a.limit) ? b : a,
+  );
+  const unit = measureUnits[metric];
+  return {
+    bound,
+    value: tightest.limit,
+    unit,
+    constraintId: tightest.constraintId,
+    /** How many constraints the line stands for. */
+    constraints: limits.length,
+  };
 }
 
 export interface GenerationComparison {
