@@ -1,5 +1,4 @@
-import { createContext, useContext } from 'react';
-import type { EditorInputs } from '@editor-platform/editor-core';
+import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react';
 import type {
   PreparedResearchEdit,
   ResearchAddress,
@@ -30,23 +29,33 @@ export interface ShownItems {
   journey?: string;
   persona?: string;
 }
+export interface PendingInput {
+  readonly label: string;
+  element(): HTMLElement | null;
+  read(): { waiting: boolean; composing: boolean };
+  /** Its edits on this content, or why it cannot be confirmed as it is. */
+  edits(content: ResearchContent): ResearchEdit[] | { reason: string };
+  confirmed(): void;
+  refuse(reason: string): void;
+}
 export interface ResearchContext {
   content: ResearchContent;
   readOnly: boolean;
-  inputs: EditorInputs;
   /** Prepare without running, for a preview. */
   prepare(edits: Edits): Prepared;
   /** Run a prepared edit unchanged, then follow the elements whose IDs it replaced. */
   commit(prepared: PreparedResearchEdit): Outcome;
   run(edits: Edits): Outcome;
-  /**
-   * Prepare the edits of one field together with those of the fields already prepared in the same
-   * flush. They run as one edit, or none of them does.
-   */
-  join(field: object, edits: Edits): (() => Outcome) | { reason: string };
+  /** Text that is on the screen but not in the content yet. The Surface settles it in one place. */
+  register(input: PendingInput): () => void;
+  changed(): void;
+  settle(input: PendingInput): void;
+  /** The user left the field, as opposed to a refusal that moved the focus. */
+  leave(input: PendingInput): void;
   selected: ResearchAddress | undefined;
   isSelected(target: ResearchTarget): boolean;
-  select(target: ResearchTarget | undefined): void;
+  /** False when the element shown in the details still holds unfinished text. */
+  select(target: ResearchTarget | undefined): boolean;
   shown: ShownItems;
   /** False when an item that would be replaced still holds unfinished text. */
   show(items: ShownItems): boolean;
@@ -59,4 +68,25 @@ export function useResearch(): ResearchContext {
   const value = useContext(SurfaceContext);
   if (!value) throw new Error('Research views need a ResearchSurface');
   return value;
+}
+
+/** Tell the Surface about text that waits to be confirmed, for as long as its field is shown. */
+export function usePendingInput(input: PendingInput): PendingInput {
+  const { register, changed } = useResearch();
+  const latest = useRef(input);
+  latest.current = input;
+  const [own] = useState<PendingInput>(() => ({
+    get label() {
+      return latest.current.label;
+    },
+    element: () => latest.current.element(),
+    read: () => latest.current.read(),
+    edits: (content) => latest.current.edits(content),
+    confirmed: () => latest.current.confirmed(),
+    refuse: (reason) => latest.current.refuse(reason),
+  }));
+  useLayoutEffect(() => register(own), [own]);
+  const { waiting, composing } = input.read();
+  useLayoutEffect(changed, [waiting, composing]);
+  return own;
 }

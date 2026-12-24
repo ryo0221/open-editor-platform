@@ -161,7 +161,11 @@ export function PersonaView() {
                 )}
               </section>
             ))}
-            <section className="research-panel" aria-label="限界">
+            <section
+              className="research-panel"
+              aria-label="限界"
+              data-shown={`persona ${persona.id}`}
+            >
               <TextField
                 key={persona.id}
                 label="限界（このペルソナで言えないこと）"

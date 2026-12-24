@@ -1,9 +1,8 @@
 import { useId, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, KeyboardEvent, ReactNode } from 'react';
-import { useEditorInput } from '@editor-platform/editor-ui';
 import type { AttributeFilter } from '@editor-platform/research-core';
-import type { Edits, Outcome } from './context';
-import { useResearch } from './context';
+import type { Edits } from './context';
+import { usePendingInput, useResearch } from './context';
 
 export const Reason = ({ children }: { children: string }) =>
   children ? (
@@ -31,68 +30,37 @@ interface TextFieldProps {
  */
 export function TextField(props: TextFieldProps) {
   const { label, value, multiline, numeric, placeholder, hideLabel, adds } = props;
-  const { inputs, readOnly, join } = useResearch();
+  const { readOnly, settle, leave } = useResearch();
   const [draft, setDraft] = useState<string | null>(null);
   const [composing, setComposing] = useState(false);
   const [reason, setReason] = useState('');
   const started = useRef(value);
   const pending = useRef<string | null>(null);
-  const flushing = useRef(false);
-  const field = useRef({});
   const element = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const id = useId();
   const keep = (next: string | null) => {
     pending.current = next;
     setDraft(next);
   };
-  /** Everything that can be refused is checked here, before any field of a flush has run. */
-  const plan = (): (() => Outcome) | { reason: string } => {
-    const text = pending.current;
-    if (text === null) return () => ({ ok: true });
-    if (started.current !== value)
-      return { reason: '内容が変わりました。Escで取り消して、もう一度入力してください' };
-    const edits = props.edits(text);
-    const planned = 'reason' in edits ? edits : join(field.current, edits);
-    if ('reason' in planned) return planned;
-    return () => {
-      const outcome = planned();
-      if (outcome.ok) {
-        keep(null);
-        props.onDone?.();
-      }
-      return outcome;
-    };
-  };
-  const settle = () => {
-    if (pending.current === null) return;
-    const planned = plan();
-    const outcome = 'reason' in planned ? planned : planned();
-    setReason('reason' in outcome ? outcome.reason : '');
-  };
-  useEditorInput(
-    {
-      label,
-      read: () => ({ dirty: pending.current !== null, composing }),
-      prepare: () => {
-        // A refused flush moves the focus to the reason. Leaving this field for that is not a
-        // confirmation: its text stays as it is, for the next flush.
-        flushing.current = true;
-        queueMicrotask(() => (flushing.current = false));
-        const planned = plan();
-        if ('reason' in planned) {
-          setReason(planned.reason);
-          throw new Error(planned.reason);
-        }
-        return () => {
-          const outcome = planned();
-          if (!outcome.ok) setReason(outcome.reason);
-          return outcome.ok;
-        };
-      },
-      focus: () => element.current?.focus(),
+  const input = usePendingInput({
+    label,
+    element: () => element.current,
+    read: () => ({ waiting: pending.current !== null, composing }),
+    edits: (content) => {
+      const text = pending.current;
+      if (text === null || text === value) return [];
+      if (started.current !== value)
+        return { reason: '内容が変わりました。Escで取り消して、もう一度入力してください' };
+      const edits = props.edits(text);
+      return typeof edits === 'function' ? edits(content) : edits;
     },
-    inputs,
-  );
+    confirmed: () => {
+      keep(null);
+      setReason('');
+      props.onDone?.();
+    },
+    refuse: setReason,
+  });
   const shared = {
     id,
     ref: element,
@@ -110,7 +78,7 @@ export function TextField(props: TextFieldProps) {
     onCompositionStart: () => setComposing(true),
     onCompositionEnd: () => setComposing(false),
     onBlur: () => {
-      if (!composing && !flushing.current) settle();
+      if (!composing) leave(input);
     },
     onKeyDown: (event: KeyboardEvent) => {
       if (composing || event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -121,7 +89,7 @@ export function TextField(props: TextFieldProps) {
         setReason('');
       } else if (event.key === 'Enter' && (!multiline || event.ctrlKey || event.metaKey)) {
         event.preventDefault();
-        settle();
+        settle(input);
       }
     },
   };

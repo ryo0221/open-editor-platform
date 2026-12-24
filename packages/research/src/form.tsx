@@ -1,8 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useExplicitEditorInput } from '@editor-platform/editor-ui';
 import type { PreparedResearchEdit } from '@editor-platform/research-core';
-import { useResearch } from './context';
+import { usePendingInput, useResearch } from './context';
 import type { Edits } from './context';
 import { Reason } from './fields';
 
@@ -34,7 +33,7 @@ export function Form({
   preview?(prepared: PreparedResearchEdit): ReactNode;
   onDone?(prepared: PreparedResearchEdit): void;
 }) {
-  const { inputs, readOnly, prepare, commit } = useResearch();
+  const { readOnly, prepare, commit } = useResearch();
   const initial = Object.fromEntries(
     fields.map((f) => [
       f.name,
@@ -49,33 +48,29 @@ export function Form({
   const id = useId();
   // A choice alone is not unfinished input: the options stay as they are.
   const dirty = fields.some((f) => f.kind !== 'select' && (draft[f.name] ?? '') !== '');
-  const applying = useExplicitEditorInput(inputs, {
+  const unfinished = useRef(false);
+  unfinished.current = dirty || !!prepared;
+  usePendingInput({
     label,
-    dirty,
-    composing,
-    focus: () => {
-      form.current?.closest('details')?.setAttribute('open', '');
-      form.current?.querySelector<HTMLElement>('input,textarea,button')?.focus();
-    },
+    element: () => form.current,
+    read: () => ({ waiting: unfinished.current, composing }),
+    edits: () => ({ reason: '変更を確定するか、Escで取り消してください' }),
+    confirmed: () => {},
+    refuse: setReason,
   });
   const clear = () => {
     setDraft({});
     setPrepared(undefined);
     setReason('');
     // What follows a confirmation asks before the next render whether the form is settled.
-    delete form.current?.dataset.unfinished;
+    unfinished.current = false;
   };
-  const confirm = (value: PreparedResearchEdit) =>
-    applying(() => {
-      const outcome = commit(value);
-      if (!outcome.ok) {
-        setReason(outcome.reason);
-        return false;
-      }
-      clear();
-      onDone?.(value);
-      return true;
-    });
+  const confirm = (value: PreparedResearchEdit) => {
+    const outcome = commit(value);
+    if (!outcome.ok) return setReason(outcome.reason);
+    clear();
+    onDone?.(value);
+  };
   const submit = () => {
     if (composing || readOnly) return;
     try {
@@ -96,7 +91,6 @@ export function Form({
       ref={form}
       className="research-form"
       aria-label={label}
-      data-unfinished={dirty || prepared ? '' : undefined}
       onSubmit={(event) => {
         event.preventDefault();
         submit();
@@ -147,7 +141,6 @@ export function Form({
       </fieldset>
       {prepared && preview && (
         <Preview
-          prepared={prepared}
           action={action}
           onConfirm={() => confirm(prepared)}
           onCancel={() => setPrepared(undefined)}
@@ -167,7 +160,6 @@ export function Preview({
   onCancel,
   children,
 }: {
-  prepared: PreparedResearchEdit;
   action: string;
   onConfirm(): void;
   onCancel(): void;

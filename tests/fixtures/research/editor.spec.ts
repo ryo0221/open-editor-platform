@@ -965,6 +965,178 @@ test('a pasted transcript and an unfinished reason stay when something else is c
   await expect(why).toHaveCount(0);
 });
 
+/** Open the action that has a baseline and a target, and leave a text that is not a number. */
+async function refusedBaseline(page: Page) {
+  await showView(page, '施策優先順位');
+  await surface(page)
+    .getByRole('group', { name: '施策の表' })
+    .getByRole('button', { name: /入力の再利用/ })
+    .click();
+  const baseline = field(details(page), '基準値');
+  await baseline.fill('多い');
+  return { baseline, target: field(details(page), '目標') };
+}
+const viewButton = (page: Page, name: ResearchViewName) =>
+  page.getByRole('navigation', { name: '調査のビュー' }).getByRole('button', { name, exact: true });
+
+test('typing goes on in the field that was chosen after a view was held back (N05)', async ({
+  page,
+}) => {
+  const { baseline, target } = await refusedBaseline(page);
+  await viewButton(page, 'ペルソナ').click();
+  await expect(baseline).toBeFocused();
+  await expect(refusal(page)).toHaveText('基準値は数値で入力してください');
+  await target.click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('250', { delay: 20 });
+  await expect(target).toBeFocused();
+  await expect(target).toHaveValue('250');
+  await expect(baseline).toHaveValue('多い');
+  await expect(undo(page)).toBeDisabled();
+  await page.keyboard.press('Enter');
+  expect((await draft(page)).actions[0]!.measures[0]).toMatchObject({
+    target: 250,
+    baseline: { value: 3 },
+  });
+  // Trying again is one press, and Escape lets the view follow.
+  await viewButton(page, 'ペルソナ').click();
+  await expect(baseline).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(surface(page).getByRole('heading', { level: 2 })).toHaveText('ペルソナ');
+
+  await showView(page, 'インタビュー');
+  const record = region(page, 'インタビュー記録');
+  await record.getByText('訂正した記録を貼り付ける').click();
+  const paste = record.getByRole('form', { name: '記録の貼り付け' }).getByRole('textbox');
+  await paste.fill('P01: 訂正');
+  await viewButton(page, 'ペルソナ').click();
+  await expect(paste).toBeFocused();
+  const code = field(region(page, 'コード'), 'コードを追加');
+  await code.click();
+  await page.keyboard.type('approval', { delay: 20 });
+  await expect(code).toHaveValue('approval');
+  await expect(paste).toHaveValue('P01: 訂正');
+  await page.keyboard.press('Enter');
+  expect((await draft(page)).codes.at(-1)!.label).toBe('approval');
+  // A closed section opens again to show what holds the interview.
+  await record.getByText('訂正した記録を貼り付ける').click();
+  await expect(paste).toBeHidden();
+  await region(page, 'インタビュー一覧').getByRole('button', { name: /P03/ }).click();
+  await expect(paste).toBeFocused();
+  await expect(record.locator('[role=alert]')).toContainText('Escで取り消してください');
+});
+
+test('one refusal keeps every field as typed, whichever comes first (N04)', async ({ page }) => {
+  const { baseline, target } = await refusedBaseline(page);
+  const name = field(details(page), '施策の名前');
+  const save = () =>
+    page
+      .getByRole('button', { name: '版を保存', exact: true })
+      .evaluate((node) => (node as HTMLButtonElement).click());
+  // Typed before and after the refused field; none is left by hand before the save.
+  await name.fill('新しい名前');
+  await save();
+  await expect(hostError(page)).toContainText('基準値は数値で入力してください');
+  await target.focus();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('77');
+  await save();
+  await expect(baseline).toBeFocused();
+  await expect(name).toHaveValue('新しい名前');
+  await expect(target).toHaveValue('77');
+  await expect(undo(page)).toBeDisabled();
+  expect((await draft(page)).actions[0]).toMatchObject({
+    title: '入力の再利用',
+    measures: [{ target: 1 }],
+  });
+  await baseline.fill('5');
+  await save();
+  await expect(hostStatus(page)).toHaveText('第1版を保存しました');
+  expect((await stored(page)).draft.content.actions[0]).toMatchObject({
+    title: '新しい名前',
+    measures: [{ baseline: { value: 5 }, target: 77 }],
+  });
+  await undo(page).click();
+  await expect(undo(page)).toBeDisabled();
+  await expect(name).toHaveValue('入力の再利用');
+});
+
+test('refused text holds what would replace its field, in every view', async ({ page }) => {
+  const long = 'あ'.repeat(4001);
+  // Another persona would take the limitations away.
+  await showView(page, 'ペルソナ');
+  await surface(page).getByText('ペルソナを追加', { exact: true }).first().click();
+  await field(region(page, 'ペルソナの選択'), '名前').fill('承認する人');
+  await region(page, 'ペルソナの選択')
+    .getByRole('button', { name: 'ペルソナを追加', exact: true })
+    .click();
+  const persona = choice(region(page, 'ペルソナの選択'), 'ペルソナ');
+  const limits = field(region(page, '限界'), '限界（このペルソナで言えないこと）');
+  await limits.fill(long);
+  await persona.selectOption({ index: 0 });
+  await expect(limits).toHaveValue(long);
+  await expect(limits).toBeFocused();
+  await expect(persona.locator('option:checked')).toHaveText('承認する人');
+  await limits.press('Escape');
+  await persona.selectOption({ index: 0 });
+  await expect(persona.locator('option:checked')).toHaveText('申請業務の利用者');
+
+  // A stage typed for one journey is not added to another one.
+  await showView(page, 'ジャーニーマップ');
+  await surface(page).getByText('ジャーニーを追加', { exact: true }).first().click();
+  const add = surface(page).getByRole('form').first();
+  await add.getByRole('textbox').first().fill('別のジャーニー');
+  await add.getByRole('button').last().click();
+  const journey = choice(surface(page), 'ジャーニー');
+  await expect(journey.locator('option:checked')).toHaveText('別のジャーニー');
+  const stage = field(region(page, 'ジャーニーマップ'), 'ステージを追加');
+  await stage.fill(long);
+  await journey.selectOption({ index: 0 });
+  await expect(journey.locator('option:checked')).toHaveText('別のジャーニー');
+  await expect(stage).toHaveValue(long);
+  await stage.press('Escape');
+
+  // Publishing and rebinding give the element a new ID, and with it new fields.
+  await showView(page, '質問票');
+  const sheet = region(page, '質問票');
+  await sheet.getByRole('button', { name: '次の版を作る' }).click();
+  await sheet.getByRole('button', { name: /^問1 / }).click();
+  const max = field(details(page), '最大');
+  await max.fill('5点');
+  const publish = sheet.getByRole('button', { name: 'この版を確定' });
+  await publish.click();
+  await expect(sheet.locator('[role=alert]')).toContainText('最大の入力を確定するか');
+  await expect(max).toHaveValue('5点');
+  await expect(max).toBeFocused();
+  expect((await draft(page)).questionSets[1]!.state).toBe('draft');
+  await max.press('Escape');
+  await publish.click();
+  expect((await draft(page)).questionSets[1]!.state).toBe('published');
+
+  await showView(page, 'アフィニティマップ');
+  await region(page, 'テーマ 進捗の把握')
+    .getByRole('button', { name: /承認がどこで止まったか/ })
+    .click();
+  const memo = field(details(page), 'メモ');
+  await memo.fill(long);
+  await memo.blur();
+  await details(page).getByRole('button', { name: '付け替えを確認' }).click();
+  await details(page).getByRole('button', { name: '同じ観察として付け替える' }).click();
+  await expect(memo).toHaveValue(long);
+  await expect(memo).toBeFocused();
+  expect((await draft(page)).evidence[1]!.anchor).toBeUndefined();
+  await memo.press('Escape');
+
+  // Another named view does not lend its conditions to the one that stays open.
+  await showView(page, '集計ダッシュボード');
+  const views = region(page, '名前付き集計');
+  await views.getByRole('button', { name: /^満足度の分布/ }).click();
+  await field(details(page), '集計の名前').fill(long);
+  await views.getByRole('button', { name: /^部署別の困る場面/ }).click();
+  await expect(choice(region(page, '集計条件'), 'クロス軸')).toHaveValue('');
+  await expect(details(page).getByRole('button', { name: '今の条件で更新' })).toBeDisabled();
+});
+
 test('an exported CSV comes back as it was only when it is said to be from this Editor (R11)', async ({
   page,
 }) => {

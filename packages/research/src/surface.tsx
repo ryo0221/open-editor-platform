@@ -1,4 +1,4 @@
-import { useEditorWorkspace } from '@editor-platform/editor-ui';
+import { useEditorInput, useEditorWorkspace } from '@editor-platform/editor-ui';
 import type { EditorWorkspaceProps } from '@editor-platform/editor-ui';
 import type { EditorCommand, EditorInputs } from '@editor-platform/editor-core';
 import {
@@ -22,7 +22,7 @@ import { SurfaceContext } from './context';
 import type {
   Edits,
   Outcome,
-  Prepared,
+  PendingInput,
   ResearchContext,
   ResearchView,
   ShownItems,
@@ -115,14 +115,6 @@ export interface ResearchSurfaceProps extends EditorWorkspaceProps<ResearchView>
   onDownload?(fileName: string, text: string): void;
 }
 
-/** The fields confirmed by one flush, as one edit. */
-interface Batch {
-  fields: Set<object>;
-  edits: ResearchEdit[];
-  prepared: PreparedResearchEdit;
-  outcome?: Outcome;
-}
-
 export function ResearchSurface(props: ResearchSurfaceProps) {
   const { content, inputs, readOnly = false } = props;
   const view = useEditorWorkspace<ResearchView>('questionnaire', props, inputs, {
@@ -136,6 +128,7 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   // The newest content, also between an edit and the render that follows it.
   const latest = useRef(content);
   latest.current = content;
+  const surface = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLDivElement>(null);
   const details = useRef<HTMLElement>(null);
   const [revealed, setRevealed] = useState(0);
@@ -187,32 +180,121 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
       return refused(error);
     }
   };
-  const batch = useRef<Batch>(undefined);
-  const join: ResearchContext['join'] = (field, edits) => {
-    const before = batch.current?.fields.has(field) ? undefined : batch.current;
-    batch.current = undefined;
-    let prepared: Prepared;
-    let all: ResearchEdit[];
-    try {
-      const base = before?.prepared.after ?? latest.current;
-      all = [...(before?.edits ?? []), ...editsOn(base, edits)];
-      prepared = props.prepareEdit(all);
-    } catch (error) {
-      return refused(error);
-    }
-    if ('reason' in prepared) return prepared;
-    const own: Batch = before ?? { fields: new Set(), edits: all, prepared };
-    own.fields.add(field);
-    Object.assign(own, { edits: all, prepared });
-    batch.current = own;
-    // A flush is synchronous. What it prepared is not kept for the next one.
-    queueMicrotask(() => {
-      if (batch.current === own) batch.current = undefined;
-    });
-    return () => (own.outcome ??= commit(own.prepared));
+  // Everything typed but not confirmed. A field is confirmed alone when it is left, and together
+  // with all others, as one edit or not at all, before a save, Undo or another view.
+  const pending = useRef(new Set<PendingInput>());
+  const held = useRef<PendingInput>(undefined);
+  const committing = useRef(false);
+  const moving = useRef(false);
+  const registry = useRef(inputs);
+  registry.current = inputs;
+  const changed = () => registry.current.changed();
+  const waiting = (within?: Element) =>
+    [...pending.current].filter(
+      (input) => input.read().waiting && (!within || within.contains(input.element())),
+    );
+  /** Check all of them on top of each other. The first refusal stands for all. */
+  const prepareInputs = (list: PendingInput[]): (() => Outcome) | { reason: string } => {
+    let edits: ResearchEdit[] = [];
+    let prepared: PreparedResearchEdit | undefined;
+    const no = (input: PendingInput, reason: string) => {
+      held.current = input;
+      input.refuse(reason);
+      return { reason };
+    };
+    for (const input of list)
+      try {
+        const own = input.edits(prepared?.after ?? latest.current);
+        if ('reason' in own) return no(input, own.reason);
+        if (!own.length) continue;
+        const next = props.prepareEdit((edits = [...edits, ...own]));
+        if ('reason' in next) return no(input, next.reason);
+        prepared = next;
+      } catch (error) {
+        return no(input, refused(error).reason);
+      }
+    return () => {
+      const outcome: Outcome = prepared ? commit(prepared) : { ok: true };
+      if (outcome.ok) for (const input of list) input.confirmed();
+      else held.current = list[0];
+      return outcome;
+    };
   };
+  const settle = (list: PendingInput[]): boolean => {
+    const run = prepareInputs(list.filter((input) => input.read().waiting));
+    return !('reason' in run) && run().ok;
+  };
+  /** Moving the focus to a refusal is not leaving a field: what was typed there still waits. */
+  const focusOn = (input: PendingInput | undefined) => {
+    const node = input?.element();
+    for (let up = node?.closest('details'); up; up = up.parentElement?.closest('details'))
+      up.open = true;
+    moving.current = true;
+    try {
+      const inner = ':is(input, textarea, button):not(:disabled)';
+      (node?.matches(inner) ? node : node?.querySelector<HTMLElement>(inner))?.focus();
+    } finally {
+      moving.current = false;
+    }
+  };
+  useEditorInput(
+    {
+      get label() {
+        return held.current?.label ?? '入力';
+      },
+      read: () => {
+        const states = [...pending.current].map((input) => input.read());
+        return {
+          dirty: !committing.current && states.some((s) => s.waiting),
+          composing: states.some((s) => s.composing),
+        };
+      },
+      prepare: () => {
+        const run = prepareInputs(waiting());
+        if ('reason' in run) throw new Error(run.reason);
+        return () => run().ok;
+      },
+      focus: () => {
+        const composing = [...pending.current].find((input) => input.read().composing);
+        if (composing) held.current = composing;
+        focusOn(held.current);
+      },
+    },
+    inputs,
+  );
+  /** Text is never thrown away: what holds it stays until the text is confirmed or cancelled. */
+  const holds = (root: Element | null = details.current) => {
+    if (!root || settle(waiting(root))) return false;
+    focusOn(held.current);
+    return true;
+  };
+  /** The parts of the view that belong to one shown item, such as `persona PS1`. */
+  const shownBoxes = () =>
+    [...(main.current?.querySelectorAll<HTMLElement>('[data-shown]') ?? [])].map((box) => {
+      const [name, id] = box.dataset.shown!.split(' ') as [keyof ShownItems, string];
+      return { box, name, id };
+    });
   const commit = (prepared: PreparedResearchEdit): Outcome => {
-    if (!props.execute(prepared.command)) return { ok: false, reason: '' };
+    // An element that gets another ID gets new fields, which would lose what waits in the old ones.
+    const renamed = (at: ResearchAddress) => !sameAddress(at, moveAddress(at, prepared.moves));
+    const replaced = [
+      ...(known && renamed(known) ? [details.current!] : []),
+      ...shownBoxes()
+        .filter(({ id }) => renamed({ elementId: id }))
+        .map(({ box }) => box),
+    ];
+    const [unfinished] = replaced.flatMap((box) => waiting(box));
+    if (unfinished) {
+      focusOn(unfinished);
+      const reason = `${unfinished.label}の入力を確定するか、Escで取り消してください`;
+      return { ok: false, reason };
+    }
+    committing.current = true;
+    try {
+      if (!props.execute(prepared.command)) return { ok: false, reason: '' };
+    } finally {
+      committing.current = false;
+    }
     latest.current = prepared.after;
     setSelected((at) => at && moveAddress(at, prepared.moves));
     setShown((items) => {
@@ -243,35 +325,36 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
     if (to.kind === 'claim') return { persona: to.parentId };
     return to.kind === 'personas' ? { persona: to.id } : {};
   };
-  /** Unfinished or refused text is not thrown away: what holds it stays until it is settled. */
-  const holds = (root: Element | null | undefined = details.current) => {
-    const field = root?.querySelector<HTMLElement>(
-      '[aria-invalid="true"], [data-unfinished] :is(input, textarea, button):not(:disabled)',
-    );
-    field?.focus();
-    return !!field;
-  };
   /** Show other items, unless one that they replace still holds text. */
   const show = (items: ShownItems): boolean => {
-    for (const box of main.current?.querySelectorAll<HTMLElement>('[data-shown]') ?? []) {
-      const [name, id] = box.dataset.shown!.split(' ') as [keyof ShownItems, string];
+    for (const { box, name, id } of shownBoxes())
       if (items[name] !== undefined && items[name] !== id && holds(box)) return false;
-    }
     setShown((s) => ({ ...s, ...items }));
     return true;
   };
-  const select = (to: ResearchTarget | undefined) => {
-    if (holds()) return;
+  const select = (to: ResearchTarget | undefined): boolean => {
+    if (holds()) return false;
     setCell(undefined);
     setSelected(to && addressOf(latest.current, to));
+    return true;
   };
   const context: ResearchContext = {
     content,
     readOnly,
-    inputs,
     prepare,
     commit,
-    join,
+    register: (input) => {
+      pending.current.add(input);
+      return () => {
+        pending.current.delete(input);
+        changed();
+      };
+    },
+    changed,
+    settle: (input) => void settle([input]),
+    leave: (input) => {
+      if (!moving.current) settle([input]);
+    },
     run: (edits) => {
       const prepared = prepare(edits);
       return 'reason' in prepared ? { ok: false, reason: prepared.reason } : commit(prepared);
@@ -285,7 +368,8 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
     shown,
     show,
     open: (to) => {
-      if (holds() || !show(contain(to))) return;
+      const root = homes[to.kind] === view.displayed ? details.current : surface.current;
+      if (holds(root) || !show(contain(to))) return;
       if (to.kind === 'answer') {
         const response = content.responses.find((r) => r.id === to.parentId);
         const question = content.questionSets
@@ -305,6 +389,14 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
     },
     download: props.onDownload,
   };
+  /**
+   * A refused text keeps the view. Going on with other work gives up the switch, which would
+   * otherwise be tried again, and take the focus, with every key.
+   */
+  const stay = (event: Event) => {
+    const composing = 'isComposing' in event && event.isComposing;
+    if (view.pending && !composing && !inputs.getSnapshot().composing) view.request(view.displayed);
+  };
   const current = researchViews.find((v) => v.id === view.displayed)!;
   const screens: Record<ResearchView, () => ReactNode> = {
     questionnaire: () => <QuestionnaireView />,
@@ -316,9 +408,7 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
         onFilters={setFilters}
         cell={cell}
         onCell={(value) => {
-          if (holds()) return;
-          select(undefined);
-          setCell(value);
+          if (select(undefined)) setCell(value);
         }}
       />
     ),
@@ -329,7 +419,23 @@ export function ResearchSurface(props: ResearchSurfaceProps) {
   };
   return (
     <SurfaceContext.Provider value={context}>
-      <div className="research" {...view.events}>
+      <div
+        ref={surface}
+        className="research"
+        {...view.events}
+        onPointerDownCapture={(event) => {
+          view.events.onPointerDownCapture(event);
+          stay(event.nativeEvent);
+        }}
+        onInputCapture={(event) => stay(event.nativeEvent)}
+        onKeyDownCapture={(event) => {
+          if (event.key !== 'Escape') stay(event.nativeEvent);
+        }}
+        onKeyUp={(event) => {
+          // After Escape gives up a refused text, the others are confirmed and the view follows.
+          if (event.key === 'Escape' && view.pending) settle(waiting());
+        }}
+      >
         <div className="research-frame">
           <nav className="research-nav" aria-label="調査のビュー">
             <label className="research-view-select">

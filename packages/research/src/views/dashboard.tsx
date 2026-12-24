@@ -455,8 +455,7 @@ function NamedViews({
               className="research-item"
               aria-current={isSelected({ kind: 'namedViews', id: view.id }) || undefined}
               onClick={() => {
-                onConditions(conditionsOf(view));
-                select({ kind: 'namedViews', id: view.id });
+                if (select({ kind: 'namedViews', id: view.id })) onConditions(conditionsOf(view));
               }}
             >
               <span>
@@ -532,7 +531,6 @@ export function NamedViewDetails({
       )}
       {prepared && (
         <Preview
-          prepared={prepared}
           action="条件を更新"
           onConfirm={() => {
             const outcome = commit(prepared);
@@ -566,14 +564,14 @@ function ImportExport() {
       <div className="research-columns is-even">
         <CsvImport
           label="参加者CSV"
-          read={(text, options) => parseParticipantsCsv(content, text, options)}
+          read={parseParticipantsCsv}
           summary={(after) =>
             `参加者 ${after.participants.length - content.participants.length}名を追加します`
           }
         />
         <CsvImport
           label="回答CSV"
-          read={(text, options) => parseResponsesCsv(content, text, options)}
+          read={parseResponsesCsv}
           summary={(after) => {
             const added = after.responses.slice(content.responses.length);
             return `回答票 ${added.length}件（回答 ${added.reduce((n, r) => n + r.answers.length, 0)}件、除外 ${after.exclusions.length - content.exclusions.length}件）を追加します`;
@@ -607,7 +605,11 @@ function CsvImport({
   summary,
 }: {
   label: string;
-  read(text: string, options: { decodeFormulaGuard: boolean }): ResearchEdit[];
+  read(
+    content: ResearchContent,
+    text: string,
+    options: { decodeFormulaGuard: boolean },
+  ): ResearchEdit[];
   summary(after: ResearchContent): string;
 }) {
   const { prepare, commit, readOnly } = useResearch();
@@ -630,7 +632,7 @@ function CsvImport({
       } catch {
         throw new Error('UTF-8のCSVではありません。UTF-8で保存し直してください');
       }
-      const prepared = prepare(read(text, { decodeFormulaGuard: own }));
+      const prepared = prepare((c) => read(c, text, { decodeFormulaGuard: own }));
       if ('reason' in prepared) throw new Error(prepared.reason);
       setReady({ prepared, text: summary(prepared.after) });
     } catch (error) {
@@ -662,7 +664,6 @@ function CsvImport({
       </label>
       {ready && (
         <Preview
-          prepared={ready.prepared}
           action="取り込む"
           onConfirm={() => {
             const outcome = commit(ready.prepared);

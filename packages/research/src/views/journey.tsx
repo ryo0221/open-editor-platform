@@ -117,7 +117,11 @@ function JourneySettings({ journey }: { journey: Journey }) {
 function JourneyMap({ journey }: { journey: Journey }) {
   const { isSelected, select } = useResearch();
   return (
-    <section className="research-panel" aria-label="ジャーニーマップ">
+    <section
+      className="research-panel"
+      aria-label="ジャーニーマップ"
+      data-shown={`journey ${journey.id}`}
+    >
       <div className="research-scroll" tabIndex={0} role="group" aria-label="ジャーニーの表">
         <table className="research-journey">
           <thead>

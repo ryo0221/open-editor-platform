@@ -665,7 +665,6 @@ function Rebind({ evidence }: { evidence: Evidence }) {
           )}
           {preview && effect && (
             <Preview
-              prepared={preview.prepared}
               action="同じ観察として付け替える"
               onConfirm={() => {
                 const outcome = commit(preview.prepared);

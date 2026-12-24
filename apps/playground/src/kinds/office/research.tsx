@@ -32,7 +32,7 @@ export const researchSurface = hostKind(researchKind, {
       readOnly={host.readOnly}
       prepareEdit={(edits) => {
         try {
-          // The session is ahead of the shown content while several inputs are applied together.
+          // The session, because an edit may follow another one before the next render.
           return prepareResearchEdit((host.session?.content ?? content) as ResearchContent, edits);
         } catch (error) {
           return { reason: error instanceof Error ? error.message : String(error) };
