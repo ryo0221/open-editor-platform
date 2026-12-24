@@ -229,3 +229,29 @@ FAIL は計算用 Host が無い FE70・FE90 と、統合ブランチ側で開�
 約 40 通り試したが、候補の 3〜6 割が止まり、設計変数の範囲全体で通る設定は見つかっていない。細かくすると3万節点の上限を超える。
 `[6, 5, 3]` は粗い段だけなら変位 0.099 mm、応力 約 91 MPa（安全率 約 3.0）と出るが、段によって 88〜108 MPa と動き、検証済みにはなっていない。
 したがって「範囲内に適合案がある」（§4.1）は未確認で、#310 の前に例題かメッシュの扱いを直す必要がある。実行の機構は、止まった候補を止まったまま記録する。
+
+## B5: AIによる寸法変更の提案と再設計（#307）
+
+設計は [execution-design.md](../../autonomous-design/execution-design.md) §6。統合ブランチ `feat/autonomous-design` 向けの段階 PR。
+
+### 入れたもの
+
+- `packages/simulation-core/src/design-proposal.ts`: 提案器の口（`DesignProposer`、`proposerInput`）、提案の検証（`validateProposal`）、拒否の記録、停止の理由（`designStopReason`、`stopDesignRun`）、規則の提案器、記録再生の提案器。
+- `apps/playground/src/simulation/design-runner.ts`: 反復 `runDesignLoop`。評価 → 停止の判定 → 提案 → 検証 → 形状検査つきの世代追加、を理由が付くまで繰り返す。提案器の失敗や「提案なし」は `proposer-unavailable` で止まり、別の提案器に切り替えない。
+- 「設計実行」タブ: 提案器の選択、「評価して提案を続ける」、世代の出所、提案の理由と寸法の変更、予測と実測、停止の理由、受け付けなかった提案の件数と理由。
+
+### まだ入れていないもの
+
+- AI の提案器の実体。Playground に AI を呼ぶ Host サービスが無いので、画面では「使えない」と示して実行できない。実 AI での確認は NOT RUN。
+- 実解法で適合に至る反復。B4 の「未解決」と同じ理由で、ブラケットの改善案はメッシュ品質の検査で止まる。
+
+### 結果（head はこの PR、基準は `feat/autonomous-design`）
+
+| 確認                                                                                 | 結果                                                                                                                                                         |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 単体 `design-proposal.test.ts`（9 件）、`design-runner.test.ts`（16 件）             | PASS                                                                                                                                                         |
+| 実カーネル・実メッシャ・実解法 `design-runner.kernel.test.ts` の #307                | PASS。G0 は未達、範囲外の提案は拒否として記録、提案 [6, 5, 3] は G1（形状 ok）になり解法は `mesh-quality` で失敗、提案が尽きて `proposer-unavailable` で停止 |
+| E2E `simulation-playground.spec.ts -g "#307"`（デスクトップ、390 px 幅の確認を含む） | PASS                                                                                                                                                         |
+| 型検査、lint、整形、`check:files`、`check:areas`                                     | PASS                                                                                                                                                         |
+| `e2e:affected`                                                                       | 下の PR コメントに記録                                                                                                                                       |
+| 実 AI での提案                                                                       | NOT RUN（Host サービスなし）                                                                                                                                 |

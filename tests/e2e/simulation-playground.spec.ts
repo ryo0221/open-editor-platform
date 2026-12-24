@@ -4069,7 +4069,7 @@ test('run the design generations of the bracket and keep what happened (#306)', 
   const g1 = await cells(1);
   expect(g1[2]).toContain('解析失敗');
   expect(g1[2]).toContain('mesh-quality');
-  expect(g1.slice(3)).toEqual(['解析失敗', '—', '—', '—']);
+  expect(g1.slice(3)).toEqual(['解析失敗', '—', '—', '—', '手入力']);
   await page.screenshot({ path: test.info().outputPath('design-run.png') });
 
   // The record is saved: after a reload the generations and their evaluations are there, and
@@ -4093,6 +4093,61 @@ test('run the design generations of the bracket and keep what happened (#306)', 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.setViewportSize({ width: 390, height: 2400 });
   await page.screenshot({ path: test.info().outputPath('design-run-mobile.png') });
+});
+
+// #307 (docs/autonomous-design/execution-design.md §6): the loop that proposes. The rule proposer
+// is chosen, so no AI is called. The first generation is solved, proposals become generations
+// that say where they came from, and the loop stops for a reason that is saved with the record.
+// The AI proposer has no Host service here: it is offered as unavailable and nothing stands in.
+test('propose and evaluate design generations until a reason to stop (#307)', async ({ page }) => {
+  test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
+  test.setTimeout(2_400_000);
+  const { surface, sides, record } = await bracketAnalysis(page);
+  await confirmBracketRequirement(surface, record);
+  await surface.getByRole('tab', { name: '設計実行' }).click();
+  const run = surface.locator('.design-run');
+  const loop = run.getByRole('button', { name: '評価して提案を続ける' });
+  await run.getByLabel('提案器').selectOption({ label: 'AI' });
+  await expect(run.getByText('この Host に AI を呼ぶサービスが設定されていない')).toBeVisible();
+  await expect(loop).toBeDisabled();
+  await run.getByLabel('提案器').selectOption({ label: '規則（AIを使わない）' });
+  await loop.click();
+  const stop = run.getByRole('status', { name: '停止の理由' });
+  await expect(stop).toBeVisible({ timeout: 2_000_000 });
+  await expect(run.getByRole('status', { name: '設計実行の結果' })).toContainText('停止しました');
+  const rows = run.getByRole('table', { name: '世代と評価' }).locator('tbody tr');
+  const cells = async (i: number) => rows.nth(i).locator('th, td').allInnerTexts();
+  const count = await rows.count();
+  expect(count).toBeGreaterThan(1);
+  expect((await cells(0)).slice(0, 4)).toEqual(['G0', '4 / 3 / 2', '評価済み', '未達']);
+  expect((await cells(0)).at(-1)).toBe('初期案');
+  for (let i = 1; i < count; i += 1) {
+    const row = await cells(i);
+    expect(row.at(-1)).toBe('規則の提案');
+    // Every proposed generation was evaluated or says why not: none is left waiting.
+    expect(row[2]).not.toContain('未評価');
+  }
+  // What was proposed is shown with its parent and what changed.
+  const proposal = run.getByRole('region', { name: 'G1 の提案' });
+  await expect(proposal).toContainText('規則の提案・rule、親 G0');
+  await expect(proposal.getByRole('listitem').first()).toContainText('→');
+  const reason = await stop.innerText();
+  await page.screenshot({ path: test.info().outputPath('design-loop.png'), fullPage: true });
+
+  // The stop and the generations are in the saved record.
+  await page.reload();
+  await expect(sides).toBeVisible({ timeout: 300_000 });
+  await sides.getByRole('tab', { name: '設計' }).click();
+  await surface.getByRole('tab', { name: '設計実行' }).click();
+  await expect(rows).toHaveCount(count);
+  await expect(stop).toHaveText(reason);
+  expect((await cells(1)).at(-1)).toBe('規則の提案');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(stop).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 390, height: 2800 });
+  await page.screenshot({ path: test.info().outputPath('design-loop-mobile.png') });
 });
 
 // #309 (docs/autonomous-design/comparison-history-design.md, 過去案の再評価 and 採用・却下), on

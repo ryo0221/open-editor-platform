@@ -5,6 +5,7 @@ import {
   adoptableGeneration,
   designRecordFixtures,
   recommendDesign,
+  recordedDesignProposer,
   bracketDesignFixture,
   confirmDesignRequirement,
   convergenceLevelSettings,
@@ -23,6 +24,8 @@ import {
   nextGenerationId,
   resolvedDesignInputs,
   runDesignGenerations,
+  runDesignLoop,
+  type DesignProposerChoice,
   sameDesignRecord,
   type DesignRunPorts,
   type DesignRunProgress,
@@ -436,5 +439,137 @@ describe('the design run of the Playground (#306)', () => {
     // No attempt was reserved: the evaluation budget is untouched.
     expect(saved).toEqual([]);
     expect(evaluationsUsed(stored)).toBe(0);
+  });
+});
+
+describe('the design loop of the Playground (#307)', () => {
+  // A kernel that makes no body: every proposed shape is rejected by the inspection.
+  const failed = { status: 'failed' } as unknown as CadEvaluation;
+  const shapes = {
+    kernelBuild: 'kernel',
+    shape: async () => ({ evaluation: failed, topology: undefined }),
+  };
+  const looping = (
+    start: DesignRecord,
+    propose: DesignProposerChoice['propose'],
+    signal = live(),
+  ) => {
+    const h = host(start);
+    const end = runDesignLoop(
+      { ...h.ports, shapes, volumes },
+      { origin: 'rule-proposal', name: 'test', propose },
+      'L1',
+      signal,
+    );
+    return { h, end };
+  };
+  const step = (to: number) => ({ parent: 'G0', changes: [{ parameterId: 't', to }], unmet: [] });
+
+  it('evaluates, asks for proposals, keeps what was refused, and stops with the reason saved', async () => {
+    const { h, end } = looping(
+      recordOf([[4, 3, 2]]),
+      recordedDesignProposer([step(4), step(40), step(6), step(7), step(8)]),
+    );
+    // Two refused (duplicate, out of range), then two generations whose shape is rejected.
+    expect(await end).toMatchObject({ status: 'finished', stop: 'no-improvement' });
+    const record = h.now();
+    expect(parseDesignRecord(JSON.parse(JSON.stringify(record))).issues).toEqual([]);
+    expect(record.rejectedProposals.map((p) => p.reasons)).toEqual([
+      ['duplicate'],
+      ['out-of-range'],
+    ]);
+    expect(record.generations.map((g) => [g.id, g.origin, g.values[0], g.geometry.status])).toEqual(
+      [
+        ['G0', 'initial', 4, 'ok'],
+        ['G1', 'rule-proposal', 6, 'rejected'],
+        ['G2', 'rule-proposal', 7, 'rejected'],
+      ],
+    );
+    expect(record.generations[1]!.proposal).toMatchObject({ proposer: 'test' });
+    expect(record.stop).toEqual({ reason: 'no-improvement', at });
+    // The rejected shapes were recorded as such and never solved.
+    expect(rows(record)).toEqual([['evaluated'], ['geometry-rejected'], ['geometry-rejected']]);
+    expect(h.solved).toHaveLength(1);
+  });
+
+  it('stops when the proposer has nothing or fails, without another proposer in its place', async () => {
+    const none = looping(recordOf([[4, 3, 2]]), async () => null);
+    expect(await none.end).toMatchObject({ status: 'finished', stop: 'proposer-unavailable' });
+    expect(none.h.now().generations).toHaveLength(1);
+    const broken = looping(recordOf([[4, 3, 2]]), async () => {
+      throw Error('no key');
+    });
+    expect(await broken.end).toMatchObject({ stop: 'proposer-unavailable' });
+    expect(broken.h.now().stop!.reason).toBe('proposer-unavailable');
+    expect(broken.h.now().generations).toHaveLength(1);
+    // Three refused proposals in a row.
+    const same = looping(recordOf([[4, 3, 2]]), async () => step(4));
+    expect(await same.end).toMatchObject({ stop: 'duplicate' });
+    expect(same.h.now().rejectedProposals).toHaveLength(3);
+    // Starting again clears the old reason first, then stops for today's.
+    const again = runDesignLoop(
+      { ...same.h.ports, shapes, volumes },
+      { origin: 'rule-proposal', name: 'test', propose: async () => null },
+      'L2',
+      live(),
+    );
+    expect(await again).toMatchObject({ stop: 'duplicate' });
+  });
+
+  it('can be stopped while a proposer never answers', async () => {
+    const stop = new AbortController();
+    let asked: AbortSignal | undefined;
+    const { h, end } = looping(
+      recordOf([[4, 3, 2]]),
+      (_input, signal) => {
+        asked = signal;
+        queueMicrotask(() => stop.abort());
+        return new Promise(() => {});
+      },
+      stop.signal,
+    );
+    expect(await end).toMatchObject({ status: 'cancelled', stop: 'cancelled' });
+    // The proposer was handed the signal, so one that calls a service can end its call.
+    expect(asked?.aborted).toBe(true);
+    expect(h.now().generations).toHaveLength(1);
+  });
+
+  it('does not try a generation again on every round once its tries are spent', async () => {
+    // G1 fails on the Host each time; G0 is solved. A refused proposal makes a second round.
+    const h = host(
+      recordOf([
+        [4, 3, 2],
+        [6, 5, 2],
+      ]),
+      async (request) => studyRun(request, request.contentHash === failing ? 'host' : 'verified'),
+    );
+    const failing = h.now().generations[1]!.cadContentHash;
+    const end = await runDesignLoop(
+      { ...h.ports, shapes, volumes },
+      {
+        origin: 'rule-proposal',
+        name: 'test',
+        propose: recordedDesignProposer([step(40), step(40)]),
+      },
+      'L1',
+      live(),
+    );
+    expect(end).toMatchObject({ stop: 'proposer-unavailable', attempted: ['G0', 'G1', 'G1'] });
+    // The first try and its one retry, and no more on the rounds after the refused proposals.
+    expect(rows(h.now())[1]).toEqual(['host-failed', 'host-failed']);
+    expect(h.now().rejectedProposals).toHaveLength(2);
+  });
+
+  it('ends as cancelled when the user stops it while a proposal is awaited', async () => {
+    const stop = new AbortController();
+    const { h, end } = looping(
+      recordOf([[4, 3, 2]]),
+      async () => (stop.abort(), step(6)),
+      stop.signal,
+    );
+    expect(await end).toMatchObject({ status: 'cancelled', stop: 'cancelled' });
+    // The proposal that arrived after the stop made no generation.
+    expect(h.now().generations).toHaveLength(1);
+    expect(h.now().stop!.reason).toBe('cancelled');
   });
 });
