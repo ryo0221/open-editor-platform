@@ -5,12 +5,20 @@ import { simulationContentHash } from './operations';
 import type { DesignRecord, ProtectedRef } from './design-record';
 import type { OptimizationBase } from './optimization';
 
-const sourceText =
-  '取付面をボルトで固定し、荷重面に+x方向500 Nの荷重をかける。最大変位は0.5 mm以下、降伏に対する安全率は3以上で、できるだけ軽くしたい。材料はA6061-T6相当（合成試験値）。';
-const span = (part: string): [number, number] => {
-  const start = [...sourceText.slice(0, sourceText.indexOf(part))].length;
-  return [start, start + [...part].length];
-};
+const textOf = (safetyFactor: number) =>
+  `取付面をボルトで固定し、荷重面に+x方向500 Nの荷重をかける。最大変位は0.5 mm以下、降伏に対する安全率は${safetyFactor}以上で、できるだけ軽くしたい。材料はA6061-T6相当（合成試験値）。`;
+
+/**
+ * The integration demo of #310. A safety factor of 2 and narrower ranges: with the browser's mesh
+ * sizes the real solver verifies the bracket at 6 / 4 / 2.5 (safety factor about 2.4), which the
+ * rule proposer's first step from the initial 4 / 3 / 2 reaches inside these ranges. At a safety
+ * factor of 3 every candidate tried stopped at the mesh quality check (see the verification
+ * record), so the demo does not claim that requirement.
+ */
+export const bracketDemo = Object.freeze({
+  safetyFactor: 2,
+  ranges: Object.freeze({ t: [3, 11], rib: [2, 6], r: [1, 3] } as Record<string, [number, number]>),
+});
 
 /**
  * The bracket example (execution-design.md §4.1): the L bracket of cad-core, a static analysis of
@@ -18,7 +26,16 @@ const span = (part: string): [number, number] => {
  * the requirement of the demo, not yet confirmed and with no generation. The material values are
  * synthetic test values in the likeness of A6061-T6, not guaranteed properties of a real stock.
  */
-export function bracketDesignFixture(): { record: DesignRecord; base: OptimizationBase } {
+export function bracketDesignFixture(example: 'strict' | 'demo' = 'strict'): {
+  record: DesignRecord;
+  base: OptimizationBase;
+} {
+  const safetyFactor = example === 'demo' ? bracketDemo.safetyFactor : 3;
+  const sourceText = textOf(safetyFactor);
+  const span = (part: string): [number, number] => {
+    const start = [...sourceText.slice(0, sourceText.indexOf(part))].length;
+    return [start, start + [...part].length];
+  };
   const cad = lBracketCad();
   const result = cad.bodies.find((b) => b.id === 'bracket')!.resultFeatureId;
   const { length, width, height, holeDiameter, holeX, holeY } = lBracket;
@@ -115,9 +132,9 @@ export function bracketDesignFixture(): { record: DesignRecord; base: Optimizati
           id: 'C-sf',
           metric: 'yield-safety-factor',
           bound: 'min',
-          value: 3,
+          value: safetyFactor,
           unit: '1',
-          span: span('安全率は3以上'),
+          span: span(`安全率は${safetyFactor}以上`),
         },
       ],
       loadCase: {
@@ -151,7 +168,10 @@ export function bracketDesignFixture(): { record: DesignRecord; base: Optimizati
       },
       studyId: 'static',
     },
-    variables: lBracket.variables.map((v) => ({ ...v })),
+    variables: lBracket.variables.map((v) => {
+      const [min, max] = example === 'demo' ? bracketDemo.ranges[v.parameterId]! : [v.min, v.max];
+      return { ...v, min, max };
+    }),
     protectedRefs,
     generations: [],
     decisions: [],

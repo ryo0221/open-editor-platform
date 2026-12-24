@@ -17,7 +17,7 @@ export * from './design-adoption';
 export * from './design-history';
 export { createDesignRecordArtifact, designRecordFixtures } from './design-record-fixture';
 export * from './design-geometry';
-export { bracketDesignFixture } from './design-bracket-fixture';
+export { bracketDemo, bracketDesignFixture } from './design-bracket-fixture';
 export { lBracket, lBracketCad, type LBracketOptions } from './design-bracket-cad';
 export * from './design-decision';
 export * from './design-requirement';
