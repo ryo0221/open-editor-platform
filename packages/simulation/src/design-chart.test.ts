@@ -10,6 +10,7 @@ import {
 import {
   chartGeometry,
   chartSize,
+  designSelection,
   margin,
   measureTitle,
   requirementText,
@@ -130,5 +131,48 @@ describe('words for verdicts and states', () => {
     expect(margin({ bound: 'max', measured: 0.42, limit: 0.5 })).toBeCloseTo(0.08, 12);
     expect(margin({ bound: 'min', measured: 1.5, limit: 2 })).toBeCloseTo(-0.5, 12);
     expect(margin({ bound: 'min', measured: null, limit: 2 })).toBeUndefined();
+  });
+});
+
+describe('the selection against a record that changes', () => {
+  it('starts on the last two generations and has none for an empty record', () => {
+    const { record } = designRecordFixtures();
+    expect(designSelection(record)).toEqual({ leaf: 'G4', a: 'G3', b: 'G4' });
+    expect(designSelection({ ...record, generations: [] })).toBeUndefined();
+    expect(designSelection({ ...record, generations: record.generations.slice(0, 1) })).toEqual({
+      leaf: 'G0',
+      a: 'G0',
+      b: 'G0',
+    });
+  });
+
+  it('gives a selection once the first generations arrive', () => {
+    const { record } = designRecordFixtures();
+    const empty = designSelection({ ...record, generations: [] });
+    expect(designSelection(record, empty)).toEqual({ leaf: 'G4', a: 'G3', b: 'G4' });
+  });
+
+  it('keeps what still holds and replaces what is no longer in the record', () => {
+    const { record } = designRecordFixtures();
+    const chosen = { leaf: 'G4', a: 'G1', b: 'G2' };
+    expect(designSelection(record, chosen)).toEqual(chosen);
+    // The branch grew by a generation: the same pair, on the longer branch.
+    const shorter = { ...record, generations: record.generations.slice(0, 4) };
+    expect(
+      designSelection(record, designSelection(shorter, { leaf: 'G3', a: 'G1', b: 'G2' })),
+    ).toEqual(chosen);
+    // Another record altogether: none of the ids exist, so nothing of the old selection is kept.
+    const other = structuredClone(record);
+    for (const g of other.generations) {
+      g.id = `H${g.id.slice(1)}`;
+      if (g.parent) g.parent = `H${g.parent.slice(1)}`;
+    }
+    expect(designSelection(other, chosen)).toEqual({ leaf: 'H4', a: 'H3', b: 'H4' });
+    // A shorter record: the side that is gone falls back, the side that holds stays.
+    expect(designSelection(shorter, { leaf: 'G4', a: 'G1', b: 'G4' })).toEqual({
+      leaf: 'G3',
+      a: 'G1',
+      b: 'G3',
+    });
   });
 });

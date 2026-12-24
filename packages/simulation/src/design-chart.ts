@@ -6,7 +6,10 @@
  */
 import {
   displayMeasure,
+  historyLeaves,
+  historyPath,
   seriesSegments,
+  type DesignRecord,
   type DesignVerdict,
   type GenerationState,
   type MeasureName,
@@ -215,4 +218,36 @@ export function chartGeometry(
 export function margin(check: { bound: 'max' | 'min'; measured: number | null; limit: number }) {
   if (check.measured === null || !Number.isFinite(check.measured)) return undefined;
   return check.bound === 'max' ? check.limit - check.measured : check.measured - check.limit;
+}
+
+export interface DesignCompareSelection {
+  /** The end of the shown branch. */
+  leaf: string;
+  /** The two compared generations: `a` is the earlier side by convention, not by rule. */
+  a: string;
+  b: string;
+}
+/**
+ * A selection that holds for this record: the given one where it still does, the last two
+ * generations of the branch otherwise. `undefined` only for a record with no generation.
+ */
+export function designSelection(
+  record: DesignRecord,
+  previous?: DesignCompareSelection,
+): DesignCompareSelection | undefined {
+  const leaves = historyLeaves(record);
+  if (!leaves.length) return undefined;
+  const paths = leaves.map((leaf) => historyPath(record, leaf).map((g) => g.id));
+  // A branch that grew keeps being shown: its old end is now inside the longer path.
+  const at = previous ? paths.findIndex((ids) => ids.at(-1) === previous.leaf) : -1;
+  const grown = previous && at < 0 ? paths.findIndex((ids) => ids.includes(previous.leaf)) : at;
+  const ids = paths[Math.max(grown, 0)];
+  const leaf = ids.at(-1)!;
+  const keep = (id: string | undefined, fallback: string) =>
+    id !== undefined && ids.includes(id) ? id : fallback;
+  return {
+    leaf,
+    a: keep(previous?.a, ids.at(-2) ?? leaf),
+    b: keep(previous?.b, leaf),
+  };
 }

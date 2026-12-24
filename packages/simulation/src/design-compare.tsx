@@ -23,6 +23,8 @@ import {
 import {
   chartGeometry,
   chartSize,
+  designSelection,
+  type DesignCompareSelection,
   margin,
   measureLabels,
   measureTitle,
@@ -48,20 +50,7 @@ const signed = (metric: MeasureName, delta: number | undefined) => {
 const raw = (value: number | null | undefined) =>
   value === null || value === undefined ? { 'data-missing': '' } : { 'data-value': String(value) };
 
-export interface DesignCompareSelection {
-  /** The end of the shown branch. */
-  leaf: string;
-  /** The two compared generations: `a` is the earlier side by convention, not by rule. */
-  a: string;
-  b: string;
-}
-export function defaultDesignSelection(record: DesignRecord): DesignCompareSelection | undefined {
-  const leaf = historyLeaves(record)[0];
-  if (leaf === undefined) return undefined;
-  const path = historyPath(record, leaf);
-  const b = path.at(-1)!;
-  return { leaf, a: (path.at(-2) ?? b).id, b: b.id };
-}
+export { designSelection, type DesignCompareSelection } from './design-chart';
 
 export function DesignCompare({
   record,
@@ -77,9 +66,14 @@ export function DesignCompare({
   selection?: DesignCompareSelection;
   onSelection?(selection: DesignCompareSelection): void;
 }) {
-  const [own, setOwn] = useState(() => defaultDesignSelection(record));
+  const [own, setOwn] = useState<DesignCompareSelection>();
   const [side, setSide] = useState<'a' | 'b'>('b');
-  const selection = controlled ?? own;
+  // Held against the record of this render: a record that gains its first generation, or is
+  // replaced by one with other generations, never leaves a selection that is not in it.
+  const selection = useMemo(
+    () => designSelection(record, controlled ?? own),
+    [record, controlled, own],
+  );
   const view = useMemo(() => {
     if (!selection) return undefined;
     const path = historyPath(record, selection.leaf);
