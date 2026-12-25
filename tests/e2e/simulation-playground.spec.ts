@@ -4342,6 +4342,15 @@ test('the bracket demo from the requirement to the adopted shape (#310)', async 
   await expect(surface.locator('.design-requirement').getByLabel('降伏安全率 以上')).toHaveValue(
     '2',
   );
+  // The requirement as it was typed and read, once the part is drawn again after the save.
+  await expect(surface.getByText('Evaluating the analysed part')).toHaveCount(0, {
+    timeout: 300_000,
+  });
+  await surface
+    .locator('.design-requirement')
+    .getByLabel('要求文')
+    .evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.screenshot({ path: test.info().outputPath('picture-requirement.png') });
 
   // The loop: evaluated and proposed until it stops.
   await surface.getByRole('tab', { name: '設計実行' }).click();
@@ -4444,6 +4453,44 @@ test('the bracket demo from the requirement to the adopted shape (#310)', async 
   }
   await view.scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath('demo-history.png'), fullPage: true });
+  // The pictures of the demo (#310): the comparison shown large, in each way of looking at it.
+  const replay = view.getByRole('region', { name: '履歴の再生' });
+  const pictures = async (suffix: string) => {
+    await replay.getByLabel('再生する世代').selectOption('G1');
+    await expect(replay.locator('.design-replay-step')).toHaveAttribute('data-generation', 'G1');
+    await expect(view.getByLabel('比較元の世代')).toHaveValue('G0');
+    await view.getByRole('button', { name: '大きく表示' }).click();
+    await expect(view).toHaveAttribute('data-wide', 'true');
+    for (const [label, shown, name] of [
+      [/^形状/, 'shape', 'shape'],
+      [/^応力/, 'fields', 'stress'],
+      [/^変形/, 'fields', 'deformation'],
+    ] as const) {
+      await view.getByRole('radio', { name: label }).first().check();
+      for (const side of ['a', 'b'] as const)
+        await expect(pane(side)).toHaveAttribute('data-shown', shown, { timeout: 120_000 });
+      await pane('a').scrollIntoViewIfNeeded();
+      // The view is drawn on the frame after its data arrives.
+      await page.waitForTimeout(1_000);
+      await page.screenshot({ path: test.info().outputPath(`picture-${name}${suffix}.png`) });
+    }
+    await replay.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await page.screenshot({ path: test.info().outputPath(`picture-replay${suffix}.png`) });
+    await view
+      .locator('.design-chart')
+      .first()
+      .evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await page.screenshot({ path: test.info().outputPath(`picture-trend${suffix}.png`) });
+    await page.keyboard.press('Escape');
+    await expect(view).not.toHaveAttribute('data-wide', 'true');
+  };
+  await pictures('');
+  // The same at a phone's width, while the solved fields are still held (they are not kept
+  // across the reload that follows the adoption).
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await pictures('-mobile');
+  await page.setViewportSize(desktop);
 
   // Adoption: confirmed in the history, applied in the CAD's own review, recorded after a save.
   const button = (name: string) => decisions.getByRole('button', { name, exact: true });
@@ -4511,6 +4558,16 @@ test('the bracket demo from the requirement to the adopted shape (#310)', async 
   await expect(decisions).toHaveAttribute('data-applied', 'true');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: test.info().outputPath('demo-history-mobile.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await surface.getByRole('tab', { name: '設計要求' }).click();
+  await expect(surface.locator('.design-requirement').getByLabel('要求文')).toHaveValue(
+    demo.requirement.sourceText,
+  );
+  await surface
+    .locator('.design-requirement')
+    .getByLabel('要求文')
+    .evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.screenshot({ path: test.info().outputPath('picture-requirement-mobile.png') });
   expect(errors).toEqual([]);
 });
 
