@@ -4891,21 +4891,44 @@ test('write the design record to a file, read it back, and show 66 generations (
       mimeType: 'application/json',
       buffer: Buffer.from(content),
     });
+  // Each refusal is told apart by its own reason: the message of the file before stays while
+  // the next one is read, so "refused" alone would pass before this file was looked at.
+  const refused = async (reason: string) => {
+    await expect(message).toHaveText(`読み込めませんでした。${reason}`, { useInnerText: true });
+    await expect(message).toHaveAttribute('data-record-file', 'refused');
+    await expect(list).toHaveCount(1);
+  };
   // The same file: nothing to save.
   await give('same.json', text);
-  await expect(message).toHaveAttribute('data-record-file', 'refused');
-  await expect(message).toContainText('同じ内容');
-  // Changed after it was written: the hash no longer fits, and nothing is read.
-  const changed = JSON.parse(text) as { record: DesignRecord };
+  await refused('保存してある設計記録と同じ内容です。書き込みはしていません。');
+  // The file's hash no longer names its record (one digit of it changed, the record whole and
+  // consistent): the hash check itself refuses it.
+  const file1 = JSON.parse(text) as { recordHash: string; record: DesignRecord };
+  const digit = file1.recordHash.search(/[0-9a-f]/);
+  expect(digit).toBeGreaterThanOrEqual(0);
+  const other = file1.recordHash[digit] === '0' ? '1' : '0';
+  const rehashed = {
+    ...file1,
+    recordHash: file1.recordHash.slice(0, digit) + other + file1.recordHash.slice(digit + 1),
+  };
+  expect(readDesignRecordFile(JSON.stringify(rehashed))).toEqual({ ok: false, reason: 'hash' });
+  await give('rehashed.json', JSON.stringify(rehashed));
+  await refused('書き出した後に内容が変わっています。');
+  // A value of the record changed: the mass no longer follows from the volume and the density,
+  // so the record's own checks refuse it before the hash is compared.
+  const changed = structuredClone(file1);
   changed.record.generations[0].evaluations[0].measures.mass.value! *= 0.5;
+  expect(readDesignRecordFile(JSON.stringify(changed))).toMatchObject({
+    ok: false,
+    reason: 'record',
+  });
   await give('changed.json', JSON.stringify(changed));
-  await expect(message).toHaveAttribute('data-record-file', 'refused');
-  await expect(message).not.toContainText('同じ内容');
-  // Not a record file at all: text is data, and it is refused as such.
-  await give('other.json', '<script>window.__read = true</script>');
-  await expect(message).toHaveAttribute('data-record-file', 'refused');
-  expect(await page.evaluate(() => '__read' in window)).toBe(false);
+  await expect(message).toContainText('読み込めませんでした。設計記録の内容に誤りがあります。');
   await expect(list).toHaveCount(1);
+  // Not JSON at all: text is data. Its own refusal is waited for, then nothing has run.
+  await give('other.json', '<script>window.__read = true</script>');
+  await refused('JSON として読めません。');
+  expect(await page.evaluate(() => '__read' in window)).toBe(false);
 
   // 66 generations on one branch: G0 as solved here, then 65 more that were never evaluated.
   const long = structuredClone(read.record);
