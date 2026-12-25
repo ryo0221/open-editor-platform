@@ -17,6 +17,7 @@ import {
   adoptableGeneration,
   bracketDemo,
   bracketDesignFixture,
+  bracketSafety3,
   confirmDesignRequirement,
   currentEvaluation,
   designMassKg,
@@ -501,5 +502,119 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
         expect(rim).toHaveLength(1);
         expect(Math.abs(rim[0]!.length - Math.PI * holeDiameter)).toBeLessThan(1e-3);
       }
+  }, 2_400_000);
+  // #344: the requirement of #302 as written (a safety factor of 3), with the rule proposer on the
+  // real kernel, Netgen and the solver: short, short, passing, then lighter and still passing.
+  it('reaches a safety factor of 3 and then a lighter bracket that still passes (#344)', async () => {
+    const demo = bracketDesignFixture('safety3');
+    let record: DesignRecord = confirmDesignRequirement(
+      demo.record,
+      'user',
+      '2026-12-25T00:00:00Z',
+    );
+    const kept = designVolumes();
+    const resolvedNow = () => resolvedDesignInputs(record, demo.base, kept);
+    record = await addInspectedGeneration(
+      record,
+      resolvedNow(),
+      shapes,
+      { id: 'G0', parent: null, origin: 'initial', values: [4, 3, 2] },
+      kept,
+    );
+    let serial = 0;
+    const ports = {
+      read: () => ({ record, resolved: resolvedNow() }),
+      save: async (next: DesignRecord) => {
+        expect(parseDesignRecord(structuredClone(next)).issues).toEqual([]);
+        record = next;
+        return true;
+      },
+      solve: async (
+        request: Parameters<DesignRunPorts['solve']>[0],
+        _signal: AbortSignal,
+        say: Parameters<DesignRunPorts['solve']>[2],
+      ) => {
+        const shape = await shapeOf(request.cad);
+        if (shape.evaluation.status !== 'ok' || !shape.topology) throw Error('candidate-geometry');
+        return (
+          await evaluateDesignCandidate(request, shape.topology, { ...env(), checkpoint: say })
+        ).run;
+      },
+      id: () => `D${++serial}`,
+      now: () => '2026-12-25T00:00:00Z',
+    } satisfies DesignRunPorts;
+    const end = await runDesignLoop(
+      { ...ports, shapes, volumes: kept },
+      { origin: 'rule-proposal', name: 'rule', propose: ruleDesignProposer() },
+      'SF3-1',
+      new AbortController().signal,
+    );
+    expect(end).toEqual({
+      status: 'finished',
+      attempted: ['G0', 'G1', 'G2', 'G3', 'G4', 'G5'],
+      stop: 'no-improvement',
+    });
+    expect(record.rejectedProposals).toEqual([]);
+    const of = (id: string) => currentEvaluation(record, resolvedNow(), id)!;
+    const value = (id: string, metric: 'mass' | 'max-displacement' | 'yield-safety-factor') =>
+      of(id).measures[metric].value!;
+    // The requirement is #302's: 500 N, 0.5 mm at most, a safety factor of 3 at least.
+    expect(record.requirement.loadCase.loads[0]!.forceN).toEqual([500, 0, 0]);
+    expect(record.requirement.constraints.map((c) => [c.metric, c.bound, c.value])).toEqual([
+      ['max-displacement', 'max', 0.5],
+      ['yield-safety-factor', 'min', bracketSafety3.safetyFactor],
+    ]);
+    expect(record.generations.map((g) => [g.id, g.parent, g.origin])).toEqual([
+      ['G0', null, 'initial'],
+      ['G1', 'G0', 'rule-proposal'],
+      ['G2', 'G1', 'rule-proposal'],
+      ['G3', 'G2', 'rule-proposal'],
+      ['G4', 'G3', 'rule-proposal'],
+      ['G5', 'G3', 'rule-proposal'],
+    ]);
+    const verified = (id: string, verdict: 'pass' | 'fail') => {
+      expect(of(id)).toMatchObject({ status: 'evaluated', provenance: 'solved', verdict });
+      expect(of(id).run?.status).toBe('verified');
+      expect(value(id, 'max-displacement')).toBeLessThan(0.5);
+    };
+    // G0 and G1 are solved, verified and short of the safety factor (about 1.0 and 2.3).
+    verified('G0', 'fail');
+    verified('G1', 'fail');
+    expect(record.generations[1]!.values).toEqual([6, 3.5, 2.5]);
+    expect(value('G1', 'yield-safety-factor')).toBeGreaterThan(2.1);
+    expect(value('G1', 'yield-safety-factor')).toBeLessThan(2.5);
+    // G2 follows what G0 and G1 measured to a little over the limit: verified, and it passes.
+    verified('G2', 'pass');
+    expect(value('G2', 'yield-safety-factor')).toBeGreaterThanOrEqual(3);
+    expect(value('G2', 'yield-safety-factor')).toBeLessThan(4);
+    // G3 is lighter than G2 by more than 5%, verified, and still passes: lighter after a pass.
+    verified('G3', 'pass');
+    expect(value('G3', 'yield-safety-factor')).toBeGreaterThanOrEqual(3);
+    expect(value('G3', 'yield-safety-factor')).toBeLessThan(value('G2', 'yield-safety-factor'));
+    expect(value('G3', 'mass')).toBeLessThan(value('G2', 'mass') * 0.95);
+    for (const id of ['G2', 'G3'])
+      expect(value(id, 'mass')).toBeCloseTo(
+        designMassKg(
+          record.generations.find((g) => g.id === id)!.geometry.volumeMm3!,
+          record.requirement.material.densityKgM3,
+        ),
+        9,
+      );
+    // G4, lighter again: its two mesh levels do not agree on the stress, so it is held. G5, a
+    // shorter step, is verified and short of the safety factor. Neither is better than G3, and
+    // the loop stops.
+    expect(of('G4')).toMatchObject({ status: 'held', verdict: 'hold' });
+    expect(of('G4').reasons).toEqual([
+      expect.stringMatching(/^convergence: max-von-mises changed/),
+    ]);
+    expect(of('G4').measures['yield-safety-factor'].value).toBeNull();
+    verified('G5', 'fail');
+    expect(value('G5', 'yield-safety-factor')).toBeLessThan(3);
+    // The lightest passing generation is recommended, and only the passing ones may be adopted.
+    expect(recommendDesign(record, resolvedNow())).toMatchObject({ generationId: 'G3' });
+    for (const id of ['G2', 'G3'])
+      expect(adoptableGeneration(record, resolvedNow(), id)).toMatchObject({ ok: true });
+    for (const id of ['G0', 'G1', 'G4', 'G5'])
+      expect(adoptableGeneration(record, resolvedNow(), id)).toMatchObject({ ok: false });
   }, 2_400_000);
 });
