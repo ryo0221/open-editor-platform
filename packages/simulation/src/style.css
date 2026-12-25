@@ -1088,3 +1088,21 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+
+/* #374: a changed dimension chosen to see the faces it moves. */
+.design-replay-change {
+  font: inherit;
+  font-weight: inherit;
+  padding: 1px 6px;
+  border: 1px solid var(--border, #d0d5dd);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+.design-replay-change[aria-pressed='true'] {
+  border-color: #f97316;
+  background: #fff7ed;
+}
+.design-replay-changes tr[data-affecting] th {
+  box-shadow: inset 3px 0 0 #f97316;
+}

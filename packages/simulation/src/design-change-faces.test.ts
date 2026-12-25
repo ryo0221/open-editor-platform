@@ -1,0 +1,157 @@
+import { describe, expect, it } from 'vitest';
+import {
+  changedFaces,
+  changeColors,
+  changeMarks,
+  faceKeyAt,
+  faceShapes,
+} from './design-change-faces';
+
+type Point = [number, number, number];
+/** A shape of flat quads, each one named face of two triangles. */
+function shape(quads: { name: string[] | null; corners: [Point, Point, Point, Point] }[]) {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const faceIds: number[] = [];
+  const faceBase = 100;
+  const faces = quads.map((q, i) => {
+    const at = positions.length / 3;
+    for (const p of q.corners) positions.push(...p);
+    indices.push(at, at + 1, at + 2, at, at + 2, at + 3);
+    faceIds.push(faceBase + 1 + i, faceBase + 1 + i);
+    const centroid = [0, 1, 2].map((k) => q.corners.reduce((sum, p) => sum + p[k], 0) / 4) as Point;
+    const side = (a: Point, b: Point) => Math.hypot(...a.map((x, k) => x - b[k]));
+    return {
+      name: q.name,
+      centroid,
+      area: side(q.corners[0], q.corners[1]) * side(q.corners[1], q.corners[2]),
+    };
+  });
+  return {
+    origin: [0, 0, 0] as Point,
+    positions: new Float32Array(positions),
+    indices: new Uint32Array(indices),
+    faceIds: new Uint32Array(faceIds),
+    faceBase,
+    topology: { faces, edges: [], vertices: [] },
+  };
+}
+/** A plate of width `w` and height `h` standing on z = 0: its top, its front and its right end. */
+const plate = (w: number, h: number, extra: Parameters<typeof shape>[0] = []) =>
+  shape([
+    {
+      name: ['top'],
+      corners: [
+        [0, 0, h],
+        [w, 0, h],
+        [w, 10, h],
+        [0, 10, h],
+      ],
+    },
+    {
+      name: ['front'],
+      corners: [
+        [0, 0, 0],
+        [w, 0, 0],
+        [w, 0, h],
+        [0, 0, h],
+      ],
+    },
+    {
+      name: ['end'],
+      corners: [
+        [w, 0, 0],
+        [w, 10, 0],
+        [w, 10, h],
+        [w, 0, h],
+      ],
+    },
+    {
+      name: ['bottom'],
+      corners: [
+        [0, 0, 0],
+        [0, 10, 0],
+        [w, 10, 0],
+        [w, 0, 0],
+      ],
+    },
+    ...extra,
+  ]);
+const key = (name: string) => JSON.stringify([name]);
+
+describe('the faces a changed dimension moved (#374)', () => {
+  it('finds nothing between two evaluations of the same shape', () => {
+    expect(changedFaces(plate(20, 4), plate(20, 4)).size).toBe(0);
+    expect(faceShapes(plate(20, 4)).every((f) => f.plane)).toBe(true);
+  });
+
+  it('tells a face that moved from one that only ends elsewhere', () => {
+    // Thicker: the top moves up; the front and the end stay in their planes and grow; the
+    // bottom is as it was.
+    const changed = changedFaces(plate(20, 4), plate(20, 6));
+    expect(Object.fromEntries(changed)).toEqual({
+      [key('top')]: 'reshaped',
+      [key('front')]: 'trimmed',
+      [key('end')]: 'trimmed',
+    });
+  });
+
+  it('counts a face that is on one side only as changed, and passes faces without a name', () => {
+    const rib = {
+      name: ['tool:rib', 'side'],
+      corners: [
+        [5, 0, 4],
+        [8, 0, 4],
+        [8, 0, 9],
+        [5, 0, 9],
+      ],
+    };
+    const nameless = {
+      name: null,
+      corners: [
+        [0, 0, 0],
+        [0, 1, 0],
+        [0, 1, 1],
+        [0, 0, 1],
+      ],
+    };
+    const changed = changedFaces(
+      plate(20, 4, [nameless as never]),
+      plate(20, 4, [rib as never, nameless as never]),
+    );
+    expect(Object.fromEntries(changed)).toEqual({
+      [JSON.stringify(['tool:rib', 'side'])]: 'reshaped',
+    });
+  });
+
+  it('compares faces that share a name as a group', () => {
+    const half = (x: number, name = ['top']) => ({
+      name,
+      corners: [
+        [x, 0, 4],
+        [x + 5, 0, 4],
+        [x + 5, 10, 4],
+        [x, 10, 4],
+      ] as never,
+    });
+    const two = shape([half(0), half(10)]);
+    expect(changedFaces(two, shape([half(10), half(0)])).size).toBe(0);
+    // One of the two moved along its plane; a third one makes it another split.
+    expect(changedFaces(two, shape([half(0), half(12)])).get(key('top'))).toBe('trimmed');
+    expect(changedFaces(two, shape([half(0), half(10), half(20)])).get(key('top'))).toBe(
+      'reshaped',
+    );
+  });
+
+  it('marks the changed names on a shape, and reads a picked face back to its name', () => {
+    const after = plate(20, 6);
+    const changed = changedFaces(plate(20, 4), after);
+    expect(changeMarks(after, changed)).toEqual([
+      { face: 0, color: changeColors.reshaped },
+      { face: 1, color: changeColors.trimmed },
+      { face: 2, color: changeColors.trimmed },
+    ]);
+    expect(faceKeyAt(after, 0)).toBe(key('top'));
+    expect(faceKeyAt(after, 99)).toBeUndefined();
+  });
+});
