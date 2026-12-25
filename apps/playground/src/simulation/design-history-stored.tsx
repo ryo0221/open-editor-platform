@@ -1,6 +1,8 @@
 import { useMemo, useRef } from 'react';
 import type { Artifact } from '@editor-platform/artifact-core';
 import type { DesignRecord, OptimizationBase } from '@editor-platform/simulation-core';
+import type { CadDocument } from '@editor-platform/cad-core';
+import { DesignConsistency } from './design-consistency';
 import { savedAdoptions, useDesignDecisions } from './design-decisions-host';
 import type { DesignFieldStore } from './design-fields';
 import { DesignHistoryPanel, designExample } from './design-history-panel';
@@ -8,6 +10,8 @@ import { DesignRecordFile } from './design-record-file';
 import { parseStoredDesignRecord, storedDesignRecord } from './design-requirement';
 import { resolvedDesignInputs, type DesignRunPorts, type DesignVolumes } from './design-runner';
 import type { StoredArtifact } from '../model';
+
+const noVersions: readonly never[] = [];
 
 /**
  * The history tab on the record the analysis keeps (#306): once the design run has made a
@@ -132,9 +136,22 @@ export function StoredDesignHistory({
         <DesignHistoryPanel {...designExample} synthetic shown={shown} />
       </>
     );
+  // #377: read against the versions the storage confirmed, like a record file is.
+  const cadWritten = written(cadId);
   return (
     <>
       {shown && file}
+      {shown && (
+        <DesignConsistency
+          record={record}
+          resolved={resolved}
+          analysisId={analysisId}
+          studyId={studyId}
+          cadId={cadId}
+          cadVersions={cadWritten?.versions ?? noVersions}
+          draft={cad?.id === cadId ? (cad.draft.content as CadDocument) : undefined}
+        />
+      )}
       <DesignHistoryPanel
         record={record}
         resolved={resolved}

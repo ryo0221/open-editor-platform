@@ -7011,6 +7011,208 @@ test('keep unmet, held, failed and rejected candidates in the history (#376)', a
   expect(errors).toEqual([]);
 });
 
+// #377 (comparison-history-guide.md, 記録の整合性): the saved record is read against the analysis,
+// the saved CAD versions and the CAD draft each time it is shown. Solved here: the initial design
+// and one that passes. It holds as made, after an adoption is saved, after a reload and at
+// 390 px; a hand edit of the CAD and a read-in record whose added generation whose shape hash is wrong are each
+// named by their own item, and the other items stay as they were.
+test('say whether the saved design record fits the analysis and the CAD (#377)', async ({
+  page,
+}) => {
+  test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
+  test.setTimeout(1_800_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const { surface, sides, record } = await bracketAnalysis(page);
+  await confirmBracketRequirement(surface, record, '2');
+  await surface.getByRole('tab', { name: '設計実行' }).click();
+  const run = surface.locator('.design-run');
+  await run.getByRole('button', { name: '初期案を作って評価' }).click();
+  await expect(run.getByRole('status', { name: '設計実行の結果' })).toHaveText(
+    '実行が終わりました。',
+    { timeout: 600_000 },
+  );
+  const rows = run.getByRole('table', { name: '世代と評価' }).locator('tbody tr');
+  await run.getByLabel('板厚 の寸法').fill('6');
+  await run.getByLabel('リブ厚 の寸法').fill('4');
+  await run.getByLabel('隅R の寸法').fill('2');
+  await run.getByRole('button', { name: '世代を足す' }).click();
+  await expect(rows).toHaveCount(2, { timeout: 120_000 });
+  await run.getByRole('button', { name: '実行・再開' }).click();
+  await expect(rows.nth(1)).toContainText('適合', { timeout: 600_000 });
+  await expect(run.getByRole('button', { name: '実行・再開' })).toBeEnabled({ timeout: 60_000 });
+
+  const nav = page.getByRole('navigation', { name: 'Artifacts', exact: true });
+  const open = async (name: RegExp) => {
+    if (!(await nav.isVisible()))
+      await page.getByRole('button', { name: 'Toggle library', exact: true }).click();
+    await nav.getByRole('button', { name }).click();
+  };
+  const toHistory = async () => {
+    await open(/Bracket analysis/);
+    await expect(sides).toBeVisible({ timeout: 300_000 });
+    await sides.getByRole('tab', { name: '設計' }).click();
+    await surface.getByRole('tab', { name: '設計実行' }).click();
+    await expect(rows).toHaveCount(2);
+    await surface.getByRole('tab', { name: '設計履歴' }).click();
+  };
+  const toCad = async () => {
+    await open(/Plate/);
+    await cadReady(page);
+  };
+  const reading = surface.getByRole('region', { name: '設計記録の整合性' });
+  const item = (id: string) => reading.locator(`li[data-check="${id}"]`);
+  const all = ['base', 'conditions', 'shapes', 'evaluations', 'adoptions', 'draft'];
+  /** The items that do not hold are exactly these, each with exactly these issues. */
+  const reads = async (failing: Record<string, string[]>, applied?: string) => {
+    for (const id of all) {
+      const issues = failing[id];
+      await expect(item(id)).toHaveAttribute('data-ok', String(!issues), { timeout: 120_000 });
+      expect(
+        await item(id)
+          .locator('li[data-issue]')
+          .evaluateAll((list) =>
+            list.map((li) =>
+              [li.getAttribute('data-subject'), li.getAttribute('data-issue')]
+                .filter(Boolean)
+                .join(' '),
+            ),
+          ),
+      ).toEqual(issues ?? []);
+    }
+    const failed = Object.keys(failing).length;
+    await expect(reading).toHaveAttribute('data-consistent', String(!failed));
+    await expect(reading.locator('[data-consistency-summary]')).toContainText(
+      failed ? `${failed}項目がいまの解析や CAD と合っていません` : '合っています（6項目）',
+    );
+    if (applied) await expect(item('draft')).toHaveAttribute('data-applied', applied);
+  };
+  const details = async () => {
+    if (!(await item('base').isVisible())) await reading.locator('summary').click();
+    await expect(item('base')).toBeVisible();
+  };
+
+  // As made: every item holds. Both shapes are made again to their hashes; the CAD is the base.
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  await reads({}, 'G0');
+  await details();
+  await expect(item('shapes')).toContainText('2世代の形状を作り直し');
+  await expect(item('evaluations')).toContainText('完了した評価2件');
+  await expect(item('adoptions')).toContainText('採用の記録はありません');
+
+  // G1 is adopted and the CAD saved as its second version: the adoption names a saved version,
+  // and the CAD holds G1's shape.
+  const view = surface.getByRole('region', { name: '世代の比較' });
+  const decisions = view.getByRole('region', { name: 'この世代の操作' });
+  await expect(decisions).toHaveAttribute('data-generation', 'G1');
+  const adopt = decisions.getByRole('button', { name: '採用…', exact: true });
+  await expect(adopt).toBeEnabled({ timeout: 120_000 });
+  await adopt.click();
+  await decisions
+    .getByRole('group', { name: '採用の確認' })
+    .getByRole('button', { name: 'CADで確認して採用' })
+    .click();
+  await cadReady(page);
+  const proposal = page.getByLabel('最適化候補', { exact: true });
+  await proposal.getByRole('button', { name: 'CADに採用' }).click();
+  await expect(proposal).toHaveCount(0, { timeout: 120_000 });
+  await cadReady(page);
+  await save(page, 2);
+  await toHistory();
+  await expect(decisions.locator('[data-notice="true"]')).toContainText('採用を記録しました');
+  await reads({}, 'G1');
+  await details();
+  await expect(item('adoptions')).toContainText('採用1件');
+
+  // A hand edit of the CAD that no generation made: the draft item alone says so. Undo in the
+  // CAD takes it back.
+  await toCad();
+  const parameters = page.getByRole('list', { name: 'Parameters' });
+  const elements = page.getByRole('button', { name: 'Toggle Elements', exact: true });
+  if (!(await parameters.isVisible()) && (await elements.isVisible())) await elements.click();
+  await parameters.getByRole('button', { name: /^隅R/ }).click();
+  const value = page.locator('.cad-inspector').getByLabel(/^Value/);
+  const inspector = page.getByRole('button', { name: 'Toggle Inspector', exact: true });
+  if (!(await value.isVisible()) && (await inspector.isVisible())) await inspector.click();
+  await value.fill('2.5');
+  await value.press('Enter');
+  await cadReady(page);
+  await toHistory();
+  await reads({ draft: ['unrelated-edit'] });
+  await expect(item('draft')).toContainText('手で編集されています');
+  await reading.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('design-consistency-edited.png') });
+  await toCad();
+  await undoStudyAdoption(page);
+  await toHistory();
+  await reads({}, 'G1');
+
+  // A record read from a file that holds one more generation, never evaluated, whose shape hash
+  // is not the hash of the shape its dimensions make (the file itself whole, its own hash right):
+  // it is saved as read, and the shapes item names that generation. Reading the record written
+  // before puts it right.
+  const file = surface.getByRole('region', { name: '設計記録のファイル' });
+  const message = file.locator('[data-record-file]');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    file.getByRole('button', { name: '記録を書き出す（JSON）' }).click(),
+  ]);
+  const text = await readFile((await download.path())!, 'utf8');
+  const read = readDesignRecordFile(text);
+  if (!read.ok) throw new Error(`the written file does not read back: ${read.reason}`);
+  const give = (name: string, content: string) =>
+    file.locator('input[type="file"]').setInputFiles({
+      name,
+      mimeType: 'application/json',
+      buffer: Buffer.from(content),
+    });
+  const changed = structuredClone(read.record);
+  const g1 = changed.generations.find((g) => g.id === 'G1')!;
+  const digit = g1.cadContentHash.search(/[0-9a-f]/);
+  changed.generations.push({
+    ...structuredClone(g1),
+    id: 'X1',
+    parent: 'G1',
+    origin: 'manual',
+    evaluations: [],
+    changes: [],
+    cadContentHash:
+      g1.cadContentHash.slice(0, digit) +
+      (g1.cadContentHash[digit] === '0' ? '1' : '0') +
+      g1.cadContentHash.slice(digit + 1),
+  });
+  await give('changed.json', writeDesignRecordFile(changed));
+  await expect(message).toContainText('読み込んで、新しい版として保存しました');
+  await reads({ shapes: ['X1 not-reproduced'] });
+  await expect(item('shapes')).toContainText(
+    'X1: 作り直した形状が、記録のハッシュと一致しません。',
+  );
+  await reading.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('design-consistency-shape.png') });
+  await give('before.json', text);
+  await expect(message).toContainText('読み込んで、新しい版として保存しました');
+  await reads({}, 'G1');
+
+  // After a reload, and on a narrow screen.
+  await page.reload();
+  await expect(sides).toBeVisible({ timeout: 300_000 });
+  await sides.getByRole('tab', { name: '設計' }).click();
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  await reads({}, 'G1');
+  await details();
+  await expect(item('adoptions')).toContainText('採用1件');
+  await reading.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('design-consistency.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await reads({}, 'G1');
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+  ).toBe(true);
+  await reading.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('design-consistency-mobile.png') });
+  expect(errors).toEqual([]);
+});
+
 // #310 (comparison-history-guide.md, 記録を書き出す・読み込む): the record solved here is written
 // to a file and read back. The same file changes nothing, a file whose content was changed is
 // refused, and a record of 66 generations is saved as the next version: the list holds all of

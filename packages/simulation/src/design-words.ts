@@ -150,3 +150,58 @@ export const recordFileWords = {
   readOnly: '読み取り専用のため読み込めません。',
   none: '設計記録がまだありません。',
 } as const;
+
+/** #377: the reading of whether a restored record still fits what it is opened beside. */
+export const consistencyWords = {
+  region: '設計記録の整合性',
+  allHold: (checks: number) =>
+    `保存された記録は、いまの解析と CAD に合っています（${checks}項目）。`,
+  someFail: (failed: number, checks: number) =>
+    `保存された記録のうち、${failed}項目がいまの解析や CAD と合っていません（${checks}項目中）。合っていない項目を下で確認してください。記録は書き換えていません。`,
+  marks: { ok: '一致', failed: '不一致' },
+  checks: {
+    base: '記録の持ち主と基準の CAD',
+    conditions: '解析の条件',
+    shapes: '各世代の形状',
+    evaluations: '各世代の評価',
+    adoptions: '採用の記録と CAD の版',
+    draft: 'CAD の編集中の内容',
+  },
+  holds: {
+    base: 'この解析とこの CAD の記録で、基準の版が保存されています。',
+    conditions: '解析は記録の基準と同じ CAD と条件を読んでいます。',
+    shapes: (count: number) => `${count}世代の形状を作り直し、記録のハッシュと一致しました。`,
+    evaluations: (count: number) => `完了した評価${count}件は、いまの条件でも有効です。`,
+    adoptions: (count: number) =>
+      count ? `採用${count}件の CAD の版は、すべて保存されています。` : '採用の記録はありません。',
+    draft: (applied: string | undefined) =>
+      applied ? `${applied} の形状です。` : '記録の基準か採用した版と同じ内容です。',
+  },
+  issues: {
+    'other-analysis': '別の解析（または別の検討）の記録です。',
+    'other-cad': '別の CAD の記録です。',
+    'base-version': '記録の基準にした CAD の版が、ここに保存されていません。',
+    'base-changed': '解析が読んでいる CAD は、記録の基準の版と内容が違います。',
+    'conditions-material': '解析の材料が、設計要求と違います。',
+    unconfirmed: '設計要求が確定していません。',
+    'unknown-generation': '世代が記録にありません。',
+    'shape-not-made': '形状が作られていません。',
+    base: '基準の CAD が違うため、形状を作り直せません。',
+    'not-reproduced': '作り直した形状が、記録のハッシュと一致しません。',
+    stale: '評価は、いまの条件では失効しています。',
+    'out-of-range': '寸法が、いまの設計変数の範囲の外です。',
+    'version-missing': '採用したときの CAD の版が、ここに保存されていません。',
+    'no-draft': 'CAD を読めません。',
+    'unrelated-edit':
+      '記録の基準とも採用した版とも違う内容です（手で編集されています）。元に戻すか、保存した版に合わせると採用できます。',
+  } as Record<string, string>,
+  /** A code with no wording of its own is shown as it is, never dropped. */
+  issue: (code: string, subject: string | undefined) => {
+    const text =
+      consistencyWords.issues[code] ??
+      (code.startsWith('conditions-')
+        ? `解析の条件が、設計要求と違います（${code.slice('conditions-'.length)}）。`
+        : code);
+    return subject ? `${subject}: ${text}` : text;
+  },
+} as const;
