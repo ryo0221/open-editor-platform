@@ -4512,6 +4512,12 @@ test('the bracket demo from the requirement to the adopted shape (#310)', async 
   await save(page, 2);
   const saved = (await nativeArtifact(page)).versions.at(-1)!;
   await page.screenshot({ path: test.info().outputPath('demo-cad-adopted.png') });
+  // The adopted shape in the CAD editor at a phone's width, then back.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await cadReady(page);
+  await page.screenshot({ path: test.info().outputPath('picture-cad-adopted-mobile.png') });
+  await page.setViewportSize(desktop);
+  await cadReady(page);
   const nav = page.getByRole('navigation', { name: 'Artifacts', exact: true });
   if (!(await nav.isVisible()))
     await page.getByRole('button', { name: 'Toggle library', exact: true }).click();
