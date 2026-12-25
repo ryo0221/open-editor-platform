@@ -14,8 +14,7 @@ export async function verifyStepSeries(page: Page, panel: Locator, info: TestInf
   await run.scrollIntoViewIfNeeded();
   await shot();
   const kept = keptSeries(page, panel, info);
-  // Another project of the same run may be solving beside this one.
-  await kept.interrupt(kept.solving());
+  await kept.interrupt();
   await shot();
   await expect(run.locator('.step-series-status')).toHaveText(/^3系列の解析(完了|に失敗)/, {
     timeout: 2400000,
@@ -114,5 +113,6 @@ export async function verifyStepSeries(page: Page, panel: Locator, info: TestInf
 
   await kept.inspect('solved', data);
   await kept.restore(data);
+  await kept.edit();
   await kept.change();
 }

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import type { StepSeriesComparison } from '../../packages/simulation/src/step-series';
+import { nativeArtifact } from './fixtures';
 import { viewportPixels } from './viewport-pixels';
 
 /** #385–#387: stages kept, resumed and shown again after a reload, on the real services. */
@@ -17,6 +18,8 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
   const shot = async (name: string) => {
     await page.screenshot({ path: info.outputPath(name + '.png') });
   };
+  // Processes are counted only when no other project solves on this machine.
+  const alone = !!process.env.CAD_SOLVE_ALONE;
   const solving = () => {
     try {
       const out = execFileSync('pgrep', ['-fc', 'study-step.py --audit-control'], {
@@ -30,9 +33,11 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
   const heap = async () => {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('HeapProfiler.collectGarbage');
-    const { usedSize } = await cdp.send('Runtime.getHeapUsage');
+    // Typed arrays live beside the JavaScript heap, and nearly all of a skin is typed arrays.
+    const { usedSize, backingStorageSize } = await cdp.send('Runtime.getHeapUsage');
     await cdp.detach();
-    return usedSize;
+    expect(backingStorageSize).toBeGreaterThan(0);
+    return usedSize + backingStorageSize;
   };
   const stored = () =>
     page.evaluate(async () => {
@@ -51,25 +56,29 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
   /** Reload, then bring the base study back from what the series kept with it. */
   const reload = async () => {
     await page.reload();
+    await restoreBase();
+    await panel.getByText('79.60% 独立CAD比較').click();
+  };
+  /** The panel starts closed for every document it is given. */
+  const restoreBase = async (says = '保存結果を復元（再求解なし）') => {
     const summary = panel.locator('summary').first();
     await expect(summary).toBeVisible({ timeout: 120000 });
     await summary.click();
     await panel.getByText('解析結果の保存・復元').click();
     await panel.getByText('解析結果を復元', { exact: true }).click();
-    await expect(panel).toContainText('保存結果を復元（再求解なし）', { timeout: 60000 });
-    await panel.getByText('79.60% 独立CAD比較').click();
+    await expect(panel).toContainText(says, { timeout: 60000 });
   };
   const sizes: Record<string, unknown> = {};
 
   return {
     /** Stops after two stages, reloads, and leaves the rest to the resumed run. */
-    async interrupt(others: number) {
+    async interrupt() {
       await run.getByRole('button', { name: '3系列を多段で再解析して安全率を評価' }).click();
       await expect(status).toContainText('基準 · 1.6 mm', { timeout: 900000 });
-      await expect.poll(solving, { timeout: 20000 }).toBeGreaterThan(others);
+      if (alone) await expect.poll(solving, { timeout: 20000 }).toBe(1);
       await run.getByRole('button', { name: '3系列の解析を中止' }).click();
       await expect(status).toHaveText('3系列の解析を中止');
-      if (!others) await expect.poll(solving, { timeout: 20000 }).toBe(0);
+      if (alone) await expect.poll(solving, { timeout: 20000 }).toBe(0);
       await expect(kept).toContainText('保存済み 2 / 12 段', { timeout: 30000 });
       const keys = Object.keys(await stored()).filter((k) => k.startsWith('/__step-series/'));
       expect(keys.map((k) => k.split('/').slice(3).join('/')).sort()).toEqual([
@@ -98,6 +107,12 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
       sizes.entries = own.length;
       sizes.bytes = own.reduce((n, [, v]) => n + v, 0);
       sizes.largest = own.sort((a, b) => b[1] - a[1]).slice(0, 8);
+      sizes.listMs = await page.evaluate(async () => {
+        const start = performance.now();
+        const cache = await caches.open('cae-results-v1');
+        for (const r of await cache.keys()) await cache.match(r);
+        return performance.now() - start;
+      });
       expect(sizes.bytes).toBeLessThan(96 * 1024 * 1024);
     },
     /** The finest meshes in the shared view: fields, comparison, deformation and detail. */
@@ -176,6 +191,31 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
       await shot('kept-restored');
       await this.inspect('restored', data);
     },
+    /** Keeping and restoring are no edits; an edit makes the results stale, its Undo brings them back. */
+    async edit() {
+      const undo = page.getByRole('button', { name: 'Undo', exact: true });
+      const redo = page.getByRole('button', { name: 'Redo', exact: true });
+      const content = async () => (await nativeArtifact(page)).draft.content;
+      await expect(undo).toBeDisabled();
+      await expect(redo).toBeDisabled();
+      const before = await content();
+      const modulus = page.getByLabel("Young's modulus (MPa)", { exact: true });
+      await modulus.fill('200000');
+      await modulus.press('Enter');
+      await restoreBase('形状・解析条件が異なります');
+      await expect(run).toHaveCount(0);
+      await expect(undo).toBeEnabled();
+      await undo.click();
+      await expect(modulus).toHaveValue('196000');
+      await expect(redo).toBeEnabled();
+      expect(await content()).toEqual(before);
+      await restoreBase();
+      await expect(redo).toBeEnabled();
+      await panel.getByText('79.60% 独立CAD比較').click();
+      await expect(kept).toContainText('保存済み 12 / 12 段', { timeout: 60000 });
+      expect(await content()).toEqual(before);
+      expect(asked).toEqual([]);
+    },
     /** Another solver version makes every stage unusable, by name; deleting leaves none. */
     async change() {
       await page.route('**/__cad-versions', async (route) => {
@@ -200,7 +240,6 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
       expect(left).toEqual([]);
       expect(asked).toEqual([]);
     },
-    solving,
   };
   async function press(canvas: Locator, position: { x: number; y: number }) {
     if (info.project.use.hasTouch) await canvas.tap({ position });

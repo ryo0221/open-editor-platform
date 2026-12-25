@@ -186,7 +186,7 @@ export function stepSeriesStore(
           for (let n = 0; n * preview.stride < (owners?.length ?? 0); n++) {
             const part = await read(n, signal);
             signal.throwIfAborted();
-            await store.put(key + '/' + n, part);
+            await store.put(key + '/' + n, part, { cancelled: () => signal.aborted });
           }
         }
         await store.put(key, skin);
