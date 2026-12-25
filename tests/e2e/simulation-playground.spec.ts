@@ -1613,6 +1613,7 @@ for (const pair of [false, true]) {
     expect(initial.red).toBeGreaterThan(minimum[0]!);
     if (pair) expect(initial.blue!).toBeGreaterThan(minimum[1]!);
     await page.screenshot({ path: test.info().outputPath('model.png') });
+    await page.evaluate(()=>Object.defineProperty(Element.prototype,'requestFullscreen',{configurable:true,value:undefined}));
     const toggle = surface.getByRole('button', { name: '全画面', exact: true });
     await toggle.click();
     await expect(surface.locator('[data-expanded=true]')).toBeVisible();
@@ -1629,10 +1630,13 @@ for (const pair of [false, true]) {
     await expect
       .poll(async () => (await canvas.boundingBox())!.height)
       .toBeCloseTo(initial.box!.height, 0);
+    await expect.poll(()=>viewHuePixels(page,0,true)).toBeGreaterThan(minimum[0]!);
+    if(pair) await expect.poll(()=>viewHuePixels(page,2,true)).toBeGreaterThan(minimum[1]!);
+    const restored=await measure();
     const { writeFile } = await import('node:fs/promises');
     await writeFile(
       test.info().outputPath('pixels.json'),
-      JSON.stringify({ initial, expanded, minimum }),
+      JSON.stringify({ initial, expanded,restored, minimum }),
     );
   });
 }
@@ -3635,6 +3639,14 @@ for (const native of [false, true])
         if (!bar) expect(last.metrics['max-von-mises']).toBeCloseTo(370 / 192, 2);
         await panel.getByLabel('降伏耐力 MPa').fill('1');
         await expect(panel).toContainText('判定保留');
+        if(compare&&process.env.CAD_VIEW_CHECK){
+          const saved=(await nativeArtifact(page)).draft.content;
+          await page.reload();
+          await expect(panel.locator('summary').first()).toBeVisible({timeout:120000});
+          await panel.locator('summary').first().click();
+          await expect(panel.getByRole('button',{name:'解析結果を3Dで確認'})).toHaveCount(0);
+          expect((await nativeArtifact(page)).draft.content).toEqual(saved);
+        }
       },
     );
 

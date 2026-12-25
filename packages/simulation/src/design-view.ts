@@ -337,8 +337,27 @@ export function fitSharedSources(
   const distance = Math.hypot(...v.position.map((p, i) => p - v.target[i]));
   v.position = v.target.map((p, i) => p + dir[i] * distance) as Vec3;
   v.up = key === '上面' ? [0, 1, 0] : [0, 0, 1];
-  v.pxPerMm = 1;
-  const project = fitProjector(v);
+  const [x, y] = projectedHalfSize(v, sources);
+  if (x + y > 0) v.pxPerMm = 0.42 * Math.min(width / x, height / y);
+  return v;
+}
+
+// A tall viewport can be width-limited while the same view in landscape is
+// height-limited. Keep the user's magnification relative to the projected fit.
+export function resizeSharedView(
+  view: SharedView,
+  sources: ResultSource[],
+  before: [number, number],
+  after: [number, number],
+) {
+  const [x, y] = projectedHalfSize(view, sources);
+  if (!(x + y > 0)) return view;
+  const span = ([w, h]: [number, number]) => Math.min(w / x, h / y);
+  return { ...view, pxPerMm: (view.pxPerMm * span(after)) / span(before) };
+}
+
+function projectedHalfSize(v: SharedView, sources: ResultSource[]) {
+  const project = fitProjector({ ...v, pxPerMm: 1 });
   let x = 0,
     y = 0;
   for (const s of sources)
@@ -347,8 +366,7 @@ export function fitSharedSources(
       x = Math.max(x, Math.abs(a));
       y = Math.max(y, Math.abs(b));
     }
-  if (x + y > 0) v.pxPerMm = 0.42 * Math.min(width / x, height / y);
-  return v;
+  return [x, y];
 }
 
 /** The P2 run samples vertices and edge midpoints. The exported skin contains

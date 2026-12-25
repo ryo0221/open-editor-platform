@@ -1,3 +1,4 @@
+import { useResultCamera } from './use-result-camera';
 import type { WallSummary } from './wall-panel';
 import { FrameDownload, ResultTimelineControls } from './result-timeline';
 import { pairedDifference, signedChange, surfaceMinimum } from './result-inspection';
@@ -5,13 +6,7 @@ import { sharedScalars, sharedDeformationScale } from './design-view';
 import { ResultViewControls, useResultView } from './result-view';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SimulationViewport } from './viewport';
-import {
-  sampleLocation,
-  fitSharedSources,
-  sharedViews,
-  sharedRange,
-  type SharedView,
-} from './design-view';
+import { sampleLocation, sharedViews, sharedRange } from './design-view';
 import { resultDisplay, resultGradient, type ResultSource } from './results';
 import './result-workspace.css';
 
@@ -52,14 +47,11 @@ export function ResultWorkspace({
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const stage = useRef<HTMLDivElement>(null);
   const [index, choose] = useState(frames.length - 1);
   const [field, select] = useState('displacement');
-  const lastSize = useRef<[number, number]>([0, 0]);
   const [controls, showControls] = useState(false);
   const [shape, showShape] = useState(false);
   const [detail, expand] = useState(false);
-  const [view, move] = useState<SharedView>();
   const frame = frames[index] ?? frames[0];
   const scalar = frame.source.scalars.find((x) => x.id === field)!;
   const [mode, modeTo] = useState('single');
@@ -120,39 +112,12 @@ export function ResultWorkspace({
         : undefined,
     [overlay, reference],
   );
-  const reset = (key = '等角') => {
-    const el = stage.current;
-    if (el) move(fitSharedSources(sources, el.clientWidth / (split ? 2 : 1), el.clientHeight, key));
-  };
+  const { stage, view, move, reset } = useResultCamera(sources, split);
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
-    const observer = new ResizeObserver(() => {
-      const area = stage.current!;
-      const [w, h] = lastSize.current;
-      const width = area.clientWidth,
-        height = area.clientHeight;
-      lastSize.current = [width, height];
-      if (width && height)
-        move((old) =>
-          old && w && h
-            ? { ...old, pxPerMm: (old.pxPerMm * Math.min(width, height)) / Math.min(w, h) }
-            : fitSharedSources(sources, width, height, '等角'),
-        );
-    });
-    observer.observe(stage.current!);
-    return () => {
-      observer.disconnect();
-      el.close();
-    };
+    return () => el.close();
   }, []);
-  const wasSplit = useRef(split);
-  useEffect(() => {
-    if (wasSplit.current !== split) {
-      wasSplit.current = split;
-      move((v) => v && { ...v, pxPerMm: v.pxPerMm * (split ? 0.5 : 2) });
-    }
-  }, [split]);
   const location = useMemo(() => sampleLocation(frame.source, peak.at), [frame.source, peak.at]);
   const pin = useRef<HTMLDivElement>(null);
   const failure = frame.hold.length > 0 || frame.heldModes.length > 0;

@@ -40,6 +40,38 @@ export async function inspectWorkspace(
   const pin = view.locator('.cae-peak');
   const field = view.getByLabel('表示する物理量');
   const records: unknown[] = [];
+  const { readFile, writeFile } = await import('node:fs/promises');
+  const rawStep = process.env.CAD_CAPTURE_STEP
+    ? JSON.parse(await readFile(info.outputPath('step2.json'), 'utf8'))
+    : undefined;
+  // Independently reproject all solver samples, including the hidden side.
+  async function projection(level: Level, pane: ReturnType<typeof view.locator>) {
+    if (!rawStep) return;
+    const data = level === base ? rawStep : rawStep.trials[1];
+    expect(data.mesh).toBe(level.boundaryAudit.referenceHash);
+    const nodes: number[] = data.surface.nodes;
+    const { camera, w, h } = await pane.evaluate((el) => ({
+      camera: { ...(el as HTMLElement).dataset } as Record<string, string>,
+      w: el.clientWidth,
+      h: el.clientHeight,
+    }));
+    let left = w,
+      right = 0,
+      top = h,
+      bottom = 0;
+    for (let i = 0; i < nodes.length; i += 3) {
+      const [dx, dy] = projected(camera, nodes.slice(i, i + 3));
+      left = Math.min(left, w / 2 + dx);
+      right = Math.max(right, w / 2 + dx);
+      top = Math.min(top, h / 2 - dy);
+      bottom = Math.max(bottom, h / 2 - dy);
+    }
+    const fill = Math.max((right - left) / w, (bottom - top) / h);
+    expect(Math.min(left, top, w - right, h - bottom)).toBeGreaterThan(1);
+    expect(fill).toBeGreaterThanOrEqual(0.6);
+    expect(fill).toBeLessThanOrEqual(0.95);
+    return { samples: nodes.length / 3, left, right, top, bottom, fill, w, h };
+  }
   async function shot(name: string, id: string, level: Level) {
     const audit = level.boundaryAudit;
     const [at, max, label, unit]: [number[], number, string, string] =
@@ -82,6 +114,7 @@ export async function inspectWorkspace(
     const record = {
       name,
       ...stats,
+      projection: await projection(level, view.locator('.simulation-viewport')),
       x,
       y,
       distance,
@@ -90,7 +123,6 @@ export async function inspectWorkspace(
       unit,
     };
     records.push(record);
-    const { writeFile } = await import('node:fs/promises');
     await writeFile(info.outputPath('visibility.json'), JSON.stringify(records[0]));
     await writeFile(info.outputPath('views.json'), JSON.stringify(records, null, 2));
     expect(visible.valid, JSON.stringify(record)).toBe(true);
@@ -157,6 +189,10 @@ export async function inspectWorkspace(
   await expect
     .poll(async () => Math.round((await stage.boundingBox())!.width))
     .not.toBe(Math.round(oldWidth));
+  await expect.poll(async () => (await viewportPixels(stage)).fill).toBeGreaterThan(0.6);
+  const rotated = await projection(trial, camera);
+  await writeFile(info.outputPath('rotated.json'), JSON.stringify(rotated ?? null));
+  await page.screenshot({ path: info.outputPath('21-rotated.png') });
   await page.setViewportSize(size);
   await expect
     .poll(async () => Math.round((await stage.boundingBox())!.width))
@@ -180,12 +216,14 @@ export async function inspectWorkspace(
   await page.screenshot({ path: info.outputPath('11-half.png') });
   const download = page.waitForEvent('download');
   await view.getByText('表示フレームJSON').click();
-  const { readFile } = await import('node:fs/promises');
   const saved = JSON.parse(await readFile(await (await download).path(), 'utf8'));
   expect(saved.index).toBe(10);
   expect(saved.frame.fraction).toBe(0.5);
   expect(saved.frame.mesh).toBe(trial.boundaryAudit.referenceHash);
-  expect(Math.max(...saved.frame.finalMagnitude)).toBeCloseTo(trial.metrics['max-displacement'], 10);
+  expect(Math.max(...saved.frame.finalMagnitude)).toBeCloseTo(
+    trial.metrics['max-displacement'],
+    10,
+  );
   if (process.env.CAD_CAPTURE_STEP) {
     const response = JSON.parse(await readFile(info.outputPath('step2.json'), 'utf8'));
     const raw = response.trials[1].surface;
@@ -217,6 +255,8 @@ export async function inspectWorkspace(
   }
   for (const pane of await pair.all())
     expect((await viewportPixels(pane)).count).toBeGreaterThan(1200);
+  const bounds = await Promise.all([projection(base, pair.nth(0)), projection(trial, pair.nth(1))]);
+  await writeFile(info.outputPath('panes.json'), JSON.stringify(bounds));
   await page.screenshot({ path: info.outputPath('13-split.png') });
   await field.selectOption('overlay');
   await expect(pair).toHaveCount(1);
@@ -273,6 +313,30 @@ export async function inspectWorkspace(
   await expect(trigger).toBeFocused();
   await trigger.click();
   await expect(view.locator('canvas')).toHaveCount(1);
+  await expect.poll(async () => (await visibleModel(page)).valid).toBe(true);
+  await shot('22-reopened', 'displacement', trial);
+  if (
+    info.project.use.hasTouch &&
+    info.project.use.browserName !== 'firefox' &&
+    info.project.use.browserName !== 'webkit'
+  ) {
+    const touch = await page.context().newCDPSession(page);
+    const b = (await canvas.boundingBox())!;
+    const scroll = await page.evaluate(() => window.scrollY);
+    const before = await camera.getAttribute('data-view-position');
+    const x = b.x + b.width / 2,
+      y = b.y + b.height / 2;
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let k = 1; k <= 6; k++)
+      await touch.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: x + 10 * k, y: y + 3 * k }],
+      });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await touch.detach();
+    await expect(camera).not.toHaveAttribute('data-view-position', before!);
+    expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
+  }
   await page.keyboard.press('Escape');
   await expect(view).toHaveCount(0);
   expect(solves).toBe(0);

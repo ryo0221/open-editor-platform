@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { SimulationViewport } from './viewport';
-import { fitSharedSources, sharedViews, type SharedView } from './design-view';
+import { useResultCamera } from './use-result-camera';
+import { sharedViews } from './design-view';
 import { resultDisplay, resultGradient, type ResultSource } from './results';
 import { FrameDownload, ResultTimelineControls } from './result-timeline';
 import { historySource, pointSource, type Geometry, type Samples } from './history-geometry';
@@ -39,17 +40,12 @@ export function HistoryView({
   controls?: ReactNode;
   children?: ReactNode;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null),
-    stage = useRef<HTMLDivElement>(null);
-  const [view, move] = useState<SharedView>(),
-    [pose, setPose] = useState('等角');
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [pose, setPose] = useState('等角');
   const bounds = useMemo(() => historySource({ vertices: domain, triangles: [] }), [domain]);
-  const domainRef = useRef(bounds);
-  domainRef.current = bounds;
+  const { stage, view, move, reset: fit } = useResultCamera([bounds]);
   const reset = (name: string) => {
-    const el = stage.current;
-    if (!el || !domainRef.current.nodes.length) return;
-    move(fitSharedSources([domainRef.current], el.clientWidth, el.clientHeight, name));
+    fit(name);
     setPose(name);
   };
   useEffect(() => {
@@ -57,11 +53,6 @@ export function HistoryView({
     el.showModal();
     return () => el.close();
   }, []);
-  useEffect(() => {
-    const observer = new ResizeObserver(() => reset(pose));
-    observer.observe(stage.current!);
-    return () => observer.disconnect();
-  }, [pose]);
   const { surface, partner, samples } = frame;
   const shown = useMemo(() => {
     const mesh = (s: ResultSource) => resultDisplay(s, 'history', 0, samples?.range ?? [0, 1]);

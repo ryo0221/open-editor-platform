@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { CadViewportView } from '@editor-platform/cad/viewport';
 import {
+  fitSharedSources,
+  resizeSharedView,
   compareModes,
   sampleLocation,
   paneDisplay,
@@ -288,4 +290,17 @@ it('uses the complete P2 skin to distinguish interior peaks from exterior sample
   a.sampling = { frameId: 'example', location: 'element-side-p2' };
   expect(sampleLocation(a, [100, 0, 0])).toBe('表面');
   expect(sampleLocation(a, [0, 0, 2])).toBe('内部');
+});
+
+it('keeps a manual zoom and pose across aspect changes and split panes', () => {
+  const model = source([1, 2, 3], 0);
+  model.nodes[7] = 20;
+  const a: [number, number] = [390, 550],
+    b: [number, number] = [544, 270];
+  const v = fitSharedSources([model], ...a, '上面')!;
+  const moved = { ...v, pxPerMm: v.pxPerMm * 1.3 };
+  const wide = resizeSharedView(moved, [model], a, b);
+  expect(wide.pxPerMm).toBeCloseTo(fitSharedSources([model], ...b, '上面')!.pxPerMm * 1.3, 9);
+  expect(wide.position).toEqual(v.position);
+  expect(resizeSharedView(wide, [model], b, a).pxPerMm).toBeCloseTo(moved.pxPerMm, 9);
 });
