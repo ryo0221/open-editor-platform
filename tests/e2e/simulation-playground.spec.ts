@@ -3547,7 +3547,8 @@ for (const native of [false, true])
         if (compare && process.env.CAD_FOLLOWUP)
           await (await import('./cae-followup')).verifyFollowup(page, panel, test.info());
         if (compare && process.env.CAD_CONTROL_DIR) {
-          await panel.getByText('79.60% 独立CAD比較').click();
+          // The follow-up checks above leave this section open.
+          if (!process.env.CAD_FOLLOWUP) await panel.getByText('79.60% 独立CAD比較').click();
           if (process.env.CAD_STEP_SERIES) {
             await verifyStepSeries(page, panel, test.info());
             return;
