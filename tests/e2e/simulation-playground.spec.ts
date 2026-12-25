@@ -6596,16 +6596,20 @@ test('adopt a solved generation into the CAD, undo it, and record it once saved 
 // #346 (#302・#309, comparison-history-design.md 保存とUndo): two generations that pass are solved
 // here. A is adopted and the CAD saved, then B is adopted onto it and the CAD saved again. Undo in
 // the CAD brings back A's shape and Redo B's; the history names the generation the CAD holds each
-// time, and the two recorded adoptions keep the CAD versions they were saved as. The same round
-// is made at 390 px, and it is all there after a reload.
-test('adopt two solved generations one after the other and go between them by Undo and Redo (#346)', async ({
-  page,
-}) => {
-  test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
-  test.setTimeout(2_400_000);
+// time, and the two recorded adoptions keep the CAD versions they were saved as; it is all there
+// after a reload. The whole scenario runs once per screen size, each on an analysis of its own:
+// at 390 px the requirement, the solves, both adoptions and both saves are made on that screen.
+async function adoptTwoGenerations(page: Page, shot: 'desktop' | 'mobile') {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   const { surface, sides, record } = await bracketAnalysis(page);
+  // The narrow screen from here on: the requirement, the solves, both adoptions and both saves.
+  const narrow = shot === 'mobile';
+  const fits = async () =>
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+    ).toBe(true);
+  if (narrow) await page.setViewportSize({ width: 390, height: 844 });
   // A safety factor of 2: the initial bracket (about 1.0) falls short; 6 / 4 / 2 and 7 / 4 / 3
   // are both solved, verified and above it.
   await confirmBracketRequirement(surface, record, '2');
@@ -6757,24 +6761,33 @@ test('adopt two solved generations one after the other and go between them by Un
   expect(versions.G1).not.toBe(versions.G2);
   await holds('G2', versions);
 
-  /** Undo to A, Redo to B, in the CAD; the saved versions stay as they are. */
-  const round = async (shot: string) => {
+  /** The picture of the generation the CAD holds now, not of the last one looked at. */
+  const picture = async (now: Id, name: string) => {
+    await pick(now);
+    await expect(decisions).toHaveAttribute('data-applied', 'true');
+    await decisions.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath(`design-adoption-${name}-${shot}.png`) });
+  };
+  await toCad();
+  const saved = (await cad()).versions;
+  expect(saved).toHaveLength(3);
+  expect(saved.slice(1)).toEqual([versions.G1, versions.G2]);
+  /** Undo to A, Redo to B, in the CAD; the saved versions stay as they are at every step. */
+  const round = async () => {
     await toCad();
     await step('Undo');
-    expect(await cad()).toMatchObject({ dimensions: [...shapes.G1] });
+    expect(await cad()).toEqual({ dimensions: [...shapes.G1], versions: saved });
     await holds('G1', versions);
-    await decisions.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: test.info().outputPath(`design-adoption-undo-${shot}.png`) });
+    await picture('G1', 'undo');
+    // Looking at the history changed nothing in the CAD: still A, and the same saved versions.
     await toCad();
+    expect(await cad()).toEqual({ dimensions: [...shapes.G1], versions: saved });
     await step('Redo');
-    expect(await cad()).toMatchObject({ dimensions: [...shapes.G2] });
-    expect((await cad()).versions).toHaveLength(3);
-    expect((await cad()).versions.slice(1)).toEqual([versions.G1, versions.G2]);
+    expect(await cad()).toEqual({ dimensions: [...shapes.G2], versions: saved });
     await holds('G2', versions);
-    await decisions.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: test.info().outputPath(`design-adoption-redo-${shot}.png`) });
+    await picture('G2', 'redo');
   };
-  await round('desktop');
+  await round();
 
   // The record: two adoptions, in order, each on the CAD version saved for it.
   type Kept = { designRecord: { versions: { content: DesignRecord }[] } };
@@ -6791,14 +6804,7 @@ test('adopt two solved generations one after the other and go between them by Un
     ['G2', 'adopted', versions.G2],
   ];
   expect(await kept()).toEqual(recorded);
-
-  // The same round on a narrow screen.
-  await page.setViewportSize({ width: 390, height: 844 });
-  await round('mobile');
-  expect(
-    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
-  ).toBe(true);
-  expect(await kept()).toEqual(recorded);
+  if (narrow) await fits();
 
   // After a reload: B in the CAD, both adoptions in the record.
   await page.reload();
@@ -6807,8 +6813,21 @@ test('adopt two solved generations one after the other and go between them by Un
   await surface.getByRole('tab', { name: '設計履歴' }).click();
   await holds('G2', versions);
   expect(await kept()).toEqual(recorded);
+  if (narrow) await fits();
+  await toCad();
+  expect(await cad()).toEqual({ dimensions: [...shapes.G2], versions: saved });
   expect(errors).toEqual([]);
-});
+}
+// Each screen size starts from its own new analysis and goes the whole way: nothing a wide screen
+// did is left for the narrow one to find already done.
+for (const shot of ['desktop', 'mobile'] as const)
+  test(`adopt two solved generations one after the other and go between them by Undo and Redo (#346, ${shot})`, async ({
+    page,
+  }) => {
+    test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
+    test.setTimeout(2_400_000);
+    await adoptTwoGenerations(page, shot);
+  });
 
 // #310 (comparison-history-guide.md, 記録を書き出す・読み込む): the record solved here is written
 // to a file and read back. The same file changes nothing, a file whose content was changed is
