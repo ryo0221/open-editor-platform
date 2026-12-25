@@ -1,7 +1,7 @@
 import { stepSurface } from './step-surface';
 import { ResultWorkspace, type StudyFrame } from './result-workspace';
 import { useRef, useEffect, useState } from 'react';
-import type { independentAssessment } from './independent';
+import { stepControlInput, type independentAssessment } from './independent';
 type Editor = ReturnType<typeof independentAssessment>;
 type Row = {
   trials?: (Row & { limit: number; shear: boolean; balanced?: boolean; error?: string })[];
@@ -86,14 +86,8 @@ export function CadControl({
     saveReport(undefined);
     set('変更STEPの独立再解析中');
     try {
-      const { builds, material, loads, constraints, levels } = editor;
-      const input = {
-        builds,
-        material,
-        loads,
-        constraints,
-        levels: levels.map(({ settings }) => ({ settings })),
-      };
+      const input = stepControlInput(editor);
+      const { material } = input;
       const v = (await post('variant', { editor: input, variant }, job.signal)) as {
         hash: string;
         bytes: string;
@@ -106,13 +100,14 @@ export function CadControl({
         !(v.correspondence.upperMm <= v.boundMm && v.maxControlMm <= v.boundMm + 1e-9)
       )
         throw Error();
-      const { size, minSize } = levels.at(-1)!.settings;
+      const { size, minSize } = input.levels.at(-1)!.settings;
       const row = (await post(
         'audit',
         {
           bytes: v.bytes,
           hash: v.hash,
-          material,
+          material: input.material,
+          placement: input.placement,
           size,
           minSize,
           displaySurface: true,
@@ -135,8 +130,8 @@ export function CadControl({
         throw Error();
       if (active.current !== job || job.signal.aborted) return;
       const shapeOnly =
-        builds.solver !== 'NGSolve ' + row.solver ||
-        builds.mesher !== 'Gmsh ' + row.mesher ||
+        input.builds.solver !== 'NGSolve ' + row.solver ||
+        input.builds.mesher !== 'Gmsh ' + row.mesher ||
         row.applied?.length !== 3 ||
         row.applied.some((x, i) => !Number.isFinite(x) || Math.abs(x - (i ? 0 : 620)) > 1e-4);
       if (!shapeOnly)
@@ -220,14 +215,7 @@ export function CadControl({
     save([]);
     const results: typeof rows = [];
     try {
-      const { builds, material, loads, constraints, levels } = editor;
-      const input = {
-        builds,
-        material,
-        loads,
-        constraints,
-        levels: levels.map(({ settings }) => ({ settings })),
-      };
+      const input = stepControlInput(editor);
       const grid = cubic
         ? [2.5, 2.25, 2].map((size) => [size, size * 0.6] as const)
         : ([
@@ -263,7 +251,8 @@ export function CadControl({
               compare: variant === 'reference',
               bytes,
               hash,
-              material,
+              material: input.material,
+              placement: input.placement,
               size,
               minSize,
               tolerance: 1e-9,

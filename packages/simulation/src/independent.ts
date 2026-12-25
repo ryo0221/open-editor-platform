@@ -492,3 +492,18 @@ export function independentAssessment(
       (trial && !balanced ? '体積補償は基準解未確定またはメッシュ不一致' : undefined),
   };
 }
+
+/** Keep the STEP-local faces and world-space forces in the final reference frame. */
+export function stepControlInput(editor: ReturnType<typeof independentAssessment>) {
+  const { builds, material, loads, constraints, levels } = editor;
+  const placement = levels.at(-1)?.boundaryAudit?.placement;
+  if (!placement) throw Error('基準STEPの配置を確認できません');
+  return {
+    builds,
+    material,
+    loads,
+    constraints,
+    placement,
+    levels: levels.map(({ settings }) => ({ settings })),
+  };
+}
