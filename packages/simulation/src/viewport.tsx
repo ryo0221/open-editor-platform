@@ -23,6 +23,7 @@ export interface SimulationViewBody {
   marks: SimulationViewMark[];
   /** Not analysed: drawn faint, and its faces are not picked. */
   faded: boolean;
+  opacity?: number;
   /** CR0c: its colour in the CAD version (`#rrggbb`); the neutral grey without one. */
   color?: string;
   /** VS4c: one colour per vertex (a wind tunnel's streamlines or section) instead of `color`. */
@@ -68,7 +69,7 @@ export function SimulationViewport({
   /** The camera fits again when this changes (another shape is shown); by default, the mesh. */
   fitKey?: string;
   /** R3e-4d: with it, a click on the shown shape gives the point under it (mm), e.g. to read a value. */
-  onPoint?(point: [number, number, number]): void;
+  onPoint?(point: [number, number, number], triangle?: number, bodyId?: string): void;
   /** The shown body's edge lines; a shower's water is drawn without them, so its colours show. */
   outline?: boolean;
   opacity?: number;
@@ -109,7 +110,8 @@ export function SimulationViewport({
       view.current = new CadViewport(host.current, {
         onPick: () => {},
         onContextLost: () => setLost(true),
-        onMeasure: (m) => point.current?.(m.point as [number, number, number]),
+        onMeasure: (m) =>
+          point.current?.(m.point as [number, number, number], m.triangle, m.bodyId),
         onContextRestored: () => {
           setLost(false);
           setRestored((n) => n + 1);
@@ -248,7 +250,7 @@ export function SimulationViewport({
             },
             // A faint body lets the face picks through to the analysed bodies behind it.
             ...(others ?? []).map((b) => ({
-              ...shownBody(b.mesh, b.marks, b.faded ? 0.25 : 1, b.color),
+              ...shownBody(b.mesh, b.marks, b.opacity ?? (b.faded ? 0.25 : 1), b.color),
               ...(b.faded ? { topologyTransparent: true } : {}),
               ...(b.colors ? { colors: b.colors } : {}),
             })),

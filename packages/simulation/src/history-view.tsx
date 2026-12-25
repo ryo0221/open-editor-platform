@@ -1,3 +1,6 @@
+import { ResultViewControls, useResultView } from './result-view';
+import { retained } from './sample-probe';
+import type { FrameEvent } from './history-geometry';
 import { useState, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { SimulationViewport } from './viewport';
 import { useResultCamera } from './use-result-camera';
@@ -32,6 +35,9 @@ export function HistoryView({
   seek,
   close,
   axis,
+  events,
+  probe,
+  inspect,
   controls,
   children,
 }: {
@@ -43,6 +49,9 @@ export function HistoryView({
   seek: (i: number) => void;
   close: () => void;
   axis: string;
+  events?: FrameEvent[];
+  probe?: number;
+  inspect?: (i: number) => void;
   controls?: ReactNode;
   children?: ReactNode;
 }) {
@@ -60,10 +69,40 @@ export function HistoryView({
     return () => el.close();
   }, []);
   const { surface, partner, samples } = frame;
+  const settings = useResultView([bounds]);
+  const { section, opacity } = settings;
+  const [cuts, toggle] = useState(false);
+  const marker = useRef<HTMLDivElement>(null);
+  const [selected, select] = useState(false);
+  const previous = useRef(probe);
+  useEffect(() => {
+    if (probe !== previous.current) select(true);
+    previous.current = probe;
+  }, [probe]);
+  const [hit, record] = useState<{ index: number; probe: number; p: number[] }>();
+  const location = probe === undefined ? undefined : samples?.points[probe];
+  const ids =
+    samples?.points.flatMap((p, i) =>
+      Number.isFinite(samples.values[i]) && retained(p, section) ? [i] : [],
+    ) ?? [];
+  const visible = location && probe !== undefined && ids.includes(probe);
+  const [event, change] = useState<FrameEvent>();
+
   const shown = useMemo(() => {
-    const mesh = (s: ResultSource) => resultDisplay(s, 'history', 0, samples?.range ?? [0, 1]);
+    const mesh = (s: ResultSource) =>
+      resultDisplay(s, 'history', 0, samples?.range ?? [0, 1], section);
     const main = samples
-      ? mesh(pointSource(samples, frame.radius ?? 0.16))
+      ? mesh(
+          pointSource(
+            {
+              ...samples,
+              values: samples.values.map((v, i) =>
+                retained(samples.points[i], section) ? v : NaN,
+              ),
+            },
+            frame.radius ?? 0.16,
+          ),
+        )
       : surface
         ? mesh(historySource(surface))
         : undefined;
@@ -74,13 +113,14 @@ export function HistoryView({
               mesh: { ...mesh(historySource(g)).mesh, bodyId: 'layer-' + i },
               marks,
               faded: true,
+              opacity: (0.25 * opacity) / 100,
               color: i ? '#117993' : (frame.color ?? '#64758a'),
             },
           ]
         : [],
     );
     return { main, others };
-  }, [frame]);
+  }, [frame, section, opacity]);
   const legend = samples?.classes;
   return (
     <dialog
@@ -111,15 +151,59 @@ export function HistoryView({
           全体表示
         </button>
         {controls}
+        <button type="button" onClick={() => toggle(!cuts)}>
+          断面・透過
+        </button>
       </div>
       <div className="cae-stage" ref={stage}>
-        {shown.main && view ? (
+        {cuts && (
+          <div className="cae-cut">
+            <ResultViewControls view={settings} surfaceOnly />
+            <button
+              type="button"
+              onClick={() => {
+                settings.reset();
+                toggle(false);
+              }}
+            >
+              表示を戻す
+            </button>
+          </div>
+        )}
+        {selected && visible && (
+          <div className="cae-peak" ref={marker}>
+            <span>
+              #{probe! + 1}
+              <em> · 遮蔽</em>
+            </span>
+          </div>
+        )}
+        {shown.main &&
+        view &&
+        (shown.main.mesh.indices.length > 0 || shown.others.some((o) => o.mesh.indices.length)) ? (
           <SimulationViewport
             mesh={shown.main.mesh}
             others={shown.others}
             marks={marks}
             colors={samples ? shown.main.colors : undefined}
             color={frame.color ?? '#169e98'}
+            opacity={samples ? 1 : opacity / 100}
+            annotation={selected && visible ? { point: location, ref: marker } : undefined}
+            onPoint={
+              inspect
+                ? (p, t, body) => {
+                    if (t === undefined || body !== 'simulation-result') return;
+                    const face = shown.main?.sourceFaces?.[t];
+                    if (face === undefined) return;
+                    const id = ids[Math.floor(face / 8)];
+                    if (id !== undefined) {
+                      record({ index, probe: id, p });
+                      inspect(id);
+                      select(true);
+                    }
+                  }
+                : undefined
+            }
             picking={false}
             onPickFace={() => {}}
             shared={view}
@@ -128,7 +212,15 @@ export function HistoryView({
             label={frame.title}
           />
         ) : (
-          <p>表示形状は未取得</p>
+          <p className="cae-empty">
+            {section ? (
+              <button type="button" onClick={() => settings.reset()}>
+                断面の外 · 解除
+              </button>
+            ) : (
+              '表示形状は未取得'
+            )}
+          </p>
         )}
         <div className="cae-legend">
           {legend ? (
@@ -162,12 +254,41 @@ export function HistoryView({
             seek={seek}
             axis={axis}
             label={axis}
+            events={events}
+            onEvent={(e) => {
+              change(e);
+              inspect?.(e.points[0]);
+              select(true);
+            }}
             interval={950}
           />
         )}
+        {selected && probe !== undefined && (
+          <small>
+            積分点 #{probe + 1} {!visible ? '断面外または値なし' : ''}{' '}
+            {hit &&
+              hit.index === index &&
+              hit.probe === probe &&
+              '選択時の交点 ' + hit.p.map((x) => x.toFixed(4)).join(', ') + ' mm'}
+          </small>
+        )}
+        {event?.index === index && (
+          <small>
+            {event.label} · {event.points.length}点 · {event.reason} · 記録増分のみ
+          </small>
+        )}
         <strong>{frame.value}</strong>
         {children}
-        <FrameDownload index={index} axis={axis} snapshot={() => frame} />
+        <FrameDownload
+          index={index}
+          axis={axis}
+          snapshot={() => ({
+            ...frame,
+            probe,
+            section,
+            events: events?.filter((e) => e.index === index),
+          })}
+        />
       </aside>
     </dialog>
   );

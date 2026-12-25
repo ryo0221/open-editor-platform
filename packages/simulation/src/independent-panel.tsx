@@ -1,3 +1,5 @@
+import { StudyArchive } from './study-archive';
+import { simulationInputHash } from '@editor-platform/simulation-core';
 import { safetyText } from './result-inspection';
 import { ResultWorkspace, type StudyFrame } from './result-workspace';
 import { WallPanel, type WallSummary } from './wall-panel';
@@ -167,6 +169,17 @@ export function IndependentPanel({
           ? audit.volume * assessment.material.density * 1e6
           : undefined,
       title,
+      details:
+        '最大移動 ' +
+        audit.deviation.toPrecision(5) +
+        ' mm · メッシュ ' +
+        audit.referenceHash.slice(0, 12),
+      series: trial
+        ? undefined
+        : '基準形状 · 独立再メッシュ ' +
+          run?.builds.kernel.slice(12, 24) +
+          ' · メッシュ ' +
+          audit.referenceHash.slice(0, 12),
       syntheticStrength: /synthetic|合成/i.test(assessment.values.source),
       source,
       mesh: audit.referenceHash,
@@ -219,9 +232,27 @@ export function IndependentPanel({
   return (
     <details className="simulation-strength-study">
       <summary>現在の条件で独立再メッシュ・安全率</summary>
+      {!job.current && (
+        <StudyArchive
+          context={{ inputHash: simulationInputHash(doc), studyId: study.id }}
+          key={assemblyKey + simulationInputHash(doc)}
+          binding={assemblyKey + simulationInputHash(doc)}
+          run={frames.length ? run : undefined}
+          values={values}
+          restore={(entry) => {
+            setRun(entry.run);
+            set(entry.values);
+            updateWall(undefined);
+            openReview(false);
+            message(entry.run.builds.solver);
+          }}
+        />
+      )}
       {base?.balanceError && <p>{base.balanceError}</p>}
       {base && run?.displayInputHash && frames.length === 0 && (
-        <p>表面分布は未取得、または解析条件と一致しません。</p>
+        <p>
+          表面分布は未取得、または解析条件と一致しません。境界11,000面を超える場合は全体値のみ表示します。
+        </p>
       )}
       {frames.length > 0 && (
         <button ref={reviewButton} type="button" onClick={() => openReview(true)}>
@@ -703,7 +734,12 @@ export function IndependentPanel({
             />
           )}
           {runner.cadControl && result.comparisons && !result.joint && (
-            <CadControl key={result.input} editor={result} post={runner.cadControl} />
+            <CadControl
+              frames={frames}
+              key={result.input}
+              editor={result}
+              post={runner.cadControl}
+            />
           )}
           <a
             download="independent.json"
