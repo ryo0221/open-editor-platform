@@ -111,6 +111,56 @@ class Trim(unittest.TestCase):
         self.assertFalse(test.inside((0, 0, 0, 0)))
         self.assertFalse(test((0, 0, 0, 0)))
 
+    def test_retained_wire_order(self):
+        from OCP.TopAbs import TopAbs_FORWARD, TopAbs_EDGE
+        from OCP.TopExp import TopExp_Explorer, TopExp
+        from OCP.TopoDS import TopoDS
+        from wall_certificate import (
+            ordered_wire_joins,
+            successor_joins,
+            wire_joins,
+            TRIM_JOIN_UV,
+        )
+
+        face = cq.Workplane().box(2, 2, 1).faces(">Z").val()
+        wire = face.Wires()[0]
+        uses = []
+        walk = TopExp_Explorer(wire.wrapped, TopAbs_EDGE)
+        while walk.More():
+            edge = TopoDS.Edge_s(walk.Current())
+            direction = 1 if edge.Orientation() == TopAbs_FORWARD else -1
+
+            def end(v, sign):
+                return tuple(map(Q, cq.Vertex(v).toTuple()[:2])), v, sign
+
+            uses.append(
+                (
+                    edge,
+                    end(TopExp.FirstVertex_s(edge), direction),
+                    end(TopExp.LastVertex_s(edge), -direction),
+                )
+            )
+            walk.Next()
+        self.assertEqual(ordered_wire_joins(wire, face, uses), [])
+        self.assertIsNone(ordered_wire_joins(wire, face, uses[:-1]))
+        self.assertIsNone(
+            ordered_wire_joins(wire, face, [uses[i] for i in (0, 2, 1, 3)])
+        )
+
+        vertex = uses[0][1][1]
+        h = TRIM_JOIN_UV
+        a, b, c, d = [
+            (h * x / 10, h * y / 10) for x, y in ((0, 0), (5, 0), (14, 9), (19, 9))
+        ]
+        first = ((a, vertex, 1), (d, vertex, -1))
+        last = ((c, vertex, 1), (b, vertex, -1))
+        uncertain = wire_joins([*first, *last])
+        self.assertEqual(len(uncertain[0].component), 4)
+        resolved = successor_joins([first, last])
+        self.assertEqual(resolved, [[d, c], [b, a]])
+        self.assertEqual(len(resolved[0].component), 2)
+        self.assertIsNone(successor_joins([first, (first[0], last[1])]))
+
     def test_quartic_contact(self):
         from OCP.Geom import Geom_BezierSurface
         from OCP.TColgp import TColgp_Array2OfPnt
@@ -157,6 +207,84 @@ class Trim(unittest.TestCase):
 
         self.assertTrue(transverse_hit(strip, end(-1, 0), end(5, 0)))
         self.assertFalse(transverse_hit(strip, end(-1, gap), end(5, gap)))
+
+    def test_continuous_and_large_contact(self):
+        from OCP.Geom import Geom_BezierSurface
+        from OCP.TColgp import TColgp_Array2OfPnt
+        from OCP.gp import gp_Pnt
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+        from wall_certificate import Patch, boundary_crossing, transverse_hit
+        from math import comb, lcm
+
+        def patch(rows):
+            grid = TColgp_Array2OfPnt(1, len(rows), 1, len(rows[0]))
+            for i, row in enumerate(rows, 1):
+                for j, q in enumerate(row, 1):
+                    grid.SetValue(i, j, gp_Pnt(*q))
+            surface = Geom_BezierSurface(grid)
+            face = cq.Face(BRepBuilderAPI_MakeFace(surface, 1e-8).Face())
+            self.assertTrue(face.isValid())
+            net = [
+                [
+                    tuple(map(Q, surface.Pole(i, j).Coord())) + (Q(1),)
+                    for j in range(1, len(rows[0]) + 1)
+                ]
+                for i in range(1, len(rows) + 1)
+            ]
+            return Patch(
+                net, 1, trim=uv_exclusion(face), uv=tuple(map(Q, (0, 1, 0, 1)))
+            )
+
+        # y=12(v²+v-1), z=y²/12. Every interior point on this
+        # chord lies on the face at the irrational v=(sqrt(5)-1)/2.
+        bent = patch(
+            [
+                [(x, y, z) for y, z in zip((-12, -9, -4, 3, 12), (12, 6, -2, -6, 12))]
+                for x in (0, 1)
+            ]
+        )
+
+        def end(a, b, gap=Q(0)):
+            return [(Q(a, 10), Q(b, 10)), (Q(0), Q(0)), (gap, gap)]
+
+        self.assertTrue(boundary_crossing(end(1, 2), end(3, 4), [bent], [1]))
+        self.assertTrue(boundary_crossing(end(4, 4), end(2, 2), [bent], [1]))
+        self.assertFalse(boundary_crossing(end(-2, -2), end(0, 0), [bent], [1]))
+        gap = Q(-1, 10**12)
+        self.assertFalse(boundary_crossing(end(1, 2, gap), end(3, 4, gap), [bent], [1]))
+
+        # A genuine degree-18 factor (1+u^14) preserves the double
+        # contact of the quartic and gives 19 x 5 homogeneous poles.
+        n = 18
+        scale = lcm(*(comb(n, k) for k in range(n + 1)))
+        z = [
+            sum(
+                c * comb(i, k) * (scale // comb(n, k))
+                for k, c in ((0, 1), (2, -4), (4, 4), (14, 1), (16, -4), (18, 4))
+            )
+            for i in range(n + 1)
+        ]
+        high = patch(
+            [
+                [(i, j, alt + w) for j, w in enumerate((3, 3, 1, -3, 3))]
+                for i, alt in enumerate(z)
+            ]
+        )
+
+        def line(t, h):
+            return [(Q(a), Q(a)) for a in (18 * t, 4 * t, h)]
+
+        self.assertTrue(boundary_crossing(line(0, 0), line(1, 0), [high], [1]))
+        self.assertFalse(boundary_crossing(line(0, gap), line(1, gap), [high], [1]))
+        strip = Patch(
+            [[(Q(i), Q(j), Q(val), Q(1)) for j in (0, 4)] for i, val in enumerate(z)], 2
+        )
+
+        def section(x, h):
+            return [(Q(x), Q(x)), (Q(1), Q(3)), (h, h)]
+
+        self.assertTrue(transverse_hit(strip, section(-1, 0), section(19, 0)))
+        self.assertFalse(transverse_hit(strip, section(-1, gap), section(19, gap)))
 
     def test_rational_trim(self):
         arcs = list(

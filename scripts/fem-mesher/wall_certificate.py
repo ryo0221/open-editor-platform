@@ -375,7 +375,7 @@ def rational_trim(p, u, v):
         return
     knots = [Q(p.Knot(i)) for i in range(1, p.NbKnots() + 1)]
     mults = [p.Multiplicity(i) for i in range(1, p.NbKnots() + 1)]
-    if len(knots) > 1025 or p.Degree() > 16:
+    if len(knots) > 1025 or p.Degree() > 25:
         raise ValueError("trim curve budget")
     end = u
     for a, b, coefs in span_bases(
@@ -540,6 +540,54 @@ def wire_joins(ends):
     return joins
 
 
+def ordered_wire_joins(wire, face, uses):
+    """Recover actual successors only from a complete oriented OCCT walk."""
+    from OCP.BRepTools import BRepTools_WireExplorer
+
+    walk = BRepTools_WireExplorer(wire.wrapped, face.wrapped)
+    ordered = []
+    sequence = []
+    indices = {id(edge): i for i, (edge, _, _) in enumerate(uses)}
+    pending = list(uses)
+    while walk.More():
+        current = walk.Current()
+        hits = [i for i, (edge, _, _) in enumerate(pending) if edge.IsEqual(current)]
+        if len(hits) != 1:
+            return None
+        edge, first, last = pending.pop(hits[0])
+        sequence.append(indices[id(edge)])
+        if first[2] == 0:
+            return None
+        ordered.append((first, last) if first[2] > 0 else (last, first))
+        walk.Next()
+    if pending or not ordered:
+        return None
+    # A wire walker alone may choose a continuation at a branch.
+    # Also require agreement with the oriented source sequence, up to
+    # cyclic rotation and reversal of the complete wire.
+    steps = {
+        (b - a) % len(sequence) for a, b in zip(sequence, sequence[1:] + sequence[:1])
+    }
+    if steps != {1 % len(sequence)} and steps != {len(sequence) - 1}:
+        return None
+    return successor_joins(ordered)
+
+
+def successor_joins(ordered):
+    """Check the closing edge and every shared vertex before narrowing guards."""
+    result = []
+    for (_, end), (start, _) in zip(ordered, ordered[1:] + ordered[:1]):
+        a, vertex, sign = end
+        b, other, opposite = start
+        if sign != -1 or opposite != 1 or not vertex.IsSame(other):
+            return None
+        if a != b:
+            if any(abs(x - y) > TRIM_JOIN_UV for x, y in zip(a, b)):
+                return None
+            result.append(TrimJoin([a, b], (a, b)))
+    return result
+
+
 def guarded_trim(curves, periods, joins, *, verified_wire=False):
     test = trim_hulls(curves + joins, verified_wire=verified_wire)
     if not joins:
@@ -588,6 +636,7 @@ def uv_exclusion(face, periods=(None, None)):
             uses = TopExp_Explorer(wire.wrapped, TopAbs_EDGE)
             seams = []
             ends = []
+            oriented_uses = []
             start = len(curves)
             while uses.More():
                 edge = TopoDS.Edge_s(uses.Current())
@@ -635,7 +684,12 @@ def uv_exclusion(face, periods=(None, None)):
                         (curves[-1][-1], TopExp.LastVertex_s(edge), -direction),
                     )
                 )
+                oriented_uses.append((edge, ends[-2], ends[-1]))
             gaps = wire_joins(ends)
+            if gaps and any(len(pair.component) > 2 for pair in gaps):
+                ordered = ordered_wire_joins(wire, face, oriented_uses)
+                if ordered is not None:
+                    gaps = ordered
             if gaps is None:
                 return None
             joins.extend(gaps)
@@ -1270,19 +1324,6 @@ def transverse_hit(p, a, b):
     def fixed(v):
         return [(x, x) for x in v]
 
-    lo, hi = dot(d, cross(fixed(u), fixed(v)))
-    if lo <= 0 <= hi:
-        # At tangency a secant of the patch can be parallel to the
-        # chord. Complete the independent projection with a coordinate axis.
-        axes = [tuple(int(i == j) for i in range(3)) for j in range(3)]
-        for x, y in [(e, v) for e in axes] + [(u, e) for e in axes]:
-            l, h = dot(d, cross(fixed(x), fixed(y)))
-            if l > 0 or h < 0:
-                u, v = x, y
-                break
-        else:
-            return False
-
     # The midpoint lies on the same line. Centering reduces dependency
     # between the unknown endpoint and the range of possible directions.
     center = [(Q(l + x) / 2, Q(h + y) / 2) for (l, h), (x, y) in zip(a, b)]
@@ -1306,7 +1347,7 @@ def transverse_hit(p, a, b):
             h for _, h in last
         ) <= 0 <= min(l for l, _ in first):
             return True
-        if allow_slice and 3 < len(rows) <= 17:
+        if allow_slice and 3 < len(rows):
             data = [first, *[coefficients(row) for row in rows[1:-1]], last]
             for sign in (1, -1):
                 if any(
@@ -1356,9 +1397,19 @@ def transverse_hit(p, a, b):
         return False
 
     transposed = list(zip(*net))
-    if opposite(net, v):
-        return opposite(transposed, u, True)
-    return opposite(transposed, u) and opposite(net, v, True)
+    # Even an independent secant basis can give overlapping intervals
+    # for a steep patch. Retry with a coordinate direction in each role.
+    axes = [tuple(int(i == j) for i in range(3)) for j in range(3)]
+    for x, y in [(u, v)] + [(e, v) for e in axes] + [(u, e) for e in axes]:
+        lo, hi = dot(d, cross(fixed(x), fixed(y)))
+        if lo <= 0 <= hi:
+            continue
+        if opposite(net, y):
+            if opposite(transposed, x, True):
+                return True
+        elif opposite(transposed, x) and opposite(net, y, True):
+            return True
+    return False
 
 
 def algebraic_contact(p, origin, d, k):
@@ -1459,6 +1510,103 @@ def algebraic_contact(p, origin, d, k):
     return False
 
 
+def power_coefficients(values):
+    """Exact Bernstein to power conversion; preserve cancellations after elevation."""
+    from math import comb
+
+    degree = len(values) - 1
+    for i in range(degree + 1):
+        yield values[0] * comb(degree, i)
+        values = [b - a for a, b in zip(values, values[1:])]
+
+
+def contact_witness(p, origin, direction, axis):
+    """Find an open-segment contact even for a positive-dimensional solution set.
+
+    A witness suffices to reject a material chord. Never certify clearance
+    on timeout, unknown, a failed trim check or an unavailable solver.
+    """
+    try:
+        import z3
+    except ImportError:
+        return False
+
+    u, v = z3.Reals("wall_u wall_v")
+
+    def horner(coefficients, variable):
+        result = 0
+        for c in reversed(list(coefficients)):
+            result = result * variable + c
+        return result
+
+    def polynomial(index):
+        rows = [list(power_coefficients([Q(q[index]) for q in row])) for row in p.net]
+        # Convert both axes before building the SMT expression.
+        columns = [list(power_coefficients(col)) for col in zip(*rows)]
+        return horner([horner(col, u) for col in columns], v)
+
+    weight = polynomial(3)
+    delta = [polynomial(i) - origin[i] * weight for i in range(3)]
+    numerator = delta[axis] / direction[axis]
+    constraints = [
+        u > 0,
+        u < 1,
+        v > 0,
+        v < 1,
+        weight > 0,
+        numerator > 0,
+        numerator < weight,
+    ]
+    constraints.extend(
+        delta[i] == direction[i] * numerator for i in range(3) if i != axis
+    )
+    solver = z3.SolverFor("QF_NRA")
+    solver.add(*constraints)
+
+    def enclose(value):
+        if z3.is_rational_value(value):
+            val = value.as_fraction()
+            return val, val
+        if z3.is_algebraic_value(value):
+            return (
+                -z3.simplify(-value).approx(48).as_fraction(),
+                value.approx(48).as_fraction(),
+            )
+        return None
+
+    from time import monotonic
+
+    deadline = monotonic() + 1
+    l, r, s, t = p.uv
+    for _ in range(24):
+        ms = int((deadline - monotonic()) * 1000)
+        if ms <= 0:
+            break
+        solver.set(timeout=ms)
+        if solver.check() != z3.sat:
+            break
+        model = solver.model()
+        x, y = enclose(model.eval(u)), enclose(model.eval(v))
+        if not x or not y or not all(z3.is_true(model.eval(c)) for c in constraints):
+            return False
+
+        def region(a, b, c, d):
+            return (l + a * (r - l), l + b * (r - l), s + c * (t - s), s + d * (t - s))
+
+        if p.trim.inside(region(*x, *y)):
+            return True
+        # Skip an exterior neighborhood to avoid repeating a point on
+        # a discarded branch. These cuts are never used to prove absence.
+        for depth in range(1, 33):
+            h = Q(1, 2**depth)
+            a, b = max(0, x[0] - h), min(1, x[1] + h)
+            c, d = max(0, y[0] - h), min(1, y[1] + h)
+            if p.trim(region(a, b, c, d)):
+                break
+        solver.add(z3.Or(u < a, u > b, v < c, v > d))
+    return False
+
+
 def fixed_chord_contact(p, a, b):
     """Find an exact point on the open chord, including isolated contacts.
 
@@ -1467,8 +1615,21 @@ def fixed_chord_contact(p, a, b):
     second plane is rational. All candidates are verified on the actual
     homogeneous surface and inside the retained trim.
     """
-    if not p.trim or not hasattr(p.trim, "inside") or any(l != h for l, h in (*a, *b)):
+    if not p.trim or not hasattr(p.trim, "inside"):
         return False
+    if any(l != h for l, h in (*a, *b)):
+        # For collinear axis-aligned families, a point between the two
+        # nearest ends lies strictly inside every chord, in either order.
+        varying = [i for i, (x, y) in enumerate(zip(a, b)) if x != y or x[0] != x[1]]
+        if len(varying) != 1:
+            return False
+        j = varying[0]
+        if a[j][0] > b[j][1]:
+            a, b = b, a
+        if a[j][1] >= b[j][0]:
+            return False
+        a = [(hi, hi) for _, hi in a]
+        b = [(lo, lo) for lo, _ in b]
     origin = [Q(x) for x, _ in a]
     d = [Q(u) - x for x, (u, _) in zip(origin, b)]
     k = max(range(3), key=lambda i: abs(d[i]))
@@ -1517,10 +1678,11 @@ def fixed_chord_contact(p, a, b):
                 x, y = l + x * (r - l), s + y * (t - s)
                 if p.trim.inside((x, x, y, y)):
                     return True
-    # Keep symbolic elimination out of unbounded-size input nets.
-    if len(p.net) * len(p.net[0]) <= 64:
-        return algebraic_contact(p, origin, d, k)
-    return False
+    # Use elimination for smaller zero-dimensional systems and a
+    # bounded real feasibility check for shared components or larger nets.
+    if len(p.net) * len(p.net[0]) <= 64 and algebraic_contact(p, origin, d, k):
+        return True
+    return contact_witness(p, origin, d, k)
 
 
 def boundary_crossing(a, b, patches, remaining):
