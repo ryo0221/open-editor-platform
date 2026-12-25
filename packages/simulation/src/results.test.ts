@@ -351,6 +351,14 @@ describe('result display, section, readout and VTU (R3e-4c, R3e-4d)', () => {
   it('cuts the elements by an axis plane and colours the cut (TS-1344, ST-186#1)', () => {
     const r = runResult(tet());
     // z = 5: the tip is above and removed; the cut is a triangle at half the values.
+    const reversed = resultDisplay(r, 'von-mises', 0, [1, 40], {
+      axis: 2,
+      offset: 5,
+      reverse: true,
+    });
+    expect(reversed.mesh.indices.length).toBeGreaterThan(0);
+    for (let j = 2; j < reversed.mesh.positions.length; j += 3)
+      expect(reversed.mesh.positions[j] + reversed.mesh.origin[2]).toBeGreaterThanOrEqual(5 - 1e-6);
     const d = resultDisplay(r, 'von-mises', 0, [1, 40], { axis: 2, offset: 5 });
     const z = (v: number) => d.mesh.positions[v * 3 + 2]! + d.mesh.origin[2];
     const cut = Array.from(d.values.keys()).filter((v) => Math.abs(z(v) - 5) < 1e-6);

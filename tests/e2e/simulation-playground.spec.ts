@@ -1491,7 +1491,11 @@ test('pick the bonnet skin and pin its long rims from the rim list (FE100, R3j-1
 });
 
 /** Two 100 × 20 × 20 mm bars end to end, `left` and `right`, each its own body. */
-function twoBars(colors: [string, string] = ['#9aa4b1', '#9aa4b1'], variable = false): CadDocument {
+function twoBars(
+  colors: [string, string] = ['#9aa4b1', '#9aa4b1'],
+  variable = false,
+  spacing = 100,
+): CadDocument {
   const bar = (id: string, x: number, color: string) => ({
     profile: {
       id: `${id}-profile`,
@@ -1518,7 +1522,7 @@ function twoBars(colors: [string, string] = ['#9aa4b1', '#9aa4b1'], variable = f
       appearance: { color, opacity: 1 },
     },
   });
-  const [l, r] = [bar('left', 0, colors[0]), bar('right', 100, colors[1])];
+  const [l, r] = [bar('left', 0, colors[0]), bar('right', spacing, colors[1])];
   return applyCadOperation(f01Empty(), {
     type: 'insertFeatures',
     parameters: variable ? [{ id: 'span', name: 'Span', type: 'length', value: 100 }] : [],
@@ -1575,10 +1579,10 @@ test('analyse a second body with the first and pick a face on it (FE100, R3j-6a)
 });
 
 /** Pixels of the analysis view whose red (0), green (1) or blue (2) channel stands out. */
-async function viewHuePixels(page: Page, channel: 0 | 1 | 2) {
+async function viewHuePixels(page: Page, channel: 0 | 1 | 2, checkEdges = false) {
   const png = await page.locator('.simulation-viewport canvas').first().screenshot();
   return page.evaluate(
-    async ({ data, channel }) => {
+    async ({ data, channel, checkEdges }) => {
       const blob = await (await fetch(`data:image/png;base64,${data}`)).blob();
       const bitmap = await createImageBitmap(blob);
       const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
@@ -1589,17 +1593,75 @@ async function viewHuePixels(page: Page, channel: 0 | 1 | 2) {
       for (let i = 0; i < px.length; i += 4) {
         const c = [px[i]!, px[i + 1]!, px[i + 2]!];
         const others = c.filter((_, k) => k !== channel);
-        if (others.every((o) => c[channel]! > o + 60)) n++;
+        if (others.every((o) => c[channel]! > o + 60)) {
+          const x = (i / 4) % bitmap.width,
+            y = Math.floor(i / 4 / bitmap.width);
+          if (
+            checkEdges &&
+            (x === 0 || y === 0 || x === bitmap.width - 1 || y === bitmap.height - 1)
+          )
+            return -1;
+          n++;
+        }
       }
       return n;
     },
-    { data: png.toString('base64'), channel },
+    { data: png.toString('base64'), channel, checkEdges },
   );
 }
 
 // CR0c (docs/cad/car-design.md S6/E8): the bodies are drawn in their CAD colours (their paint)
 // while the analysis is set up, the body not analysed faint; the analysed body keeps its paint
 // until a result's colour map is drawn on it (TS-1474, ST-242).
+for (const pair of [false, true]) {
+  test('viewport baseline ' + (pair ? 'separated bodies' : 'thin plate'), async ({ page }) => {
+    test.skip(!process.env.CAD_VIEW_CHECK || !process.env.CAD_OCCT_DIST, 'needs local OCCT');
+    const cad = pair ? twoBars(['#d01c1c', '#1c3cd0'], false, 160) : slab();
+    if (!pair) cad.bodies[0]!.appearance = { color: '#d01c1c', opacity: 1 };
+    const surface = await analysePlate(page, cad);
+    await expect(surface.getByText('Click faces in the view to select them.')).toBeVisible({
+      timeout: 90000,
+    });
+    if (pair) await surface.getByLabel('Analyse right', { exact: true }).check();
+    const canvas = surface.locator('.simulation-viewport canvas').first();
+    await canvas.scrollIntoViewIfNeeded();
+    const mobile = page.viewportSize()!.width < 760;
+    const minimum = pair ? (mobile ? [800, 1500] : [2400, 4300]) : [mobile ? 9000 : 25000];
+    await expect.poll(() => viewHuePixels(page, 0)).toBeGreaterThan(minimum[0]!);
+    if (pair) await expect.poll(() => viewHuePixels(page, 2)).toBeGreaterThan(minimum[1]!);
+    async function measure() {
+      const red = await viewHuePixels(page, 0, true),
+        blue = pair ? await viewHuePixels(page, 2, true) : undefined;
+      return { red, blue, box: await canvas.boundingBox(), viewport: page.viewportSize() };
+    }
+    const initial = await measure();
+    expect(initial.red).toBeGreaterThan(minimum[0]!);
+    if (pair) expect(initial.blue!).toBeGreaterThan(minimum[1]!);
+    await page.screenshot({ path: test.info().outputPath('model.png') });
+    const toggle = surface.getByRole('button', { name: '全画面', exact: true });
+    await toggle.click();
+    await expect(surface.locator('[data-expanded=true]')).toBeVisible();
+    await expect
+      .poll(async () => (await canvas.boundingBox())!.height)
+      .toBeGreaterThan(page.viewportSize()!.height * 0.9);
+    await page.waitForTimeout(400);
+    const expanded = await measure();
+    expect(expanded.red).toBeGreaterThan(minimum[0]!);
+    if (pair) expect(expanded.blue!).toBeGreaterThan(minimum[1]!);
+    await page.screenshot({ path: test.info().outputPath('expanded.png') });
+    await page.keyboard.press('Escape');
+    await expect(toggle).toBeFocused();
+    await expect
+      .poll(async () => (await canvas.boundingBox())!.height)
+      .toBeCloseTo(initial.box!.height, 0);
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(
+      test.info().outputPath('pixels.json'),
+      JSON.stringify({ initial, expanded, minimum }),
+    );
+  });
+}
+
 test('draw the bodies in their CAD paint while setting up the analysis (CR0c)', async ({
   page,
 }) => {
@@ -3462,6 +3524,16 @@ for (const native of [false, true])
         }
         if (compare && process.env.CAD_VIEW_CHECK) {
           const trial = data.comparisons[1].assessment;
+          for (const result of [data, trial]) {
+            expect(result.display).toMatchObject({
+              provenance: 'solver',
+              inputHash: result.input,
+              frameId: result.levels.at(-1).boundaryAudit.referenceHash,
+              coordinates: 'world-mm',
+              location: 'element-side-p2',
+            });
+          }
+          expect(data.comparisons[0].assessment.display.provenance).toBe('missing');
           await inspectWorkspace(
             page,
             test.info(),

@@ -43,6 +43,7 @@ export function SimulationViewport({
   color,
   fitKey,
   onPoint,
+  opacity = 1,
   outline = true,
   shared,
   onShared,
@@ -70,6 +71,7 @@ export function SimulationViewport({
   onPoint?(point: [number, number, number]): void;
   /** The shown body's edge lines; a shower's water is drawn without them, so its colours show. */
   outline?: boolean;
+  opacity?: number;
   /**
    * The camera of a comparison, shared with another viewport: shown in parallel projection at
    * its px per mm whatever this viewport's size, in place of the automatic fit.
@@ -81,6 +83,8 @@ export function SimulationViewport({
   /** Names the view for assistive technology when a page shows more than one. */
   label?: string;
 }) {
+  const [expanded, expand] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<CadViewport | null>(null);
   const [lost, setLost] = useState(false);
@@ -222,7 +226,7 @@ export function SimulationViewport({
       mesh
         ? [
             {
-              ...shownBody(mesh, marks, 1, color),
+              ...shownBody(mesh, marks, opacity, color),
               ...(colors ? { colors } : {}),
               ...(outline ? {} : { outline: false }),
             },
@@ -243,13 +247,51 @@ export function SimulationViewport({
       fitted.current = key;
       v.fit({ reset: true });
     }
-  }, [mesh, marks, others, colors, color, fitKey, restored, outline]);
+  }, [mesh, marks, others, colors, color, fitKey, restored, outline, opacity]);
+  useEffect(() => {
+    if (!expanded) return;
+    const button = toggle.current;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        expand(false);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    const previous = view.current?.currentView();
+    // Fit after CadViewport has received the new aspect ratio, including portrait screens.
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => view.current?.fit());
+    });
+    observer.observe(host.current!);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      if (previous) view.current?.setView(previous);
+      document.removeEventListener('keydown', onKey);
+      button?.focus({ preventScroll: true });
+    };
+  }, [expanded]);
   return (
     <div
+      data-expanded={expanded || undefined}
       className="cad-viewport simulation-viewport"
       {...(label ? { role: 'group', 'aria-label': label } : {})}
     >
       <div ref={host} className="cad-canvas-host" />
+      {!shared && mesh && (
+        <button
+          type="button"
+          className="simulation-expand"
+          ref={toggle}
+          aria-pressed={expanded}
+          onClick={() => expand(!expanded)}
+        >
+          {expanded ? '元の表示' : '全画面'}
+        </button>
+      )}
       {lost && <p className="cad-viewport-note">The 3D view is not available (WebGL).</p>}
       {!mesh && !lost && (
         <p className="cad-viewport-note">{note ?? 'Evaluating the analysed part…'}</p>

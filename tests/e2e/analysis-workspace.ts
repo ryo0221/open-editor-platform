@@ -27,6 +27,11 @@ export async function inspectWorkspace(
   trial: Level,
   error: number,
 ) {
+  let solves = 0;
+  page.on('request', (request) => {
+    if (request.url().endsWith('/__step-study')) solves++;
+  });
+  const trigger = page.getByRole('button', { name: '解析結果を3Dで確認' });
   await page.getByRole('button', { name: '解析結果を3Dで確認' }).click();
   const view = page.getByRole('dialog', { name: '解析結果の3D表示' });
   await expect(view).toBeVisible();
@@ -97,6 +102,15 @@ export async function inspectWorkspace(
     expect((await visibleModel(page)).valid).toBe(false);
   }
   await canvas.evaluate((el) => el.style.removeProperty('transform'));
+  const stage = view.locator('.cae-stage');
+  await stage.evaluate((el) => {
+    const cover = document.createElement('aside');
+    cover.id = 'occlusion-test';
+    cover.style.cssText = 'position:absolute;inset:0;background:white;z-index:10;max-height:none';
+    el.append(cover);
+  });
+  expect((await visibleModel(page)).valid).toBe(false);
+  await stage.locator('#occlusion-test').evaluate((el) => el.remove());
   await view.getByLabel('表示する物理量').selectOption('von-mises');
   const iso = await shot('02-stress', 'von-mises', trial);
   await view.getByRole('button', { name: '基準', exact: true }).click();
@@ -114,8 +128,49 @@ export async function inspectWorkspace(
   expect(back.occluded).toBe('true');
   await expect(pin.locator('em')).toBeVisible();
   await expect(pin.locator('em')).toContainText('裏側');
+  const camera = view.locator('.simulation-viewport');
+  const pose = await camera.getAttribute('data-view-position');
+  const controls = view.getByRole('button', { name: '断面・透過' });
+  await controls.click();
+  const axis = view.getByLabel('断面軸');
+  await axis.selectOption('0');
+  await expect(view).toContainText('切断面は未評価');
+  await view.getByLabel('断面位置').fill('58');
+  const flip = view.getByLabel('反転');
+  await flip.check();
+  await expect(pin).toBeHidden();
+  await view.getByLabel('透過率').fill('35');
+  await expect(view).toHaveAttribute('data-opacity', '65');
+  await controls.click();
+  await page.screenshot({ path: info.outputPath('08-section.png') });
+  expect((await visibleModel(page)).count).toBeGreaterThan(1000);
+  await controls.click();
+  await view.getByLabel('元形状（色分布なし）').check();
+  await expect(view.locator('.cae-legend')).toBeHidden();
+  await view.getByRole('button', { name: '表示を戻す' }).click();
+  await expect(camera).toHaveAttribute('data-view-position', pose!);
+  await shot('09-restored', 'principal-1', trial);
+  const size = page.viewportSize()!;
+  const oldWidth = (await stage.boundingBox())!.width;
+  await page.setViewportSize({ width: size.height, height: size.width });
+  await expect
+    .poll(async () => Math.round((await stage.boundingBox())!.width))
+    .not.toBe(Math.round(oldWidth));
+  await page.setViewportSize(size);
+  await expect
+    .poll(async () => Math.round((await stage.boundingBox())!.width))
+    .toBe(Math.round(oldWidth));
+  await view.getByRole('button', { name: '全体表示' }).focus();
+  await page.keyboard.press('Home');
+  await shot('10-home', 'principal-1', trial);
   await page.keyboard.press('Escape');
   await expect(view).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await expect(view.locator('canvas')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(view).toHaveCount(0);
+  expect(solves).toBe(0);
 }
 
 /** Check the composited stage. Ignore annotations and UI, including the colour bar. */

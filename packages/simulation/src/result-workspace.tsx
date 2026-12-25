@@ -7,7 +7,7 @@ import {
   sharedRange,
   type SharedView,
 } from './design-view';
-import { resultDisplay, resultGradient, type ResultSource } from './results';
+import { resultBounds, resultDisplay, resultGradient, type ResultSource } from './results';
 import './result-workspace.css';
 
 type Peak = { at: readonly number[]; value: number };
@@ -38,6 +38,13 @@ export function ResultWorkspace({
   const stage = useRef<HTMLDivElement>(null);
   const [index, choose] = useState(frames.length - 1);
   const [field, select] = useState('displacement');
+  const lastSize = useRef<[number, number]>([0, 0]);
+  const [axis, cut] = useState<0 | 1 | 2 | undefined>();
+  const [percent, slide] = useState(50);
+  const [reverse, flip] = useState(false);
+  const [opacity, fade] = useState(100);
+  const [controls, showControls] = useState(false);
+  const [shape, showShape] = useState(false);
   const [detail, expand] = useState(false);
   const [view, move] = useState<SharedView>();
   const frame = frames[index] ?? frames[0];
@@ -45,9 +52,22 @@ export function ResultWorkspace({
   const peak = frame.peaks[field];
   const sources = useMemo(() => frames.map((f) => f.source), [frames]);
   const range = useMemo(() => sharedRange(sources, field)!, [sources, field]);
+  const bounds = useMemo(() => resultBounds(frame.source), [frame.source]);
+  const section = useMemo(
+    () =>
+      axis === undefined
+        ? undefined
+        : {
+            axis,
+            offset: bounds.lo[axis] + ((bounds.hi[axis] - bounds.lo[axis]) * percent) / 100,
+            reverse,
+          },
+    [bounds, axis, percent, reverse],
+  );
+  const clipped = section && (peak.at[section.axis] - section.offset) * (reverse ? -1 : 1) > 0;
   const display = useMemo(
-    () => resultDisplay(frame.source, field, 0, range),
-    [frame.source, field, range],
+    () => resultDisplay(frame.source, field, 0, range, section),
+    [frame.source, field, range, section],
   );
   const reset = (key = '等角') => {
     const el = stage.current;
@@ -56,7 +76,19 @@ export function ResultWorkspace({
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
-    const observer = new ResizeObserver(() => reset());
+    const observer = new ResizeObserver(() => {
+      const area = stage.current!;
+      const [w, h] = lastSize.current;
+      const width = area.clientWidth,
+        height = area.clientHeight;
+      lastSize.current = [width, height];
+      if (width && height)
+        move((old) =>
+          old && w && h
+            ? { ...old, pxPerMm: (old.pxPerMm * Math.min(width, height)) / Math.min(w, h) }
+            : fitSharedSources(sources, width, height, '等角'),
+        );
+    });
     observer.observe(stage.current!);
     return () => {
       observer.disconnect();
@@ -82,6 +114,18 @@ export function ResultWorkspace({
       aria-label="解析結果の3D表示"
       onCancel={close}
       data-field={field}
+      data-section={axis === undefined ? 'off' : 'XYZ'[axis]}
+      data-opacity={opacity}
+      data-origin="solver"
+      onKeyDown={(e) => {
+        if (
+          e.key === 'Home' &&
+          !(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)
+        ) {
+          e.preventDefault();
+          reset();
+        }
+      }}
       data-mesh={frame.mesh}
       data-source-bytes={bytes}
     >
@@ -95,7 +139,14 @@ export function ResultWorkspace({
         </button>
       </header>
       <div className="cae-tools">
-        <select aria-label="表示する物理量" value={field} onChange={(e) => select(e.target.value)}>
+        <select
+          aria-label="表示する物理量"
+          value={field}
+          onChange={(e) => {
+            showShape(false);
+            select(e.target.value);
+          }}
+        >
           {frame.source.scalars.map((s) => (
             <option key={s.id} value={s.id}>
               {s.label}
@@ -113,12 +164,16 @@ export function ResultWorkspace({
         <button type="button" onClick={() => reset()}>
           全体表示
         </button>
+        <button type="button" aria-expanded={controls} onClick={() => showControls(!controls)}>
+          断面・透過
+        </button>
       </div>
       <div className="cae-stage" ref={stage}>
         {view && (
           <SimulationViewport
             mesh={display.mesh}
-            colors={display.colors}
+            opacity={opacity / 100}
+            colors={shape ? undefined : display.colors}
             outline={false}
             shared={view}
             onShared={move}
@@ -129,17 +184,100 @@ export function ResultWorkspace({
             onPickFace={() => {}}
           />
         )}
-        <div className="cae-legend">
-          <b>
-            {scalar.label} · {scalar.unit}（変形なし）
-          </b>
-          <div style={{ background: resultGradient }} />
-          <span>
-            {range[0].toPrecision(3)}&#x3000;—&#x3000;{range[1].toPrecision(4)}
-          </span>
-        </div>
+        {!shape && (
+          <div className="cae-legend">
+            <b>
+              {scalar.label} · {scalar.unit}（変形なし）
+            </b>
+            <div style={{ background: resultGradient }} />
+            <span>
+              {range[0].toPrecision(3)}&#x3000;—&#x3000;{range[1].toPrecision(4)}
+            </span>
+          </div>
+        )}
+        {controls && (
+          <div className="cae-cut">
+            <label>
+              断面軸{' '}
+              <select
+                value={axis ?? ''}
+                onChange={(e) =>
+                  cut(e.target.value === '' ? undefined : (Number(e.target.value) as 0 | 1 | 2))
+                }
+              >
+                <option value="">解除</option>
+                {['X', 'Y', 'Z'].map((a, i) => (
+                  <option key={a} value={i}>
+                    {a}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {section && (
+              <>
+                <label>
+                  位置 {section.offset.toFixed(2)} mm{' '}
+                  <input
+                    aria-label="断面位置"
+                    type="range"
+                    min="1"
+                    max="99"
+                    value={percent}
+                    onChange={(e) => slide(+e.target.value)}
+                  />
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={reverse}
+                    onChange={(e) => flip(e.target.checked)}
+                  />
+                  反転
+                </label>
+                <small>外表面のみ · 切断面は未評価</small>
+              </>
+            )}
+            <label>
+              透過率 {100 - opacity}%{' '}
+              <input
+                aria-label="透過率"
+                type="range"
+                min="0"
+                max="90"
+                value={100 - opacity}
+                onChange={(e) => fade(100 - Number(e.target.value))}
+              />
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={shape}
+                onChange={(e) => showShape(e.target.checked)}
+              />
+              元形状（色分布なし）
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                cut(undefined);
+                flip(false);
+                slide(50);
+                fade(100);
+                showShape(false);
+                showControls(false);
+              }}
+            >
+              表示を戻す
+            </button>
+          </div>
+        )}
+        {section && !controls && (
+          <small className="cae-cut">
+            {'XYZ'[section.axis]} {section.offset.toFixed(2)} mm · 切断面は未評価
+          </small>
+        )}
         {view && (
-          <div ref={pin} className="cae-peak">
+          <div ref={pin} hidden={shape || !!clipped} className="cae-peak">
             <span>
               全要素最大（投影）· {location}
               <br />
@@ -149,6 +287,12 @@ export function ResultWorkspace({
           </div>
         )}
         <small className="cae-note">
+          {clipped && !shape && (
+            <>
+              最大点は断面の外
+              <br />
+            </>
+          )}
           {frame.sensitivity
             ? '節点移動による感度試験 · 変更CADの独立再解析は未実施'
             : '基準形状 · 独立再メッシュ'}

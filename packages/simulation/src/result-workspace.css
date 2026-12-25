@@ -262,3 +262,46 @@ dialog.cae-review {
     margin: 3px 0;
   }
 }
+
+.cae-cut {
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  z-index: 1;
+  display: grid;
+  gap: 8px;
+  background: white;
+  color: #16324c;
+  padding: 12px;
+  border: 1px solid #becddb;
+  border-radius: 10px;
+  box-shadow: 0 4px 12px #122a421a;
+  max-height: 85%;
+  overflow: auto;
+}
+.cae-cut label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cae-cut input[type='range'] {
+  width: 100px;
+}
+@media (max-width: 760px) {
+  .cae-tools {
+    padding-inline: 6px;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .cae-tools > * {
+    min-width: 0;
+    padding-inline: 4px;
+  }
+  .cae-tools button {
+    white-space: nowrap;
+  }
+  .cae-cut {
+    top: 65px;
+    right: 6px;
+  }
+}
