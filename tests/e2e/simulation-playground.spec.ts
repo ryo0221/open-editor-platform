@@ -5959,11 +5959,13 @@ test('adopt a solved generation into the CAD, undo it, and record it once saved 
   await expect(button('採用…')).toBeEnabled({ timeout: 120_000 });
   await open(/Plate/);
   await cadReady(page);
-  await page
-    .getByRole('list', { name: 'Parameters' })
-    .getByRole('button', { name: /^隅R/ })
-    .click();
+  const parameters = page.getByRole('list', { name: 'Parameters' });
+  const elements = page.getByRole('button', { name: 'Toggle Elements', exact: true });
+  if (!(await parameters.isVisible()) && (await elements.isVisible())) await elements.click();
+  await parameters.getByRole('button', { name: /^隅R/ }).click();
   const value = page.locator('.cad-inspector').getByLabel(/^Value/);
+  const inspector = page.getByRole('button', { name: 'Toggle Inspector', exact: true });
+  if (!(await value.isVisible()) && (await inspector.isVisible())) await inspector.click();
   await value.fill('2.5');
   await value.press('Enter');
   await cadReady(page);
