@@ -232,32 +232,66 @@ export type RunFailureCode =
   | 'host'
   /** CR5b: a spot weld row taken into the analysis has no points on this version. */
   | 'spot-weld';
-/** Volume optimisation passes tried, in order, when the first mesh fails the shape limits. */
-export const meshRetryOptimizeSteps = Object.freeze([6, 10]);
+/**
+ * #343: what is tried, in order, when a mesh fails the shape limits. More of Netgen's volume
+ * optimisation passes first; then, with the most passes, a slower growth of the element size
+ * away from the surface (`gradingExcess` scales the growth ratio's part over 1: 2 becomes 1.7,
+ * then 1.5). The size, the smallest size and the surface stay as they are.
+ *
+ * The first `meshOptimizeRetries` of them come right after the first mesh. The rest come only
+ * after the run's older answers to a failing mesh (the seeded surface of an imported body, the
+ * facet remesh of a facet solid) have had their turn, so a run those answer keeps its mesh.
+ */
+export interface MeshRetry {
+  optimizeSteps: number;
+  gradingExcess: number;
+}
+export const meshRetries: readonly MeshRetry[] = Object.freeze([
+  { optimizeSteps: 6, gradingExcess: 1 },
+  { optimizeSteps: 10, gradingExcess: 1 },
+  { optimizeSteps: 10, gradingExcess: 0.7 },
+  { optimizeSteps: 10, gradingExcess: 0.5 },
+]);
+export const meshOptimizeRetries = 2;
+/** The mesher's settings for a retry of `sizing`. */
+export const meshRetrySettings = (sizing: MesherSettings, retry: MeshRetry): MesherSettings => ({
+  ...sizing,
+  optimizeSteps: retry.optimizeSteps,
+  grading: 1 + (sizing.grading - 1) * retry.gradingExcess,
+});
+/**
+ * #343: the fraction by which a surface edge must be over its graded size to be split, asked of
+ * the kernel only when every mesh on the first surface failed the shape limits
+ * (`CadAnalysisSurfaceRequest.gradedSlack`).
+ */
+export const surfaceRetryGradedSlack = 0.05;
+
+/** A mesh within the shape limits, with no folded curved element. */
+export const meshPassesShapeLimits = (r: MeshReport) =>
+  !meshShapeQuality(r.mesh).below.length && r.minJacobian > 0;
 
 /**
- * #343: Netgen's volume optimisation leaves a few slivers on some shapes (one to a dozen flat
- * elements at a hole or a fillet). A mesh that passes the shape limits is returned as it is, so
- * every run that passed keeps its mesh. Only one that fails is made again with more optimisation
- * passes (`meshRetryOptimizeSteps`, in order); the first that passes is used. The limits
- * themselves are not changed: when no retry passes, the first mesh comes back and the run stops
- * on it as before.
+ * #343: Netgen leaves a few slivers on some shapes (one to a dozen flat elements at a hole or a
+ * fillet). A mesh that passes the shape limits is returned as it is, so every run that passed
+ * keeps its mesh. Only one that fails is made again (`meshRetries`, in order); the first that
+ * passes is used. The limits themselves are not changed: when no retry passes, the first mesh
+ * comes back and the run stops on it as before.
  */
 export function meshWithinShapeLimits(
   first: MeshReport,
-  again: (optimizeSteps: number) => MeshReport,
+  again: (retry: MeshRetry) => MeshReport,
+  retries: readonly MeshRetry[] = meshRetries,
 ): MeshReport {
-  const passes = (r: MeshReport) => !meshShapeQuality(r.mesh).below.length && r.minJacobian > 0;
-  if (passes(first)) return first;
-  for (const optimizeSteps of meshRetryOptimizeSteps) {
+  if (meshPassesShapeLimits(first)) return first;
+  for (const retry of retries) {
     let next: MeshReport;
     try {
-      next = again(optimizeSteps);
+      next = again(retry);
     } catch {
       // A retry the mesher refuses is not a new failure: the next one is tried.
       continue;
     }
-    if (passes(next)) return next;
+    if (meshPassesShapeLimits(next)) return next;
   }
   return first;
 }
@@ -966,10 +1000,13 @@ export async function runStudy(
         }
       }
       let original = conditioned ? undefined : (exact ?? env.mesh(surface, sizing));
-      if (original && !exact)
-        original = meshWithinShapeLimits(original, (optimizeSteps) =>
-          env.mesh(surface, { ...sizing, optimizeSteps }),
+      if (original && !exact) {
+        original = meshWithinShapeLimits(
+          original,
+          (retry) => env.mesh(surface, meshRetrySettings(sizing, retry)),
+          meshRetries.slice(0, meshOptimizeRetries),
         );
+      }
       // Long fillet strips can turn a dense fan of boundary points into slivers.
       // Rebuild the surface on the same BRep and retain the chord and size limits.
       if (
@@ -1040,6 +1077,41 @@ export async function runStudy(
             );
           } catch (e) {
             return failed('mesh-quality', 'facet remesh: ' + (e as Error).message, level);
+          }
+        }
+      }
+      if (!conditioned && original && !exact && !meshPassesShapeLimits(original)) {
+        // #343: more passes did not help and nothing above took the mesh over. The same sizes
+        // with a slower growth are tried on this surface.
+        const here = surface;
+        original = meshWithinShapeLimits(
+          original,
+          (retry) => env.mesh(here, meshRetrySettings(sizing, retry)),
+          meshRetries.slice(meshOptimizeRetries),
+        );
+        // Every mesh on this surface failed. The surface is asked for once more, with the graded
+        // splitting leaving edges that are barely over their size (on a hole's wall that
+        // splitting alone puts a point beside the cylinder's seam, and the flat triangle there
+        // makes flat elements whatever the volume mesher does). Used only if its mesh passes.
+        if (!meshPassesShapeLimits(original) && surfaceRequest.minEdgeMm !== undefined) {
+          const even = await env.surface(cad, {
+            ...(seedImported ? seededRequest : surfaceRequest),
+            gradedSlack: surfaceRetryGradedSlack,
+          });
+          if ('surface' in even && sameTable(even.surface.bodyTopology, table)) {
+            const evenSurface = even.surface;
+            let remade: MeshReport | undefined;
+            try {
+              remade = meshWithinShapeLimits(env.mesh(evenSurface, sizing), (retry) =>
+                env.mesh(evenSurface, meshRetrySettings(sizing, retry)),
+              );
+            } catch {
+              // The first surface's mesh stays, and the run stops on it.
+            }
+            if (remade && meshPassesShapeLimits(remade)) {
+              surface = evenSurface;
+              original = remade;
+            }
           }
         }
       }

@@ -5,8 +5,13 @@ import { useRef, useEffect, useState } from 'react';
 import type { StudyRun } from './run';
 import type { Allowables } from './independent';
 export type StudyEntry = { binding: string; run: StudyRun; values: Allowables };
-const store = resultStore({ prefix: '/__local-step-archive', cap: resultArchiveCap, count: 1 });
-// One entry, at the prefix itself.
+// One entry, at the path #364 already stores it under.
+export const studyStoreOptions = {
+  prefix: '/__local-step-archive',
+  cap: resultArchiveCap,
+  count: 1,
+};
+const store = resultStore(studyStoreOptions);
 const key = '';
 // The stored form is the shared one (`result-archive.ts`); the format of an entry is unchanged.
 export const storedStudy = (entry: StudyEntry) => ({ version: 1, ...entry });

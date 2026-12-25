@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
-import { encodeArchive, readArchive, resultStore } from './result-archive';
+import { encodeArchive, readArchive, resultStore, type ResultCache } from './result-archive';
 import { fakeCache } from './result-cache.fixture';
+import { studyStoreOptions } from './study-archive';
 
 const text = (n: number) => 'x'.repeat(n);
 
@@ -104,4 +105,100 @@ test('a key stays inside its use, whatever it contains', async () => {
     await store.remove(key);
     expect(held.size).toBe(0);
   }
+});
+
+// Names that start alike: the single entry of #364, and uses whose names continue its name.
+const alike = (open: () => Promise<ResultCache>) => ({
+  single: resultStore({ ...studyStoreOptions, cap: 150 }, open),
+  many: resultStore({ prefix: '/__local-step-archive/', cap: 250 }, open),
+  longer: resultStore({ prefix: '/__local-step-archive-series/', cap: 250 }, open),
+  other: resultStore({ prefix: '/__local-step-archive-2', cap: 150, count: 1 }, open),
+});
+const alikePaths = [
+  '/__local-step-archive',
+  '/__local-step-archive/one/0',
+  '/__local-step-archive-series/one/0',
+  '/__local-step-archive-2',
+];
+async function fillAlike(room?: number) {
+  const { held, open } = fakeCache(room);
+  const uses = alike(open);
+  await uses.many.put('one/0', text(100), { now: 1 });
+  await uses.longer.put('one/0', text(100), { now: 2 });
+  await uses.other.put('', text(100), { now: 3 });
+  await uses.single.put('', text(100), { now: 4 });
+  return { ...uses, paths: () => [...held.keys()].sort() };
+}
+
+test('uses with names that start alike save and list apart', async () => {
+  const { single, many, longer, other, paths } = await fillAlike();
+  expect(paths()).toEqual([...alikePaths].sort());
+  for (const store of [single, other])
+    expect(await store.entries()).toMatchObject([{ key: '', bytes: 102 }]);
+  for (const store of [many, longer])
+    expect(await store.entries()).toMatchObject([{ key: 'one/0', bytes: 102 }]);
+  // Saving the single entry again replaces that entry only.
+  await single.put('', text(120), { now: 5 });
+  expect(paths()).toEqual([...alikePaths].sort());
+  expect(await single.read('')).toBe(text(120));
+  expect(await longer.read('one/0')).toBe(text(100));
+});
+
+test('running out of room in one use leaves uses with a similar name whole', async () => {
+  const { single, many, longer, paths } = await fillAlike();
+  const without = (path: string, ...added: string[]) =>
+    [...alikePaths.filter((p) => p !== path), ...added].sort();
+  // Over the limit of the use: its own oldest entry goes.
+  await many.put('two/0', text(200), { now: 5 });
+  expect(paths()).toEqual(without(alikePaths[1]!, '/__local-step-archive/two/0'));
+  await expect(single.put('', text(200), { now: 6 })).rejects.toThrow('保存上限');
+  await expect(longer.put('two', text(300), { now: 7 })).rejects.toThrow('保存上限');
+  expect(paths()).toEqual(without(alikePaths[1]!, '/__local-step-archive/two/0'));
+
+  // The device itself is full.
+  const full = await fillAlike(420);
+  await full.longer.put('two/0', text(110), { now: 5 });
+  expect(full.paths()).toEqual(without(alikePaths[2]!, '/__local-step-archive-series/two/0'));
+  await expect(full.single.put('', text(140), { now: 6 })).rejects.toThrow('端末の保存容量');
+  expect(full.paths()).toEqual(without(alikePaths[2]!, '/__local-step-archive-series/two/0'));
+});
+
+test('deleting a use or a key leaves similar names', async () => {
+  for (const [i, name] of (['single', 'many', 'longer', 'other'] as const).entries()) {
+    const uses = await fillAlike();
+    await uses[name].remove();
+    expect(uses.paths()).toEqual(alikePaths.filter((_, at) => at !== i).sort());
+  }
+  const { many } = await fillAlike();
+  await many.put('one-more/0', 1);
+  await many.put('one%2F0', 1);
+  await many.remove('one');
+  expect((await many.entries()).map((e) => e.key)).toEqual(['one-more/0', 'one%2F0']);
+});
+
+test('a place that could overlap another use is refused', async () => {
+  const { held, open } = fakeCache();
+  for (const prefix of ['', '/', 'one/', '/one/two/', '/one/two', '//', '/../', '/a?b', '/一/'])
+    expect(() => resultStore({ prefix, cap: 1 }, open)).toThrow('保存先の名前');
+  // A single entry has no keys below it, and a use for many has no entry at its own path.
+  await expect(resultStore(studyStoreOptions, open).put('a', 1)).rejects.toThrow('保存キー');
+  await expect(resultStore({ prefix: '/one/', cap: 9 }, open).put('', 1)).rejects.toThrow(
+    '保存キー',
+  );
+  expect(held.size).toBe(0);
+});
+
+test('an entry stored before the shared core is read, replaced and deleted in place', async () => {
+  const { held, open } = fakeCache();
+  const store = resultStore(studyStoreOptions, open);
+  // As #364 wrote it: this path, a size and a digest, no time.
+  const before = await encodeArchive({ version: 1, kept: Float64Array.from([1.5]) });
+  held.set('/__local-step-archive', before);
+  expect(await store.read('')).toEqual({ version: 1, kept: Float64Array.from([1.5]) });
+  expect((await store.entries()).map((e) => e.key)).toEqual(['']);
+  await store.put('', { version: 1 });
+  expect([...held.keys()]).toEqual(['/__local-step-archive']);
+  expect(await store.read('')).toEqual({ version: 1 });
+  await store.remove();
+  expect(held.size).toBe(0);
 });
