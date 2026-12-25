@@ -102,6 +102,50 @@ describe('the consistency of a restored design record (#377)', () => {
     expect(failed.shapes).toEqual([{ code: 'not-reproduced', subject: g.id }]);
   });
 
+  it('counts only the evaluations that stand now, and tells superseded ones apart', () => {
+    const { record, resolved } = designRecordFixtures({ solved: true });
+    const g = record.generations.find((x) => evaluationHistory(record, resolved, x.id).current)!;
+    const current = evaluationHistory(record, resolved, g.id).current!;
+    const before = designRecordConsistency(record, here(record, resolved)).find(
+      (c) => c.id === 'evaluations',
+    )!;
+    expect(before.superseded).toBe(0);
+    // The same generation was evaluated earlier under other inputs: finished, and stale now.
+    const earlier: DesignRecord = {
+      ...record,
+      generations: record.generations.map((x) =>
+        x.id === g.id
+          ? {
+              ...x,
+              evaluations: [
+                { ...current, id: `${current.id}-earlier`, inputHash: 'other-inputs' },
+                ...x.evaluations,
+              ],
+            }
+          : x,
+      ),
+    };
+    expect(evaluationHistory(earlier, resolved, g.id).completed).toHaveLength(1);
+    const after = designRecordConsistency(earlier, here(earlier, resolved)).find(
+      (c) => c.id === 'evaluations',
+    )!;
+    expect(after.ok).toBe(true);
+    expect(after.count).toBe(before.count);
+    expect(after.superseded).toBe(1);
+    // With no evaluation that stands, the stale one is an issue and nothing is counted for it.
+    const only: DesignRecord = {
+      ...earlier,
+      generations: earlier.generations.map((x) =>
+        x.id === g.id ? { ...x, evaluations: x.evaluations.slice(0, 1) } : x,
+      ),
+    };
+    const stale = designRecordConsistency(only, here(only, resolved)).find(
+      (c) => c.id === 'evaluations',
+    )!;
+    expect(stale.issues).toEqual([{ code: 'stale', subject: g.id }]);
+    expect(stale.count).toBe(before.count! - 1);
+  });
+
   it('names an adoption whose CAD version is not saved here', () => {
     const { record, resolved } = designRecordFixtures({ solved: true });
     const g = record.generations.find(

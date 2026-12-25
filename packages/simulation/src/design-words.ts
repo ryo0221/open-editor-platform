@@ -171,7 +171,9 @@ export const consistencyWords = {
     base: 'この解析とこの CAD の記録で、基準の版が保存されています。',
     conditions: '解析は記録の基準と同じ CAD と条件を読んでいます。',
     shapes: (count: number) => `${count}世代の形状を作り直し、記録のハッシュと一致しました。`,
-    evaluations: (count: number) => `完了した評価${count}件は、いまの条件でも有効です。`,
+    evaluations: (count: number, superseded = 0) =>
+      `いまの条件で有効な評価は${count}件です。` +
+      (superseded ? `以前の条件での評価${superseded}件は、失効した履歴として残っています。` : ''),
     adoptions: (count: number) =>
       count ? `採用${count}件の CAD の版は、すべて保存されています。` : '採用の記録はありません。',
     draft: (applied: string | undefined) =>

@@ -7097,7 +7097,7 @@ test('say whether the saved design record fits the analysis and the CAD (#377)',
   await reads({}, 'G0');
   await details();
   await expect(item('shapes')).toContainText('2世代の形状を作り直し');
-  await expect(item('evaluations')).toContainText('完了した評価2件');
+  await expect(item('evaluations')).toContainText('いまの条件で有効な評価は2件です。');
   await expect(item('adoptions')).toContainText('採用の記録はありません');
 
   // G1 is adopted and the CAD saved as its second version: the adoption names a saved version,

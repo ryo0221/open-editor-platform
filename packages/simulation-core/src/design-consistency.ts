@@ -23,7 +23,7 @@ export type ConsistencyCheckId =
   | 'conditions'
   /** Every generation's shape is made again to the hash the record holds. */
   | 'shapes'
-  /** Every finished evaluation is still the current one of its generation. */
+  /** Every generation that was evaluated has an evaluation that stands under the conditions now. */
   | 'evaluations'
   /** Every recorded adoption names a CAD version that is saved here. */
   | 'adoptions'
@@ -38,8 +38,10 @@ export interface ConsistencyCheck {
   id: ConsistencyCheckId;
   ok: boolean;
   issues: ConsistencyIssue[];
-  /** What was looked at: generations, evaluations or adoptions. */
+  /** What was looked at: generations, evaluations that stand now, or adoptions. */
   count?: number;
+  /** `evaluations`: finished ones kept as history that no longer stand, beside one that does. */
+  superseded?: number;
   /** `draft`, when it fits: the generation whose shape the draft holds, if it is one. */
   applied?: string;
 }
@@ -83,10 +85,16 @@ export function designRecordConsistency(
     return cad.ok ? [] : [{ code: cad.reason, subject: g.id }];
   });
 
-  let finished = 0;
+  // Counted as standing: only the current evaluation of a generation. Finished ones made under
+  // other conditions stay stale history; beside a current one they are told apart, not passed.
+  let standing = 0;
+  let superseded = 0;
   const evaluations = record.generations.flatMap((g): ConsistencyIssue[] => {
     const history = evaluationHistory(record, resolved, g.id);
-    finished += history.completed.length + (history.current ? 1 : 0);
+    if (history.current) {
+      standing += 1;
+      superseded += history.completed.length;
+    }
     // Finished, and none of it stands under the conditions the record holds now.
     return !history.current && history.completed.length
       ? [{ code: history.outOfRange ? 'out-of-range' : 'stale', subject: g.id }]
@@ -113,7 +121,7 @@ export function designRecordConsistency(
     base,
     check('conditions', conditions),
     check('shapes', shapes, { count: made.length }),
-    check('evaluations', evaluations, { count: finished }),
+    check('evaluations', evaluations, { count: standing, superseded }),
     check('adoptions', adoptions, { count: adopted.length }),
     draft,
   ];

@@ -10,8 +10,9 @@ import { consistencyWords as words } from '@editor-platform/simulation/design-wo
 
 function holds(check: ConsistencyCheck): string {
   switch (check.id) {
-    case 'shapes':
     case 'evaluations':
+      return words.holds.evaluations(check.count ?? 0, check.superseded ?? 0);
+    case 'shapes':
     case 'adoptions':
       return words.holds[check.id](check.count ?? 0);
     case 'draft':
