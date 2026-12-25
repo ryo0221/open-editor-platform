@@ -122,6 +122,7 @@ def study(path, request, budget=50000):
         stepHash="sha256:" + hashlib.sha256(path.read_bytes()).hexdigest(),
         minimumMm=minimum,
         perFaceMm=fields,
+        conversionCheck=dict(mode="assumed", upperMm=None),
         requiredStepMm=threshold,
         normalDotMax=cosine,
         scope="Interior chords of one imported STEP solid. Bounds require the stated per-face displacement limits, unchanged topology and opposing pairs.",
@@ -132,6 +133,24 @@ def study(path, request, budget=50000):
     )
     try:
         patches = load_step(path)
+        if request.get("sourceStep") is not None:
+            from wall_source import compare
+
+            result["conversionCheck"] = dict(mode="unresolved", upperMm=None)
+            with tempfile.TemporaryDirectory() as root:
+                reference = compare(
+                    Path(root) / "reference.step",
+                    patches.solid,
+                    request["sourceStep"],
+                    fields["conversionMm"],
+                )
+            result["conversionCheck"] = reference
+            if not reference["withinAllowance"]:
+                result["unresolved"] = [
+                    "conversion allowance not verified",
+                    "whole solid",
+                ]
+                return result
         measures = sample(patches.solid, cosine)
         result["samples"] = measures
         best = measures["shortest"]

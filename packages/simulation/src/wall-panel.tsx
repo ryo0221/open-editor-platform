@@ -7,9 +7,19 @@ type WallResult = {
   measuredUpperMm: number | null;
   requiredStepMm: number;
   samples?: { count: number; shortest?: { faces: number[] } };
-  proof?: { pairs: number; patches?: number };
+  proof?: {
+    pairs: number;
+    patches?: number;
+    stoppedAt?: { face: number; depth: number; boxMm: [number, number][] }[];
+  };
   unresolved: string[];
   stepHash: string;
+  conversionCheck?: {
+    mode: string;
+    upperMm: number | null;
+    withinAllowance?: boolean;
+    faces?: unknown[];
+  };
 };
 
 export function WallPanel({
@@ -27,6 +37,7 @@ export function WallPanel({
     numericalMm: '0.0000001',
     manufacturingMm: '0',
   });
+  const [reference, setReference] = useState<File>();
   const [message, show] = useState('');
   const [result, set] = useState<WallResult>();
   const job = useRef<AbortController | undefined>(undefined);
@@ -54,17 +65,31 @@ export function WallPanel({
     job.current = controller;
     show('肉厚を検査中');
     try {
+      let sourceStep: string | undefined;
+      if (reference) {
+        if (!reference.size || reference.size > 4500000) throw Error();
+        const bytes = new Uint8Array(await reference.arrayBuffer());
+        if (controller.signal.aborted) return;
+        const chunks = [];
+        for (let i = 0; i < bytes.length; i += 8192)
+          chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+        sourceStep = btoa(chunks.join(''));
+      }
       const response = (await run(
         selected,
         {
           ...Object.fromEntries(Object.entries(fields).map(([key, v]) => [key, Number(v)])),
           oblique,
+          sourceStep,
         },
         controller.signal,
       )) as WallResult;
       if (job.current !== controller) return;
       if (
         !response.stepHash ||
+        (reference &&
+          response.status === 'conditional' &&
+          response.conversionCheck?.withinAllowance !== true) ||
         !Array.isArray(response.unresolved) ||
         !Number.isFinite(response.requiredStepMm)
       )
@@ -99,6 +124,20 @@ export function WallPanel({
           ))}
         </select>
       </label>
+      <label className="simulation-field">
+        変換前の参照STEP（任意、4.5 MB以下）
+        <input
+          type="file"
+          accept=".step,.stp"
+          onChange={(event) => {
+            clear();
+            setReference(event.currentTarget.files?.[0]);
+          }}
+        />
+      </label>
+      <p>
+        参照ファイルも検査時に送信します。凸多角形の平面を対応付け、読込頂点に基づく両方向の上限を検査します。曲面や対応不明の面は保留します。
+      </p>
       {(
         [
           ['minimumMm', '必要肉厚'],
@@ -153,6 +192,13 @@ export function WallPanel({
       <p role="status">{message}</p>
       {result && (
         <div>
+          <p>
+            {!reference
+              ? 'CAD変換誤差は入力値を仮定（参照なし）'
+              : result.conversionCheck?.upperMm == null
+                ? '変換前の面対応を確認できません'
+                : `変換差の上限 ${result.conversionCheck.upperMm.toPrecision(7)} mm（${result.conversionCheck.faces?.length} 面）・${result.conversionCheck.withinAllowance ? '入力公差内' : '入力公差を確認できないため保留'}`}
+          </p>
           <p>STEP上の必要厚さ {result.requiredStepMm} mm</p>
           <p>
             {result.status === 'conditional' &&
@@ -176,6 +222,12 @@ export function WallPanel({
             未評価領域 {result.unresolved.length ? result.unresolved.join('、') : 'なし'}
             {result.proof && <> · 比較 {result.proof.pairs} 組</>}
           </p>
+          {result.proof?.stoppedAt?.map((region, i) => (
+            <p key={i}>
+              検査停止位置 面 {region.face}、分割深さ {region.depth}、XYZ (mm){' '}
+              {region.boxMm.map(([a, b]) => `[${a}, ${b}]`).join(' ')}
+            </p>
+          ))}
           <a
             download="wall.json"
             href={

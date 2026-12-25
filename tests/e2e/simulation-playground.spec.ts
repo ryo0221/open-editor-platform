@@ -4403,6 +4403,9 @@ for (const conformal of ['chain', true, false])
           for (const label of ['CAD変換誤差', '数値誤差', '製造公差']) {
             await view.getByLabel(label + ' (mm)').fill('0.001');
           }
+          if (process.env.CAD_WALL_SOURCE) {
+            await view.getByLabel(/変換前の参照STEP/).setInputFiles(process.env.CAD_WALL_SOURCE);
+          }
           const input = view.getByLabel('必要肉厚 (mm)');
           for (const [value, expected] of [
             ['3.99', 'conditional'],
@@ -4418,11 +4421,28 @@ for (const conformal of ['chain', true, false])
               test.info().outputPath('wall-' + value + '.json'),
               JSON.stringify(data),
             );
+            if (process.env.CAD_WALL_SOURCE) {
+              expect(data.conversionCheck.faces).toHaveLength(6);
+              expect(data.conversionCheck.upperMm).toBeCloseTo(0.0005, 8);
+              expect(data.conversionCheck.withinAllowance).toBe(true);
+            }
             expect(data.measuredUpperMm).toBeCloseTo(4, 8);
             expect(data.status).toBe(expected);
             expect(data.conditionalLowerMm).toEqual(expected === 'conditional' ? 3.99 : null);
             if (expected === 'conditional')
               await view.screenshot({ path: test.info().outputPath('wall.png') });
+          }
+          if (process.env.CAD_WALL_SOURCE) {
+            await input.fill('3.99');
+            await view.getByLabel('CAD変換誤差 (mm)').fill('0.0001');
+            await view.getByText('STEPを送信して肉厚を検査').click();
+            await expect(view.getByText('全域の保証下限は未確定')).toBeVisible();
+            const url = await view.getByText('肉厚検査JSON').getAttribute('href');
+            const data = JSON.parse(decodeURIComponent(url!.split(',')[1]!));
+            expect(data.conversionCheck.withinAllowance).toBe(false);
+            expect(data.conditionalLowerMm).toBeNull();
+            await writeFile(test.info().outputPath('conversion-held.json'), JSON.stringify(data));
+            await view.screenshot({ path: test.info().outputPath('conversion-held.png') });
           }
           await panel.getByText('STEPの最小肉厚', { exact: true }).click();
           if (!process.env.CAD_SLIDE_CHECK) {

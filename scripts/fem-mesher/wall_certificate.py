@@ -912,9 +912,11 @@ def certify(
     cone_budget = [500000]
     nearest_budget = [50000]
     nearest = crossing = rings = projections = 0
+    current_pair = None
 
     def check(a, b):
-        nonlocal projections, incident, nearest
+        nonlocal projections, incident, nearest, current_pair
+        current_pair = (a, b)
         nonlocal annular, classified, count, excluded, exterior, void_pairs, crossing, rings
         count += 1
         if count > budget:
@@ -1086,7 +1088,25 @@ def certify(
                     continue
                 check(a, b)
     except ValueError as exc:
-        return dict(status="unresolved", reason=str(exc), pairs=count)
+        import math
+
+        regions = [
+            dict(
+                face=p.face,
+                depth=p.depth,
+                boxMm=[
+                    [
+                        math.nextafter(float(lo), -math.inf),
+                        math.nextafter(float(hi), math.inf),
+                    ]
+                    for lo, hi in p.box
+                ],
+            )
+            for p in current_pair or ()
+        ]
+        return dict(
+            status="unresolved", reason=str(exc), pairs=count, stoppedAt=regions
+        )
     return dict(
         status="certified",
         lowerMm=float(threshold),

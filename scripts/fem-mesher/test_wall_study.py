@@ -23,6 +23,41 @@ class Wall(unittest.TestCase):
         data.update(kwargs)
         return study(self.path, data, budget=20000)
 
+    def test_source_and_budget(self):
+        import base64
+
+        box = cq.Workplane().box(8, 4, 4).val()
+        box.exportStep(str(self.path))
+        source = self.path.with_name("reference.step")
+        box.translate((0.0005, 0, 0)).exportStep(str(source))
+        payload = base64.b64encode(source.read_bytes()).decode()
+        ok = self.measure(3.99, sourceStep=payload, conversionMm=0.001)
+        self.assertEqual(ok["status"], "conditional")
+        self.assertAlmostEqual(ok["conversionCheck"]["upperMm"], 0.0005)
+        self.assertEqual(len(ok["conversionCheck"]["faces"]), 6)
+        over = self.measure(3.99, sourceStep=payload, conversionMm=0.0001)
+        self.assertEqual(over["status"], "unresolved")
+        self.assertIsNone(over["conditionalLowerMm"])
+        limited = study(
+            self.path,
+            dict(
+                minimumMm=3.99,
+                conversionMm=0,
+                numericalMm=0,
+                manufacturingMm=0,
+                oblique=False,
+            ),
+            budget=0,
+        )
+        self.assertEqual(len(limited["proof"]["stoppedAt"]), 2)
+        self.assertIsNone(limited["conditionalLowerMm"])
+        cq.Workplane().sphere(2).val().exportStep(str(source))
+        bad = self.measure(
+            3.99, sourceStep=base64.b64encode(source.read_bytes()).decode()
+        )
+        self.assertEqual(bad["status"], "unresolved")
+        self.assertIsNone(bad["conditionalLowerMm"])
+
     def test_shell_and_allowances(self):
         for t in (0.2399, 0.24, 0.2401):
             box = cq.Workplane().box(10, 9, 8)
