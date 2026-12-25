@@ -648,6 +648,14 @@
 .design-compare-margin {
   display: block;
 }
+.design-compare-all tr[data-on-branch='false'] {
+  color: var(--muted, #667085);
+}
+.design-compare-refused {
+  margin: 0;
+  padding-left: 1.2em;
+  font-size: 0.85rem;
+}
 .design-compare-pick {
   font: inherit;
   font-weight: 600;
