@@ -10,6 +10,7 @@ import {
   displayMeasure,
   evaluationHistory,
   generationState,
+  historyEntries,
   historyLeaves,
   historyPath,
   historyWindow,
@@ -41,6 +42,7 @@ import {
 import {
   compareWords,
   generationSourceLabel,
+  historyWords,
   provenanceLabels,
   resultReasonText,
 } from './design-words';
@@ -131,6 +133,8 @@ export function DesignCompare({
       states,
       series,
       window,
+      // Every generation of the record, shown on this branch where it is on it.
+      entries: historyEntries(record, resolved, selection.leaf),
       issue: evaluationHistory(record, resolved, path[0].id).conditionsIssue,
     };
   }, [record, resolved, selection]);
@@ -162,7 +166,7 @@ export function DesignCompare({
     [record, selection, playing, onSelection, setPlaying],
   );
   if (!selection || !view) return <p className="simulation-note">世代がありません。</p>;
-  const { path, states, series, window, issue } = view;
+  const { path, states, series, window, entries, issue } = view;
   // A choice made by hand is kept: it stops the replay, which would move it at the next tick.
   const select = (next: DesignCompareSelection) => {
     setPlaying(false);
@@ -521,6 +525,83 @@ export function DesignCompare({
             })}
           </tbody>
         </table>
+      </div>
+
+      <div className="design-compare-scroll design-compare-all">
+        <p className="simulation-note">{historyWords.allNote}</p>
+        <table className="design-compare-levels design-compare-table" aria-label={historyWords.all}>
+          <thead>
+            <tr>
+              <th scope="col">世代</th>
+              <th scope="col">親</th>
+              <th scope="col">判定</th>
+              <th scope="col">状態</th>
+              <th scope="col">判断</th>
+              <th scope="col">理由</th>
+            </tr>
+          </thead>
+          <tbody>
+            {entries.map(({ generation: gen, state, leaf, decisions: made, reasons }) => {
+              const mark = verdictMark(state.current?.verdict ?? null);
+              const here = gen.id === selection.b ? 'b' : gen.id === selection.a ? 'a' : undefined;
+              return (
+                <tr
+                  key={gen.id}
+                  data-generation={gen.id}
+                  data-chosen={here}
+                  data-branch={leaf}
+                  data-on-branch={path.some((g) => g.id === gen.id)}
+                >
+                  <th scope="row">
+                    <button
+                      type="button"
+                      className="design-compare-pick"
+                      aria-pressed={here !== undefined}
+                      aria-label={historyWords.show(gen.id)}
+                      onClick={() =>
+                        select(
+                          leaf === selection.leaf
+                            ? { ...selection, b: gen.id }
+                            : { leaf, a: gen.parent ?? gen.id, b: gen.id },
+                        )
+                      }
+                    >
+                      {gen.id}
+                    </button>
+                    <small>{generationSourceLabel(gen)}</small>
+                  </th>
+                  <td>{gen.parent ?? '—'}</td>
+                  <td data-verdict={state.current?.verdict ?? 'none'}>
+                    {mark.mark} {mark.label}
+                  </td>
+                  <td data-state={state.kind} data-attempt={state.attempt}>
+                    {stateLabel(state)}
+                  </td>
+                  <td data-decisions={made.map((d) => d.action).join(' ')}>
+                    {made.map((d) => historyWords.decision[d.action]).join('、') || '—'}
+                  </td>
+                  <td>{reasons.map(resultReasonText).join('、') || '—'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {record.rejectedProposals.length > 0 && (
+          <>
+            <p className="simulation-note">{historyWords.refusedNote}</p>
+            <ul className="design-compare-refused" aria-label={historyWords.refused}>
+              {record.rejectedProposals.map((p, i) => (
+                <li key={i} data-proposer={p.proposer} data-parent={p.parent ?? ''}>
+                  {historyWords.refusedLine(
+                    p.proposer,
+                    p.parent,
+                    p.reasons.map(resultReasonText).join('、'),
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </div>
 
       <div className="design-compare-scroll">
