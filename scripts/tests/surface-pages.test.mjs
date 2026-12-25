@@ -30,3 +30,73 @@ test('STEP display retains full small fields and pages only matching elements of
   for (const i of [-1, 1.5, 12, '0']) assert.equal(host.get(preview.id, i), undefined);
   assert.equal(host.get('missing', 0), undefined);
 });
+
+test('audit uses the STEP host page store for the first oversized P2 surface', async (t) => {
+  const { roundingHost } = await import('../dev/round-host.mjs');
+  const { Readable } = await import('node:stream');
+  const routes = new Map();
+  const env = {
+    FEM_STEP_SERVICE: '1',
+    CAD_CONTROL_DIR: 'fixture',
+    SIMP_ROUND_ORIGIN: 'http://localhost',
+  };
+  for (const [key, value] of Object.entries(env)) {
+    const old = process.env[key];
+    process.env[key] = value;
+    t.after(() => {
+      if (old === undefined) delete process.env[key];
+      else process.env[key] = old;
+    });
+  }
+  let calls = 0;
+  const host = roundingHost((_, args, options, done) => {
+    calls++;
+    assert.ok(args.includes('--audit-control'));
+    const seq = (n) => Array.from({ length: 6001 * n }, (_, i) => i);
+    return {
+      stdin: {
+        on() {},
+        end() {
+          done(
+            null,
+            JSON.stringify({
+              mesh: 'audit',
+              surface: {
+                nodes: seq(18),
+                displacement: seq(18),
+                mises: seq(6),
+                principal: seq(6),
+                owners: seq(1),
+              },
+            }),
+          );
+        },
+      },
+    };
+  });
+  host.configureServer({ middlewares: { use: (path, fn) => routes.set(path, fn) } });
+  async function post(path, body) {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: env.SIMP_ROUND_ORIGIN },
+      socket: { remoteAddress: '127.0.0.1' },
+    });
+    let response;
+    await routes.get(path)(req, {
+      setHeader() {},
+      on() {},
+      end(text) {
+        response = JSON.parse(text);
+      },
+    });
+    return response;
+  }
+  const { surface } = await post('/__cad-audit', { displaySurface: true });
+  assert.equal(surface.nodes.length, 6001 * 9);
+  assert.equal(surface.preview.count, 6001);
+  const part = await post('/__step-study', { surfacePage: surface.preview.id, page: 1 });
+  assert.equal(part.mesh, 'audit');
+  assert.equal(part.first, 512);
+  assert.equal(part.nodes[0], 512 * 18);
+  assert.equal(calls, 1);
+});

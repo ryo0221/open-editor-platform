@@ -1,3 +1,4 @@
+import { runCheckNames } from '@editor-platform/simulation-core';
 import { resultDisplay } from './results';
 import { expect, test } from 'vitest';
 import { pickSample, coincident, sampleAt } from './sample-probe';
@@ -77,14 +78,25 @@ test('archive checks integrity, binding, solver and mesh before restoring typed 
       source: 'test',
     },
     run: {
+      status: { status: 'reference', reasons: ['test'], changes: {} },
       displayInputHash: 'input',
       studyId: 'static',
       builds: { kernel: 'STEP test', solver: 'NGSolve test', mesher: 'Gmsh test' },
       displaySource: full,
       levels: [
         {
-          metrics: { 'max-von-mises': 6, 'max-displacement': 1 },
-          boundaryAudit: { referenceHash: 'mesh' },
+          nodes: 6,
+          elements: 1,
+          settings: { size: 2, minSize: 1, grading: 1.5, order: 2, local: [] },
+          checks: runCheckNames.map((name) => ({ name, pass: true, detail: 'test' })),
+          trace: [0, 0, 0, 0, 1, 2, 3],
+          metrics: { 'reaction-force': 620, 'max-von-mises': 6, 'max-displacement': 1 },
+          boundaryAudit: {
+            referenceHash: 'mesh',
+            deviation: 0,
+            principalPoint: [0, 0, 0],
+            displacementPoint: [1, 1, 1],
+          },
         },
       ],
     },
@@ -107,8 +119,30 @@ test('archive checks integrity, binding, solver and mesh before restoring typed 
     undefined,
   );
   await corrupt(entry.run, undefined);
-  for (const missing of ['studyId', 'displayInputHash', 'builds', 'displaySource', 'levels'])
+  for (const missing of [
+    'status',
+    'studyId',
+    'displayInputHash',
+    'builds',
+    'displaySource',
+    'levels',
+  ])
     await corrupt({ ...entry.run, [missing]: undefined }, entry.values);
+  for (const change of [
+    { checks: undefined },
+    { checks: [] },
+    { settings: undefined },
+    { settings: {} },
+    { trace: undefined },
+    { trace: [0] },
+    { trace: [0, 0, 0, 0, NaN, 0, 0] },
+    { nodes: 0 },
+  ]) {
+    const broken = { ...entry.run, levels: [{ ...entry.run.levels[0], ...change }] };
+    await corrupt(broken, entry.values);
+    await corrupt({ ...entry.run, balancedTrial: broken }, entry.values);
+    await corrupt({ ...entry.run, boundaryTrials: [{ limit: 0.3, run: broken }] }, entry.values);
+  }
   for (const bad of [
     {},
     { ...full, sampling: {} },

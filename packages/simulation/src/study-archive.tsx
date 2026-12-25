@@ -1,3 +1,4 @@
+import { runCheckNames } from '@editor-platform/simulation-core';
 import { validStepSurface } from './step-surface';
 import { useRef, useEffect, useState } from 'react';
 import type { StudyRun } from './run';
@@ -22,6 +23,42 @@ export async function encodeStudy(entry: Entry) {
 }
 type Context = { inputHash: string; studyId: string };
 const present = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
+function validStepLevel(level: StudyRun['levels'][number]) {
+  const positive = (v: number) => Number.isFinite(v) && v > 0;
+  const vector = (v: unknown, n: number) =>
+    Array.isArray(v) && v.length === n && v.every(Number.isFinite);
+  if (!level) return false;
+  const { settings, checks, metrics, trace, boundaryAudit: a, nodes, elements } = level;
+  return (
+    Number.isSafeInteger(nodes) &&
+    nodes > 0 &&
+    Number.isSafeInteger(elements) &&
+    elements > 0 &&
+    settings &&
+    positive(settings.size) &&
+    positive(settings.minSize) &&
+    positive(settings.grading) &&
+    settings.order === 2 &&
+    Array.isArray(settings.local) &&
+    Array.isArray(checks) &&
+    checks.every(
+      (c) =>
+        c &&
+        runCheckNames.includes(c.name) &&
+        typeof c.pass === 'boolean' &&
+        typeof c.detail === 'string',
+    ) &&
+    runCheckNames.every((name) => checks.some((c) => c.name === name)) &&
+    vector(trace, 7) &&
+    present(a?.referenceHash) &&
+    Number.isFinite(a?.deviation) &&
+    vector(a?.principalPoint, 3) &&
+    vector(a?.displacementPoint, 3) &&
+    Number.isFinite(metrics?.['reaction-force']) &&
+    Number.isFinite(metrics?.['max-von-mises']) &&
+    Number.isFinite(metrics?.['max-displacement'])
+  );
+}
 function validateStudy(entry: Entry, context?: Context) {
   const r = entry.run;
   if (
@@ -70,16 +107,19 @@ function validateStudy(entry: Entry, context?: Context) {
       a.builds.mesher !== r.builds.mesher
     )
       throw Error('解析版またはスタディ不一致');
+    const status = a.status;
     if (
-      !Array.isArray(a.levels) ||
-      !a.levels.length ||
-      !a.levels.every(
-        (l) =>
-          present(l?.boundaryAudit?.referenceHash) &&
-          Number.isFinite(l.metrics?.['max-von-mises']) &&
-          Number.isFinite(l.metrics?.['max-displacement']),
-      )
+      !status ||
+      !['verified', 'reference', 'failed'].includes(status.status) ||
+      !Array.isArray(status.reasons) ||
+      !status.reasons.every((x) => typeof x === 'string') ||
+      !status.changes ||
+      typeof status.changes !== 'object' ||
+      Array.isArray(status.changes) ||
+      !Object.values(status.changes).every(Number.isFinite)
     )
+      throw Error('解析状態が不完全');
+    if (!Array.isArray(a.levels) || !a.levels.length || !a.levels.every(validStepLevel))
       throw Error('メッシュまたは解析結果が不完全');
     const mesh = a.levels.at(-1)!.boundaryAudit!.referenceHash;
     const f = a.displaySource;

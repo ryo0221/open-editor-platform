@@ -7,7 +7,7 @@ import { URL, fileURLToPath } from 'node:url';
 const script = fileURLToPath(new URL('../fem-mesher/round-auto.py', import.meta.url));
 const liveScript = fileURLToPath(new URL('../fem-mesher/graded-live.py', import.meta.url));
 const stepScript = fileURLToPath(new URL('../fem-mesher/study-step.py', import.meta.url));
-export function roundingHost() {
+export function roundingHost(runSolver = execFile) {
   const pages = surfacePages();
   let active = 0;
   const handle = async (req, res, live = false) => {
@@ -44,15 +44,15 @@ export function roundingHost() {
       if (active >= 2) return fail(429, '別の計算が実行中です');
 
       const body = Buffer.concat(chunks);
-      const request = live === 'step' ? JSON.parse(body.toString('utf8')) : null;
-      if (request?.surfacePage) {
+      const request = live === 'step' || audit ? JSON.parse(body.toString('utf8')) : null;
+      if (live === 'step' && request?.surfacePage) {
         const page = pages.get(request.surfacePage, request.page);
         if (!page) return fail(410, '詳細の保持期限切れ');
         return res.end(page);
       }
-      const bulk = request?.assembly?.bulkPhase;
+      const bulk = live === 'step' && request?.assembly?.bulkPhase;
       const sweep = bulk?.sweepMesh || bulk?.sweepSeries;
-      const child = execFile(
+      const child = runSolver(
         variant || wall || !live
           ? process.env.CAD_CONTROL_PYTHON || 'python3'
           : live

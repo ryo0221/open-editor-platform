@@ -258,13 +258,9 @@ export async function rejectIncompleteArchive(panel: Locator) {
     const cache = await caches.open('cae-results-v1');
     const key = '/__local-step-archive';
     const current = await (await cache.match(key))!.json();
-    const bytes = new TextEncoder().encode(
-      JSON.stringify({
-        version: 1,
-        binding: current.binding,
-        run: { builds: { kernel: 'STEP 1', solver: 'NGSolve 1' }, levels: [], displaySource: {} },
-      }),
-    );
+    delete current.run.status;
+    current.values.yieldMPa += 10;
+    const bytes = new TextEncoder().encode(JSON.stringify(current));
     const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))).join('-');
     await cache.put(
       key,
@@ -272,7 +268,7 @@ export async function rejectIncompleteArchive(panel: Locator) {
     );
   });
   await panel.getByText('解析結果を復元', { exact: true }).click();
-  await expect(panel).toContainText('入力またはスタディ不一致');
+  await expect(panel).toContainText('解析状態が不完全');
   await expect(strength).toHaveValue(value);
   expect(await panel.getByRole('link').getAttribute('href')).toBe(before);
   await expect(panel.getByRole('button', { name: '解析結果を3Dで確認' })).toBeVisible();
