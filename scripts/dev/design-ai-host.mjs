@@ -117,7 +117,12 @@ export async function designAiConnection(env = process.env) {
  * The service's request handler. `connect` gives the connection (made on first use, so a server
  * that never serves a design starts nothing).
  */
-export function createDesignAi({ connect, maxCalls = 200, bodyBytes = 200_000 }) {
+export function createDesignAi({
+  connect,
+  maxCalls = 200,
+  bodyBytes = 200_000,
+  hosts = ['localhost', '127.0.0.1', '[::1]'],
+}) {
   let made;
   let calls = 0;
   let busy = 0;
@@ -133,6 +138,15 @@ export function createDesignAi({ connect, maxCalls = 200, bodyBytes = 200_000 })
     // Only a page of this server, opened on this machine, may spend the key: the dev server
     // may listen on every interface.
     const origin = req.headers.origin;
+    // The name the page was opened under must be this machine's own: a page of another site
+    // whose name was made to resolve here (DNS rebinding) has that site's name as its Host.
+    let hostname;
+    try {
+      hostname = new URL(`http://${req.headers.host}`).hostname;
+    } catch {
+      hostname = '';
+    }
+    if (!hosts.includes(hostname)) return json(res, 403, { error: 'origin' });
     if (
       (origin &&
         origin !== `http://${req.headers.host}` &&

@@ -45,7 +45,13 @@ for (const { task, input } of tasks) {
   const started = Date.now();
   try {
     const output = await connection.complete({ ...request, task, input });
-    recording[task].push(output);
+    // A proposal is replayed by the number of proposals made before it: it keeps that place.
+    const at =
+      task === 'propose' && Number.isInteger(input?.proposalsMade)
+        ? input.proposalsMade
+        : recording[task].length;
+    while (recording[task].length < at) recording[task].push(null);
+    recording[task][at] = output;
     recording.calls.push({ task, ok: true, ms: Date.now() - started });
   } catch (e) {
     // The provider's message stays out of the file: it can name the account.

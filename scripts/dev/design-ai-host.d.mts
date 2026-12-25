@@ -26,5 +26,7 @@ export function createDesignAi(options: {
     | { connection?: DesignAiConnection; reason?: string };
   maxCalls?: number;
   bodyBytes?: number;
+  /** The names this server may be opened under (default: this machine's own). */
+  hosts?: string[];
 }): { handle(req: IncomingMessage, res: ServerResponse, next: () => void): Promise<void> };
 export function designAiHost(options?: { env?: Record<string, string | undefined> }): Plugin;

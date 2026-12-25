@@ -144,9 +144,24 @@ test('design AI Host: only a page of this server on this machine may ask, with b
     await post(service, body, { remote: '192.168.1.20' }),
     await call(service, { path: '/__design-ai/status', remote: '192.168.1.20' }),
   ];
+  // A page of another site whose name resolves to this machine (DNS rebinding): its Origin and
+  // Host agree with each other, but the name is not this machine's.
+  refused.push(
+    await call(service, {
+      method: 'POST',
+      path: '/__design-ai/complete',
+      body: JSON.stringify(body),
+      headers: {
+        host: 'rebound.example:5173',
+        origin: 'http://rebound.example:5173',
+        'content-type': 'application/json',
+      },
+    }),
+    await call(service, { path: '/__design-ai/status', headers: { host: 'rebound.example:5173' } }),
+  );
   assert.deepEqual(
     refused.map((r) => r.status),
-    [403, 403, 403, 403, 403],
+    [403, 403, 403, 403, 403, 403, 403],
   );
   assert.equal((await post(service, '{')).status, 400);
   assert.equal((await post(service, { task: 'other', input: {} })).body.error, 'invalid-task');
