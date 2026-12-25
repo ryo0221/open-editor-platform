@@ -736,6 +736,9 @@ export function IndependentPanel({
           {runner.cadControl && result.comparisons && !result.joint && (
             <CadControl
               frames={frames}
+              doc={doc}
+              study={study}
+              values={values}
               key={result.input}
               editor={result}
               post={runner.cadControl}

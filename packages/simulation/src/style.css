@@ -909,3 +909,112 @@
 .result-transport input[type='range'] { width: 100%; margin: 0; min-height: 24px; }
 .result-transport > div { display: flex; gap: 3px; flex-wrap: wrap; }
 .result-transport > div > :is(button,select) { padding: 3px; flex: 1 0 auto; min-width: 28px; min-height: 34px; font-size: 13px; }
+/* The three STEP series (docs/cad-step-series.md). Categorical slots 1–3, with a shape each. */
+.step-series,
+.step-series-run {
+  --step-reference: #257de0;
+  --step-sensitivity: #f47230;
+  --step-independent: #00b894;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+.step-series-scroll {
+  min-width: 0;
+  overflow-x: auto;
+}
+.step-series-scroll caption {
+  text-align: left;
+}
+.step-series-scroll th[scope='row'],
+.step-series-scroll td {
+  min-width: 5.5em;
+}
+/* Four short columns: the reason for a hold is readable without scrolling. */
+.step-series-scroll .step-series-safety :is(th, td) {
+  min-width: 4em;
+  overflow-wrap: anywhere;
+}
+/* The name of the row stays in view while the numbers scroll. */
+.step-series-scroll tr > :first-child {
+  position: sticky;
+  left: 0;
+  background: var(--surface, #fff);
+}
+.step-series-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 10px;
+}
+.step-series-chart {
+  margin: 0;
+  min-width: 0;
+}
+.step-series-chart figcaption,
+.step-series-readout,
+.step-series-legend {
+  font-size: 0.8rem;
+}
+.step-series-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: manipulation;
+}
+.step-series-legend,
+.step-series-readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0;
+}
+.step-series-band {
+  fill: var(--muted, #667085);
+  opacity: 0.12;
+}
+.step-series-band-key {
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  background: var(--muted, #667085);
+  opacity: 0.25;
+}
+.step-series-cross {
+  stroke: var(--muted, #667085);
+  stroke-dasharray: 3 3;
+}
+.step-series-line {
+  fill: none;
+  stroke-width: 2;
+}
+.step-series-line[data-series='sensitivity'] {
+  stroke-dasharray: 6 3;
+}
+.step-series-mark {
+  stroke: var(--surface, #fff);
+  stroke-width: 1.5;
+}
+.step-series-key {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+}
+[data-series='reference'] {
+  --step-colour: var(--step-reference);
+}
+[data-series='sensitivity'] {
+  --step-colour: var(--step-sensitivity);
+}
+[data-series='independent'] {
+  --step-colour: var(--step-independent);
+}
+.step-series-line[data-series] {
+  stroke: var(--step-colour);
+}
+.step-series-mark[data-series] {
+  fill: var(--step-colour);
+}
+.step-series-key[data-series] {
+  background: var(--step-colour);
+}
