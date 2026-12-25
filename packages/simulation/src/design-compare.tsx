@@ -46,7 +46,8 @@ import {
   provenanceLabels,
   resultReasonText,
 } from './design-words';
-import { DesignCompare3D } from './design-compare-3d';
+import { DesignCompare3D, missingSentence } from './design-compare-3d';
+import { DesignReplay3D } from './design-replay-3d';
 import { DesignDecisions, type DesignDecisionPorts } from './design-decision';
 import { DesignReplay } from './design-replay';
 import type { GenerationViewSource } from './design-view';
@@ -101,6 +102,8 @@ export function DesignCompare({
   const [side, setSide] = useState<'a' | 'b'>('b');
   // Shown large, over the page: the same comparison with room for the two shapes. View state only.
   const [wide, setWide] = useState(false);
+  // #375: the branch in one 3D view, a frame per generation, in place of the two panes.
+  const [single, setSingle] = useState(false);
   useEffect(() => {
     if (!wide) return;
     const close = (e: globalThis.KeyboardEvent) => {
@@ -191,6 +194,19 @@ export function DesignCompare({
     <section className="design-compare" aria-label="世代の比較" data-wide={wide || undefined}>
       {view3d && (
         <div className="design-compare-size">
+          <div className="design-compare-layout" role="radiogroup" aria-label={compareWords.layout}>
+            {[false, true].map((one) => (
+              <label key={String(one)}>
+                <input
+                  type="radio"
+                  name="design-compare-layout"
+                  checked={single === one}
+                  onChange={() => setSingle(one)}
+                />
+                {one ? compareWords.single : compareWords.pair}
+              </label>
+            ))}
+          </div>
           <button type="button" aria-pressed={wide} onClick={() => setWide(!wide)}>
             {wide ? compareWords.narrow : compareWords.wide}
           </button>
@@ -268,7 +284,21 @@ export function DesignCompare({
         />
       )}
 
-      {view3d && (
+      {view3d && single && (
+        <DesignReplay3D
+          record={record}
+          resolved={resolved}
+          recordId={view3d.recordId}
+          recordVersion={view3d.recordVersion}
+          source={view3d.source}
+          // The frames are the generations the charts draw: the whole branch up to their limit.
+          path={window.shown}
+          index={window.shown.findIndex((g) => g.id === selection.b)}
+          layout={wide ? 'wide' : 'panel'}
+          missingText={missingSentence}
+        />
+      )}
+      {view3d && !single && (
         <DesignCompare3D
           comparable={compared.comparable}
           record={record}

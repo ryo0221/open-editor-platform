@@ -133,6 +133,26 @@ export const historyWords = {
 export const compareWords = {
   wide: '大きく表示',
   narrow: '元の大きさに戻す',
+  layout: '3Dの見せ方',
+  pair: '2世代を並べる',
+  single: '1つの3Dで再生',
+} as const;
+
+/** #375: one branch replayed in one 3D view. */
+export const replay3dWords = {
+  region: '1つの3Dでの再生',
+  viewport: (generation: string) => `${generation} の3D（再生）`,
+  frame: (at: number, of: number) => `コマ ${at}/${of}`,
+  display: '再生の表示',
+  speed: '再生速度',
+  loading: (done: number, of: number) => `形状を読み込み中…（${done}/${of}）`,
+  noShape: '表示できる形状がありません。',
+  noFields: 'この世代には応力・変形の結果がありません。',
+  synthetic: '3Dの資料は合成です。形と場は表示用に作ったもので、解析の結果ではありません。',
+  sameRange: 'すべてのコマで同じ色の範囲・同じ変形倍率',
+  deformed: (scale: string) => `変形 ×${scale}`,
+  undeformed: '変形 ×0（形は動かしません）',
+  note: 'コマは記録にある世代そのものです。世代の間の形や値は作っていません。再生は表示だけで、記録にも CAD にも書きません。',
 } as const;
 
 export const recordFileWords = {

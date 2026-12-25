@@ -4,6 +4,7 @@
  * Replay is view state only. It sends no command to a CAD session and writes nothing to the
  * record; the 3D beside it is made from the base version, never from the draft being edited.
  */
+import { useState } from 'react';
 import { usePlaybackClock } from './result-timeline';
 import {
   evaluationHistory,
@@ -15,7 +16,10 @@ import {
   type ResolvedDesignInputs,
 } from '@editor-platform/simulation-core';
 import { stateLabel, verdictMark } from './design-chart';
-import { generationSourceLabel, resultReasonText } from './design-words';
+import { generationSourceLabel, replay3dWords, resultReasonText } from './design-words';
+
+/** The speeds of the shared result timeline. */
+const speeds = [0.5, 1, 2, 4];
 
 /** The default pause between generations while playing. */
 export const replayIntervalMs = 2000;
@@ -37,7 +41,8 @@ export function DesignReplay({
   intervalMs?: number;
 }) {
   const { playing, index } = state;
-  const reduced = usePlaybackClock(playing, dispatch, intervalMs);
+  const [speed, setSpeed] = useState(1);
+  const reduced = usePlaybackClock(playing, dispatch, intervalMs / speed);
   const g = path[Math.min(index, path.length - 1)];
   if (!g) return null;
   const last = path.length - 1;
@@ -50,6 +55,7 @@ export function DesignReplay({
       aria-label="履歴の再生"
       data-index={index}
       data-playing={playing}
+      data-speed={speed}
     >
       <div className="design-replay-controls" role="group" aria-label="再生の操作">
         <button type="button" onClick={() => dispatch({ type: 'previous' })} disabled={index <= 0}>
@@ -85,6 +91,17 @@ export function DesignReplay({
             ))}
           </select>
         </label>
+        <select
+          aria-label={replay3dWords.speed}
+          value={speed}
+          onChange={(e) => setSpeed(+e.currentTarget.value)}
+        >
+          {speeds.map((s) => (
+            <option key={s} value={s}>
+              {s}×
+            </option>
+          ))}
+        </select>
       </div>
       {reduced && (
         <p className="simulation-note" role="note">

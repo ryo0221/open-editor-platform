@@ -7257,6 +7257,187 @@ test('say whether the saved design record fits the analysis and the CAD (#377)',
   expect(errors).toEqual([]);
 });
 
+// #375 (comparison-history-guide.md, 1つの3Dで再生): the branch solved here is replayed in one 3D
+// view: the initial design (unmet), the improved one (passes) and one that cannot be evaluated
+// (mesh quality). Each frame is a recorded generation with its own shape, field, values, verdict
+// and reasons; the camera and the colour range are the same in every frame, also after the user
+// turned the view. Replay writes nothing. The same at 390 px.
+test('replay the solved branch in one 3D view, a frame per generation (#375)', async ({ page }) => {
+  test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
+  test.setTimeout(1_800_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const { surface, record } = await bracketAnalysis(page);
+  await confirmBracketRequirement(surface, record, '2');
+  await surface.getByRole('tab', { name: '設計実行' }).click();
+  const run = surface.locator('.design-run');
+  await run.getByRole('button', { name: '初期案を作って評価' }).click();
+  await expect(run.getByRole('status', { name: '設計実行の結果' })).toHaveText(
+    '実行が終わりました。',
+    { timeout: 600_000 },
+  );
+  const rows = run.getByRole('table', { name: '世代と評価' }).locator('tbody tr');
+  // G1 passes; G2 stops at the mesh-quality check and has no values.
+  const added = [
+    { id: 'G1', shape: [6, 4, 2], verdict: '適合' },
+    { id: 'G2', shape: [4, 4, 2], verdict: '解析失敗' },
+  ];
+  for (const [n, g] of added.entries()) {
+    await run.getByLabel('板厚 の寸法').fill(String(g.shape[0]));
+    await run.getByLabel('リブ厚 の寸法').fill(String(g.shape[1]));
+    await run.getByLabel('隅R の寸法').fill(String(g.shape[2]));
+    await run.getByRole('button', { name: '世代を足す' }).click();
+    await expect(rows).toHaveCount(n + 2, { timeout: 120_000 });
+    await run.getByRole('button', { name: '実行・再開' }).click();
+    await expect(rows.nth(n + 1)).toContainText(g.verdict, { timeout: 600_000 });
+    await expect(run.getByRole('button', { name: '実行・再開' })).toBeEnabled({ timeout: 60_000 });
+  }
+  type Kept = { designRecord: { versions: { content: DesignRecord }[] } };
+  const stored = async () => {
+    const held = (await nativeArtifact(page)) as unknown as Kept;
+    return {
+      versions: held.designRecord.versions.length,
+      record: held.designRecord.versions.at(-1)!.content,
+    };
+  };
+  const before = await stored();
+  const measured = (id: string, metric: 'mass' | 'max-displacement' | 'yield-safety-factor') =>
+    before.record.generations.find((g) => g.id === id)!.evaluations.at(-1)!.measures[metric].value;
+
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  const view = surface.getByRole('region', { name: '世代の比較' });
+  await view.getByRole('radio', { name: '1つの3Dで再生' }).check();
+  const replay3d = view.getByRole('region', { name: '1つの3Dでの再生' });
+  const frame = replay3d.locator('.design-replay-frame');
+  const viewport = frame.locator('.simulation-viewport');
+  const controls = view.getByRole('region', { name: '履歴の再生' });
+  const step = controls.locator('.design-replay-step');
+  const legend = replay3d.locator('.design-compare-legend');
+  // The two panes are gone: one view holds the branch.
+  await expect(view.getByRole('region', { name: '2世代の3D比較' })).toHaveCount(0);
+  await expect(replay3d).toHaveAttribute('data-frames', '3');
+  await expect(replay3d).toHaveAttribute('data-ready', 'true', { timeout: 300_000 });
+
+  const camera = async () => ({
+    position: await viewport.getAttribute('data-view-position'),
+    target: await viewport.getAttribute('data-view-target'),
+    scale: Number(await viewport.getAttribute('data-px-per-mm')),
+  });
+  const range = async () => [
+    await legend.locator('[data-range-lo]').getAttribute('data-range-lo'),
+    await legend.locator('[data-range-hi]').getAttribute('data-range-hi'),
+  ];
+  /** One frame: the generation, what is drawn, its values as recorded, its reasons beside it. */
+  const shows = async (index: number, id: string, verdict: string, shown: 'fields' | 'shape') => {
+    await expect(replay3d).toHaveAttribute('data-index', String(index));
+    await expect(frame).toHaveAttribute('data-generation', id);
+    await expect(frame.locator('[data-frame]')).toHaveText(`コマ ${index + 1}/3`);
+    await expect(frame.locator('[data-verdict]')).toHaveAttribute('data-verdict', verdict);
+    await expect(frame).toHaveAttribute('data-shown', shown, { timeout: 120_000 });
+    for (const metric of ['mass', 'max-displacement', 'yield-safety-factor'] as const) {
+      const value = measured(id, metric);
+      const cell = frame.locator(`[data-measure="${metric}"]`);
+      if (value === null) {
+        await expect(cell).not.toHaveAttribute('data-value');
+        await expect(cell.locator('dd')).toHaveText('—');
+      } else await expect(cell).toHaveAttribute('data-value', String(value));
+    }
+    // The replay's own step, the selectors and the 3D are on the same generation.
+    await expect(step).toHaveAttribute('data-generation', id);
+    await expect(view.getByLabel('比較先の世代')).toHaveValue(id);
+  };
+  const picture = async () =>
+    (await viewport.locator('canvas').first().screenshot()).toString('base64');
+
+  // From the first frame, by hand.
+  await controls.getByLabel('再生する世代').selectOption('G0');
+  await shows(0, 'G0', 'fail', 'fields');
+  await expect(legend).toHaveAttribute('data-scalar', /.+/);
+  await expect.poll(async () => (await camera()).scale).toBeGreaterThan(0);
+  const fitted = await camera();
+  const colours = await range();
+  const first = await picture();
+  await controls.getByRole('button', { name: '次の世代' }).click();
+  await shows(1, 'G1', 'pass', 'fields');
+  // The improved design: its changed dimensions and their reasons, beside its shape.
+  const changes = step.getByRole('table', { name: '変更した寸法' });
+  await expect(changes.locator('tr', { hasText: '板厚' })).toContainText('6');
+  await expect(changes.locator('tr', { hasText: 'リブ厚' })).toContainText('4');
+  // Another shape under the same camera and the same colours.
+  expect(await camera()).toEqual(fitted);
+  expect(await range()).toEqual(colours);
+  await expect.poll(picture).not.toBe(first);
+  await controls.getByRole('button', { name: '次の世代' }).click();
+  // The one that could not be evaluated is a frame too: its shape, and why there is no result.
+  await shows(2, 'G2', 'error', 'shape');
+  await expect(step.locator('[data-field="reasons"]')).toContainText('メッシュ');
+  expect(await camera()).toEqual(fitted);
+  expect(await range()).toEqual(colours);
+
+  // The user's own view is kept through steps and play.
+  await viewport.scrollIntoViewIfNeeded();
+  const box = (await viewport.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 25, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await camera()).position).not.toBe(fitted.position);
+  const turned = await camera();
+  await controls.getByRole('button', { name: '前の世代' }).click();
+  await shows(1, 'G1', 'pass', 'fields');
+  expect(await camera()).toEqual(turned);
+
+  // Played from the root at four times the speed: every generation is passed in order, and it
+  // stops on the last one. The frames are kept as pictures (for the PR, not for Git).
+  await controls.getByLabel('再生する世代').selectOption('G0');
+  await shows(0, 'G0', 'fail', 'fields');
+  await controls.getByLabel('再生速度').selectOption('4');
+  await replay3d.scrollIntoViewIfNeeded();
+  const seen: string[] = [];
+  const shot = async (name: string) => {
+    seen.push((await frame.getAttribute('data-generation'))!);
+    await replay3d.screenshot({ path: test.info().outputPath(`replay-${name}.png`) });
+  };
+  await shot('0');
+  await controls.getByRole('button', { name: '再生', exact: true }).click();
+  await expect(controls).toHaveAttribute('data-playing', 'true');
+  await expect(frame).toHaveAttribute('data-generation', 'G1', { timeout: 10_000 });
+  await shot('1');
+  await expect(frame).toHaveAttribute('data-generation', 'G2', { timeout: 10_000 });
+  await shot('2');
+  await expect(controls).toHaveAttribute('data-playing', 'false');
+  expect(seen).toEqual(['G0', 'G1', 'G2']);
+  await shows(2, 'G2', 'error', 'shape');
+  expect(await camera()).toEqual(turned);
+  expect(await range()).toEqual(colours);
+
+  // Replay wrote nothing: the record is the version it was, with the same content.
+  expect(await stored()).toEqual(before);
+
+  // Shown large, and on a narrow screen.
+  await controls.getByLabel('再生する世代').selectOption('G1');
+  await view.getByRole('button', { name: '大きく表示' }).click();
+  await expect(view).toHaveAttribute('data-wide', 'true');
+  await shows(1, 'G1', 'pass', 'fields');
+  await page.screenshot({ path: test.info().outputPath('design-replay-3d-wide.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shows(1, 'G1', 'pass', 'fields');
+  await controls.getByRole('button', { name: '前の世代' }).click();
+  await shows(0, 'G0', 'fail', 'fields');
+  await controls.getByRole('button', { name: '次の世代' }).click();
+  await shows(1, 'G1', 'pass', 'fields');
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+  ).toBe(true);
+  await view.evaluate((el) => el.scrollTo(0, 0));
+  await page.screenshot({ path: test.info().outputPath('design-replay-3d-wide-mobile.png') });
+  await view.getByRole('button', { name: '元の大きさに戻す' }).click();
+  await replay3d.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('design-replay-3d-mobile.png') });
+  expect(await stored()).toEqual(before);
+  expect(errors).toEqual([]);
+});
+
 // #310 (comparison-history-guide.md, 記録を書き出す・読み込む): the record solved here is written
 // to a file and read back. The same file changes nothing, a file whose content was changed is
 // refused, and a record of 66 generations is saved as the next version: the list holds all of
