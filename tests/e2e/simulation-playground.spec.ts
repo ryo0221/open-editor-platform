@@ -6943,7 +6943,8 @@ async function lightenAtSafetyFactor3(page: Page, shot: 'desktop' | 'mobile') {
   expect(table[4]![6]).toBe('—');
   expect(factor(5)).toBeLessThan(3);
   expect(table[6]![6]).toBe('—');
-  expect(factor(7)).toBeLessThan(3);
+  // G7 measures 2.996: short of 3 by the record's own number, shown as 3.00 at two decimals.
+  expect(factor(7)).toBeLessThanOrEqual(3);
   expect(table[7]![1]).toBe('6.897 / 3.475 / 2.725');
   for (const i of [0, 1, 2, 3, 5, 7]) expect(Number(table[i]![5])).toBeLessThan(0.5);
   await page.screenshot({
@@ -6976,6 +6977,7 @@ async function lightenAtSafetyFactor3(page: Page, shot: 'desktop' | 'mobile') {
     ['evaluated', 'fail', 'solved'],
   ]);
   for (const i of [2, 3]) expect(last(i).run?.status).toBe('verified');
+  expect(last(7).measures['yield-safety-factor'].value!).toBeLessThan(3);
 
   // The history offers the lighter passing generation for adoption, and not the held one.
   await surface.getByRole('tab', { name: '設計履歴' }).click();
