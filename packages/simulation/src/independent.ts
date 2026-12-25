@@ -1,3 +1,4 @@
+import { rotateVector } from '@editor-platform/cad-core';
 import {
   runCheckNames,
   simulationInputHash,
@@ -498,12 +499,30 @@ export function stepControlInput(editor: ReturnType<typeof independentAssessment
   const { builds, material, loads, constraints, levels } = editor;
   const placement = levels.at(-1)?.boundaryAudit?.placement;
   if (!placement) throw Error('基準STEPの配置を確認できません');
+  const { rotation: q, translation } = placement;
+  if (
+    q.length !== 4 ||
+    translation.length !== 3 ||
+    ![...q, ...translation].every(Number.isFinite) ||
+    Math.abs(Math.hypot(...q) - 1) >= 1e-7
+  )
+    throw Error('基準STEPの配置が不正です');
+  // The solver resolves face centres in world coordinates. Area and world force stay fixed.
+  const face = (x: number) => [
+    ...rotateVector([q[0]!, q[1]!, q[2]!, q[3]!], [x, 10, 10]).map((v, i) => v + translation[i]!),
+    400,
+  ];
+  const actions = [
+    { id: 'support', kind: 'fixed', faces: [face(0)] },
+    { id: 'pull', kind: 'force', faces: [face(60)], value: [620, 0, 0] },
+  ];
   return {
     builds,
     material,
     loads,
     constraints,
     placement,
+    actions,
     levels: levels.map(({ settings }) => ({ settings })),
   };
 }

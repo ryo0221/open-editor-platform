@@ -26,10 +26,6 @@ type Correspondence = {
   correspondenceLowerMm: number;
   trimAllowanceMm: number;
 };
-const controlActions = [
-  { id: 'support', kind: 'fixed', faces: [[0, 10, 10, 400]] },
-  { id: 'pull', kind: 'force', faces: [[60, 10, 10, 400]], value: [620, 0, 0] },
-];
 const variants = {
   reference: '基準',
   shrink05: '収縮 0.05',
@@ -114,7 +110,7 @@ export function CadControl({
           displacementOrder: 2,
           tolerance: 1e-9,
           iterations: 10000,
-          actions: controlActions,
+          actions: input.actions,
         },
         job.signal,
       )) as Row & { surface: unknown; solver: string; mesher: string; applied: number[] };
@@ -258,7 +254,7 @@ export function CadControl({
               tolerance: 1e-9,
               iterations: 10000,
               displacementOrder: cubic ? 3 : 2,
-              actions: controlActions,
+              actions: input.actions,
             },
             job.signal,
           )) as Row;
