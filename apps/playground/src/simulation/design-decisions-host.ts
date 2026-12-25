@@ -74,7 +74,7 @@ export async function writeAdoption(
     confirmed(): DesignRecord | undefined;
     /** The record as the page holds it now; nothing once it cannot be written. */
     read(): DesignRecord | undefined;
-    save(record: DesignRecord): Promise<boolean>;
+    save(record: DesignRecord, from: DesignRecord): Promise<boolean>;
     at(): string;
   },
 ): Promise<boolean> {
@@ -85,7 +85,7 @@ export async function writeAdoption(
   const next = adoptionRecorded(now, cadAfter)
     ? now
     : recordAdoption(now, { ...pending, cadAfter, actor: null, at: ports.at() });
-  return ports.save(next);
+  return ports.save(next, now);
 }
 const recheckMs = 2000;
 const retryMs = 6000;
@@ -99,7 +99,7 @@ const retryMs = 6000;
 export function useDesignDecisions(host: {
   /** The saved record and its inputs as they are now; nothing once they cannot be written. */
   read(): { record: DesignRecord; resolved: ResolvedDesignInputs } | undefined;
-  save(record: DesignRecord): Promise<boolean>;
+  save(record: DesignRecord, from: DesignRecord | undefined): Promise<boolean>;
   /** Solves a candidate; left out while the analysis cannot run. */
   solve?: DesignRunPorts['solve'];
   /** Receives a re-evaluation's solved run, for the Host to keep its fields. */
@@ -152,7 +152,7 @@ export function useDesignDecisions(host: {
         const done = await writeAdoption(waiting, settled.cadAfter, {
           confirmed: () => storedDesignRecord(written(analysisId)),
           read: () => now.current.read()?.record,
-          save: (record) => now.current.save(record),
+          save: (record, from) => now.current.save(record, from),
           at: () => new Date().toISOString(),
         });
         if (!done) throw Error('not-saved');
@@ -236,7 +236,7 @@ export function useDesignDecisions(host: {
             void runDesignGenerations(
               {
                 read: () => now.current.read(),
-                save: (record) => now.current.save(record),
+                save: (record, from) => now.current.save(record, from),
                 solve: (candidate, stop, say) => now.current.solve!(candidate, stop, say),
                 solved: (...run) => now.current.solved?.(...run),
                 id: () => `E-${crypto.randomUUID()}`,
@@ -295,7 +295,9 @@ export function useDesignDecisions(host: {
           actor: null,
           at: new Date().toISOString(),
         });
-        return (await now.current.save(next)) ? { ok: true } : { ok: false, reason: 'not-saved' };
+        return (await now.current.save(next, at.record))
+          ? { ok: true }
+          : { ok: false, reason: 'not-saved' };
       },
     }),
     [draft, running, notice, available, pending],

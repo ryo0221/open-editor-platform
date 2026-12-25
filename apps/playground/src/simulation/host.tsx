@@ -9,7 +9,7 @@ import {DesignTabs} from './design-tabs';
 import {DesignRunPanel,designSolvePort} from './design-run-panel';
 import {designVolumes} from './design-runner';
 import {designFieldStore} from './design-fields';
-import {saveDesignRecord,storedDesignRecord, designAnalysisVersion} from './design-requirement';
+import {saveDesignRecord,updateDesignRecord,storedDesignRecord, designAnalysisVersion} from './design-requirement';
 import {StoredDesignHistory} from './design-history-stored';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cadContentHash, type CadDocument } from '@editor-platform/cad-core';
@@ -504,11 +504,15 @@ export default function SimulationHost({
         mesher:{...mesher,moduleUrl:new URL(mesher.moduleUrl,location.href).href,wasmUrl:new URL(mesher.wasmUrl,location.href).href}
        };
        designRequest.current=designRun;
-       const saveDesign=(next:DesignRecord)=>saveDesignRecord({record,canEdit:()=>!readOnlyNow.current,persist:persistRecord},next);
+       // Every panel writes the design record through these two: a save names the record it was made from, an update is made on the record as it is.
+       const designPorts={record,canEdit:()=>!readOnlyNow.current,persist:persistRecord};
+       const saveDesign=(next:DesignRecord,from:DesignRecord|undefined)=>saveDesignRecord(designPorts,next,from);
+       const updateDesign=(change:(latest:DesignRecord|undefined)=>DesignRecord|undefined)=>updateDesignRecord(designPorts,change);
+       const loadDesign=()=>readOnlyNow.current?undefined:storedDesignRecord(record());
        // #304: one part of the design side at a time; #306 and the history add their tabs here.
        return <DesignTabs tabs={[{id:'requirement',label:'設計要求',content:()=>
         <DesignRequirementPanel key={['design',hash,study.id,designImports].join('/')} base={base} study={study} stored={design}
-         save={saveDesign} extractors={designAi.extractors}/>},
+         load={loadDesign} save={saveDesign} update={updateDesign} extractors={designAi.extractors}/>},
         {id:'run',label:'設計実行',content:()=><DesignRunPanel base={base} stored={design} assets={assets}
          load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())}
          save={saveDesign} volumes={designVolumesKept} onVolumes={()=>setVolumesTick(t=>t+1)} lock={designLockPort}

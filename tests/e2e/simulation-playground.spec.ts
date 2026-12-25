@@ -5413,6 +5413,8 @@ async function confirmBracketRequirement(
   safetyFactor?: string,
   /** The reader chosen under 抽出の方法 (the rule reader when not given). */
   method?: string,
+  /** The state shown once saved (the first confirmation when not given). */
+  state: string | RegExp = '確認済み（要求 REQ-1・第 1 版）',
 ) {
   await surface.getByRole('tab', { name: '設計要求' }).click();
   const panel = surface.locator('.design-requirement');
@@ -5429,9 +5431,7 @@ async function confirmBracketRequirement(
     0,
   );
   await panel.getByRole('button', { name: '確認して保存' }).click();
-  await expect(panel.getByRole('status', { name: '設計要求の状態' })).toHaveText(
-    '確認済み（要求 REQ-1・第 1 版）',
-  );
+  await expect(panel.getByRole('status', { name: '設計要求の状態' })).toHaveText(state);
 }
 
 // #306 (docs/autonomous-design/execution-design.md §5): the confirmed requirement of the bracket
@@ -5745,6 +5745,44 @@ test('read the requirement and take proposals through the Host AI service (AI Ho
   expect(late.requirement.confirmation).toBeFalsy();
   expect(late.generations.map((g) => g.id)).toEqual(['G0', 'G1']);
   expect(late.decisions.map((d) => [d.generationId, d.action])).toEqual([['G1', 'rejected']]);
+
+  // A reading that answers after another record was read in belongs to the record before: the
+  // imported record stays as the file has it, confirmed, and nothing of the old answer is saved.
+  await confirmBracketRequirement(again, demo, undefined, replay, /^確認済み/);
+  const reconfirmed = ((await nativeArtifact(page)) as unknown as Kept).designRecord.versions.at(
+    -1,
+  )!.content;
+  expect(reconfirmed.requirement.confirmation).toBeTruthy();
+  expect(reconfirmed.decisions).toHaveLength(1);
+  const before = asked.filter((a) => a.task === 'extract').length;
+  held = new Promise<void>((resolve) => (answer = resolve));
+  await requirementPanel.getByRole('button', { name: '要求を読み取る' }).click();
+  await expect.poll(() => asked.filter((a) => a.task === 'extract').length).toBe(before + 1);
+  await again.getByRole('tab', { name: '設計履歴' }).click();
+  // The record as it was right after the run: confirmed, both generations, no decision yet.
+  const file = again.getByRole('region', { name: '設計記録のファイル' });
+  await file.locator('input[type="file"]').setInputFiles({
+    name: 'after-run.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(writeDesignRecordFile(record)),
+  });
+  await expect(file.locator('[data-record-file]')).toHaveAttribute('data-record-file', 'ok');
+  const answered = page.waitForResponse('**/__design-ai/complete');
+  answer();
+  await answered;
+  await again.getByRole('tab', { name: '設計要求' }).click();
+  await expect(requirementPanel.getByRole('status', { name: '設計要求の状態' })).toHaveText(
+    /^確認済み/,
+  );
+  // The late answer had time to be written, had it been taken.
+  await page.waitForTimeout(1_500);
+  const kept = ((await nativeArtifact(page)) as unknown as Kept).designRecord.versions.at(
+    -1,
+  )!.content;
+  expect(kept).toEqual(record);
+  await expect(requirementPanel.getByRole('status', { name: '設計要求の状態' })).toHaveText(
+    /^確認済み/,
+  );
 });
 
 // #310: the integration demo of the bracket in one pass, on the real kernel, mesher and solver.

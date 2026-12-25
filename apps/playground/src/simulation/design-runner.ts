@@ -43,8 +43,11 @@ export interface DesignRunProgress {
 export interface DesignRunPorts {
   /** The saved record and its base as they are now; `undefined` once they cannot be written. */
   read(): { record: DesignRecord; resolved: ResolvedDesignInputs } | undefined;
-  /** Saves the record as its next version; `false` when it was not saved. */
-  save(record: DesignRecord): Promise<boolean>;
+  /**
+   * Saves the record as its next version, when the stored record is still `from`, the one it was
+   * made from; `false` when it was not saved.
+   */
+  save(record: DesignRecord, from: DesignRecord): Promise<boolean>;
   /**
    * Solves one candidate. Rejects with `candidate-geometry` when the kernel makes no body of it,
    * and with anything when `signal` aborts.
@@ -183,7 +186,8 @@ export async function runDesignGenerations(
         // The requirement was edited or the generation left the ranges while the run went on.
         return end('refused', e instanceof Error ? e.message : String(e));
       }
-      if (begun.record !== now.record && !(await ports.save(begun.record))) return end('not-saved');
+      if (begun.record !== now.record && !(await ports.save(begun.record, now.record)))
+        return end('not-saved');
       if (!begun.started) return end('evaluation-limit');
       const generation = begun.record.generations.find((g) => g.id === generationId)!;
       const kept: { run?: StudyRun } = {};
@@ -202,7 +206,7 @@ export async function runDesignGenerations(
         ?.evaluations.find((e) => e.id === evaluationId);
       if (kept.run && made && (made.status === 'evaluated' || made.status === 'held'))
         ports.solved?.(evaluationId, made.inputHash, kept.run);
-      if (!(await ports.save(finished))) return end('not-saved');
+      if (!(await ports.save(finished, latest.record))) return end('not-saved');
       attempted.push(generationId);
       if (outcome.status === 'cancelled') return end('cancelled');
       if (outcome.status !== 'host-failed') break;
@@ -351,8 +355,8 @@ export async function reinspectDesignVolumes(
 }
 
 /** Whether the saved record is still the one a slow step started from (read again, not held). */
-export const sameDesignRecord = (now: DesignRecord | undefined, then: DesignRecord): boolean =>
-  !!now && JSON.stringify(now) === JSON.stringify(then);
+import { sameDesignRecord } from './design-requirement';
+export { sameDesignRecord };
 
 /** A proposer the user chose, with the name the record keeps for it. */
 export interface DesignProposerChoice {
@@ -384,7 +388,7 @@ export async function runDesignLoop(
   ): Promise<DesignLoopEnd> => {
     const now = ports.read();
     if (!now) return { status: 'refused', reason: 'unavailable', attempted };
-    if (!(await ports.save(stopDesignRun(now.record, reason, ports.now()))))
+    if (!(await ports.save(stopDesignRun(now.record, reason, ports.now()), now.record)))
       return { status: 'not-saved', attempted };
     return { status, attempted, stop: reason };
   };
@@ -392,7 +396,7 @@ export async function runDesignLoop(
   const begin = ports.read();
   if (begin?.record.stop) {
     const { stop: _stopped, ...running } = structuredClone(begin.record);
-    if (!(await ports.save(running))) return { status: 'not-saved', attempted };
+    if (!(await ports.save(running, begin.record))) return { status: 'not-saved', attempted };
   }
   // Volumes read back from a saved record are measured again first: until then its results are
   // not verified, and a proposer is given no numbers of them.
@@ -448,9 +452,11 @@ export async function runDesignLoop(
           proposer: proposer.name,
           reasons: check.reasons,
         });
-    // The proposal was made for the record as it was: a requirement edited meanwhile ends it.
-    if (!sameDesignRecord(ports.read()?.record, at.record))
-      return { status: 'refused', reason: 'design-run-unconfirmed', attempted };
-    if (!(await ports.save(next))) return { status: 'not-saved', attempted };
+    // The proposal was made for the record as it was: the save refuses a record that moved, and
+    // the comparison only names why (a requirement edited meanwhile).
+    if (!(await ports.save(next, at.record)))
+      return sameDesignRecord(ports.read()?.record, at.record)
+        ? { status: 'not-saved', attempted }
+        : { status: 'refused', reason: 'design-run-unconfirmed', attempted };
   }
 }

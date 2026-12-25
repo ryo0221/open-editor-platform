@@ -171,25 +171,79 @@ export async function keepDesignRecord<T extends Pick<StoredArtifact, 'designRec
   return { ...record, designRecord };
 }
 
+/** The same record, or both none. Records are compared as saved content, not as objects. */
+export const sameDesignRecord = (
+  now: DesignRecord | undefined,
+  then: DesignRecord | undefined,
+): boolean =>
+  now === undefined || then === undefined
+    ? now === then
+    : JSON.stringify(now) === JSON.stringify(then);
+
 /**
- * The one way the Host saves a design record, whichever panel asks. Making the version takes
- * time, and a permission or the record can change meanwhile: both are read again after the
- * preparation, right before the write, and a save that lost its ground writes nothing.
+ * The same thing asked for: the requirement with its revision and confirmation, the variables
+ * and the protected faces. Generations, evaluations and decisions added meanwhile do not count.
+ * An answer that was asked for one requirement is not taken into another (an edit, an import).
+ */
+export const sameDesignRequirement = (
+  now: DesignRecord | undefined,
+  then: DesignRecord | undefined,
+): boolean => {
+  const asked = (r: DesignRecord) => JSON.stringify([r.requirement, r.variables, r.protectedRefs]);
+  return now === undefined || then === undefined ? now === then : asked(now) === asked(then);
+};
+
+export interface DesignRecordPorts<T> {
+  /** The analysis record as it is now. */
+  record: () => T | undefined;
+  canEdit: () => boolean;
+  persist: (record: T) => boolean | Promise<boolean>;
+}
+
+/**
+ * The one way the Host saves a design record, whichever panel asks. `from` is the record `next`
+ * was made from (none when there was none): a save whose ground is no longer the stored record
+ * writes nothing, so an answer that comes late, a second writer or an import in between cannot
+ * put an older record over a newer one. Making the version takes time, and a permission or the
+ * record can change meanwhile: both are read again after the preparation, right before the write.
  */
 export async function saveDesignRecord<T extends Pick<StoredArtifact, 'designRecord' | 'name'>>(
-  ports: {
-    /** The analysis record as it is now. */
-    record: () => T | undefined;
-    canEdit: () => boolean;
-    persist: (record: T) => boolean | Promise<boolean>;
-  },
+  ports: DesignRecordPorts<T>,
   next: DesignRecord,
+  from: DesignRecord | undefined,
 ): Promise<boolean> {
   const latest = ports.record();
   if (!latest || !ports.canEdit()) return false;
+  if (!sameDesignRecord(storedDesignRecord(latest), from)) return false;
   const kept = await keepDesignRecord(latest, next);
   if (!ports.canEdit() || ports.record() !== latest) return false;
   return ports.persist(kept);
+}
+
+export type DesignRecordUpdate = 'saved' | 'unchanged' | 'declined' | 'not-saved';
+/**
+ * A change made to the record as it is at the moment of the write: `change` is given the stored
+ * record and answers the next one, or nothing to decline. When the record moves while the version
+ * is prepared, the change is made again on the record it moved to. For everything that only adds
+ * to the record (a decision, a stop reason, a confirmation taken off).
+ */
+export async function updateDesignRecord<T extends Pick<StoredArtifact, 'designRecord' | 'name'>>(
+  ports: DesignRecordPorts<T>,
+  change: (latest: DesignRecord | undefined) => DesignRecord | undefined,
+): Promise<DesignRecordUpdate> {
+  for (let tries = 0; tries < 3; tries++) {
+    const latest = ports.record();
+    if (!latest || !ports.canEdit()) return 'not-saved';
+    const from = storedDesignRecord(latest);
+    const next = change(from);
+    if (!next) return 'declined';
+    if (sameDesignRecord(next, from)) return 'unchanged';
+    const kept = await keepDesignRecord(latest, next);
+    if (!ports.canEdit()) return 'not-saved';
+    if (ports.record() !== latest) continue;
+    return (await ports.persist(kept)) ? 'saved' : 'not-saved';
+  }
+  return 'not-saved';
 }
 
 /**

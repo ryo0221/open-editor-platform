@@ -47,7 +47,7 @@ export function StoredDesignHistory({
   cad: StoredArtifact | undefined;
   /** The saved record as it is now (not the one of this render); nothing once read only. */
   load(): DesignRecord | undefined;
-  save(record: DesignRecord): Promise<boolean>;
+  save(record: DesignRecord, from: DesignRecord | undefined): Promise<boolean>;
   /** Solves a candidate for a re-evaluation; left out while the analysis cannot run. */
   solve?: DesignRunPorts['solve'];
   lock: { current: boolean };

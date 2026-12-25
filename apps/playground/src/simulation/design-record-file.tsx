@@ -31,7 +31,7 @@ export async function importDesignRecordFile(
     load(): { record: DesignRecord | undefined } | undefined;
     /** The record the storage last confirmed written: what a retry is compared with. */
     confirmed(): DesignRecord | undefined;
-    save(record: DesignRecord): Promise<boolean>;
+    save(record: DesignRecord, from: DesignRecord | undefined): Promise<boolean>;
     busy(): boolean;
     pending(): boolean;
   },
@@ -48,7 +48,8 @@ export async function importDesignRecordFile(
   if (misfit) return { ok: false, reason: misfit };
   // A run that started while the file was read keeps the record: the import gives way.
   if (here.busy() || here.pending()) return { ok: false, reason: 'busy' };
-  if (!(await here.save(read.record))) return { ok: false, reason: 'not-saved' };
+  // Written only over the record that was looked at: one that moved meanwhile stays.
+  if (!(await here.save(read.record, now.record))) return { ok: false, reason: 'not-saved' };
   return { ok: true, generations: read.record.generations.length };
 }
 
@@ -95,7 +96,7 @@ export function DesignRecordFile({
   load(): { record: DesignRecord | undefined } | undefined;
   /** The record the storage last confirmed written. */
   confirmed(): DesignRecord | undefined;
-  save(record: DesignRecord): Promise<boolean>;
+  save(record: DesignRecord, from: DesignRecord | undefined): Promise<boolean>;
   lock: { current: boolean };
   /** A record was read in: panels holding a form of the old record start again from it. */
   onImported(): void;

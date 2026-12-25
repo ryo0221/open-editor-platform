@@ -62,7 +62,9 @@ describe('writing the adoption of a saved CAD version', () => {
   /** A page record and a storage that takes a write or refuses it, as the Host's do. */
   const host = (accept: () => boolean) => {
     const state = { page: record, stored: record };
-    const save = vi.fn(async (next: typeof record) => {
+    const save = vi.fn(async (next: typeof record, from: typeof record) => {
+      // The adoption is written over the record it was added to.
+      expect(from).toEqual(state.page);
       // The page holds the record at once; the storage only when the write went through.
       state.page = next;
       if (!accept()) return false;

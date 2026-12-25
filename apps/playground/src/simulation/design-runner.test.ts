@@ -103,8 +103,10 @@ function host(start: DesignRecord, solve?: DesignRunPorts['solve'], prefix = 'E'
       record: versions.at(-1)!,
       resolved: resolvedDesignInputs(versions.at(-1)!, base, volumes),
     }),
-    save: async (record) => {
+    save: async (record, from) => {
       expect(parseDesignRecord(structuredClone(record)).issues).toEqual([]);
+      // Every write of the run names the record it was made from: the one stored right now.
+      expect(from).toEqual(versions.at(-1));
       versions.push(record);
       return true;
     },
