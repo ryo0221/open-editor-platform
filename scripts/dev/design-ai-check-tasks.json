@@ -1,0 +1,263 @@
+[
+  {
+    "task": "extract",
+    "input": {
+      "text": "取付面をボルトで固定し、荷重面に+x方向500 Nの荷重をかける。最大変位は0.5 mm以下、降伏に対する安全率は2以上で、できるだけ軽くしたい。材料はA6061-T6相当（合成試験値）。",
+      "roles": [
+        {
+          "role": "mount-face",
+          "words": ["取付面", "取り付け面", "取付け面"]
+        },
+        {
+          "role": "load-face",
+          "words": ["荷重面"]
+        }
+      ]
+    }
+  },
+  {
+    "task": "extract",
+    "input": {
+      "text": "取付面は固定する。荷重面には-z方向に1.2 kNの力がかかる。たわみは1 mm以内に抑えたい。安全率は降伏に対して2.5以上。材料はSS400で、ヤング率は205 GPa、ポアソン比は0.3、密度は7.85 g/cm3、降伏点は245 MPa（ミルシート値、常温）。軽いほどよい。",
+      "roles": [
+        {
+          "role": "mount-face",
+          "words": ["取付面", "取り付け面", "取付け面"]
+        },
+        {
+          "role": "load-face",
+          "words": ["荷重面"]
+        }
+      ]
+    }
+  },
+  {
+    "task": "propose",
+    "input": {
+      "objective": {
+        "metric": "mass",
+        "sense": "minimize"
+      },
+      "constraints": [
+        {
+          "id": "C-disp",
+          "metric": "max-displacement",
+          "bound": "max",
+          "value": 0.5
+        },
+        {
+          "id": "C-sf",
+          "metric": "yield-safety-factor",
+          "bound": "min",
+          "value": 2
+        }
+      ],
+      "variables": [
+        {
+          "parameterId": "t",
+          "name": "板厚",
+          "unit": "mm",
+          "min": 3,
+          "max": 11
+        },
+        {
+          "parameterId": "rib",
+          "name": "リブ厚",
+          "unit": "mm",
+          "min": 2,
+          "max": 6
+        },
+        {
+          "parameterId": "r",
+          "name": "隅R",
+          "unit": "mm",
+          "min": 1,
+          "max": 3
+        }
+      ],
+      "generations": [
+        {
+          "id": "G0",
+          "parent": null,
+          "values": [4, 3, 2],
+          "state": "evaluated",
+          "verdict": "fail",
+          "measures": {
+            "mass": 0.0476,
+            "max-displacement": 0.3259,
+            "max-von-mises": 271.6,
+            "yield-safety-factor": 1.012
+          },
+          "unmet": ["C-sf"]
+        }
+      ],
+      "proposalsMade": 0
+    }
+  },
+  {
+    "task": "propose",
+    "input": {
+      "objective": {
+        "metric": "mass",
+        "sense": "minimize"
+      },
+      "constraints": [
+        {
+          "id": "C-disp",
+          "metric": "max-displacement",
+          "bound": "max",
+          "value": 0.5
+        },
+        {
+          "id": "C-sf",
+          "metric": "yield-safety-factor",
+          "bound": "min",
+          "value": 2
+        }
+      ],
+      "variables": [
+        {
+          "parameterId": "t",
+          "name": "板厚",
+          "unit": "mm",
+          "min": 3,
+          "max": 11
+        },
+        {
+          "parameterId": "rib",
+          "name": "リブ厚",
+          "unit": "mm",
+          "min": 2,
+          "max": 6
+        },
+        {
+          "parameterId": "r",
+          "name": "隅R",
+          "unit": "mm",
+          "min": 1,
+          "max": 3
+        }
+      ],
+      "generations": [
+        {
+          "id": "G0",
+          "parent": null,
+          "values": [4, 3, 2],
+          "state": "evaluated",
+          "verdict": "fail",
+          "measures": {
+            "mass": 0.0476,
+            "max-displacement": 0.3259,
+            "max-von-mises": 271.6,
+            "yield-safety-factor": 1.012
+          },
+          "unmet": ["C-sf"]
+        },
+        {
+          "id": "G1",
+          "parent": "G0",
+          "values": [6, 4, 2.5],
+          "state": "evaluated",
+          "verdict": "pass",
+          "measures": {
+            "mass": 0.0697,
+            "max-displacement": 0.108,
+            "max-von-mises": 113,
+            "yield-safety-factor": 2.434
+          },
+          "unmet": []
+        }
+      ],
+      "proposalsMade": 1
+    }
+  },
+  {
+    "task": "propose",
+    "input": {
+      "objective": {
+        "metric": "mass",
+        "sense": "minimize"
+      },
+      "constraints": [
+        {
+          "id": "C-disp",
+          "metric": "max-displacement",
+          "bound": "max",
+          "value": 0.5
+        },
+        {
+          "id": "C-sf",
+          "metric": "yield-safety-factor",
+          "bound": "min",
+          "value": 2
+        }
+      ],
+      "variables": [
+        {
+          "parameterId": "t",
+          "name": "板厚",
+          "unit": "mm",
+          "min": 3,
+          "max": 11
+        },
+        {
+          "parameterId": "rib",
+          "name": "リブ厚",
+          "unit": "mm",
+          "min": 2,
+          "max": 6
+        },
+        {
+          "parameterId": "r",
+          "name": "隅R",
+          "unit": "mm",
+          "min": 1,
+          "max": 3
+        }
+      ],
+      "generations": [
+        {
+          "id": "G0",
+          "parent": null,
+          "values": [4, 3, 2],
+          "state": "evaluated",
+          "verdict": "fail",
+          "measures": {
+            "mass": 0.0476,
+            "max-displacement": 0.3259,
+            "max-von-mises": 271.6,
+            "yield-safety-factor": 1.012
+          },
+          "unmet": ["C-sf"]
+        },
+        {
+          "id": "G1",
+          "parent": "G0",
+          "values": [6, 4, 2.5],
+          "state": "evaluated",
+          "verdict": "pass",
+          "measures": {
+            "mass": 0.0697,
+            "max-displacement": 0.108,
+            "max-von-mises": 113,
+            "yield-safety-factor": 2.434
+          },
+          "unmet": []
+        },
+        {
+          "id": "G2",
+          "parent": "G1",
+          "values": [5.53, 3.765, 2.382],
+          "state": "failed"
+        },
+        {
+          "id": "G3",
+          "parent": "G1",
+          "values": [5.765, 3.882, 2.441],
+          "state": "failed"
+        }
+      ],
+      "proposalsMade": 3
+    }
+  }
+]

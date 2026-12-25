@@ -13,6 +13,8 @@ import { designAiRequest } from './design-ai-prompts.mjs';
 //     node scripts/dev/design-ai-check.mjs tasks.json answers.json
 //
 // tasks.json: [{ "task": "extract" | "propose", "input": {...} }, ...] (what the editor sends).
+// scripts/dev/design-ai-check-tasks.json holds the bracket demo's: its requirement text, a
+// second text with a material, and proposals after the measured generations of the demo.
 const [tasksPath, outPath] = process.argv.slice(2);
 if (!tasksPath || !outPath) {
   console.error('Usage: node scripts/dev/design-ai-check.mjs <tasks.json> <answers.json>');
