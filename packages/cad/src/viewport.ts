@@ -1409,6 +1409,17 @@ export class CadViewport {
     }
     return best?.pick ?? null;
   }
+  /** Project a world-space annotation with the same camera and depth test as CAD picking. */
+  projectAnnotation(point: readonly number[]) {
+    this.camera.updateMatrixWorld();
+    const p = new Vector3(point[0], point[1], point[2]);
+    const ndc = p.clone().project(this.camera);
+    return {
+      left: (1 + ndc.x) / 2,
+      top: (1 - ndc.y) / 2,
+      occluded: this.occluded(p, this.solids()),
+    };
+  }
   /** Whether a drawn surface lies clearly in front of `p` along the view ray through `p`. */
   private occluded(p: Vector3, solids: Object3D[]): boolean {
     const ndc = p.clone().project(this.camera);

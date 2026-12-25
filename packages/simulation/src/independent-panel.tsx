@@ -143,6 +143,11 @@ export function IndependentPanel({
       source,
       mesh: audit.referenceHash,
       hold: assessment.holds,
+      sensitivity: trial,
+      heldModes: [
+        ...(assessment.yield.result === '判定保留' ? ['降伏'] : []),
+        ...(assessment.brittle.result === '判定保留' ? ['脆性引張'] : []),
+      ],
       force: level.metrics['reaction-force']!,
       error: trial ? (assessment.boundary?.relative.displacement ?? undefined) : undefined,
       tolerance: assessment.boundary?.tolerance,

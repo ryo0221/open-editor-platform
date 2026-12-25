@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CadViewportView } from '@editor-platform/cad/viewport';
 import {
   compareModes,
+  sampleLocation,
   paneDisplay,
   fitSharedView,
   fromSharedView,
@@ -279,4 +280,12 @@ describe('what one pane draws under the shared mode', () => {
     });
     expect(paneDisplay(stress, undefined, undefined, false)).toEqual({ kind: 'none' });
   });
+});
+
+it('uses the complete P2 skin to distinguish interior peaks from exterior samples', () => {
+  const a = source([1, 2, 3], 0);
+  expect(sampleLocation(a, [0, 0, 0])).toBe('位置未確認');
+  a.sampling = { frameId: 'example', location: 'element-side-p2' };
+  expect(sampleLocation(a, [100, 0, 0])).toBe('表面');
+  expect(sampleLocation(a, [0, 0, 2])).toBe('内部');
 });

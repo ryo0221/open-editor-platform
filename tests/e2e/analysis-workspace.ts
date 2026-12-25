@@ -1,20 +1,60 @@
 import { expect, type Page, type TestInfo } from '@playwright/test';
 
+type Level = {
+  metrics: Record<string, number>;
+  trace: number[];
+  boundaryAudit: { referenceHash: string; displacementPoint: number[]; principalPoint: number[] };
+};
+// Derive expected screen coordinates independently from the read-back camera and the JSON peak.
+function projected(camera: Record<string, string>, point: number[]) {
+  const read = (key: string) => camera[key].split(' ').map(Number);
+  const target = read('viewTarget');
+  const cross = (a: number[], b: number[]) =>
+    a.map((_, i) => a[(i + 1) % 3] * b[(i + 2) % 3] - a[(i + 2) % 3] * b[(i + 1) % 3]);
+  const z = read('viewPosition').map((v, i) => v - target[i]);
+  const x = cross(read('viewUp'), z);
+  return [x, cross(z, x)].map(
+    (axis) =>
+      (Number(camera.pxPerMm) * axis.reduce((sum, v, i) => sum + v * (point[i] - target[i]), 0)) /
+      Math.hypot(...axis),
+  );
+}
+
 export async function inspectWorkspace(
   page: Page,
   info: TestInfo,
-  expected: { mesh: string; error: number; max: number },
+  base: Level,
+  trial: Level,
+  error: number,
 ) {
   await page.getByRole('button', { name: '解析結果を3Dで確認' }).click();
   const view = page.getByRole('dialog', { name: '解析結果の3D表示' });
   await expect(view).toBeVisible();
-  await expect(view).toHaveAttribute('data-mesh', expected.mesh);
-  await expect(view).toContainText((100 * expected.error).toFixed(3) + '%');
-  await expect(view).toContainText('判定保留');
-  await expect(view.locator('.cae-peak')).toContainText(expected.max.toPrecision(4));
   const canvas = view.locator('canvas').first();
-  await expect(canvas).toBeVisible();
-  async function shot(name: string) {
+  const pin = view.locator('.cae-peak');
+  const field = view.getByLabel('表示する物理量');
+  const records: unknown[] = [];
+  async function shot(name: string, id: string, level: Level) {
+    const audit = level.boundaryAudit;
+    const [at, max, label, unit]: [number[], number, string, string] =
+      id === 'displacement'
+        ? [audit.displacementPoint, level.metrics['max-displacement'], '変位量', 'mm']
+        : id === 'von-mises'
+          ? [level.trace.slice(0, 3), level.metrics['max-von-mises'], 'ミーゼス応力', 'MPa']
+          : [audit.principalPoint, level.trace[4], '最大主応力', 'MPa'];
+    await expect(view).toHaveAttribute('data-mesh', audit.referenceHash);
+    await expect(field).toHaveValue(id);
+    await expect(view.locator('[aria-pressed=true]')).toHaveText(
+      level === trial ? '横収縮 0.3 mm' : '基準',
+    );
+    await expect(view.locator('.cae-legend')).toContainText(label + ' · ' + unit);
+    await expect(pin).toContainText('全要素最大（投影）');
+    await expect(pin).toContainText(max.toPrecision(4) + ' ' + unit);
+    if (level === trial) {
+      await expect(view).toContainText((100 * error).toFixed(3) + '%');
+      await expect(view).toContainText('降伏・脆性引張の安全率は判定保留');
+      await expect(view.locator('.cae-note')).toContainText('変更CADの独立再解析は未実施');
+    } else await expect(view.locator('.cae-verdict')).not.toContainText('判定保留');
     await page.evaluate(
       () =>
         new Promise<void>((done) =>
@@ -22,30 +62,58 @@ export async function inspectWorkspace(
         ),
     );
     await page.screenshot({ path: info.outputPath(name + '.png') });
+    const visible = await visibleModel(page);
+    const stats = { ...visible, sourceBytes: Number(await view.getAttribute('data-source-bytes')) };
+    const camera = (await view
+      .locator('.simulation-viewport')
+      .evaluate((el) => ({ ...(el as HTMLElement).dataset }))) as Record<string, string>;
+    const [dx, dy] = projected(camera, at);
+    const box = (await canvas.boundingBox())!,
+      marker = (await pin.boundingBox())!;
+    const x = marker.x + marker.width / 2 - box.x,
+      y = marker.y + marker.height / 2 - box.y;
+    const distance = Math.hypot(x - box.width / 2 - dx, y - box.height / 2 + dy);
+    const record = {
+      name,
+      ...stats,
+      x,
+      y,
+      distance,
+      occluded: await pin.getAttribute('data-occluded'),
+      max,
+      unit,
+    };
+    records.push(record);
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(info.outputPath('visibility.json'), JSON.stringify(records[0]));
+    await writeFile(info.outputPath('views.json'), JSON.stringify(records, null, 2));
+    expect(visible.valid, JSON.stringify(record)).toBe(true);
+    expect(distance).toBeLessThan(1);
+    return record;
   }
-  await shot('01-result');
-  const visible = await visibleModel(page);
-  const stats = { ...visible, sourceBytes: Number(await view.getAttribute('data-source-bytes')) };
-  await (
-    await import('node:fs/promises')
-  ).writeFile(info.outputPath('visibility.json'), JSON.stringify(stats));
-  expect(visible.valid, JSON.stringify(stats)).toBe(true);
+  await shot('01-result', 'displacement', trial);
   for (const transform of ['scale(0)', 'scale(0.1)', 'translateX(85%)']) {
     await canvas.evaluate((el, value) => (el.style.transform = value), transform);
     expect((await visibleModel(page)).valid).toBe(false);
   }
   await canvas.evaluate((el) => el.style.removeProperty('transform'));
   await view.getByLabel('表示する物理量').selectOption('von-mises');
-  await shot('02-stress');
+  const iso = await shot('02-stress', 'von-mises', trial);
   await view.getByRole('button', { name: '基準', exact: true }).click();
-  await shot('03-base');
+  await shot('03-base', 'von-mises', base);
   await view.getByRole('button', { name: /横収縮/ }).click();
   await view.getByLabel('視点', { exact: true }).selectOption('正面');
-  await shot('04-front');
+  const front = await shot('04-front', 'von-mises', trial);
+  expect(Math.hypot(iso.x - front.x, iso.y - front.y)).toBeGreaterThan(5);
   await view.getByLabel('表示する物理量').selectOption('principal-1');
-  await shot('05-principal');
+  await shot('05-principal', 'principal-1', trial);
   await view.getByRole('button', { name: '全体表示' }).click();
-  await shot('06-fit');
+  await shot('06-fit', 'principal-1', trial);
+  await view.getByLabel('視点', { exact: true }).selectOption('背面');
+  const back = await shot('07-back', 'principal-1', trial);
+  expect(back.occluded).toBe('true');
+  await expect(pin.locator('em')).toBeVisible();
+  await expect(pin.locator('em')).toContainText('裏側');
   await page.keyboard.press('Escape');
   await expect(view).toHaveCount(0);
 }

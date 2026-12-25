@@ -173,13 +173,42 @@ dialog.cae-review {
   color: #38536c;
   font-size: 14px;
 }
+.cae-peak span {
+  left: 12px;
+  top: 12px;
+  line-height: 1.35;
+}
+.cae-peak[data-right='true'] span {
+  left: auto;
+  right: 12px;
+}
+.cae-peak[data-bottom='true'] span {
+  top: auto;
+  bottom: 12px;
+}
+.cae-peak em {
+  display: none;
+}
+.cae-peak[data-occluded='true'] {
+  background: transparent;
+  outline: 2px dashed #14293f;
+  box-shadow: 0 0 0 3px white;
+}
+.cae-peak[data-occluded='true'] em {
+  display: inline;
+  font-style: normal;
+  color: #ffdc88;
+}
+.cae-verdict span {
+  display: block;
+}
 @media (max-width: 760px) {
   .cae-maxima {
     display: none;
   }
   dialog.cae-review {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 58px 54px minmax(0, 1fr) auto;
+    grid-template-rows: 52px 46px minmax(0, 1fr) auto;
     grid-template-areas: 'head' 'tools' 'stage' 'side';
     font-size: 14px;
   }
@@ -191,30 +220,45 @@ dialog.cae-review {
     font-size: 15px;
   }
   .cae-review aside {
-    padding: 10px 14px;
-    gap: 8px;
+    padding: 5px 12px;
+    gap: 4px;
     border-top: 1px solid #dce3eb;
     max-height: 32dvh;
   }
+  .cae-tools > * {
+    padding-inline: 7px;
+  }
   .cae-verdict {
-    padding: 8px 10px;
+    padding: 5px 9px;
+    line-height: 1.35;
   }
   .cae-verdict strong {
-    display: inline;
-    font-size: 15px;
+    display: block;
+    font-size: 14px;
+  }
+  .cae-verdict span {
+    font-size: 12px;
   }
   .cae-verdict div {
-    margin-top: 2px;
+    margin: 0;
+    font-size: 13px;
+  }
+  .cae-note {
+    font-size: 11px;
+    left: 10px;
+    bottom: 7px;
+  }
+  .cae-peak span {
+    font-size: 12px;
+    padding: 2px 5px;
   }
   .cae-legend {
     top: 12px;
     left: 14px;
+    font-size: 12px;
+    line-height: 1.2;
   }
-  .cae-note {
-    left: 14px;
-    bottom: 12px;
-  }
-  .cae-tools > * {
-    padding-inline: 7px;
+  .cae-legend div {
+    margin: 3px 0;
   }
 }

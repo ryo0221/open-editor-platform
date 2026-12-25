@@ -46,6 +46,7 @@ export function SimulationViewport({
   outline = true,
   shared,
   onShared,
+  annotation,
   label,
 }: {
   /** The analysed body's display mesh, or undefined while it is evaluated or when it failed. */
@@ -76,6 +77,7 @@ export function SimulationViewport({
   shared?: SharedView;
   /** With `shared`: the camera after the user moved it here, for the other viewport. */
   onShared?(view: SharedView): void;
+  annotation?: { point: readonly number[]; ref: { readonly current: HTMLDivElement | null } };
   /** Names the view for assistive technology when a page shows more than one. */
   label?: string;
 }) {
@@ -124,11 +126,23 @@ export function SimulationViewport({
   }, []);
   const sharing = useRef({ shared, onShared });
   sharing.current = { shared, onShared };
+  const marker = useRef(annotation);
+  marker.current = annotation;
   // What this viewport really shows, read back from its camera: checked against the other pane.
   const stamp = () => {
     const el = host.current;
     const now = view.current && el && toSharedView(view.current.currentView(), el.clientHeight);
     if (el?.parentElement && now) {
+      el.parentElement.dataset.viewUp = now.up.join(' ');
+      const tag = marker.current?.ref.current;
+      if (tag && marker.current && view.current) {
+        const { left, top, occluded } = view.current.projectAnnotation(marker.current.point);
+        tag.style.left = 100 * left + '%';
+        tag.style.top = 100 * top + '%';
+        tag.dataset.occluded = String(occluded);
+        tag.dataset.right = String(left > 0.5);
+        tag.dataset.bottom = String(top > 0.5);
+      }
       el.parentElement.dataset.pxPerMm = now.pxPerMm.toFixed(6);
       el.parentElement.dataset.viewTarget = now.target.map((x) => x.toFixed(3)).join(' ');
       el.parentElement.dataset.viewPosition = now.position.map((x) => x.toFixed(3)).join(' ');
@@ -147,7 +161,7 @@ export function SimulationViewport({
     }
     stamp();
   };
-  useEffect(applyShared, [shared, restored]);
+  useEffect(applyShared, [shared, restored, annotation?.point]);
   const isShared = !!shared;
   useEffect(() => {
     const el = host.current;

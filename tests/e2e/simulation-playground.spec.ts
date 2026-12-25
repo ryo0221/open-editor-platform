@@ -3462,11 +3462,13 @@ for (const native of [false, true])
         }
         if (compare && process.env.CAD_VIEW_CHECK) {
           const trial = data.comparisons[1].assessment;
-          await inspectWorkspace(page, test.info(), {
-            mesh: trial.levels.at(-1).boundaryAudit.referenceHash,
-            error: trial.boundary.relative.displacement,
-            max: trial.levels.at(-1).metrics['max-displacement'],
-          });
+          await inspectWorkspace(
+            page,
+            test.info(),
+            data.levels.at(-1),
+            trial.levels.at(-1),
+            trial.boundary.relative.displacement,
+          );
         }
         if (compare && process.env.CAD_CONTROL_DIR) {
           await panel.getByText('79.60% 独立CAD比較').click();

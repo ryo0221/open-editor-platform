@@ -1,66 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SimulationViewport } from './viewport';
-import { fitSharedView, meshBounds, sharedRange, type SharedView } from './design-view';
+import {
+  sampleLocation,
+  fitSharedSources,
+  sharedViews,
+  sharedRange,
+  type SharedView,
+} from './design-view';
 import { resultDisplay, resultGradient, type ResultSource } from './results';
 import './result-workspace.css';
 
-type V = [number, number, number];
 type Peak = { at: readonly number[]; value: number };
 export type StudyFrame = {
   title: string;
   source: ResultSource;
   peaks: Record<string, Peak>;
   hold: string[];
+  heldModes: string[];
+  sensitivity: boolean;
   error?: number;
   tolerance?: number;
   force: number;
   mesh: string;
 };
 const marks: never[] = [];
-const cross = (a: V, b: V): V => [
-  a[1] * b[2] - a[2] * b[1],
-  a[2] * b[0] - a[0] * b[2],
-  a[0] * b[1] - a[1] * b[0],
-];
-const unit = (v: V) => v.map((x) => x / Math.hypot(...v)) as V;
-function projector(view: SharedView) {
-  const z = unit(view.position.map((v, i) => v - view.target[i]) as V);
-  const x = unit(cross(view.up, z)),
-    y = cross(z, x);
-  return (p: readonly number[]) =>
-    [x, y].map(
-      (axis) => axis.reduce((s, a, i) => s + a * (p[i] - view.target[i]), 0) * view.pxPerMm,
-    );
-}
-const views: Record<string, V> = {
-  等角: [0.6, -1, 0.64],
-  正面: [0, -1, 0],
-  上面: [0, 0, 1],
-  側面: [1, 0, 0],
-};
-function fit(sources: ResultSource[], width: number, height: number, key: string) {
-  const v = fitSharedView(
-    sources.map((s) => meshBounds({ positions: Float32Array.from(s.nodes), origin: [0, 0, 0] })),
-    [{ widthPx: width, heightPx: height }],
-  );
-  if (!v) return;
-  const dir = unit(views[key]);
-  const distance = Math.hypot(...v.position.map((p, i) => p - v.target[i]));
-  v.position = v.target.map((p, i) => p + dir[i] * distance) as V;
-  v.up = key === '上面' ? [0, 1, 0] : [0, 0, 1];
-  v.pxPerMm = 1;
-  const project = projector(v);
-  let x = 0,
-    y = 0;
-  for (const s of sources)
-    for (let i = 0; i < s.nodes.length; i += 3) {
-      const [a, b] = project([s.nodes[i], s.nodes[i + 1], s.nodes[i + 2]]);
-      x = Math.max(x, Math.abs(a));
-      y = Math.max(y, Math.abs(b));
-    }
-  if (x + y > 0) v.pxPerMm = 0.42 * Math.min(width / x, height / y);
-  return v;
-}
 const pct = (x: number) => (x * 100).toFixed(3) + '%';
 export function ResultWorkspace({
   frames,
@@ -88,7 +51,7 @@ export function ResultWorkspace({
   );
   const reset = (key = '等角') => {
     const el = stage.current;
-    if (el) move(fit(sources, el.clientWidth, el.clientHeight, key));
+    if (el) move(fitSharedSources(sources, el.clientWidth, el.clientHeight, key));
   };
   useEffect(() => {
     const el = dialog.current!;
@@ -100,8 +63,9 @@ export function ResultWorkspace({
       el.close();
     };
   }, []);
-  const [x, y] = view ? projector(view)(peak.at) : [0, 0];
-  const failure = frame.hold.length > 0;
+  const location = useMemo(() => sampleLocation(frame.source, peak.at), [frame.source, peak.at]);
+  const pin = useRef<HTMLDivElement>(null);
+  const failure = frame.hold.length > 0 || frame.heldModes.length > 0;
   const bytes = sources.reduce(
     (n, s) =>
       n +
@@ -142,7 +106,7 @@ export function ResultWorkspace({
           <option disabled value="">
             視点
           </option>
-          {Object.keys(views).map((k) => (
+          {Object.keys(sharedViews).map((k) => (
             <option key={k}>{k}</option>
           ))}
         </select>
@@ -158,6 +122,7 @@ export function ResultWorkspace({
             outline={false}
             shared={view}
             onShared={move}
+            annotation={{ point: peak.at, ref: pin }}
             label="解析表面"
             marks={marks}
             picking={false}
@@ -166,7 +131,7 @@ export function ResultWorkspace({
         )}
         <div className="cae-legend">
           <b>
-            {scalar.label} · {scalar.unit}
+            {scalar.label} · {scalar.unit}（変形なし）
           </b>
           <div style={{ background: resultGradient }} />
           <span>
@@ -174,16 +139,20 @@ export function ResultWorkspace({
           </span>
         </div>
         {view && (
-          <div
-            className="cae-peak"
-            style={{ left: 'calc(50% + ' + x + 'px)', top: 'calc(50% - ' + y + 'px)' }}
-          >
-            <span style={{ [x > 0 ? 'right' : 'left']: 12, [y > 0 ? 'top' : 'bottom']: 12 }}>
-              最大 {peak.value.toPrecision(4)} {scalar.unit}
+          <div ref={pin} className="cae-peak">
+            <span>
+              全要素最大（投影）· {location}
+              <br />
+              {peak.value.toPrecision(4)} {scalar.unit}
+              <em>{location === '表面' ? ' · 裏側' : ' · 遮蔽'}</em>
             </span>
           </div>
         )}
-        <small className="cae-note">表面の要素別標本&#x3000;·&#x3000;変形なし</small>
+        <small className="cae-note">
+          {frame.sensitivity
+            ? '節点移動による感度試験 · 変更CADの独立再解析は未実施'
+            : '基準形状 · 独立再メッシュ'}
+        </small>
       </div>
       <aside>
         <div className="cae-choice">
@@ -194,8 +163,14 @@ export function ResultWorkspace({
           ))}
         </div>
         <div className="cae-verdict" data-hold={failure}>
-          <strong>{failure ? '△ 判定保留' : '解析結果'}</strong>{' '}
-          {failure ? frame.hold.join('・') : frame.title}
+          <strong>
+            {frame.heldModes.length
+              ? frame.heldModes.join('・') + 'の安全率は判定保留'
+              : failure
+                ? '判定保留'
+                : frame.title + 'の解析結果'}
+          </strong>
+          {frame.hold.length > 0 && <span>{frame.hold.join('・')}</span>}
           {frame.error !== undefined && frame.tolerance !== undefined && (
             <div>
               変位差 <b>{pct(frame.error)}</b> ／ 許容 {pct(frame.tolerance)}
@@ -217,7 +192,7 @@ export function ResultWorkspace({
           <summary>最大位置・条件</summary>
           <p>XYZ ({peak.at.map((v) => v.toFixed(3)).join(', ')}) mm</p>
           <p>
-            全要素での最大位置を投影。凡例は表示対象の表面で共通。節点移動による感度試験で、変更CADの独立再解析は別途必要です。
+            全要素での最大位置を投影。凡例は表示対象の表面で共通。変形なし。破線は手前に別の面があることを示します。同じ節点でも要素ごとに応力は異なります。
           </p>
         </details>
       </aside>
