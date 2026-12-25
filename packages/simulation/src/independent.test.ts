@@ -1,7 +1,19 @@
 import { it, expect } from 'vitest';
 import { optimizationFixture, runCheckNames } from '@editor-platform/simulation-core';
-import { independentInputs, independentAssessment } from './independent';
+import { assemblyBinding, independentInputs, independentAssessment } from './independent';
 import type { StudyRun } from './run';
+
+it('invalidates saved assembly conditions when only the active actions change', () => {
+  const { doc } = optimizationFixture();
+  const study = doc.studies[0]!;
+  if (study.kind !== 'linear-static') throw Error();
+  doc.loads.push({ ...doc.loads[0]!, id: 'other-load' });
+  doc.constraints.push({ ...doc.constraints[0]!, id: 'other-support' });
+  const saved = assemblyBinding(doc, study);
+  expect(assemblyBinding(doc, structuredClone(study))).toBe(saved);
+  expect(assemblyBinding(doc, { ...study, loadIds: ['other-load'] })).not.toBe(saved);
+  expect(assemblyBinding(doc, { ...study, constraintIds: ['other-support'] })).not.toBe(saved);
+});
 
 it('preserves the edited study and tightens only loose convergence settings', () => {
   const { doc } = optimizationFixture();

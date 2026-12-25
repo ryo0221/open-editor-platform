@@ -7,6 +7,23 @@ import {
 import { assess, compareBoundaries, trend, type Strength } from './assessment';
 import type { StudyRun } from './run';
 
+// Bind saved histories to the same ordered actions selected by stepActions.
+export function assemblyBinding(doc: SimulationDocument, study: SimulationStaticStudy) {
+  return JSON.stringify([
+    study.id,
+    study.loadIds,
+    study.constraintIds,
+    doc.source,
+    doc.bodies,
+    doc.bonds,
+    doc.mesh,
+    doc.materialId,
+    doc.materials,
+    doc.loads,
+    doc.constraints,
+  ]);
+}
+
 export interface Allowables {
   yieldMPa: number;
   tensileMPa: number;

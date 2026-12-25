@@ -6,7 +6,7 @@ import { fields, debond, type Spec } from './debond';
 import { ContactPreview } from './contact-preview';
 import { useEffect, useRef, useState } from 'react';
 import type { SimulationDocument, SimulationStaticStudy } from '@editor-platform/simulation-core';
-import { independentAssessment, type Allowables } from './independent';
+import { assemblyBinding, independentAssessment, type Allowables } from './independent';
 import type { StudyRun } from './run';
 import type { SimulationRunner } from './run-panel';
 
@@ -29,17 +29,7 @@ export function IndependentPanel({
   });
   const [spring, setSpring] = useState(0);
   const [run, setRun] = useState<StudyRun>();
-  const assemblyKey = JSON.stringify([
-    study.id,
-    doc.source,
-    doc.bodies,
-    doc.bonds,
-    doc.mesh,
-    doc.materialId,
-    doc.materials,
-    doc.loads,
-    doc.constraints,
-  ]);
+  const assemblyKey = assemblyBinding(doc, study);
   const [status, message] = useState('');
   const job = useRef<ReturnType<SimulationRunner['run']> | undefined>(undefined);
   useEffect(
