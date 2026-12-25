@@ -63,6 +63,14 @@ export function replayBlock(total: number, at: number, limit = designHistoryLimi
   return { from, count: limit, limited: true };
 }
 
+/** Takes out of `waiting` the entry whose place `n` is nearest to `at` (the earlier on a tie). */
+export function takeNearest<T extends { n: number }>(waiting: T[], at: number): T | undefined {
+  let best = -1;
+  for (let i = 0; i < waiting.length; i += 1)
+    if (best < 0 || Math.abs(waiting[i].n - at) < Math.abs(waiting[best].n - at)) best = i;
+  return best < 0 ? undefined : waiting.splice(best, 1)[0];
+}
+
 /**
  * One line for every request of a view: at most `atOnce` jobs run at a time, whoever added them,
  * in the order added (`first` puts a job ahead of the ones waiting). A job that is no longer
@@ -213,14 +221,17 @@ function useFrames(
         };
       });
     };
-    // A shape may start a kernel of its own in the Host: only a few are asked at a time, the
-    // frame looked at first and then the ones nearest to it.
-    const { wanted, at } = latest.current;
-    const queue = wanted
-      .map((w, n) => ({ w, far: Math.abs(n - at) }))
-      .sort((a, b) => a.far - b.far)
-      .map((x) => x.w);
-    for (const w of queue) line(async () => (live ? ask(w) : undefined));
+    // A shape may start a kernel of its own in the Host: only a few are asked at a time. Which
+    // one is asked is decided when a turn comes, not when the pass begins: the frame looked at
+    // then, and after it the ones nearest to it. Moving the replay while the pass runs brings
+    // the frame moved to ahead of the rest.
+    const waiting = latest.current.wanted.map((w, n) => ({ w, n }));
+    for (let turn = waiting.length; turn > 0; turn -= 1)
+      line(async () => {
+        if (!live) return;
+        const next = takeNearest(waiting, latest.current.at);
+        if (next) await ask(next.w);
+      });
     return () => {
       live = false;
     };

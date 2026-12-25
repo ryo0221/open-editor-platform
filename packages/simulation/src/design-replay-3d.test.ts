@@ -5,6 +5,7 @@ import { designRecordFixtures, historyPath } from '@editor-platform/simulation-c
 import { missingSentence } from './design-compare-3d';
 import {
   DesignReplay3D,
+  takeNearest,
   turns,
   replayBlock,
   sharedOfSummaries,
@@ -107,6 +108,16 @@ describe('one branch replayed in one 3D view (#375)', () => {
     one(async () => void after.push(1));
     await new Promise((r) => setTimeout(r, 5));
     expect(after).toEqual([1]);
+    // Which frame a turn asks for is decided when the turn comes: the one nearest to the frame
+    // looked at then, so a frame moved to while the pass runs is not left behind the rest.
+    const waiting = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => ({ n }));
+    expect(takeNearest(waiting, 7)?.n).toBe(7);
+    expect(takeNearest(waiting, 7)?.n).toBe(6);
+    expect(takeNearest(waiting, 0)?.n).toBe(0);
+    expect(takeNearest(waiting, 0)?.n).toBe(1);
+    expect(takeNearest(waiting, 3)?.n).toBe(3);
+    expect(waiting.map((w) => w.n)).toEqual([2, 4, 5]);
+    expect(takeNearest([], 0)).toBeUndefined();
   });
 
   it('shares one range, legend and scale over the summaries of the frames', () => {
