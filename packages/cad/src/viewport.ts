@@ -514,7 +514,10 @@ export class CadViewport {
       'pointerdown',
       (e) => {
         this.pointers.add(e.pointerId);
-        this.down = { x: e.clientX, y: e.clientY };
+        this.down =
+          this.pointers.size === 1 && e.isPrimary && e.button === 0
+            ? { x: e.clientX, y: e.clientY }
+            : undefined;
         // A second touch (pinch or two-finger pan) cancels a body move and leaves navigation on.
         if (this.drag && e.pointerId !== this.drag.pointerId) return this.endMove(false);
         if (this.jointDrag && e.pointerId !== this.jointDrag.pointerId)
@@ -534,6 +537,8 @@ export class CadViewport {
     canvas.addEventListener(
       'pointermove',
       (e) => {
+        // Leaving the click radius cancels the pick even if the gesture returns to its start.
+        if (this.pointers.has(e.pointerId) && !this.still(e)) this.down = undefined;
         // A refused move is reported once the pointer actually drags, not on a click.
         if (this.refusal?.pointerId === e.pointerId && !this.still(e)) {
           const { bodyId, reason } = this.refusal;
