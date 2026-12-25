@@ -324,3 +324,41 @@ test('a run that cannot be kept still shows its finest skins', async () => {
   expect(failed).toContain('保存先を開けません');
   await shown(refused, result);
 });
+
+test('skins another tab wrote for other inputs are never shown beside older rows', async () => {
+  const cache = fakeCache();
+  const [mine, other] = [store(cache), store(cache)];
+  const { result } = await run(mine);
+  const own = result.variants[0]!.series.rows.at(-1)!;
+  expect(await mine.skin('shrink30', 'own', own)).toBeDefined();
+
+  // The same analysis on the same meshes, with a softer material: every displacement doubles.
+  const soft = service();
+  let solves = 0;
+  await other.clear();
+  const { result: later } = await run(other, {
+    ...soft,
+    post: async (path, body) => {
+      const row = (await soft.post(path, body)) as StepRow;
+      if (path !== 'audit') return row;
+      const softer = (r: StepRow) => (r.disp *= 2);
+      softer(row);
+      row.trials?.forEach(softer);
+      // Every solve has its own id for the detail.
+      for (const r of [row, ...(row.trials ?? [])])
+        if (r.surface) (r.surface as { preview: { id: string } }).preview.id = 'soft' + solves++;
+      return row;
+    },
+  });
+  const theirs = later.variants[0]!.series.rows.at(-1)!;
+  expect(theirs.mesh).toBe(own.mesh);
+  expect(await other.skin('shrink30', 'own', theirs)).toBeDefined();
+  expect(await mine.skin('shrink30', 'own', own)).toBeUndefined();
+  const base = result.reference.rows.at(-1)!;
+  const moved = base.trials!.find((t) => !t.balanced)!;
+  expect(await mine.skin('reference', 'shrink30', moved)).toBeUndefined();
+  // The detail of a skin already on the screen is not taken from the other tab's either.
+  const used = [...cache.held.keys()].filter((k) => k.includes('/shrink30/3/own/'));
+  expect(used.length).toBeGreaterThan(0);
+  expect(used.every((k) => k.includes('/own/soft'))).toBe(true);
+});

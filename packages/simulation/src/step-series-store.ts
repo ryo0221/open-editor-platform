@@ -17,6 +17,7 @@ import {
   seriesShapes,
   stageRequest,
   stepSeriesGrid,
+  trialsOf,
   type MadeStep,
   type SeriesShape,
   type SeriesStages,
@@ -87,6 +88,22 @@ export function solverVersions(answer: unknown) {
   return { cad: v.cad, solver: v.solver, programs: v.programs, model: v.model };
 }
 
+/**
+ * A skin with the numbers it was answered with. Another tab may solve the same analysis with other
+ * inputs, even on the same mesh, and write over a skin; it is never shown beside this row then.
+ */
+interface KeptSkin {
+  of: string;
+  skin: { preview?: Preview; owners?: number[] };
+}
+const skinOf = (row: StepRow) => canonicalJson(row);
+function pairSkins(row: StepRow, skins: Parameters<SeriesStages['keepRow']>[3]) {
+  return (Object.entries(skins) as [SkinName, KeptSkin['skin']][]).flatMap(([name, skin]) => {
+    const own = name === 'own' ? row : trialsOf(row.trials, name)[0];
+    return own ? [{ name, kept: { of: skinOf(own), skin } satisfies KeptSkin }] : [];
+  });
+}
+
 interface Kept<T> {
   version: 1;
   context: StageContext;
@@ -118,7 +135,7 @@ export function stepSeriesStore(
   const root = encodeURIComponent([doc.source.artifactId, doc.source.bodyId, studyId].join(':'));
   const at = (...key: (string | number)[]) => [root, ...key].join('/');
   // Skins that are not in the store, so that a run without one, or on a full device, still shows.
-  const loose = new Map<string, unknown>();
+  const loose = new Map<string, KeptSkin>();
 
   return {
     /** The base study these series belong to, in the form its own archive uses. */
@@ -173,8 +190,8 @@ export function stepSeriesStore(
       step: () => undefined,
       row: () => undefined,
       keepStep: async () => {},
-      async keepRow(shape, i, _row, skins) {
-        for (const [name, skin] of Object.entries(skins)) loose.set(at(shape, i, name), skin);
+      async keepRow(shape, i, row, skins) {
+        for (const { name, kept } of pairSkins(row, skins)) loose.set(at(shape, i, name), kept);
       },
     }),
     /** Hands kept stages to the solve and keeps new ones. A failed write is told, not thrown. */
@@ -188,17 +205,17 @@ export function stepSeriesStore(
       const put = (key: string, context: StageContext, value: unknown) =>
         store.put(key, { version: 1, context, value } satisfies Kept<unknown>);
       const tell = (e: unknown) => failed(e instanceof Error ? e.message : '書き込み失敗');
-      const keepSkin = async (key: string, skin: unknown, signal: AbortSignal) => {
-        const { preview, owners } = skin as { preview?: Preview; owners?: number[] };
+      const keepSkin = async (key: string, entry: KeptSkin, signal: AbortSignal) => {
+        const { preview, owners } = entry.skin;
         if (preview) {
           const read = page(preview.id);
           for (let n = 0; n * preview.stride < (owners?.length ?? 0); n++) {
             const part = await read(n, signal);
             signal.throwIfAborted();
-            await store.put(key + '/' + n, part, { cancelled: () => signal.aborted });
+            await store.put(pageKey(key, preview, n), part, { cancelled: () => signal.aborted });
           }
         }
-        await store.put(key, skin);
+        await store.put(key, entry);
       };
       return {
         step: (shape) => kept.steps.get(shape),
@@ -215,13 +232,14 @@ export function stepSeriesStore(
         async keepRow(shape, i, row, skins, signal) {
           const key = at(shape, i);
           // In memory until written: whatever fails below, this run can still be shown.
-          for (const [name, skin] of Object.entries(skins)) loose.set(at(shape, i, name), skin);
+          const paired = pairSkins(row, skins);
+          for (const { name, kept } of paired) loose.set(at(shape, i, name), kept);
           try {
             // The row is written last: a stage is there only once all of it is.
             await store.remove(key);
-            for (const [name, skin] of Object.entries(skins)) {
+            for (const { name, kept: entry } of paired) {
               try {
-                await keepSkin(at(shape, i, name), skin, signal);
+                await keepSkin(at(shape, i, name), entry, signal);
                 loose.delete(at(shape, i, name));
               } catch (e) {
                 await store.remove(at(shape, i, name));
@@ -232,7 +250,7 @@ export function stepSeriesStore(
             await put(key, stageContext(input, i, versions), row);
           } catch (e) {
             if (signal.aborted) {
-              for (const name of Object.keys(skins)) loose.delete(at(shape, i, name));
+              for (const { name } of paired) loose.delete(at(shape, i, name));
               await store.remove(key);
               signal.throwIfAborted();
             }
@@ -245,11 +263,13 @@ export function stepSeriesStore(
     async skin(shape: SeriesShape, name: SkinName, row: StepRow | undefined) {
       const key = at(shape, stepSeriesGrid.length - 1, name);
       const unwritten = loose.get(key);
-      const raw = unwritten ?? (await store.read(key));
-      const source = row && raw ? stepSurface(raw, row.mesh) : undefined;
+      const entry = unwritten ?? ((await store.read(key)) as KeptSkin | undefined);
+      if (!row || !entry || entry.of !== skinOf(row)) return;
+      const raw: unknown = entry.skin;
+      const source = stepSurface(raw, row.mesh);
       if (!source?.sampling) return;
       const { sampleMap, mesh } = raw as { sampleMap?: string; mesh?: string };
-      if (mesh !== undefined && mesh !== row!.mesh) return;
+      if (mesh !== undefined && mesh !== row.mesh) return;
       const { preview } = source.sampling;
       return {
         source: {
@@ -262,11 +282,13 @@ export function stepSeriesStore(
         detail:
           preview &&
           ((async (page: number, signal: AbortSignal) =>
-            (unwritten ? undefined : await store.read(key + '/' + page)) ??
+            (unwritten ? undefined : await store.read(pageKey(key, preview, page))) ??
             hostSurfacePage(preview.id)(page, signal)) satisfies SurfacePageReader | undefined),
       };
     },
   };
 }
 type Preview = { id: string; count: number; stride: number };
+/** Detail pages are kept under the id of their own skin, so those of another are never read. */
+const pageKey = (key: string, preview: Preview, page: number) => [key, preview.id, page].join('/');
 export type StepSeriesStore = ReturnType<typeof stepSeriesStore>;
