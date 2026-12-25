@@ -64,6 +64,8 @@ interface SeriesOptions {
   step?: StepBoundary;
   /** The node-moved run of the same change, used to tell shape from mesh. Never decides. */
   moved?: StudyRun;
+  /** Why the solution of the reference shape is not settled. A comparison rests on it. */
+  referenceHolds?: readonly string[];
 }
 export function evaluate(
   doc: SimulationDocument,
@@ -144,7 +146,6 @@ export function evaluate(
     JSON.stringify(reference.supportOverride) !== JSON.stringify(run.supportOverride)
   )
     holds.push('支持モデルが一致しません');
-  if (values.cracked) holds.push('き裂あり。未き裂材の静的評価は適用できません');
   if (
     run.studyId !== study.id ||
     run.failure ||
@@ -324,6 +325,10 @@ export function evaluate(
     (!boundary.principalReady && boundary.principalDeltaMPa === null)
   )
     holds.push('応力または変位が未収束');
+  // What is wrong with the solution itself, before any strength is compared.
+  const solutionHolds = [...holds];
+  if (values.cracked) holds.push('き裂あり。未き裂材の静的評価は適用できません');
+  for (const hold of series?.referenceHolds ?? []) holds.push('基準形状が未確定：' + hold);
   if (series) {
     // The factor must still reach the requirement at the largest stress the meshes gave.
     for (const [name, strength, measure] of [
@@ -512,6 +517,7 @@ export function evaluate(
       : undefined,
     growth,
     holds,
+    solutionHolds,
     errors,
     builds: run.builds,
     status: run.status,

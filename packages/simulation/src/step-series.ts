@@ -224,6 +224,8 @@ export function compareStepSeries(
 ) {
   const { copy, study } = seriesDocument(doc, id);
   const reference = toRun(copy, study, data.reference.hash, data.reference.rows);
+  const base = evaluate(copy, study, reference, values, undefined, {});
+  const referenceHolds = base.solutionHolds;
   return {
     schema: 'independent-step-series@1' as const,
     input: simulationInputHash(doc),
@@ -234,7 +236,7 @@ export function compareStepSeries(
     builds: reference.builds,
     reference: {
       hash: data.reference.hash,
-      ...summary(evaluate(copy, study, reference, values, undefined, {})),
+      ...summary(base),
     },
     variants: data.variants.map(({ variant, boundary, series }) => {
       const { limitMm, balanced, label } = stepSeriesVariants[variant];
@@ -255,6 +257,7 @@ export function compareStepSeries(
       const independent = evaluate(copy, study, changed, values, reference, {
         step: boundary,
         moved,
+        referenceHolds,
       });
       return {
         variant,
@@ -262,7 +265,8 @@ export function compareStepSeries(
         boundary,
         errors: independent.errors!,
         independent: summary(independent),
-        sensitivity: moved && summary(evaluate(copy, study, moved, values, reference)),
+        sensitivity:
+          moved && summary(evaluate(copy, study, moved, values, reference, { referenceHolds })),
       };
     }),
   };

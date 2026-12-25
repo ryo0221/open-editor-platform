@@ -105,6 +105,27 @@ describe('holds', () => {
     expect(r.reference.yield).toEqual({ result: '判定保留' });
     held(r, balanced);
   });
+  it('holds every comparison when the reference agrees only in its last step', () => {
+    const r = compare((d) => {
+      const rows = d.reference.rows;
+      const fine = rows[3]!.vm;
+      rows[1]!.vm = fine * 0.989;
+      rows[2]!.vm = fine * 1.011;
+    });
+    // The difference itself would pass, with both mesh ranges added.
+    expect(r.variants[balanced]!.errors.vonMises.verdict).toBe('within');
+    expect(r.reference.holds).toContain('独立STEPで連続2段の収束未確認');
+    const v = r.variants[balanced]!;
+    for (const s of [v.independent, v.sensitivity!]) {
+      expect(s.holds).toContain('基準形状が未確定：独立STEPで連続2段の収束未確認');
+      expect(s.yield).toEqual({ result: '判定保留' });
+      expect(s.brittle).toEqual({ result: '判定保留' });
+    }
+  });
+  it('does not blame the reference solution for a requirement it misses', () => {
+    const r = compare(undefined, { ...strength, required: 1000 });
+    expect(r.variants[balanced]!.independent.holds.join()).not.toContain('基準形状が未確定');
+  });
   it('holds failed quality, a reused mesh and an unproved correspondence', () => {
     expect(
       held(
