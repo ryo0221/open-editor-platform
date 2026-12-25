@@ -12,7 +12,9 @@ import { femMesherBuild } from '../fem-mesher/build.mjs';
 
 // The nightly full browser run, in four groups that each fit in about 90 minutes on a
 // 4-core cloud machine (measured 2026-11-22 on main 96878ab with --trace off; simulation and
-// drawing sets moved from group 3 to group 2 on 2026-12-24 after group 3 hit the 2-hour cap). The groups
+// drawing sets moved from group 3 to group 2 on 2026-12-24 after group 3 hit the 2-hour cap; the
+// bracket design-loop tests of simulation-playground moved on to groups 3 and 4 on 2026-12-26 after
+// group 2 hit the cap in turn). The groups
 // start at the same time on separate machines; each writes a Markdown summary.
 //
 //   node scripts/e2e/nightly.mjs <group> [--setup] [--previous <failures.txt>] [--out <dir>]
@@ -26,6 +28,16 @@ import { femMesherBuild } from '../fem-mesher/build.mjs';
 /** Whole-car and watch tests: most of cad-playground's time (CR7 about 62 min, watch 52). */
 export const cadCar = '\\(CR7[b-g]';
 const cadPlayground = 'tests/e2e/cad-playground.spec.ts';
+
+/**
+ * simulation-playground's bracket design-loop tests (titles tagged `(#3xx` or `(AI Host)`): about
+ * 31 of the file's 57 minutes alone on main fe952d2 (2026-12-26). They run beside the car and the
+ * rest of cad-playground, split by issue number into two halves of about 16 minutes each.
+ */
+export const simulationDesign = '\\((#3\\d\\d|AI Host\\))';
+/** The first half of the design loop: #300–#339 and the Host AI service (#304–#310). */
+export const simulationDesignEarly = '\\((#3[0-3]\\d|AI Host\\))';
+const simulationPlayground = 'tests/e2e/simulation-playground.spec.ts';
 
 /** Suites whose specs live outside tests/e2e, each with its own server. */
 export const packageSuites = [
@@ -110,10 +122,17 @@ export function nightlyGroups(root) {
         },
         // In group 3 beside the car this step pushed the group past the 2-hour cap on a slow
         // night (12-22: 110 min, 12-23: stopped at 120 in CR5f-11); group 2 had about 55 min.
+        // With the design loop it stopped group 2 at the cap on 12-25 (test 76 of 84), so the
+        // design loop runs in groups 3 and 4 instead.
         {
           name: 'simulation-drawing',
           suite: 'engineering-heavy',
-          args: ['tests/e2e/simulation-playground.spec.ts', 'tests/e2e/drawing-sets.spec.ts'],
+          args: [
+            simulationPlayground,
+            'tests/e2e/drawing-sets.spec.ts',
+            '--grep-invert',
+            simulationDesign,
+          ],
         },
       ],
     },
@@ -125,6 +144,11 @@ export function nightlyGroups(root) {
           suite: 'engineering-heavy',
           args: [cadPlayground, '--grep', cadCar],
         },
+        {
+          name: 'simulation-design-1',
+          suite: 'engineering-heavy',
+          args: [simulationPlayground, '--grep', simulationDesignEarly],
+        },
       ],
     },
     4: {
@@ -134,6 +158,17 @@ export function nightlyGroups(root) {
           name: 'cad-playground-rest',
           suite: 'engineering-heavy',
           args: [cadPlayground, '--grep-invert', cadCar],
+        },
+        {
+          name: 'simulation-design-2',
+          suite: 'engineering-heavy',
+          args: [
+            simulationPlayground,
+            '--grep',
+            simulationDesign,
+            '--grep-invert',
+            simulationDesignEarly,
+          ],
         },
       ],
     },
