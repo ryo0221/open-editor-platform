@@ -13,16 +13,22 @@ import {
   isDesignGenerationOutOfRange,
   isDesignRequirementConfirmed,
   ruleDesignProposer,
-  type DesignEvaluation,
-  type DesignGeneration,
   type DesignProposer,
   type DesignRecord,
   type DesignRunRequest,
   type MeasureName,
-  type StopReason,
   type OptimizationBase,
+  displayMeasure,
 } from '@editor-platform/simulation-core';
 import type { StudyRunRequest } from '@editor-platform/simulation';
+import {
+  evaluationStatusLabels,
+  measureLabels,
+  originLabels,
+  resultReasonText,
+  stopLabels,
+  verdictMarks,
+} from '@editor-platform/simulation/design-words';
 import {
   addInspectedGeneration,
   nextGenerationId,
@@ -113,17 +119,6 @@ export const designStageLabels: Record<DesignRunProgress['stage'], string> = {
   checks: '検査',
   judge: '判定',
 };
-const statusLabels: Record<DesignEvaluation['status'], string> = {
-  evaluated: '評価済み',
-  held: '保留（参考値）',
-  'solve-failed': '解析失敗',
-  'geometry-rejected': '形状不成立',
-  cancelled: '取消',
-  'budget-exceeded': '上限',
-  'host-failed': '実行環境の失敗',
-  started: '中断（結果なし）',
-};
-const verdictLabels = { pass: '適合', fail: '未達', hold: '保留', error: '解析失敗' } as const;
 const endLabels: Record<DesignRunEnd['status'], string> = {
   finished: '実行が終わりました。',
   cancelled: '中止しました。続きは「実行・再開」でやり直せます。',
@@ -138,26 +133,10 @@ const refusals: Record<string, string> = {
   unavailable: '記録を書き込めません。',
   'design-run-unconfirmed': '実行中に設計要求が変わりました。確認し直してください。',
 };
-const stopLabels: Record<StopReason, string> = {
-  'generation-limit': '世代数の上限に達しました。',
-  'evaluation-limit': '評価回数の上限に達しました。',
-  duplicate: '提案が3回続けて受け付けられませんでした（重複・範囲外・形式違反）。',
-  'no-improvement': '2世代続けて改善がありませんでした。',
-  cancelled: '中止しました。',
-  'proposer-unavailable':
-    '提案器が使えないか、提案がありませんでした。ほかの提案器には切り替えていません。',
-};
-const originLabels: Record<DesignGeneration['origin'], string> = {
-  initial: '初期案',
-  manual: '手入力',
-  'ai-proposal': 'AI の提案',
-  'rule-proposal': '規則の提案',
-};
-const measureLabels: Record<MeasureName, string> = {
-  mass: '質量 (kg)',
-  'max-displacement': '変位 (mm)',
-  'max-von-mises': '応力 (MPa)',
-  'yield-safety-factor': '安全率',
+/** A measure as every design panel shows it, with its unit. */
+const shown = (metric: MeasureName, value: number | null | undefined) => {
+  const { text, unit } = displayMeasure(metric, value);
+  return unit && text !== '—' ? `${text} ${unit}` : text;
 };
 export interface DesignProposerOption {
   id: string;
@@ -471,9 +450,9 @@ export function DesignRunPanel({
                 <th>寸法 (mm)</th>
                 <th>状態</th>
                 <th>判定</th>
-                <th>質量 (kg)</th>
-                <th>変位 (mm)</th>
-                <th>安全率</th>
+                <th>{measureLabels.mass} (g)</th>
+                <th>{measureLabels['max-displacement']} (mm)</th>
+                <th>{measureLabels['yield-safety-factor']}</th>
                 <th>出所</th>
               </tr>
             </thead>
@@ -490,7 +469,7 @@ export function DesignRunPanel({
                       {isDesignGenerationOutOfRange(stored, g)
                         ? '範囲外'
                         : row
-                          ? statusLabels[row.status]
+                          ? evaluationStatusLabels[row.status]
                           : stale
                             ? '失効（再評価が必要）'
                             : g.geometry.status === 'ok'
@@ -499,14 +478,28 @@ export function DesignRunPanel({
                       {(row?.reasons.length ? row.reasons : g.geometry.reasons).length > 0 && (
                         <small>
                           {' '}
-                          {(row?.reasons.length ? row.reasons : g.geometry.reasons).join('、')}
+                          {(row?.reasons.length ? row.reasons : g.geometry.reasons)
+                            .map(resultReasonText)
+                            .join('、')}
                         </small>
                       )}
                     </td>
-                    <td>{row?.verdict ? verdictLabels[row.verdict] : '—'}</td>
-                    <td>{number(row?.measures.mass.value)}</td>
-                    <td>{number(row?.measures['max-displacement'].value)}</td>
-                    <td>{number(row?.measures['yield-safety-factor'].value)}</td>
+                    <td>{row?.verdict ? verdictMarks[row.verdict].label : '—'}</td>
+                    <td>{displayMeasure('mass', row?.measures.mass.value).text}</td>
+                    <td>
+                      {
+                        displayMeasure('max-displacement', row?.measures['max-displacement'].value)
+                          .text
+                      }
+                    </td>
+                    <td>
+                      {
+                        displayMeasure(
+                          'yield-safety-factor',
+                          row?.measures['yield-safety-factor'].value,
+                        ).text
+                      }
+                    </td>
                     <td>{originLabels[g.origin]}</td>
                   </tr>
                 );
@@ -539,8 +532,8 @@ export function DesignRunPanel({
                 </ul>
                 {predicted.map(([metric, value]) => (
                   <p key={metric}>
-                    {measureLabels[metric]}: 予測 {number(value)}、実測{' '}
-                    {number(measured?.[metric].value)}
+                    {measureLabels[metric]}: 予測 {shown(metric, value)}、実測{' '}
+                    {shown(metric, measured?.[metric].value)}
                   </p>
                 ))}
               </section>

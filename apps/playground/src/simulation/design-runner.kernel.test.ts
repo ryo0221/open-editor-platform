@@ -4,8 +4,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { cadContentHash, type CadDocument } from '@editor-platform/cad-core';
-import { evaluateCad } from '@editor-platform/cad-kernel-occt';
+import { cadContentHash, importedPartDocument, type CadDocument } from '@editor-platform/cad-core';
+import { evaluateCad, importStep } from '@editor-platform/cad-kernel-occt';
 import { meshSurfaceReport, type FemMesherModule } from '@editor-platform/fem-mesher';
 import {
   evaluateDesignCandidate,
@@ -15,13 +15,17 @@ import {
 } from '@editor-platform/simulation';
 import {
   adoptableGeneration,
+  bracketDemo,
   bracketDesignFixture,
   confirmDesignRequirement,
   currentEvaluation,
   designMassKg,
+  generationCad,
+  lBracket,
   parseDesignRecord,
   recommendDesign,
   recordedDesignProposer,
+  ruleDesignProposer,
   type DesignRecord,
 } from '@editor-platform/simulation-core';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -297,4 +301,169 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
     });
     expect(recommendDesign(record, resolved)).toEqual({ generationId: null, reason: 'no-passing' });
   }, 1_200_000);
+  // #310: the integration demo on the real kernel, Netgen and the solver, with the rule proposer
+  // (no AI is called). The requirement is the demo's: a safety factor of 2 and its ranges. The
+  // initial bracket falls short, the first proposal passes, and the loop stops for a kept reason.
+  // A generation whose mesh levels do not agree is held, not passed. The recommended shape is
+  // written as STEP and read back: its volume and mounting dimensions are the record's.
+  it('goes from the confirmed demo requirement to a recommended shape read back from STEP', async () => {
+    const demo = bracketDesignFixture('demo');
+    let record: DesignRecord = confirmDesignRequirement(
+      demo.record,
+      'user',
+      '2026-12-25T00:00:00Z',
+    );
+    const kept = designVolumes();
+    const resolvedNow = () => resolvedDesignInputs(record, demo.base, kept);
+    record = await addInspectedGeneration(
+      record,
+      resolvedNow(),
+      shapes,
+      { id: 'G0', parent: null, origin: 'initial', values: [4, 3, 2] },
+      kept,
+    );
+    let serial = 0;
+    const ports = {
+      read: () => ({ record, resolved: resolvedNow() }),
+      save: async (next: DesignRecord) => {
+        expect(parseDesignRecord(structuredClone(next)).issues).toEqual([]);
+        record = next;
+        return true;
+      },
+      solve: async (
+        request: Parameters<DesignRunPorts['solve']>[0],
+        _signal: AbortSignal,
+        say: Parameters<DesignRunPorts['solve']>[2],
+      ) => {
+        const shape = await shapeOf(request.cad);
+        if (shape.evaluation.status !== 'ok' || !shape.topology) throw Error('candidate-geometry');
+        return (
+          await evaluateDesignCandidate(request, shape.topology, { ...env(), checkpoint: say })
+        ).run;
+      },
+      id: () => `D${++serial}`,
+      now: () => '2026-12-25T00:00:00Z',
+    } satisfies DesignRunPorts;
+    const end = await runDesignLoop(
+      { ...ports, shapes, volumes: kept },
+      { origin: 'rule-proposal', name: 'rule', propose: ruleDesignProposer() },
+      'DEMO-1',
+      new AbortController().signal,
+    );
+    expect(end).toEqual({
+      status: 'finished',
+      attempted: ['G0', 'G1', 'G2', 'G3'],
+      stop: 'no-improvement',
+    });
+    expect(record.stop).toMatchObject({ reason: 'no-improvement' });
+    expect(record.rejectedProposals).toEqual([]);
+    const of = (id: string) => currentEvaluation(record, resolvedNow(), id)!;
+    const value = (id: string, metric: 'mass' | 'max-displacement' | 'yield-safety-factor') =>
+      of(id).measures[metric].value!;
+    // G0, the initial bracket: solved and verified, and short of the safety factor of 2.
+    expect(record.generations.map((g) => [g.id, g.parent, g.origin])).toEqual([
+      ['G0', null, 'initial'],
+      ['G1', 'G0', 'rule-proposal'],
+      ['G2', 'G1', 'rule-proposal'],
+      ['G3', 'G1', 'rule-proposal'],
+    ]);
+    expect(of('G0')).toMatchObject({ status: 'evaluated', provenance: 'solved', verdict: 'fail' });
+    expect(value('G0', 'yield-safety-factor')).toBeLessThan(bracketDemo.safetyFactor);
+    // G1, the first proposal: thicker by a quarter of each range. Solved, verified, passing.
+    expect(record.generations[1]!.values).toEqual([6, 4, 2.5]);
+    expect(record.generations[1]!.proposal).toMatchObject({ proposer: 'rule' });
+    expect(of('G1')).toMatchObject({ status: 'evaluated', provenance: 'solved', verdict: 'pass' });
+    expect(of('G1').run?.status).toBe('verified');
+    expect(value('G1', 'yield-safety-factor')).toBeGreaterThan(2.3);
+    expect(value('G1', 'yield-safety-factor')).toBeLessThan(2.6);
+    expect(value('G1', 'max-displacement')).toBeGreaterThan(0.09);
+    expect(value('G1', 'max-displacement')).toBeLessThan(0.13);
+    expect(value('G1', 'mass')).toBeCloseTo(
+      designMassKg(
+        record.generations[1]!.geometry.volumeMm3!,
+        record.requirement.material.densityKgM3,
+      ),
+      9,
+    );
+    expect(value('G1', 'mass')).toBeGreaterThan(value('G0', 'mass'));
+    // G2 and G3, the lighter proposals from G1: the mesh quality check stops them. No value is
+    // made up for them, and after two generations without a better one the loop stops.
+    for (const id of ['G2', 'G3']) {
+      expect(of(id)).toMatchObject({ status: 'solve-failed', reasons: ['mesh-quality'] });
+      expect(Object.values(of(id).measures).map((m) => m.value)).toEqual([null, null, null, null]);
+    }
+    // A generation by hand whose two mesh levels do not agree: held, with the reason, not passed.
+    record = await addInspectedGeneration(
+      record,
+      resolvedNow(),
+      shapes,
+      { id: nextGenerationId(record), parent: 'G1', origin: 'manual', values: [6, 5, 2] },
+      kept,
+    );
+    const more = await runDesignGenerations(
+      ports,
+      { requestId: 'DEMO-2', mode: 'resume' },
+      new AbortController().signal,
+    );
+    expect(more).toEqual({ status: 'finished', attempted: ['G4'] });
+    expect(of('G4')).toMatchObject({ status: 'held', verdict: 'hold' });
+    expect(of('G4').reasons).toEqual([
+      expect.stringMatching(/^convergence: max-von-mises changed/),
+    ]);
+    expect(adoptableGeneration(record, resolvedNow(), 'G4')).toMatchObject({ ok: false });
+    // Only G1 may be adopted, and it is the one recommended.
+    expect(adoptableGeneration(record, resolvedNow(), 'G0')).toMatchObject({ ok: false });
+    expect(adoptableGeneration(record, resolvedNow(), 'G1')).toMatchObject({ ok: true });
+    expect(recommendDesign(record, resolvedNow())).toMatchObject({ generationId: 'G1' });
+
+    // The recommended shape as a STEP file, read back by the editor's own reader.
+    const g1 = generationCad(record, demo.base.cad, 'G1');
+    if (!g1.ok) throw Error(g1.reason);
+    const written = await evaluateCad(oc, g1.cad, g1.contentHash, { step: true });
+    const loaded = importStep(oc, written.step!, build);
+    if (loaded.status !== 'ok') throw Error(JSON.stringify(loaded));
+    const { body, source, brep } = loaded.report;
+    if (body.kind !== 'solid') throw Error('expected a solid');
+    const volume = record.generations[1]!.geometry.volumeMm3!;
+    expect(loaded.report.scaleToMm).toBe(1);
+    expect(Math.abs(body.volumeMm3 - volume) / volume).toBeLessThan(1e-6);
+    const { length, width, height, holeDiameter, holeX, holeY } = lBracket;
+    const near = (a: number[], b: number[]) => Math.hypot(...a.map((x, i) => x - b[i]!)) < 1e-3;
+    expect(near(body.bounds[0], [0, 0, 0])).toBe(true);
+    expect(near(body.bounds[1], [length, width, height])).toBe(true);
+    // The read-back solid as a CAD body: the mount face and both bolt holes are where they were.
+    const ref = (of: { sha256: string; byteLength: number }) => ({
+      sha256: of.sha256,
+      byteLength: of.byteLength,
+    });
+    const again = importedPartDocument(
+      g1.cad.kernelProfile,
+      { name: 'bracket', kind: 'solid', product: { id: '', description: '' } } as never,
+      {
+        source: { id: 's', kind: 'source-step', ...ref(source), mediaType: 'model/step' },
+        brep: { id: 'b', kind: 'normalized-brep', ...ref(brep), mediaType: 'model/x-occt-brep' },
+      },
+      { sourceUnit: loaded.report.sourceUnit, scaleToMm: loaded.report.scaleToMm },
+    );
+    const read = await evaluateCad(oc, again, cadContentHash(again), {
+      assets: new Map([
+        [source.sha256, written.step!],
+        [brep.sha256, loaded.brep],
+      ]),
+    });
+    expect(read.evaluation.status).toBe('ok');
+    const table = read.meshes[0]!.topology!;
+    const mountArea = length * width - 2 * Math.PI * (holeDiameter / 2) ** 2;
+    // The mount face is the one lying in z = 0: its area is the footprint less the two holes.
+    const mount = table.faces.filter((f) => Math.abs(f.centroid[2]) < 1e-6 && f.area > 100);
+    expect(mount).toHaveLength(1);
+    expect(Math.abs(mount[0]!.area - mountArea)).toBeLessThan(1e-3);
+    const t = record.generations[1]!.values[0]!;
+    for (const y of holeY)
+      for (const z of [0, t]) {
+        const rim = table.edges.filter((e) => near(e.centroid, [holeX, y, z]));
+        expect(rim).toHaveLength(1);
+        expect(Math.abs(rim[0]!.length - Math.PI * holeDiameter)).toBeLessThan(1e-3);
+      }
+  }, 2_400_000);
 });
