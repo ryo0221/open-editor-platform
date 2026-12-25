@@ -5688,7 +5688,7 @@ export async function evaluateCad(
     body: Named,
     deflectionMm: number,
     angularRad: number,
-    sizing: SurfaceSizing & { minEdgeMm?: number },
+    sizing: SurfaceSizing & { minEdgeMm?: number; gradedSlack?: number },
     preparation: CadAnalysisPreparation | undefined,
     /** R3i-2: the midsurface in place of the body (`midsurfaceOf`); no preparation then. */
     idealised?: Midsurface,
@@ -7323,6 +7323,7 @@ export async function evaluateCad(
         angularDeflectionRad,
         maxEdgeMm,
         minEdgeMm,
+        gradedSlack,
         faceSizes,
         pointSizes,
         preparation,
@@ -7347,6 +7348,7 @@ export async function evaluateCad(
       else if (
         (maxEdgeMm !== undefined && !sizeOk(maxEdgeMm)) ||
         (minEdgeMm !== undefined && !sizeOk(minEdgeMm)) ||
+        (gradedSlack !== undefined && !(gradedSlack >= 0 && gradedSlack <= 0.25)) ||
         (faceSizes ?? []).some(
           (f) =>
             !Number.isSafeInteger(f.face) ||
@@ -7401,6 +7403,7 @@ export async function evaluateCad(
               {
                 maxEdgeMm: maxEdgeMm ?? Infinity,
                 minEdgeMm,
+                gradedSlack,
                 faces: new Map((faceSizes ?? []).map((f) => [f.face, f.maxEdgeMm])),
                 ...(pointSizes?.points.length
                   ? {

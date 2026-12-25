@@ -178,18 +178,18 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
     const last = byHand.levels.at(-1)!.metrics;
     expect(g0.measures['max-displacement'].value).toBe(last['max-displacement']);
     expect(g0.measures['max-von-mises'].value).toBe(last['max-von-mises']);
-    // G1: Netgen leaves an element below the quality limit, more optimisation passes included
-    // (#343), so the run stops. That is recorded as it is (no values, the reason kept).
+    // G1: Netgen leaves an element below the quality limit, more optimisation passes included;
+    // the mesh made again with a slower growth of the same sizes has none (#343), and both levels
+    // are solved. They do not agree on the stress, so it is held: no safety factor is kept, and it
+    // passes nothing.
     const g1 = of('G1');
-    expect(g1).toMatchObject({
-      status: 'solve-failed',
-      verdict: 'error',
-      reasons: ['mesh-quality'],
-    });
-    expect(Object.values(g1.measures).map((m) => m.value)).toEqual([null, null, null, null]);
+    expect(g1).toMatchObject({ status: 'held', verdict: 'hold' });
+    expect(g1.reasons).toEqual([expect.stringMatching(/^convergence: max-von-mises changed/)]);
+    expect(g1.run?.status).toBe('reference');
+    expect(g1.measures['yield-safety-factor'].value).toBeNull();
     // G2: its first mesh has such an element too; the mesh made again with more passes has none
-    // (#343), and both levels are solved. They do not agree on the stress, so it is held: the
-    // displacement and the mass are kept, no safety factor is, and it passes nothing.
+    // (#343). Its two levels do not agree on the stress either: held, the displacement and the
+    // mass kept.
     const g2 = of('G2');
     expect(g2).toMatchObject({ status: 'held', verdict: 'hold' });
     expect(g2.reasons).toEqual([expect.stringMatching(/^convergence: max-von-mises changed/)]);
@@ -363,7 +363,7 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
     );
     expect(end).toEqual({
       status: 'finished',
-      attempted: ['G0', 'G1', 'G2', 'G3'],
+      attempted: ['G0', 'G1', 'G2', 'G3', 'G4', 'G5', 'G6'],
       stop: 'no-improvement',
     });
     expect(record.stop).toMatchObject({ reason: 'no-improvement' });
@@ -377,6 +377,9 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
       ['G1', 'G0', 'rule-proposal'],
       ['G2', 'G1', 'rule-proposal'],
       ['G3', 'G1', 'rule-proposal'],
+      ['G4', 'G3', 'rule-proposal'],
+      ['G5', 'G4', 'rule-proposal'],
+      ['G6', 'G4', 'rule-proposal'],
     ]);
     expect(of('G0')).toMatchObject({ status: 'evaluated', provenance: 'solved', verdict: 'fail' });
     expect(value('G0', 'yield-safety-factor')).toBeLessThan(bracketDemo.safetyFactor);
@@ -398,15 +401,32 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
     );
     expect(value('G1', 'mass')).toBeGreaterThan(value('G0', 'mass'));
     // G2 and G3, the lighter proposals from G1. G2's two mesh levels do not agree on the stress:
-    // held, without a safety factor. G3 stops at the mesh quality check, with no value made up.
-    // Neither is better than G1, and after two such generations the loop stops.
-    expect(of('G2')).toMatchObject({ status: 'held', verdict: 'hold' });
-    expect(of('G2').reasons).toEqual([
-      expect.stringMatching(/^convergence: max-von-mises changed/),
-    ]);
-    expect(of('G2').measures['yield-safety-factor'].value).toBeNull();
-    expect(of('G3')).toMatchObject({ status: 'solve-failed', reasons: ['mesh-quality'] });
-    expect(Object.values(of('G3').measures).map((m) => m.value)).toEqual([null, null, null, null]);
+    // held, without a safety factor. G3, a smaller step, is verified and passes, lighter than G1.
+    const held = (id: string) => {
+      expect(of(id)).toMatchObject({ status: 'held', verdict: 'hold' });
+      expect(of(id).reasons).toEqual([
+        expect.stringMatching(/^convergence: max-von-mises changed/),
+      ]);
+      expect(of(id).measures['yield-safety-factor'].value).toBeNull();
+    };
+    const passing = (id: string) => {
+      expect(of(id)).toMatchObject({ status: 'evaluated', provenance: 'solved', verdict: 'pass' });
+      expect(of(id).run?.status).toBe('verified');
+      expect(value(id, 'yield-safety-factor')).toBeGreaterThanOrEqual(bracketDemo.safetyFactor);
+    };
+    held('G2');
+    passing('G3');
+    expect(value('G3', 'mass')).toBeLessThan(value('G1', 'mass'));
+    // G4, lighter again from G3: verified and still passing, just over the safety factor of 2.
+    passing('G4');
+    expect(value('G4', 'mass')).toBeLessThan(value('G3', 'mass'));
+    expect(value('G4', 'yield-safety-factor')).toBeLessThan(2.2);
+    // G5 and G6, lighter than G4: one is held and one is verified short of the safety factor.
+    // Neither is better than G4, and after two such generations the loop stops.
+    held('G5');
+    expect(of('G6')).toMatchObject({ status: 'evaluated', provenance: 'solved', verdict: 'fail' });
+    expect(of('G6').run?.status).toBe('verified');
+    expect(value('G6', 'yield-safety-factor')).toBeLessThan(bracketDemo.safetyFactor);
     // A generation by hand whose two mesh levels do not agree: held, with the reason, not passed.
     record = await addInspectedGeneration(
       record,
@@ -420,26 +440,27 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
       { requestId: 'DEMO-2', mode: 'resume' },
       new AbortController().signal,
     );
-    expect(more).toEqual({ status: 'finished', attempted: ['G4'] });
-    expect(of('G4')).toMatchObject({ status: 'held', verdict: 'hold' });
-    expect(of('G4').reasons).toEqual([
+    expect(more).toEqual({ status: 'finished', attempted: ['G7'] });
+    expect(of('G7')).toMatchObject({ status: 'held', verdict: 'hold' });
+    expect(of('G7').reasons).toEqual([
       expect.stringMatching(/^convergence: max-von-mises changed/),
     ]);
-    expect(adoptableGeneration(record, resolvedNow(), 'G4')).toMatchObject({ ok: false });
-    // Only G1 may be adopted, and it is the one recommended.
+    expect(adoptableGeneration(record, resolvedNow(), 'G7')).toMatchObject({ ok: false });
+    // The passing generations may be adopted, and the lightest of them, G4, is recommended.
     expect(adoptableGeneration(record, resolvedNow(), 'G0')).toMatchObject({ ok: false });
-    expect(adoptableGeneration(record, resolvedNow(), 'G1')).toMatchObject({ ok: true });
-    expect(recommendDesign(record, resolvedNow())).toMatchObject({ generationId: 'G1' });
+    for (const id of ['G1', 'G3', 'G4'])
+      expect(adoptableGeneration(record, resolvedNow(), id)).toMatchObject({ ok: true });
+    expect(recommendDesign(record, resolvedNow())).toMatchObject({ generationId: 'G4' });
 
     // The recommended shape as a STEP file, read back by the editor's own reader.
-    const g1 = generationCad(record, demo.base.cad, 'G1');
-    if (!g1.ok) throw Error(g1.reason);
-    const written = await evaluateCad(oc, g1.cad, g1.contentHash, { step: true });
+    const best = generationCad(record, demo.base.cad, 'G4');
+    if (!best.ok) throw Error(best.reason);
+    const written = await evaluateCad(oc, best.cad, best.contentHash, { step: true });
     const loaded = importStep(oc, written.step!, build);
     if (loaded.status !== 'ok') throw Error(JSON.stringify(loaded));
     const { body, source, brep } = loaded.report;
     if (body.kind !== 'solid') throw Error('expected a solid');
-    const volume = record.generations[1]!.geometry.volumeMm3!;
+    const volume = record.generations[4]!.geometry.volumeMm3!;
     expect(loaded.report.scaleToMm).toBe(1);
     expect(Math.abs(body.volumeMm3 - volume) / volume).toBeLessThan(1e-6);
     const { length, width, height, holeDiameter, holeX, holeY } = lBracket;
@@ -452,7 +473,7 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
       byteLength: of.byteLength,
     });
     const again = importedPartDocument(
-      g1.cad.kernelProfile,
+      best.cad.kernelProfile,
       { name: 'bracket', kind: 'solid', product: { id: '', description: '' } } as never,
       {
         source: { id: 's', kind: 'source-step', ...ref(source), mediaType: 'model/step' },
@@ -473,7 +494,7 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
     const mount = table.faces.filter((f) => Math.abs(f.centroid[2]) < 1e-6 && f.area > 100);
     expect(mount).toHaveLength(1);
     expect(Math.abs(mount[0]!.area - mountArea)).toBeLessThan(1e-3);
-    const t = record.generations[1]!.values[0]!;
+    const t = record.generations[4]!.values[0]!;
     for (const y of holeY)
       for (const z of [0, t]) {
         const rim = table.edges.filter((e) => near(e.centroid, [holeX, y, z]));
