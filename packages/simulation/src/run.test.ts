@@ -5,6 +5,8 @@ import { convergenceLevelSettings } from '@editor-platform/simulation-core';
 import { boxTetMesh, solveThermal } from '@editor-platform/geometry-fem';
 import {
   levelFaceSizes,
+  meshRetryOptimizeSteps,
+  meshWithinShapeLimits,
   runStudy,
   surfaceVolume,
   thermalBalancePasses,
@@ -270,5 +272,54 @@ describe('Host modal checks (CR0a)', () => {
     expect(run(2.85e-4, 2e-5)).toEqual([true, true]);
     expect(run(2e-3, 2e-5)).toEqual([false, true]);
     expect(run(2.85e-4, 2e-4)).toEqual([true, false]);
+  });
+});
+
+// #343: a mesh that fails the shape limits is made again with more optimisation passes.
+describe('a mesh below the shape limits is made again before the run stops on it', () => {
+  const report = (flat: boolean, minJacobian = 1) => {
+    const mesh = boxTetMesh({
+      size: [10, 10, flat ? 1e-3 : 10],
+      divisions: [1, 1, 1],
+      type: 'tet10',
+    });
+    return { mesh, curved: 0, straightened: 0, minJacobian };
+  };
+
+  it('keeps a mesh that passes, without another meshing', () => {
+    const good = report(false);
+    let calls = 0;
+    expect(meshWithinShapeLimits(good, () => (calls++, report(false)))).toBe(good);
+    expect(calls).toBe(0);
+  });
+
+  it('takes the first retry that passes, in the order of the steps', () => {
+    const tried: number[] = [];
+    const second = report(false);
+    const got = meshWithinShapeLimits(report(true), (steps) => {
+      tried.push(steps);
+      return steps === meshRetryOptimizeSteps[1] ? second : report(true);
+    });
+    expect(got).toBe(second);
+    expect(tried).toEqual([...meshRetryOptimizeSteps]);
+    // The first retry already passes: the later ones are not made.
+    const once: number[] = [];
+    meshWithinShapeLimits(report(true), (steps) => (once.push(steps), report(false)));
+    expect(once).toEqual([meshRetryOptimizeSteps[0]]);
+  });
+
+  it('returns the first mesh when no retry passes, a folded or a refused one included', () => {
+    const bad = report(true);
+    expect(meshWithinShapeLimits(bad, () => report(true))).toBe(bad);
+    expect(meshWithinShapeLimits(bad, () => report(false, 0))).toBe(bad);
+    expect(
+      meshWithinShapeLimits(bad, () => {
+        throw new Error('netgen-failed');
+      }),
+    ).toBe(bad);
+    // A first mesh with a folded curved element is made again too.
+    const folded = report(false, 0);
+    const good = report(false);
+    expect(meshWithinShapeLimits(folded, () => good)).toBe(good);
   });
 });

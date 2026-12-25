@@ -5839,11 +5839,15 @@ test('the bracket demo from the requirement to the adopted shape (#310)', async 
   expect(Number(g0[6])).toBeLessThan(2);
   expect(Number(g1[6])).toBeGreaterThan(2);
   expect(Number(g1[5])).toBeLessThan(0.5);
-  for (const i of [2, 3]) {
-    const row = await cells(i);
-    expect(row[2]).toContain('mesh-quality');
-    expect(row.slice(3)).toEqual(['解析失敗', '—', '—', '—', '規則の提案']);
-  }
+  // G2: the two mesh levels do not agree on the stress, so it is held (#343: its mesh passes
+  // the quality check since a failing mesh is made again). G3 stops at that check.
+  const g2 = await cells(2);
+  expect(g2[2]).toContain('保留');
+  expect(g2[3]).toBe('保留');
+  expect(g2.at(-1)).toBe('規則の提案');
+  const g3 = await cells(3);
+  expect(g3[2]).toContain('mesh-quality');
+  expect(g3.slice(3)).toEqual(['解析失敗', '—', '—', '—', '規則の提案']);
   // The rule's reason for G1 is shown with the proposal, apart from what was measured.
   await expect(run.getByRole('region', { name: 'G1 の提案' })).toContainText(
     '規則の提案・rule、親 G0',
@@ -5878,7 +5882,7 @@ test('the bracket demo from the requirement to the adopted shape (#310)', async 
     [
       ['evaluated', 'fail', 'solved'],
       ['evaluated', 'pass', 'solved'],
-      ['solve-failed', 'error', 'solved'],
+      ['held', 'hold', 'solved'],
       ['solve-failed', 'error', 'solved'],
       ['held', 'hold', 'solved'],
     ],

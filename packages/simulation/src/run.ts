@@ -232,6 +232,36 @@ export type RunFailureCode =
   | 'host'
   /** CR5b: a spot weld row taken into the analysis has no points on this version. */
   | 'spot-weld';
+/** Volume optimisation passes tried, in order, when the first mesh fails the shape limits. */
+export const meshRetryOptimizeSteps = Object.freeze([6, 10]);
+
+/**
+ * #343: Netgen's volume optimisation leaves a few slivers on some shapes (one to a dozen flat
+ * elements at a hole or a fillet). A mesh that passes the shape limits is returned as it is, so
+ * every run that passed keeps its mesh. Only one that fails is made again with more optimisation
+ * passes (`meshRetryOptimizeSteps`, in order); the first that passes is used. The limits
+ * themselves are not changed: when no retry passes, the first mesh comes back and the run stops
+ * on it as before.
+ */
+export function meshWithinShapeLimits(
+  first: MeshReport,
+  again: (optimizeSteps: number) => MeshReport,
+): MeshReport {
+  const passes = (r: MeshReport) => !meshShapeQuality(r.mesh).below.length && r.minJacobian > 0;
+  if (passes(first)) return first;
+  for (const optimizeSteps of meshRetryOptimizeSteps) {
+    let next: MeshReport;
+    try {
+      next = again(optimizeSteps);
+    } catch {
+      // A retry the mesher refuses is not a new failure: the next one is tried.
+      continue;
+    }
+    if (passes(next)) return next;
+  }
+  return first;
+}
+
 export interface RunFailure {
   badElements?: ReturnType<typeof qualityDiagnostics>;
   code: RunFailureCode;
@@ -279,16 +309,23 @@ export interface RunLevel {
     originalMesh?: string;
     referenceHash?: string;
     clearance?: {
-      transition?: {profile:'cubic-distance'; widthMm:number;boxesMm:number[][]};
+      transition?: { profile: 'cubic-distance'; widthMm: number; boxesMm: number[][] };
       shells: number;
       incidentPairs: number;
-      wall?: {sampleMm?:number; samples:number; unresolved:number; oblique:number; faces?:number[]; points?:number[][]}[];
-      before?: {lowerMm:number;upperMm:number;triangles:number[];points:number[][]};
-      after?: {lowerMm:number;upperMm:number;triangles:number[];points:number[][]};
+      wall?: {
+        sampleMm?: number;
+        samples: number;
+        unresolved: number;
+        oblique: number;
+        faces?: number[];
+        points?: number[][];
+      }[];
+      before?: { lowerMm: number; upperMm: number; triangles: number[]; points: number[][] };
+      after?: { lowerMm: number; upperMm: number; triangles: number[]; points: number[][] };
     };
     principalPoint?: number[];
     displacementPoint?: number[];
-    placement?: {rotation:readonly number[];translation:number[]};
+    placement?: { rotation: readonly number[]; translation: number[] };
     appliedMoment?: number[];
     reactionMoment?: number[];
     principalEdge?: ReturnType<typeof nearestReentrant>;
@@ -375,7 +412,13 @@ export interface ModalRunFields {
 }
 export interface StudyRun {
   supportOverride?: { kind: 'sin2-cylindrical-spring'; localAxis: 'Z'; peakNPerMm3: number };
-  boundaryTrials?: { contact?: import('./contact-preview').ContactPatch; limit: number; shear?: boolean; run?: StudyRun; error?: string }[];
+  boundaryTrials?: {
+    contact?: import('./contact-preview').ContactPatch;
+    limit: number;
+    shear?: boolean;
+    run?: StudyRun;
+    error?: string;
+  }[];
   studyId: string;
   status: StudyStatus;
   levels: RunLevel[];
@@ -768,7 +811,7 @@ export async function runStudy(
         elements: out.elements,
         metrics: out.metrics,
         checks: out.checks,
-        ...(out.jointAudit ? {jointAudit:out.jointAudit} : {}),
+        ...(out.jointAudit ? { jointAudit: out.jointAudit } : {}),
       });
       fields = out.fields;
       measureTest();
@@ -918,6 +961,10 @@ export async function runStudy(
         }
       }
       let original = conditioned ? undefined : (exact ?? env.mesh(surface, sizing));
+      if (original && !exact)
+        original = meshWithinShapeLimits(original, (optimizeSteps) =>
+          env.mesh(surface, { ...sizing, optimizeSteps }),
+        );
       // Long fillet strips can turn a dense fan of boundary points into slivers.
       // Rebuild the surface on the same BRep and retain the chord and size limits.
       if (
