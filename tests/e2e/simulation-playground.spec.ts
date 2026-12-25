@@ -4258,7 +4258,8 @@ test('read the requirement and take proposals through the Host AI service (AI Ho
           },
         },
       });
-    return route.fulfill({ status: 502, json: { error: 'provider-failed', code: 'ended' } });
+    // The recording has no further answer.
+    return route.fulfill({ json: { ...service, output: null } });
   });
   const { surface: again } = await bracketAnalysis(page);
   const replay = '記録の再生（AI を呼ばない。bracket-demo）';

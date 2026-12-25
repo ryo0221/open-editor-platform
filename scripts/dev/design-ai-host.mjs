@@ -43,7 +43,8 @@ export function recordedConnection(recording) {
     async complete({ task, input }) {
       const answers = list(recording?.[task]);
       const at = task === 'propose' ? Number(input?.proposalsMade) || 0 : extracted++;
-      if (at >= answers.length) throw Object.assign(Error('recording-ended'), { code: 'ended' });
+      // Past its end a recording has no answer: the editor reads that as no proposal.
+      if (at >= answers.length) return null;
       return structuredClone(answers[at]);
     },
   };

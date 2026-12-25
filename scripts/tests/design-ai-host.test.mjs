@@ -207,9 +207,10 @@ test('design AI Host: a recording is replayed in order and is named as a recordi
     post(service, { task: 'propose', input: { ...proposeInput, proposalsMade } });
   assert.deepEqual((await at(1)).body.output, { parent: 'G1' });
   assert.deepEqual((await at(0)).body.output, { parent: 'G0' });
-  assert.deepEqual(await at(2), { status: 502, body: { error: 'provider-failed', code: 'ended' } });
+  // Past its end the recording answers nothing; it is not an error of the service.
+  assert.deepEqual((await at(2)).body.output, null);
   assert.equal((await post(service, { task: 'extract', input: extractInput })).status, 200);
-  assert.equal((await post(service, { task: 'extract', input: extractInput })).status, 502);
+  assert.equal((await post(service, { task: 'extract', input: extractInput })).body.output, null);
 });
 
 test('design AI Host: the Claude connection asks for the schema and takes only a finished answer', async () => {
