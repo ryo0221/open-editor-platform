@@ -1,3 +1,6 @@
+import { HistoryView } from './history-view';
+import { classColor, contactPhase, stateAt, states } from './history-geometry';
+import { ResultTimelineControls } from './result-timeline';
 import { useState, useRef, useEffect } from 'react';
 import { PressureSurface, type PressurePatch } from './pressure-surface';
 type SurfaceLayer = {
@@ -112,6 +115,11 @@ type Scan = {
   }[];
 };
 type Result = {
+  areas: number[];
+  vertices: number[][];
+  triangles: number[][];
+  initialDamage?: boolean[];
+
   rigidScan?: false;
   releaseMotion?: {
     removedInterfaceNmm: number;
@@ -133,6 +141,10 @@ type Result = {
       spectrum?: { lowerEigenNPerMm?: number; status: string };
     } | null;
     growthArea: number;
+    positions?: number[][];
+    master?: number[][];
+    slave?: number[][];
+    displacement?: number[];
     normalMPa: number[];
     opening: number[];
     slip: boolean[];
@@ -148,6 +160,130 @@ type Result = {
     crackFront?: number[][][];
   }[];
 };
+function InterfaceHistory({
+  data,
+  index,
+  seek,
+  close,
+}: {
+  data: Result;
+  index: number;
+  seek: (n: number) => void;
+  close: () => void;
+}) {
+  const [pressure, showPressure] = useState(false);
+  const [probe, inspect] = useState(0);
+  const row = data.history[index]!;
+  const sliding = !!row.masterTriangles;
+  const points = row.positions ?? data.points;
+  const codes = points.map((_, i) => stateAt(row, i, data.initialDamage));
+  const count = (n: number) => codes.filter((v) => v === n).length;
+  const phase = sliding
+    ? contactPhase(data.history, index)
+    : row.growthArea > 0
+      ? 'き裂進展'
+      : count(5)
+        ? '剥離開始'
+        : '初期状態';
+  const domain = data.history.flatMap((r) =>
+    r.master && r.slave ? [...r.master, ...r.slave] : [],
+  );
+  const radius = Math.sqrt(data.areas.reduce((a, b) => a + b, 0) / points.length) * 0.29;
+  const max = data.history.reduce(
+    (p, h) =>
+      h.normalMPa.reduce((x, v, i) => (h.masterTriangles?.[i] === -1 ? x : Math.max(x, -v)), p),
+    0,
+  );
+  const value = pressure
+    ? count(0) === points.length
+      ? '面圧 MPa · 全点対応なし・未評価'
+      : '面圧 MPa · 対応なしは除外'
+    : sliding
+      ? '固着 ' +
+        count(2) +
+        ' · 滑り ' +
+        count(3) +
+        ' · 対応なし ' +
+        count(0) +
+        ' / ' +
+        points.length
+      : '進展面積 ' + row.growthArea.toPrecision(5) + ' mm²';
+  return (
+    <HistoryView
+      title={sliding ? '摩擦接触' : '界面損傷'}
+      axis="履歴の増分"
+      domain={domain.length ? domain : data.vertices}
+      index={index}
+      seek={seek}
+      count={data.history.length}
+      close={close}
+      controls={
+        sliding ? (
+          <button type="button" aria-pressed={pressure} onClick={() => showPressure(!pressure)}>
+            {pressure ? '状態' : '面圧'}
+          </button>
+        ) : undefined
+      }
+      frame={{
+        title: phase + ' · 増分 ' + (index + 1),
+        value,
+        note: row.positions
+          ? '実変形位置 · 青緑は相手面 · 補間なし'
+          : '基準配置 · 記録された前縁と損傷のみ',
+        surface: { vertices: row.slave ?? data.vertices, triangles: data.triangles },
+        partner: row.master ? { vertices: row.master, triangles: data.triangles } : undefined,
+        radius,
+        samples: pressure
+          ? {
+              points,
+              values: row.normalMPa.map((v, i) => (codes[i] === 0 ? NaN : Math.max(0, -v))),
+              range: [0, max],
+            }
+          : {
+              points,
+              values: codes,
+              classes: sliding ? states.slice(0, 4) : states,
+              front: row.crackFront,
+            },
+      }}
+    >
+      <p>駆動変位 {row.displacement?.join(' / ')} mm</p>
+      <label>
+        標本番号{' '}
+        <input
+          aria-label="標本番号"
+          type="number"
+          min={1}
+          max={points.length}
+          value={probe + 1}
+          onChange={(e) =>
+            inspect(Math.max(0, Math.min(points.length - 1, Math.floor(+e.target.value) - 1)))
+          }
+        />
+      </label>
+      <p data-master={row.masterTriangles?.[probe]}>
+        {states[codes[probe]].label} ·{' '}
+        {codes[probe] === 0
+          ? '圧力未評価'
+          : sliding
+            ? '相手三角形 ' +
+              row.masterTriangles?.[probe] +
+              ' · 面圧 ' +
+              Math.max(0, -row.normalMPa[probe]).toPrecision(5) +
+              ' MPa'
+            : '損傷 ' + row.damage[probe].toPrecision(4)}
+      </p>
+      <p>XYZ {points[probe].map((x) => x.toFixed(3)).join(' / ')} mm</p>
+      {!sliding && (
+        <p>
+          前縁 {row.crackFront?.length ?? 0} 区間 ·{' '}
+          {row.directionalWork?.negative ? '負の方向剛性を検出' : '不安定化は未確定'} ·
+          動的破断は未評価
+        </p>
+      )}
+    </HistoryView>
+  );
+}
 export function AssemblyPanel({
   names,
   binding,
@@ -201,6 +337,7 @@ export function AssemblyPanel({
     },
     [],
   );
+  const [review, open] = useState(false);
   const [rotated, rotate] = useState(false);
   const reset = () => {
     save(undefined);
@@ -288,6 +425,10 @@ export function AssemblyPanel({
     return [(u - v) * 0.707, (u + v - 2 * z) * 0.408];
   };
   const points = result?.points.map(project) ?? [];
+  const codes =
+    row?.normalMPa && row.opening && row.damage && row.slip
+      ? row.normalMPa.map((_, i) => stateAt(row, i, result?.initialDamage))
+      : [];
   const xs = points.map((p) => p[0]),
     ys = points.map((p) => p[1]);
   const left = Math.min(...xs),
@@ -442,16 +583,32 @@ export function AssemblyPanel({
       )}
       {row && result && (
         <>
-          <label>
-            増分 {index + 1}
-            <input
-              type="range"
-              min={0}
-              max={result.history.length - 1}
-              value={index}
-              onChange={(e) => select(Number(e.target.value))}
+          {result.history.every((h) => h.normalMPa && h.damage && h.slip) &&
+            row.damage?.length === result.points.length && (
+              <button type="button" onClick={() => open(true)}>
+                界面履歴を3Dで確認
+              </button>
+            )}
+          {review ? (
+            <InterfaceHistory data={result} index={index} seek={select} close={() => open(false)} />
+          ) : (
+            <ResultTimelineControls
+              count={result.history.length}
+              index={index}
+              seek={select}
+              axis={'増分 ' + (index + 1)}
+              label="増分"
             />
-          </label>
+          )}
+          <p>
+            基準配置の点 · 補間なし · {row.masterTriangles?.filter((k) => k < 0).length ?? '—'}{' '}
+            点が対応なし ·{' '}
+            {
+              row.normalMPa?.filter((p, i) => p === 0 && (row.masterTriangles?.[i] ?? 0) >= 0)
+                .length
+            }{' '}
+            点が法線応力ゼロ · 滑り {row.slip ? codes.filter((code) => code === 3).length : '—'} 点
+          </p>
           <p>
             駆動力 {row.force.map((x) => x.toFixed(3)).join(' / ')} N · 進展面積{' '}
             {row.growthArea.toFixed(4)} mm²
@@ -519,63 +676,64 @@ export function AssemblyPanel({
                 ' · 対応面なしの点は圧力未評価・判定保留'}
             </p>
           )}
-          <button type="button" onClick={() => rotate(!rotated)}>
-            界面を90度回転
-          </button>
-          <svg
-            role="img"
-            aria-label="界面節点の等角投影"
-            viewBox="0 0 300 170"
-            style={{ width: '100%', background: '#f1f5f9' }}
-          >
-            {points.map(([x, y], i) => (
-              <circle
-                key={i}
-                data-master-triangle={row.masterTriangles?.[i]}
-                cx={5 + (x - left) * scale}
-                cy={5 + (y - top) * scale}
-                r="3"
-                fill={
-                  row.masterTriangles?.[i] === -1
-                    ? '#161e33'
-                    : row.damage[i] >= 1
-                      ? '#b91c1c'
-                      : row.damage[i] > 0
-                        ? '#e98010'
-                        : row.slip[i]
-                          ? '#9333ea'
-                          : row.opening[i] > 0 && row.normalMPa[i] === 0
-                            ? '#64748b'
-                            : '#0369a1'
-                }
-              >
-                <title>
-                  {result.points[i].join(', ')} mm ·{' '}
-                  {row.masterTriangles?.[i] === -1
-                    ? '対応面なし・圧力未評価'
-                    : (row.masterTriangles ? '相手三角形 ' + row.masterTriangles[i] + ' · ' : '') +
-                      row.normalMPa[i] +
-                      ' MPa'}
-                </title>
-              </circle>
-            ))}
-            {row.crackFront?.map((segment, i) => (
-              <polyline
-                key={'front' + i}
-                stroke="#111827"
-                strokeWidth={1.5}
-                fill="none"
-                points={segment
-                  .map(project)
-                  .map(([x, y]) => [5 + (x - left) * scale, 5 + (y - top) * scale].join(','))
-                  .join(' ')}
-              />
-            ))}
-          </svg>
-          <p>
-            青 接着・固着、紫 滑り、灰 開口、濃紺 対応面なし、橙 損傷、赤 破断、黒線
-            完全剥離の推定前縁。界面以外は表示対象外。
-          </p>
+          <details>
+            <summary>基準配置の投影図を照合</summary>
+            <button type="button" onClick={() => rotate(!rotated)}>
+              界面を90度回転
+            </button>
+            <svg
+              role="img"
+              aria-label="界面節点の等角投影"
+              viewBox="0 0 300 170"
+              style={{ width: '100%', background: '#f1f5f9' }}
+            >
+              {codes.map((code, i) => (
+                <circle
+                  key={i}
+                  data-master-triangle={row.masterTriangles?.[i]}
+                  cx={5 + (points[i][0] - left) * scale}
+                  cy={5 + (points[i][1] - top) * scale}
+                  r="3"
+                  fill={classColor(states[code])}
+                >
+                  <title>
+                    {result.points[i].join(', ')} mm · {states[code].label} ·{' '}
+                    {code === 0
+                      ? '対応面なし・圧力未評価'
+                      : (row.masterTriangles
+                          ? '相手三角形 ' + row.masterTriangles[i] + ' · '
+                          : '') +
+                        row.normalMPa[i] +
+                        ' MPa'}
+                  </title>
+                </circle>
+              ))}
+              {row.crackFront?.map((segment, i) => (
+                <polyline
+                  key={'front' + i}
+                  stroke="#111827"
+                  strokeWidth={1.5}
+                  fill="none"
+                  points={segment
+                    .map(project)
+                    .map(([x, y]) => [5 + (x - left) * scale, 5 + (y - top) * scale].join(','))
+                    .join(' ')}
+                />
+              ))}
+            </svg>
+            <p>
+              {codes.length === 0 && '界面標本なし。'}
+              {states.map(
+                (state, code) =>
+                  codes.some((value) => value === code) && (
+                    <span key={code}>
+                      <span style={{ color: classColor(state) }}>●</span> {state.label}{' '}
+                    </span>
+                  ),
+              )}
+              黒線は完全剥離の推定前縁。界面以外は表示対象外。
+            </p>
+          </details>
           <a
             download="assembly.json"
             href={
@@ -632,6 +790,7 @@ type BulkResult = {
 function BulkHistory({ data }: { data: BulkResult }) {
   const [step, setStep] = useState(data.history.length - 1);
   const [angle, rotate] = useState(25);
+  const [expanded, show] = useState(false);
   const row = data.history[step]!;
   const a = (angle * Math.PI) / 180;
   const xy = data.points
@@ -698,16 +857,47 @@ function BulkHistory({ data }: { data: BulkResult }) {
           onChange={(e) => rotate(+e.target.value)}
         />
       </label>
-      <label>
-        荷重段階 {step}
-        <input
-          type="range"
-          min={0}
-          max={data.history.length - 1}
-          value={step}
-          onChange={(e) => setStep(+e.target.value)}
+      <button type="button" onClick={() => show(true)}>
+        母材損傷を3Dで確認
+      </button>
+      {expanded ? (
+        <HistoryView
+          title="母材き裂"
+          domain={data.points}
+          index={step}
+          count={data.history.length}
+          seek={setStep}
+          close={() => show(false)}
+          axis="母材荷重段階"
+          frame={{
+            title: '荷重段階 ' + step + ' · ' + travel[step].toPrecision(4) + ' mm',
+            radius:
+              Math.max(
+                ...[0, 1, 2].map((k) => {
+                  const c = data.points.map((p) => p[k]);
+                  return Math.max(...c) - Math.min(...c);
+                }),
+              ) / 72,
+            value: '損傷 0–1',
+            note: '基準節点 · 損傷場から破断面を推定しません',
+            samples: { points: data.points, values: row.damage, range: [0, 1] },
+          }}
+        >
+          <p>
+            反力 {row.reactionN.toPrecision(6)} N · 損傷体積 {row.damageVolumeMm3.toPrecision(6)}{' '}
+            mm³
+          </p>
+          <p>{row.trialWork?.negativeTrial ? '負の試行仕事を検出' : '不安定化は未確定'}</p>
+        </HistoryView>
+      ) : (
+        <ResultTimelineControls
+          count={data.history.length}
+          index={step}
+          seek={setStep}
+          axis={'荷重段階 ' + step}
+          label="荷重段階"
         />
-      </label>
+      )}
       <svg
         role="img"
         aria-label="変位に対する母材反力"

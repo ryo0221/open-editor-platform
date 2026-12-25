@@ -38,14 +38,16 @@ test('every e2e spec has an area, known owners and a suite for extra servers', (
 
 test('an engineering change runs its own specs, not the office ones', () => {
   assert.deepEqual(names(plan('packages/pcb/src/index.ts').run), [
+    'agent-operations',
     'native-domain-collaboration',
     'pcb-playground',
   ]);
   const cad = plan('packages/cad-core/src/index.ts');
   const run = names(cad.run);
+  assert(run.includes('design-history-playground'));
   for (const name of ['cad-playground', 'simulation-playground', 'estimate-editor'])
     assert(run.includes(name), name);
-  assert(!run.some((name) => /^(document|design|office|reuse|issue2)-/.test(name)), run.join());
+  assert(!run.some((name) => /^(document|design(?!-history-playground)|office|reuse|issue2)-/.test(name)), run.join());
   assert.deepEqual(cad.deferred, []);
 });
 
@@ -65,6 +67,7 @@ test('specs, helpers, Playground sources, shared configuration and documents', (
   assert.deepEqual(names(plan('tests/e2e/v1.spec.ts').run), ['v1']);
   assert(plan('tests/e2e/fixtures.ts').run.length > 100);
   assert.deepEqual(names(plan('apps/playground/src/pcb/host.tsx').run), [
+    'agent-operations',
     'native-domain-collaboration',
     'pcb-playground',
   ]);
@@ -146,7 +149,7 @@ test('every kind a Host lists maps to its definition package', () => {
       const text = readFileSync(file, 'utf8');
       for (const [, pkg] of text.matchAll(/@editor-platform\/([a-z0-9-]+)\/kind['"]/g)) {
         const kind = readFileSync(join(root, 'packages', pkg, 'src/kind.ts'), 'utf8');
-        for (const [, name] of kind.matchAll(/^\s*kind: '([\w-]+)'/gm)) {
+        for (const [, name] of kind.matchAll(/^  kind: '([\w-]+)'/gm)) {
           assert(kindPackages[name], `${app} ${area}: no kindPackages entry for ${name}`);
           assert(kindPackages[name].includes(pkg), `kindPackages.${name} lacks ${pkg}`);
         }

@@ -1,12 +1,15 @@
+import { HistoryView } from './history-view';
+import type { Geometry } from './history-geometry';
 import { useEffect, useRef, useState } from 'react';
 import type { SimulationRunner } from './run-panel';
 
 type WallResult = {
+  preview?: Geometry;
   status: 'conditional' | 'thin-sample' | 'allowance-not-met' | 'unresolved';
   conditionalLowerMm: number | null;
   measuredUpperMm: number | null;
   requiredStepMm: number;
-  samples?: { count: number; shortest?: { faces: number[] } };
+  samples?: { count: number; shortest?: { faces: number[]; pointsMm: number[][] } };
   proof?: {
     pairs: number;
     guardedTrimJoins?: number;
@@ -24,10 +27,89 @@ type WallResult = {
   };
 };
 
+export type WallSummary = ReturnType<typeof wallSummary>;
+function wallSummary(report: WallResult, minimum: number) {
+  const certified =
+    report.status === 'conditional' &&
+    !report.unresolved.length &&
+    report.conditionalLowerMm === minimum;
+  const thin = report.status === 'thin-sample';
+
+  const label = certified ? '○ 条件付き保証域' : thin ? '× 肉厚不足の標本' : '△ 未保証';
+  const color = certified ? '#009781' : '#8a99ae';
+
+  return {
+    certified,
+    thin,
+    label,
+    color,
+    stepHash: report.stepHash,
+    lower: certified ? minimum : undefined,
+    sample: report.measuredUpperMm,
+    faces: report.samples?.shortest?.faces,
+    reason: report.unresolved.join(' / '),
+  };
+}
+function WallView({ report, minimum }: { report: WallResult; minimum: number }) {
+  const [visible, show] = useState(false);
+  const solid = report.preview;
+  if (!solid) return <p>形状表示用の外皮が未取得です</p>;
+  const { certified, thin, label, color } = wallSummary(report, minimum);
+  const points = report.samples?.shortest?.pointsMm;
+  return (
+    <>
+      <button type="button" onClick={() => show(true)}>
+        肉厚保証域を3Dで確認
+      </button>
+      {visible && (
+        <HistoryView
+          title="肉厚検査"
+          domain={solid.vertices}
+          axis="標本"
+          index={0}
+          count={1}
+          seek={() => {}}
+          close={() => show(false)}
+          frame={{
+            title: label,
+            value: certified ? '保証下限 ' + minimum + ' mm' : '保証下限なし',
+            note: '色は証明の適用範囲 · 最短標本は局所下限ではありません',
+            surface: solid,
+            color,
+            samples:
+              points?.length === 2
+                ? {
+                    points,
+                    values: [0, 0],
+                    classes: [
+                      {
+                        label: '最短標本の両端',
+                        color: thin ? [0.95, 0.02, 0.03] : [0.96, 0.43, 0.04],
+                      },
+                    ],
+                  }
+                : undefined,
+            radius: Math.max(0.02, report.requiredStepMm * 0.12),
+          }}
+        >
+          <p>{certified ? '緑 · 入力公差と対向条件を満たす全域' : '灰 · 全域保証なし'}</p>
+          <p>
+            必要厚さ {Number(report.requiredStepMm.toPrecision(10))} mm · 実測標本{' '}
+            {report.measuredUpperMm?.toPrecision(5) ?? '未取得'} mm
+          </p>
+          <p>対象面 {report.samples?.shortest?.faces.join(' / ') ?? '不明'}</p>
+          <p>{report.unresolved.join(' / ')}</p>
+        </HistoryView>
+      )}
+    </>
+  );
+}
 export function WallPanel({
   run,
   bodies,
+  onSummary,
 }: {
+  onSummary?: (result?: WallSummary) => void;
   run: NonNullable<SimulationRunner['wallCheck']>;
   bodies: string[];
 }) {
@@ -55,6 +137,7 @@ export function WallPanel({
     job.current = undefined;
     show('');
     set(undefined);
+    onSummary?.();
   };
   const valid =
     Object.values(fields).every(
@@ -64,6 +147,7 @@ export function WallPanel({
     if (!valid || job.current) return;
     const controller = new AbortController();
     set(undefined);
+    onSummary?.();
     job.current = controller;
     show('肉厚を検査中');
     try {
@@ -97,6 +181,7 @@ export function WallPanel({
       )
         throw Error();
       set(response);
+      onSummary?.(selected === 0 ? wallSummary(response, Number(fields.minimumMm)) : undefined);
       show('肉厚検査完了');
     } catch {
       if (job.current === controller) show('検査を完了できません。全域の判定を保留します。');
@@ -194,6 +279,7 @@ export function WallPanel({
       <p role="status">{message}</p>
       {result && (
         <div>
+          <WallView report={result} minimum={Number(fields.minimumMm)} />
           <p>
             {!reference
               ? 'CAD変換誤差は入力値を仮定（参照なし）'

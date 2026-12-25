@@ -58,6 +58,14 @@ export interface ResultClass {
 }
 /** What a result shows: the mesh's corners, its outward boundary, its fields. */
 export interface ResultSource {
+  /** Provenance for sampled fields. A mesh hash alone does not establish correspondence. */
+  sampling?: {
+    frameId: string;
+    location: 'element-side-p2';
+    sampleMap?: string;
+    original?: string;
+    input?: string;
+  };
   /** Where it came from, for the panel ("Run", or the VTU's file name). */
   origin: string;
   nodes: Float64Array;
@@ -852,6 +860,7 @@ export function autoDeformationScale(source: ResultSource): number {
 export interface ResultSection {
   axis: 0 | 1 | 2;
   offset: number;
+  reverse?: boolean;
 }
 
 /** The shown surface: a display mesh, a colour and the scalar's value at each of its vertices. */
@@ -905,7 +914,8 @@ export function resultDisplay(
     }
     return i;
   };
-  const side = (n: number) => (section ? source.nodes[n * 3 + section.axis]! - section.offset : -1);
+  const side = (n: number) =>
+    section ? (source.nodes[n * 3 + section.axis]! - section.offset) * (section.reverse ? -1 : 1) : -1;
   /** A new vertex on the plane, between nodes p and q (signed distances dp > 0 ≥ dq or the reverse). */
   const between = (p: number, q: number, dp: number, dq: number) => {
     const f = dp / (dp - dq);
@@ -972,7 +982,7 @@ export function resultDisplay(
         );
   }
   if (section) {
-    const { axis, offset } = section;
+    const { axis } = section;
     const edges: [number, number][] = [
       [0, 1],
       [0, 2],
@@ -982,10 +992,10 @@ export function resultDisplay(
       [2, 3],
     ];
     const normal = [0, 0, 0];
-    normal[axis] = 1;
+    normal[axis] = section.reverse ? -1 : 1;
     for (let e = 0; e < source.tets.length / 4; e++) {
       const nodes = [0, 1, 2, 3].map((c) => source.tets[e * 4 + c]!);
-      const d = nodes.map((n) => source.nodes[n * 3 + axis]! - offset);
+      const d = nodes.map(side);
       if (d.every((x) => x > 0) || d.every((x) => x <= 0)) continue;
       const cut: number[] = [];
       for (const [i, j] of edges)
@@ -1000,6 +1010,7 @@ export function resultDisplay(
           Math.atan2(rest[v * 3 + r]! - cy, rest[v * 3 + s]! - cx) -
           Math.atan2(rest[w * 3 + r]! - cy, rest[w * 3 + s]! - cx),
       );
+      if (section.reverse) cut.reverse();
       for (let k = 1; k + 1 < cut.length; k++) indices.push(cut[0]!, cut[k]!, cut[k + 1]!);
     }
   }

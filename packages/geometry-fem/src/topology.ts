@@ -18,6 +18,8 @@ export function optimizeMaterial(
     fraction: number;
     iterations: number;
     preserve?: number[];
+    /** Optional output observer. A copy is supplied only for sampled, solved states. */
+    snapshots?: { stride: number; receive(step: number, density: Float64Array): void };
     filterRadius?: number;
   },
 ) {
@@ -105,6 +107,11 @@ export function optimizeMaterial(
     const compliance = force.reduce((s, f, i) => s + f * u[i], 0);
     if (!(compliance > 0 && Number.isFinite(compliance))) throw Error('topology-load');
     history.push(compliance);
+    if (
+      options.snapshots &&
+      (step % options.snapshots.stride === 0 || step === iterations || change < 1e-3)
+    )
+      options.snapshots.receive(step, density.slice());
     if (step === iterations || change < 1e-3) break;
     // -dC/d(rho_e) per unit volume = 3 rho_e² (epsilon : D : epsilon).
     const raw = gradients.map(

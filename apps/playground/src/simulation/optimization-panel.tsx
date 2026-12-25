@@ -27,6 +27,7 @@ import {
   type OptimizationStudy,
 } from '@editor-platform/simulation-core';
 import {
+  HistoryView,
   recordRunOp,
   type StudyRunMessage,
   type StudyRunRequest,
@@ -87,6 +88,52 @@ export function evaluate(
       reject(e);
     }
   });
+}
+
+function MaterialHistory({ field }: { field: NonNullable<Done['topology']> }) {
+  const [at, seek] = useState<number>();
+  const frames = field.snapshots ?? [];
+  const sample = at === undefined ? undefined : frames[at];
+  if (!field.shell) return null;
+  return (
+    <>
+      {sample ? (
+        <>
+          <HistoryView
+            title="材料配置の履歴"
+            domain={frames.flatMap((f) => f.shell?.vertices ?? [])}
+            frame={{
+              title: 'SIMP · 反復 ' + sample.step,
+              value: 'コンプライアンス ' + field.history[sample.step].toPrecision(5) + ' N·mm',
+              note: '密度しきい値 ' + field.options.threshold + ' · 反復等値面（採用対象外）',
+              surface: sample.shell,
+            }}
+            count={frames.length}
+            index={at!}
+            seek={seek}
+            axis="材料配置の反復"
+            close={() => seek(undefined)}
+          >
+            <p>
+              反復0～{field.history.length - 1} · {field.stride}反復ごとと最終
+            </p>
+            <button type="button" onClick={() => seek(undefined)}>
+              再構成候補に戻る
+            </button>
+          </HistoryView>
+        </>
+      ) : (
+        <>
+          <ShellPreview shell={field.shell} thickness={field.thickness} />
+          {frames.length > 0 && (
+            <button type="button" onClick={() => seek(0)}>
+              材料配置の履歴
+            </button>
+          )}
+        </>
+      )}
+    </>
+  );
 }
 
 export function OptimizationPanel({
@@ -631,7 +678,7 @@ export function OptimizationPanel({
       )}
       {topology?.shell && (
         <>
-          <ShellPreview shell={topology.shell} thickness={topology.thickness} />
+          <MaterialHistory field={topology} />
           <RoundPanel
             onPreview={(step, radius) => {
               proposals.set(source.artifactId, {

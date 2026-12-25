@@ -8,8 +8,12 @@ export function ShellPreview({
   clearance,
   highlight,
   diagnostic = false,
+  domain,
+  label,
 }: {
   shell: FacetShell;
+  domain?: FacetShell[];
+  label?: string;
   highlight?: FacetShell;
   diagnostic?: boolean;
   clearance?: [number, number, number][];
@@ -20,7 +24,12 @@ export function ShellPreview({
     const u = Math.cos((angle * Math.PI) / 180),
       v = Math.sin((angle * Math.PI) / 180);
 
-    const points = [...shell.vertices, ...(clearance ?? []), ...(highlight?.vertices ?? [])]
+    const points = [
+      ...shell.vertices,
+      ...(clearance ?? []),
+      ...(highlight?.vertices ?? []),
+      ...(domain?.flatMap((s) => s.vertices) ?? []),
+    ]
       .map(([x, y, z]) => [x * u - y * v, x * v + y * u, z])
       .map(([x, y, z]) => [
         (x - y) / Math.sqrt(2),
@@ -73,13 +82,13 @@ export function ShellPreview({
       ),
       gap: clearance?.map((_, i) => project(shell.vertices.length + i)).join(' '),
     };
-  }, [shell, thickness, clearance, angle, highlight]);
+  }, [shell, thickness, clearance, angle, highlight, domain]);
   return (
     <>
       <svg
         viewBox="0 0 300 192"
         role="img"
-        aria-label="再構成立体の等角投影図"
+        aria-label={label ?? '再構成立体の等角投影図'}
         style={{ width: '100%', background: '#f1f5f9', borderRadius: 6 }}
       >
         {drawing.faces.map(({ path, fill }, i) => (

@@ -3,7 +3,7 @@
  * load and constraint faces drawn in their colours. While a load or constraint is being given its
  * faces, a click on a face reports that face's index on the body's topology table.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CadMesh } from '@editor-platform/cad-kernel-occt';
 import { CadViewport } from '@editor-platform/cad/viewport';
 import '@editor-platform/cad/style.css';
@@ -43,9 +43,11 @@ export function SimulationViewport({
   color,
   fitKey,
   onPoint,
+  opacity = 1,
   outline = true,
   shared,
   onShared,
+  annotation,
   label,
 }: {
   /** The analysed body's display mesh, or undefined while it is evaluated or when it failed. */
@@ -69,6 +71,7 @@ export function SimulationViewport({
   onPoint?(point: [number, number, number]): void;
   /** The shown body's edge lines; a shower's water is drawn without them, so its colours show. */
   outline?: boolean;
+  opacity?: number;
   /**
    * The camera of a comparison, shared with another viewport: shown in parallel projection at
    * its px per mm whatever this viewport's size, in place of the automatic fit.
@@ -76,9 +79,16 @@ export function SimulationViewport({
   shared?: SharedView;
   /** With `shared`: the camera after the user moved it here, for the other viewport. */
   onShared?(view: SharedView): void;
+  annotation?: {
+    direction?: readonly number[];
+    point: readonly number[];
+    ref: { readonly current: HTMLDivElement | null };
+  };
   /** Names the view for assistive technology when a page shows more than one. */
   label?: string;
 }) {
+  const [expanded, expand] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<CadViewport | null>(null);
   const [lost, setLost] = useState(false);
@@ -91,7 +101,9 @@ export function SimulationViewport({
   point.current = onPoint;
   const shown = useRef({ mesh, others });
   shown.current = { mesh, others };
-  useEffect(() => {
+  // OrbitControls uses canvas.getRootNode() for both adding and removing
+  // document key listeners. Dispose before React detaches the canvas.
+  useLayoutEffect(() => {
     if (!host.current) return;
     try {
       view.current = new CadViewport(host.current, {
@@ -124,11 +136,33 @@ export function SimulationViewport({
   }, []);
   const sharing = useRef({ shared, onShared });
   sharing.current = { shared, onShared };
+  const marker = useRef(annotation);
+  marker.current = annotation;
   // What this viewport really shows, read back from its camera: checked against the other pane.
   const stamp = () => {
     const el = host.current;
     const now = view.current && el && toSharedView(view.current.currentView(), el.clientHeight);
     if (el?.parentElement && now) {
+      el.parentElement.dataset.viewUp = now.up.join(' ');
+      const tag = marker.current?.ref.current;
+      if (tag && marker.current && view.current) {
+        const { left, top, occluded } = view.current.projectAnnotation(marker.current.point);
+        const direction = marker.current.direction;
+        if (direction) {
+          const end = view.current.projectAnnotation(
+            marker.current.point.map((x, i) => x + direction[i]!),
+          );
+          const dx = (end.left - left) * el.clientWidth,
+            dy = (end.top - top) * el.clientHeight;
+          tag.style.setProperty('--direction', Math.atan2(dy, dx) + 'rad');
+          tag.dataset.axial = String(Math.hypot(dx, dy) < 1e-5);
+        }
+        tag.style.left = 100 * left + '%';
+        tag.style.top = 100 * top + '%';
+        tag.dataset.occluded = String(occluded);
+        tag.dataset.right = String(left > 0.5);
+        tag.dataset.bottom = String(top > 0.5);
+      }
       el.parentElement.dataset.pxPerMm = now.pxPerMm.toFixed(6);
       el.parentElement.dataset.viewTarget = now.target.map((x) => x.toFixed(3)).join(' ');
       el.parentElement.dataset.viewPosition = now.position.map((x) => x.toFixed(3)).join(' ');
@@ -147,7 +181,7 @@ export function SimulationViewport({
     }
     stamp();
   };
-  useEffect(applyShared, [shared, restored]);
+  useEffect(applyShared, [shared, restored, annotation?.point, annotation?.direction]);
   const isShared = !!shared;
   useEffect(() => {
     const el = host.current;
@@ -208,7 +242,7 @@ export function SimulationViewport({
       mesh
         ? [
             {
-              ...shownBody(mesh, marks, 1, color),
+              ...shownBody(mesh, marks, opacity, color),
               ...(colors ? { colors } : {}),
               ...(outline ? {} : { outline: false }),
             },
@@ -229,13 +263,51 @@ export function SimulationViewport({
       fitted.current = key;
       v.fit({ reset: true });
     }
-  }, [mesh, marks, others, colors, color, fitKey, restored, outline]);
+  }, [mesh, marks, others, colors, color, fitKey, restored, outline, opacity]);
+  useEffect(() => {
+    if (!expanded) return;
+    const button = toggle.current;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        expand(false);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    const previous = view.current?.currentView();
+    // Fit after CadViewport has received the new aspect ratio, including portrait screens.
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => view.current?.fit());
+    });
+    observer.observe(host.current!);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      if (previous) view.current?.setView(previous);
+      document.removeEventListener('keydown', onKey);
+      button?.focus({ preventScroll: true });
+    };
+  }, [expanded]);
   return (
     <div
+      data-expanded={expanded || undefined}
       className="cad-viewport simulation-viewport"
       {...(label ? { role: 'group', 'aria-label': label } : {})}
     >
       <div ref={host} className="cad-canvas-host" />
+      {!shared && mesh && (
+        <button
+          type="button"
+          className="simulation-expand"
+          ref={toggle}
+          aria-pressed={expanded}
+          onClick={() => expand(!expanded)}
+        >
+          {expanded ? '元の表示' : '全画面'}
+        </button>
+      )}
       {lost && <p className="cad-viewport-note">The 3D view is not available (WebGL).</p>}
       {!mesh && !lost && (
         <p className="cad-viewport-note">{note ?? 'Evaluating the analysed part…'}</p>

@@ -71,3 +71,27 @@ describe('the comparison of a long record', () => {
     expect(html).not.toContain('design-chart-window');
   });
 });
+
+it('uses one comparison decision for the legend and numerical deltas without editing the record', () => {
+  const { record, resolved } = designRecordFixtures();
+  record.generations.find((g) => g.id === 'G1')!.evaluations[0].conditionsHash = 'other-load-case';
+  const before = structuredClone(record);
+  const html = renderToStaticMarkup(
+    createElement(DesignCompare, {
+      record,
+      resolved,
+      selection: { leaf: 'G4', a: 'G1', b: 'G2' },
+      view3d: {
+        recordId: 'example',
+        recordVersion: 'v1',
+        source: {
+          shape: async () => ({ missing: 'failed' as const }),
+          fields: async () => ({ missing: 'failed' as const }),
+        },
+      },
+    }),
+  );
+  expect(html).toContain('荷重条件が異なるため、形状だけを比べます');
+  expect(html).not.toContain('design-compare-legend');
+  expect(record).toEqual(before);
+});

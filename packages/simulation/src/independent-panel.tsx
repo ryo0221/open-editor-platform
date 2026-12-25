@@ -1,4 +1,6 @@
-import { WallPanel } from './wall-panel';
+import { safetyText } from './result-inspection';
+import { ResultWorkspace, type StudyFrame } from './result-workspace';
+import { WallPanel, type WallSummary } from './wall-panel';
 import { InterfaceControl } from './interface-control';
 import { AssemblyPanel } from './assembly-panel';
 import { CadControl } from './cad-control';
@@ -19,6 +21,9 @@ export function IndependentPanel({
   doc: SimulationDocument;
   study: SimulationStaticStudy;
 }) {
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  const [wall, updateWall] = useState<WallSummary>();
+  const [review, openReview] = useState(false);
   const [values, set] = useState<Allowables>({
     yieldMPa: 0,
     tensileMPa: 0,
@@ -68,7 +73,9 @@ export function IndependentPanel({
     collar?: number,
   ) => {
     if (blocked || job.current) return;
+    openReview(false);
     setRun(undefined);
+    updateWall(undefined);
     message('解析中');
     let current: typeof job.current | ReturnType<SimulationRunner['run']>;
     try {
@@ -117,9 +124,125 @@ export function IndependentPanel({
       />
     </label>
   );
+  const frames: StudyFrame[] = [];
+  const append = (
+    title: string,
+    source: StudyRun['displaySource'],
+    assessment: Omit<NonNullable<typeof base>, 'comparisons' | 'balanced' | 'balanceError'>,
+    trial = false,
+  ) => {
+    const level = assessment?.levels.at(-1);
+    const audit = level?.boundaryAudit;
+    if (
+      (trial && !frames.length) ||
+      !assessment ||
+      assessment.display.provenance !== 'solver' ||
+      !source ||
+      !audit?.principalPoint ||
+      !audit.displacementPoint ||
+      !level?.trace ||
+      !audit.referenceHash
+    )
+      return;
+    const conditions: StudyFrame['conditions'] = [];
+    if (!assessment.supportOverride && !assessment.joint) {
+      for (const item of [...assessment.loads, ...assessment.constraints]) {
+        if (item.kind !== 'force' && item.kind !== 'fixed') continue;
+        for (const target of item.targets) {
+          if (target.kind !== 'face') continue;
+          conditions.push({
+            label: item.kind === 'force' ? '荷重' : '固定',
+            at: target.ref.hint.centroid,
+            body: target.body ?? assessment.source.bodyId,
+            face: JSON.stringify(target.ref.name),
+            vector: item.kind === 'force' ? item.force : undefined,
+          });
+        }
+      }
+    }
+    frames.push({
+      conditions,
+      mass:
+        !assessment.joint && audit.volume != null && assessment.material?.density
+          ? audit.volume * assessment.material.density * 1e6
+          : undefined,
+      title,
+      syntheticStrength: /synthetic|合成/i.test(assessment.values.source),
+      source,
+      mesh: audit.referenceHash,
+      safety: [assessment.yield, assessment.brittle].map((check) =>
+        safetyText(
+          check,
+          assessment.holds.length > 0 || /synthetic|合成/i.test(assessment.values.source),
+        ),
+      ),
+      hold: assessment.holds,
+      factors: [assessment.yield, assessment.brittle].map((c) =>
+        !assessment.holds.length &&
+        !/synthetic|合成/i.test(assessment.values.source) &&
+        ['指定基準内', '指定基準未達'].includes(c.result)
+          ? (c.factor ?? undefined)
+          : undefined,
+      ),
+      sensitivity: trial,
+      heldModes: [
+        ...(assessment.yield.result === '判定保留' ? ['降伏'] : []),
+        ...(assessment.brittle.result === '判定保留' ? ['脆性引張'] : []),
+      ],
+      force: level.metrics['reaction-force']!,
+      error: trial ? (assessment.boundary?.relative.displacement ?? undefined) : undefined,
+      tolerance: assessment.boundary?.tolerance,
+      peaks: {
+        'von-mises': { at: level.trace.slice(0, 3), value: level.metrics['max-von-mises']! },
+        'principal-1': { at: audit.principalPoint, value: level.trace[4]! },
+        displacement: { at: audit.displacementPoint, value: level.metrics['max-displacement']! },
+      },
+    });
+  };
+  if (run && base) {
+    append('基準', run.displaySource, base);
+    if (base.balanced)
+      append('体積補償 0.3 mm', run.balancedTrial?.displaySource, base.balanced, true);
+    for (const row of base.comparisons ?? []) {
+      const trial = run.boundaryTrials?.find(
+        (t) => t.limit === row.limit && !!t.shear === !!row.shear,
+      );
+      if (row.assessment)
+        append(
+          (row.shear ? 'せん断' : '横収縮') + ' ' + row.limit + ' mm',
+          trial?.run?.displaySource,
+          row.assessment,
+          true,
+        );
+    }
+  }
   return (
     <details className="simulation-strength-study">
       <summary>現在の条件で独立再メッシュ・安全率</summary>
+      {base?.balanceError && <p>{base.balanceError}</p>}
+      {base && run?.displayInputHash && frames.length === 0 && (
+        <p>表面分布は未取得、または解析条件と一致しません。</p>
+      )}
+      {frames.length > 0 && (
+        <button ref={reviewButton} type="button" onClick={() => openReview(true)}>
+          解析結果を3Dで確認
+        </button>
+      )}
+      {review && frames.length > 0 && (
+        <ResultWorkspace
+          name={[doc.name || study.name, material?.name].filter(Boolean).join(' · ')}
+          frames={frames}
+          wall={
+            wall && !doc.bodies?.length && run?.builds.kernel === 'STEP ' + wall.stepHash
+              ? wall
+              : undefined
+          }
+          close={() => {
+            openReview(false);
+            reviewButton.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
       <p>
         {study.name} · {material?.name} · E {material?.youngsModulus} MPa · ν{' '}
         {material?.poissonsRatio}
@@ -246,6 +369,7 @@ export function IndependentPanel({
         <WallPanel
           key={'wall-' + JSON.stringify([doc.source, doc.bodies])}
           bodies={[doc.source.bodyId, ...(doc.bodies ?? []).map((part) => part.bodyId)]}
+          onSummary={updateWall}
           run={runner.wallCheck}
         />
       )}
@@ -292,6 +416,7 @@ export function IndependentPanel({
                   value={spring || ''}
                   onChange={(e) => {
                     setSpring(Number(e.target.value));
+                    openReview(false);
                     setRun(undefined);
                   }}
                 />
