@@ -29,11 +29,17 @@ import {
 /** How the Host runs a study (its own Worker); `unavailable` says why it cannot here. */
 export interface SimulationRunner {
   supportsIndependent?: boolean;
+  assembly?: (id:string,data:unknown,signal:AbortSignal)=>Promise<unknown>;
+  wallCheck?: (part: number, data: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>;
+  cadControl?: (path:'variant'|'audit'|'interface',data:unknown,signal:AbortSignal)=>Promise<unknown>;
   stepSolve?: (
     id: string,
     progress: (p: RunProgress) => void,
     signal: AbortSignal,
     compare?: boolean,
+    refineFixedRim?:boolean,
+    sweepX?:boolean,
+    collar?:number,
   ) => Promise<StudyRun>;
   unavailable?: string;
   /** The kernel, mesher and solver builds a run would use now, when they are known. */

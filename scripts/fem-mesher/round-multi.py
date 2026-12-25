@@ -60,6 +60,15 @@ check(
 )
 check("cross", job_for(box(20, 20, 10).cut(box(8, 8, 8).translate((0, 0, 4)))))
 
+# Unequal edge lengths and unequal distances to the four outer faces.
+asymmetric = job_for(box(20, 20, 10).cut(box(9, 6, 8).translate((2, -1, 4))))
+asymmetric["protected"] = [
+    i for i, tri in enumerate(asymmetric["shell"]["triangles"])
+    if all(asymmetric["shell"]["vertices"][j][2] == -5 for j in tri)
+]
+assert len(asymmetric["protected"]) == 2
+check("asymmetric", asymmetric)
+
 
 def load(name):
     return json.loads((out / (name + ".json")).read_text())
