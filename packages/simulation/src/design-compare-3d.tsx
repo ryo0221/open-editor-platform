@@ -85,6 +85,7 @@ function usePane(request: PaneRequest) {
 }
 
 export function DesignCompare3D({
+  comparable,
   record,
   resolved,
   recordId,
@@ -94,6 +95,7 @@ export function DesignCompare3D({
   b,
   layout,
 }: {
+  comparable: boolean;
   record: DesignRecord;
   resolved: ResolvedDesignInputs;
   /** The record's Artifact and its version: what the Host's material is addressed by. */
@@ -121,8 +123,7 @@ export function DesignCompare3D({
   const panes = [usePane(sides[0].request), usePane(sides[1].request)];
   const fields = panes.map((p) => (p?.fields && !isMissing(p.fields) ? p.fields : undefined));
   // Results solved under different loads are not laid over one legend: shapes only.
-  const [ea, eb] = [sides[0].current, sides[1].current];
-  const mixed = !!ea && !!eb && ea.conditionsHash !== eb.conditionsHash;
+  const mixed = !comparable;
   const modes = compareModes(mixed ? [] : sharedScalars(fields));
   const [modeId, setModeId] = useState<string>();
   // Results are shown once both sides have them; the shape stays one choice away.

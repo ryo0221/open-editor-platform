@@ -21,3 +21,16 @@ it('bounds repeated switches even for zero byte entries', () => {
   expect(cache.get('95')).toBeUndefined();
   expect(cache.get('96')).toBe(96);
 });
+it('discards all retained generations on repeated design changes', () => {
+  const cache = new DisplayStore<Uint8Array>(4, 48);
+  for (let design = 0; design < 25; design++) {
+    for (let i = 0; i < 40; i++) {
+      const field = new Uint8Array(12).fill(design);
+      cache.set(String(i), field);
+      expect(cache.get(String(i))).toBe(field);
+      expect(cache.get(String(i - 4))).toBeUndefined();
+    }
+    cache.clear();
+    for (let i = 36; i < 40; i++) expect(cache.get(String(i))).toBeUndefined();
+  }
+});

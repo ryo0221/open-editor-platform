@@ -103,7 +103,49 @@ export function stateAt(row: InterfaceStep, i: number, seed?: boolean[]) {
   if (seed?.[i]) return 4;
   if (row.damage[i] >= 1) return 6;
   if (row.damage[i] > 0) return 5;
+  if (row.masterTriangles && row.normalMPa[i] === 0) return 1;
   if (row.slip[i]) return 3;
   if (row.normalMPa[i] < 0) return 2;
   return row.opening[i] > 0 || row.masterTriangles ? 1 : 7;
+}
+
+// Follow the same integration point across increments. A triangle ID is a
+// projection, not a contact force. An unmatched sample has no measured pressure.
+export function contactPhase(history: readonly InterfaceStep[], index: number) {
+  const now = history[index];
+  let missing = 0,
+    open = 0,
+    stick = 0,
+    slip = 0,
+    recovered = false;
+  for (let i = 0; i < now.normalMPa.length; i++) {
+    const code = stateAt(now, i);
+    if (code === 0) {
+      missing++;
+      continue;
+    }
+    if (code === 1 && now.opening[i] > 0) open++;
+    if (code !== 2 && code !== 3) continue;
+    if (code === 2) stick++;
+    else slip++;
+    let separated = false,
+      unknown = false;
+    for (let k = index - 1; k >= 0; k--) {
+      const prev = history[k],
+        state = stateAt(prev, i);
+      if (state === 2 || state === 3) {
+        if (separated) return '再接触';
+        if (unknown) recovered = true;
+        break;
+      }
+      if (state === 0) unknown = true;
+      if (state === 1 && prev.opening[i] > 0) separated = true;
+    }
+  }
+  if (recovered) return '再接触（対応復帰）';
+  if (slip) return '滑り';
+  if (stick) return '押付け・固着';
+  if (missing === now.normalMPa.length) return '対応なし・面圧未評価';
+  if (open === now.normalMPa.length) return '完全離間';
+  return missing ? '一部対応なし' : '面圧ゼロ';
 }

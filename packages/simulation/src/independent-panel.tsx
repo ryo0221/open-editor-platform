@@ -167,6 +167,7 @@ export function IndependentPanel({
           ? audit.volume * assessment.material.density * 1e6
           : undefined,
       title,
+      syntheticStrength: /synthetic|合成/i.test(assessment.values.source),
       source,
       mesh: audit.referenceHash,
       safety: [assessment.yield, assessment.brittle].map((check) =>
@@ -229,9 +230,7 @@ export function IndependentPanel({
       )}
       {review && frames.length > 0 && (
         <ResultWorkspace
-          name={
-            (frames.length > 1 ? '境界変更の影響' : study.name) + ' · ' + (material?.name ?? '')
-          }
+          name={[doc.name || study.name, material?.name].filter(Boolean).join(' · ')}
           frames={frames}
           wall={
             wall && !doc.bodies?.length && run?.builds.kernel === 'STEP ' + wall.stepHash

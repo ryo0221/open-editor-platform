@@ -395,6 +395,10 @@ export class CadViewport {
   /** R2b-4: each part instance's level (LOD) as drawn, by its path. */
   private levels = new Map<string, ViewLevel>();
   /** A redraw of the parts at new levels, after the camera moved (throttled). */
+  // Three r186 binds one module-wide DFG_LUT to physical shaders. Its
+  // dispose listeners retain each renderer (and its canvas) after teardown.
+  private dfgUniform?: { value: unknown };
+  private readonly lifetime = new AbortController();
   private relevel: ReturnType<typeof setTimeout> | undefined;
   /** Whether the parts' shapes are drawn, and their bytes when drawn with shapes. */
   private partsFit = true;
@@ -486,82 +490,106 @@ export class CadViewport {
     this.lighting = new ViewLighting(this.scene, this.renderer, { ambient: 0.6 });
     this.controls = this.makeControls();
     const canvas = this.renderer.domElement;
-    canvas.addEventListener('webglcontextlost', (e) => {
-      e.preventDefault();
-      // The GPU buffers are gone with the context: release their objects too (CAD26).
-      this.clear();
-      options.onContextLost();
-    });
-    canvas.addEventListener('webglcontextrestored', () => {
-      // The environment map was drawn on the GPU: it is drawn again on the new context.
-      this.lighting.contextRestored();
-      options.onContextRestored?.();
-    });
-    canvas.addEventListener('pointerdown', (e) => {
-      this.pointers.add(e.pointerId);
-      this.down = { x: e.clientX, y: e.clientY };
-      // A second touch (pinch or two-finger pan) cancels a body move and leaves navigation on.
-      if (this.drag && e.pointerId !== this.drag.pointerId) return this.endMove(false);
-      if (this.jointDrag && e.pointerId !== this.jointDrag.pointerId)
-        return this.endJointDrag(false);
-      if (this.threeView) return;
-      if (this.moveTool && e.isPrimary && e.button === 0 && this.pointers.size === 1)
-        this.startMove(e);
-      else if (this.jointTool && e.isPrimary && e.button === 0 && this.pointers.size === 1)
-        this.startJointDrag(e);
-    });
+    canvas.addEventListener(
+      'webglcontextlost',
+      (e) => {
+        e.preventDefault();
+        // The GPU buffers are gone with the context: release their objects too (CAD26).
+        this.clear();
+        options.onContextLost();
+      },
+      { signal: this.lifetime.signal },
+    );
+    canvas.addEventListener(
+      'webglcontextrestored',
+      () => {
+        // The environment map was drawn on the GPU: it is drawn again on the new context.
+        this.lighting.contextRestored();
+        options.onContextRestored?.();
+      },
+      { signal: this.lifetime.signal },
+    );
+    canvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        this.pointers.add(e.pointerId);
+        this.down = { x: e.clientX, y: e.clientY };
+        // A second touch (pinch or two-finger pan) cancels a body move and leaves navigation on.
+        if (this.drag && e.pointerId !== this.drag.pointerId) return this.endMove(false);
+        if (this.jointDrag && e.pointerId !== this.jointDrag.pointerId)
+          return this.endJointDrag(false);
+        if (this.threeView) return;
+        if (this.moveTool && e.isPrimary && e.button === 0 && this.pointers.size === 1)
+          this.startMove(e);
+        else if (this.jointTool && e.isPrimary && e.button === 0 && this.pointers.size === 1)
+          this.startJointDrag(e);
+      },
+      { signal: this.lifetime.signal },
+    );
     // Releases are tracked on the window: a finger whose move was cancelled (capture released) may
     // lift outside the canvas, and a stale id would block every later move.
     window.addEventListener('pointerup', this.release, true);
     window.addEventListener('pointercancel', this.release, true);
-    canvas.addEventListener('pointermove', (e) => {
-      // A refused move is reported once the pointer actually drags, not on a click.
-      if (this.refusal?.pointerId === e.pointerId && !this.still(e)) {
-        const { bodyId, reason } = this.refusal;
+    canvas.addEventListener(
+      'pointermove',
+      (e) => {
+        // A refused move is reported once the pointer actually drags, not on a click.
+        if (this.refusal?.pointerId === e.pointerId && !this.still(e)) {
+          const { bodyId, reason } = this.refusal;
+          this.refusal = undefined;
+          this.moveTool?.onRefused(bodyId, reason);
+        }
+        if (this.jointRefusal?.pointerId === e.pointerId && !this.still(e)) {
+          const { reason } = this.jointRefusal;
+          this.jointRefusal = undefined;
+          this.jointTool?.onRefused(reason);
+        }
+        this.moveTo(e);
+        this.moveJointDrag(e);
+      },
+      { signal: this.lifetime.signal },
+    );
+    canvas.addEventListener(
+      'pointerup',
+      (e) => {
         this.refusal = undefined;
-        this.moveTool?.onRefused(bodyId, reason);
-      }
-      if (this.jointRefusal?.pointerId === e.pointerId && !this.still(e)) {
-        const { reason } = this.jointRefusal;
         this.jointRefusal = undefined;
-        this.jointTool?.onRefused(reason);
-      }
-      this.moveTo(e);
-      this.moveJointDrag(e);
-    });
-    canvas.addEventListener('pointerup', (e) => {
-      this.refusal = undefined;
-      this.jointRefusal = undefined;
-      const still = this.still(e);
-      if (this.jointDrag?.pointerId === e.pointerId) {
-        if (!still) return this.endJointDrag(true);
-        // A click on the child selects, as without the drag.
-        this.endJointDrag(false);
-      } else if (this.drag?.pointerId === e.pointerId) {
-        if (!still) return this.endMove(true);
-        // A click on a body with Move on selects it, as with Move off.
+        const still = this.still(e);
+        if (this.jointDrag?.pointerId === e.pointerId) {
+          if (!still) return this.endJointDrag(true);
+          // A click on the child selects, as without the drag.
+          this.endJointDrag(false);
+        } else if (this.drag?.pointerId === e.pointerId) {
+          if (!still) return this.endMove(true);
+          // A click on a body with Move on selects it, as with Move off.
+          this.endMove(false);
+        } else if (!still) return; // A drag is camera navigation, never a selection.
+        this.down = undefined;
+        // CLF1b: the board's panes are not the camera a pick is made through.
+        if (!this.pickable || this.threeView) return;
+        if (this.connectorTool) return this.connectorTool.onPick(this.pickConnector(e));
+        if (this.topologyTool) return options.onPickTopology?.(this.pickTopology(e));
+        if (!this.measuring) {
+          // The nearest of the bodies and the placed parts.
+          const hit = this.hits(this.ray(e), [...this.solids(), ...this.parts.children])[0];
+          const path = partPath(hit);
+          return path ? options.onPickComponent?.(path) : options.onPick(this.pick(e));
+        }
+        const point = this.measurePoint(e);
+        if (point) options.onMeasure?.(point);
+      },
+      { signal: this.lifetime.signal },
+    );
+    canvas.addEventListener(
+      'pointercancel',
+      () => {
+        this.refusal = undefined;
+        this.jointRefusal = undefined;
         this.endMove(false);
-      } else if (!still) return; // A drag is camera navigation, never a selection.
-      this.down = undefined;
-      // CLF1b: the board's panes are not the camera a pick is made through.
-      if (!this.pickable || this.threeView) return;
-      if (this.connectorTool) return this.connectorTool.onPick(this.pickConnector(e));
-      if (this.topologyTool) return options.onPickTopology?.(this.pickTopology(e));
-      if (!this.measuring) {
-        // The nearest of the bodies and the placed parts.
-        const hit = this.hits(this.ray(e), [...this.solids(), ...this.parts.children])[0];
-        const path = partPath(hit);
-        return path ? options.onPickComponent?.(path) : options.onPick(this.pick(e));
-      }
-      const point = this.measurePoint(e);
-      if (point) options.onMeasure?.(point);
-    });
-    canvas.addEventListener('pointercancel', () => {
-      this.refusal = undefined;
-      this.jointRefusal = undefined;
-      this.endMove(false);
-      this.endJointDrag(false);
-    });
+        this.endJointDrag(false);
+      },
+      { signal: this.lifetime.signal },
+    );
     window.addEventListener('keydown', this.onKey, true);
     // A resize changes every instance's size on screen as a camera move does.
     this.resize = new ResizeObserver(() => {
@@ -686,7 +714,7 @@ export class CadViewport {
   private render() {
     cancelAnimationFrame(this.frame);
     // A recording draws its own frames at the video's size.
-    if (this.recording) return;
+    if (this.recording || this.lifetime.signal.aborted) return;
     this.frame = requestAnimationFrame(() => {
       // A joint drag's preview moves the parts, not the PMI drawn at their poses: it is hidden
       // until the preview ends.
@@ -1720,6 +1748,9 @@ export class CadViewport {
       // The analysis shadings read the shape alone: every body in the default finish.
       if (material instanceof MeshStandardMaterial) {
         setViewFinish(material, colored ? undefined : body);
+        material.onBeforeCompile = (shader) => {
+          this.dfgUniform = shader.uniforms.dfgLUT;
+        };
         // A light tint only: the outline marks the selection, the body keeps its own colour.
         // It is drawn over the look's own light (CR6a), which the path tracer keeps.
         if (selected) {
@@ -2640,6 +2671,10 @@ export class CadViewport {
     };
   }
   dispose() {
+    if (this.lifetime.signal.aborted) return;
+    // Detach canvas handlers before explicitly releasing the owned context.
+    // Clearing annotations must not schedule a draw on the disposed renderer.
+    this.lifetime.abort();
     window.removeEventListener('keydown', this.onKey, true);
     window.removeEventListener('pointerup', this.release, true);
     window.removeEventListener('pointercancel', this.release, true);
@@ -2660,7 +2695,13 @@ export class CadViewport {
     this.silhouette.dispose();
     this.grid.dispose();
     this.axes.dispose();
+    // Release cached GPU copies. The shared CPU data stays intact and
+    // surviving renderers upload it again on their next draw.
+    const lookup = this.dfgUniform?.value;
+    if (lookup instanceof DataTexture && lookup.name === 'DFG_LUT') lookup.dispose();
+    this.dfgUniform = undefined;
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
 }

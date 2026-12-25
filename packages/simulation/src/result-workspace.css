@@ -42,7 +42,17 @@ dialog.cae-review {
   font-weight: 600;
   letter-spacing: 0.05em;
 }
+.cae-review header > div {
+  min-width: 0;
+}
+.cae-review header button {
+  flex-shrink: 0;
+}
 .cae-review header strong {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: 18px;
 }
 .cae-review button,

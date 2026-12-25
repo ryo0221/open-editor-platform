@@ -23,6 +23,7 @@ export type StudyFrame = {
   force: number;
   mesh: string;
   safety: string[];
+  syntheticStrength?: boolean;
   factors?: (number | undefined)[];
   mass?: number;
   conditions: {
@@ -157,7 +158,7 @@ export function ResultWorkspace({
       <header>
         <div>
           <small>NGSolve&#x3000;/&#x3000;静解析&#x3000;·&#x3000;{frame.force.toFixed(0)} N</small>
-          <strong>{name}</strong>
+          <strong title={name}>{name}</strong>
         </div>
         <button onClick={() => dialog.current?.close()} type="button">
           閉じる ×
@@ -266,6 +267,12 @@ export function ResultWorkspace({
             ) : (
               <>
                 全体安全率 · 局所分布なし
+                {frame.syntheticStrength && (
+                  <>
+                    <br />
+                    合成強度 · 安全性は未評価
+                  </>
+                )}
                 <br />
                 母材降伏 {frame.safety[0]}
                 <br />
@@ -501,13 +508,15 @@ export function ResultWorkspace({
             ))}
           </div>
         )}
-        <div className="cae-verdict" data-hold={failure}>
+        <div className="cae-verdict" data-hold={failure || frame.syntheticStrength}>
           <strong>
             {frame.heldModes.length
               ? frame.heldModes.join('・') + 'の安全率は判定保留'
               : failure
                 ? '判定保留'
-                : frame.title + 'の解析結果'}
+                : frame.syntheticStrength
+                  ? '— 合成強度 · 安全性は未評価'
+                  : frame.title + 'の解析結果'}
           </strong>
           {frame.hold.length > 0 && <span>{frame.hold.join('・')}</span>}
           {frame.error !== undefined && frame.tolerance !== undefined && (

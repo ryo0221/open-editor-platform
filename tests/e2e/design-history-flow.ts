@@ -179,6 +179,7 @@ export async function designHistory3d(page: Page, shot: string) {
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   const surface = await savedAnalysis(page);
+  const originalArtifact = await nativeArtifact(page);
   await surface.getByRole('tab', { name: '設計', exact: true }).click();
   await surface.getByRole('tab', { name: '設計履歴' }).click();
   const view = surface.getByRole('region', { name: '世代の比較' });
@@ -313,6 +314,7 @@ export async function designHistory3d(page: Page, shot: string) {
     .poll(async () => (await viewport('a').boundingBox())!.height)
     .toBeLessThan(small.height + 2);
   await same();
+  expect(await nativeArtifact(page)).toEqual(originalArtifact);
   expect(errors).toEqual([]);
 }
 

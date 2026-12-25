@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { pointSource, stateAt, states } from './history-geometry';
+import { contactPhase, pointSource, stateAt, states } from './history-geometry';
 
 it('keeps a missing projection distinct from zero pressure, sticking and sliding', () => {
   const row = {
@@ -48,4 +48,25 @@ it('does not join independent damage samples; only recorded fronts receive front
     const ids = Array.from(source.triangles.slice(i, i + 3), (v) => Math.floor(v / 6));
     expect(new Set(ids).size).toBe(1);
   }
+});
+
+it('identifies recontact by pressure history even when the projected face does not change', () => {
+  const step = (pressure: number, opening: number, id = 7) => ({
+    normalMPa: [pressure],
+    opening: [opening],
+    slip: [false],
+    damage: [0],
+    masterTriangles: [id],
+    growthArea: 0,
+  });
+  const press = step(-2, -0.001),
+    gap = step(0, 0.01),
+    lost = step(0, 0, -1);
+  expect(contactPhase([press, gap], 1)).toBe('完全離間');
+  expect(contactPhase([press, gap, gap, press], 3)).toBe('再接触');
+  expect(contactPhase([press, lost], 1)).toContain('未評価');
+  expect(contactPhase([press, lost, press], 2)).toBe('再接触（対応復帰）');
+  for (const prior of [gap, lost, press])
+    expect(contactPhase([prior, press], 1)).toBe('押付け・固着');
+  expect(contactPhase([press, step(0, 0), press], 2)).toBe('押付け・固着');
 });

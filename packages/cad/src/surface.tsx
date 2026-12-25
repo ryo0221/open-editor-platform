@@ -2,6 +2,7 @@ import {
   Fragment,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -317,7 +318,9 @@ function Viewport({
   // The budget the viewport is created with; later changes apply in place.
   const gpuBudget = useRef(gpuBytes);
   gpuBudget.current = gpuBytes;
-  useEffect(() => {
+  // OrbitControls uses canvas.getRootNode() for both adding and removing
+  // document key listeners. Dispose before React detaches the canvas.
+  useLayoutEffect(() => {
     if (!host.current) return;
     try {
       view.current = new CadViewport(host.current, {

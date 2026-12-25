@@ -3962,7 +3962,9 @@ for (const conformal of ['chain', true, false])
         ? 'conformal rounded STEP joint'
         : 'rebond independently rounded STEP bodies and remesh after reload',
     async ({ page }) => {
-      test.setTimeout(process.env.CAD_COUPLED_SERIES ? 1500000 : 600000);
+      test.setTimeout(
+        process.env.CAD_COUPLED_SERIES || process.env.CAD_HISTORY_SOAK ? 1500000 : 600000,
+      );
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
       page.on('console', (m) => {
@@ -4998,12 +5000,21 @@ for (const conformal of ['chain', true, false])
             .evaluate((el) => el.scrollIntoView({ block: 'center' }));
           await page.screenshot({ path: test.info().outputPath('interface.png') });
           await view.screenshot({ path: test.info().outputPath('slide.png') });
-          await view.getByText('界面履歴を3Dで確認').click();
+          const { verifyHistoryCamera, observePlayback, soakHistory } = await import(
+            './history-acceptance'
+          );
+          const watch = process.env.CAD_HISTORY_SOAK ? await observePlayback(page) : undefined;
+          const openHistory = view.getByText('界面履歴を3Dで確認');
+          await openHistory.click();
           const dialog = page.getByRole('dialog', { name: '摩擦接触' });
           for (let j = 0; j < 6; j++) {
             const k = (j + 1) * config.substeps - 1;
             await dialog.getByLabel('履歴の増分').fill(String(k));
             await expect(dialog).toHaveAttribute('data-step', String(k));
+            if (j === 4)
+              await expect(dialog.locator('header')).toContainText('対応なし・面圧未評価');
+            if (j === 5 && config.substeps === 1)
+              await expect(dialog.locator('header')).toContainText('再接触（対応復帰）');
             const step = output.history[k];
             expect(step.positions).toHaveLength(output.points.length);
             await expect(dialog).toContainText(
@@ -5030,11 +5041,57 @@ for (const conformal of ['chain', true, false])
               [0, 0, 100, 146, 150, 0][j],
             );
           }
+          if (process.env.CAD_VIEW_CHECK) await verifyHistoryCamera(page, dialog, test.info());
           await dialog.getByRole('button', { name: '面圧' }).click();
           await expect(dialog).toContainText('面圧 MPa');
           await page.screenshot({ path: test.info().outputPath('pressure.png') });
-          await page.keyboard.press('Escape');
+          if (watch) {
+            await dialog.getByRole('button', { name: '状態' }).click();
+            await soakHistory(page, dialog, openHistory, test.info(), watch);
+          } else await page.keyboard.press('Escape');
           await expect(dialog).toHaveCount(0);
+          if (process.env.CAD_VIEW_CHECK) {
+            const normal = {
+              ...config,
+              release: undefined,
+              substeps: 1,
+              path: [
+                [-0.001, 0, 0],
+                [0.001, 0, 0],
+                [-0.001, 0, 0],
+              ],
+            };
+            await field.fill(JSON.stringify(normal));
+            await view.getByRole('button', { name: '組立解析を実行' }).click();
+            await expect(view.getByText('組立解析完了')).toBeVisible();
+            const data = JSON.parse(
+              decodeURIComponent(
+                (await view.getByRole('link').getAttribute('href'))!.split(',')[1]!,
+              ),
+            );
+            await writeFile(test.info().outputPath('same-face.json'), JSON.stringify(data));
+            const [a, b, c] = data.history;
+            expect(b.normalMPa.every((p: number) => p === 0)).toBe(true);
+            expect(b.opening.every((p: number) => p > 0)).toBe(true);
+            expect(
+              a.masterTriangles.some(
+                (t: number, i: number) =>
+                  t >= 0 &&
+                  b.masterTriangles[i] === t &&
+                  c.masterTriangles[i] === t &&
+                  a.normalMPa[i] < 0 &&
+                  c.normalMPa[i] < 0,
+              ),
+            ).toBe(true);
+            await openHistory.click();
+            for (const [i, title] of ['押付け・固着', '完全離間', '再接触'].entries()) {
+              await dialog.getByLabel('履歴の増分').fill(String(i));
+              await expect(dialog.locator('header')).toContainText(title);
+              await page.screenshot({ path: test.info().outputPath('same-' + i + '.png') });
+            }
+            await page.keyboard.press('Escape');
+            await expect(dialog).toHaveCount(0);
+          }
           if (process.env.CAD_FRONT_CHECK) {
             delete config.release;
             config.substeps = 1;

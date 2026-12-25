@@ -266,6 +266,7 @@ export function DesignCompare({
 
       {view3d && (
         <DesignCompare3D
+          comparable={compared.comparable}
           record={record}
           resolved={resolved}
           recordId={view3d.recordId}

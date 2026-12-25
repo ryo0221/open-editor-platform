@@ -1,5 +1,5 @@
 import { HistoryView } from './history-view';
-import { stateAt, states } from './history-geometry';
+import { contactPhase, stateAt, states } from './history-geometry';
 import { ResultTimelineControls } from './result-timeline';
 import { useState, useRef, useEffect } from 'react';
 import { PressureSurface, type PressurePatch } from './pressure-surface';
@@ -178,18 +178,8 @@ function InterfaceHistory({
   const points = row.positions ?? data.points;
   const codes = points.map((_, i) => stateAt(row, i, data.initialDamage));
   const count = (n: number) => codes.filter((v) => v === n).length;
-  const previous = data.history[index - 1];
-  const recontact = previous?.masterTriangles?.every((id) => id < 0) && count(2) + count(3) > 0;
   const phase = sliding
-    ? recontact
-      ? '再接触'
-      : count(0) === points.length
-        ? '完全離間'
-        : count(3)
-          ? '滑り'
-          : count(2)
-            ? '押付け・固着'
-            : '離間'
+    ? contactPhase(data.history, index)
     : row.growthArea > 0
       ? 'き裂進展'
       : count(5)

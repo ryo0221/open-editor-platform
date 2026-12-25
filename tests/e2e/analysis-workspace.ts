@@ -324,8 +324,12 @@ export async function inspectWorkspace(
     const b = (await canvas.boundingBox())!;
     const scroll = await page.evaluate(() => window.scrollY);
     const before = await camera.getAttribute('data-view-position');
-    const x = b.x + b.width / 2,
-      y = b.y + b.height / 2;
+    // The central maximum label is a separate interactive control.
+    const x = b.x + b.width * 0.28,
+      y = b.y + b.height * 0.56;
+    expect(
+      await canvas.evaluate((el, p) => document.elementFromPoint(p.x, p.y) === el, { x, y }),
+    ).toBe(true);
     await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     for (let k = 1; k <= 6; k++)
       await touch.send('Input.dispatchTouchEvent', {

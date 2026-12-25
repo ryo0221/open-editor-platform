@@ -3,7 +3,7 @@
  * load and constraint faces drawn in their colours. While a load or constraint is being given its
  * faces, a click on a face reports that face's index on the body's topology table.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CadMesh } from '@editor-platform/cad-kernel-occt';
 import { CadViewport } from '@editor-platform/cad/viewport';
 import '@editor-platform/cad/style.css';
@@ -101,7 +101,9 @@ export function SimulationViewport({
   point.current = onPoint;
   const shown = useRef({ mesh, others });
   shown.current = { mesh, others };
-  useEffect(() => {
+  // OrbitControls uses canvas.getRootNode() for both adding and removing
+  // document key listeners. Dispose before React detaches the canvas.
+  useLayoutEffect(() => {
     if (!host.current) return;
     try {
       view.current = new CadViewport(host.current, {
