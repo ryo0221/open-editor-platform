@@ -46,12 +46,6 @@ export const canvasUiWording: EditorWordingSet = {
     'Lock aspect ratio': '縦横比を固定',
     'Position and size': '位置と大きさ',
     '{0} items': '{0} 個',
-    'Element x': '横の位置（px）',
-    'Element y': '縦の位置（px）',
-    'Element width': '幅（px）',
-    'Element height': '高さ（px）',
-    'Coordinates and dimensions in px. Positive sizes; negative positions allowed. Blank or invalid numbers are cancelled.':
-      '位置と大きさは px で指定します。大きさは正の数、位置は負の数も使えます。空欄や数でない値は取り消されます。',
     Mixed: '複数の値',
     'Rotation (°)': '回転（°）',
     Appearance: '見た目',
