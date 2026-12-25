@@ -223,7 +223,7 @@ dialog.cae-review {
     padding: 5px 12px;
     gap: 4px;
     border-top: 1px solid #dce3eb;
-    max-height: 32dvh;
+    max-height: 23dvh;
   }
   .cae-tools > * {
     padding-inline: 7px;
@@ -304,4 +304,54 @@ dialog.cae-review {
     top: 65px;
     right: 6px;
   }
+}
+.cae-peak span[role='button'] {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.cae-stage[data-split='true'] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.cae-stage[data-split='true'] .simulation-viewport {
+  min-width: 0;
+  border-right: 1px solid #ccd6df;
+}
+.cae-motion {
+  position: absolute;
+  left: 12px;
+  top: 76px;
+  background: #112b42;
+  color: white;
+  padding: 4px 8px;
+  border-radius: 5px;
+  pointer-events: none;
+}
+.cae-deltas {
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+.cae-deltas p {
+  margin: 6px 0;
+}
+.cae-review aside > * {
+  flex-shrink: 0;
+}
+.cae-arrow {
+  position: absolute;
+  color: #c23914;
+  transform: rotate(var(--direction));
+  transform-origin: 0 50%;
+  font: bold 30px/1 sans-serif;
+  top: -10px;
+  left: 6px;
+  text-shadow: 0 1px 3px white;
+}
+.cae-peak[data-axial='true'] .cae-arrow {
+  display: none;
+}
+.cae-review .result-transport > label {
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  align-items: center;
 }

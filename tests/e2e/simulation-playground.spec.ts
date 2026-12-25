@@ -2683,6 +2683,14 @@ for (const reject of [false, true])
       await volume.scrollIntoViewIfNeeded();
       await expect(volume).toBeInViewport();
       await page.screenshot({ path: test.info().outputPath('topology.png') });
+      await panel.getByRole('button', { name: '材料配置の履歴' }).click();
+      const scrub = panel.getByLabel('材料配置の反復');
+      await expect(scrub).toHaveValue('0');
+      await scrub.press('End');
+      await expect(panel.getByRole('img', { name: '反復密度の等値面' })).toBeVisible();
+      await scrub.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: test.info().outputPath('simp-history.png') });
+      await panel.getByRole('button', { name: '再構成候補に戻る' }).click();
       await review.click();
       await cadReady(page);
       const proposal = page.getByLabel('最適化候補', { exact: true });
@@ -4901,6 +4909,8 @@ for (const conformal of ['chain', true, false])
           for (const [j, state] of [initial, stick, partial, edge, open, again].entries()) {
             const ids: number[] = state.masterTriangles;
             const unmatched = ids.filter((id) => id < 0).length;
+            if (config.substeps === 1 && ids.length === 150)
+              expect(unmatched).toBe([0, 0, 100, 146, 150, 0][j]);
             expect(state.pressureHold).toBe(unmatched ? 'no-master-triangle' : null);
             await view.getByRole('slider').fill(String((j + 1) * config.substeps - 1));
             await expect(view.getByText(/対応面なしの点は圧力未評価/)).toHaveCount(

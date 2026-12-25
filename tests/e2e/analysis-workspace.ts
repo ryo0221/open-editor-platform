@@ -50,7 +50,7 @@ export async function inspectWorkspace(
           : [audit.principalPoint, level.trace[4], '最大主応力', 'MPa'];
     await expect(view).toHaveAttribute('data-mesh', audit.referenceHash);
     await expect(field).toHaveValue(id);
-    await expect(view.locator('[aria-pressed=true]')).toHaveText(
+    await expect(view.locator('aside > .cae-choice > [aria-pressed=true]')).toHaveText(
       level === trial ? '横収縮 0.3 mm' : '基準',
     );
     await expect(view.locator('.cae-legend')).toContainText(label + ' · ' + unit);
@@ -164,6 +164,60 @@ export async function inspectWorkspace(
   await view.getByRole('button', { name: '全体表示' }).focus();
   await page.keyboard.press('Home');
   await shot('10-home', 'principal-1', trial);
+  await field.selectOption('deform');
+  const slider = view.getByLabel('変形補間率');
+  await slider.fill('0');
+  const originPixels = await canvas.screenshot();
+  await view.getByLabel('再生速度').selectOption('2');
+  await view.getByRole('button', { name: '再生', exact: true }).click();
+  await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(0);
+  await view.getByRole('button', { name: '停止', exact: true }).click();
+  await expect(slider).toHaveValue('0');
+  await view.getByRole('button', { name: '次のコマ' }).click();
+  await expect(slider).toHaveValue('1');
+  await slider.fill('10');
+  await expect(view).toContainText('表示用補間 50%');
+  await page.screenshot({ path: info.outputPath('11-half.png') });
+  await slider.press('End');
+  await expect(view).toContainText('表示用補間 100%');
+  expect((await viewportPixels(canvas)).edge).toBeGreaterThan(2);
+  expect((await stage.boundingBox())!.height).toBeGreaterThan(0.6 * size.height);
+  expect((await canvas.screenshot()).equals(originPixels)).toBe(false);
+  await page.screenshot({ path: info.outputPath('12-deform.png') });
+  await view.getByRole('button', { name: '実寸', exact: true }).click();
+  await expect(view).toContainText('倍率 ×1 ·');
+  await field.selectOption('von-mises');
+  await field.selectOption('split');
+  const pair = view.locator('.simulation-viewport');
+  await expect(pair).toHaveCount(2);
+  await expect(view).toContainText('局所差は未評価');
+  await expect(view).toContainText(
+    (trial.metrics['max-von-mises'] - base.metrics['max-von-mises']).toPrecision(4),
+  );
+  for (const key of ['data-view-position', 'data-view-target', 'data-px-per-mm']) {
+    await expect
+      .poll(
+        async () => (await pair.nth(0).getAttribute(key)) === (await pair.nth(1).getAttribute(key)),
+      )
+      .toBe(true);
+  }
+  for (const pane of await pair.all())
+    expect((await viewportPixels(pane)).count).toBeGreaterThan(1200);
+  await page.screenshot({ path: info.outputPath('13-split.png') });
+  await field.selectOption('overlay');
+  await expect(pair).toHaveCount(1);
+  await page.screenshot({ path: info.outputPath('14-overlay.png') });
+  await field.selectOption('principal-1');
+  await view.locator('summary').filter({ hasText: '最大位置' }).click();
+  await view.getByRole('button', { name: /表面最小/ }).click();
+  await expect(pin).toContainText('表面最小');
+  await view.getByRole('button', { name: /荷重面/ }).click();
+  await expect(pin).toContainText('620, 0, 0 N');
+  await expect(view).toContainText('XYZ (60.000, 10.000, 10.000) mm');
+  await page.screenshot({ path: info.outputPath('15-force.png') });
+  await view.getByRole('button', { name: /固定面/ }).click();
+  await expect(view).toContainText('XYZ (0.000, 10.000, 10.000) mm');
+  await page.screenshot({ path: info.outputPath('16-fixed.png') });
   await page.keyboard.press('Escape');
   await expect(view).toHaveCount(0);
   await expect(trigger).toBeFocused();

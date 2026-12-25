@@ -27,6 +27,7 @@ import {
   type OptimizationStudy,
 } from '@editor-platform/simulation-core';
 import {
+  ResultTimelineControls,
   recordRunOp,
   type StudyRunMessage,
   type StudyRunRequest,
@@ -87,6 +88,55 @@ export function evaluate(
       reject(e);
     }
   });
+}
+
+function MaterialHistory({ field }: { field: NonNullable<Done['topology']> }) {
+  const [at, seek] = useState<number>();
+  const frames = field.snapshots ?? [];
+  const sample = at === undefined ? undefined : frames[at];
+  if (!field.shell) return null;
+  return (
+    <>
+      {sample ? (
+        <>
+          <ResultTimelineControls
+            count={frames.length}
+            index={at!}
+            seek={seek}
+            axis={'SIMP 反復 ' + sample.step}
+            label="材料配置の反復"
+          />
+          <p>
+            反復0～{field.history.length - 1} · {field.stride}反復ごとと最終 · 密度しきい値{' '}
+            {field.options.threshold} · コンプライアンス {field.history[sample.step].toPrecision(5)}{' '}
+            N·mm
+          </p>
+          {sample.shell ? (
+            <ShellPreview
+              shell={sample.shell}
+              label="反復密度の等値面"
+              domain={frames.flatMap((f) => (f.shell ? [f.shell] : []))}
+            />
+          ) : (
+            <p>等値面未取得（抽出不可または保存上限）</p>
+          )}
+          <button type="button" onClick={() => seek(undefined)}>
+            再構成候補に戻る
+          </button>
+          <p>反復の参考表示。採用対象は最終再構成候補のみです。</p>
+        </>
+      ) : (
+        <>
+          <ShellPreview shell={field.shell} thickness={field.thickness} />
+          {frames.length > 0 && (
+            <button type="button" onClick={() => seek(0)}>
+              材料配置の履歴
+            </button>
+          )}
+        </>
+      )}
+    </>
+  );
 }
 
 export function OptimizationPanel({
@@ -631,7 +681,7 @@ export function OptimizationPanel({
       )}
       {topology?.shell && (
         <>
-          <ShellPreview shell={topology.shell} thickness={topology.thickness} />
+          <MaterialHistory field={topology} />
           <RoundPanel
             onPreview={(step, radius) => {
               proposals.set(source.artifactId, {

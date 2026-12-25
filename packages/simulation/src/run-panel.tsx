@@ -1,3 +1,4 @@
+import { ResultTimelineControls } from './result-timeline';
 import { ResultViewControls, useResultView } from './result-view';
 /**
  * R3e-4c/4d: running a study from the Surface and looking at a result (docs/cad/r3-analysis.md,
@@ -877,20 +878,13 @@ export function TransientTimeline({
   const shown = timeline.times[index] ?? 0;
   return (
     <div className="simulation-timeline">
-      <label className="simulation-field">
-        <span>
-          Time <small>{transientTime(shown)}</small>
-        </span>
-        <input
-          type="range"
-          aria-label="Result time"
-          min={0}
-          max={timeline.fields.length - 1}
-          step={1}
-          value={index}
-          onChange={(e) => setField(timeline.fields[Number(e.currentTarget.value)]!)}
-        />
-      </label>
+      <ResultTimelineControls
+        count={timeline.fields.length}
+        index={index}
+        seek={(i) => setField(timeline.fields[i]!)}
+        axis={'Time ' + transientTime(shown)}
+        label="Result time"
+      />
       <figure className="simulation-history">
         <svg
           viewBox={`0 0 ${W} ${H}`}

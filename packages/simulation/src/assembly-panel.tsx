@@ -1,3 +1,4 @@
+import { ResultTimelineControls } from './result-timeline';
 import { useState, useRef, useEffect } from 'react';
 import { PressureSurface, type PressurePatch } from './pressure-surface';
 type SurfaceLayer = {
@@ -442,16 +443,20 @@ export function AssemblyPanel({
       )}
       {row && result && (
         <>
-          <label>
-            増分 {index + 1}
-            <input
-              type="range"
-              min={0}
-              max={result.history.length - 1}
-              value={index}
-              onChange={(e) => select(Number(e.target.value))}
-            />
-          </label>
+          <ResultTimelineControls
+            count={result.history.length}
+            index={index}
+            seek={select}
+            axis={'増分 ' + (index + 1)}
+            label="増分"
+          />
+          <p>
+            基準配置の点 · 補間なし · {row.masterTriangles?.filter((k) => k < 0).length ?? '—'}{' '}
+            点が対応なし ·{' '}
+            {row.normalMPa.filter((p, i) => p === 0 && (row.masterTriangles?.[i] ?? 0) >= 0).length}{' '}
+            点が法線応力ゼロ · 滑り{' '}
+            {row.slip.filter((v, i) => v && (row.masterTriangles?.[i] ?? 0) >= 0).length} 点
+          </p>
           <p>
             駆動力 {row.force.map((x) => x.toFixed(3)).join(' / ')} N · 進展面積{' '}
             {row.growthArea.toFixed(4)} mm²
@@ -698,16 +703,13 @@ function BulkHistory({ data }: { data: BulkResult }) {
           onChange={(e) => rotate(+e.target.value)}
         />
       </label>
-      <label>
-        荷重段階 {step}
-        <input
-          type="range"
-          min={0}
-          max={data.history.length - 1}
-          value={step}
-          onChange={(e) => setStep(+e.target.value)}
-        />
-      </label>
+      <ResultTimelineControls
+        count={data.history.length}
+        index={step}
+        seek={setStep}
+        axis={'荷重段階 ' + step}
+        label="荷重段階"
+      />
       <svg
         role="img"
         aria-label="変位に対する母材反力"

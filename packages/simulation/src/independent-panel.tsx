@@ -1,3 +1,4 @@
+import { safetyText } from './result-inspection';
 import { ResultWorkspace, type StudyFrame } from './result-workspace';
 import { WallPanel } from './wall-panel';
 import { InterfaceControl } from './interface-control';
@@ -140,10 +141,37 @@ export function IndependentPanel({
       !audit.referenceHash
     )
       return;
+    const conditions: StudyFrame['conditions'] = [];
+    if (!assessment.supportOverride && !assessment.joint) {
+      for (const item of [...assessment.loads, ...assessment.constraints]) {
+        if (item.kind !== 'force' && item.kind !== 'fixed') continue;
+        for (const target of item.targets) {
+          if (target.kind !== 'face') continue;
+          conditions.push({
+            label: item.kind === 'force' ? '荷重' : '固定',
+            at: target.ref.hint.centroid,
+            body: target.body ?? assessment.source.bodyId,
+            face: JSON.stringify(target.ref.name),
+            vector: item.kind === 'force' ? item.force : undefined,
+          });
+        }
+      }
+    }
     frames.push({
+      conditions,
+      mass:
+        !assessment.joint && audit.volume != null && assessment.material?.density
+          ? audit.volume * assessment.material.density * 1e6
+          : undefined,
       title,
       source,
       mesh: audit.referenceHash,
+      safety: [assessment.yield, assessment.brittle].map((check) =>
+        safetyText(
+          check,
+          assessment.holds.length > 0 || /synthetic|合成/i.test(assessment.values.source),
+        ),
+      ),
       hold: assessment.holds,
       sensitivity: trial,
       heldModes: [

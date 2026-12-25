@@ -79,7 +79,11 @@ export function SimulationViewport({
   shared?: SharedView;
   /** With `shared`: the camera after the user moved it here, for the other viewport. */
   onShared?(view: SharedView): void;
-  annotation?: { point: readonly number[]; ref: { readonly current: HTMLDivElement | null } };
+  annotation?: {
+    direction?: readonly number[];
+    point: readonly number[];
+    ref: { readonly current: HTMLDivElement | null };
+  };
   /** Names the view for assistive technology when a page shows more than one. */
   label?: string;
 }) {
@@ -141,6 +145,16 @@ export function SimulationViewport({
       const tag = marker.current?.ref.current;
       if (tag && marker.current && view.current) {
         const { left, top, occluded } = view.current.projectAnnotation(marker.current.point);
+        const direction = marker.current.direction;
+        if (direction) {
+          const end = view.current.projectAnnotation(
+            marker.current.point.map((x, i) => x + direction[i]!),
+          );
+          const dx = (end.left - left) * el.clientWidth,
+            dy = (end.top - top) * el.clientHeight;
+          tag.style.setProperty('--direction', Math.atan2(dy, dx) + 'rad');
+          tag.dataset.axial = String(Math.hypot(dx, dy) < 1e-5);
+        }
         tag.style.left = 100 * left + '%';
         tag.style.top = 100 * top + '%';
         tag.dataset.occluded = String(occluded);
@@ -165,7 +179,7 @@ export function SimulationViewport({
     }
     stamp();
   };
-  useEffect(applyShared, [shared, restored, annotation?.point]);
+  useEffect(applyShared, [shared, restored, annotation?.point, annotation?.direction]);
   const isShared = !!shared;
   useEffect(() => {
     const el = host.current;

@@ -4,7 +4,7 @@
  * Replay is view state only. It sends no command to a CAD session and writes nothing to the
  * record; the 3D beside it is made from the base version, never from the draft being edited.
  */
-import { useEffect, useState } from 'react';
+import { usePlaybackClock } from './result-timeline';
 import {
   evaluationHistory,
   generationState,
@@ -19,21 +19,6 @@ import { originLabels, resultReasonText } from './design-words';
 
 /** The default pause between generations while playing. */
 export const replayIntervalMs = 2000;
-
-function useReducedMotion() {
-  const query = '(prefers-reduced-motion: reduce)';
-  const [reduced, setReduced] = useState(
-    () => typeof matchMedia === 'function' && matchMedia(query).matches,
-  );
-  useEffect(() => {
-    if (typeof matchMedia !== 'function') return;
-    const media = matchMedia(query);
-    const changed = () => setReduced(media.matches);
-    media.addEventListener('change', changed);
-    return () => media.removeEventListener('change', changed);
-  }, []);
-  return reduced;
-}
 
 export function DesignReplay({
   record,
@@ -51,17 +36,8 @@ export function DesignReplay({
   dispatch(event: PlaybackEvent): void;
   intervalMs?: number;
 }) {
-  const reduced = useReducedMotion();
   const { playing, index } = state;
-  // Reduced motion: nothing moves on its own; the generations are stepped by hand.
-  useEffect(() => {
-    if (reduced && playing) dispatch({ type: 'stop' });
-  }, [reduced, playing, dispatch]);
-  useEffect(() => {
-    if (!playing || reduced) return;
-    const timer = setInterval(() => dispatch({ type: 'tick' }), intervalMs);
-    return () => clearInterval(timer);
-  }, [playing, reduced, intervalMs, dispatch]);
+  const reduced = usePlaybackClock(playing, dispatch, intervalMs);
   const g = path[Math.min(index, path.length - 1)];
   if (!g) return null;
   const last = path.length - 1;
