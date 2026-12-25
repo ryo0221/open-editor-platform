@@ -1,0 +1,72 @@
+{
+  "mobile": {
+    "peakIncrementChanges": [1.2691251212504362e-5, 6.234263023363606e-5, 3.353006761130928e-10],
+    "allSampledSignsVerified": true,
+    "displacementSpread": 0.009259259259259363,
+    "endpointLoadSpread": 0.009202716783243347,
+    "accepted": true,
+    "numericalLimitN": 62.40862928361457,
+    "sampledLoadsN": [62.304799297548016, 62.87817271972017],
+    "travelMm": [0.00535, 0.0054],
+    "unstableFractureN": null,
+    "safety": null,
+    "scope": "First sampled force-control instability, linear kinematics and irreversible bonded AT2 only. Sample spread is not a continuum bound or an experimental strength.",
+    "method": "grip",
+    "requested": {
+      "kind": "prism",
+      "levels": [
+        {
+          "size": 1.55,
+          "minSize": 0.15500000000000003,
+          "band": 6
+        },
+        {
+          "size": 1.4,
+          "minSize": 0.13999999999999999,
+          "band": 7
+        },
+        {
+          "size": 1.25,
+          "minSize": 0.125,
+          "band": 8
+        }
+      ],
+      "coarseIndices": [0, 1, 2, 3, 5, 7, 9, 11, 12]
+    }
+  },
+  "desktop": {
+    "peakIncrementChanges": [1.2691251212504362e-5, 6.234263023363606e-5, 3.353006761130928e-10],
+    "allSampledSignsVerified": true,
+    "displacementSpread": 0.009259259259259363,
+    "endpointLoadSpread": 0.009202716783243347,
+    "accepted": true,
+    "numericalLimitN": 62.40862928361457,
+    "sampledLoadsN": [62.304799297548016, 62.87817271972017],
+    "travelMm": [0.00535, 0.0054],
+    "unstableFractureN": null,
+    "safety": null,
+    "scope": "First sampled force-control instability, linear kinematics and irreversible bonded AT2 only. Sample spread is not a continuum bound or an experimental strength.",
+    "method": "grip",
+    "requested": {
+      "kind": "prism",
+      "levels": [
+        {
+          "size": 1.55,
+          "minSize": 0.15500000000000003,
+          "band": 6
+        },
+        {
+          "size": 1.4,
+          "minSize": 0.13999999999999999,
+          "band": 7
+        },
+        {
+          "size": 1.25,
+          "minSize": 0.125,
+          "band": 8
+        }
+      ],
+      "coarseIndices": [0, 1, 2, 3, 5, 7, 9, 11, 12]
+    }
+  }
+}

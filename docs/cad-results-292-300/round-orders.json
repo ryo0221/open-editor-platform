@@ -1,0 +1,1278 @@
+[
+  {
+    "case": "asymmetric",
+    "reverse": false,
+    "distributed": false,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 1,
+      "expectedShells": 1,
+      "protectedTriangles": 2,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 1.7280399333685637e-11,
+      "retainedVolumeRatio": 1.0000000000000047,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 1.0,
+    "stepHash": "582bd75e25f4c9149a5e702ffd1f94ffab2007cc1d06a2d62fe40a3275389bd3",
+    "targetMm3": 3730.0,
+    "actualMm3": 3730.0000000000173,
+    "requestedR": 1.0,
+    "minimumCylinderRadius": 1.0,
+    "compensationCentresMm": [[-4.440892098500626e-16, 10.0, 5.0]],
+    "contourCentresMm": [
+      [
+        [6.5, -4.0, 2.5],
+        [2.0, -4.0, 0.0],
+        [-2.5, -4.0, 2.5],
+        [6.5, -0.9999999999999997, 0.0],
+        [6.5, 2.0, 2.5],
+        [2.0, 2.0, 0.0],
+        [-2.5, 2.0, 2.5],
+        [-2.5, -1.0000000000000002, 0.0]
+      ]
+    ]
+  },
+  {
+    "case": "asymmetric",
+    "reverse": false,
+    "distributed": true,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 1,
+      "expectedShells": 1,
+      "protectedTriangles": 2,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 1.6370904631912708e-11,
+      "retainedVolumeRatio": 1.0000000000000044,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 1.0,
+    "stepHash": "b46e7bb5f7bbc65130b276476106cf9ccd079bc3059fc19228363e7262368d9b",
+    "targetMm3": 3730.0,
+    "actualMm3": 3730.0000000000164,
+    "requestedR": 1.0,
+    "minimumCylinderRadius": 1.0,
+    "compensationCentresMm": [
+      [-4.440892098500626e-16, 10.0, 5.0],
+      [-10.0, 4.440892098500626e-16, 5.0]
+    ],
+    "contourCentresMm": [
+      [
+        [6.5, -4.0, 2.5],
+        [2.0, -4.0, 0.0],
+        [-2.5, -4.0, 2.5],
+        [6.5, -0.9999999999999997, 0.0],
+        [6.5, 2.0, 2.5],
+        [2.0, 2.0, 0.0],
+        [-2.5, 2.0, 2.5],
+        [-2.5, -1.0000000000000002, 0.0]
+      ]
+    ]
+  },
+  {
+    "case": "asymmetric",
+    "reverse": true,
+    "distributed": false,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 1,
+      "expectedShells": 1,
+      "protectedTriangles": 2,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 1.6825651982799172e-11,
+      "retainedVolumeRatio": 1.0000000000000044,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 1.0,
+    "stepHash": "f8752145961aac881efdb2205a0e2f78e4614e48955859ffb2d28862a2cc7366",
+    "targetMm3": 3730.0,
+    "actualMm3": 3730.000000000017,
+    "requestedR": 1.0,
+    "minimumCylinderRadius": 1.0,
+    "compensationCentresMm": [[-4.440892098500626e-16, 10.0, 5.0]],
+    "contourCentresMm": [
+      [
+        [-2.5, -1.0000000000000002, 0.0],
+        [-2.5, 2.0, 2.5],
+        [2.0, 2.0, 0.0],
+        [6.5, 2.0, 2.5],
+        [6.5, -0.9999999999999997, 0.0],
+        [-2.5, -4.0, 2.5],
+        [2.0, -4.0, 0.0],
+        [6.5, -4.0, 2.5]
+      ]
+    ]
+  },
+  {
+    "case": "asymmetric",
+    "reverse": true,
+    "distributed": true,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 1,
+      "expectedShells": 1,
+      "protectedTriangles": 2,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 3.183231456205249e-11,
+      "retainedVolumeRatio": 1.0000000000000084,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 1.0,
+    "stepHash": "856e9dbf537a92b34931016d2288dffbe93165b891ddc063839894146852db38",
+    "targetMm3": 3730.0,
+    "actualMm3": 3730.000000000032,
+    "requestedR": 1.0,
+    "minimumCylinderRadius": 1.0,
+    "compensationCentresMm": [
+      [-4.440892098500626e-16, 10.0, 5.0],
+      [-10.0, 4.440892098500626e-16, 5.0]
+    ],
+    "contourCentresMm": [
+      [
+        [-2.5, -1.0000000000000002, 0.0],
+        [-2.5, 2.0, 2.5],
+        [2.0, 2.0, 0.0],
+        [6.5, 2.0, 2.5],
+        [6.5, -0.9999999999999997, 0.0],
+        [-2.5, -4.0, 2.5],
+        [2.0, -4.0, 0.0],
+        [6.5, -4.0, 2.5]
+      ]
+    ]
+  },
+  {
+    "case": "bar",
+    "reverse": false,
+    "distributed": false,
+    "orderKind": "face assembly",
+    "audit": {
+      "shells": 1,
+      "expectedShells": 1,
+      "protectedTriangles": 112,
+      "maxAreaErrorMm2": 2.6645352591003757e-15,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-7,
+      "volumeToleranceMm3": 1e-5,
+      "volumeErrorMm3": 3.627465048339218e-6,
+      "retainedVolumeRatio": 1.0000000001898761,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 4.0,
+    "stepHash": "280a6676fafc3f9cbb3dbc445c34f5773dfb448d5f0437745f918cfafb583c64",
+    "targetMm3": 19104.372229797063,
+    "actualMm3": 19104.37223342453,
+    "requestedR": 1.0,
+    "reloadedFraction": 0.796015509726022,
+    "originalFraction": 0.7960155095748777,
+    "reloadedRadiusDepth": 6,
+    "compensationWeights": [
+      0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+      1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0
+    ]
+  },
+  {
+    "case": "bar",
+    "reverse": false,
+    "distributed": true,
+    "orderKind": "face assembly",
+    "audit": {
+      "shells": 1,
+      "expectedShells": 1,
+      "protectedTriangles": 112,
+      "maxAreaErrorMm2": 2.6645352591003757e-15,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-7,
+      "volumeToleranceMm3": 1e-5,
+      "volumeErrorMm3": 3.6318124330136925e-6,
+      "retainedVolumeRatio": 1.0000000001901037,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 4.0,
+    "stepHash": "c3a8c54fd9c35b5a3497650715d9bd7d4349a1ef705896444720c518feffa30d",
+    "targetMm3": 19104.372229797063,
+    "actualMm3": 19104.372233428876,
+    "requestedR": 1.0,
+    "reloadedFraction": 0.7960155097262032,
+    "originalFraction": 0.7960155095748777,
+    "reloadedRadiusDepth": 6,
+    "compensationWeights": [
+      0.0, 0.0, 0.3333333333333333, 0.6666666666666666, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+      1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.6666666666666666, 0.3333333333333333, 0.0,
+      0.0
+    ]
+  },
+  {
+    "case": "bar",
+    "reverse": true,
+    "distributed": false,
+    "orderKind": "face assembly",
+    "audit": {
+      "shells": 1,
+      "expectedShells": 1,
+      "protectedTriangles": 112,
+      "maxAreaErrorMm2": 2.6645352591003757e-15,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-7,
+      "volumeToleranceMm3": 1e-5,
+      "volumeErrorMm3": 3.627465048339218e-6,
+      "retainedVolumeRatio": 1.0000000001898761,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 4.0,
+    "stepHash": "927a70a4463fcee4c53eb974baee816edfef0acdc28847cd105db593af2fc05a",
+    "targetMm3": 19104.372229797063,
+    "actualMm3": 19104.37223342453,
+    "requestedR": 1.0,
+    "reloadedFraction": 0.796015509726022,
+    "originalFraction": 0.7960155095748777,
+    "reloadedRadiusDepth": 6,
+    "compensationWeights": [
+      0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+      1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0
+    ]
+  },
+  {
+    "case": "bar",
+    "reverse": true,
+    "distributed": true,
+    "orderKind": "face assembly",
+    "audit": {
+      "shells": 1,
+      "expectedShells": 1,
+      "protectedTriangles": 112,
+      "maxAreaErrorMm2": 2.6645352591003757e-15,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-7,
+      "volumeToleranceMm3": 1e-5,
+      "volumeErrorMm3": 3.6318124330136925e-6,
+      "retainedVolumeRatio": 1.0000000001901037,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 4.0,
+    "stepHash": "4b207a5ddaa3a6a4e8d0376383c06168e89f844c60b4e674074f938616459ebf",
+    "targetMm3": 19104.372229797063,
+    "actualMm3": 19104.372233428876,
+    "requestedR": 1.0,
+    "reloadedFraction": 0.7960155097262032,
+    "originalFraction": 0.7960155095748777,
+    "reloadedRadiusDepth": 6,
+    "compensationWeights": [
+      0.0, 0.0, 0.3333333333333333, 0.6666666666666666, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+      1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.6666666666666666, 0.3333333333333333, 0.0,
+      0.0
+    ]
+  },
+  {
+    "case": "cross",
+    "reverse": false,
+    "distributed": false,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 1,
+      "expectedShells": 1,
+      "protectedTriangles": 0,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 4.274625098332763e-11,
+      "retainedVolumeRatio": 1.0000000000000115,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 1.0,
+    "stepHash": "dacab640ec6305297e9fddf9f48d411094adbbca3ebb7eba5c55fdcaa2300f49",
+    "targetMm3": 3680.0,
+    "actualMm3": 3680.0000000000427,
+    "requestedR": 1.0,
+    "minimumCylinderRadius": 1.0,
+    "compensationCentresMm": [[10.0, 10.0, -2.220446049250313e-16]],
+    "contourCentresMm": [
+      [
+        [4.0, -4.0, 2.5],
+        [0.0, -4.0, 0.0],
+        [-4.0, -4.0, 2.5],
+        [4.0, 4.0, 2.5],
+        [4.0, 0.0, 0.0],
+        [0.0, 4.0, 0.0],
+        [-4.0, 4.0, 2.5],
+        [-4.0, 0.0, 0.0]
+      ]
+    ]
+  },
+  {
+    "case": "cross",
+    "reverse": false,
+    "distributed": true,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 1,
+      "expectedShells": 1,
+      "protectedTriangles": 0,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 2.7284841053187847e-12,
+      "retainedVolumeRatio": 1.0000000000000007,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 1.0,
+    "stepHash": "7de64f2228e43372e65ec7840554be911674c104ac01984b8e35002e03edc4c6",
+    "targetMm3": 3680.0,
+    "actualMm3": 3680.0000000000027,
+    "requestedR": 1.0,
+    "minimumCylinderRadius": 1.0,
+    "compensationCentresMm": [
+      [10.0, 10.0, -2.220446049250313e-16],
+      [-10.0, 10.0, -2.220446049250313e-16]
+    ],
+    "contourCentresMm": [
+      [
+        [4.0, -4.0, 2.5],
+        [0.0, -4.0, 0.0],
+        [-4.0, -4.0, 2.5],
+        [4.0, 4.0, 2.5],
+        [4.0, 0.0, 0.0],
+        [0.0, 4.0, 0.0],
+        [-4.0, 4.0, 2.5],
+        [-4.0, 0.0, 0.0]
+      ]
+    ]
+  },
+  {
+    "case": "cross",
+    "reverse": true,
+    "distributed": false,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 1,
+      "expectedShells": 1,
+      "protectedTriangles": 0,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 4.092726157978177e-11,
+      "retainedVolumeRatio": 1.000000000000011,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 1.0,
+    "stepHash": "7d1aba1d94d952c4e1a8005988ab3d0f1537f4972f50e7976797592937081c6d",
+    "targetMm3": 3680.0,
+    "actualMm3": 3680.000000000041,
+    "requestedR": 1.0,
+    "minimumCylinderRadius": 1.0,
+    "compensationCentresMm": [[10.0, 10.0, -2.220446049250313e-16]],
+    "contourCentresMm": [
+      [
+        [-4.0, 0.0, 0.0],
+        [-4.0, 4.0, 2.5],
+        [0.0, 4.0, 0.0],
+        [4.0, 0.0, 0.0],
+        [4.0, 4.0, 2.5],
+        [-4.0, -4.0, 2.5],
+        [0.0, -4.0, 0.0],
+        [4.0, -4.0, 2.5]
+      ]
+    ]
+  },
+  {
+    "case": "cross",
+    "reverse": true,
+    "distributed": true,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 1,
+      "expectedShells": 1,
+      "protectedTriangles": 0,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 1.546140993013978e-11,
+      "retainedVolumeRatio": 1.0000000000000042,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 1.0,
+    "stepHash": "e91ada72b45c5b5cba6755bae2032860b9d85cca689b5d1831d9b18cdb13204a",
+    "targetMm3": 3680.0,
+    "actualMm3": 3680.0000000000155,
+    "requestedR": 1.0,
+    "minimumCylinderRadius": 1.0,
+    "compensationCentresMm": [
+      [10.0, 10.0, -2.220446049250313e-16],
+      [-10.0, 10.0, -2.220446049250313e-16]
+    ],
+    "contourCentresMm": [
+      [
+        [-4.0, 0.0, 0.0],
+        [-4.0, 4.0, 2.5],
+        [0.0, 4.0, 0.0],
+        [4.0, 0.0, 0.0],
+        [4.0, 4.0, 2.5],
+        [-4.0, -4.0, 2.5],
+        [0.0, -4.0, 0.0],
+        [4.0, -4.0, 2.5]
+      ]
+    ]
+  },
+  {
+    "case": "dense",
+    "reverse": false,
+    "distributed": false,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 2,
+      "expectedShells": 2,
+      "protectedTriangles": 722,
+      "maxAreaErrorMm2": 3.4416913763379853e-15,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 1.8189894035458565e-12,
+      "retainedVolumeRatio": 0.9999999999999999,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 0.2399,
+    "stepHash": "03d259f9e29346dbee11fb9d705276fb1a248f3629605fc9382c97bd7ece2119",
+    "targetMm3": 10999.999999999998,
+    "actualMm3": 10999.999999999996,
+    "requestedR": 0.4,
+    "minimumCylinderRadius": 0.4,
+    "compensationCentresMm": [[15.0, -4.440892098500626e-16, -10.0]],
+    "contourCentresMm": [
+      [
+        [4.76, 2.220446049250313e-16, 5.0],
+        [4.76, 5.0, -2.220446049250313e-16],
+        [4.76, -2.220446049250313e-16, -5.0],
+        [4.76, -5.0, 2.220446049250313e-16],
+        [9.76, -5.0, 5.0],
+        [14.76, 2.220446049250313e-16, 5.0],
+        [9.76, 5.0, 5.0],
+        [14.76, 5.0, -2.220446049250313e-16],
+        [9.76, 5.0, -5.0],
+        [14.76, -2.220446049250313e-16, -5.0],
+        [9.76, -5.0, -5.0],
+        [14.76, -5.0, 2.220446049250313e-16]
+      ]
+    ]
+  },
+  {
+    "case": "dense",
+    "reverse": false,
+    "distributed": true,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 2,
+      "expectedShells": 2,
+      "protectedTriangles": 722,
+      "maxAreaErrorMm2": 3.4416913763379853e-15,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 5.4569682106375694e-12,
+      "retainedVolumeRatio": 1.0000000000000004,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 0.2399,
+    "stepHash": "93acf21a58b379199f71f2aa42b1d9ab2b90a7f209f051a6891716e8f1b524e2",
+    "targetMm3": 10999.999999999998,
+    "actualMm3": 11000.000000000004,
+    "requestedR": 0.4,
+    "minimumCylinderRadius": 0.4,
+    "compensationCentresMm": [
+      [15.0, -4.440892098500626e-16, -10.0],
+      [15.0, 4.440892098500626e-16, 10.0]
+    ],
+    "contourCentresMm": [
+      [
+        [4.76, 2.220446049250313e-16, 5.0],
+        [4.76, 5.0, -2.220446049250313e-16],
+        [4.76, -2.220446049250313e-16, -5.0],
+        [4.76, -5.0, 2.220446049250313e-16],
+        [9.76, -5.0, 5.0],
+        [14.76, 2.220446049250313e-16, 5.0],
+        [9.76, 5.0, 5.0],
+        [14.76, 5.0, -2.220446049250313e-16],
+        [9.76, 5.0, -5.0],
+        [14.76, -2.220446049250313e-16, -5.0],
+        [9.76, -5.0, -5.0],
+        [14.76, -5.0, 2.220446049250313e-16]
+      ]
+    ]
+  },
+  {
+    "case": "dense",
+    "reverse": true,
+    "distributed": false,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 2,
+      "expectedShells": 2,
+      "protectedTriangles": 722,
+      "maxAreaErrorMm2": 3.4416913763379853e-15,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 1.8189894035458565e-12,
+      "retainedVolumeRatio": 1.0000000000000002,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 0.2399,
+    "stepHash": "c6446fc0b32f03d67dde04408edcd59ad5c8f5f5c06cce87181847f3db6bf161",
+    "targetMm3": 10999.999999999998,
+    "actualMm3": 11000.0,
+    "requestedR": 0.4,
+    "minimumCylinderRadius": 0.4,
+    "compensationCentresMm": [[15.0, -4.440892098500626e-16, -10.0]],
+    "contourCentresMm": [
+      [
+        [14.76, -5.0, 2.220446049250313e-16],
+        [9.76, -5.0, -5.0],
+        [14.76, -2.220446049250313e-16, -5.0],
+        [9.76, 5.0, -5.0],
+        [14.76, 5.0, -2.220446049250313e-16],
+        [9.76, 5.0, 5.0],
+        [14.76, 2.220446049250313e-16, 5.0],
+        [9.76, -5.0, 5.0],
+        [4.76, -5.0, 2.220446049250313e-16],
+        [4.76, -2.220446049250313e-16, -5.0],
+        [4.76, 5.0, -2.220446049250313e-16],
+        [4.76, 2.220446049250313e-16, 5.0]
+      ]
+    ]
+  },
+  {
+    "case": "dense",
+    "reverse": true,
+    "distributed": true,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 2,
+      "expectedShells": 2,
+      "protectedTriangles": 722,
+      "maxAreaErrorMm2": 3.4416913763379853e-15,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 1.6370904631912708e-11,
+      "retainedVolumeRatio": 1.0000000000000016,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 0.2399,
+    "stepHash": "2d59b76c66fcc03115c318340d88da3dcbffc5f828c66f28a28765db117a021f",
+    "targetMm3": 10999.999999999998,
+    "actualMm3": 11000.000000000015,
+    "requestedR": 0.4,
+    "minimumCylinderRadius": 0.4,
+    "compensationCentresMm": [
+      [15.0, -4.440892098500626e-16, -10.0],
+      [15.0, 4.440892098500626e-16, 10.0]
+    ],
+    "contourCentresMm": [
+      [
+        [14.76, -5.0, 2.220446049250313e-16],
+        [9.76, -5.0, -5.0],
+        [14.76, -2.220446049250313e-16, -5.0],
+        [9.76, 5.0, -5.0],
+        [14.76, 5.0, -2.220446049250313e-16],
+        [9.76, 5.0, 5.0],
+        [14.76, 2.220446049250313e-16, 5.0],
+        [9.76, -5.0, 5.0],
+        [4.76, -5.0, 2.220446049250313e-16],
+        [4.76, -2.220446049250313e-16, -5.0],
+        [4.76, 5.0, -2.220446049250313e-16],
+        [4.76, 2.220446049250313e-16, 5.0]
+      ]
+    ]
+  },
+  {
+    "case": "double",
+    "reverse": false,
+    "distributed": false,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 3,
+      "expectedShells": 3,
+      "protectedTriangles": 0,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 1.4551915228366852e-11,
+      "retainedVolumeRatio": 1.0000000000000009,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 2.5,
+    "stepHash": "366767e190291fe122aa7adea9837c9ddc108345f9b4ee2cf1d0f36c2a3afc61",
+    "targetMm3": 18000.0,
+    "actualMm3": 18000.000000000015,
+    "requestedR": 1.0,
+    "minimumCylinderRadius": 1.0,
+    "compensationCentresMm": [[25.0, -4.440892098500626e-16, -10.0]],
+    "contourCentresMm": [
+      [
+        [-15.0, -2.220446049250313e-16, -5.0],
+        [-15.0, -5.0, 2.220446049250313e-16],
+        [-15.0, 2.220446049250313e-16, 5.0],
+        [-15.0, 5.0, -2.220446049250313e-16],
+        [-10.0, 5.0, -5.0],
+        [-5.0, -2.220446049250313e-16, -5.0],
+        [-10.0, -5.0, -5.0],
+        [-5.0, -5.0, 2.220446049250313e-16],
+        [-10.0, -5.0, 5.0],
+        [-5.0, 2.220446049250313e-16, 5.0],
+        [-10.0, 5.0, 5.0],
+        [-5.0, 5.0, -2.220446049250313e-16]
+      ],
+      [
+        [5.0, -2.220446049250313e-16, -5.0],
+        [5.0, -5.0, 2.220446049250313e-16],
+        [5.0, 2.220446049250313e-16, 5.0],
+        [5.0, 5.0, -2.220446049250313e-16],
+        [10.0, 5.0, -5.0],
+        [15.0, -2.220446049250313e-16, -5.0],
+        [10.0, -5.0, -5.0],
+        [15.0, -5.0, 2.220446049250313e-16],
+        [10.0, -5.0, 5.0],
+        [15.0, 2.220446049250313e-16, 5.0],
+        [10.0, 5.0, 5.0],
+        [15.0, 5.0, -2.220446049250313e-16]
+      ]
+    ]
+  },
+  {
+    "case": "double",
+    "reverse": false,
+    "distributed": true,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 3,
+      "expectedShells": 3,
+      "protectedTriangles": 0,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 1.4551915228366852e-11,
+      "retainedVolumeRatio": 1.0000000000000009,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 2.5,
+    "stepHash": "8ab45e46a728662523985d49fecb64eef6a374a31a50c3280d7b44b8aa4ce58c",
+    "targetMm3": 18000.0,
+    "actualMm3": 18000.000000000015,
+    "requestedR": 1.0,
+    "minimumCylinderRadius": 1.0,
+    "compensationCentresMm": [
+      [25.0, -4.440892098500626e-16, -10.0],
+      [25.0, 4.440892098500626e-16, 10.0]
+    ],
+    "contourCentresMm": [
+      [
+        [-15.0, -2.220446049250313e-16, -5.0],
+        [-15.0, -5.0, 2.220446049250313e-16],
+        [-15.0, 2.220446049250313e-16, 5.0],
+        [-15.0, 5.0, -2.220446049250313e-16],
+        [-10.0, 5.0, -5.0],
+        [-5.0, -2.220446049250313e-16, -5.0],
+        [-10.0, -5.0, -5.0],
+        [-5.0, -5.0, 2.220446049250313e-16],
+        [-10.0, -5.0, 5.0],
+        [-5.0, 2.220446049250313e-16, 5.0],
+        [-10.0, 5.0, 5.0],
+        [-5.0, 5.0, -2.220446049250313e-16]
+      ],
+      [
+        [5.0, -2.220446049250313e-16, -5.0],
+        [5.0, -5.0, 2.220446049250313e-16],
+        [5.0, 2.220446049250313e-16, 5.0],
+        [5.0, 5.0, -2.220446049250313e-16],
+        [10.0, 5.0, -5.0],
+        [15.0, -2.220446049250313e-16, -5.0],
+        [10.0, -5.0, -5.0],
+        [15.0, -5.0, 2.220446049250313e-16],
+        [10.0, -5.0, 5.0],
+        [15.0, 2.220446049250313e-16, 5.0],
+        [10.0, 5.0, 5.0],
+        [15.0, 5.0, -2.220446049250313e-16]
+      ]
+    ]
+  },
+  {
+    "case": "double",
+    "reverse": true,
+    "distributed": false,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 3,
+      "expectedShells": 3,
+      "protectedTriangles": 0,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 2.1827872842550278e-11,
+      "retainedVolumeRatio": 1.000000000000001,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 2.5,
+    "stepHash": "e3e61dfea768d4a3f0192fe3479fdad39a7956e9ac566d21ebed28835084fcd9",
+    "targetMm3": 18000.0,
+    "actualMm3": 18000.000000000022,
+    "requestedR": 1.0,
+    "minimumCylinderRadius": 1.0,
+    "compensationCentresMm": [[25.0, -4.440892098500626e-16, -10.0]],
+    "contourCentresMm": [
+      [
+        [15.0, 5.0, -2.220446049250313e-16],
+        [10.0, 5.0, 5.0],
+        [15.0, 2.220446049250313e-16, 5.0],
+        [10.0, -5.0, 5.0],
+        [15.0, -5.0, 2.220446049250313e-16],
+        [10.0, -5.0, -5.0],
+        [15.0, -2.220446049250313e-16, -5.0],
+        [10.0, 5.0, -5.0],
+        [5.0, 5.0, -2.220446049250313e-16],
+        [5.0, 2.220446049250313e-16, 5.0],
+        [5.0, -5.0, 2.220446049250313e-16],
+        [5.0, -2.220446049250313e-16, -5.0]
+      ],
+      [
+        [-15.0, -2.220446049250313e-16, -5.0],
+        [-15.0, -5.0, 2.220446049250313e-16],
+        [-15.0, 2.220446049250313e-16, 5.0],
+        [-15.0, 5.0, -2.220446049250313e-16],
+        [-10.0, 5.0, -5.0],
+        [-5.0, -2.220446049250313e-16, -5.0],
+        [-10.0, -5.0, -5.0],
+        [-5.0, -5.0, 2.220446049250313e-16],
+        [-10.0, -5.0, 5.0],
+        [-5.0, 2.220446049250313e-16, 5.0],
+        [-10.0, 5.0, 5.0],
+        [-5.0, 5.0, -2.220446049250313e-16]
+      ]
+    ]
+  },
+  {
+    "case": "double",
+    "reverse": true,
+    "distributed": true,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 3,
+      "expectedShells": 3,
+      "protectedTriangles": 0,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 3.637978807091713e-11,
+      "retainedVolumeRatio": 1.000000000000002,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 2.5,
+    "stepHash": "8744c042fb7b941eb79ce80e8c10e00a861c5f1fcd70128807dc1cd3e72b0ff9",
+    "targetMm3": 18000.0,
+    "actualMm3": 18000.000000000036,
+    "requestedR": 1.0,
+    "minimumCylinderRadius": 1.0,
+    "compensationCentresMm": [
+      [25.0, -4.440892098500626e-16, -10.0],
+      [25.0, 4.440892098500626e-16, 10.0]
+    ],
+    "contourCentresMm": [
+      [
+        [15.0, 5.0, -2.220446049250313e-16],
+        [10.0, 5.0, 5.0],
+        [15.0, 2.220446049250313e-16, 5.0],
+        [10.0, -5.0, 5.0],
+        [15.0, -5.0, 2.220446049250313e-16],
+        [10.0, -5.0, -5.0],
+        [15.0, -2.220446049250313e-16, -5.0],
+        [10.0, 5.0, -5.0],
+        [5.0, 5.0, -2.220446049250313e-16],
+        [5.0, 2.220446049250313e-16, 5.0],
+        [5.0, -5.0, 2.220446049250313e-16],
+        [5.0, -2.220446049250313e-16, -5.0]
+      ],
+      [
+        [-15.0, -2.220446049250313e-16, -5.0],
+        [-15.0, -5.0, 2.220446049250313e-16],
+        [-15.0, 2.220446049250313e-16, 5.0],
+        [-15.0, 5.0, -2.220446049250313e-16],
+        [-10.0, 5.0, -5.0],
+        [-5.0, -2.220446049250313e-16, -5.0],
+        [-10.0, -5.0, -5.0],
+        [-5.0, -5.0, 2.220446049250313e-16],
+        [-10.0, -5.0, 5.0],
+        [-5.0, 2.220446049250313e-16, 5.0],
+        [-10.0, 5.0, 5.0],
+        [-5.0, 5.0, -2.220446049250313e-16]
+      ]
+    ]
+  },
+  {
+    "case": "multi",
+    "reverse": false,
+    "distributed": false,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 2,
+      "expectedShells": 2,
+      "protectedTriangles": 0,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 1.2732925824820995e-11,
+      "retainedVolumeRatio": 1.000000000000001,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 2.5,
+    "stepHash": "d19afd0f62c6d8724fa217e355f1db83c24d8c143ff147a4e99e58b960465d48",
+    "targetMm3": 10500.0,
+    "actualMm3": 10500.000000000013,
+    "requestedR": 1.0,
+    "minimumCylinderRadius": 1.0,
+    "compensationCentresMm": [[15.0, -4.440892098500626e-16, -10.0]],
+    "contourCentresMm": [
+      [
+        [-7.5, -2.220446049250313e-16, -5.0],
+        [-7.5, -5.0, 2.220446049250313e-16],
+        [-7.5, 2.220446049250313e-16, 5.0],
+        [-7.5, 5.0, -2.220446049250313e-16],
+        [0.0, 5.0, -5.0],
+        [7.5, -2.220446049250313e-16, -5.0],
+        [0.0, -5.0, -5.0],
+        [7.5, -5.0, 2.220446049250313e-16],
+        [0.0, -5.0, 5.0],
+        [7.5, 2.220446049250313e-16, 5.0],
+        [0.0, 5.0, 5.0],
+        [7.5, 5.0, -2.220446049250313e-16]
+      ]
+    ]
+  },
+  {
+    "case": "multi",
+    "reverse": false,
+    "distributed": false,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 1,
+      "expectedShells": 1,
+      "protectedTriangles": 0,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 3.410605131648481e-12,
+      "retainedVolumeRatio": 1.0000000000000036,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 2.5,
+    "stepHash": "5abe8224a996559b92f3db7c2d42f34bc7bf8732e7feeb8240f9d4c889c22172",
+    "targetMm3": 960.0,
+    "actualMm3": 960.0000000000034,
+    "requestedR": 1.0,
+    "minimumCylinderRadius": 1.0,
+    "compensationCentresMm": [[26.0, 0.0, 2.5]],
+    "contourCentresMm": [[[34.0, 6.0, 2.5]]]
+  },
+  {
+    "case": "multi",
+    "reverse": false,
+    "distributed": true,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 2,
+      "expectedShells": 2,
+      "protectedTriangles": 0,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 1.6370904631912708e-11,
+      "retainedVolumeRatio": 1.0000000000000016,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 2.5,
+    "stepHash": "968f6651192afe9cf1657e73bbdc991c8f98bcc23df799c730a17fe259cc8edd",
+    "targetMm3": 10500.0,
+    "actualMm3": 10500.000000000016,
+    "requestedR": 1.0,
+    "minimumCylinderRadius": 1.0,
+    "compensationCentresMm": [
+      [15.0, -4.440892098500626e-16, -10.0],
+      [15.0, 4.440892098500626e-16, 10.0]
+    ],
+    "contourCentresMm": [
+      [
+        [-7.5, -2.220446049250313e-16, -5.0],
+        [-7.5, -5.0, 2.220446049250313e-16],
+        [-7.5, 2.220446049250313e-16, 5.0],
+        [-7.5, 5.0, -2.220446049250313e-16],
+        [0.0, 5.0, -5.0],
+        [7.5, -2.220446049250313e-16, -5.0],
+        [0.0, -5.0, -5.0],
+        [7.5, -5.0, 2.220446049250313e-16],
+        [0.0, -5.0, 5.0],
+        [7.5, 2.220446049250313e-16, 5.0],
+        [0.0, 5.0, 5.0],
+        [7.5, 5.0, -2.220446049250313e-16]
+      ]
+    ]
+  },
+  {
+    "case": "multi",
+    "reverse": false,
+    "distributed": true,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 1,
+      "expectedShells": 1,
+      "protectedTriangles": 0,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 2.2737367544323206e-13,
+      "retainedVolumeRatio": 0.9999999999999998,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 2.5,
+    "stepHash": "477b4ed9478265529b6d4fbc15cb486b0813a83746d84d1a1881a8c904dca79f",
+    "targetMm3": 960.0,
+    "actualMm3": 959.9999999999998,
+    "requestedR": 1.0,
+    "minimumCylinderRadius": 1.0,
+    "compensationCentresMm": [
+      [26.0, 0.0, 2.5],
+      [46.0, 0.0, 2.5]
+    ],
+    "contourCentresMm": [[[34.0, 6.0, 2.5]]]
+  },
+  {
+    "case": "multi",
+    "reverse": true,
+    "distributed": false,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 2,
+      "expectedShells": 2,
+      "protectedTriangles": 0,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 1.0913936421275139e-11,
+      "retainedVolumeRatio": 0.999999999999999,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 2.5,
+    "stepHash": "f5decd2984095eee6ad7c5c6a16d38decf47556858376210da06fc30292825a5",
+    "targetMm3": 10500.0,
+    "actualMm3": 10499.999999999989,
+    "requestedR": 1.0,
+    "minimumCylinderRadius": 1.0,
+    "compensationCentresMm": [[15.0, -4.440892098500626e-16, -10.0]],
+    "contourCentresMm": [
+      [
+        [7.5, 5.0, -2.220446049250313e-16],
+        [0.0, 5.0, 5.0],
+        [7.5, 2.220446049250313e-16, 5.0],
+        [0.0, -5.0, 5.0],
+        [7.5, -5.0, 2.220446049250313e-16],
+        [0.0, -5.0, -5.0],
+        [7.5, -2.220446049250313e-16, -5.0],
+        [0.0, 5.0, -5.0],
+        [-7.5, 5.0, -2.220446049250313e-16],
+        [-7.5, 2.220446049250313e-16, 5.0],
+        [-7.5, -5.0, 2.220446049250313e-16],
+        [-7.5, -2.220446049250313e-16, -5.0]
+      ]
+    ]
+  },
+  {
+    "case": "multi",
+    "reverse": true,
+    "distributed": false,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 1,
+      "expectedShells": 1,
+      "protectedTriangles": 0,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 3.410605131648481e-12,
+      "retainedVolumeRatio": 1.0000000000000036,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 2.5,
+    "stepHash": "c4454451a4e76e326f3fd85eed959c8683be88273ad5ac5f9844284c2c85db65",
+    "targetMm3": 960.0,
+    "actualMm3": 960.0000000000034,
+    "requestedR": 1.0,
+    "minimumCylinderRadius": 1.0,
+    "compensationCentresMm": [[26.0, 0.0, 2.5]],
+    "contourCentresMm": [[[34.0, 6.0, 2.5]]]
+  },
+  {
+    "case": "multi",
+    "reverse": true,
+    "distributed": true,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 2,
+      "expectedShells": 2,
+      "protectedTriangles": 0,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 1.2732925824820995e-11,
+      "retainedVolumeRatio": 1.000000000000001,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 2.5,
+    "stepHash": "420e7f77615a786aed04dcd1826314e8233de3281892b0e002b7767d4590da59",
+    "targetMm3": 10500.0,
+    "actualMm3": 10500.000000000013,
+    "requestedR": 1.0,
+    "minimumCylinderRadius": 1.0,
+    "compensationCentresMm": [
+      [15.0, -4.440892098500626e-16, -10.0],
+      [15.0, 4.440892098500626e-16, 10.0]
+    ],
+    "contourCentresMm": [
+      [
+        [7.5, 5.0, -2.220446049250313e-16],
+        [0.0, 5.0, 5.0],
+        [7.5, 2.220446049250313e-16, 5.0],
+        [0.0, -5.0, 5.0],
+        [7.5, -5.0, 2.220446049250313e-16],
+        [0.0, -5.0, -5.0],
+        [7.5, -2.220446049250313e-16, -5.0],
+        [0.0, 5.0, -5.0],
+        [-7.5, 5.0, -2.220446049250313e-16],
+        [-7.5, 2.220446049250313e-16, 5.0],
+        [-7.5, -5.0, 2.220446049250313e-16],
+        [-7.5, -2.220446049250313e-16, -5.0]
+      ]
+    ]
+  },
+  {
+    "case": "multi",
+    "reverse": true,
+    "distributed": true,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 1,
+      "expectedShells": 1,
+      "protectedTriangles": 0,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 2.2737367544323206e-13,
+      "retainedVolumeRatio": 0.9999999999999998,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 2.5,
+    "stepHash": "fe545f8a8e04573f5140dfc5cb5e9de4207281888ad7befc0fa775a8a949d5c3",
+    "targetMm3": 960.0,
+    "actualMm3": 959.9999999999998,
+    "requestedR": 1.0,
+    "minimumCylinderRadius": 1.0,
+    "compensationCentresMm": [
+      [26.0, 0.0, 2.5],
+      [46.0, 0.0, 2.5]
+    ],
+    "contourCentresMm": [[[34.0, 6.0, 2.5]]]
+  },
+  {
+    "case": "thin",
+    "reverse": false,
+    "distributed": false,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 2,
+      "expectedShells": 2,
+      "protectedTriangles": 0,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 1.8189894035458565e-12,
+      "retainedVolumeRatio": 1.0000000000000002,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 0.2399,
+    "stepHash": "c7af31afc3ee8f7b26e7ac04b9e94e8606f8d686464258a429bcef50a33a71f5",
+    "targetMm3": 11000.0,
+    "actualMm3": 11000.000000000002,
+    "requestedR": 0.4,
+    "minimumCylinderRadius": 0.4,
+    "compensationCentresMm": [[15.0, -4.440892098500626e-16, -10.0]],
+    "contourCentresMm": [
+      [
+        [4.76, -2.220446049250313e-16, -5.0],
+        [4.76, -5.0, 2.220446049250313e-16],
+        [4.76, 2.220446049250313e-16, 5.0],
+        [4.76, 5.0, -2.220446049250313e-16],
+        [9.76, 5.0, -5.0],
+        [14.76, -2.220446049250313e-16, -5.0],
+        [9.76, -5.0, -5.0],
+        [14.76, -5.0, 2.220446049250313e-16],
+        [9.76, -5.0, 5.0],
+        [14.76, 2.220446049250313e-16, 5.0],
+        [9.76, 5.0, 5.0],
+        [14.76, 5.0, -2.220446049250313e-16]
+      ]
+    ]
+  },
+  {
+    "case": "thin",
+    "reverse": false,
+    "distributed": true,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 2,
+      "expectedShells": 2,
+      "protectedTriangles": 0,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 0.0,
+      "retainedVolumeRatio": 1.0,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 0.2399,
+    "stepHash": "4cf114afbddcc9578e867aecc6541eb2a34c95c1c2a15ce35481993daa19c1fb",
+    "targetMm3": 11000.0,
+    "actualMm3": 11000.0,
+    "requestedR": 0.4,
+    "minimumCylinderRadius": 0.4,
+    "compensationCentresMm": [
+      [15.0, -4.440892098500626e-16, -10.0],
+      [15.0, 4.440892098500626e-16, 10.0]
+    ],
+    "contourCentresMm": [
+      [
+        [4.76, -2.220446049250313e-16, -5.0],
+        [4.76, -5.0, 2.220446049250313e-16],
+        [4.76, 2.220446049250313e-16, 5.0],
+        [4.76, 5.0, -2.220446049250313e-16],
+        [9.76, 5.0, -5.0],
+        [14.76, -2.220446049250313e-16, -5.0],
+        [9.76, -5.0, -5.0],
+        [14.76, -5.0, 2.220446049250313e-16],
+        [9.76, -5.0, 5.0],
+        [14.76, 2.220446049250313e-16, 5.0],
+        [9.76, 5.0, 5.0],
+        [14.76, 5.0, -2.220446049250313e-16]
+      ]
+    ]
+  },
+  {
+    "case": "thin",
+    "reverse": true,
+    "distributed": false,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 2,
+      "expectedShells": 2,
+      "protectedTriangles": 0,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 1.8189894035458565e-12,
+      "retainedVolumeRatio": 0.9999999999999999,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 0.2399,
+    "stepHash": "d65bbe42c5848f60c92d5edbb1d981e47aedc7a1c272d0f6f6180d3da663242b",
+    "targetMm3": 11000.0,
+    "actualMm3": 10999.999999999998,
+    "requestedR": 0.4,
+    "minimumCylinderRadius": 0.4,
+    "compensationCentresMm": [[15.0, -4.440892098500626e-16, -10.0]],
+    "contourCentresMm": [
+      [
+        [14.76, 5.0, -2.220446049250313e-16],
+        [9.76, 5.0, 5.0],
+        [14.76, 2.220446049250313e-16, 5.0],
+        [9.76, -5.0, 5.0],
+        [14.76, -5.0, 2.220446049250313e-16],
+        [9.76, -5.0, -5.0],
+        [14.76, -2.220446049250313e-16, -5.0],
+        [9.76, 5.0, -5.0],
+        [4.76, 5.0, -2.220446049250313e-16],
+        [4.76, 2.220446049250313e-16, 5.0],
+        [4.76, -5.0, 2.220446049250313e-16],
+        [4.76, -2.220446049250313e-16, -5.0]
+      ]
+    ]
+  },
+  {
+    "case": "thin",
+    "reverse": true,
+    "distributed": true,
+    "orderKind": "fillet contours",
+    "audit": {
+      "shells": 2,
+      "expectedShells": 2,
+      "protectedTriangles": 0,
+      "maxAreaErrorMm2": 0.0,
+      "areaToleranceMm2": 1e-7,
+      "radiusToleranceMm": 1e-8,
+      "volumeToleranceMm3": 1e-6,
+      "volumeErrorMm3": 1.2732925824820995e-11,
+      "retainedVolumeRatio": 1.000000000000001,
+      "withinTolerance": true
+    },
+    "wallLowerMm": 0.2399,
+    "stepHash": "119fd2303e25d011ae745da0aee24b893bfeeb045837d3890ab688ebe290b10d",
+    "targetMm3": 11000.0,
+    "actualMm3": 11000.000000000013,
+    "requestedR": 0.4,
+    "minimumCylinderRadius": 0.4,
+    "compensationCentresMm": [
+      [15.0, -4.440892098500626e-16, -10.0],
+      [15.0, 4.440892098500626e-16, 10.0]
+    ],
+    "contourCentresMm": [
+      [
+        [14.76, 5.0, -2.220446049250313e-16],
+        [9.76, 5.0, 5.0],
+        [14.76, 2.220446049250313e-16, 5.0],
+        [9.76, -5.0, 5.0],
+        [14.76, -5.0, 2.220446049250313e-16],
+        [9.76, -5.0, -5.0],
+        [14.76, -2.220446049250313e-16, -5.0],
+        [9.76, 5.0, -5.0],
+        [4.76, 5.0, -2.220446049250313e-16],
+        [4.76, 2.220446049250313e-16, 5.0],
+        [4.76, -5.0, 2.220446049250313e-16],
+        [4.76, -2.220446049250313e-16, -5.0]
+      ]
+    ]
+  }
+]

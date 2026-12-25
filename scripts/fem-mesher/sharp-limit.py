@@ -8,7 +8,7 @@ from reference import split, qual
 from vertex_layers import layers
 
 
-def probe(level, anchor):
+def probe(level, anchor, gauge=None):
     x = np.array(level["nodes"]).reshape(-1, 3)
     cells = np.array(level["tets"]).reshape(-1, 4)
     faces = np.array(level["triangles"]).reshape(-1, 3)
@@ -59,9 +59,30 @@ def probe(level, anchor):
     t = np.array([s(mesh(*p)) for p in points]).reshape(-1, 3, 3)
     eig = np.linalg.eigvalsh(t)
     vm = np.linalg.norm(eig - eig.mean(axis=1, keepdims=True), axis=1) * np.sqrt(1.5)
+    extra = {}
+    if gauge is not None:
+        if "ray" not in gauge:
+            # Freeze the initial hot element direction across all refinements.
+            ray = points[vm.argmax()] - anchor
+            gauge["ray"] = ray / np.linalg.norm(ray)
+        pos = anchor + gauge["ray"] * gauge["distance"]
+        location = mesh(*pos)
+        values = np.linalg.eigvalsh(np.array(s(location)).reshape(3, 3))
+        cell = x[cells[location.nr]]
+        size = float(np.linalg.norm(cell[:, None] - cell, axis=2).max())
+        gauge["size"] = size
+        extra["gauge"] = dict(
+            point=pos.tolist(),
+            elementDiameterMm=size,
+            distance=gauge["distance"],
+            source=gauge["source"],
+            vm=float(np.linalg.norm(values - values.mean()) * np.sqrt(1.5)),
+            principal=float(values[-1]),
+        )
     print(
         json.dumps(
             dict(
+                **extra,
                 elements=len(cells),
                 minAngle=d.min(),
                 minRadius=r.min(),
@@ -92,8 +113,43 @@ if __name__ == "__main__":
     level = data["levels"][int(sys.argv[2]) if len(sys.argv) > 2 else 0]
     if "--layers" in sys.argv:
         ratio, count = (0.2, 5) if int(sys.argv[2]) == 2 else (0.4, 10)
-        for row in layers(level, point, ratio, count):
-            probe(row, point)
+        gauge = None
+        if "--gauge" in sys.argv:
+            i = sys.argv.index("--gauge")
+            length = float(sys.argv[i + 1])
+            source = sys.argv[i + 2].strip()
+            if not 0 < length < np.inf or not source:
+                raise ValueError("physical distance and source required")
+            gauge = dict(distance=length, source=source)
+        if "--refine-gauge" in sys.argv:
+            if gauge is None:
+                raise ValueError("gauge required")
+            stack = iter(layers(level, point, ratio, count))
+            row = next(stack)
+            probe(row, point, gauge)
+            for row in stack:
+                pass
+            focus = point + gauge["distance"] * gauge["ray"]
+            # split propagates surface labels. probe independently rebuilds them from x.
+            xs = np.asarray(row["nodes"]).reshape(-1, 3)[
+                np.asarray(row["triangles"]).reshape(-1, 3), 0
+            ]
+            row["tags"] = [
+                1 if max(abs(x)) < 1e-7 else 2 if max(abs(x - 60)) < 1e-7 else 3
+                for x in xs
+            ]
+            probe(row, point, gauge)
+            for _ in range(6):
+                diameter = gauge["size"]
+                row = split(
+                    row, focus, 0.65 * diameter, radius=1.05 * diameter, budget=26000
+                )
+                probe(row, point, gauge)
+                if gauge["size"] >= diameter:
+                    raise ValueError("gauge refinement stalled")
+        else:
+            for row in layers(level, point, ratio, count):
+                probe(row, point, gauge)
         sys.exit(0)
     probe(level, point)
     for h in [

@@ -1,0 +1,342 @@
+{
+  "desktop": {
+    "CT": [
+      {
+        "angle": 15,
+        "radius": 2.5,
+        "estimatedN": 117.13531246323554,
+        "difference": -0.15119338794756854
+      },
+      {
+        "angle": 15,
+        "radius": 2.5,
+        "estimatedN": 117.12373532843156,
+        "difference": -0.15127728022875675
+      },
+      {
+        "angle": 15,
+        "radius": 3,
+        "estimatedN": 122.26565036825863,
+        "difference": -0.19562072126145635
+      },
+      {
+        "angle": 15,
+        "radius": 3,
+        "estimatedN": 122.07817009557589,
+        "difference": -0.19685414410805335
+      },
+      {
+        "angle": 30,
+        "radius": 2.5,
+        "estimatedN": 117.10583873625052,
+        "difference": -0.07058858145832925
+      },
+      {
+        "angle": 30,
+        "radius": 2.5,
+        "estimatedN": 117.1376290095028,
+        "difference": -0.07033627770235873
+      },
+      {
+        "angle": 30,
+        "radius": 3,
+        "estimatedN": 122.24213885538099,
+        "difference": -0.20621987756246107
+      },
+      {
+        "angle": 30,
+        "radius": 3,
+        "estimatedN": 121.91158221513743,
+        "difference": -0.2083663492523543
+      },
+      {
+        "angle": 30,
+        "radius": 0,
+        "estimatedN": 143.11980055533942,
+        "difference": null
+      },
+      {
+        "angle": 30,
+        "radius": 0,
+        "estimatedN": 145.69812549839511,
+        "difference": null
+      }
+    ],
+    "DCB": [
+      {
+        "angle": 15,
+        "width": 90,
+        "radius": 2.5,
+        "estimatedN": 54.339983273579,
+        "experimentalN": [67, 59, 51],
+        "loadError": -0.0789833343461186,
+        "angleErrorDeg": 1.8333333333333286
+      },
+      {
+        "angle": 15,
+        "width": 90,
+        "radius": 3,
+        "estimatedN": 52.97107590692601,
+        "experimentalN": [75, 79, 65],
+        "loadError": -0.2743688231927943,
+        "angleErrorDeg": 6.5
+      },
+      {
+        "angle": 30,
+        "width": 90,
+        "radius": 2.5,
+        "estimatedN": 54.73193332615166,
+        "experimentalN": [79, 68, 84],
+        "loadError": -0.2891956710889395,
+        "angleErrorDeg": 0.1666666666666714
+      },
+      {
+        "angle": 30,
+        "width": 90,
+        "radius": 3,
+        "estimatedN": 53.19094849784824,
+        "experimentalN": [79, 86, 84],
+        "loadError": -0.3591451988211055,
+        "angleErrorDeg": 7.5
+      },
+      {
+        "angle": 15,
+        "width": 150,
+        "radius": 2.5,
+        "estimatedN": 32.52817741591059,
+        "experimentalN": [43, 48, 59],
+        "loadError": -0.34943645168178816,
+        "angleErrorDeg": 3
+      },
+      {
+        "angle": 15,
+        "width": 150,
+        "radius": 3,
+        "estimatedN": 31.41764119682823,
+        "experimentalN": [52, 49, 43],
+        "loadError": -0.3454658083994119,
+        "angleErrorDeg": 8.333333333333329
+      },
+      {
+        "angle": 30,
+        "width": 150,
+        "radius": 2.5,
+        "estimatedN": 32.840325054228195,
+        "experimentalN": [45, 53, 46],
+        "loadError": -0.3158265613702459,
+        "angleErrorDeg": 1.8333333333333286
+      },
+      {
+        "angle": 30,
+        "width": 150,
+        "radius": 3,
+        "estimatedN": 31.623730475383155,
+        "experimentalN": [43, 40, 46],
+        "loadError": -0.26456440754922894,
+        "angleErrorDeg": 7.666666666666671
+      }
+    ],
+    "AS4": [
+      {
+        "modeII": 0,
+        "peakN": 147.11,
+        "estimate": 149.73289386185962,
+        "difference": 0.017829473603831136
+      },
+      {
+        "modeII": 0.2,
+        "peakN": 108.09,
+        "estimate": 96.7033464325544,
+        "difference": -0.10534419065080591
+      },
+      {
+        "modeII": 0.5,
+        "peakN": 275.35,
+        "estimate": 271.13457818052296,
+        "difference": -0.015309322024612548
+      },
+      {
+        "modeII": 0.8,
+        "peakN": 518.66,
+        "estimate": 502.62628612841763,
+        "difference": -0.03091372743527998
+      },
+      {
+        "modeII": 1,
+        "peakN": 733.96,
+        "estimate": 771.127671501423,
+        "difference": 0.05063991430244563
+      }
+    ]
+  },
+  "mobile": {
+    "CT": [
+      {
+        "angle": 15,
+        "radius": 2.5,
+        "estimatedN": 117.13531246323554,
+        "difference": -0.15119338794756854
+      },
+      {
+        "angle": 15,
+        "radius": 2.5,
+        "estimatedN": 117.12373532843156,
+        "difference": -0.15127728022875675
+      },
+      {
+        "angle": 15,
+        "radius": 3,
+        "estimatedN": 122.26565036825863,
+        "difference": -0.19562072126145635
+      },
+      {
+        "angle": 15,
+        "radius": 3,
+        "estimatedN": 122.07817009557589,
+        "difference": -0.19685414410805335
+      },
+      {
+        "angle": 30,
+        "radius": 2.5,
+        "estimatedN": 117.10583873625052,
+        "difference": -0.07058858145832925
+      },
+      {
+        "angle": 30,
+        "radius": 2.5,
+        "estimatedN": 117.1376290095028,
+        "difference": -0.07033627770235873
+      },
+      {
+        "angle": 30,
+        "radius": 3,
+        "estimatedN": 122.24213885538099,
+        "difference": -0.20621987756246107
+      },
+      {
+        "angle": 30,
+        "radius": 3,
+        "estimatedN": 121.91158221513743,
+        "difference": -0.2083663492523543
+      },
+      {
+        "angle": 30,
+        "radius": 0,
+        "estimatedN": 143.11980055533942,
+        "difference": null
+      },
+      {
+        "angle": 30,
+        "radius": 0,
+        "estimatedN": 145.69812549839511,
+        "difference": null
+      }
+    ],
+    "DCB": [
+      {
+        "angle": 15,
+        "width": 90,
+        "radius": 2.5,
+        "estimatedN": 54.339983273579,
+        "experimentalN": [67, 59, 51],
+        "loadError": -0.0789833343461186,
+        "angleErrorDeg": 1.8333333333333286
+      },
+      {
+        "angle": 15,
+        "width": 90,
+        "radius": 3,
+        "estimatedN": 52.97107590692601,
+        "experimentalN": [75, 79, 65],
+        "loadError": -0.2743688231927943,
+        "angleErrorDeg": 6.5
+      },
+      {
+        "angle": 30,
+        "width": 90,
+        "radius": 2.5,
+        "estimatedN": 54.73193332615166,
+        "experimentalN": [79, 68, 84],
+        "loadError": -0.2891956710889395,
+        "angleErrorDeg": 0.1666666666666714
+      },
+      {
+        "angle": 30,
+        "width": 90,
+        "radius": 3,
+        "estimatedN": 53.19094849784824,
+        "experimentalN": [79, 86, 84],
+        "loadError": -0.3591451988211055,
+        "angleErrorDeg": 7.5
+      },
+      {
+        "angle": 15,
+        "width": 150,
+        "radius": 2.5,
+        "estimatedN": 32.52817741591059,
+        "experimentalN": [43, 48, 59],
+        "loadError": -0.34943645168178816,
+        "angleErrorDeg": 3
+      },
+      {
+        "angle": 15,
+        "width": 150,
+        "radius": 3,
+        "estimatedN": 31.41764119682823,
+        "experimentalN": [52, 49, 43],
+        "loadError": -0.3454658083994119,
+        "angleErrorDeg": 8.333333333333329
+      },
+      {
+        "angle": 30,
+        "width": 150,
+        "radius": 2.5,
+        "estimatedN": 32.840325054228195,
+        "experimentalN": [45, 53, 46],
+        "loadError": -0.3158265613702459,
+        "angleErrorDeg": 1.8333333333333286
+      },
+      {
+        "angle": 30,
+        "width": 150,
+        "radius": 3,
+        "estimatedN": 31.623730475383155,
+        "experimentalN": [43, 40, 46],
+        "loadError": -0.26456440754922894,
+        "angleErrorDeg": 7.666666666666671
+      }
+    ],
+    "AS4": [
+      {
+        "modeII": 0,
+        "peakN": 147.11,
+        "estimate": 149.73289386185962,
+        "difference": 0.017829473603831136
+      },
+      {
+        "modeII": 0.2,
+        "peakN": 108.09,
+        "estimate": 96.7033464325544,
+        "difference": -0.10534419065080591
+      },
+      {
+        "modeII": 0.5,
+        "peakN": 275.35,
+        "estimate": 271.13457818052296,
+        "difference": -0.015309322024612548
+      },
+      {
+        "modeII": 0.8,
+        "peakN": 518.66,
+        "estimate": 502.62628612841763,
+        "difference": -0.03091372743527998
+      },
+      {
+        "modeII": 1,
+        "peakN": 733.96,
+        "estimate": 771.127671501423,
+        "difference": 0.05063991430244563
+      }
+    ]
+  }
+}
