@@ -11,6 +11,7 @@ import {
   evaluationHistory,
   generationCad,
   generationState,
+  historyEntries,
   historyLeaves,
   historyPath,
   historyWindow,
@@ -496,5 +497,55 @@ describe('the CAD content of a generation, for looking at it', () => {
       ok: false,
       reason: 'not-reproduced',
     });
+  });
+});
+
+describe('every generation of the record (#376)', () => {
+  it('keeps the ones that failed, are held or have no shape, with their branch and reasons', () => {
+    const { record, resolved } = designRecordFixtures();
+    const entries = historyEntries(record, resolved);
+    expect(entries.map((e) => e.generation.id)).toEqual(record.generations.map((g) => g.id));
+    const by = (id: string) => entries.find((e) => e.generation.id === id)!;
+    expect(by('G3').state.current?.verdict).toBe('hold');
+    expect(by('G3').reasons.length).toBeGreaterThan(0);
+    // G4: no shape could be made; it stays, with the reason of the shape.
+    expect(by('G4').generation.geometry.status).toBe('rejected');
+    expect(by('G4').reasons).toEqual(
+      expect.arrayContaining(generation(record, 'G4').geometry.reasons),
+    );
+    for (const e of entries)
+      expect(historyPath(record, e.leaf).map((g) => g.id)).toContain(e.generation.id);
+  });
+
+  it('shows a generation on the preferred branch when it is there', () => {
+    const { record, resolved } = designRecordFixtures();
+    const leaves = historyLeaves(record);
+    for (const leaf of leaves) {
+      const on = new Set(historyPath(record, leaf).map((g) => g.id));
+      for (const e of historyEntries(record, resolved, leaf))
+        if (on.has(e.generation.id)) expect(e.leaf).toBe(leaf);
+    }
+    // An unknown preference changes nothing.
+    expect(historyEntries(record, resolved, 'nowhere')).toEqual(historyEntries(record, resolved));
+  });
+
+  it('lists the decisions of a generation, and keeps them when it is evaluated again', () => {
+    const { record, resolved } = designRecordFixtures({ solved: true });
+    const g = record.generations.find((x) => evaluationHistory(record, resolved, x.id).current)!;
+    const current = evaluationHistory(record, resolved, g.id).current!;
+    const decided: DesignRecord = {
+      ...record,
+      decisions: [
+        ...record.decisions,
+        { generationId: g.id, actor: null, at, evaluationId: current.id, action: 'rejected' },
+      ],
+    };
+    const entry = historyEntries(decided, resolved).find((e) => e.generation.id === g.id)!;
+    expect(entry.decisions.map((d) => d.action)).toEqual(['rejected']);
+    expect(
+      historyEntries(decided, resolved)
+        .filter((e) => e.generation.id !== g.id)
+        .every((e) => e.decisions.every((d) => d.generationId === e.generation.id)),
+    ).toBe(true);
   });
 });

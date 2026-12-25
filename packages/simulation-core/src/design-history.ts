@@ -115,6 +115,47 @@ export function historyLeaves(record: DesignRecord): string[] {
   return record.generations.filter((g) => !parents.has(g.id)).map((g) => g.id);
 }
 
+/** One generation as the whole record holds it, whatever branch it is on. */
+export interface HistoryEntry {
+  generation: DesignGeneration;
+  state: GenerationState;
+  /** A branch end whose path holds this generation: where the comparison can show it. */
+  leaf: string;
+  /** The decisions made on this generation, oldest first. They stay when it is evaluated again. */
+  decisions: DesignRecord['decisions'];
+  /** Why there is no usable result: of the current evaluation, or of the shape that was not made. */
+  reasons: string[];
+}
+/**
+ * Every generation of the record, in the order it was made (#376): the ones that could not be
+ * evaluated, are held or were rejected stay beside the ones that passed. A generation on several
+ * branches is shown on the preferred one when it is there, else on the first that holds it.
+ */
+export function historyEntries(
+  record: DesignRecord,
+  resolved: ResolvedDesignInputs,
+  preferredLeaf?: string,
+): HistoryEntry[] {
+  const leaves = historyLeaves(record);
+  const order = preferredLeaf && leaves.includes(preferredLeaf) ? [preferredLeaf] : [];
+  const paths = [...order, ...leaves.filter((l) => !order.includes(l))].map((leaf) => ({
+    leaf,
+    ids: new Set(historyPath(record, leaf).map((g) => g.id)),
+  }));
+  return record.generations.map((generation) => {
+    const state = generationState(evaluationHistory(record, resolved, generation.id));
+    return {
+      generation,
+      state,
+      leaf: paths.find((p) => p.ids.has(generation.id))!.leaf,
+      decisions: record.decisions.filter((d) => d.generationId === generation.id),
+      reasons: [...(state.current?.reasons ?? []), ...generation.geometry.reasons].filter(
+        (r, i, all) => all.indexOf(r) === i,
+      ),
+    };
+  });
+}
+
 export type MissingReason =
   /** The evaluation has no value for this measure (held, failed, shape not made). */
   | 'no-value'

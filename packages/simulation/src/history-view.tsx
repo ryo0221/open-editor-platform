@@ -286,6 +286,25 @@ export function HistoryView({
             ...frame,
             probe,
             section,
+            // Audit the actual indexed display geometry only on export. The raw frame stays intact.
+            display: {
+              opacity,
+              marker: selected && visible ? probe : null,
+              sampleIds: ids,
+              layers: [shown.main?.mesh, ...shown.others.map((o) => o.mesh)].map((mesh) => {
+                if (!mesh?.indices.length) return null;
+                const lo = [Infinity, Infinity, Infinity],
+                  hi = [-Infinity, -Infinity, -Infinity];
+                for (const i of mesh.indices) {
+                  for (let k = 0; k < 3; k++) {
+                    const value = mesh.positions[3 * i + k]! + (mesh.origin?.[k] ?? 0);
+                    lo[k] = Math.min(lo[k]!, value);
+                    hi[k] = Math.max(hi[k]!, value);
+                  }
+                }
+                return { lo, hi, triangles: mesh.indices.length / 3 };
+              }),
+            },
             events: events?.filter((e) => e.index === index),
           })}
         />
