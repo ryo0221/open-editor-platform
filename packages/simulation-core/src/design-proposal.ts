@@ -101,10 +101,12 @@ export function proposerInput(record: DesignRecord, resolved: ResolvedDesignInpu
           hold: {
             reasons: [...current.reasons],
             convergence: current.convergence.map((c) => ({ ...c })),
+            // What was measured on the finest level. The safety factor is a judgement read
+            // from it and is never given for a held generation, whatever it is held for.
             reference: Object.fromEntries(
               measureNames.flatMap((m) => {
                 const v = current.measures[m].value;
-                return v === null ? [] : [[m, v]];
+                return v === null || m === 'yield-safety-factor' ? [] : [[m, v]];
               }),
             ),
           },

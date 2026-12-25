@@ -54,7 +54,7 @@ function grow(
   input: Parameters<typeof addDesignGeneration>[2] extends infer I
     ? Omit<I & object, 'geometry' | 'id'>
     : never,
-  outcome: 'solve' | 'fail' | 'none' | 'hold' = 'solve',
+  outcome: 'solve' | 'fail' | 'none' | 'hold' | 'hold-mapping' = 'solve',
 ): DesignRecord {
   const id = `G${record.generations.length}`;
   const values = (input as { values: number[] }).values;
@@ -102,11 +102,16 @@ function grow(
       },
     })),
     checks: runCheckNames.map((name) => ({ name, pass: true, detail: 'made up' })),
-    status: outcome === 'hold' ? 'reference' : 'verified',
-    reasons: outcome === 'hold' ? ['convergence: max-von-mises changed 3.00% (limit 2%)'] : [],
+    status: outcome === 'solve' ? 'verified' : 'reference',
+    reasons:
+      outcome === 'hold'
+        ? ['convergence: max-von-mises changed 3.00% (limit 2%)']
+        : outcome === 'hold-mapping'
+          ? ['mapping']
+          : [],
   };
   return finishDesignAttempt(next, base, evaluationId, {
-    status: outcome === 'hold' ? 'held' : 'evaluated',
+    status: outcome === 'solve' ? 'evaluated' : 'held',
     run,
   });
 }
@@ -243,11 +248,21 @@ describe('checking a proposal (#307)', () => {
     expect(displacement).toEqual({ metric: 'max-displacement', change: 0, tolerance: 0.02 });
     expect(stress).toMatchObject({ metric: 'max-von-mises', tolerance: 0.02 });
     expect(stress!.change).toBeGreaterThan(0.02);
-    expect(Object.keys(held.hold!.reference).sort()).toEqual([
-      'mass',
-      'max-displacement',
-      'max-von-mises',
-    ]);
+    const measured = ['mass', 'max-displacement', 'max-von-mises'];
+    expect(Object.keys(held.hold!.reference).sort()).toEqual(measured);
+    // Held for another reason, with a stress that did settle: the record keeps a safety factor
+    // for it, and the proposer is still not given one.
+    const mapped = grow(
+      record,
+      { parent: 'G0', origin: 'manual', values: [6, 3, 2] },
+      'hold-mapping',
+    );
+    expect(
+      currentEvaluation(mapped, resolved, 'G1')!.measures['yield-safety-factor'].value,
+    ).not.toBeNull();
+    const other = proposerInput(mapped, resolved).generations[1]!;
+    expect(other).toMatchObject({ state: 'held', hold: { reasons: ['mapping'] } });
+    expect(Object.keys(other.hold!.reference).sort()).toEqual(measured);
     expect(JSON.stringify(input)).not.toContain('sourceText');
   });
 
