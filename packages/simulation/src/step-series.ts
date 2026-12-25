@@ -236,7 +236,7 @@ const summary = (assessment: ReturnType<typeof evaluate>) => ({
 export type SeriesSummary = ReturnType<typeof summary>;
 
 /** The solved node-moved runs of one change. */
-const trialsOf = (trials: StepRow['trials'], variant: StepVariant) =>
+export const trialsOf = (trials: StepRow['trials'], variant: StepVariant) =>
   (trials ?? []).filter(
     (t) =>
       !t.error &&

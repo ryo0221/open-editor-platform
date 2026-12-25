@@ -9,9 +9,9 @@ import {
   stepSeriesFrames,
   stepSeriesGrid,
   stepSeriesVariants,
+  trialsOf,
   type SeriesStages,
   type SeriesSummary,
-  type StepRow,
   type StepSeriesComparison,
   type StepSeriesData,
   type StepSeriesPost,
@@ -22,6 +22,7 @@ import {
   solverVersions,
   stepSeriesStore,
   type KeptStages,
+  type StepSeriesStore,
 } from './step-series-store';
 import { storedStudy, type StudyEntry } from './study-archive';
 import { seriesChart, seriesChartSize, seriesKeys, type SeriesKey } from './step-series-chart';
@@ -356,6 +357,85 @@ export function StepSeriesView({
   );
 }
 
+/** The frames of one comparison, each with the reader of its own detail. */
+async function finestFrames(
+  store: StepSeriesStore,
+  doc: SimulationDocument,
+  studyId: string,
+  data: StepSeriesData,
+  values: Allowables,
+  variant: StepVariant,
+) {
+  const base = data.reference.rows.at(-1);
+  const [moved] = trialsOf(base?.trials, variant);
+  const own = data.variants.find((v) => v.variant === variant)?.series.rows.at(-1);
+  const [reference, sensitivity, independent] = await Promise.all([
+    store.skin('reference', 'own', base),
+    store.skin('reference', variant, moved),
+    store.skin(variant, 'own', own),
+  ]);
+  if (!reference || !independent) throw Error('表面のデータがありません');
+  const details = new Map(
+    [reference, sensitivity, independent].flatMap((s) =>
+      s?.detail ? [[s.source.sampling.frameId, s.detail] as const] : [],
+    ),
+  );
+  return stepSeriesFrames(doc, studyId, data, values, variant, {
+    reference: reference.source,
+    sensitivity: sensitivity?.source,
+    independent: independent.source,
+  }).map((f) => ({ ...f, detail: details.get(f.mesh) }));
+}
+
+/**
+ * Holds the skins only while it is mounted. State of the panel itself would keep the last ones
+ * until its next render, because React keeps the previous state of a mounted component.
+ */
+function FinestView({
+  load,
+  name,
+  tell,
+  close,
+}: {
+  load: () => Promise<StudyFrame[]>;
+  name: string;
+  tell: (text: string) => void;
+  close: () => void;
+}) {
+  const [frames, show] = useState<StudyFrame[]>();
+  useEffect(() => {
+    let mounted = true;
+    tell('3D表示を準備中');
+    load().then(
+      (next) => {
+        if (!mounted) return;
+        show(next);
+        tell('');
+      },
+      (e: unknown) => {
+        if (!mounted) return;
+        tell(
+          `3D表示なし：${e instanceof Error ? e.message : '読み込めません'}。最初から解析し直すと取得できます`,
+        );
+        close();
+      },
+    );
+    return () => {
+      mounted = false;
+    };
+    // Mounted anew for each opening; what it shows does not change while it is open.
+  }, []);
+  return (
+    frames && (
+      <ResultWorkspace
+        name={name + ' · ' + frames[0]!.force.toFixed(0) + ' N'}
+        frames={frames}
+        close={close}
+      />
+    )
+  );
+}
+
 const mib = (bytes: number) => (bytes / 1024 / 1024).toFixed(1) + ' MiB';
 
 export function StepSeriesPanel({
@@ -378,7 +458,7 @@ export function StepSeriesPanel({
   const [busy, work] = useState(false);
   const [kept, keep] = useState<KeptStages & { bytes: number }>();
   const [unsaved, warn] = useState('');
-  const [frames, view] = useState<StudyFrame[]>();
+  const [viewing, view] = useState(false);
   const [chosen, choose] = useState<StepVariant>('shrink30');
   const job = useRef<AbortController | undefined>(undefined);
   const [store] = useState(() => stepSeriesStore(doc, study.id));
@@ -415,7 +495,7 @@ export function StepSeriesPanel({
     job.current = mine;
     const mineStill = () => job.current === mine;
     save(undefined);
-    view(undefined);
+    view(false);
     warn('');
     work(true);
     let stages: SeriesStages | undefined;
@@ -470,48 +550,10 @@ export function StepSeriesPanel({
     try {
       await store.clear();
       keep(undefined);
-      view(undefined);
+      view(false);
       tell('保存した段を削除しました');
     } catch (e) {
       tell(e instanceof Error ? e.message : '削除できません');
-    }
-  };
-  /** Reads the skins of one comparison; closing the view lets go of them. */
-  const open = async () => {
-    if (!data) return;
-    const finest = (rows: StepRow[]) => rows.at(-1);
-    const base = finest(data.reference.rows);
-    const { limitMm, balanced } = stepSeriesVariants[chosen];
-    const moved = base?.trials?.find(
-      (t) => !t.error && !t.shear && t.limit === limitMm && !!t.balanced === balanced,
-    );
-    const own = finest(data.variants.find((v) => v.variant === chosen)?.series.rows ?? []);
-    tell('3D表示を準備中');
-    try {
-      const [reference, sensitivity, independent] = await Promise.all([
-        store.skin('reference', 'own', base),
-        store.skin('reference', chosen, moved),
-        store.skin(chosen, 'own', own),
-      ]);
-      const next = stepSeriesFrames(doc, study.id, data, values, chosen, {
-        reference: reference?.source,
-        sensitivity: sensitivity?.source,
-        independent: independent?.source,
-      });
-      const details = new Map(
-        [reference, sensitivity, independent].flatMap((s) =>
-          s?.detail ? [[s.source.sampling.frameId, s.detail] as const] : [],
-        ),
-      );
-      if (!reference || !independent || next.length < 2) throw Error('表面のデータがありません');
-      view(next.map((f) => ({ ...f, detail: details.get(f.mesh) })));
-      tell('');
-    } catch (e) {
-      tell(
-        '3D表示なし：' +
-          (e instanceof Error ? e.message : '読み込めません') +
-          '。最初から解析し直すと取得できます',
-      );
     }
   };
   let result: StepSeriesComparison | undefined;
@@ -579,20 +621,15 @@ export function StepSeriesPanel({
           result={result}
           chosen={chosen}
           choose={choose}
-          open={busy ? undefined : () => void open()}
+          open={busy ? undefined : () => view(true)}
         />
       )}
-      {frames && (
-        <ResultWorkspace
-          name={
-            '3系列の最細段 · ' +
-            stepSeriesVariants[chosen].label +
-            ' · ' +
-            frames[0]!.force.toFixed(0) +
-            ' N'
-          }
-          frames={frames}
-          close={() => view(undefined)}
+      {viewing && data && (
+        <FinestView
+          load={() => finestFrames(store, doc, study.id, data, values, chosen)}
+          name={'3系列の最細段 · ' + stepSeriesVariants[chosen].label}
+          tell={tell}
+          close={() => view(false)}
         />
       )}
     </section>
