@@ -81,6 +81,7 @@ export const stopLabels: Record<StopReason, string> = {
 /** Why an evaluation has no verdict or no value: the codes the record keeps as `reasons`. */
 const resultReasons: Record<string, string> = {
   'not-converged': '2段のメッシュで結果が収束していません',
+  convergence: '2段のメッシュで結果が収束していません',
   'mesh-quality': 'メッシュの品質が検査を通りません',
   'shape-not-made': '形状を作れませんでした',
   'kernel-failed': '形状を作れませんでした',
@@ -92,8 +93,13 @@ const resultReasons: Record<string, string> = {
   'face-unstable': '保護した面が動いています',
 };
 /** A result's reason in words, with its code kept beside it so the record can be searched. */
-export const resultReasonText = (code: string) =>
-  resultReasons[code] ? `${resultReasons[code]}（${code}）` : code;
+export const resultReasonText = (code: string) => {
+  // A run's own check writes `kind: detail` (the solver's words, with its numbers): the kind is
+  // put in words, and the whole text stays beside it.
+  const kind = code.includes(': ') ? code.slice(0, code.indexOf(': ')) : code;
+  const words = resultReasons[kind];
+  return words ? `${words}（${code}）` : code;
+};
 
 const fileRefusals: Record<DesignRecordFileRefusal | DesignRecordFileMisfit, string> = {
   'too-large': 'ファイルが大きすぎます。',
@@ -109,6 +115,19 @@ const fileRefusals: Record<DesignRecordFileRefusal | DesignRecordFileMisfit, str
 /** Why a design record file was not read in. Nothing is written in any of these cases. */
 export const recordFileRefusalText = (reason: string) =>
   (fileRefusals as Record<string, string>)[reason] ?? `読み込めません（${reason}）。`;
+
+/** The list of every generation of the record, and of the proposals that were not taken (#376). */
+export const historyWords = {
+  all: 'すべての世代',
+  allNote:
+    '記録にあるすべての世代です。評価できなかったもの、保留、却下したものも残ります。世代を選ぶと、その枝を表示します。',
+  show: (id: string) => `${id} を表示`,
+  decision: { adopted: '採用', rejected: '却下' },
+  refused: '受け付けなかった提案',
+  refusedNote: '検査を通らず、世代にしなかった提案です。',
+  refusedLine: (proposer: string, parent: string | null, reasons: string) =>
+    `${proposer}（親 ${parent ?? 'なし'}）: ${reasons}`,
+} as const;
 
 /** The comparison shown over the whole page, and back in its panel. */
 export const compareWords = {

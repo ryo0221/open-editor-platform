@@ -95,3 +95,47 @@ it('uses one comparison decision for the legend and numerical deltas without edi
   expect(html).not.toContain('design-compare-legend');
   expect(record).toEqual(before);
 });
+
+describe('every generation and every refused proposal stay in the history (#376)', () => {
+  it('lists all generations across branches with their state, decision and reason', () => {
+    const { record, resolved } = designRecordFixtures();
+    const held = record.generations.find((g) => g.id === 'G3')!.evaluations.at(-1)!;
+    record.decisions.push({
+      generationId: 'G3',
+      actor: null,
+      at: '2026-12-25T00:00:00.000Z',
+      evaluationId: held.id,
+      action: 'rejected',
+    });
+    record.rejectedProposals.push({
+      at: '2026-12-25T00:00:01.000Z',
+      after: 'G3',
+      parent: 'G1',
+      proposer: 'rule',
+      reasons: ['out-of-range'],
+    });
+    const html = renderToStaticMarkup(createElement(DesignCompare, { record, resolved }));
+    const all = html.split('aria-label="すべての世代"')[1].split('</table>')[0];
+    for (const g of record.generations) expect(all).toContain(`data-generation="${g.id}"`);
+    const row = (id: string) => all.split(`data-generation="${id}"`)[1].split('</tr>')[0];
+    expect(row('G3')).toContain('data-verdict="hold"');
+    expect(row('G3')).toContain('data-decisions="rejected"');
+    expect(row('G3')).toContain('却下');
+    // No shape was made for G4: it is listed as failed, with the reason.
+    expect(row('G4')).toContain('data-verdict="error"');
+    expect(row('G1')).toContain('data-decisions=""');
+    const refused = html.split('aria-label="受け付けなかった提案"')[1].split('</ul>')[0];
+    expect(refused).toContain('data-proposer="rule"');
+    expect(refused).toContain('out-of-range');
+  });
+
+  it('puts the kind of a run check in words and keeps its text', async () => {
+    const { resultReasonText } = await import('./design-words');
+    const text = 'convergence: max-von-mises changed 3.59% (limit 2%)';
+    expect(resultReasonText(text)).toBe(`2段のメッシュで結果が収束していません（${text}）`);
+    expect(resultReasonText('mesh-quality: 1 elements below radius ratio 0.05')).toContain(
+      'メッシュの品質が検査を通りません（mesh-quality: 1 elements',
+    );
+    expect(resultReasonText('something else')).toBe('something else');
+  });
+});
