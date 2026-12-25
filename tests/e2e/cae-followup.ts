@@ -1,4 +1,4 @@
-import { expect, type Page, type Locator, type TestInfo } from '@playwright/test';
+import { expect, type Page, type Locator, type TestInfo, type Route } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { viewportPixels } from './viewport-pixels';
 export async function verifyFollowup(page: Page, panel: Locator, info: TestInfo) {
@@ -36,6 +36,53 @@ export async function verifyFollowup(page: Page, panel: Locator, info: TestInfo)
       detail.owners,
     );
     const request = '**/__step-study';
+    const slot = raw.surface.preview.count * 3;
+    const select = async (id: number) => {
+      await view.getByText('断面・透過', { exact: true }).click();
+      await view.getByLabel('表面標本番号').fill(String(id + 1));
+      await view.getByText('標本を表示', { exact: true }).click();
+    };
+    const verify = async (part: typeof detail) => {
+      const probe = view.locator('.cae-probe');
+      await expect(probe).toContainText('要素 ' + part.owners[0]);
+      const position = part.nodes
+        .slice(9, 12)
+        .map((v: number) => v.toFixed(4))
+        .join(', ');
+      await expect(probe).toContainText('元標本 ' + position + ' mm');
+      const value = Math.hypot(...part.displacement.slice(9, 12)).toPrecision(6);
+      await expect(probe.locator('option:checked')).toContainText(
+        '#' + (slot + 1) + ' · ' + value + ' mm',
+      );
+    };
+    // Hold B while selecting a midpoint in A at the same transient buffer offset.
+    await select(detail.first === 0 ? 512 * 3 : 0);
+    let resume!: () => void;
+    const delay = new Promise<void>((done) => {
+      resume = done;
+    });
+    const hold = async (route: Route) => {
+      const response = await route.fetch();
+      await delay;
+      await route.fulfill({ response });
+    };
+    await page.route(request, hold);
+    const next = page.waitForResponse((r) => r.url().endsWith('/__step-study'));
+    await view.getByText('選択領域の詳細を取得').click();
+    try {
+      await select(slot);
+      await verify(detail);
+    } finally {
+      resume();
+    }
+    const second = await (await next).json();
+    await page.unroute(request, hold);
+    await writeFile(info.outputPath('step3.json'), JSON.stringify(detail));
+    await writeFile(info.outputPath('step4.json'), JSON.stringify(second));
+    expect(second.first).not.toBe(detail.first);
+    await expect(view.locator('.cae-probe')).toHaveCount(0, { timeout: 8000 });
+    await select(slot);
+    await verify(second);
     for (const action of ['cancel', 'switch', 'close']) {
       let release!: () => void;
       let finished!: () => void;
@@ -45,15 +92,12 @@ export async function verifyFollowup(page: Page, panel: Locator, info: TestInfo)
       const gate = new Promise<void>((done) => {
         release = done;
       });
-      await page.route(
-        request,
-        async (r) => {
-          await gate;
-          await r.fulfill({ json: detail }).catch(() => {});
-          finished();
-        },
-        { times: 1 },
-      );
+      const late = async (r: Route) => {
+        await gate;
+        await r.fulfill({ json: second }).catch(() => {});
+        finished();
+      };
+      await page.route(request, late);
       const pending = page.waitForRequest(request);
       await view.getByText('選択領域の詳細を取得').click();
       await pending;
@@ -62,8 +106,9 @@ export async function verifyFollowup(page: Page, panel: Locator, info: TestInfo)
       if (action === 'close') await page.keyboard.press('Escape');
       release();
       await complete;
+      await page.unroute(request, late);
       if (action !== 'close')
-        await expect(view).not.toContainText('詳細 ' + (detail.first + 1) + '–');
+        await expect(view).not.toContainText('詳細 ' + (second.first + 1) + '–');
     }
     await expect(view).toHaveCount(0);
     await expect.poll(() => watch!.evaluate((w) => w.counts().live), { timeout: 5000 }).toBe(0);
@@ -202,4 +247,33 @@ async function pickContact(dialog: Locator, info: TestInfo, points: number[][]) 
   await dialog.page().screenshot({ path: info.outputPath('contact-probe.png') });
   await value.fill('2');
   await expect(dialog.locator('.cae-peak')).toContainText('#2', { timeout: 3000 });
+}
+
+// A valid digest cannot establish that a record contains a complete analysis.
+export async function rejectIncompleteArchive(panel: Locator) {
+  const before = await panel.getByRole('link').getAttribute('href');
+  const strength = panel.getByLabel('降伏耐力 MPa');
+  const value = await strength.inputValue();
+  await panel.evaluate(async () => {
+    const cache = await caches.open('cae-results-v1');
+    const key = '/__local-step-archive';
+    const current = await (await cache.match(key))!.json();
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({
+        version: 1,
+        binding: current.binding,
+        run: { builds: { kernel: 'STEP 1', solver: 'NGSolve 1' }, levels: [], displaySource: {} },
+      }),
+    );
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))).join('-');
+    await cache.put(
+      key,
+      new Response(bytes, { headers: { 'x-size': String(bytes.length), 'x-check': hash } }),
+    );
+  });
+  await panel.getByText('解析結果を復元', { exact: true }).click();
+  await expect(panel).toContainText('入力またはスタディ不一致');
+  await expect(strength).toHaveValue(value);
+  expect(await panel.getByRole('link').getAttribute('href')).toBe(before);
+  await expect(panel.getByRole('button', { name: '解析結果を3Dで確認' })).toBeVisible();
 }

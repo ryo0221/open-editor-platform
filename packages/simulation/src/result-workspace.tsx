@@ -1,4 +1,4 @@
-import { useSurfacePage, ownerIndex } from './surface-page';
+import { useSurfacePage, ownerIndex, surfaceIdentity } from './surface-page';
 import { sampleAt, pickSample, coincident, retained, xyz } from './sample-probe';
 import { useResultCamera } from './use-result-camera';
 import type { WallSummary } from './wall-panel';
@@ -139,11 +139,17 @@ export function ResultWorkspace({
     return () => el.close();
   }, []);
   const location = useMemo(() => sampleLocation(frame.source, peak.at), [frame.source, peak.at]);
-  const [probe, setProbe] = useState<{ mesh: string; id: number; hit?: number[] }>();
-  const id =
-    probe?.mesh === frame.mesh && probe.id < scalar.values.length && !comparing && !shape
-      ? probe.id
-      : undefined;
+  const [probe, setProbe] = useState<{ identity: string; id: number; hit?: number[] }>();
+  const selectProbe = (id: number, hit?: number[]) =>
+    setProbe({ id, hit, identity: surfaceIdentity(frame.source, id) });
+  const validProbe =
+    probe &&
+    probe.id < scalar.values.length &&
+    probe.identity === surfaceIdentity(frame.source, probe.id);
+  useEffect(() => {
+    if (probe && !validProbe) setProbe(undefined);
+  }, [probe, validProbe]);
+  const id = validProbe && !comparing && !shape ? probe.id : undefined;
   const choices = useMemo(
     () => (id === undefined ? [] : coincident(frame.source, id)),
     [frame.source, id],
@@ -305,7 +311,7 @@ export function ResultWorkspace({
                       const id = pickSample(frame.source, f, hit, deformation, section);
                       if (id !== undefined) {
                         pickCondition(undefined);
-                        setProbe({ id, hit, mesh: frame.mesh });
+                        selectProbe(id, hit);
                       }
                     }
               }
@@ -379,7 +385,7 @@ export function ResultWorkspace({
             <select
               aria-label="同一座標の標本"
               value={id}
-              onChange={(e) => setProbe({ ...probe!, id: +e.target.value })}
+              onChange={(e) => selectProbe(+e.target.value, probe?.hit)}
             >
               {choices.map((i) => (
                 <option key={i} value={i}>
@@ -422,7 +428,7 @@ export function ResultWorkspace({
                   onChange={(e) => {
                     const id = +e.target.value - 1;
                     if (Number.isInteger(id) && id >= 0 && id < scalar.values.length)
-                      setProbe({ id, mesh: frame.mesh });
+                      selectProbe(id);
                   }}
                 />
               </label>

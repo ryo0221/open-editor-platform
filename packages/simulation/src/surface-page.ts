@@ -108,3 +108,12 @@ export function useSurfacePage(source: ResultSource) {
   }
   return { source: data?.base === source ? data.source : source, load, cancel, status };
 }
+
+// A detail page reuses the same buffer slots. Bind the sample to the original
+// oriented face and its element, including the local P2 corner or midpoint.
+export function surfaceIdentity(source: ResultSource, id: number) {
+  const face = ownerIndex(source, id);
+  const p = source.sampling?.preview;
+  const local = p ? (id % 3) + (id >= 3 * p.count ? 3 : 0) : id % 6;
+  return JSON.stringify([source.sampling?.frameId, face, source.sampling?.owners?.[face], local]);
+}

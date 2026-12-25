@@ -117,13 +117,16 @@ export function stateAt(row: InterfaceStep, i: number, seed?: boolean[]) {
 
 // Follow the same integration point across increments. A triangle ID is a
 // projection, not a contact force. An unmatched sample has no measured pressure.
-export function contactPhase(history: readonly InterfaceStep[], index: number) {
+export function contactPhase(
+  history: readonly InterfaceStep[],
+  index: number,
+  events = interfaceEvents(history),
+) {
   const now = history[index];
   let missing = 0,
     open = 0,
     stick = 0,
-    slip = 0,
-    recovered = false;
+    slip = 0;
   for (let i = 0; i < now.normalMPa.length; i++) {
     const code = stateAt(now, i);
     if (code === 0) {
@@ -134,21 +137,10 @@ export function contactPhase(history: readonly InterfaceStep[], index: number) {
     if (code !== 2 && code !== 3) continue;
     if (code === 2) stick++;
     else slip++;
-    let separated = false,
-      unknown = false;
-    for (let k = index - 1; k >= 0; k--) {
-      const prev = history[k],
-        state = stateAt(prev, i);
-      if (state === 2 || state === 3) {
-        if (separated) return '再接触';
-        if (unknown) recovered = true;
-        break;
-      }
-      if (state === 0) unknown = true;
-      if (state === 1 && prev.opening[i] > 0) separated = true;
-    }
   }
-  if (recovered) return '再接触（対応復帰）';
+  const current = events.filter((e) => e.index === index);
+  if (current.some((e) => e.label === '再接触')) return '再接触';
+  if (current.some((e) => e.label === '対応復帰・圧縮再確認')) return '対応復帰・圧縮再確認';
   if (slip) return '滑り';
   if (stick) return '押付け・固着';
   if (missing === now.normalMPa.length) return '対応なし・面圧未評価';
@@ -181,7 +173,11 @@ export function interfaceEvents(rows: readonly InterfaceStep[], seed?: boolean[]
         missing.add(i);
         return;
       }
-      if (missing.delete(i)) add('対応復帰', '相手面を再取得', i);
+      if (missing.delete(i)) {
+        if ((code === 2 || code === 3) && seen.has(i) && !gaps.has(i))
+          add('対応復帰・圧縮再確認', '相手面を再取得し圧縮を観測。欠測中の離間は不明', i);
+        else add('対応復帰', '相手面を再取得', i);
+      }
       if (code === 1 && row.opening[i] > 0) {
         if (!gaps.has(i)) add('離間', '開口正・法線応力ゼロ', i);
         gaps.add(i);

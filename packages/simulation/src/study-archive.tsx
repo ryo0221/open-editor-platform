@@ -1,3 +1,4 @@
+import { validStepSurface } from './step-surface';
 import { useRef, useEffect, useState } from 'react';
 import type { StudyRun } from './run';
 import type { Allowables } from './independent';
@@ -19,51 +20,112 @@ export async function encodeStudy(entry: Entry) {
     headers: { 'x-check': await digest(bytes), 'x-size': String(bytes.length) },
   });
 }
-export async function readStudy(response: Response, binding: string) {
+type Context = { inputHash: string; studyId: string };
+const present = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
+function validateStudy(entry: Entry, context?: Context) {
+  const r = entry.run;
+  if (
+    !present(entry.binding) ||
+    !present(r?.displayInputHash) ||
+    !present(r?.studyId) ||
+    (context && (r.studyId !== context.studyId || r.displayInputHash !== context.inputHash))
+  )
+    throw Error('入力またはスタディ不一致');
+  const v = entry.values;
+  function validStrength(a: Omit<Allowables, 'required' | 'others'>) {
+    return (
+      a &&
+      [a.yieldMPa, a.tensileMPa].every((x) => Number.isFinite(x) && x >= 0) &&
+      typeof a.source === 'string' &&
+      typeof a.conditions === 'string' &&
+      typeof a.applicable === 'boolean' &&
+      (a.cracked === undefined || typeof a.cracked === 'boolean')
+    );
+  }
+  if (
+    !validStrength(v) ||
+    !Number.isFinite(v.required) ||
+    v.required <= 0 ||
+    (v.others !== undefined &&
+      (!v.others ||
+        typeof v.others !== 'object' ||
+        Array.isArray(v.others) ||
+        !Object.values(v.others).every(validStrength)))
+  )
+    throw Error('強度条件が不完全');
+  if (
+    !/^STEP \S+/.test(r.builds?.kernel) ||
+    !/^NGSolve \S+/.test(r.builds?.solver) ||
+    !/^Gmsh \S+/.test(r.builds?.mesher)
+  )
+    throw Error('解析器版が不明');
+  const trials = r.boundaryTrials ?? [];
+  if (!Array.isArray(trials)) throw Error('比較データが不完全');
+  const check = (a: StudyRun, required: boolean) => {
+    if (
+      a.studyId !== r.studyId ||
+      a.displayInputHash !== r.displayInputHash ||
+      a.builds?.kernel !== r.builds.kernel ||
+      a.builds.solver !== r.builds.solver ||
+      a.builds.mesher !== r.builds.mesher
+    )
+      throw Error('解析版またはスタディ不一致');
+    if (
+      !Array.isArray(a.levels) ||
+      !a.levels.length ||
+      !a.levels.every(
+        (l) =>
+          present(l?.boundaryAudit?.referenceHash) &&
+          Number.isFinite(l.metrics?.['max-von-mises']) &&
+          Number.isFinite(l.metrics?.['max-displacement']),
+      )
+    )
+      throw Error('メッシュまたは解析結果が不完全');
+    const mesh = a.levels.at(-1)!.boundaryAudit!.referenceHash;
+    const f = a.displaySource;
+    if (
+      (required && !f) ||
+      (f &&
+        (!validStepSurface(f, mesh!) ||
+          (f.sampling?.input !== undefined && f.sampling.input !== r.displayInputHash)))
+    )
+      throw Error('メッシュまたは場が不完全');
+  };
+  check(r, true);
+  if (r.balancedTrial) check(r.balancedTrial, true);
+  for (const t of trials) {
+    if (t.run) check(t.run, !t.shear && t.limit === 0.3);
+    else if (!present(t.error)) throw Error('比較データが不完全');
+  }
+}
+export async function readStudy(response: Response, binding: string, context?: Context) {
   const length = Number(response.headers.get('x-size'));
   if (!(length > 0 && length <= cap)) throw Error('保存サイズ不正');
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (bytes.length !== length || (await digest(bytes)) !== response.headers.get('x-check'))
     throw Error('保存データ破損');
-  const entry = JSON.parse(new TextDecoder().decode(bytes), (_, v) =>
-    v?.array === 'Float64Array'
-      ? Float64Array.from(v.data)
-      : v?.array === 'Uint32Array'
-        ? Uint32Array.from(v.data)
-        : v,
-  ) as Entry & { version: number };
+  const entry = JSON.parse(new TextDecoder().decode(bytes), (_, v) => {
+    if (v?.array !== 'Float64Array' && v?.array !== 'Uint32Array') return v;
+    if (!Array.isArray(v.data) || !v.data.every(Number.isFinite)) throw Error('保存配列が不正');
+    if (v.array === 'Float64Array') return Float64Array.from(v.data);
+    if (!v.data.every((x: number) => Number.isInteger(x) && x >= 0 && x <= 0xffffffff))
+      throw Error('保存インデックスが不正');
+    return Uint32Array.from(v.data);
+  }) as Entry & { version: number };
   if (entry.version !== 1) throw Error('未対応の保存版');
   if (entry.binding !== binding) throw Error('形状・解析条件が異なります');
-  const r = entry.run;
-  if (
-    !r.builds.kernel.startsWith('STEP ') ||
-    !r.builds.solver.startsWith('NGSolve ') ||
-    !r.displaySource
-  )
-    throw Error('解析器版または場が不明');
-  for (const a of [r, r.balancedTrial, ...(r.boundaryTrials ?? []).map((t) => t.run)]) {
-    const f = a?.displaySource;
-    if (
-      a &&
-      f &&
-      (a.displayInputHash !== r.displayInputHash ||
-        a.studyId !== r.studyId ||
-        a.builds.kernel !== r.builds.kernel ||
-        a.builds.solver !== r.builds.solver ||
-        a.builds.mesher !== r.builds.mesher ||
-        f.sampling?.frameId !== a.levels.at(-1)?.boundaryAudit?.referenceHash)
-    )
-      throw Error('解析版またはメッシュ不一致');
-  }
+  validateStudy(entry, context);
   return entry;
 }
 export function StudyArchive({
   binding,
+  context,
   run,
   values,
   restore,
 }: {
   binding: string;
+  context: Context;
   run?: StudyRun;
   values: Allowables;
   restore: (a: Entry) => void;
@@ -84,6 +146,7 @@ export function StudyArchive({
     try {
       const cache = await caches.open('cae-results-v1');
       if (op === 'save' && run) {
+        validateStudy({ binding, run, values }, context);
         const data = await encodeStudy({ binding, run, values });
         if (token !== seq.current) return;
         await cache.put(key, data);
@@ -92,7 +155,7 @@ export function StudyArchive({
       if (op === 'load') {
         const data = await cache.match(key);
         if (!data) throw Error('保存結果なし');
-        const entry = await readStudy(data, binding);
+        const entry = await readStudy(data, binding, context);
         if (token !== seq.current) return;
         restore(entry);
       }

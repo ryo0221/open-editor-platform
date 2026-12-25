@@ -234,6 +234,7 @@ export function IndependentPanel({
       <summary>現在の条件で独立再メッシュ・安全率</summary>
       {!job.current && (
         <StudyArchive
+          context={{ inputHash: simulationInputHash(doc), studyId: study.id }}
           key={assemblyKey + simulationInputHash(doc)}
           binding={assemblyKey + simulationInputHash(doc)}
           run={frames.length ? run : undefined}

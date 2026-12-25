@@ -3409,6 +3409,9 @@ for (const native of [false, true])
           let seq = 0;
           page.on('response', async (response) => {
             if (response.url().endsWith('/__step-study')) {
+              // The detail test records its two completed pages directly. Cancelled
+              // requests may have headers but no retrievable Chromium body.
+              if (response.request().postDataJSON()?.surfacePage) return;
               const k = seq++;
               await writeFile(test.info().outputPath('step' + k + '.json'), await response.body());
             }
@@ -3686,6 +3689,7 @@ for (const native of [false, true])
             }
             await page.keyboard.press('Escape');
             expect(requests).toBe(0);
+            await (await import('./cae-followup')).rejectIncompleteArchive(panel);
             await panel.getByText('保存結果を削除').click();
             await expect(panel).toContainText('削除済み');
           }
@@ -5058,7 +5062,7 @@ for (const conformal of ['chain', true, false])
             if (j === 4)
               await expect(dialog.locator('header')).toContainText('対応なし・面圧未評価');
             if (j === 5 && config.substeps === 1)
-              await expect(dialog.locator('header')).toContainText('再接触（対応復帰）');
+              await expect(dialog.locator('header')).toContainText('対応復帰・圧縮再確認');
             const step = output.history[k];
             expect(step.positions).toHaveLength(output.points.length);
             await expect(dialog).toContainText(

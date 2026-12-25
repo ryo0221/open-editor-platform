@@ -2,7 +2,7 @@ import { resultDisplay } from './results';
 import { expect, test } from 'vitest';
 import { pickSample, coincident, sampleAt } from './sample-probe';
 import { stepSurface } from './step-surface';
-import { refine, ownerIndex } from './surface-page';
+import { refine, ownerIndex, surfaceIdentity } from './surface-page';
 import { interfaceEvents } from './history-geometry';
 import { readStudy, encodeStudy } from './study-archive';
 const nodes = [0, 0, 0, 2, 0, 0, 0, 2, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
@@ -57,7 +57,7 @@ test('timeline separates missing contact, pressure, sliding and cohesive tension
     [1, '初回押付け'],
     [2, '滑り開始'],
     [3, '対応喪失'],
-    [4, '対応復帰'],
+    [4, '対応復帰・圧縮再確認'],
     [5, '離間'],
     [6, '再接触'],
     [7, '損傷開始'],
@@ -68,10 +68,25 @@ test('timeline separates missing contact, pressure, sliding and cohesive tension
 test('archive checks integrity, binding, solver and mesh before restoring typed buffers', async () => {
   const entry = {
     binding: 'shape+loads',
+    values: {
+      yieldMPa: 275,
+      tensileMPa: 340,
+      required: 2.5,
+      applicable: false,
+      conditions: 'static',
+      source: 'test',
+    },
     run: {
-      builds: { kernel: 'STEP test', solver: 'NGSolve test' },
+      displayInputHash: 'input',
+      studyId: 'static',
+      builds: { kernel: 'STEP test', solver: 'NGSolve test', mesher: 'Gmsh test' },
       displaySource: full,
-      levels: [{ boundaryAudit: { referenceHash: 'mesh' } }],
+      levels: [
+        {
+          metrics: { 'max-von-mises': 6, 'max-displacement': 1 },
+          boundaryAudit: { referenceHash: 'mesh' },
+        },
+      ],
     },
   };
   const encode = () => encodeStudy(entry as unknown as Parameters<typeof encodeStudy>[0]);
@@ -81,6 +96,31 @@ test('archive checks integrity, binding, solver and mesh before restoring typed 
   await expect(
     readStudy(new Response('corrupt', { headers: data.headers }), entry.binding),
   ).rejects.toThrow('破損');
+  const corrupt = async (run: unknown, values: unknown) => {
+    const blob = await encodeStudy({ binding: entry.binding, run, values } as Parameters<
+      typeof encodeStudy
+    >[0]);
+    await expect(readStudy(blob, entry.binding)).rejects.toThrow();
+  };
+  await corrupt(
+    { builds: { kernel: 'STEP 1', solver: 'NGSolve 1' }, displaySource: {}, levels: [] },
+    undefined,
+  );
+  await corrupt(entry.run, undefined);
+  for (const missing of ['studyId', 'displayInputHash', 'builds', 'displaySource', 'levels'])
+    await corrupt({ ...entry.run, [missing]: undefined }, entry.values);
+  for (const bad of [
+    {},
+    { ...full, sampling: {} },
+    { ...full, nodes: Float64Array.of(NaN) },
+    { ...full, scalars: [] },
+    { ...full, triangles: Uint32Array.of(99, 99, 99) },
+    { ...full, displacement: Float64Array.of(1) },
+  ])
+    await corrupt({ ...entry.run, displaySource: bad }, entry.values);
+  await expect(
+    readStudy(await encode(), entry.binding, { studyId: 'other', inputHash: 'input' }),
+  ).rejects.toThrow('スタディ');
   entry.run.levels[0].boundaryAudit.referenceHash = 'new';
   await expect(readStudy(await encode(), entry.binding)).rejects.toThrow('メッシュ');
   entry.run.builds.solver = 'other';
@@ -93,4 +133,17 @@ test('visible reverse windings keep source face IDs after section clipping', () 
   const map = display.sourceFaces!;
   expect(map.length).toBe(triangles);
   expect(map.slice(0, triangles / 2)).toEqual(map.slice(triangles / 2));
+});
+
+test('recycled midpoint slots never inherit another face selection', () => {
+  const page = (first: number) => ({
+    ...full,
+    sampling: {
+      ...full.sampling!,
+      owners: Array(7090).fill(7),
+      preview: { id: 'job', first, count: 7090, stride: 512 },
+    },
+  });
+  expect(surfaceIdentity(page(0), 21270)).not.toEqual(surfaceIdentity(page(512), 21270));
+  expect(surfaceIdentity(page(0), 0)).toEqual(surfaceIdentity(page(512), 0));
 });
