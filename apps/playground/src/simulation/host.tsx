@@ -35,6 +35,7 @@ import {
 import { SimulationSurface, type SimulationShape } from '@editor-platform/simulation/surface';
 import StudyWorker from '@editor-platform/simulation/run-worker?worker';
 import mesher from 'virtual:fem-mesher-build';
+import { useDesignAiOptions } from './design-ai-options';
 import computeHost from 'virtual:simulation-compute-host';
 import '@editor-platform/simulation/style.css';
 import type { StoredArtifact } from '../model';
@@ -248,6 +249,8 @@ export default function SimulationHost({
   const [volumesTick,setVolumesTick] = useState(0);
   // #310: a record read from a file replaces the requirement too; its form starts again from it.
   const [designImports,setDesignImports] = useState(0);
+  // U1: the Host's AI service, asked once; both design panels take their AI way from it.
+  const designAi = useDesignAiOptions();
   const assetOf = useCallback((sha256:string)=>assets.get(sha256),[assets]);
   const shape = useSourceShape(kept, doc.source.bodyId, body?.resultFeatureId,assets);
   const cadName = cad && at >= 0 ? `${cad.name} · v${at + 1}` : 'A saved 3D CAD version';
@@ -482,12 +485,12 @@ export default function SimulationHost({
        // #304: one part of the design side at a time; #306 and the history add their tabs here.
        return <DesignTabs tabs={[{id:'requirement',label:'設計要求',content:()=>
         <DesignRequirementPanel key={['design',hash,study.id,designImports].join('/')} base={base} study={study} stored={design}
-         save={saveDesign}/>},
+         save={saveDesign} extractors={designAi.extractors}/>},
         {id:'run',label:'設計実行',content:()=><DesignRunPanel base={base} stored={design} assets={assets}
          load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())}
          save={saveDesign} volumes={designVolumesKept} onVolumes={()=>setVolumesTick(t=>t+1)} lock={designLockPort}
          kernel={'code' in kernel?undefined:kernel.build} unavailable={runner.unavailable} spawn={()=>new StudyWorker()}
-         request={designRun} solved={designFieldsKept.keep}/>},
+         request={designRun} solved={designFieldsKept.keep} proposers={designAi.proposers}/>},
         {id:'history',label:'設計履歴',content:shown=><StoredDesignHistory artifact={current.designRecord} base={base}
          baseKey={[hash,doc.source.contentHash,study.id,saved?.versionId,volumesTick].join('/')} assets={assetOf} volumes={designVolumesKept} shown={shown}
          cad={cad} load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())} save={saveDesign} lock={designLockPort} analysisId={current.id} studyId={study.id} canWrite={()=>!readOnlyNow.current} onImported={()=>setDesignImports(n=>n+1)} openCad={openCad} written={written} fields={designFieldsKept}

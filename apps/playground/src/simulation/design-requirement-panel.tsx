@@ -41,7 +41,16 @@ export const syntheticA6061 = Object.freeze({
 const kinds = { missing: '不足', conflict: '矛盾', ambiguous: '曖昧' } as const;
 const metrics = { 'max-displacement': '最大変位', 'yield-safety-factor': '降伏安全率' } as const;
 /** The extractors this Host offers. Each one's output goes through `parseRequirementDraft`. */
-const defaultExtractors: Record<string, { label: string; extract: RequirementExtractor }> = {
+export type RequirementExtractorOptions = Record<
+  string,
+  {
+    label: string;
+    extract: RequirementExtractor;
+    /** Why it cannot be used here. It is shown; no other reader takes its place. */
+    unavailable?: string;
+  }
+>;
+export const defaultExtractors: RequirementExtractorOptions = {
   rule: { label: '規則（AIを使わない）', extract: ruleRequirementExtractor() },
 };
 
@@ -126,7 +135,7 @@ export function DesignRequirementPanel({
   stored: DesignRecord | undefined;
   /** Keeps `record` as the next version of the design record. False when it was not saved. */
   save(record: DesignRecord): Promise<boolean>;
-  extractors?: typeof defaultExtractors;
+  extractors?: RequirementExtractorOptions;
 }) {
   const [draft, setDraft] = useState<RequirementDraft>(() =>
     stored ? draftFromRequirement(stored.requirement) : emptyRequirementDraft(''),
@@ -319,13 +328,24 @@ export function DesignRequirementPanel({
               onChange={(e) => setOrigin(e.target.value)}
             >
               {Object.entries(extractors).map(([id, x]) => (
-                <option key={id} value={id}>
+                <option key={id} value={id} disabled={!!x.unavailable}>
                   {x.label}
                 </option>
               ))}
             </select>
           </label>
-          <button type="button" disabled={!draft.sourceText.trim()} onClick={() => void read()}>
+          {Object.values(extractors)
+            .filter((x) => x.unavailable)
+            .map((x) => (
+              <p key={x.label} className="simulation-note">
+                {x.unavailable}
+              </p>
+            ))}
+          <button
+            type="button"
+            disabled={!draft.sourceText.trim() || !!extractors[origin]?.unavailable}
+            onClick={() => void read()}
+          >
             要求を読み取る
           </button>
           <SourceText text={draft.sourceText} spans={spans} active={active} />

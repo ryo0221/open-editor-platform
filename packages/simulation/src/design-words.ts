@@ -32,6 +32,15 @@ export const originLabels: Record<DesignGeneration['origin'], string> = {
   'rule-proposal': '規則の提案',
 };
 
+/**
+ * Where a generation came from, with a replay told apart: a proposal answered from a saved
+ * recording (proposer `recorded:<name>`) is not shown as an AI's.
+ */
+export const generationSourceLabel = (g: Pick<DesignGeneration, 'origin' | 'proposal'>) =>
+  g.origin === 'ai-proposal' && g.proposal?.proposer.startsWith('recorded:')
+    ? '記録の再生'
+    : originLabels[g.origin];
+
 /** A measure by name; the unit is added where the value is shown (`displayMeasure`). */
 export const measureLabels: Record<MeasureName, string> = {
   mass: '質量',
