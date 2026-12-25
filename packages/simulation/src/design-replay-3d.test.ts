@@ -5,7 +5,7 @@ import { designRecordFixtures, historyPath } from '@editor-platform/simulation-c
 import { missingSentence } from './design-compare-3d';
 import {
   DesignReplay3D,
-  inTurn,
+  turns,
   replayBlock,
   sharedOfSummaries,
   type FrameSummary,
@@ -81,30 +81,32 @@ describe('one branch replayed in one 3D view (#375)', () => {
     let running = 0;
     let most = 0;
     const done: number[] = [];
-    await inTurn(
-      [0, 1, 2, 3, 4, 5, 6],
-      2,
-      async (n) => {
-        running += 1;
-        most = Math.max(most, running);
-        await new Promise((r) => setTimeout(r, 1));
-        running -= 1;
-        done.push(n);
-      },
-      () => true,
-    );
+    const line = turns(2);
+    const job = (n: number) => async () => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((r) => setTimeout(r, 1));
+      running -= 1;
+      done.push(n);
+    };
+    // Two callers add to the same line (the first pass and the frames asked again): together
+    // they never run more than two, and a job put first goes ahead of the ones waiting.
+    for (const n of [0, 1, 2, 3, 4]) line(job(n));
+    line(job(9), true);
+    line(job(5));
+    await new Promise((r) => setTimeout(r, 60));
     expect(most).toBe(2);
-    expect([...done].sort()).toEqual([0, 1, 2, 3, 4, 5, 6]);
-    const begun: number[] = [];
-    await inTurn(
-      [0, 1, 2, 3],
-      1,
-      async (n) => {
-        begun.push(n);
-      },
-      () => begun.length < 2,
-    );
-    expect(begun).toEqual([0, 1]);
+    expect([...done].sort()).toEqual([0, 1, 2, 3, 4, 5, 9]);
+    expect(done.indexOf(9)).toBeLessThan(done.indexOf(2));
+    // A job that throws gives its turn back.
+    const after: number[] = [];
+    const one = turns(1);
+    one(async () => {
+      throw new Error('refused');
+    });
+    one(async () => void after.push(1));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(after).toEqual([1]);
   });
 
   it('shares one range, legend and scale over the summaries of the frames', () => {

@@ -4,8 +4,7 @@
  * Replay is view state only. It sends no command to a CAD session and writes nothing to the
  * record; the 3D beside it is made from the base version, never from the draft being edited.
  */
-import { useState } from 'react';
-import { usePlaybackClock } from './result-timeline';
+import { ResultTimelineControls } from './result-timeline';
 import {
   evaluationHistory,
   generationState,
@@ -16,10 +15,7 @@ import {
   type ResolvedDesignInputs,
 } from '@editor-platform/simulation-core';
 import { stateLabel, verdictMark } from './design-chart';
-import { generationSourceLabel, replay3dWords, resultReasonText } from './design-words';
-
-/** The speeds of the shared result timeline. */
-const speeds = [0.5, 1, 2, 4];
+import { generationSourceLabel, resultReasonText } from './design-words';
 
 /** The default pause between generations while playing. */
 export const replayIntervalMs = 2000;
@@ -41,11 +37,13 @@ export function DesignReplay({
   intervalMs?: number;
 }) {
   const { playing, index } = state;
-  const [speed, setSpeed] = useState(1);
-  const reduced = usePlaybackClock(playing, dispatch, intervalMs / speed);
   const g = path[Math.min(index, path.length - 1)];
   if (!g) return null;
   const last = path.length - 1;
+  // The shared controls name a frame by its index: here a frame is a generation of the branch.
+  const seek = (i: number) => dispatch({ type: 'go', generationId: path[i].id });
+  const send = (event: PlaybackEvent) =>
+    event.type === 'go' ? seek(Number(event.generationId)) : dispatch(event);
   const names = new Map(record.variables.map((v) => [v.parameterId, v.name]));
   const view = generationState(evaluationHistory(record, resolved, g.id));
   const mark = verdictMark(view.current?.verdict ?? null);
@@ -55,59 +53,31 @@ export function DesignReplay({
       aria-label="履歴の再生"
       data-index={index}
       data-playing={playing}
-      data-speed={speed}
     >
-      <div className="design-replay-controls" role="group" aria-label="再生の操作">
-        <button type="button" onClick={() => dispatch({ type: 'previous' })} disabled={index <= 0}>
-          前の世代
-        </button>
-        {playing ? (
-          <button type="button" onClick={() => dispatch({ type: 'stop' })}>
-            停止
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => dispatch({ type: 'play' })}
-            disabled={reduced || last <= 0}
-          >
-            再生
-          </button>
-        )}
-        <button type="button" onClick={() => dispatch({ type: 'next' })} disabled={index >= last}>
-          次の世代
-        </button>
-        <label>
-          世代
-          <select
-            aria-label="再生する世代"
-            value={g.id}
-            onChange={(e) => dispatch({ type: 'go', generationId: e.currentTarget.value })}
-          >
-            {path.map((x, i) => (
-              <option key={x.id} value={x.id}>
-                {i + 1}/{path.length} {x.id}
-              </option>
-            ))}
-          </select>
-        </label>
+      {/* The transport, the clock and the speed are the shared result timeline's. */}
+      <ResultTimelineControls
+        count={path.length}
+        index={Math.min(index, last)}
+        seek={seek}
+        axis="世代"
+        label="世代の位置"
+        interval={intervalMs}
+        transport={{ playing, send }}
+      />
+      <label className="design-replay-controls">
+        世代
         <select
-          aria-label={replay3dWords.speed}
-          value={speed}
-          onChange={(e) => setSpeed(+e.currentTarget.value)}
+          aria-label="再生する世代"
+          value={g.id}
+          onChange={(e) => dispatch({ type: 'go', generationId: e.currentTarget.value })}
         >
-          {speeds.map((s) => (
-            <option key={s} value={s}>
-              {s}×
+          {path.map((x, i) => (
+            <option key={x.id} value={x.id}>
+              {i + 1}/{path.length} {x.id}
             </option>
           ))}
         </select>
-      </div>
-      {reduced && (
-        <p className="simulation-note" role="note">
-          動きを減らす設定のため、自動再生は止めています。前後のボタンで世代を進めてください。
-        </p>
-      )}
+      </label>
       <div className="design-replay-step" aria-live="polite" data-generation={g.id}>
         <p className="design-replay-title">
           <strong>{g.id}</strong>

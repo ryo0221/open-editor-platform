@@ -63,19 +63,31 @@ export function replayBlock(total: number, at: number, limit = designHistoryLimi
   return { from, count: limit, limited: true };
 }
 
-/** Does `each` for every item, at most `atOnce` at a time, in order, while `live()` holds. */
-export function inTurn<T>(
-  items: readonly T[],
-  atOnce: number,
-  each: (item: T) => Promise<void>,
-  live: () => boolean,
-): Promise<void> {
-  const queue = [...items];
-  const work = async () => {
-    for (let next = queue.shift(); next !== undefined && live(); next = queue.shift())
-      await each(next);
+/**
+ * One line for every request of a view: at most `atOnce` jobs run at a time, whoever added them,
+ * in the order added (`first` puts a job ahead of the ones waiting). A job that is no longer
+ * wanted when its turn comes is expected to return at once.
+ */
+export function turns(atOnce: number) {
+  const waiting: (() => Promise<void>)[] = [];
+  let running = 0;
+  const next = () => {
+    while (running < Math.max(1, atOnce) && waiting.length) {
+      const job = waiting.shift()!;
+      running += 1;
+      void job()
+        .catch(() => {})
+        .then(() => {
+          running -= 1;
+          next();
+        });
+    }
   };
-  return Promise.all(Array.from({ length: Math.max(1, atOnce) }, work)).then(() => {});
+  return (job: () => Promise<void>, first = false) => {
+    if (first) waiting.unshift(job);
+    else waiting.push(job);
+    next();
+  };
 }
 
 interface Frame {
@@ -158,8 +170,12 @@ function useFrames(
     ...wanted.map((w) => `${w.generationId}:${w.evaluationId ?? ''}`),
   ].join('|');
   const [held, setHeld] = useState<Held>();
-  const latest = useRef({ wanted, at });
-  latest.current = { wanted, at };
+  // Every request of this view, the first pass and the frames asked again, waits in one line.
+  const line = useRef(turns(shapesAtOnce)).current;
+  /** The frames asked again and not answered yet: none is asked twice. */
+  const asking = useRef(new Set<string>()).current;
+  const latest = useRef({ wanted, at, key });
+  latest.current = { wanted, at, key };
   const near = (generationId: string) => {
     const { wanted, at } = latest.current;
     const n = wanted.findIndex((w) => w.generationId === generationId);
@@ -204,14 +220,13 @@ function useFrames(
       .map((w, n) => ({ w, far: Math.abs(n - at) }))
       .sort((a, b) => a.far - b.far)
       .map((x) => x.w);
-    void inTurn(queue, shapesAtOnce, ask, () => live);
+    for (const w of queue) line(async () => (live ? ask(w) : undefined));
     return () => {
       live = false;
     };
-  }, [source, recordId, key]);
+  }, [source, recordId, key, line]);
   // As the frame moves: what is no longer near is let go, and what is near again is asked again.
   useEffect(() => {
-    let live = true;
     setHeld((now) => {
       if (!now || now.asked.source !== source || now.asked.key !== key) return now;
       const kept = Object.fromEntries(Object.entries(now.frames).filter(([id]) => near(id)));
@@ -225,31 +240,38 @@ function useFrames(
         held?.asked.source === source &&
         held.asked.key === key &&
         held.summaries[w.generationId]?.done &&
-        !held.frames[w.generationId],
+        !held.frames[w.generationId] &&
+        !asking.has(`${key}|${w.generationId}`),
     );
-    void inTurn(
-      again,
-      shapesAtOnce,
-      async ({ generationId, evaluationId }) => {
-        const failed = (): GenerationMissing => ({ missing: 'failed' });
-        const shape = await source.shape({ recordId, generationId }).catch(failed);
-        const fields =
-          evaluationId === undefined
-            ? ({ missing: 'not-evaluated' } as GenerationMissing)
-            : await source.fields({ recordId, generationId, evaluationId }).catch(failed);
-        if (!live) return;
-        setHeld((now) =>
-          now && now.asked.source === source && now.asked.key === key && near(generationId)
-            ? { ...now, frames: { ...now.frames, [generationId]: { shape, fields } } }
-            : now,
-        );
-      },
-      () => live,
-    );
-    return () => {
-      live = false;
-    };
-  }, [source, recordId, key, at]);
+    // The same line as the first pass: together they never ask for more than two at a time.
+    // What is looked at now goes ahead of the frames still waiting for their summary.
+    const failed = (): GenerationMissing => ({ missing: 'failed' });
+    for (const { generationId, evaluationId } of [...again].reverse()) {
+      const mark = `${key}|${generationId}`;
+      asking.add(mark);
+      // Still wanted when its turn comes, and when it is answered: the same record and branch,
+      // and a frame near the one shown (wherever the replay has gone in between).
+      const wantedStill = () => latest.current.key === key && near(generationId);
+      line(async () => {
+        try {
+          if (!wantedStill()) return;
+          const shape = await source.shape({ recordId, generationId }).catch(failed);
+          const fields =
+            evaluationId === undefined
+              ? ({ missing: 'not-evaluated' } as GenerationMissing)
+              : await source.fields({ recordId, generationId, evaluationId }).catch(failed);
+          if (!wantedStill()) return;
+          setHeld((now) =>
+            now && now.asked.source === source && now.asked.key === key && near(generationId)
+              ? { ...now, frames: { ...now.frames, [generationId]: { shape, fields } } }
+              : now,
+          );
+        } finally {
+          asking.delete(mark);
+        }
+      }, true);
+    }
+  }, [source, recordId, key, at, line]);
   return held?.asked.source === source && held.asked.key === key ? held : undefined;
 }
 

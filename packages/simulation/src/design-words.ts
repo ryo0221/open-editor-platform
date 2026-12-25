@@ -144,7 +144,6 @@ export const replay3dWords = {
   viewport: (generation: string) => `${generation} の3D（再生）`,
   frame: (at: number, of: number) => `コマ ${at}/${of}`,
   display: '再生の表示',
-  speed: '再生速度',
   loading: (done: number, of: number) => `形状を読み込み中…（${done}/${of}）`,
   noShape: '表示できる形状がありません。',
   noFields: 'この世代には応力・変形の結果がありません。',

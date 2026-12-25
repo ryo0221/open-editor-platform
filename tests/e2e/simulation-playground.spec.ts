@@ -7357,7 +7357,7 @@ test('replay the solved branch in one 3D view, a frame per generation (#375)', a
   const fitted = await camera();
   const colours = await range();
   const first = await picture();
-  await controls.getByRole('button', { name: '次の世代' }).click();
+  await controls.getByRole('button', { name: '次のコマ' }).click();
   await shows(1, 'G1', 'pass', 'fields');
   // The improved design: its changed dimensions and their reasons, beside its shape.
   const changes = step.getByRole('table', { name: '変更した寸法' });
@@ -7367,7 +7367,7 @@ test('replay the solved branch in one 3D view, a frame per generation (#375)', a
   expect(await camera()).toEqual(fitted);
   expect(await range()).toEqual(colours);
   await expect.poll(picture).not.toBe(first);
-  await controls.getByRole('button', { name: '次の世代' }).click();
+  await controls.getByRole('button', { name: '次のコマ' }).click();
   // The one that could not be evaluated is a frame too: its shape, and why there is no result.
   await shows(2, 'G2', 'error', 'shape');
   await expect(step.locator('[data-field="reasons"]')).toContainText('メッシュ');
@@ -7383,7 +7383,7 @@ test('replay the solved branch in one 3D view, a frame per generation (#375)', a
   await page.mouse.up();
   await expect.poll(async () => (await camera()).position).not.toBe(fitted.position);
   const turned = await camera();
-  await controls.getByRole('button', { name: '前の世代' }).click();
+  await controls.getByRole('button', { name: '前のコマ' }).click();
   await shows(1, 'G1', 'pass', 'fields');
   expect(await camera()).toEqual(turned);
 
@@ -7391,6 +7391,11 @@ test('replay the solved branch in one 3D view, a frame per generation (#375)', a
   // stops on the last one. The frames are kept as pictures (for the PR, not for Git).
   await controls.getByLabel('再生する世代').selectOption('G0');
   await shows(0, 'G0', 'fail', 'fields');
+  // The transport is the shared result timeline's: its slider moves the same frame.
+  await expect(controls.locator('.result-transport')).toHaveCount(1);
+  await controls.getByLabel('世代の位置').fill('1');
+  await expect(frame).toHaveAttribute('data-generation', 'G1');
+  await controls.getByLabel('再生する世代').selectOption('G0');
   await controls.getByLabel('再生速度').selectOption('4');
   await replay3d.scrollIntoViewIfNeeded();
   const seen: string[] = [];
@@ -7422,9 +7427,9 @@ test('replay the solved branch in one 3D view, a frame per generation (#375)', a
   await page.screenshot({ path: test.info().outputPath('design-replay-3d-wide.png') });
   await page.setViewportSize({ width: 390, height: 844 });
   await shows(1, 'G1', 'pass', 'fields');
-  await controls.getByRole('button', { name: '前の世代' }).click();
+  await controls.getByRole('button', { name: '前のコマ' }).click();
   await shows(0, 'G0', 'fail', 'fields');
-  await controls.getByRole('button', { name: '次の世代' }).click();
+  await controls.getByRole('button', { name: '次のコマ' }).click();
   await shows(1, 'G1', 'pass', 'fields');
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),

@@ -139,3 +139,13 @@ describe('every generation and every refused proposal stay in the history (#376)
     expect(resultReasonText('something else')).toBe('something else');
   });
 });
+
+it('replays on the shared result timeline controls, with no transport or speed of its own', () => {
+  const { record, resolved } = designRecordFixtures();
+  const html = renderToStaticMarkup(createElement(DesignCompare, { record, resolved }));
+  const replay = html.split('aria-label="履歴の再生"')[1];
+  expect(replay.split('class="result-transport"')).toHaveLength(2);
+  expect(replay.split('aria-label="再生速度"')).toHaveLength(2);
+  expect(replay).toContain('aria-label="世代の位置"');
+  for (const own of ['前の世代', '次の世代', '再生の操作']) expect(replay).not.toContain(own);
+});
