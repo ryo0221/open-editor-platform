@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { designRecordFixtures, historyPath } from '@editor-platform/simulation-core';
 import { missingSentence } from './design-compare-3d';
-import { DesignReplay3D } from './design-replay-3d';
+import { DesignReplay3D, inTurn, replayBlock } from './design-replay-3d';
 import type { GenerationViewSource } from './design-view';
 
 // Nothing answers in a static render: what is checked is what each frame says of its generation
@@ -47,11 +47,57 @@ describe('one branch replayed in one 3D view (#375)', () => {
     for (const metric of ['mass', 'max-displacement', 'yield-safety-factor'])
       expect(last.html).toMatch(new RegExp(`data-measure="${metric}" data-value="[0-9.e-]+"`));
     expect(last.html).toContain('形状を読み込み中…（0/3）');
+    // Where the values come from is said in the frame, as it is beside the two panes.
+    expect(last.html).toContain('data-provenance="synthetic"');
+    expect(last.html).toContain('合成');
     expect(last.html).toContain('世代の間の形や値は作っていません');
   });
 
   it('holds the frame inside the branch when the index is outside it', () => {
     expect(frame(9).html).toContain('data-generation="G2"');
     expect(frame(-1).html).toContain('data-generation="G0"');
+  });
+
+  it('holds a fixed block of a long branch, which does not move with every step', () => {
+    expect(replayBlock(3, 2)).toEqual({ from: 0, count: 3, limited: false });
+    expect(replayBlock(64, 63)).toEqual({ from: 0, count: 64, limited: false });
+    // 66 generations: the first 64 frames share one block, the last two the block ending at the
+    // leaf. Inside a block no step changes what the colours are measured over.
+    for (const at of [0, 1, 62, 63])
+      expect(replayBlock(66, at)).toEqual({ from: 0, count: 64, limited: true });
+    for (const at of [64, 65])
+      expect(replayBlock(66, at)).toEqual({ from: 2, count: 64, limited: true });
+    expect(replayBlock(200, 130)).toEqual({ from: 128, count: 64, limited: true });
+    expect(replayBlock(200, 199)).toEqual({ from: 136, count: 64, limited: true });
+  });
+
+  it('asks for the material of the frames a few at a time, and stops when it is no longer wanted', async () => {
+    let running = 0;
+    let most = 0;
+    const done: number[] = [];
+    await inTurn(
+      [0, 1, 2, 3, 4, 5, 6],
+      2,
+      async (n) => {
+        running += 1;
+        most = Math.max(most, running);
+        await new Promise((r) => setTimeout(r, 1));
+        running -= 1;
+        done.push(n);
+      },
+      () => true,
+    );
+    expect(most).toBe(2);
+    expect([...done].sort()).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    const begun: number[] = [];
+    await inTurn(
+      [0, 1, 2, 3],
+      1,
+      async (n) => {
+        begun.push(n);
+      },
+      () => begun.length < 2,
+    );
+    expect(begun).toEqual([0, 1]);
   });
 });

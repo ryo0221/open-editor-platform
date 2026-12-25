@@ -11,6 +11,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CadMesh } from '@editor-platform/cad-kernel-occt';
 import {
+  designHistoryLimit,
   displayMeasure,
   evaluationHistory,
   generationState,
@@ -32,7 +33,12 @@ import {
   type GenerationViewSource,
   type SharedView,
 } from './design-view';
-import { generationSourceLabel, measureLabels, replay3dWords as words } from './design-words';
+import {
+  generationSourceLabel,
+  measureLabels,
+  provenanceLabels,
+  replay3dWords as words,
+} from './design-words';
 import { resultDisplay, resultGradient, type ResultSource } from './results';
 import { SimulationViewport } from './viewport';
 
@@ -41,6 +47,36 @@ const shownMeasures: MeasureName[] = ['mass', 'max-displacement', 'yield-safety-
 const isMissing = (x: unknown): x is GenerationMissing =>
   !!x && typeof x === 'object' && 'missing' in x;
 const fmt = (v: number) => (Number.isFinite(v) ? Number(v.toPrecision(3)).toString() : '—');
+
+/** As many shapes are asked of the Host at once as the comparison's two panes ask. */
+const shapesAtOnce = 2;
+
+/**
+ * The frames that share one camera, one colour range and one deformation scale: the whole branch
+ * while it is within the limit, otherwise a fixed block of `limit` neighbouring generations. The
+ * block does not move with every step: it changes only where the replay leaves it, and the last
+ * block ends at the leaf.
+ */
+export function replayBlock(total: number, at: number, limit = designHistoryLimit) {
+  if (total <= limit) return { from: 0, count: total, limited: false };
+  const from = Math.min(Math.floor(Math.max(at, 0) / limit) * limit, total - limit);
+  return { from, count: limit, limited: true };
+}
+
+/** Does `each` for every item, at most `atOnce` at a time, in order, while `live()` holds. */
+export function inTurn<T>(
+  items: readonly T[],
+  atOnce: number,
+  each: (item: T) => Promise<void>,
+  live: () => boolean,
+): Promise<void> {
+  const queue = [...items];
+  const work = async () => {
+    for (let next = queue.shift(); next !== undefined && live(); next = queue.shift())
+      await each(next);
+  };
+  return Promise.all(Array.from({ length: Math.max(1, atOnce) }, work)).then(() => {});
+}
 
 interface Frame {
   shape?: CadMesh | GenerationMissing;
@@ -60,6 +96,8 @@ function useFrames(
   recordId: string,
   recordVersion: string,
   wanted: readonly { generationId: string; evaluationId: string | undefined }[],
+  /** The frame looked at: asked first, then its neighbours. */
+  first: number,
 ) {
   const key = [
     recordId,
@@ -67,8 +105,8 @@ function useFrames(
     ...wanted.map((w) => `${w.generationId}:${w.evaluationId ?? ''}`),
   ].join('|');
   const [held, setHeld] = useState<{ asked: Asked; frames: Record<string, Frame> }>();
-  const latest = useRef(wanted);
-  latest.current = wanted;
+  const latest = useRef({ wanted, first });
+  latest.current = { wanted, first };
   useEffect(() => {
     const asked: Asked = { source, key };
     let live = true;
@@ -83,18 +121,31 @@ function useFrames(
       });
     };
     const failed = (): GenerationMissing => ({ missing: 'failed' });
-    for (const { generationId, evaluationId } of latest.current) {
-      source.shape({ recordId, generationId }).then(
-        (shape) => keep(generationId, { shape }),
-        () => keep(generationId, { shape: failed() }),
-      );
-      if (evaluationId === undefined) keep(generationId, { fields: { missing: 'not-evaluated' } });
-      else
-        source.fields({ recordId, generationId, evaluationId }).then(
-          (fields) => keep(generationId, { fields }),
-          () => keep(generationId, { fields: failed() }),
+    // A shape may start a kernel of its own in the Host: only a few are asked at a time, the
+    // frame looked at first and then the ones nearest to it.
+    const { wanted, first } = latest.current;
+    const queue = wanted
+      .map((w, n) => ({ w, far: Math.abs(n - first) }))
+      .sort((a, b) => a.far - b.far)
+      .map((x) => x.w);
+    void inTurn(
+      queue,
+      shapesAtOnce,
+      async ({ generationId, evaluationId }) => {
+        await source.shape({ recordId, generationId }).then(
+          (shape) => keep(generationId, { shape }),
+          () => keep(generationId, { shape: failed() }),
         );
-    }
+        if (evaluationId === undefined)
+          keep(generationId, { fields: { missing: 'not-evaluated' } });
+        else
+          await source.fields({ recordId, generationId, evaluationId }).then(
+            (fields) => keep(generationId, { fields }),
+            () => keep(generationId, { fields: failed() }),
+          );
+      },
+      () => live,
+    );
     return () => {
       live = false;
     };
@@ -118,7 +169,7 @@ export function DesignReplay3D({
   recordId: string;
   recordVersion: string;
   source: GenerationViewSource;
-  /** The replayed generations, root first: the frames. */
+  /** The replayed generations, root first: the frames. The whole branch, however long. */
   path: readonly DesignGeneration[];
   /** The frame shown: the replay's index. */
   index: number;
@@ -127,16 +178,20 @@ export function DesignReplay3D({
   /** The comparison's sentence for a missing shape or field. */
   missingText(code: string): string;
 }) {
+  const total = path.length;
+  const place = Math.min(Math.max(index, 0), total - 1);
+  // The frames held together: a fixed block of the branch, the same through every step in it.
+  const block = replayBlock(total, place);
   const steps = useMemo(
     () =>
-      path.map((g) => {
+      path.slice(block.from, block.from + block.count).map((g) => {
         const view = generationState(evaluationHistory(record, resolved, g.id));
         return { g, view, generationId: g.id, evaluationId: view.current?.id };
       }),
-    [record, resolved, path],
+    [record, resolved, path, block.from, block.count],
   );
-  const frames = useFrames(source, recordId, recordVersion, steps);
-  const at = Math.min(Math.max(index, 0), steps.length - 1);
+  const at = place - block.from;
+  const frames = useFrames(source, recordId, recordVersion, steps, at);
   const step = steps[at];
   const { all, fields, solved } = useMemo(() => {
     const all = steps.map((s) => frames?.[s.generationId]);
@@ -197,8 +252,10 @@ export function DesignReplay3D({
     <section
       className="design-compare-3d design-replay-3d"
       aria-label={words.region}
-      data-index={at}
-      data-frames={steps.length}
+      data-index={place}
+      data-frames={total}
+      data-block-from={block.from}
+      data-block-frames={steps.length}
       data-ready={settled}
     >
       {source.synthetic && (
@@ -215,13 +272,18 @@ export function DesignReplay3D({
         data-missing-fields={display.missingFields}
       >
         <figcaption aria-live="polite">
-          <span data-frame>{words.frame(at + 1, steps.length)}</span>
+          <span data-frame>{words.frame(place + 1, total)}</span>
           <strong>{step.generationId}</strong>
           <span>{generationSourceLabel(step.g)}</span>
           <span data-verdict={step.view.current?.verdict ?? 'none'}>
             {mark.mark} {mark.label}
           </span>
           <span>{stateLabel(step.view)}</span>
+          {step.view.current && (
+            <span data-provenance={step.view.current.provenance}>
+              {provenanceLabels[step.view.current.provenance]}
+            </span>
+          )}
         </figcaption>
         <dl className="design-replay-measures">
           {shownMeasures.map((metric) => {
@@ -287,12 +349,21 @@ export function DesignReplay3D({
             <span data-range-lo={range[0]}>
               {fmt(range[0])} {scalar.unit}
             </span>
-            <span>{words.sameRange}</span>
+            <span>
+              {block.limited
+                ? words.sameRangeIn(steps[0].generationId, steps.at(-1)!.generationId)
+                : words.sameRange}
+            </span>
             <span data-range-hi={range[1]}>
               {fmt(range[1])} {scalar.unit}
             </span>
           </div>
         </div>
+      )}
+      {block.limited && (
+        <p className="simulation-note" role="note" data-replay-block>
+          {words.block(total, steps.length, steps[0].generationId, steps.at(-1)!.generationId)}
+        </p>
       )}
       <p className="simulation-note" role="note">
         {words.note}

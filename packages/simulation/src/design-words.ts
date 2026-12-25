@@ -150,6 +150,9 @@ export const replay3dWords = {
   noFields: 'この世代には応力・変形の結果がありません。',
   synthetic: '3Dの資料は合成です。形と場は表示用に作ったもので、解析の結果ではありません。',
   sameRange: 'すべてのコマで同じ色の範囲・同じ変形倍率',
+  sameRangeIn: (from: string, to: string) => `${from}〜${to} のコマで同じ色の範囲・同じ変形倍率`,
+  block: (total: number, held: number, from: string, to: string) =>
+    `この枝は${total}コマあります。色の範囲と変形倍率は、一度に${held}コマ（いまは ${from}〜${to}）でそろえています。このまとまりを出るまで変わりません。`,
   deformed: (scale: string) => `変形 ×${scale}`,
   undeformed: '変形 ×0（形は動かしません）',
   note: 'コマは記録にある世代そのものです。世代の間の形や値は作っていません。再生は表示だけで、記録にも CAD にも書きません。',

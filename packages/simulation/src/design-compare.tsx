@@ -291,9 +291,9 @@ export function DesignCompare({
           recordId={view3d.recordId}
           recordVersion={view3d.recordVersion}
           source={view3d.source}
-          // The frames are the generations the charts draw: the whole branch up to their limit.
-          path={window.shown}
-          index={window.shown.findIndex((g) => g.id === selection.b)}
+          // The frames are the whole branch; the view holds a fixed block of it at a time.
+          path={path}
+          index={path.findIndex((g) => g.id === selection.b)}
           layout={wide ? 'wide' : 'panel'}
           missingText={missingSentence}
         />
