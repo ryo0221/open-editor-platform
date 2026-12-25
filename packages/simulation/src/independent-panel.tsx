@@ -1,7 +1,12 @@
+import { WallPanel } from './wall-panel';
+import { InterfaceControl } from './interface-control';
+import { AssemblyPanel } from './assembly-panel';
+import { CadControl } from './cad-control';
+import { fields, debond, type Spec } from './debond';
 import { ContactPreview } from './contact-preview';
 import { useEffect, useRef, useState } from 'react';
 import type { SimulationDocument, SimulationStaticStudy } from '@editor-platform/simulation-core';
-import { independentAssessment, type Allowables } from './independent';
+import { assemblyBinding, independentAssessment, type Allowables } from './independent';
 import type { StudyRun } from './run';
 import type { SimulationRunner } from './run-panel';
 
@@ -22,7 +27,9 @@ export function IndependentPanel({
     conditions: '',
     applicable: false,
   });
+  const [spring, setSpring] = useState(0);
   const [run, setRun] = useState<StudyRun>();
+  const assemblyKey = assemblyBinding(doc, study);
   const [status, message] = useState('');
   const job = useRef<ReturnType<SimulationRunner['run']> | undefined>(undefined);
   useEffect(
@@ -39,8 +46,27 @@ export function IndependentPanel({
     (!material || (doc.bodies?.length && !runner.stepSolve)
       ? '単一材料の単一立体を選択してください'
       : undefined);
-  const result = run && independentAssessment(doc, study, run, values);
-  const start = async (native = false, compare = false) => {
+  const [specs, update] = useState<Record<string, Spec>>({});
+  const base = run && independentAssessment(doc, study, run, values);
+  const result = base && {
+    ...base,
+    interfaces: base.joint?.bonds?.map((bond, i) => ({
+      bond,
+      ...debond(
+        specs[base.input + '-' + i] ?? {},
+        base.levels.map((l) => l.boundaryAudit?.joint?.peaks?.[i]),
+        !!base.holds.length,
+        Math.min(0.02, base.settings.tolerance),
+      ),
+    })),
+  };
+  const start = async (
+    native = false,
+    compare = false,
+    refineFixedRim = false,
+    sweepX = false,
+    collar?: number,
+  ) => {
     if (blocked || job.current) return;
     setRun(undefined);
     message('解析中');
@@ -55,6 +81,9 @@ export function IndependentPanel({
                 (p) => message('NGSolve ' + (p.level + 1) + ' / ' + p.levels),
                 abort.signal,
                 compare,
+                refineFixedRim,
+                sweepX,
+                collar,
               ),
               cancel: () => abort.abort(),
             }
@@ -213,6 +242,21 @@ export function IndependentPanel({
           </button>
         )}
       </div>
+      {runner.wallCheck && !job.current && (
+        <WallPanel
+          key={'wall-' + JSON.stringify([doc.source, doc.bodies])}
+          bodies={[doc.source.bodyId, ...(doc.bodies ?? []).map((part) => part.bodyId)]}
+          run={runner.wallCheck}
+        />
+      )}
+      {runner.assembly && doc.bodies?.length && !job.current ? (
+        <AssemblyPanel
+          key={'assembly-' + assemblyKey}
+          binding={assemblyKey}
+          names={doc.bonds?.map((b) => b.name) ?? []}
+          post={(data, signal) => runner.assembly!(study.id, data, signal)}
+        />
+      ) : null}
       {runner.stepSolve && !job.current && (
         <details>
           <summary>曲面STEPのサーバー解析</summary>
@@ -220,20 +264,67 @@ export function IndependentPanel({
             {doc.bodies?.length
               ? '接合する全STEP・各配置・各材料（接合ごとに一致面1組）'
               : '選択したSTEP全体'}
-            、材料・面固定・荷重・寸法を同一サイトの解析サービスに送信します。Gmshの全体寸法と最小寸法を使用します。局所指定・形状処理には対応しません。
+            、材料・面固定・荷重・寸法を同一サイトの解析サービスに送信します。Gmshの全体寸法と最小寸法を使用します。円形拘束縁の細分化では固定面の円周に最小寸法を適用します。
           </p>
           <button type="button" disabled={!!blocked} onClick={() => start(true)}>
             STEPを送信してNGSolveで再解析
           </button>
+          {!!doc.bodies?.length && (
+            <button
+              type="button"
+              disabled={!!blocked}
+              onClick={() => start(true, false, false, true)}
+            >
+              X軸に並ぶ一定断面の接合をスイープ分割して再解析
+            </button>
+          )}
+          {!doc.bodies?.length && (
+            <details>
+              <summary>円筒面の分布ばね支持（完全固定とは別条件）</summary>
+              <p>
+                局所Z軸に平行な円筒面を指定してください。単一面は一定断面をスイープ分割し、複数面は段差を保持し、二次形状・三次変位の四面体で解析します。各面の固定を全方向のばねに置換します。剛性は端でゼロ、中央で最大の正弦二乗分布。実機の支持剛性を確認してください。単一面の最初の3段の寸法比は1、0.8、0.73です。複数面では要素形状を最適化し、寸法比は1、0.8、0.72、0.64です。
+              </p>
+              <label>
+                中央の支持剛性 N/mm³
+                <input
+                  type="number"
+                  disabled={!!job.current}
+                  value={spring || ''}
+                  onChange={(e) => {
+                    setSpring(Number(e.target.value));
+                    setRun(undefined);
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                disabled={!!blocked || !(spring > 0 && spring < 1e10)}
+                onClick={() => start(true, false, true, false, spring)}
+              >
+                STEPを送信して分布ばね支持で再解析
+              </button>
+              <button
+                type="button"
+                disabled={!!blocked || !(spring > 0 && spring < 1e10)}
+                onClick={() => start(true, true, true, false, spring)}
+              >
+                STEPを送信して分布ばね支持の境界誤差を比較
+              </button>
+              <p>
+                複数の円筒面を支持する場合は、指定面の外接箱も保護し、最小外形寸法の1/3の幅で移動量を滑らかに増やします。
+              </p>
+            </details>
+          )}
+          {!doc.bodies?.length && (
+            <button type="button" disabled={!!blocked} onClick={() => start(true, true, true)}>
+              STEPを送信して円形拘束縁を局所細分化・比較
+            </button>
+          )}
           <p>
             境界感度試験はSTEPのローカルX両端と指定面を保持します。横収縮の上限は0 / 0.1 / 0.3 /
             0.05 mm。別条件として0.3 mmの断面せん断も比較します。
           </p>
-          <button
-            type="button"
-            disabled={!!blocked || !!doc.bodies?.length}
-            onClick={() => start(true, true)}
-          >
+          <button type="button" disabled={!!blocked} onClick={() => start(true, true)}>
             STEPを送信して境界誤差を比較
           </button>
         </details>
@@ -272,6 +363,56 @@ export function IndependentPanel({
               ))}
             </section>
           ))}
+          {result.interfaces?.map(({ bond, spec, factor, multiplier, withinTestRange }, i) => {
+            const key = result.input + '-' + i;
+            const change = (patch: Spec) =>
+              update({ ...specs, [key]: { ...spec, confirmed: false, ...patch } });
+            return (
+              <fieldset key={key} style={{ minWidth: 0 }}>
+                <legend>{bond.name} 界面剥離開始</legend>
+                <label>
+                  強度データの種別
+                  <select
+                    value={spec.evidence ?? ''}
+                    onChange={(e) => change({ evidence: e.target.value as Spec['evidence'] })}
+                  >
+                    <option value="">未指定</option>
+                    <option value="synthetic">合成値</option>
+                    <option value="reference">参照解</option>
+                    <option value="measured">試験実測値</option>
+                  </select>
+                </label>
+                {Object.entries(fields).map(([k, label]) => (
+                  <label key={k} style={{ display: 'block' }}>
+                    {label}
+                    <input
+                      style={{ maxWidth: '100%' }}
+                      value={spec[k as keyof typeof fields] ?? ''}
+                      onChange={(e) => change({ [k]: e.target.value })}
+                    />
+                  </label>
+                ))}
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={!!spec.confirmed}
+                    onChange={(e) => change({ confirmed: e.target.checked })}
+                  />
+                  試験条件と薄層近似の適用を確認済み
+                </label>
+                <p>
+                  比例荷重で開口とせん断の各最大値を二乗和で評価。圧縮寄与なし。層の変形は未考慮。
+                </p>
+                {withinTestRange === false && (
+                  <p>試験上下限の不足または温度・接着層厚が適用範囲外のため保留</p>
+                )}
+                {spec.evidence !== 'measured' && (
+                  <p>比較用開始荷重倍率 {multiplier?.toFixed(3) ?? '保留'} · 実材料の評価対象外</p>
+                )}
+                <p>標本から推定した開始安全率 {factor?.toFixed(3) ?? '保留'} · 総合判定保留</p>
+              </fieldset>
+            );
+          })}
           {result.joint?.perBond?.map((row, i) => (
             <p key={i}>
               {result.joint?.bonds?.[i]?.name} · 接合応力変化率{' '}
@@ -289,6 +430,29 @@ export function IndependentPanel({
                       {a.joint.principal.toFixed(5)}
                     </p>
                   ),
+              )}
+              {result.levels.map(({ boundaryAudit: a }, level) =>
+                a?.joint?.peaks?.map(
+                  ({ resultant: r }, i) =>
+                    r && (
+                      <details key={level + '-' + i}>
+                        <summary>
+                          段 {level + 1}・接合 {i + 1} 両面の積分力の不釣合い{' '}
+                          {r.tractionImbalanceN.toExponential(3)} N
+                        </summary>
+                        <p>
+                          面積 {r.areaMm2.toFixed(4)} mm² · {r.quadraturePoints} 積分点 · 最大変位差{' '}
+                          {r.displacementJumpMm.toExponential(3)} mm
+                        </p>
+                        {r.forceN.map((f, k) => (
+                          <p key={k}>
+                            立体 {r.owners[k]! + 1} の外向き法線での界面力 (X, Y, Z) = (
+                            {f.map((n) => n.toPrecision(5)).join(', ')}) N
+                          </p>
+                        ))}
+                      </details>
+                    ),
+                ),
               )}
               <p>
                 接合面の最終変化率{' '}
@@ -406,6 +570,15 @@ export function IndependentPanel({
                 );
               })}
             </section>
+          )}
+          {runner.cadControl && result.joint && (
+            <InterfaceControl
+              key={'control-' + result.input}
+              post={(data, signal) => runner.cadControl!('interface', data, signal)}
+            />
+          )}
+          {runner.cadControl && result.comparisons && !result.joint && (
+            <CadControl key={result.input} editor={result} post={runner.cadControl} />
           )}
           <a
             download="independent.json"

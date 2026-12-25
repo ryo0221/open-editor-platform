@@ -39,7 +39,20 @@ class ContactError(ValueError):
         )
 
 
-def contract(msh, limit, groups, shear=False, audit=None):
+def fade_protected(xyz, boxes, width):
+    """Fixed physical transition, independent of the nearest layer of nodes."""
+    fade = np.ones(len(xyz))
+    require(width > 0 and len(boxes) > 0, "protection width")
+    for box in boxes:
+        lower, upper = np.asarray(box).reshape(2, 3)
+        require(np.all(lower <= upper), "protected box")
+        distance = np.linalg.norm(xyz - np.clip(xyz, lower, upper), axis=1)
+        t = np.minimum(1, distance / width)
+        fade *= t * t * (3 - 2 * t)
+    return fade
+
+
+def contract(msh, limit, groups, shear=False, audit=None, shared=(), guard=None, balance=False):
     """Smooth transverse contraction of a quadratic mesh with two protected X ends."""
     require(limit in (0.05, 0.1, 0.3), "boundary limit")
     lines = msh.read_text().splitlines()
@@ -58,6 +71,11 @@ def contract(msh, limit, groups, shear=False, audit=None):
     tri = np.array([row[-6:] for row in surface], int) - 1
     tags = np.array([row[4] for row in surface], int)
     protected = np.zeros(count, dtype=bool)
+    # Internal faces stay fixed. Only the exterior forms a closed skin.
+    if shared:
+        inner = np.isin(tags, list(shared))
+        protected[tri[inner]] = True
+        tri, tags = tri[~inner], tags[~inner]
     for _, ids in groups:
         for tag in ids:
             nodes = tri[tags == tag]
@@ -71,13 +89,38 @@ def contract(msh, limit, groups, shear=False, audit=None):
         shift[:, 2] = 0
     shift *= np.sin(np.pi * (xyz[:, 0:1] - lo[0]) / (hi[0] - lo[0])) ** 2
     shift[np.minimum(xyz[:, 0] - lo[0], hi[0] - xyz[:, 0]) < 1e-7] = 0
+    stepped_shear = shear and any(a.get("kind") == "fixed" and len(ids) > 1 for a, ids in groups)
+    if guard:
+        # C1 at both ends. Any point inside a protected STEP face box
+        # stays put, including the collar ledge between coaxial supports.
+        shift *= fade_protected(xyz, guard["boxesMm"], guard["widthMm"])[:, None]
+        require(not np.any(shift[protected]), "protected face enclosure")
+        if audit is not None:
+            audit["transition"] = guard
     shift[protected] = 0
+    if stepped_shear and not guard:
+        from graded import read
+        # Retain the initial quadratic curvature offsets. Transport each
+        # midside by the same affine increment as the straight edge.
+        _, cells = read(msh)
+        for k,(i,j) in enumerate(((0,1),(1,2),(0,2),(0,3),(1,3),(2,3)),4):
+            shift[cells[:,k]]=(shift[cells[:,i]]+shift[cells[:,j]])/2
+        require(not np.any(shift[protected]),"support motion")
     # P2 triangle Bernstein coefficients bound the norm everywhere by convexity.
-    v = shift[tri[:, :3]]
-    edge = 2 * shift[tri[:, 3:]] - (v + np.roll(v, -1, axis=1)) / 2
-    peak = max(np.linalg.norm(a, axis=2).max() for a in (v, edge))
-    require(peak > 0, "no movable surface")
-    shift *= limit * (1 - 1e-10) / peak
+    def peak(delta):
+        v = delta[tri[:, :3]]
+        edge = 2 * delta[tri[:, 3:]] - (v + np.roll(v, -1, axis=1)) / 2
+        value = max(np.linalg.norm(a, axis=2).max() for a in (v, edge))
+        require(value > 0, "no movable surface")
+        return value
+
+    if balance:
+        from balanced_nodes import balanced
+        from graded import read
+
+        shift = balanced(xyz, read(msh)[1], shift, limit * (1 - 1e-10), peak)
+    else:
+        shift *= limit * (1 - 1e-10) / peak(shift)
     try:
         shell_gap(xyz, tri, shift, audit=audit)
     except ValueError as exc:
@@ -120,7 +163,7 @@ def placement(request):
     return np.eye(3) + 2 * (w * cross + cross @ cross), vector(pose["translation"])
 
 
-def mesh_volume(m, solids, h, minimum, msh):
+def mesh_volume(m, solids, h, minimum, msh, smooth=False):
     for _, t in m.getEntities(2):
         m.addPhysicalGroup(2, [t], name=f"face{t}")
     for i, (_, tag) in enumerate(solids):
@@ -137,6 +180,10 @@ def mesh_volume(m, solids, h, minimum, msh):
     M = m.mesh
     M.generate(3)
     require(len(M.getElementsByType(4)[0]) <= 80000, "element budget")
+    if smooth:
+        M.optimize("Netgen")
+        M.optimize("Relocate3D", niter=4)
+        require(len(M.getElementsByType(4)[0]) <= 24000, "optimized cubic mesh budget")
     M.setOrder(2)
     M.optimize("HighOrder")
     g.write(str(msh))
@@ -164,9 +211,10 @@ def run(request, root, audit=False):
     solids = m.getEntities(3)
     require(len(solids) == 1 and len(m.getEntities(2)) <= 8192, "expected one solid")
     joint = request.get("joint")
+    auto_gap = None
     seam = None
     if joint is not None:
-        require(not request.get("compare"), "bonded movement unsupported")
+
         from scipy.spatial.transform import Rotation
 
         R, O = placement(request)
@@ -187,6 +235,17 @@ def run(request, root, audit=False):
                 m.occ.translate(other, *(R.T @ (o - O)))
             solids.extend(other)
         m.occ.synchronize()
+        cfg=request.get("assembly",{})
+        if cfg.get("rigidScan"):
+            from contact_search import scan
+            try:
+                return scan(m,solids,R,O,request)
+            finally:
+                g.finalize()
+        if "autoGapMm" in cfg:
+            from contact_search import close_pair
+            require(not joint.get("bonds") and not request.get("compare"),"automatic discovery requires unbonded bodies")
+            auto_gap=close_pair(m,solids,R,cfg)
         before = [m.occ.getMass(*part) for part in solids]
         _, owners = m.occ.fragment(solids[:1], solids[1:])
         m.occ.synchronize()
@@ -204,6 +263,11 @@ def run(request, root, audit=False):
             np.allclose(before, [m.occ.getMass(*part) for part in solids], rtol=1e-9),
             "volume changed",
         )
+        if request.get("sweepX"):
+            from sweep_mesh import stack
+
+            solids = stack(m, solids, h)
+            g.option.setNumber("Mesh.MinimumCirclePoints", 24)
         sides = [
             {t for _, t in m.getBoundary([part], oriented=False)} for part in solids
         ]
@@ -215,6 +279,16 @@ def run(request, root, audit=False):
         }
         require(shared, "one coincident joint required")
         seam = min(shared)
+    # A stepped support has no single constant section to extrude.
+    multi_collar = "collar" in request and sum(
+        len(a["faces"]) for a in request["actions"] if a["kind"] == "fixed"
+    ) > 1
+    if request.get("sweepZ") and not multi_collar:
+        from sweep_mesh import stack
+
+        require(joint is None, "single prism required")
+        solids = stack(m, solids, h, 2)
+        g.option.setNumber("Mesh.MinimumCirclePoints", 32)
     volume = sum(m.occ.getMass(*part) for part in solids)
     require(0 < volume / h**3 < 20000, "size budget")
     faces = {
@@ -237,6 +311,10 @@ def run(request, root, audit=False):
         return matches[0]
 
     if joint is not None:
+        if auto_gap:
+            require(len(shared)==1 and m.getType(2,seam)=="Plane" and abs(faces[seam][3]-auto_gap["area"])<1e-6,"partial gap match")
+            signature=[*(rotation@faces[seam][:3]+origin),float(faces[seam][3])]
+            joint["bonds"]=[dict(owners=[0,1],faces=[signature,signature])]
         bonds = joint.get("bonds") or [dict(owners=[0, 1], faces=joint["faces"])]
         order = []
         for bond in bonds:
@@ -261,7 +339,10 @@ def run(request, root, audit=False):
         require(len(connected) == len(solids), "unbonded body")
     groups = []
     for action in request["actions"]:
-        ids = [resolve(k) for k in action["faces"]]
+        if auto_gap:
+            ids=[resolve([*(vector(k[:3])+owner*np.asarray(auto_gap["closingVector"])),k[3]]) for k,owner in zip(action["faces"],action["owners"],strict=True)]
+        else:
+            ids = [resolve(k) for k in action["faces"]]
         if joint is not None:
             require(
                 len(ids) == len(action["owners"])
@@ -281,7 +362,93 @@ def run(request, root, audit=False):
     fixed = set(t for a, ids in groups if a["kind"] == "fixed" for t in ids)
     require(fixed, "fixed face required")
     msh = root / "volume.msh"
-    mesh_volume(m, solids, h, minimum, msh)
+    if "collar" in request:
+        require(joint is None, "cylindrical supports require one body")
+        request["collarSpans"] = {}
+        for tag in sorted(fixed):
+            require(m.getType(2, tag) == "Cylinder", "cylindrical fixture required")
+            uv = m.getParametrizationBounds(2, tag)
+            normals = m.getNormal(
+                tag, np.array([uv[0], uv[0] * 0.75 + uv[1] * 0.25, uv[1]]).ravel()
+            ).reshape(-1, 3)
+            require(
+                abs(normals[:, 2]).max() < 1e-7
+                and np.linalg.matrix_rank(normals[:, :2], tol=1e-5) == 2,
+                "local Z cylinder required",
+            )
+            bounds = m.getBoundingBox(2, tag)
+            request["collarSpans"][tag] = [bounds[2], bounds[5]]
+    guard = None
+    if request.get("guardedBoundary") is True:
+        require(multi_collar and joint is None, "multi-seat control required")
+        box = np.array(m.getBoundingBox(*solids[0])).reshape(2, 3)
+        guard = dict(
+            profile="cubic-distance",
+            widthMm=float(np.min(box[1] - box[0]) / 3),
+            boxesMm=[list(m.getBoundingBox(2, f)) for f in
+                     sorted({f for _, ids in groups for f in ids})],
+        )
+
+    if request.get("refineFixedRim"):
+        curves = [
+            t
+            for _, t in m.getBoundary(
+                [(2, f) for f in fixed], combined=False, oriented=False
+            )
+            if m.getType(1, t) == "Circle"
+        ]
+        require(curves, "circular fixture required")
+        fields = m.mesh.field
+        dist = fields.add("Distance")
+        fields.setNumbers(dist, "CurvesList", curves)
+        if multi_collar:
+            # A tapered support also has its largest gradient inside each seat.
+            fields.setNumbers(dist, "FacesList", sorted(fixed))
+        fields.setNumber(dist, "Sampling", 64 if multi_collar else 256)
+        threshold = fields.add("Threshold")
+        fields.setNumber(threshold, "InField", dist)
+        for name, value in [
+            ("SizeMin", minimum),
+            ("SizeMax", h),
+            ("DistMin", minimum),
+            ("DistMax", 2 * h),
+        ]:
+            fields.setNumber(threshold, name, value)
+        fields.setAsBackgroundMesh(threshold)
+        g.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0)
+    phase = request.get("assembly", {}).get("bulkPhase", {})
+    def assembly_report(result):
+        result.update(
+            discovered=auto_gap,
+            sources=[dict(hash=b["hash"],placement=b.get("placement"),material=b.get("material",request["material"])) for b in [request,joint,*joint.get("extra",[])]],
+            grips=[dict(kind="fixed" if a["kind"]=="fixed" else "prescribed displacement",faces=a["faces"],owners=a["owners"]) for a in request["actions"]],
+            bonds=joint.get("bonds",bonds),mesher=g.__version__,size=h,minSize=minimum)
+        return result
+
+    if "sweepMesh" in phase:
+        from bulk_phase import solve as solve_bulk
+
+        require(joint is not None and len(shared) == 1 and not request.get("compare")
+                and not auto_gap and not request.get("sweepX"), "one bonded joint required")
+        try:
+            return assembly_report(solve_bulk(m, solids, groups, request, rotation, origin, seam))
+        finally:
+            g.finalize()
+    if phase.get("alignedBoxes"):
+        from bulk_phase import align_boxes
+
+        require(not phase.get("refineSeed"), "incompatible sizing fields")
+        align_boxes(m, solids, h, phase, rotation)
+    if phase.get("refineSeed"):
+        from bulk_phase import seed_sizing
+        size_at = seed_sizing(phase, rotation, origin, h, minimum)
+        m.mesh.setSizeCallback(size_at)
+        g.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0)
+    try:
+        mesh_volume(m, solids, h, minimum, msh, (multi_collar or audit) and request.get("displacementOrder") == 3)
+    finally:
+        if phase.get("refineSeed"):
+            m.mesh.removeSizeCallback()
     if joint is not None:
         nodes = [set(m.mesh.getElementsByType(11, t)[1].tolist()) for _, t in solids]
         interfaces = {
@@ -293,23 +460,73 @@ def run(request, root, audit=False):
                     *(interfaces[t] for t, pair in shared.items() if pair == (i, j))
                 )
                 require(a & nodes[j] == expected, "interface mesh mismatch")
-        seam_points = [m.mesh.getNodes(2, t, True)[1].reshape(-1, 3) for t in order]
+        seam_points = []
+        for t in order:
+            ids, coords, _ = m.mesh.getNodes(2, t, True)
+            # Periodic seams can be listed twice by includeBoundary.
+            unique, first = np.unique(ids, return_index=True)
+            require(set(unique) == interfaces[t], "interface node identities")
+            seam_points.append(coords.reshape(-1, 3)[first])
+        samples_by_face = []
+        for tag, points in zip(order, seam_points):
+            if "assembly" in request:
+                continue
+            uv = m.getParametrization(2, tag, points.ravel())
+            normals = m.getNormal(tag, uv).reshape(-1, 3)
+            require(
+                len(normals) == len(points)
+                and np.allclose(np.linalg.norm(normals, axis=1), 1),
+                "interface normal",
+            )
+            from interface_resultants import topology
+
+            info = topology(m, tag, points, shared[tag], solids)
+            samples_by_face.append((points, normals, shared[tag], info))
         require(
             all(len(x) == len(interfaces[t]) >= 6 for x, t in zip(seam_points, order)),
             "missing interface nodes",
         )
+    if "assembly" in request:
+        import assembly
+
+        require(joint is not None and not request.get("compare"), "joint required")
+        model = assembly.extract(
+            m, solids, shared, order, groups, request, rotation, origin
+        )
+        try:
+            if "bulkPhase" in request["assembly"]:
+                from bulk_phase import solve as solve_bulk
+                result = solve_bulk(m, solids, groups, request, rotation, origin)
+            else:
+                result=assembly.solve(model,request["assembly"])
+        finally:
+            g.finalize()
+        result["mesh"] = digest(msh)
+        return assembly_report(result)
     if audit:
         from cad_samples import sample
 
         samples = sample()
     g.finalize()
     original = digest(msh)
-
-    def trial(limit, base_volume=None, shear=False):
+    def trial(limit, base_volume=None, shear=False, balance=False):
         path = root / f"trial-{limit}.msh"
         path.write_bytes(msh.read_bytes())
         clearance = {}
-        deviation = contract(path, limit, groups, shear, clearance) if limit else 0
+        deviation = (
+            contract(
+                path,
+                limit,
+                groups,
+                shear,
+                clearance,
+                shared if joint is not None else (),
+                guard,
+                balance,
+            )
+            if limit
+            else 0
+        )
         result = solve(
             request,
             path,
@@ -324,24 +541,24 @@ def run(request, root, audit=False):
             limit,
             deviation,
             base_volume,
-            seam_points if seam is not None else None,
+            samples_by_face if seam is not None else None,
         )
 
         if limit:
             result["clearance"] = clearance
+        if joint is not None:
+            result["joint"] = dict(
+                **result.pop("interfaceValues"),
+                hash=joint["hash"],
+                nodes=len(set().union(*interfaces.values())),
+                area=sum(faces[t][3] for t in order),
+                face=seam,
+                hashes=[p["hash"] for p in parts],
+                faces=order,
+            )
         return result
 
     ref = trial(0)
-    if joint is not None:
-        ref["joint"] = dict(
-            **ref.pop("interfaceValues"),
-            hash=joint["hash"],
-            nodes=len(set().union(*interfaces.values())),
-            area=sum(faces[t][3] for t in order),
-            face=seam,
-            hashes=[p["hash"] for p in parts],
-            faces=order,
-        )
     if audit:
         ref["cadSamples"] = samples
     if request.get("compare") is True:
@@ -362,6 +579,8 @@ def run(request, root, audit=False):
                         ),
                     )
                 )
+        if audit:
+            trials.append(dict(trial(0.3, ref["volume"], balance=True), balanced=True, shear=False))
         ref["trials"] = trials
     return ref
 
@@ -393,7 +612,11 @@ def solve(
     def region(ids):
         return "|".join(f"face{t}" for t in sorted(ids))
 
-    space = n.VectorH1(mesh, order=2, dirichlet=region(fixed))
+    collar = request.get("collar")
+    degree = request.get("displacementOrder", 2)
+    require(type(degree) is int and (degree in (2, 3)), "displacement order")
+    require(degree == 2 or mesh.ne <= 24000, "cubic mesh budget")
+    space = n.VectorH1(mesh, order=degree, dirichlet=region(fixed) if collar is None else "")
     u, v = space.TnT()
 
     if seam_points is not None:
@@ -423,6 +646,20 @@ def solve(
 
     K = n.BilinearForm(space, symmetric=True)
     K += n.InnerProduct(sigma(u), n.Sym(n.Grad(v))) * n.dx
+    if collar is not None:
+        require(0 < collar < 1e10, "collar stiffness")
+        spring = n.BilinearForm(space, symmetric=True)
+        # Each seat is independent. Vanish at both rims, including
+        # internal shoulders, even when several faces share one action.
+        for tag in sorted(fixed):
+            lo, hi = request["collarSpans"][tag]
+            require(hi > lo, "collar span")
+            weight = collar * n.sin(np.pi * (n.z - lo) / (hi - lo)) ** 2
+            for form in [spring, K]:
+                form += (
+                    weight * n.InnerProduct(u, v) * n.ds(region([tag]), bonus_intorder=6)
+                )
+        spring.Assemble()
     F = n.LinearForm(space)
     rotation, origin = placement(request)
     mapping = []
@@ -466,6 +703,8 @@ def solve(
     free = np.array(list(space.FreeDofs()), dtype=bool)
     res = np.linalg.norm(R.FV().NumPy()[free]) / n.Norm(F.vec)
     require(res <= min(1e-8, request["tolerance"]), "residual")
+    if collar is not None:
+        R.data = -1 * (spring.mat * field.vec)
     applied = []
     reaction = []
     test = n.GridFunction(space)
@@ -496,12 +735,17 @@ def solve(
         "moment equilibrium",
     )
     pts = [
-        (i / 2, j / 2, k / 2)
-        for i in range(3)
-        for j in range(3 - i)
-        for k in range(3 - i - j)
+        (i / degree, j / degree, k / degree)
+        for i in range(degree+1)
+        for j in range(degree+1 - i)
+        for k in range(degree+1 - i - j)
     ]
-    mp = mesh.MapToAllElements(n.IntegrationRule(pts, [1] * 10), n.VOL)
+    if degree==3 and seam_points is not None:
+        # Quadratic Gmsh faces have six interpolation nodes. P3 sampling
+        # alone omits their edge midpoints.
+        pts.extend((i/2,j/2,k/2) for i in range(3) for j in range(3-i)
+                   for k in range(3-i-j) if (i+j+k in (1,2) and max(i,j,k)==1))
+    mp = mesh.MapToAllElements(n.IntegrationRule(pts, [1] * len(pts)), n.VOL)
     stress = sigma(field)(mp).reshape(-1, 3, 3)
     eig = np.linalg.eigvalsh(stress)
     vm = np.sqrt(0.5 * np.sum((eig - np.roll(eig, 1, axis=1)) ** 2, axis=1))
@@ -525,13 +769,39 @@ def solve(
         interface = np.zeros(len(vm), dtype=bool)
         peaks = []
         tree = cKDTree(coords)
-        for points in seam_points:
+        from interface_resultants import integrate
+        for points, normals, sides, topology_data in seam_points:
             matched = tree.query_ball_point(points, 1e-7)
             require(all(len(ids) >= 2 for ids in matched), "interface sampling")
             on = np.concatenate(matched)
+            normal = np.repeat(normals, [len(ids) for ids in matched], axis=0)
+            require(
+                all(set(owner[ids]) == set(sides) for ids in matched),
+                "interface ownership",
+            )
+            traction = np.einsum("ijk,ik->ij", stress[on], normal)
+            normal_stress = np.sum(traction * normal, axis=1)
+            shear_stress = np.linalg.norm(
+                traction - normal_stress[:, None] * normal, axis=1
+            )
             interface[on] = True
             peaks.append(
-                dict(vm=float(vm[on].max()), principal=float(eig[on, 2].max()))
+                dict(
+                    resultant=integrate(
+                        field, sigma, mp, owner, points, normals, sides,
+                        topology_data, matched, rotation,
+                    ),
+                    vm=float(vm[on].max()),
+                    principal=float(eig[on, 2].max()),
+                    normalMPa=float(normal_stress.max()),
+                    shearMPa=float(shear_stress.max()),
+                    normalPoint=(
+                        rotation @ coords[on[normal_stress.argmax()]] + origin
+                    ).tolist(),
+                    shearPoint=(
+                        rotation @ coords[on[shear_stress.argmax()]] + origin
+                    ).tolist(),
+                )
             )
         interface_values = dict(
             domains=[
@@ -543,10 +813,13 @@ def solve(
         )
     coords = coords @ rotation.T + origin
     peak = coords[vm.argmax()]
-    local = coords.reshape(-1, 10, 3)[vm.argmax() // 10]
+    local = coords.reshape(-1, len(pts), 3)[vm.argmax() // len(pts)]
     radius = np.linalg.norm(local - peak, axis=1).max()
     return dict(
         **(dict(interfaceValues=interface_values) if seam_points is not None else {}),
+        displacementOrder=degree,
+        collar=collar,
+        collarSpans=request.get("collarSpans") if collar is not None else None,
         hash=request["hash"],
         mesh=digest(msh),
         original=original,
@@ -584,7 +857,11 @@ def solve(
 if __name__ == "__main__":
     n.SetNumThreads(1)
     with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(sys.stderr):
-        result = run(
-            json.load(sys.stdin), Path(tmp), sys.argv[1:] == ["--audit-control"]
-        )
+        request = json.load(sys.stdin)
+        if "sweepSeries" in request.get("assembly", {}).get("bulkPhase", {}):
+            from sweep_series import run_series
+            require(not sys.argv[1:], "incompatible sweep series")
+            result = run_series(request, Path(tmp), run)
+        else:
+            result = run(request, Path(tmp), sys.argv[1:] == ["--audit-control"])
     print(json.dumps(result, allow_nan=False))

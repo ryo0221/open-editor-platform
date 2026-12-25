@@ -1747,6 +1747,7 @@ export function SimulationSurface({
   // R3j-6c: how each body was solved in the shown run, when it is current.
   const solvedNow = lastRun && lastRun.hash === hash ? solvedBodies : undefined;
   const [selection, setSelection] = useState<{ shape: unknown; faces: SimulationBodyFace[] }>();
+  const [faceQuery, setFaceQuery] = useState('');
   // R3j-6b: the faces of a bond or candidate being looked at, drawn in their own colour.
   const [preview, setPreview] = useState<SimulationBodyFace[]>();
   // CR5d (86A8): the rim a pointer or focus is on in the rim list, outlined in the view.
@@ -2173,6 +2174,44 @@ export function SimulationSurface({
                       ? `${selected.length} face${selected.length === 1 ? '' : 's'} selected.`
                       : 'Click faces in the view to select them.'}
               </p>
+              {ok && !readOnly && (
+                <details>
+                  <summary>Find faces by area or centroid</summary>
+                  <label className="simulation-field">
+                    Face filter (mm² or mm)
+                    <input
+                      type="search"
+                      value={faceQuery}
+                      onChange={(e) => setFaceQuery(e.target.value)}
+                    />
+                  </label>
+                  {faceQuery.trim() &&
+                    Array.from(pickBodies, ([id, body]) => {
+                      const matches = body.table.faces.flatMap(({ area, centroid, name }, face) => {
+                        const label = `#${face + 1} · ${area.toFixed(5)} mm² · (${centroid.map((v) => v.toFixed(5)).join(', ')}) mm`;
+                        return label.includes(faceQuery.trim()) ? [{ label, face, name }] : [];
+                      });
+                      return (
+                        <div key={id}>
+                          <p>
+                            {id} · {matches.length} matches (first 30 shown)
+                          </p>
+                          {matches.slice(0, 30).map(({ label, face, name }) => (
+                            <button
+                              type="button"
+                              key={face}
+                              disabled={!name}
+                              aria-pressed={isSelected(id, face)}
+                              onClick={() => toggleFace(face, id)}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })}
+                </details>
+              )}
               {(rims.length > 0 || selected.some(isNarrow)) && (
                 <div className="simulation-actions" role="group" aria-label="Rim faces">
                   {rims.map((r) => (

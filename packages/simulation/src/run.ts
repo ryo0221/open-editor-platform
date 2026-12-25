@@ -246,7 +246,32 @@ export interface RunLevel {
   jointAudit?: { forces: number[][]; maxJump: number; bodies: string[] };
   trace?: number[];
   boundaryAudit?: {
-    joint?: {domains?:Record<'bulk'|'seam',{vm:number;principal:number;minimum:number}>[];hashes?:string[];peaks?:{vm:number;principal:number}[];hash:string; nodes:number; area:number; face:number; vm:number; principal:number};
+    joint?: {
+      domains?: Record<'bulk' | 'seam', { vm: number; principal: number; minimum: number }>[];
+      hashes?: string[];
+      peaks?: {
+        vm: number;
+        principal: number;
+        normalMPa?: number;
+        shearMPa?: number;
+        normalPoint?: number[];
+        shearPoint?: number[];
+        resultant?: {
+          owners: number[];
+          forceN: number[][];
+          areaMm2: number;
+          tractionImbalanceN: number;
+          displacementJumpMm: number;
+          quadraturePoints: number;
+        };
+      }[];
+      hash: string;
+      nodes: number;
+      area: number;
+      face: number;
+      vm: number;
+      principal: number;
+    };
     limit: number;
     deviation: number;
     worst?: number[];
@@ -254,6 +279,7 @@ export interface RunLevel {
     originalMesh?: string;
     referenceHash?: string;
     clearance?: {
+      transition?: {profile:'cubic-distance'; widthMm:number;boxesMm:number[][]};
       shells: number;
       incidentPairs: number;
       wall?: {sampleMm?:number; samples:number; unresolved:number; oblique:number; faces?:number[]; points?:number[][]}[];
@@ -348,6 +374,7 @@ export interface ModalRunFields {
   modes: { frequency: number; shape: Float64Array; effectiveMass: [number, number, number] }[];
 }
 export interface StudyRun {
+  supportOverride?: { kind: 'sin2-cylindrical-spring'; localAxis: 'Z'; peakNPerMm3: number };
   boundaryTrials?: { contact?: import('./contact-preview').ContactPatch; limit: number; shear?: boolean; run?: StudyRun; error?: string }[];
   studyId: string;
   status: StudyStatus;

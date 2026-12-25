@@ -1,0 +1,202 @@
+{
+  "both": [
+    {
+      "areaMm2": 0.013499743949266623,
+      "integratedPressureN": 0.0067343196058053416,
+      "pressureL2MPaMm": 0.004727992946805652,
+      "surfacePressure": 0.03860086598438347
+    },
+    {
+      "areaMm2": 0.008604753571494084,
+      "integratedPressureN": 0.004979443018275401,
+      "pressureL2MPaMm": 0.0021045517571641275,
+      "surfacePressure": 0.03661750933445774
+    },
+    {
+      "areaMm2": 0.00620812881768618,
+      "integratedPressureN": 0.0022508122358134105,
+      "pressureL2MPaMm": 0.006381294879812731,
+      "surfacePressure": 0.03137534692749383
+    }
+  ],
+  "dual": [
+    {
+      "areaMm2": 0.003946353402129732,
+      "integratedPressureN": 0.01007818105286198,
+      "pressureL2MPaMm": 0.009686628593145346,
+      "surfacePressure": 0.024727592973289254
+    },
+    {
+      "areaMm2": 0.0030570854054155308,
+      "integratedPressureN": 0.006356880597945948,
+      "pressureL2MPaMm": 0.006398849408669511,
+      "surfacePressure": 0.01751995399121925
+    },
+    {
+      "areaMm2": 0.004039667761790275,
+      "integratedPressureN": 0.008981654922333222,
+      "pressureL2MPaMm": 0.01240429587719707,
+      "surfacePressure": 0.02504318005648213
+    }
+  ],
+  "extra": [
+    {
+      "areaMm2": 0.00304059842590991,
+      "integratedPressureN": 0.002247387012766331,
+      "pressureL2MPaMm": 0.004154680849261254,
+      "surfacePressure": 0.01520825161410726
+    },
+    {
+      "areaMm2": 0.004710996935763512,
+      "integratedPressureN": 0.006285955151150187,
+      "pressureL2MPaMm": 0.00677647217054258,
+      "surfacePressure": 0.01819401991953069
+    },
+    {
+      "areaMm2": 0.004188079213682603,
+      "integratedPressureN": 0.0032066334632046543,
+      "pressureL2MPaMm": 0.004852704661086812,
+      "surfacePressure": 0.013079411216667988
+    }
+  ],
+  "motion": [
+    {
+      "areaMm2": 0.003523948883721046,
+      "integratedPressureN": 0.0062122226650605985,
+      "pressureL2MPaMm": 0.004329247009879371,
+      "surfacePressure": 0.008606509516853881
+    },
+    {
+      "areaMm2": 0.0023765169677028727,
+      "integratedPressureN": 0.002743320283832127,
+      "pressureL2MPaMm": 0.0016389090444327741,
+      "surfacePressure": 0.0062362964050805166
+    },
+    {
+      "areaMm2": 0.0023882526513792444,
+      "integratedPressureN": 0.002848351213635554,
+      "pressureL2MPaMm": 0.001984091466186466,
+      "surfacePressure": 0.005184961536961184
+    }
+  ],
+  "desktop-motion": [
+    {
+      "areaMm2": 0.003466423042419804,
+      "integratedPressureN": 0.004989896310677773,
+      "pressureL2MPaMm": 0.0036449866312142677,
+      "surfacePressure": 0.008027124054344182
+    },
+    {
+      "areaMm2": 0.00242991267107921,
+      "integratedPressureN": 0.0028010564757928193,
+      "pressureL2MPaMm": 0.001938176017894132,
+      "surfacePressure": 0.005905448612000244
+    },
+    {
+      "areaMm2": 0.001978582398520642,
+      "integratedPressureN": 0.0030571382921845826,
+      "pressureL2MPaMm": 0.00217696769174046,
+      "surfacePressure": 0.004678350443986484
+    }
+  ],
+  "desktop-motion3d": [
+    {
+      "areaMm2": 0.003466423042419804,
+      "integratedPressureN": 0.004989896310677773,
+      "pressureL2MPaMm": 0.0036449866312142677,
+      "surfacePressure": 0.008027124054344182
+    },
+    {
+      "areaMm2": 0.00242991267107921,
+      "integratedPressureN": 0.0028010564757928193,
+      "pressureL2MPaMm": 0.001938176017894132,
+      "surfacePressure": 0.005905448612000244
+    },
+    {
+      "areaMm2": 0.001978582398520642,
+      "integratedPressureN": 0.0030571382921845826,
+      "pressureL2MPaMm": 0.00217696769174046,
+      "surfacePressure": 0.004678350443986484
+    }
+  ],
+  "desktop-ellipsoid": [
+    {
+      "areaMm2": 0.00446739824936583,
+      "integratedPressureN": 0.004617057998750725,
+      "pressureL2MPaMm": 0.004273915770389309,
+      "surfacePressure": 0.015176079235863381
+    },
+    {
+      "areaMm2": 0.003973991271540825,
+      "integratedPressureN": 0.00547650421590798,
+      "pressureL2MPaMm": 0.005543721169362364,
+      "surfacePressure": 0.015041629970025531
+    },
+    {
+      "areaMm2": 0.004083160345106325,
+      "integratedPressureN": 0.0038073621935227823,
+      "pressureL2MPaMm": 0.005301077614294146,
+      "surfacePressure": 0.01391391804859446
+    }
+  ],
+  "mobile-motion": [
+    {
+      "areaMm2": 0.003466423042419804,
+      "integratedPressureN": 0.004989896310677773,
+      "pressureL2MPaMm": 0.0036449866312142677,
+      "surfacePressure": 0.008027124054344182
+    },
+    {
+      "areaMm2": 0.00242991267107921,
+      "integratedPressureN": 0.0028010564757928193,
+      "pressureL2MPaMm": 0.001938176017894132,
+      "surfacePressure": 0.005905448612000244
+    },
+    {
+      "areaMm2": 0.001978582398520642,
+      "integratedPressureN": 0.0030571382921845826,
+      "pressureL2MPaMm": 0.00217696769174046,
+      "surfacePressure": 0.004678350443986484
+    }
+  ],
+  "mobile-motion3d": [
+    {
+      "areaMm2": 0.003466423042419804,
+      "integratedPressureN": 0.004989896310677773,
+      "pressureL2MPaMm": 0.0036449866312142677,
+      "surfacePressure": 0.008027124054344182
+    },
+    {
+      "areaMm2": 0.00242991267107921,
+      "integratedPressureN": 0.0028010564757928193,
+      "pressureL2MPaMm": 0.001938176017894132,
+      "surfacePressure": 0.005905448612000244
+    },
+    {
+      "areaMm2": 0.001978582398520642,
+      "integratedPressureN": 0.0030571382921845826,
+      "pressureL2MPaMm": 0.00217696769174046,
+      "surfacePressure": 0.004678350443986484
+    }
+  ],
+  "mobile-ellipsoid": [
+    {
+      "areaMm2": 0.00446739824936583,
+      "integratedPressureN": 0.004617057998750725,
+      "pressureL2MPaMm": 0.004273915770389309,
+      "surfacePressure": 0.015176079235863381
+    },
+    {
+      "areaMm2": 0.003973991271540825,
+      "integratedPressureN": 0.00547650421590798,
+      "pressureL2MPaMm": 0.005543721169362364,
+      "surfacePressure": 0.015041629970025531
+    },
+    {
+      "areaMm2": 0.004083160345106325,
+      "integratedPressureN": 0.0038073621935227823,
+      "pressureL2MPaMm": 0.005301077614294146,
+      "surfacePressure": 0.01391391804859446
+    }
+  ]
+}

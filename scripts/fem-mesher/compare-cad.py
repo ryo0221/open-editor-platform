@@ -17,9 +17,24 @@ from control_inputs import case_key
 cad = import_module("round-simp")
 
 
-def changed(net, limit, shear):
+def changed(net, limit, shear, balanced=False):
     delta = 10 - net.copy()
     delta[..., 0] = 0
+    if balanced:
+        # Contract Y and expand Z, fitting the volume on the actual spline.
+        from scipy.optimize import brentq
+
+        target = cad.volume(net)
+
+        def candidate(k):
+            d = delta.copy()
+            d[..., 2] *= -k
+            d *= np.sin(np.pi * net[..., :1] / 60) ** 2
+            d[:, [0, -1]] = 0
+            return net + d * (limit / np.linalg.norm(d, axis=-1).max())
+
+        k = brentq(lambda k: cad.volume(candidate(k)) - target, 0.05, 10)
+        return candidate(k)
     if shear:
         delta[..., 1] = -delta[..., 2]
         delta[..., 2] = 0
@@ -50,9 +65,17 @@ def main(folder, report, out, python):
     )
     solver = Path(__file__).with_name("study-step.py")
     reference = None
-    for limit, shear in [(0, False), (0.1, False), (0.3, False), (0.3, True)]:
+    balanced = "--balanced" in sys.argv
+    cases = (
+        [(0, False), (0.3, False)]
+        if balanced
+        else [(0, False), (0.05, False), (0.1, False), (0.3, False), (0.3, True)]
+    )
+    for limit, shear in cases:
         name = f"{limit}-{'shear' if shear else 'shrink'}"
-        q = changed(net, limit, shear)
+        if balanced and limit:
+            name = "0.3-balanced"
+        q = changed(net, limit, shear, balanced and limit > 0)
         shape = cad.make(q)
         assert shape.isValid() and len(shape.Faces()) == 6
         path = out / (name + ".step")
@@ -67,7 +90,12 @@ def main(folder, report, out, python):
         assert samples <= limit + 1e-9
         levels = []
         sizes = [(1.45, 0.87)]
-        if "--confirm-shear" in sys.argv and (limit == 0 or shear):
+        if (
+            balanced
+            or "--confirm-all" in sys.argv
+            or "--confirm-shear" in sys.argv
+            and (limit == 0 or shear)
+        ):
             sizes.extend([(1.25, 0.75), (1.1, 0.66)])
         extra = [{"settings": dict(size=h, minSize=m)} for h, m in sizes]
         for level in [*doc["levels"], *extra]:
