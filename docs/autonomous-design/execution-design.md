@@ -379,6 +379,19 @@ B1 の合成例は既存の平板（`simulationFixture`、設計変数は幅と�
 - 写しの `seed`・`samples`・`rounds` が既存の `checkBase` を通る。収束指標に変位かミーゼスが無い解析版は確認で止まる。
 - `toOptimizationStudy` の写しが既存の `createOptimizationArtifact`・`prepareOptimization` の検査を通る（実カーネルの試験で確認、§5.4）。
 
+### 2.11 記録の更新（Host の共通の入口）
+
+設計記録を書く経路（要求の編集・確認、抽出の応答、実行の開始・結果・停止、提案、手入力の世代、再評価、却下、採用の記録、記録ファイルの読み込み）は、すべて Playground の `design-requirement.ts` の次の 2 つを通る。画面ごとの照合は持たない。
+
+- `saveDesignRecord(ports, next, from)`: `next` を作った元の記録 `from` を必ず渡す。保存してある記録が `from` と同じ内容でなければ書かずに `false` を返す（記録がまだ無いところへの最初の保存は `from` が `undefined`）。版を作っている間に権限や解析の記録が変わったときも書かない。
+- `updateDesignRecord(ports, change)`: 書く時点の記録に `change` を当てる。版を作っている間に記録が動いたら、動いた後の記録に当て直す（3 回まで）。`change` が `undefined` を返せば何も書かない。結果は `saved`・`unchanged`・`declined`・`not-saved`。
+
+時間のかかる処理（抽出、形状の検査、解析、採用の CAD 保存）の応答は、頼んだ時点の記録と照らしてから使う。
+
+- 記録の全体が同じかは `sameDesignRecord`、要求（要求・設計変数・保護参照）が同じかは `sameDesignRequirement`。
+- 要求の抽出の応答は、頼んだ後に要求が編集・確認・読み込みで変わっていたら取り込まない。パネルが置き換わった後（読み込み）の応答も取り込まない。世代・評価・判断が増えただけなら取り込み、確認は書く時点の記録から外す。
+- Undo・Redo は設計記録の版を戻さない（CAD の下書きだけ）。採用の基準は `adoptionBasis` が下書きと照らす。
+
 ## 3. 要求の抽出と確認（#304）
 
 ### 3.1 流れ
