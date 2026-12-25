@@ -6202,6 +6202,21 @@ test('the bracket demo from the requirement to the adopted shape (#310)', async 
     view.getByRole('region', { name: '2世代の3D比較' }).locator(`[data-side="${side}"]`);
   await expect(pane('a')).toHaveAttribute('data-generation', 'G0');
   await expect(pane('b')).toHaveAttribute('data-generation', 'G1');
+  // The Host holds the fields of the newest few solves only (#349). After the eight generations
+  // of this run those of G0 and G1 are gone, and the history says so; each is shown again once
+  // it is evaluated again, with the same judgement.
+  for (const side of ['a', 'b'] as const)
+    await expect(pane(side)).toHaveAttribute('data-missing-fields', 'no-fields');
+  for (const id of ['G1', 'G0']) {
+    await view.getByLabel('比較先の世代').selectOption(id);
+    await expect(decisions).toHaveAttribute('data-generation', id);
+    await decisions.getByRole('button', { name: '再評価', exact: true }).click();
+    await expect(decisions.locator(`[data-running="${id}"]`)).toBeVisible();
+    await expect(decisions.locator('[data-running]')).toHaveCount(0, { timeout: 600_000 });
+  }
+  await view.getByLabel('比較先の世代').selectOption('G1');
+  await view.getByLabel('比較元の世代').selectOption('G0');
+  await expect(decisions).toHaveAttribute('data-generation', 'G1');
   for (const side of ['a', 'b'] as const) {
     await expect(pane(side)).toHaveAttribute('data-shown', 'fields', { timeout: 120_000 });
     await expect(pane(side).locator('figcaption')).toContainText('実求解');
@@ -6328,7 +6343,7 @@ test('the bracket demo from the requirement to the adopted shape (#310)', async 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await surface.getByRole('tab', { name: '設計実行' }).click();
   await expect(stop).toContainText('2世代続けて改善がありませんでした。');
-  await expect(rows).toHaveCount(5);
+  await expect(rows).toHaveCount(8);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.setViewportSize({ width: 390, height: 3200 });
   await page.screenshot({ path: test.info().outputPath('demo-run-mobile.png') });
