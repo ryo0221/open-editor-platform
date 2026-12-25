@@ -1,6 +1,67 @@
 import { expect, type Page, type Locator, type TestInfo, type Route } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { viewportPixels } from './viewport-pixels';
+async function verifyGestures(view: Locator, info: TestInfo) {
+  const page = view.page();
+  const scene = view.locator('.simulation-viewport').first();
+  const canvas = scene.locator('canvas');
+  const b = (await canvas.boundingBox())!;
+  const x = Math.round(b.x + b.width * 0.45),
+    y = Math.round(b.y + b.height * 0.5);
+  const camera = () => scene.evaluate((el) => ({ ...(el as HTMLElement).dataset }));
+  const start = await camera();
+  const mouse = async (button: 'left' | 'right', back = false) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down({ button });
+    await page.mouse.move(x + 32, y + 12, { steps: 5 });
+    if (back) await page.mouse.move(x, y, { steps: 5 });
+    await page.mouse.up({ button });
+  };
+  const cdp = info.project.use.hasTouch ? await page.context().newCDPSession(page) : undefined;
+  const gesture = async (pan: boolean) => {
+    if (!cdp) return mouse(pan ? 'right' : 'left');
+    const points = (d: number) =>
+      (pan ? [-20, 20] : [0]).map((dx, id) => ({ x: x + dx + d, y: y + d / 2, id }));
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points(0) });
+    for (const d of [10, 20, 30, 40])
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: points(d) });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  const probe = view.locator('.cae-probe');
+  await mouse('left', true);
+  await expect(probe).toHaveCount(0);
+  await gesture(false);
+  await expect
+    .poll(async () => (await camera()).viewPosition, { timeout: 6000 })
+    .not.toBe(start.viewPosition);
+  const rotated = await camera();
+  await expect(probe).toHaveCount(0);
+  await gesture(true);
+  await expect
+    .poll(async () => (await camera()).viewTarget, { timeout: 6000 })
+    .not.toBe(rotated.viewTarget);
+  await cdp?.detach();
+  await expect(probe).toHaveCount(0);
+  await writeFile(
+    info.outputPath('gestures.json'),
+    JSON.stringify({ start, rotated, panned: await camera() }),
+  );
+  await view.getByRole('button', { name: '全体表示', exact: true }).click();
+  await view.getByText('断面・透過', { exact: true }).focus();
+  await page.keyboard.press('Enter');
+  const input = view.getByLabel('表面標本番号');
+  for (let i = 0; i < 12 && !(await input.evaluate((el) => el === document.activeElement)); i++)
+    await page.keyboard.press('Tab');
+  await expect(input).toBeFocused({ timeout: 3000 });
+  await page.keyboard.type('12');
+  await page.keyboard.press('Tab');
+  await expect(view.getByText('標本を表示', { exact: true })).toBeFocused({ timeout: 3000 });
+  await page.keyboard.press('Enter');
+  await expect(view.getByLabel('同一座標の標本')).toHaveValue('11', { timeout: 4000 });
+  await page.screenshot({ path: info.outputPath('keyboard.png') });
+  await view.getByText('標本を閉じる', { exact: true }).click();
+}
+
 export async function verifyFollowup(page: Page, panel: Locator, info: TestInfo) {
   const open = panel.getByRole('button', { name: '解析結果を3Dで確認' });
   const view = page.getByRole('dialog', { name: '解析結果の3D表示' });
@@ -11,6 +72,7 @@ export async function verifyFollowup(page: Page, panel: Locator, info: TestInfo)
   await open.click();
   const canvas = view.locator('canvas').first();
   await expect.poll(async () => (await viewportPixels(canvas)).count).toBeGreaterThan(500);
+  if (process.env.CAD_LARGE_VIEW) await verifyGestures(view, info);
   const b = (await canvas.boundingBox())!;
   const pos = { x: b.width * 0.3, y: b.height * 0.5 };
   if (info.project.use.hasTouch) await canvas.tap({ position: pos });
@@ -183,14 +245,81 @@ export async function verifyFollowup(page: Page, panel: Locator, info: TestInfo)
   await page.keyboard.press('Escape');
 }
 
+async function historySnapshot(dialog: Locator, info: TestInfo, label: string) {
+  const pending = dialog.page().waitForEvent('download');
+  await dialog.getByText('表示フレームJSON').click();
+  const path = info.outputPath(label + '.json');
+  await (await pending).saveAs(path);
+  const snapshot = JSON.parse(await readFile(path, 'utf8'));
+  await expect(dialog).toHaveAttribute('data-step', String(snapshot.index));
+  const { display, section, samples } = snapshot.frame;
+  const layers = display.layers.filter(Boolean);
+  expect(layers.length).toBeGreaterThan(0);
+  if (section) {
+    expect(section).toMatchObject({ axis: samples ? 2 : 0, reverse: true });
+    expect(display.opacity).toBe(55);
+    for (const layer of layers)
+      expect(layer.lo[section.axis]).toBeGreaterThanOrEqual(section.offset - 1e-4);
+  }
+  if (samples) {
+    const ids = samples.points.flatMap((p: number[], i: number) =>
+      Number.isFinite(samples.values[i]) && (!section || p[section.axis] >= section.offset)
+        ? [i]
+        : [],
+    );
+    expect(display.sampleIds).toEqual(ids);
+    if (display.marker !== null) expect(ids).toContain(display.marker);
+  }
+  return snapshot;
+}
+
+async function verifySection(dialog: Locator, info: TestInfo, name: string) {
+  const page = dialog.page(),
+    size = page.viewportSize()!;
+  const scrub = dialog.locator('aside input[type=range]').first();
+  const end = Number(await scrub.getAttribute('max'));
+  const step = String(Math.max(1, end - 1));
+  const initial = await historySnapshot(dialog, info, name + '-cut');
+  await dialog.getByLabel('先頭', { exact: true }).click();
+  await dialog.getByRole('button', { name: '再生', exact: true }).click();
+  await expect(dialog).not.toHaveAttribute('data-step', '0', { timeout: 8000 });
+  await dialog.getByRole('button', { name: '停止', exact: true }).click();
+  await page.setViewportSize({ width: size.height, height: size.width });
+  await scrub.fill(step);
+  await expect(dialog).toHaveAttribute('data-step', step);
+  await expect
+    .poll(async () => (await viewportPixels(dialog.locator('canvas'))).count, { timeout: 8000 })
+    .toBeGreaterThan(20);
+  const rotated = await historySnapshot(dialog, info, name + '-rotated');
+  expect(rotated.frame.section).toEqual(initial.frame.section);
+  await page.screenshot({ path: info.outputPath(name + '-rotated.png') });
+  await page.setViewportSize(size);
+  await scrub.fill(String(end));
+  await expect(dialog).toHaveAttribute('data-step', String(end));
+  const back = await historySnapshot(dialog, info, name + '-back');
+  expect(back.frame.section).toEqual(initial.frame.section);
+  return back;
+}
+
 export async function inspectHistory(dialog: Locator, info: TestInfo, name: string) {
   await dialog.getByText('断面・透過', { exact: true }).click();
-  await dialog.getByLabel('断面軸').selectOption('0');
+  if (name === 'same') {
+    // The recontact plane lies entirely on the discarded side of this X cut.
+    await dialog.getByLabel('断面軸').selectOption('0');
+    await dialog.getByLabel('反転').check();
+    await dialog.getByText('断面・透過', { exact: true }).click();
+    await expect(dialog.locator('canvas')).toHaveCount(0);
+    await dialog.getByRole('button', { name: '断面の外 · 解除' }).click();
+    await expect(dialog.locator('canvas')).toBeVisible();
+    await dialog.getByText('断面・透過', { exact: true }).click();
+  }
+  await dialog.getByLabel('断面軸').selectOption(name === 'simp' ? '0' : '2');
   await dialog.getByLabel('透過率').fill('45');
   await dialog.getByLabel('反転').check();
   await dialog.getByText('断面・透過', { exact: true }).click();
   await dialog.getByLabel('前のコマ').click();
   await dialog.getByLabel('次のコマ').click();
+  const cut = await verifySection(dialog, info, name);
   await dialog.page().screenshot({ path: info.outputPath(name + '-cut.png') });
   await dialog.getByText('断面・透過', { exact: true }).click();
   await expect(dialog.getByLabel('反転')).toBeChecked();
@@ -198,7 +327,19 @@ export async function inspectHistory(dialog: Locator, info: TestInfo, name: stri
   await expect
     .poll(async () => (await viewportPixels(dialog.locator('canvas'))).count)
     .toBeGreaterThan(300);
-  if (name === 'simp') return;
+  const restored = await historySnapshot(dialog, info, name + '-restored');
+  expect(restored.index).toBe(cut.index);
+  expect(restored.frame.section).toBeUndefined();
+  expect(restored.frame.display.opacity).toBe(100);
+  expect(restored.frame.surface).toEqual(cut.frame.surface);
+  expect(restored.frame.samples).toEqual(cut.frame.samples);
+  if (name === 'simp') {
+    const layer = restored.frame.display.layers[0];
+    // resultDisplay emits both windings for each triangle of a surface-only history.
+    expect(layer.triangles).toBe(2 * restored.frame.surface.triangles.length);
+    expect(layer.lo[0]).toBeLessThan(cut.frame.section.offset);
+    return;
+  }
   const events = dialog.getByLabel('変化点');
   const options = events.locator('option');
   const k = (await options.allTextContents()).findIndex((t) =>
