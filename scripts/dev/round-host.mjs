@@ -1,5 +1,8 @@
 import { surfacePages } from './surface-pages.mjs';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import { URL, fileURLToPath } from 'node:url';
@@ -7,6 +10,41 @@ import { URL, fileURLToPath } from 'node:url';
 const script = fileURLToPath(new URL('../fem-mesher/round-auto.py', import.meta.url));
 const liveScript = fileURLToPath(new URL('../fem-mesher/graded-live.py', import.meta.url));
 const stepScript = fileURLToPath(new URL('../fem-mesher/study-step.py', import.meta.url));
+const versionScript = fileURLToPath(new URL('../fem-mesher/solver_versions.py', import.meta.url));
+const programs = fileURLToPath(new URL('../fem-mesher/', import.meta.url));
+
+/** What a STEP study is solved with: both Python environments, our programs and the CAD model. */
+async function solverVersions(runSolver) {
+  const ask = (python) =>
+    new Promise((ok, fail) => {
+      const child = runSolver(python, [versionScript], { timeout: 20000 }, (err, stdout) => {
+        if (err) return fail(err);
+        try {
+          ok(JSON.parse(stdout));
+        } catch (e) {
+          fail(e);
+        }
+      });
+      child?.stdin?.end?.();
+    });
+  const hash = createHash('sha256');
+  const names = (await readdir(programs)).filter(
+    (n) => n.endsWith('.py') && !n.startsWith('test_'),
+  );
+  for (const name of names.sort()) hash.update(name + '\0').update(await readFile(programs + name));
+  const [cad, solver, model] = await Promise.all([
+    ask(process.env.CAD_CONTROL_PYTHON || 'python3'),
+    ask(process.env.CAD_GRADED_PYTHON || 'python3'),
+    readFile(join(process.env.CAD_CONTROL_DIR, 'cad.json')),
+  ]);
+  return {
+    cad,
+    solver,
+    programs: hash.digest('hex'),
+    model: createHash('sha256').update(model).digest('hex'),
+  };
+}
+
 export function roundingHost(runSolver = execFile) {
   const pages = surfacePages();
   let active = 0;
@@ -15,7 +53,7 @@ export function roundingHost(runSolver = execFile) {
     const control = live === 'interface';
     const audit = live === 'audit';
     const variant = live === 'variant';
-    const step = live === 'step' || audit || variant || wall;
+    const step = live === 'step' || live === 'versions' || audit || variant || wall;
     if (step) res.setHeader('Cache-Control', 'no-store');
     const fail = (code, message) => {
       res.statusCode = code;
@@ -31,6 +69,14 @@ export function roundingHost(runSolver = execFile) {
       !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
     )
       return fail(403, '計算元を確認できません');
+    if (live === 'versions') {
+      // Asked before anything is solved, and never in the way of a running solve.
+      try {
+        return res.end(JSON.stringify(await solverVersions(runSolver)));
+      } catch {
+        return fail(422, '解析器の版を確認できません');
+      }
+    }
     if (active >= 2) return fail(429, '別の計算が実行中です');
     const chunks = [];
     let size = 0;
@@ -107,7 +153,7 @@ export function roundingHost(runSolver = execFile) {
     if (process.env.FEM_STEP_SERVICE === '1' && process.env.CAD_CONTROL_PYTHON)
       server.middlewares.use('/__cad-wall', (req, res) => handle(req, res, 'wall'));
     if (process.env.CAD_CONTROL_DIR && process.env.FEM_STEP_SERVICE === '1') {
-      for (const path of ['audit', 'variant'])
+      for (const path of ['audit', 'variant', 'versions'])
         server.middlewares.use('/__cad-' + path, (req, res) => handle(req, res, path));
     }
     if (process.env.FEM_STEP_SERVICE === '1')

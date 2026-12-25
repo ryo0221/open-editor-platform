@@ -1,4 +1,9 @@
-import { useSurfacePage, ownerIndex, surfaceIdentity } from './surface-page';
+import {
+  useSurfacePage,
+  ownerIndex,
+  surfaceIdentity,
+  type SurfacePageReader,
+} from './surface-page';
 import { sampleAt, pickSample, coincident, retained, xyz } from './sample-probe';
 import { useResultCamera } from './use-result-camera';
 import type { WallSummary } from './wall-panel';
@@ -19,6 +24,8 @@ export type StudyFrame = {
   shapeOnly?: boolean;
   details?: string;
   source: ResultSource;
+  /** Where the detail of a previewed surface is read, unless the STEP host holds it. */
+  detail?: SurfacePageReader;
   peaks: Record<string, Peak>;
   hold: string[];
   heldModes: string[];
@@ -61,7 +68,7 @@ export function ResultWorkspace({
   const shape = mixed || plain;
   const [detail, expand] = useState(false);
   const original = frames[index] ?? frames[0];
-  const pages = useSurfacePage(original.source);
+  const pages = useSurfacePage(original.source, original.detail);
   const frame = useMemo(() => ({ ...original, source: pages.source }), [original, pages.source]);
   const preview = frame.source.sampling?.preview;
   const scalar = frame.source.scalars.find((x) => x.id === field)!;

@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
+import { keptSeries } from './step-series-kept';
 import type { StepSeriesComparison } from '../../packages/simulation/src/step-series';
 
 /** #378–#380: the three STEP series on the real CAD, mesher and solver, read from the screen. */
@@ -12,10 +13,9 @@ export async function verifyStepSeries(page: Page, panel: Locator, info: TestInf
   const run = panel.locator('.step-series-run');
   await run.scrollIntoViewIfNeeded();
   await shot();
-  await run.getByRole('button', { name: '3系列を多段で再解析して安全率を評価' }).click();
-  await expect(run.locator('.step-series-status')).toContainText('基準 · 2 mm', {
-    timeout: 600000,
-  });
+  const kept = keptSeries(page, panel, info);
+  // Another project of the same run may be solving beside this one.
+  await kept.interrupt(kept.solving());
   await shot();
   await expect(run.locator('.step-series-status')).toHaveText(/^3系列の解析(完了|に失敗)/, {
     timeout: 2400000,
@@ -54,6 +54,8 @@ export async function verifyStepSeries(page: Page, panel: Locator, info: TestInf
     expect(balanced!.independent.yield).toMatchObject({ factor: 275 / last.vonMises! });
     expect(balanced!.independent.brittle).toMatchObject({ factor: 340 / last.principal! });
   }
+
+  await kept.resumed();
 
   const safety = view.getByRole('table', { name: '安全率と判定' });
   const errors = view.getByRole('table', { name: '誤差の内訳' });
@@ -104,4 +106,13 @@ export async function verifyStepSeries(page: Page, panel: Locator, info: TestInf
     expect(s.brittle.result).toBe('判定保留');
   }
   await show(view);
+  await panel.getByRole('checkbox').uncheck();
+  await panel.getByLabel('き裂条件').selectOption('intact');
+  await panel.getByRole('checkbox').check();
+  const sound = await saved();
+  expect([sound.reference, sound.variants]).toEqual([data.reference, data.variants]);
+
+  await kept.inspect('solved', data);
+  await kept.restore(data);
+  await kept.change();
 }

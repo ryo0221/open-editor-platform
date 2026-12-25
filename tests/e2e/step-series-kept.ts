@@ -1,0 +1,209 @@
+import { execFileSync } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
+import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
+import type { StepSeriesComparison } from '../../packages/simulation/src/step-series';
+import { viewportPixels } from './viewport-pixels';
+
+/** #385–#387: stages kept, resumed and shown again after a reload, on the real services. */
+export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
+  const run = panel.locator('.step-series-run');
+  const status = run.locator('.step-series-status');
+  const kept = run.locator('.step-series-kept');
+  const asked: string[] = [];
+  page.on('request', (r) => {
+    const path = new URL(r.url()).pathname;
+    if (/^\/__(cad|step)-/.test(path) && path !== '/__cad-versions') asked.push(path);
+  });
+  const shot = async (name: string) => {
+    await page.screenshot({ path: info.outputPath(name + '.png') });
+  };
+  const solving = () => {
+    try {
+      const out = execFileSync('pgrep', ['-fc', 'study-step.py --audit-control'], {
+        encoding: 'utf8',
+      });
+      return Number(out);
+    } catch {
+      return 0;
+    }
+  };
+  const heap = async () => {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('HeapProfiler.collectGarbage');
+    const { usedSize } = await cdp.send('Runtime.getHeapUsage');
+    await cdp.detach();
+    return usedSize;
+  };
+  const stored = () =>
+    page.evaluate(async () => {
+      const cache = await caches.open('cae-results-v1');
+      const out: Record<string, number> = {};
+      for (const r of await cache.keys())
+        out[new URL(r.url).pathname] = Number((await cache.match(r))!.headers.get('x-size'));
+      return out;
+    });
+  const json = async () => {
+    const link = run.getByRole('link', { name: '3系列の比較をJSONで保存' });
+    return JSON.parse(
+      decodeURIComponent((await link.getAttribute('href'))!.split(',').slice(1).join(',')),
+    ) as StepSeriesComparison;
+  };
+  /** Reload, then bring the base study back from what the series kept with it. */
+  const reload = async () => {
+    await page.reload();
+    const summary = panel.locator('summary').first();
+    await expect(summary).toBeVisible({ timeout: 120000 });
+    await summary.click();
+    await panel.getByText('解析結果の保存・復元').click();
+    await panel.getByText('解析結果を復元', { exact: true }).click();
+    await expect(panel).toContainText('保存結果を復元（再求解なし）', { timeout: 60000 });
+    await panel.getByText('79.60% 独立CAD比較').click();
+  };
+  const sizes: Record<string, unknown> = {};
+
+  return {
+    /** Stops after two stages, reloads, and leaves the rest to the resumed run. */
+    async interrupt(others: number) {
+      await run.getByRole('button', { name: '3系列を多段で再解析して安全率を評価' }).click();
+      await expect(status).toContainText('基準 · 1.6 mm', { timeout: 900000 });
+      await expect.poll(solving, { timeout: 20000 }).toBeGreaterThan(others);
+      await run.getByRole('button', { name: '3系列の解析を中止' }).click();
+      await expect(status).toHaveText('3系列の解析を中止');
+      if (!others) await expect.poll(solving, { timeout: 20000 }).toBe(0);
+      await expect(kept).toContainText('保存済み 2 / 12 段', { timeout: 30000 });
+      const keys = Object.keys(await stored()).filter((k) => k.startsWith('/__step-series/'));
+      expect(keys.map((k) => k.split('/').slice(3).join('/')).sort()).toEqual([
+        'base',
+        'reference',
+        'reference/0',
+        'reference/1',
+      ]);
+      await run.scrollIntoViewIfNeeded();
+      await shot('kept-interrupted');
+      await reload();
+      await expect(kept).toContainText('保存済み 2 / 12 段', { timeout: 30000 });
+      asked.length = 0;
+      await run.getByRole('button', { name: '続きから解析（残り 10 段）' }).click();
+      await expect(status).toContainText('基準 · 1.6 mm · 3 / 4', { timeout: 60000 });
+      await run.scrollIntoViewIfNeeded();
+      await shot('kept-resumed');
+    },
+    /** The resumed run asked for the ten missing stages and two STEPs, nothing else. */
+    async resumed() {
+      const count = (path: string) => asked.filter((a) => a === path).length;
+      expect([count('/__cad-audit'), count('/__cad-variant')]).toEqual([10, 2]);
+      await expect(kept).toContainText('保存済み 12 / 12 段', { timeout: 60000 });
+      const held = await stored();
+      const own = Object.entries(held).filter(([k]) => k.startsWith('/__step-series/'));
+      sizes.entries = own.length;
+      sizes.bytes = own.reduce((n, [, v]) => n + v, 0);
+      sizes.largest = own.sort((a, b) => b[1] - a[1]).slice(0, 8);
+      expect(sizes.bytes).toBeLessThan(96 * 1024 * 1024);
+    },
+    /** The finest meshes in the shared view: fields, comparison, deformation and detail. */
+    async inspect(tag: string, data: StepSeriesComparison) {
+      const view = page.getByRole('dialog', { name: '解析結果の3D表示' });
+      const field = view.getByLabel('表示する物理量');
+      const before = await heap();
+      asked.length = 0;
+      for (const v of data.variants) {
+        const name = tag + '-' + v.variant;
+        await run.getByLabel('比較する変更案').selectOption(v.variant);
+        await run.getByRole('button', { name: '最細段の応力・変位・変形を3Dで比較' }).click();
+        await expect(view).toBeVisible({ timeout: 60000 });
+        await expect(view).toHaveAttribute('data-mesh', v.independent.levels.at(-1)!.mesh);
+        const canvas = view.locator('canvas').first();
+        await expect
+          .poll(async () => (await viewportPixels(canvas)).count, { timeout: 30000 })
+          .toBeGreaterThan(500);
+        await field.selectOption('von-mises');
+        await expect(view.locator('.cae-maxima')).toContainText(
+          v.independent.levels.at(-1)!.vonMises!.toPrecision(4),
+        );
+        if (v.independent.holds.length)
+          await expect(view.locator('.cae-verdict')).toContainText(v.independent.holds[0]!);
+        await shot(name + '-stress');
+        const box = (await canvas.boundingBox())!;
+        await press(canvas, { x: box.width * 0.4, y: box.height * 0.5 });
+        await view.getByText('選択領域の詳細を取得').click({ timeout: 10000 });
+        await expect(view).toContainText(/詳細 \d+–\d+ 面/, { timeout: 20000 });
+        await shot(name + '-detail');
+        await view.getByText('標本を閉じる').click();
+        await field.selectOption('split');
+        await expect(view.locator('canvas')).toHaveCount(2);
+        await expect(view.locator('.cae-deltas')).toContainText('独立STEP');
+        await shot(name + '-split');
+        await field.selectOption('overlay');
+        await expect(view.locator('canvas')).toHaveCount(1);
+        await shot(name + '-overlay');
+        await field.selectOption('sync');
+        await expect(view.locator('canvas')).toHaveCount(2);
+        const slider = view.getByLabel('変形補間率');
+        for (const i of [0, 5, 10, 15, 20]) {
+          await slider.fill(String(i));
+          await page.waitForTimeout(150);
+          await shot(`${name}-gif-${String(i).padStart(2, '0')}`);
+        }
+        await field.selectOption('split');
+        await view.getByLabel('比較先 B').selectOption('1');
+        await field.selectOption('difference');
+        await expect(view.locator('[data-delta]')).toBeVisible();
+        await shot(name + '-difference');
+        sizes[name + '-view'] = Number(await view.getAttribute('data-source-bytes'));
+        sizes[name + '-open'] = (await heap()) - before;
+        await page.keyboard.press('Escape');
+        await expect(view).toHaveCount(0);
+      }
+      // The detail came from the browser, not from the host's ten-minute pages.
+      expect(asked).toEqual([]);
+      sizes[tag + '-closed'] = (await heap()) - before;
+      await writeFile(info.outputPath('kept-sizes.json'), JSON.stringify(sizes, null, 2));
+      // What the views read is let go of: far less stays than one of them held.
+      expect(sizes[tag + '-closed'] as number).toBeLessThan(
+        (sizes[tag + '-shrink30-view'] as number) / 2,
+      );
+    },
+    /** Everything again after a reload, without one solve. */
+    async restore(data: StepSeriesComparison) {
+      asked.length = 0;
+      await reload();
+      await expect(kept).toContainText('保存済み 12 / 12 段', { timeout: 60000 });
+      await run.getByRole('button', { name: '保存した結果を復元（再求解なし）' }).click();
+      await expect(status).toHaveText('保存した結果を復元（再求解なし）', { timeout: 60000 });
+      expect(asked).toEqual([]);
+      expect(await json()).toEqual(data);
+      await run.scrollIntoViewIfNeeded();
+      await shot('kept-restored');
+      await this.inspect('restored', data);
+    },
+    /** Another solver version makes every stage unusable, by name; deleting leaves none. */
+    async change() {
+      await page.route('**/__cad-versions', async (route) => {
+        const response = await route.fetch();
+        const answer = (await response.json()) as { solver: Record<string, string> };
+        answer.solver.ngsolve = '0.0';
+        await route.fulfill({ response, json: answer });
+      });
+      await reload();
+      await expect(kept).toContainText('解析器の版が変わったため 12 段は使いません', {
+        timeout: 60000,
+      });
+      await expect(
+        run.getByRole('button', { name: '3系列を多段で再解析して安全率を評価' }),
+      ).toBeVisible();
+      await run.scrollIntoViewIfNeeded();
+      await shot('kept-changed');
+      await page.unroute('**/__cad-versions');
+      await run.getByRole('button', { name: '保存した段を削除' }).click();
+      await expect(status).toHaveText('保存した段を削除しました');
+      const left = Object.keys(await stored()).filter((k) => k.startsWith('/__step-series/'));
+      expect(left).toEqual([]);
+      expect(asked).toEqual([]);
+    },
+    solving,
+  };
+  async function press(canvas: Locator, position: { x: number; y: number }) {
+    if (info.project.use.hasTouch) await canvas.tap({ position });
+    else await canvas.click({ position });
+  }
+}

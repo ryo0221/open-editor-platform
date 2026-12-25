@@ -1,16 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SimulationDocument, SimulationStaticStudy } from '@editor-platform/simulation-core';
-import type { Allowables, independentAssessment } from './independent';
+import { stepControlInput, type Allowables, type independentAssessment } from './independent';
+import { ResultWorkspace, type StudyFrame } from './result-workspace';
 import { errorLabels, errorMeasures, type ErrorMeasure, type SeparatedError } from './step-errors';
 import {
   compareStepSeries,
   solveStepSeries,
+  stepSeriesFrames,
   stepSeriesGrid,
+  stepSeriesVariants,
+  type SeriesStages,
   type SeriesSummary,
+  type StepRow,
   type StepSeriesComparison,
   type StepSeriesData,
+  type StepSeriesPost,
   type StepVariant,
 } from './step-series';
+import {
+  seriesStageCount,
+  solverVersions,
+  stepSeriesStore,
+  type KeptStages,
+} from './step-series-store';
+import { storedStudy, type StudyEntry } from './study-archive';
 import { seriesChart, seriesChartSize, seriesKeys, type SeriesKey } from './step-series-chart';
 
 const names: Record<SeriesKey, string> = {
@@ -170,8 +183,17 @@ function Safety({ title, summary }: { title: string; summary: SeriesSummary | un
   );
 }
 
-export function StepSeriesView({ result }: { result: StepSeriesComparison }) {
-  const [chosen, choose] = useState<StepVariant>('shrink30');
+export function StepSeriesView({
+  result,
+  chosen,
+  choose,
+  open,
+}: {
+  result: StepSeriesComparison;
+  chosen: StepVariant;
+  choose: (variant: StepVariant) => void;
+  open?: () => void;
+}) {
   const variant = result.variants.find((v) => v.variant === chosen) ?? result.variants[0];
   if (!variant) return null;
   const series = {
@@ -191,6 +213,11 @@ export function StepSeriesView({ result }: { result: StepSeriesComparison }) {
           ))}
         </select>
       </label>
+      {open && (
+        <button type="button" onClick={open}>
+          最細段の応力・変位・変形を3Dで比較
+        </button>
+      )}
       <div className="step-series-scroll">
         <table className="simulation-levels step-series-safety" aria-label="安全率と判定">
           <thead>
@@ -329,45 +356,162 @@ export function StepSeriesView({ result }: { result: StepSeriesComparison }) {
   );
 }
 
+const mib = (bytes: number) => (bytes / 1024 / 1024).toFixed(1) + ' MiB';
+
 export function StepSeriesPanel({
   doc,
   study,
   values,
+  solved,
   editor,
   post,
 }: {
   doc: SimulationDocument;
   study: SimulationStaticStudy;
   values: Allowables;
+  solved?: StudyEntry;
   editor: ReturnType<typeof independentAssessment>;
-  post: (path: 'variant' | 'audit', data: unknown, signal: AbortSignal) => Promise<unknown>;
+  post: StepSeriesPost;
 }) {
   const [data, save] = useState<StepSeriesData>();
   const [status, tell] = useState('');
   const [busy, work] = useState(false);
+  const [kept, keep] = useState<KeptStages & { bytes: number }>();
+  const [unsaved, warn] = useState('');
+  const [frames, view] = useState<StudyFrame[]>();
+  const [chosen, choose] = useState<StepVariant>('shrink30');
   const job = useRef<AbortController | undefined>(undefined);
-  useEffect(() => () => job.current?.abort(), []);
-  const start = async () => {
+  const [store] = useState(() => stepSeriesStore(doc, study.id));
+
+  /** What is kept and still valid. The STEP service is asked only when something is kept. */
+  const look = async (signal: AbortSignal) => {
+    const input = stepControlInput(editor);
+    const versions = solverVersions(await post('versions', {}, signal));
+    const found = await store.load(input, versions);
+    signal.throwIfAborted();
+    return { input, versions, found };
+  };
+  const show = async (found: KeptStages) => keep({ ...found, bytes: await store.bytes() });
+  useEffect(() => {
     const mine = new AbortController();
     job.current = mine;
+    void (async () => {
+      try {
+        if (!(await store.any()) || mine.signal.aborted) return;
+        const { found } = await look(mine.signal);
+        if (job.current === mine) await show(found);
+      } catch (e) {
+        if (job.current === mine && !mine.signal.aborted)
+          tell('保存した段は使いません：' + (e instanceof Error ? e.message : '確認できません'));
+      }
+    })();
+    return () => job.current?.abort();
+    // The panel is mounted anew for every document it is given (`key` in independent-panel).
+  }, []);
+
+  const start = async (fresh: boolean) => {
+    job.current?.abort();
+    const mine = new AbortController();
+    job.current = mine;
+    const mineStill = () => job.current === mine;
     save(undefined);
+    view(undefined);
+    warn('');
     work(true);
+    let stages: SeriesStages | undefined;
     try {
-      const solved = await solveStepSeries(post, editor, mine.signal, (text) => {
-        if (job.current === mine) tell(text);
-      });
-      if (job.current !== mine || mine.signal.aborted) return;
-      save(solved);
-      tell('3系列の解析完了');
+      if (fresh) await store.clear();
+      try {
+        const { input, versions, found } = await look(mine.signal);
+        if (!mineStill()) return;
+        stages = store.stages(input, versions, found, (reason) => mineStill() && warn(reason));
+        if (solved)
+          await store.base
+            .put(storedStudy(solved))
+            .catch((e: Error) => mineStill() && warn(e.message));
+      } catch (e) {
+        mine.signal.throwIfAborted();
+        // Without the versions a kept stage could not be checked later: solve, keep nothing.
+        warn(e instanceof Error ? e.message : '保存先を開けません');
+      }
+      let posted = 0;
+      const answer = await solveStepSeries(
+        (...request) => {
+          posted++;
+          return post(...request);
+        },
+        editor,
+        mine.signal,
+        (text) => mineStill() && tell(text),
+        stages,
+      );
+      if (!mineStill() || mine.signal.aborted) return;
+      save(answer);
+      tell(posted ? '3系列の解析完了' : '保存した結果を復元（再求解なし）');
     } catch (e) {
-      if (job.current === mine)
+      if (mineStill())
         tell(
           mine.signal.aborted
             ? '3系列の解析を中止'
             : '3系列の解析に失敗。判定保留：' + (e instanceof Error ? e.message : '応答なし'),
         );
     } finally {
-      if (job.current === mine) work(false);
+      if (mineStill()) {
+        work(false);
+        try {
+          if (stages) await show((await look(new AbortController().signal)).found);
+        } catch {
+          keep(undefined);
+        }
+      }
+    }
+  };
+  const discard = async () => {
+    try {
+      await store.clear();
+      keep(undefined);
+      view(undefined);
+      tell('保存した段を削除しました');
+    } catch (e) {
+      tell(e instanceof Error ? e.message : '削除できません');
+    }
+  };
+  /** Reads the skins of one comparison; closing the view lets go of them. */
+  const open = async () => {
+    if (!data) return;
+    const finest = (rows: StepRow[]) => rows.at(-1);
+    const base = finest(data.reference.rows);
+    const { limitMm, balanced } = stepSeriesVariants[chosen];
+    const moved = base?.trials?.find(
+      (t) => !t.error && !t.shear && t.limit === limitMm && !!t.balanced === balanced,
+    );
+    const own = finest(data.variants.find((v) => v.variant === chosen)?.series.rows ?? []);
+    tell('3D表示を準備中');
+    try {
+      const [reference, sensitivity, independent] = await Promise.all([
+        store.skin('reference', 'own', base),
+        store.skin('reference', chosen, moved),
+        store.skin(chosen, 'own', own),
+      ]);
+      const next = stepSeriesFrames(doc, study.id, data, values, chosen, {
+        reference: reference?.source,
+        sensitivity: sensitivity?.source,
+        independent: independent?.source,
+      });
+      const details = new Map(
+        [reference, sensitivity, independent].flatMap((s) =>
+          s?.detail ? [[s.source.sampling.frameId, s.detail] as const] : [],
+        ),
+      );
+      if (!reference || !independent || next.length < 2) throw Error('表面のデータがありません');
+      view(next.map((f) => ({ ...f, detail: details.get(f.mesh) })));
+      tell('');
+    } catch (e) {
+      tell(
+        '3D表示なし：' +
+          (e instanceof Error ? e.message : '読み込めません') +
+          '。最初から解析し直すと取得できます',
+      );
     }
   };
   let result: StepSeriesComparison | undefined;
@@ -377,27 +521,80 @@ export function StepSeriesPanel({
   } catch (e) {
     problem = e instanceof Error ? e.message : '応答を確認できません';
   }
+  const usable = kept?.rows.size ?? 0;
+  const rest = seriesStageCount - usable;
   return (
     <section className="step-series-run">
       <p>
         基準・横収縮0.3 mm・体積補償0.3 mm のSTEPを、それぞれ独立に{' '}
         {stepSeriesGrid.map((g) => g.size).join(' / ')} mm
-        で切り直し、三次変位で解きます。収束と誤差が確認できた場合だけ安全率を出します。
+        で切り直し、三次変位で解きます。収束と誤差が確認できた場合だけ安全率を出します。終わった段はこのブラウザに保存し、次は残りだけを解きます。
       </p>
       {busy ? (
         <button type="button" onClick={() => job.current?.abort()}>
           3系列の解析を中止
         </button>
       ) : (
-        <button type="button" onClick={() => void start()}>
-          3系列を多段で再解析して安全率を評価
-        </button>
+        <>
+          {!(data && !rest) && (
+            <button type="button" onClick={() => void start(false)}>
+              {!usable
+                ? '3系列を多段で再解析して安全率を評価'
+                : rest
+                  ? `続きから解析（残り ${rest} 段）`
+                  : '保存した結果を復元（再求解なし）'}
+            </button>
+          )}
+          {usable > 0 && (
+            <button type="button" onClick={() => void start(true)}>
+              最初から解析し直す
+            </button>
+          )}
+          {!!kept?.bytes && (
+            <button type="button" onClick={() => void discard()}>
+              保存した段を削除
+            </button>
+          )}
+        </>
+      )}
+      {!busy && !!kept?.bytes && (
+        <p className="step-series-kept">
+          保存済み {usable} / {seriesStageCount} 段 · {mib(kept.bytes)}
+          {kept.changed.length > 0 && (
+            <>
+              {' '}
+              · {kept.changed.join('・')}が変わったため {kept.found - usable} 段は使いません
+            </>
+          )}
+          {kept.damaged > 0 && <> · 壊れた保存 {kept.damaged} 件は使いません</>}
+        </p>
       )}
       <p role="status" className="step-series-status">
         {status}
       </p>
+      {unsaved && <p>この結果の一部は保存していません：{unsaved}</p>}
       {problem && <p>判定保留：{problem}</p>}
-      {result && <StepSeriesView result={result} />}
+      {result && (
+        <StepSeriesView
+          result={result}
+          chosen={chosen}
+          choose={choose}
+          open={busy ? undefined : () => void open()}
+        />
+      )}
+      {frames && (
+        <ResultWorkspace
+          name={
+            '3系列の最細段 · ' +
+            stepSeriesVariants[chosen].label +
+            ' · ' +
+            frames[0]!.force.toFixed(0) +
+            ' N'
+          }
+          frames={frames}
+          close={() => view(undefined)}
+        />
+      )}
     </section>
   );
 }
