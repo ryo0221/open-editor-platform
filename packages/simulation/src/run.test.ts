@@ -5,6 +5,7 @@ import { convergenceLevelSettings } from '@editor-platform/simulation-core';
 import { boxTetMesh, solveThermal } from '@editor-platform/geometry-fem';
 import {
   levelFaceSizes,
+  meshOptimizeRetries,
   meshRetries,
   meshRetrySettings,
   meshWithinShapeLimits,
@@ -307,6 +308,22 @@ describe('a mesh below the shape limits is made again before the run stops on it
     const once: unknown[] = [];
     meshWithinShapeLimits(report(true), (retry) => (once.push(retry), report(false)));
     expect(once).toEqual([meshRetries[0]]);
+  });
+
+  it('tries only the retries it is given', () => {
+    // The run gives the optimisation retries first and the slower growth later (after its older
+    // answers to a failing mesh): neither call tries the other's.
+    expect(meshOptimizeRetries).toBe(2);
+    const tried: unknown[] = [];
+    const first = report(true);
+    const again = (retry: unknown) => (tried.push(retry), report(true));
+    expect(meshWithinShapeLimits(first, again, meshRetries.slice(0, meshOptimizeRetries))).toBe(
+      first,
+    );
+    expect(tried).toEqual(meshRetries.slice(0, 2));
+    tried.length = 0;
+    meshWithinShapeLimits(first, again, meshRetries.slice(meshOptimizeRetries));
+    expect(tried).toEqual(meshRetries.slice(2));
   });
 
   it('retries with more optimisation first, then with a slower growth of the same sizes', () => {

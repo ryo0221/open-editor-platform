@@ -237,6 +237,10 @@ export type RunFailureCode =
  * optimisation passes first; then, with the most passes, a slower growth of the element size
  * away from the surface (`gradingExcess` scales the growth ratio's part over 1: 2 becomes 1.7,
  * then 1.5). The size, the smallest size and the surface stay as they are.
+ *
+ * The first `meshOptimizeRetries` of them come right after the first mesh. The rest come only
+ * after the run's older answers to a failing mesh (the seeded surface of an imported body, the
+ * facet remesh of a facet solid) have had their turn, so a run those answer keeps its mesh.
  */
 export interface MeshRetry {
   optimizeSteps: number;
@@ -248,6 +252,7 @@ export const meshRetries: readonly MeshRetry[] = Object.freeze([
   { optimizeSteps: 10, gradingExcess: 0.7 },
   { optimizeSteps: 10, gradingExcess: 0.5 },
 ]);
+export const meshOptimizeRetries = 2;
 /** The mesher's settings for a retry of `sizing`. */
 export const meshRetrySettings = (sizing: MesherSettings, retry: MeshRetry): MesherSettings => ({
   ...sizing,
@@ -275,9 +280,10 @@ export const meshPassesShapeLimits = (r: MeshReport) =>
 export function meshWithinShapeLimits(
   first: MeshReport,
   again: (retry: MeshRetry) => MeshReport,
+  retries: readonly MeshRetry[] = meshRetries,
 ): MeshReport {
   if (meshPassesShapeLimits(first)) return first;
-  for (const retry of meshRetries) {
+  for (const retry of retries) {
     let next: MeshReport;
     try {
       next = again(retry);
@@ -995,34 +1001,11 @@ export async function runStudy(
       }
       let original = conditioned ? undefined : (exact ?? env.mesh(surface, sizing));
       if (original && !exact) {
-        original = meshWithinShapeLimits(original, (retry) =>
-          env.mesh(surface, meshRetrySettings(sizing, retry)),
+        original = meshWithinShapeLimits(
+          original,
+          (retry) => env.mesh(surface, meshRetrySettings(sizing, retry)),
+          meshRetries.slice(0, meshOptimizeRetries),
         );
-        // #343: every mesh on this surface failed. The surface is asked for once more, with the
-        // graded splitting leaving edges that are barely over their size (on a hole's wall that
-        // splitting alone puts a point beside the cylinder's seam, and the flat triangle there
-        // makes flat elements whatever the volume mesher does). Used only if its mesh passes.
-        if (!meshPassesShapeLimits(original) && surfaceRequest.minEdgeMm !== undefined) {
-          const even = await env.surface(cad, {
-            ...(seedImported ? seededRequest : surfaceRequest),
-            gradedSlack: surfaceRetryGradedSlack,
-          });
-          if ('surface' in even && sameTable(even.surface.bodyTopology, table)) {
-            const evenSurface = even.surface;
-            let remade: MeshReport | undefined;
-            try {
-              remade = meshWithinShapeLimits(env.mesh(evenSurface, sizing), (retry) =>
-                env.mesh(evenSurface, meshRetrySettings(sizing, retry)),
-              );
-            } catch {
-              // The first surface's mesh stays, and the run stops on it.
-            }
-            if (remade && meshPassesShapeLimits(remade)) {
-              surface = evenSurface;
-              original = remade;
-            }
-          }
-        }
       }
       // Long fillet strips can turn a dense fan of boundary points into slivers.
       // Rebuild the surface on the same BRep and retain the chord and size limits.
@@ -1094,6 +1077,41 @@ export async function runStudy(
             );
           } catch (e) {
             return failed('mesh-quality', 'facet remesh: ' + (e as Error).message, level);
+          }
+        }
+      }
+      if (!conditioned && original && !exact && !meshPassesShapeLimits(original)) {
+        // #343: more passes did not help and nothing above took the mesh over. The same sizes
+        // with a slower growth are tried on this surface.
+        const here = surface;
+        original = meshWithinShapeLimits(
+          original,
+          (retry) => env.mesh(here, meshRetrySettings(sizing, retry)),
+          meshRetries.slice(meshOptimizeRetries),
+        );
+        // Every mesh on this surface failed. The surface is asked for once more, with the graded
+        // splitting leaving edges that are barely over their size (on a hole's wall that
+        // splitting alone puts a point beside the cylinder's seam, and the flat triangle there
+        // makes flat elements whatever the volume mesher does). Used only if its mesh passes.
+        if (!meshPassesShapeLimits(original) && surfaceRequest.minEdgeMm !== undefined) {
+          const even = await env.surface(cad, {
+            ...(seedImported ? seededRequest : surfaceRequest),
+            gradedSlack: surfaceRetryGradedSlack,
+          });
+          if ('surface' in even && sameTable(even.surface.bodyTopology, table)) {
+            const evenSurface = even.surface;
+            let remade: MeshReport | undefined;
+            try {
+              remade = meshWithinShapeLimits(env.mesh(evenSurface, sizing), (retry) =>
+                env.mesh(evenSurface, meshRetrySettings(sizing, retry)),
+              );
+            } catch {
+              // The first surface's mesh stays, and the run stops on it.
+            }
+            if (remade && meshPassesShapeLimits(remade)) {
+              surface = evenSurface;
+              original = remade;
+            }
           }
         }
       }
