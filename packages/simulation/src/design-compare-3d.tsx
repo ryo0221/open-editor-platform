@@ -1,3 +1,4 @@
+import { ResultViewControls, useResultView } from './result-view';
 /**
  * Two generations of a design record in 3D, side by side (docs/autonomous-design/
  * comparison-history-design.md, 2世代の3D比較): one camera and one scale for both panes, one
@@ -131,18 +132,20 @@ export function DesignCompare3D({
   const [ownScale, setOwnScale] = useState<number>();
   const scale = mode.deforms ? (ownScale ?? auto) : 0;
   const range = scalar ? sharedRange(fields, scalar.id) : undefined;
+  const participants = useMemo(() => fields, [fields[0], fields[1]]);
+  const settings = useResultView(participants, !!scalar && !!range);
   const shown = useMemo(
     () =>
       panes.map((p, i) => {
         const f = fields[i];
         // The shape itself in shape mode, and for a side that has no result to colour.
         if (f && scalar && range) {
-          const display = resultDisplay(f, scalar.id, scale, range);
+          const display = resultDisplay(f, scalar.id, scale, range, settings.section);
           return { mesh: display.mesh, colors: display.colors };
         }
         return p?.shape && !isMissing(p.shape) ? { mesh: p.shape, colors: undefined } : undefined;
       }),
-    [panes[0], panes[1], scalar?.id, scale, range?.[0], range?.[1]],
+    [panes[0], panes[1], scalar?.id, scale, range?.[0], range?.[1], settings.section],
   );
 
   // One camera for both panes. It is fitted once, to both shapes; other generations keep it.
@@ -208,6 +211,7 @@ export function DesignCompare3D({
               <SimulationViewport
                 label={`${side.generationId} の3D`}
                 mesh={shown[i]?.mesh}
+                opacity={settings.opacity / 100}
                 colors={shown[i]?.colors}
                 marks={noMarks}
                 picking={false}
@@ -238,6 +242,12 @@ export function DesignCompare3D({
           </label>
         ))}
       </div>
+      {scalar && range && (
+        <details>
+          <summary>断面・透過</summary>
+          <ResultViewControls view={settings} surfaceOnly={fields.some((f) => !f?.tets.length)} />
+        </details>
+      )}
       {mixed && (
         <p className="simulation-note" role="note">
           2世代の荷重条件が異なるため、形状だけを比べます。

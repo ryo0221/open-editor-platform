@@ -2031,6 +2031,7 @@ export function SimulationSurface({
           >
             <SimulationViewport
               mesh={resultShown ? display.shown!.mesh : ok?.mesh}
+              opacity={resultShown ? display.settings.opacity / 100 : 1}
               colors={resultShown ? display.shown!.colors : undefined}
               outline={!(resultShown && !imported && runFields?.kind === 'shower')}
               color={resultShown ? undefined : ok?.color}

@@ -1,3 +1,4 @@
+import { ResultViewControls, useResultView } from './result-view';
 /**
  * R3e-4c/4d: running a study from the Surface and looking at a result (docs/cad/r3-analysis.md,
  * 代表操作3・4): progress and cancel, the state with its reasons and each level's size and
@@ -20,7 +21,6 @@ import {
   resultGradient,
   resultVtu,
   scalarRange,
-  type ResultSection,
   type ResultSource,
   type ResultTimeline,
   transientTime,
@@ -29,17 +29,25 @@ import {
 /** How the Host runs a study (its own Worker); `unavailable` says why it cannot here. */
 export interface SimulationRunner {
   supportsIndependent?: boolean;
-  assembly?: (id:string,data:unknown,signal:AbortSignal)=>Promise<unknown>;
-  wallCheck?: (part: number, data: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>;
-  cadControl?: (path:'variant'|'audit'|'interface',data:unknown,signal:AbortSignal)=>Promise<unknown>;
+  assembly?: (id: string, data: unknown, signal: AbortSignal) => Promise<unknown>;
+  wallCheck?: (
+    part: number,
+    data: Record<string, unknown>,
+    signal: AbortSignal,
+  ) => Promise<unknown>;
+  cadControl?: (
+    path: 'variant' | 'audit' | 'interface',
+    data: unknown,
+    signal: AbortSignal,
+  ) => Promise<unknown>;
   stepSolve?: (
     id: string,
     progress: (p: RunProgress) => void,
     signal: AbortSignal,
     compare?: boolean,
-    refineFixedRim?:boolean,
-    sweepX?:boolean,
-    collar?:number,
+    refineFixedRim?: boolean,
+    sweepX?: boolean,
+    collar?: number,
   ) => Promise<StudyRun>;
   unavailable?: string;
   /** The kernel, mesher and solver builds a run would use now, when they are known. */
@@ -107,10 +115,9 @@ export const fmt = (v: number | undefined) =>
 export function useResultDisplay(source: ResultSource | undefined) {
   const [chosen, setField] = useState<string>('von-mises');
   const [scaleText, setScaleText] = useState<string>('auto');
-  const [chosenSection, setSection] = useState<{ axis: 0 | 1 | 2; at: number } | undefined>();
-  // R3i-5: a shell's midsurface (no tetrahedra) has no inside to cut: a section chosen on a solid
-  // result is not applied to it (and comes back for the next solid one).
-  const section = source && source.tets.length > 0 ? chosenSection : undefined;
+  const sources = useMemo(() => [source], [source]);
+  const settings = useResultView(sources, !!source?.tets.length);
+  const section = settings.section;
   const field = source?.scalars.some((s) => s.id === chosen)
     ? chosen
     : (source?.scalars[0]?.id ?? chosen);
@@ -146,20 +153,11 @@ export function useResultDisplay(source: ResultSource | undefined) {
   );
   const setRangeEnd = (which: 'low' | 'high', text: string) =>
     setLimits({ ...ends, field, [which]: text.trim() || 'auto' });
-  /** The section's plane in mm, from its place between the bounds (0–1). */
-  const cut: ResultSection | undefined =
-    section && bounds
-      ? {
-          axis: section.axis,
-          offset:
-            bounds.lo[section.axis]! +
-            (bounds.hi[section.axis]! - bounds.lo[section.axis]!) * section.at,
-        }
-      : undefined;
+  const cut = section;
   const shown = useMemo(
     () => (source ? resultDisplay(source, field, scale, range, cut) : undefined),
     // `cut` is derived from `section` and `bounds`.
-    [source, field, scale, range, cut?.axis, cut?.offset],
+    [source, field, scale, range, cut],
   );
   // VS4c: a browser wind tunnel's streamlines and a section of its flow speed.
   const [streamlinesOn, setStreamlines] = useState(true);
@@ -203,7 +201,7 @@ export function useResultDisplay(source: ResultSource | undefined) {
     rangeRefused,
     setRangeEnd,
     section,
-    setSection,
+    settings,
     cut,
     shown,
     streamlinesOn,
@@ -664,51 +662,7 @@ export function ResultPanel({
               />
             </label>
           )}
-          {/* A shell's midsurface has no inside to cut. */}
-          {source.tets.length > 0 && (
-            <label className="simulation-field">
-              <span>Section</span>
-              <select
-                aria-label="Section axis"
-                value={display.section ? String(display.section.axis) : 'none'}
-                onChange={(e) =>
-                  display.setSection(
-                    e.target.value === 'none'
-                      ? undefined
-                      : {
-                          axis: Number(e.target.value) as 0 | 1 | 2,
-                          at: display.section?.at ?? 0.5,
-                        },
-                  )
-                }
-              >
-                <option value="none">None</option>
-                {axes.map((a, i) => (
-                  <option key={a} value={i}>
-                    Cut along {a}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {display.section && source.tets.length > 0 && (
-            <label className="simulation-field">
-              <span>
-                Section place <small>{fmt(display.cut?.offset ?? 0)} mm</small>
-              </span>
-              <input
-                aria-label="Section place"
-                type="range"
-                min={0}
-                max={1}
-                step={0.01}
-                value={display.section.at}
-                onChange={(e) =>
-                  display.setSection({ axis: display.section!.axis, at: Number(e.target.value) })
-                }
-              />
-            </label>
-          )}
+          <ResultViewControls view={display.settings} english />
           {source.aero?.flow && (
             <>
               <label className="simulation-field">

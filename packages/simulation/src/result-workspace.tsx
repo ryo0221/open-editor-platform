@@ -1,3 +1,4 @@
+import { ResultViewControls, useResultView } from './result-view';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SimulationViewport } from './viewport';
 import {
@@ -7,7 +8,7 @@ import {
   sharedRange,
   type SharedView,
 } from './design-view';
-import { resultBounds, resultDisplay, resultGradient, type ResultSource } from './results';
+import { resultDisplay, resultGradient, type ResultSource } from './results';
 import './result-workspace.css';
 
 type Peak = { at: readonly number[]; value: number };
@@ -39,10 +40,6 @@ export function ResultWorkspace({
   const [index, choose] = useState(frames.length - 1);
   const [field, select] = useState('displacement');
   const lastSize = useRef<[number, number]>([0, 0]);
-  const [axis, cut] = useState<0 | 1 | 2 | undefined>();
-  const [percent, slide] = useState(50);
-  const [reverse, flip] = useState(false);
-  const [opacity, fade] = useState(100);
   const [controls, showControls] = useState(false);
   const [shape, showShape] = useState(false);
   const [detail, expand] = useState(false);
@@ -52,18 +49,8 @@ export function ResultWorkspace({
   const peak = frame.peaks[field];
   const sources = useMemo(() => frames.map((f) => f.source), [frames]);
   const range = useMemo(() => sharedRange(sources, field)!, [sources, field]);
-  const bounds = useMemo(() => resultBounds(frame.source), [frame.source]);
-  const section = useMemo(
-    () =>
-      axis === undefined
-        ? undefined
-        : {
-            axis,
-            offset: bounds.lo[axis] + ((bounds.hi[axis] - bounds.lo[axis]) * percent) / 100,
-            reverse,
-          },
-    [bounds, axis, percent, reverse],
-  );
+  const settings = useResultView(sources);
+  const { axis, opacity, section, reverse } = settings;
   const clipped = section && (peak.at[section.axis] - section.offset) * (reverse ? -1 : 1) > 0;
   const display = useMemo(
     () => resultDisplay(frame.source, field, 0, range, section),
@@ -197,57 +184,7 @@ export function ResultWorkspace({
         )}
         {controls && (
           <div className="cae-cut">
-            <label>
-              断面軸{' '}
-              <select
-                value={axis ?? ''}
-                onChange={(e) =>
-                  cut(e.target.value === '' ? undefined : (Number(e.target.value) as 0 | 1 | 2))
-                }
-              >
-                <option value="">解除</option>
-                {['X', 'Y', 'Z'].map((a, i) => (
-                  <option key={a} value={i}>
-                    {a}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {section && (
-              <>
-                <label>
-                  位置 {section.offset.toFixed(2)} mm{' '}
-                  <input
-                    aria-label="断面位置"
-                    type="range"
-                    min="1"
-                    max="99"
-                    value={percent}
-                    onChange={(e) => slide(+e.target.value)}
-                  />
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={reverse}
-                    onChange={(e) => flip(e.target.checked)}
-                  />
-                  反転
-                </label>
-                <small>外表面のみ · 切断面は未評価</small>
-              </>
-            )}
-            <label>
-              透過率 {100 - opacity}%{' '}
-              <input
-                aria-label="透過率"
-                type="range"
-                min="0"
-                max="90"
-                value={100 - opacity}
-                onChange={(e) => fade(100 - Number(e.target.value))}
-              />
-            </label>
+            <ResultViewControls view={settings} surfaceOnly />
             <label>
               <input
                 type="checkbox"
@@ -259,10 +196,7 @@ export function ResultWorkspace({
             <button
               type="button"
               onClick={() => {
-                cut(undefined);
-                flip(false);
-                slide(50);
-                fade(100);
+                settings.reset();
                 showShape(false);
                 showControls(false);
               }}

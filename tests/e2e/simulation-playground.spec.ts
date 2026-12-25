@@ -1,3 +1,4 @@
+import {viewportPixels} from './viewport-pixels';
 import { inspectWorkspace } from './analysis-workspace';
 import {
   applyCadOperation,
@@ -1580,34 +1581,8 @@ test('analyse a second body with the first and pick a face on it (FE100, R3j-6a)
 
 /** Pixels of the analysis view whose red (0), green (1) or blue (2) channel stands out. */
 async function viewHuePixels(page: Page, channel: 0 | 1 | 2, checkEdges = false) {
-  const png = await page.locator('.simulation-viewport canvas').first().screenshot();
-  return page.evaluate(
-    async ({ data, channel, checkEdges }) => {
-      const blob = await (await fetch(`data:image/png;base64,${data}`)).blob();
-      const bitmap = await createImageBitmap(blob);
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-      const g = canvas.getContext('2d')!;
-      g.drawImage(bitmap, 0, 0);
-      const px = g.getImageData(0, 0, bitmap.width, bitmap.height).data;
-      let n = 0;
-      for (let i = 0; i < px.length; i += 4) {
-        const c = [px[i]!, px[i + 1]!, px[i + 2]!];
-        const others = c.filter((_, k) => k !== channel);
-        if (others.every((o) => c[channel]! > o + 60)) {
-          const x = (i / 4) % bitmap.width,
-            y = Math.floor(i / 4 / bitmap.width);
-          if (
-            checkEdges &&
-            (x === 0 || y === 0 || x === bitmap.width - 1 || y === bitmap.height - 1)
-          )
-            return -1;
-          n++;
-        }
-      }
-      return n;
-    },
-    { data: png.toString('base64'), channel, checkEdges },
-  );
+  const { count, edge } = await viewportPixels(page.locator('.simulation-viewport canvas').first(), channel);
+  return checkEdges && edge === 0 ? -1 : count;
 }
 
 // CR0c (docs/cad/car-design.md S6/E8): the bodies are drawn in their CAD colours (their paint)
