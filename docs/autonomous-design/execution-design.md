@@ -379,6 +379,19 @@ B1 の合成例は既存の平板（`simulationFixture`、設計変数は幅と�
 - 写しの `seed`・`samples`・`rounds` が既存の `checkBase` を通る。収束指標に変位かミーゼスが無い解析版は確認で止まる。
 - `toOptimizationStudy` の写しが既存の `createOptimizationArtifact`・`prepareOptimization` の検査を通る（実カーネルの試験で確認、§5.4）。
 
+### 2.11 記録の更新（Host の共通の入口）
+
+設計記録を書く経路（要求の編集・確認、抽出の応答、実行の開始・結果・停止、提案、手入力の世代、再評価、却下、採用の記録、記録ファイルの読み込み）は、すべて Playground の `design-requirement.ts` の次の 2 つを通る。画面ごとの照合は持たない。
+
+- `saveDesignRecord(ports, next, from)`: `next` を作った元の記録 `from` を必ず渡す。保存してある記録が `from` と同じ内容でなければ書かずに `false` を返す（記録がまだ無いところへの最初の保存は `from` が `undefined`）。版を作っている間に権限や解析の記録が変わったときも書かない。
+- `updateDesignRecord(ports, change)`: 書く時点の記録に `change` を当てる。版を作っている間に記録が動いたら、動いた後の記録に当て直す（3 回まで）。`change` が `undefined` を返せば何も書かない。結果は `saved`・`unchanged`・`declined`・`not-saved`。
+
+時間のかかる処理（抽出、形状の検査、解析、採用の CAD 保存）の応答は、頼んだ時点の記録と照らしてから使う。
+
+- 記録の全体が同じかは `sameDesignRecord`、要求（要求・設計変数・保護参照）が同じかは `sameDesignRequirement`。
+- 要求の抽出の応答は、頼んだ後に要求が編集・確認・読み込みで変わっていたら取り込まない。パネルが置き換わった後（読み込み）の応答も取り込まない。世代・評価・判断が増えただけなら取り込み、確認は書く時点の記録から外す。
+- Undo・Redo は設計記録の版を戻さない（CAD の下書きだけ）。採用の基準は `adoptionBasis` が下書きと照らす。
+
 ## 3. 要求の抽出と確認（#304）
 
 ### 3.1 流れ
@@ -598,7 +611,10 @@ Host が持つ体積: 採用の判定（§2.6）が質量を確かめる体積�
 ### 6.2 提案器の実装（Playground）
 
 - `ai`: 同一オリジンのHostサービス経由でモデルを呼ぶ。モデルは既存のHost設定から選び、特定のモデルに固定しない。鍵はサーバー側だけに置き、ブラウザーに渡さない。未設定なら使えない。出所の名前を `proposer` に残す。抽出器（§3.1）も同じ経路。
-  B5 の時点の Playground には AI を呼ぶ Host サービスが無いので、`ai` は選べるが「使えない」と理由を示し、実行できない（`DesignRunPanel` の `proposers` で Host が差し替える）。
+  Playground では開発サーバーの Host サービス `scripts/dev/design-ai-host.mjs`（`/__design-ai`）がこれを担う。接続は1つで、要求の抽出（`extract`）と再設計の提案（`propose`）の両方が同じ接続を通る。接続先とモデルはサーバーの環境変数で決める（`DESIGN_AI_PROVIDER`、`DESIGN_AI_MODEL`。鍵は提供元の SDK がサーバーの環境から読む）。問い合わせ文と応答の形（JSON Schema）はサーバー側（`design-ai-prompts.mjs`）に置き、ブラウザーは課題とデータだけを送る。受け付けるのは、このサーバーのページからの、この機械からの要求だけで、1 回に 1 件、サーバーごとの呼び出し回数の上限（`DESIGN_AI_MAX_CALLS`）がある。提供元のエラーは短い符号だけを返す。
+  画面側（`apps/playground/src/simulation/design-ai.ts`）は応答を信頼しないデータとして渡す。抽出では、モデルは位置ではなく原文の引用を返し、原文にちょうど1回ある引用だけを位置にして `parseRequirementDraft` に渡す（原文に無い値は「未確定」に残る）。提案では、未達の制約は親の実測から入れ、モデルの申告は使わない。その後 `validateProposal` が検査する。
+  `DESIGN_AI_PROVIDER=recorded` は保存した応答を順に返す接続で、モデルを呼ばない。画面でも記録でも「記録の再生」（`proposer` は `recorded:<名前>`）と示し、AI の提案（`ai:<提供元>/<モデル>`）と分ける。
+  サービスが未設定・鍵なしのとき、また静的ビルドでは、`ai` は選べるが「使えない」と理由を示し、実行できない（`DesignRunPanel` の `proposers` と `DesignRequirementPanel` の `extractors` に Host が渡す。`useDesignAiOptions`）。
 - `rule`: AIを使わない規則の提案器。`origin: 'rule-proposal'` で、AIの案とは表示を分ける。決定的で、同じ記録からは同じ案を出す。
   - 最初の1歩（現在の評価がある世代が1つだけ）: 親が未達なら全設計変数を範囲の幅の25%だけ増やし、親が適合なら全設計変数を幅の12.5%だけ減らす（範囲の端で止める。動かせる変数が無ければ提案なし）。
   - 2歩目以降: 直前の2世代の寸法と実測値の差から、未達の制約を満たす（適合後は質量を減らす）向きに比例で動かす。差が無く比例を取れない変数は、最初の1歩と同じ幅で動かす。

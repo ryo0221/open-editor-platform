@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useRef, useState, useMemo } from 'react';
 import {
   confirmDesignRequirement,
   draftFromRequirement,
@@ -26,6 +26,8 @@ import {
   designVariableChoices,
   faceLabel,
   recordWithRequirement,
+  sameDesignRequirement,
+  type DesignRecordUpdate,
 } from './design-requirement';
 
 /** U3: synthetic test values in the likeness of A6061-T6. Not a real stock's guaranteed values. */
@@ -41,7 +43,16 @@ export const syntheticA6061 = Object.freeze({
 const kinds = { missing: '不足', conflict: '矛盾', ambiguous: '曖昧' } as const;
 const metrics = { 'max-displacement': '最大変位', 'yield-safety-factor': '降伏安全率' } as const;
 /** The extractors this Host offers. Each one's output goes through `parseRequirementDraft`. */
-const defaultExtractors: Record<string, { label: string; extract: RequirementExtractor }> = {
+export type RequirementExtractorOptions = Record<
+  string,
+  {
+    label: string;
+    extract: RequirementExtractor;
+    /** Why it cannot be used here. It is shown; no other reader takes its place. */
+    unavailable?: string;
+  }
+>;
+export const defaultExtractors: RequirementExtractorOptions = {
   rule: { label: '規則（AIを使わない）', extract: ruleRequirementExtractor() },
 };
 
@@ -117,7 +128,9 @@ export function DesignRequirementPanel({
   base,
   study,
   stored,
+  load,
   save,
+  update,
   extractors = defaultExtractors,
 }: {
   base: OptimizationBase;
@@ -125,8 +138,15 @@ export function DesignRequirementPanel({
   /** The saved design record of this analysis, if any. */
   stored: DesignRecord | undefined;
   /** Keeps `record` as the next version of the design record. False when it was not saved. */
-  save(record: DesignRecord): Promise<boolean>;
-  extractors?: typeof defaultExtractors;
+  /** The saved record as it is now, whatever this panel was last drawn with. */
+  load(): DesignRecord | undefined;
+  /** Saves `record` when the stored record is still `from` (the Host's one save). */
+  save(record: DesignRecord, from: DesignRecord | undefined): Promise<boolean>;
+  /** Changes the record as it is at the write (the Host's one update). */
+  update(
+    change: (latest: DesignRecord | undefined) => DesignRecord | undefined,
+  ): Promise<DesignRecordUpdate>;
+  extractors?: RequirementExtractorOptions;
 }) {
   const [draft, setDraft] = useState<RequirementDraft>(() =>
     stored ? draftFromRequirement(stored.requirement) : emptyRequirementDraft(''),
@@ -182,16 +202,37 @@ export function DesignRequirementPanel({
       (!!candidate &&
         requirementHash(candidate) === stored.requirement.confirmation?.requirementHash));
 
+  // An answer may come after this panel was replaced (an import): it is then nobody's.
+  const alive = useRef(true);
+  useEffect(
+    () => () => {
+      alive.current = false;
+    },
+    [],
+  );
   // Every edit goes through here: a confirmed requirement stops being one before the edit shows.
+  // The confirmation is taken off the record as it is at the write (the Host's `update`), so what
+  // other tabs added meanwhile (generations, evaluations, decisions) stays.
   const edit = (change: () => void) => {
     change();
     setTouched(true);
     setMessage('');
-    if (stored && isDesignRequirementConfirmed(stored) && !busy) {
+    const now = load();
+    if (now && isDesignRequirementConfirmed(now) && !busy) {
       setBusy(true);
-      void save(updateDesignRequirement(stored, {}))
-        .then((ok) =>
-          setMessage(ok ? '編集したので確認を外しました。' : '確認を外せませんでした。'),
+      void update((latest) =>
+        latest && isDesignRequirementConfirmed(latest)
+          ? updateDesignRequirement(latest, {})
+          : undefined,
+      )
+        .then((done) =>
+          setMessage(
+            done === 'saved'
+              ? '編集したので確認を外しました。'
+              : done === 'not-saved'
+                ? '確認を外せませんでした。'
+                : '',
+          ),
         )
         .finally(() => setBusy(false));
     }
@@ -208,11 +249,16 @@ export function DesignRequirementPanel({
     setBusy(true);
     setMessage('');
     const text = draft.sourceText;
+    // What the reading was asked for. An answer is taken only into the same requirement: one
+    // that was edited, confirmed again or imported meanwhile keeps what it has.
+    const asked = load();
+    const stale = () => !alive.current || !sameDesignRequirement(load(), asked);
+    const dropped = () =>
+      setMessage('読み取っている間に設計要求が変わったので、結果は取り込みませんでした。');
     try {
-      const { draft: parsed, issues } = parseRequirementDraft(
-        text,
-        await extractors[origin]!.extract(text),
-      );
+      const raw = await extractors[origin]!.extract(text);
+      if (stale()) return dropped();
+      const { draft: parsed, issues } = parseRequirementDraft(text, raw);
       if (parsed) {
         edit(() => setDraft(mergeExtractedDraft(draft, parsed)));
         setMessage('要求文から項目を読み取りました。原文と見比べて確かめてください。');
@@ -226,6 +272,7 @@ export function DesignRequirementPanel({
         );
       }
     } catch {
+      if (stale()) return dropped();
       edit(() => setDraft({ ...emptyRequirementDraft(text), material: draft.material }));
       setMessage('抽出に失敗しました。項目を手で入力してください。');
     } finally {
@@ -236,7 +283,11 @@ export function DesignRequirementPanel({
     if (!candidate || open.length) return;
     setBusy(true);
     try {
-      const ok = await save(confirmDesignRequirement(candidate, null, new Date().toISOString()));
+      // Confirmed over the record the candidate was made from: one that moved since is not.
+      const ok = await save(
+        confirmDesignRequirement(candidate, null, new Date().toISOString()),
+        stored,
+      );
       setMessage(ok ? '確認して保存しました。' : '保存できませんでした。');
       if (ok) setTouched(false);
     } finally {
@@ -319,13 +370,24 @@ export function DesignRequirementPanel({
               onChange={(e) => setOrigin(e.target.value)}
             >
               {Object.entries(extractors).map(([id, x]) => (
-                <option key={id} value={id}>
+                <option key={id} value={id} disabled={!!x.unavailable}>
                   {x.label}
                 </option>
               ))}
             </select>
           </label>
-          <button type="button" disabled={!draft.sourceText.trim()} onClick={() => void read()}>
+          {Object.values(extractors)
+            .filter((x) => x.unavailable)
+            .map((x) => (
+              <p key={x.label} className="simulation-note">
+                {x.unavailable}
+              </p>
+            ))}
+          <button
+            type="button"
+            disabled={!draft.sourceText.trim() || !!extractors[origin]?.unavailable}
+            onClick={() => void read()}
+          >
             要求を読み取る
           </button>
           <SourceText text={draft.sourceText} spans={spans} active={active} />

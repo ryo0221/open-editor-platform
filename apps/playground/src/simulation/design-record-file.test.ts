@@ -25,7 +25,9 @@ function host(record: DesignRecord, stored?: DesignRecord) {
     ],
     load: () => (state.write ? { record: state.stored } : undefined),
     confirmed: () => state.confirmed,
-    save: async (next: DesignRecord) => {
+    save: async (next: DesignRecord, from?: DesignRecord) => {
+      // The import names the record it looked at, so one that moved meanwhile is not replaced.
+      expect(from).toEqual(state.stored);
       state.saved.push(next);
       state.stored = next;
       state.confirmed = next;

@@ -5610,10 +5610,15 @@ async function confirmBracketRequirement(
   surface: Locator,
   record: DesignRecord,
   safetyFactor?: string,
+  /** The reader chosen under 抽出の方法 (the rule reader when not given). */
+  method?: string,
+  /** The state shown once saved (the first confirmation when not given). */
+  state: string | RegExp = '確認済み（要求 REQ-1・第 1 版）',
 ) {
   await surface.getByRole('tab', { name: '設計要求' }).click();
   const panel = surface.locator('.design-requirement');
   await panel.getByLabel('要求文').fill(record.requirement.sourceText);
+  if (method) await panel.getByLabel('抽出の方法').selectOption({ label: method });
   await panel.getByRole('button', { name: '要求を読み取る' }).click();
   await panel.getByRole('button', { name: 'A6061-T6 相当の合成試験値を使う' }).click();
   for (const v of record.variables) {
@@ -5625,9 +5630,7 @@ async function confirmBracketRequirement(
     0,
   );
   await panel.getByRole('button', { name: '確認して保存' }).click();
-  await expect(panel.getByRole('status', { name: '設計要求の状態' })).toHaveText(
-    '確認済み（要求 REQ-1・第 1 版）',
-  );
+  await expect(panel.getByRole('status', { name: '設計要求の状態' })).toHaveText(state);
 }
 
 // #306 (docs/autonomous-design/execution-design.md §5): the confirmed requirement of the bracket
@@ -5764,6 +5767,223 @@ test('propose and evaluate design generations until a reason to stop (#307)', as
   await page.screenshot({ path: test.info().outputPath('design-loop-mobile.png') });
 });
 
+// U1 (docs/autonomous-design/execution-design.md §6.2): the Host's AI service, as both design
+// panels use it. The service is stood in for at the network here and says it is a replay, so no
+// model is called: the requirement is read through it and the loop takes its proposals from it.
+// What it answers is checked like any other answer; when it stops answering the loop stops and
+// says so, and the rule proposer does not take over.
+test('read the requirement and take proposals through the Host AI service (AI Host)', async ({
+  page,
+}) => {
+  test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
+  test.setTimeout(2_400_000);
+  const demo = bracketDesignFixture('demo').record;
+  const asked: { task: string; input: Record<string, unknown> }[] = [];
+  const service = { kind: 'recorded', provider: 'recorded', model: 'bracket-demo' };
+  // The second reading waits here until the test lets it answer.
+  let held: Promise<void> = Promise.resolve();
+  await page.route('**/__design-ai/status', (route) =>
+    route.fulfill({ json: { available: true, ...service } }),
+  );
+  await page.route('**/__design-ai/complete', async (route) => {
+    const body = route.request().postDataJSON() as (typeof asked)[number];
+    asked.push(body);
+    if (body.task === 'extract') await held;
+    if (body.task === 'extract')
+      return route.fulfill({
+        json: {
+          ...service,
+          output: {
+            objective: { metric: 'mass', sense: 'minimize', quote: 'できるだけ軽く' },
+            constraints: [
+              {
+                metric: 'max-displacement',
+                bound: 'max',
+                value: 0.5,
+                unit: 'mm',
+                quote: '0.5 mm以下',
+              },
+              { metric: 'yield-safety-factor', bound: 'min', value: 2, unit: '', quote: '2以上' },
+            ],
+            loads: [
+              {
+                role: 'load-face',
+                value: 500,
+                unit: 'N',
+                direction: { x: 1, y: 0, z: 0 },
+                quote: '500 N',
+              },
+            ],
+            fixtures: [{ role: 'mount-face', quote: '取付面をボルトで固定し' }],
+            material: {
+              name: 'A6061-T6相当',
+              youngsModulus: null,
+              poissonsRatio: null,
+              density: null,
+              yield: null,
+              strengthSource: null,
+              conditions: null,
+            },
+          },
+        },
+      });
+    if (body.input.proposalsMade === 0)
+      return route.fulfill({
+        json: {
+          ...service,
+          output: {
+            parent: 'G0',
+            changes: [
+              {
+                parameterId: demo.variables[0]!.parameterId,
+                to: 6,
+                reason: '安全率 1.0 が下限 2 に届かないため、板厚を増やす。',
+              },
+              {
+                parameterId: demo.variables[1]!.parameterId,
+                to: 4,
+                reason: '曲げを受ける根元の剛性を上げる。',
+              },
+              {
+                parameterId: demo.variables[2]!.parameterId,
+                to: 2.5,
+                reason: '隅の応力の山を下げる。',
+              },
+            ],
+            // The model's own claim of what is unmet is not what is kept.
+            unmet: ['made-up'],
+            rationale: '初期案は安全率が未達なので、板厚を中心に剛性と強度を上げる。',
+            predicted: { mass: 0.07, 'max-displacement': null, 'yield-safety-factor': 2.3 },
+          },
+        },
+      });
+    // The recording has no further answer.
+    return route.fulfill({ json: { ...service, output: null } });
+  });
+  const { surface: again } = await bracketAnalysis(page);
+  const replay = '記録の再生（AI を呼ばない。bracket-demo）';
+  // The requirement is read through the service; the safety factor of 2 comes from the text.
+  await confirmBracketRequirement(again, demo, undefined, replay);
+  await expect(again.locator('.design-requirement').getByLabel('降伏安全率 以上')).toHaveValue('2');
+  expect(asked.map((a) => a.task)).toEqual(['extract']);
+  expect(asked[0]!.input.text).toBe(demo.requirement.sourceText);
+
+  await again.getByRole('tab', { name: '設計実行' }).click();
+  const run = again.locator('.design-run');
+  await run.getByLabel('提案器').selectOption({ label: replay });
+  await run.getByRole('button', { name: '評価して提案を続ける' }).click();
+  const stop = run.getByRole('status', { name: '停止の理由' });
+  await expect(stop).toBeVisible({ timeout: 2_000_000 });
+  const rows = run.getByRole('table', { name: '世代と評価' }).locator('tbody tr');
+  const cells = async (i: number) => rows.nth(i).locator('th, td').allInnerTexts();
+  await expect(rows).toHaveCount(2);
+  const g1 = await cells(1);
+  // A replay is shown as a replay, not as an AI's proposal.
+  expect([...g1.slice(0, 4), g1.at(-1)]).toEqual([
+    'G1',
+    '6 / 4 / 2.5',
+    '評価済み',
+    '適合',
+    '記録の再生',
+  ]);
+  await expect(run.getByRole('region', { name: 'G1 の提案' })).toContainText(
+    '記録の再生・recorded:bracket-demo、親 G0',
+  );
+  await expect(run.getByRole('region', { name: 'G1 の提案' })).toContainText(
+    '板厚を中心に剛性と強度を上げる',
+  );
+  type Kept = { designRecord: { versions: { content: DesignRecord }[] } };
+  const record = ((await nativeArtifact(page)) as unknown as Kept).designRecord.versions.at(
+    -1,
+  )!.content;
+  // The service stopped answering: the loop stops for that reason and no rule proposal follows.
+  expect(record.stop).toMatchObject({ reason: 'proposer-unavailable' });
+  expect(record.generations.map((g) => [g.id, g.origin, g.values])).toEqual([
+    ['G0', 'initial', [4, 3, 2]],
+    ['G1', 'ai-proposal', [6, 4, 2.5]],
+  ]);
+  const g1Proposal = record.generations[1]!.proposal!;
+  expect(g1Proposal.proposer).toBe('recorded:bracket-demo');
+  expect(g1Proposal.unmet).not.toContain('made-up');
+  expect(g1Proposal.unmet.length).toBeGreaterThan(0);
+  expect(record.generations[1]!.evaluations.at(-1)).toMatchObject({
+    status: 'evaluated',
+    verdict: 'pass',
+    provenance: 'solved',
+  });
+  // The proposer was told measured values only, and asked twice.
+  const proposals = asked.filter((a) => a.task === 'propose');
+  expect(proposals.map((p) => p.input.proposalsMade)).toEqual([0, 1]);
+  const told = proposals[0]!.input.generations as { id: string; state: string }[];
+  expect(told.map((g) => [g.id, g.state])).toEqual([['G0', 'evaluated']]);
+  await page.screenshot({ path: test.info().outputPath('ai-host-run.png'), fullPage: true });
+
+  // A reading that answers late starts from the record as it is then: a decision made while the
+  // service was still reading stays, with both generations, and only the confirmation goes.
+  let answer = () => {};
+  held = new Promise<void>((resolve) => (answer = resolve));
+  await again.getByRole('tab', { name: '設計要求' }).click();
+  const requirementPanel = again.locator('.design-requirement');
+  await requirementPanel.getByRole('button', { name: '要求を読み取る' }).click();
+  await expect.poll(() => asked.filter((a) => a.task === 'extract').length).toBe(2);
+  await again.getByRole('tab', { name: '設計履歴' }).click();
+  const decisions = again
+    .getByRole('region', { name: '世代の比較' })
+    .getByRole('region', { name: 'この世代の操作' });
+  await expect(decisions).toHaveAttribute('data-generation', 'G1');
+  await decisions.getByRole('button', { name: '却下', exact: true }).click();
+  await expect(
+    decisions.getByRole('list', { name: 'この世代の判断の履歴' }).locator('li'),
+  ).toHaveAttribute('data-action', 'rejected');
+  answer();
+  await again.getByRole('tab', { name: '設計要求' }).click();
+  await expect(requirementPanel.getByText('確認を外しました')).toBeVisible();
+  const late = ((await nativeArtifact(page)) as unknown as Kept).designRecord.versions.at(
+    -1,
+  )!.content;
+  expect(late.requirement.confirmation).toBeFalsy();
+  expect(late.generations.map((g) => g.id)).toEqual(['G0', 'G1']);
+  expect(late.decisions.map((d) => [d.generationId, d.action])).toEqual([['G1', 'rejected']]);
+
+  // A reading that answers after another record was read in belongs to the record before: the
+  // imported record stays as the file has it, confirmed, and nothing of the old answer is saved.
+  await confirmBracketRequirement(again, demo, undefined, replay, /^確認済み/);
+  const reconfirmed = ((await nativeArtifact(page)) as unknown as Kept).designRecord.versions.at(
+    -1,
+  )!.content;
+  expect(reconfirmed.requirement.confirmation).toBeTruthy();
+  expect(reconfirmed.decisions).toHaveLength(1);
+  const before = asked.filter((a) => a.task === 'extract').length;
+  held = new Promise<void>((resolve) => (answer = resolve));
+  await requirementPanel.getByRole('button', { name: '要求を読み取る' }).click();
+  await expect.poll(() => asked.filter((a) => a.task === 'extract').length).toBe(before + 1);
+  await again.getByRole('tab', { name: '設計履歴' }).click();
+  // The record as it was right after the run: confirmed, both generations, no decision yet.
+  const file = again.getByRole('region', { name: '設計記録のファイル' });
+  await file.locator('input[type="file"]').setInputFiles({
+    name: 'after-run.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(writeDesignRecordFile(record)),
+  });
+  await expect(file.locator('[data-record-file]')).toHaveAttribute('data-record-file', 'ok');
+  const answered = page.waitForResponse('**/__design-ai/complete');
+  answer();
+  await answered;
+  await again.getByRole('tab', { name: '設計要求' }).click();
+  await expect(requirementPanel.getByRole('status', { name: '設計要求の状態' })).toHaveText(
+    /^確認済み/,
+  );
+  // The late answer had time to be written, had it been taken.
+  await page.waitForTimeout(1_500);
+  const kept = ((await nativeArtifact(page)) as unknown as Kept).designRecord.versions.at(
+    -1,
+  )!.content;
+  expect(kept).toEqual(record);
+  await expect(requirementPanel.getByRole('status', { name: '設計要求の状態' })).toHaveText(
+    /^確認済み/,
+  );
+});
+
 // #310: the integration demo of the bracket in one pass, on the real kernel, mesher and solver.
 // The demo's requirement (a safety factor of 2 and its ranges) is confirmed; the rule proposer
 // is chosen, so no AI is called. The initial bracket falls short, the first proposal passes, and
@@ -5783,6 +6003,15 @@ test('the bracket demo from the requirement to the adopted shape (#310)', async 
   await expect(surface.locator('.design-requirement').getByLabel('降伏安全率 以上')).toHaveValue(
     '2',
   );
+  // The requirement as it was typed and read, once the part is drawn again after the save.
+  await expect(surface.getByText('Evaluating the analysed part')).toHaveCount(0, {
+    timeout: 300_000,
+  });
+  await surface
+    .locator('.design-requirement')
+    .getByLabel('要求文')
+    .evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.screenshot({ path: test.info().outputPath('picture-requirement.png') });
 
   // The loop: evaluated and proposed until it stops.
   await surface.getByRole('tab', { name: '設計実行' }).click();
@@ -5885,6 +6114,44 @@ test('the bracket demo from the requirement to the adopted shape (#310)', async 
   }
   await view.scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath('demo-history.png'), fullPage: true });
+  // The pictures of the demo (#310): the comparison shown large, in each way of looking at it.
+  const replay = view.getByRole('region', { name: '履歴の再生' });
+  const pictures = async (suffix: string) => {
+    await replay.getByLabel('再生する世代').selectOption('G1');
+    await expect(replay.locator('.design-replay-step')).toHaveAttribute('data-generation', 'G1');
+    await expect(view.getByLabel('比較元の世代')).toHaveValue('G0');
+    await view.getByRole('button', { name: '大きく表示' }).click();
+    await expect(view).toHaveAttribute('data-wide', 'true');
+    for (const [label, shown, name] of [
+      [/^形状/, 'shape', 'shape'],
+      [/^応力/, 'fields', 'stress'],
+      [/^変形/, 'fields', 'deformation'],
+    ] as const) {
+      await view.getByRole('radio', { name: label }).first().check();
+      for (const side of ['a', 'b'] as const)
+        await expect(pane(side)).toHaveAttribute('data-shown', shown, { timeout: 120_000 });
+      await pane('a').scrollIntoViewIfNeeded();
+      // The view is drawn on the frame after its data arrives.
+      await page.waitForTimeout(1_000);
+      await page.screenshot({ path: test.info().outputPath(`picture-${name}${suffix}.png`) });
+    }
+    await replay.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await page.screenshot({ path: test.info().outputPath(`picture-replay${suffix}.png`) });
+    await view
+      .locator('.design-chart')
+      .first()
+      .evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await page.screenshot({ path: test.info().outputPath(`picture-trend${suffix}.png`) });
+    await page.keyboard.press('Escape');
+    await expect(view).not.toHaveAttribute('data-wide', 'true');
+  };
+  await pictures('');
+  // The same at a phone's width, while the solved fields are still held (they are not kept
+  // across the reload that follows the adoption).
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await pictures('-mobile');
+  await page.setViewportSize(desktop);
 
   // Adoption: confirmed in the history, applied in the CAD's own review, recorded after a save.
   const button = (name: string) => decisions.getByRole('button', { name, exact: true });
@@ -5906,6 +6173,20 @@ test('the bracket demo from the requirement to the adopted shape (#310)', async 
   await save(page, 2);
   const saved = (await nativeArtifact(page)).versions.at(-1)!;
   await page.screenshot({ path: test.info().outputPath('demo-cad-adopted.png') });
+  // The adopted shape in the CAD editor at a phone's width, then back.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await cadReady(page);
+  // The drawers cover the shape at this width: the picture is of the shape, in focus mode.
+  const focus = page.getByRole('button', { name: 'Focus mode', exact: true });
+  await focus.click();
+  await expect(focus).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Fit view', exact: true }).click();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: test.info().outputPath('picture-cad-adopted-mobile.png') });
+  await focus.click();
+  await expect(focus).toHaveAttribute('aria-pressed', 'false');
+  await page.setViewportSize(desktop);
+  await cadReady(page);
   const nav = page.getByRole('navigation', { name: 'Artifacts', exact: true });
   if (!(await nav.isVisible()))
     await page.getByRole('button', { name: 'Toggle library', exact: true }).click();
@@ -5952,6 +6233,16 @@ test('the bracket demo from the requirement to the adopted shape (#310)', async 
   await expect(decisions).toHaveAttribute('data-applied', 'true');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: test.info().outputPath('demo-history-mobile.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await surface.getByRole('tab', { name: '設計要求' }).click();
+  await expect(surface.locator('.design-requirement').getByLabel('要求文')).toHaveValue(
+    demo.requirement.sourceText,
+  );
+  await surface
+    .locator('.design-requirement')
+    .getByLabel('要求文')
+    .evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.screenshot({ path: test.info().outputPath('picture-requirement-mobile.png') });
   expect(errors).toEqual([]);
 });
 

@@ -38,7 +38,12 @@ import {
   stateLabel,
   verdictMark,
 } from './design-chart';
-import { compareWords, originLabels, provenanceLabels, resultReasonText } from './design-words';
+import {
+  compareWords,
+  generationSourceLabel,
+  provenanceLabels,
+  resultReasonText,
+} from './design-words';
 import { DesignCompare3D } from './design-compare-3d';
 import { DesignDecisions, type DesignDecisionPorts } from './design-decision';
 import { DesignReplay } from './design-replay';
@@ -467,7 +472,7 @@ export function DesignCompare({
                     >
                       {gen.id}
                     </button>
-                    <small>{originLabels[gen.origin]}</small>
+                    <small>{generationSourceLabel(gen)}</small>
                   </th>
                   <td data-verdict={e?.verdict ?? 'none'}>
                     {mark.mark} {mark.label}

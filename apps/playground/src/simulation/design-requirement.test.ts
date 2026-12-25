@@ -2,15 +2,20 @@ import { describe, expect, it } from 'vitest';
 import {
   bracketDesignFixture,
   confirmDesignRequirement,
+  stopDesignRun,
+  updateDesignRequirement,
   isDesignRequirementConfirmed,
   requirementConditionsOpen,
 } from '@editor-platform/simulation-core';
 import {
   baseOf,
+  designAnalysisVersion,
   designFaces,
   designVariableChoices,
   keepDesignRecord,
+  sameDesignRequirement,
   saveDesignRecord,
+  updateDesignRecord,
   recordWithRequirement,
   storedDesignRecord,
 } from './design-requirement';
@@ -127,6 +132,7 @@ describe('the design record an analysis keeps (#304)', () => {
           persist: (kept) => (written.push(kept), true),
         },
         next,
+        undefined,
       );
       // The version is still being made: what changes now is seen before the write.
       during(state);
@@ -160,5 +166,157 @@ describe('the design record an analysis keeps (#304)', () => {
       'load-face',
       'mount-face',
     ]);
+  });
+});
+
+describe('the analysis version a design works from', () => {
+  const hash = record.base.analysis.contentHash;
+  const id = record.base.analysis.artifactId;
+  const first = { versionId: record.base.analysis.versionId, contentHash: hash };
+  const later = { versionId: 'later', contentHash: hash };
+  const other = { versionId: 'other', contentHash: 'changed' };
+
+  it('stays on the version the record names when the same content is saved again', () => {
+    expect(designAnalysisVersion([first, later], hash, id, record)).toBe(first.versionId);
+    expect(designAnalysisVersion([first, other, later], hash, id, record)).toBe(first.versionId);
+  });
+
+  it('is the newest version with the content when the record names none that holds it', () => {
+    expect(designAnalysisVersion([first, later], hash, id, undefined)).toBe('later');
+    expect(designAnalysisVersion([first, later], hash, 'another-analysis', record)).toBe('later');
+    expect(designAnalysisVersion([later], hash, id, record)).toBe('later');
+    // The named version exists but holds other content: the analysis changed since.
+    expect(designAnalysisVersion([{ ...first, contentHash: 'old' }, later], hash, id, record)).toBe(
+      'later',
+    );
+  });
+
+  it('is empty while no saved version holds the content', () => {
+    expect(designAnalysisVersion([other], hash, id, record)).toBe('');
+    expect(designAnalysisVersion([], hash, id, record)).toBe('');
+  });
+});
+
+// The shared way every panel writes the design record: a save names the record it was made
+// from, an update is made on the record as it is at the write.
+describe('writing the design record over the one it was made from', () => {
+  type Stored = Parameters<typeof keepDesignRecord>[0];
+  const first = confirmDesignRequirement(
+    recordWithRequirement(
+      undefined,
+      requirement,
+      record.variables,
+      designFaces(base, 'static'),
+      baseOf(base, 'static'),
+    ),
+    null,
+    '2026-12-24T12:00:00Z',
+  );
+  const stopped = (r: typeof first, at: string) => stopDesignRun(r, 'cancelled', at);
+  const store = async (design?: typeof first) => {
+    const state: { record: Stored; canEdit: boolean; writes: number; failing: boolean } = {
+      record: { name: 'Bracket analysis' } as Stored,
+      canEdit: true,
+      writes: 0,
+      failing: false,
+    };
+    if (design) state.record = await keepDesignRecord(state.record, design);
+    const ports = {
+      record: () => state.record,
+      canEdit: () => state.canEdit,
+      persist: (kept: Stored) => {
+        if (state.failing) return false;
+        state.record = kept;
+        state.writes++;
+        return true;
+      },
+    };
+    return { state, ports, now: () => storedDesignRecord(state.record) };
+  };
+
+  it('saves over the record it names and over none when there is none', async () => {
+    const empty = await store();
+    expect(await saveDesignRecord(empty.ports, first, undefined)).toBe(true);
+    expect(empty.now()).toEqual(first);
+    // A copy read back is the same record: what counts is the content, not the object.
+    const next = stopped(first, '2026-12-24T12:01:00Z');
+    expect(await saveDesignRecord(empty.ports, next, structuredClone(empty.now()))).toBe(true);
+    expect(empty.now()).toEqual(next);
+  });
+
+  it('writes nothing when the stored record is not the one the save was made from', async () => {
+    const held = await store(first);
+    const mine = stopped(first, '2026-12-24T12:01:00Z');
+    const theirs = stopped(first, '2026-12-24T12:02:00Z');
+    expect(await saveDesignRecord(held.ports, theirs, first)).toBe(true);
+    // Made from the record before theirs: an older answer does not go over the newer record.
+    expect(await saveDesignRecord(held.ports, mine, first)).toBe(false);
+    expect(held.now()).toEqual(theirs);
+    expect(held.state.writes).toBe(1);
+    // Nor a first record over one that came meanwhile (an import), nor a later one over none.
+    expect(await saveDesignRecord(held.ports, first, undefined)).toBe(false);
+    const empty = await store();
+    expect(await saveDesignRecord(empty.ports, mine, first)).toBe(false);
+    expect(empty.now()).toBeUndefined();
+  });
+
+  it('lets one of two saves from the same record through', async () => {
+    const held = await store(first);
+    const done = await Promise.all([
+      saveDesignRecord(held.ports, stopped(first, '2026-12-24T12:01:00Z'), first),
+      saveDesignRecord(held.ports, stopped(first, '2026-12-24T12:02:00Z'), first),
+    ]);
+    expect(done).toEqual([true, false]);
+    expect(held.state.writes).toBe(1);
+    expect(held.now()?.stop?.at).toBe('2026-12-24T12:01:00Z');
+  });
+
+  it('makes an update on the record as it is, again when it moved meanwhile', async () => {
+    const held = await store(first);
+    // Another writer's stop, stored while this update's version is still being prepared.
+    const moved = await keepDesignRecord(held.state.record, stopped(first, '2026-12-24T12:03:00Z'));
+    const seen: (string | undefined)[] = [];
+    const updating = updateDesignRecord(held.ports, (latest) => {
+      if (!seen.length) queueMicrotask(() => (held.state.record = moved));
+      seen.push(latest?.stop?.at);
+      return latest && updateDesignRequirement(latest, {});
+    });
+    expect(await updating).toBe('saved');
+    expect(seen).toEqual([undefined, '2026-12-24T12:03:00Z']);
+    // Both are in the record: the other writer's stop, and the confirmation taken off.
+    expect(held.now()?.stop?.at).toBe('2026-12-24T12:03:00Z');
+    expect(isDesignRequirementConfirmed(held.now()!)).toBe(false);
+    expect(held.state.writes).toBe(1);
+  });
+
+  it('writes nothing for an update that declines, changes nothing or may not write', async () => {
+    const held = await store(first);
+    expect(await updateDesignRecord(held.ports, () => undefined)).toBe('declined');
+    expect(await updateDesignRecord(held.ports, (latest) => latest)).toBe('unchanged');
+    held.state.canEdit = false;
+    expect(await updateDesignRecord(held.ports, (l) => l && stopped(l, 'x'))).toBe('not-saved');
+    held.state.canEdit = true;
+    held.state.failing = true;
+    expect(
+      await updateDesignRecord(held.ports, (l) => l && stopped(l, '2026-12-24T12:04:00Z')),
+    ).toBe('not-saved');
+    expect(held.state.writes).toBe(0);
+    expect(held.now()).toEqual(first);
+    // A change that throws is the caller's to hear of, and nothing is written.
+    await expect(
+      updateDesignRecord(held.ports, () => {
+        throw Error('design-run-unconfirmed');
+      }),
+    ).rejects.toThrow('design-run-unconfirmed');
+  });
+
+  it('tells an answer for the same requirement from one for another', () => {
+    const more = stopped(first, '2026-12-24T12:05:00Z');
+    // What was added beside the requirement does not make it another one.
+    expect(sameDesignRequirement(more, first)).toBe(true);
+    expect(sameDesignRequirement(updateDesignRequirement(first, {}), first)).toBe(false);
+    expect(sameDesignRequirement(undefined, first)).toBe(false);
+    expect(sameDesignRequirement(first, undefined)).toBe(false);
+    expect(sameDesignRequirement(undefined, undefined)).toBe(true);
   });
 });

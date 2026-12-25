@@ -24,7 +24,7 @@ import type { StudyRunRequest } from '@editor-platform/simulation';
 import {
   evaluationStatusLabels,
   measureLabels,
-  originLabels,
+  generationSourceLabel,
   resultReasonText,
   stopLabels,
   verdictMarks,
@@ -201,7 +201,7 @@ export function DesignRunPanel({
   stored: DesignRecord | undefined;
   /** The saved record as it is now (not the one of this render). */
   load(): DesignRecord | undefined;
-  save(record: DesignRecord): Promise<boolean>;
+  save(record: DesignRecord, from: DesignRecord | undefined): Promise<boolean>;
   kernel?: CadCatalogBuild;
   assets: Map<string, Uint8Array>;
   /** The analysis' own run request; a candidate is solved through the same Worker. */
@@ -310,10 +310,12 @@ export function DesignRunPanel({
       volumes,
     );
     onVolumes?.();
-    // The inspection took time: a requirement edited or confirmed meanwhile is not written over.
-    if (!sameDesignRecord(load(), at.record))
-      return '形状を調べている間に記録が変わりました。もう一度やり直してください。';
-    return (await save(next)) ? undefined : '記録を保存できませんでした。';
+    // The inspection took time: the save refuses a record that moved meanwhile (a requirement
+    // edited or confirmed), and the comparison only words why.
+    if (await save(next, at.record)) return undefined;
+    return sameDesignRecord(load(), at.record)
+      ? '記録を保存できませんでした。'
+      : '形状を調べている間に記録が変わりました。もう一度やり直してください。';
   };
   const ports = (): DesignRunPorts => ({
     read,
@@ -500,7 +502,7 @@ export function DesignRunPanel({
                         ).text
                       }
                     </td>
-                    <td>{originLabels[g.origin]}</td>
+                    <td>{generationSourceLabel(g)}</td>
                   </tr>
                 );
               })}
@@ -517,7 +519,7 @@ export function DesignRunPanel({
             return (
               <section key={g.id} className="design-run-proposal" aria-label={`${g.id} の提案`}>
                 <strong>
-                  {g.id}（{originLabels[g.origin]}・{g.proposal!.proposer}、親 {g.parent}）
+                  {g.id}（{generationSourceLabel(g)}・{g.proposal!.proposer}、親 {g.parent}）
                 </strong>
                 <p>{g.proposal!.rationale || '理由の記載なし'}</p>
                 <ul>

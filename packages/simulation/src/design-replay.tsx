@@ -15,7 +15,7 @@ import {
   type ResolvedDesignInputs,
 } from '@editor-platform/simulation-core';
 import { stateLabel, verdictMark } from './design-chart';
-import { originLabels, resultReasonText } from './design-words';
+import { generationSourceLabel, resultReasonText } from './design-words';
 
 /** The default pause between generations while playing. */
 export const replayIntervalMs = 2000;
@@ -94,7 +94,7 @@ export function DesignReplay({
       <div className="design-replay-step" aria-live="polite" data-generation={g.id}>
         <p className="design-replay-title">
           <strong>{g.id}</strong>
-          <span>{originLabels[g.origin]}</span>
+          <span>{generationSourceLabel(g)}</span>
           <span data-verdict={view.current?.verdict ?? 'none'}>
             {mark.mark} {mark.label}
           </span>
