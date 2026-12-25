@@ -180,11 +180,23 @@ describe('one legend for two panes', () => {
 });
 
 describe('what both panes show', () => {
+  it('does not warp a gap, thickness or a displacement without paired vectors', () => {
+    const a = source([1, 2, 3], 1);
+    for (const id of ['gap', 'thickness'])
+      a.scalars.push({ id, label: id, unit: 'mm', values: new Float64Array(3) });
+    const modes = compareModes(sharedScalars([a, { ...a, displacement: undefined }]));
+    expect(modes.every((m) => !m.deforms)).toBe(true);
+    expect(
+      compareModes(sharedScalars([a]))
+        .filter((m) => m.deforms)
+        .map((m) => m.id),
+    ).toEqual(['displacement']);
+  });
   it('always offers the shape, and moves the shape only for the deformation', () => {
     const a = source([1, 2, 3], 0.3);
     expect(compareModes(sharedScalars([a, a]))).toMatchObject([
       { id: 'shape', label: '形状', deforms: false },
-      { id: 'von-mises', label: '応力', deforms: false, scalar: { unit: 'MPa' } },
+      { id: 'von-mises', label: '応力（von Mises）', deforms: false, scalar: { unit: 'MPa' } },
       { id: 'displacement', label: '変形', deforms: true, scalar: { unit: 'mm' } },
     ]);
     // A real run has several stresses: each is named, none is one of three 「応力」.
@@ -192,7 +204,7 @@ describe('what both panes show', () => {
       compareModes([
         { id: 'von-mises', label: 'von Mises stress', unit: 'MPa' },
         { id: 'principal-1', label: 'Max principal stress', unit: 'MPa' },
-        { id: 'displacement', label: 'Displacement', unit: 'mm' },
+        { id: 'displacement', label: 'Displacement', unit: 'mm', canDeform: true },
       ]).map((m) => m.label),
     ).toEqual(['形状', '応力（von Mises stress）', '応力（Max principal stress）', '変形']);
     // No field on either side, or other load conditions: the shape alone.

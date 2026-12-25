@@ -1,3 +1,4 @@
+import { inspectWorkspace } from './analysis-workspace';
 import {
   applyCadOperation,
   f01Empty,
@@ -3314,6 +3315,16 @@ for (const native of [false, true])
     test(
       (native ? 'NGSolve' : 'Netgen') + ' edited SIMP independent analysis ' + shape,
       async ({ page }) => {
+        if (process.env.CAD_CAPTURE_STEP) {
+          const { writeFile } = await import('node:fs/promises');
+          let seq = 0;
+          page.on('response', async (response) => {
+            if (response.url().endsWith('/__step-study')) {
+              const k = seq++;
+              await writeFile(test.info().outputPath('step' + k + '.json'), await response.body());
+            }
+          });
+        }
         const compare = shape === 'boundary';
         const bar = compare || shape === 'bar';
         const dir = bar ? process.env.SIMP_TEST_DIR : process.env.CAD_ROUND_MULTI_DIR;
@@ -3448,6 +3459,14 @@ for (const native of [false, true])
               path: test.info().outputPath('limit-' + limit + (row.shear ? '-shear' : '') + '.png'),
             });
           }
+        }
+        if (compare && process.env.CAD_VIEW_CHECK) {
+          const trial = data.comparisons[1].assessment;
+          await inspectWorkspace(page, test.info(), {
+            mesh: trial.levels.at(-1).boundaryAudit.referenceHash,
+            error: trial.boundary.relative.displacement,
+            max: trial.levels.at(-1).metrics['max-displacement'],
+          });
         }
         if (compare && process.env.CAD_CONTROL_DIR) {
           await panel.getByText('79.60% 独立CAD比較').click();

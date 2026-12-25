@@ -1,3 +1,4 @@
+import { ResultWorkspace, type StudyFrame } from './result-workspace';
 import { WallPanel } from './wall-panel';
 import { InterfaceControl } from './interface-control';
 import { AssemblyPanel } from './assembly-panel';
@@ -19,6 +20,7 @@ export function IndependentPanel({
   doc: SimulationDocument;
   study: SimulationStaticStudy;
 }) {
+  const [review, openReview] = useState(false);
   const [values, set] = useState<Allowables>({
     yieldMPa: 0,
     tensileMPa: 0,
@@ -68,6 +70,7 @@ export function IndependentPanel({
     collar?: number,
   ) => {
     if (blocked || job.current) return;
+    openReview(false);
     setRun(undefined);
     message('解析中');
     let current: typeof job.current | ReturnType<SimulationRunner['run']>;
@@ -117,9 +120,71 @@ export function IndependentPanel({
       />
     </label>
   );
+  const frames: StudyFrame[] = [];
+  const append = (
+    title: string,
+    source: StudyRun['displaySource'],
+    assessment: Omit<NonNullable<typeof base>, 'comparisons'>,
+    trial = false,
+  ) => {
+    const level = assessment?.levels.at(-1);
+    const audit = level?.boundaryAudit;
+    if (
+      !assessment ||
+      !source ||
+      !audit?.principalPoint ||
+      !audit.displacementPoint ||
+      !level?.trace ||
+      !audit.referenceHash
+    )
+      return;
+    frames.push({
+      title,
+      source,
+      mesh: audit.referenceHash,
+      hold: assessment.holds,
+      force: level.metrics['reaction-force']!,
+      error: trial ? (assessment.boundary?.relative.displacement ?? undefined) : undefined,
+      tolerance: assessment.boundary?.tolerance,
+      peaks: {
+        'von-mises': { at: level.trace.slice(0, 3), value: level.metrics['max-von-mises']! },
+        'principal-1': { at: audit.principalPoint, value: level.trace[4]! },
+        displacement: { at: audit.displacementPoint, value: level.metrics['max-displacement']! },
+      },
+    });
+  };
+  if (run && base) {
+    append('基準', run.displaySource, base);
+    for (const row of base.comparisons ?? []) {
+      const trial = run.boundaryTrials?.find(
+        (t) => t.limit === row.limit && !!t.shear === !!row.shear,
+      );
+      if (row.assessment)
+        append(
+          (row.shear ? 'せん断' : '横収縮') + ' ' + row.limit + ' mm',
+          trial?.run?.displaySource,
+          row.assessment,
+          true,
+        );
+    }
+  }
   return (
     <details className="simulation-strength-study">
       <summary>現在の条件で独立再メッシュ・安全率</summary>
+      {frames.length > 0 && (
+        <button type="button" onClick={() => openReview(true)}>
+          解析結果を3Dで確認
+        </button>
+      )}
+      {review && frames.length > 0 && (
+        <ResultWorkspace
+          name={
+            (frames.length > 1 ? '境界変更の影響' : study.name) + ' · ' + (material?.name ?? '')
+          }
+          frames={frames}
+          close={() => openReview(false)}
+        />
+      )}
       <p>
         {study.name} · {material?.name} · E {material?.youngsModulus} MPa · ν{' '}
         {material?.poissonsRatio}
@@ -292,6 +357,7 @@ export function IndependentPanel({
                   value={spring || ''}
                   onChange={(e) => {
                     setSpring(Number(e.target.value));
+                    openReview(false);
                     setRun(undefined);
                   }}
                 />

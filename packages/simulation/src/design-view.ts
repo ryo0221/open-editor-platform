@@ -224,7 +224,18 @@ export function sharedScalars(sources: readonly (ResultSource | undefined)[]) {
   if (!first) return [];
   return first.scalars
     .filter((s) => rest.every((r) => r.scalars.some((x) => x.id === s.id && x.unit === s.unit)))
-    .map(({ id, label, unit }) => ({ id, label, unit }));
+    .map(({ id, label, unit }) => ({
+      id,
+      label,
+      unit,
+      canDeform:
+        id === 'displacement' &&
+        unit === 'mm' &&
+        [first, ...rest].every((r) => {
+          const u = r.scalars.find((x) => x.id === id)?.displacement ?? r.displacement;
+          return !!u && u.length > 0 && u.length === r.nodes.length && u.every(Number.isFinite);
+        }),
+    }));
 }
 
 export interface CompareMode {
@@ -235,25 +246,21 @@ export interface CompareMode {
   /** The shape is moved by the displacement (a length field); a stress is drawn where it is. */
   deforms: boolean;
 }
-/**
- * What both panes can show: always the shape, then one mode per field both sides have. A field
- * in mm is the deformation; any other is coloured on the shape as it stands. Fields that would
- * get the same name (a real run has several stresses) are told apart by their own names.
- */
+/** Units alone do not imply displacement. A gap or wall thickness is a length too. */
 export function compareModes(
-  scalars: readonly { id: string; label: string; unit: string }[],
+  scalars: readonly { id: string; label: string; unit: string; canDeform?: boolean }[],
 ): CompareMode[] {
-  const kind = (scalar: { label: string; unit: string }) =>
-    scalar.unit === 'mm' ? '変形' : scalar.unit === 'MPa' ? '応力' : scalar.label;
-  const count = new Map<string, number>();
-  for (const s of scalars) count.set(kind(s), (count.get(kind(s)) ?? 0) + 1);
   return [
     { id: 'shape', label: '形状', deforms: false },
     ...scalars.map((scalar) => {
-      const name = kind(scalar);
-      const label =
-        count.get(name)! > 1 && name !== scalar.label ? `${name}（${scalar.label}）` : name;
-      return { id: scalar.id, label, scalar, deforms: scalar.unit === 'mm' };
+      const deforms =
+        scalar.id === 'displacement' && scalar.unit === 'mm' && scalar.canDeform === true;
+      const label = deforms
+        ? '変形'
+        : scalar.unit === 'MPa'
+          ? `応力（${scalar.label}）`
+          : scalar.label;
+      return { id: scalar.id, label, scalar, deforms };
     }),
   ];
 }

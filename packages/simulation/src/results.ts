@@ -58,6 +58,8 @@ export interface ResultClass {
 }
 /** What a result shows: the mesh's corners, its outward boundary, its fields. */
 export interface ResultSource {
+  /** Provenance for sampled fields. A mesh hash alone does not establish correspondence. */
+  sampling?: {frameId:string; location:'element-side-p2'};
   /** Where it came from, for the panel ("Run", or the VTU's file name). */
   origin: string;
   nodes: Float64Array;
