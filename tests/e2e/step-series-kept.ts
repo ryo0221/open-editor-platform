@@ -35,9 +35,15 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
     await cdp.send('HeapProfiler.collectGarbage');
     // Typed arrays live beside the JavaScript heap, and nearly all of a skin is typed arrays.
     const { usedSize, backingStorageSize } = await cdp.send('Runtime.getHeapUsage');
+    const { nodes, jsEventListeners } = await cdp.send('Memory.getDOMCounters');
     await cdp.detach();
     expect(backingStorageSize).toBeGreaterThan(0);
-    return { all: usedSize + backingStorageSize, arrays: backingStorageSize };
+    return {
+      all: usedSize + backingStorageSize,
+      arrays: backingStorageSize,
+      nodes,
+      listeners: jsEventListeners,
+    };
   };
   const stored = () =>
     page.evaluate(async () => {
@@ -69,6 +75,7 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
     await expect(panel).toContainText(says, { timeout: 60000 });
   };
   const sizes: Record<string, unknown> = {};
+  const rounds = 6;
 
   return {
     /** Stops after two stages, reloads, and leaves the rest to the resumed run. */
@@ -173,17 +180,113 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
       }
       // The detail came from the browser, not from the host's ten-minute pages.
       expect(asked).toEqual([]);
-      const [first, last] = [after[0]!, after.at(-1)!];
+      const last = after.at(-1)!;
       sizes[tag + '-closed'] = last.all - before.all;
       sizes[tag + '-closed-arrays'] = last.arrays - before.arrays;
-      sizes[tag + '-closed-again'] = last.all - first.all;
       await writeFile(info.outputPath('kept-sizes.json'), JSON.stringify(sizes, null, 2));
-      // What the views read is let go of. Its arrays are gone, and another opening adds nothing
-      // near a view; the first opening after a load also leaves the program of the 3D view.
+      // What the views read is let go of: its arrays are gone, and far less stays than one held.
       const one = sizes[tag + '-shrink30-view'] as number;
       expect(last.arrays - before.arrays).toBeLessThan(one / 10);
-      expect(last.all - first.all).toBeLessThan(one / 2);
-      if (tag === 'solved') expect(last.all - before.all).toBeLessThan(one / 2);
+      expect(last.all - before.all).toBeLessThan(one / 2);
+    },
+    /**
+     * The same view opened and closed again and again, on a page that has never shown one. The
+     * first opening may leave what a program needs once; the later ones may not pile up.
+     */
+    async reopen(data: StepSeriesComparison) {
+      const view = page.getByRole('dialog', { name: '解析結果の3D表示' });
+      const field = view.getByLabel('表示する物理量');
+      const v = data.variants[0]!;
+      await run.getByLabel('比較する変更案').selectOption(v.variant);
+      const before = await heap();
+      const after: (typeof before)[] = [];
+      for (let round = 0; round < rounds; round++) {
+        await run.getByRole('button', { name: '最細段の応力・変位・変形を3Dで比較' }).click();
+        await expect(view).toHaveAttribute('data-mesh', v.independent.levels.at(-1)!.mesh);
+        await field.selectOption('split');
+        await expect(view.locator('canvas')).toHaveCount(2);
+        await field.selectOption('von-mises');
+        await expect(view.locator('canvas')).toHaveCount(1);
+        await page.keyboard.press('Escape');
+        await expect(view).toHaveCount(0);
+        after.push(await heap());
+      }
+      const left = after.map((h) => ({
+        all: h.all - before.all,
+        arrays: h.arrays - before.arrays,
+        nodes: h.nodes - before.nodes,
+        listeners: h.listeners - before.listeners,
+      }));
+      sizes.reopened = left;
+      await writeFile(info.outputPath('kept-sizes.json'), JSON.stringify(sizes, null, 2));
+      const [first, last] = [left[0]!, left.at(-1)!];
+      // Measured over ten openings: 2.2 MB stays after the first, then 0.45, 0.12, 0.28, 0.12 and
+      // 0.04 MB more, still falling. A view that was not let go of adds its 4.9 MB.
+      expect(first.all).toBeLessThan(3e6);
+      expect(last.all - first.all).toBeLessThan(1.5e6);
+      expect((last.all - left.at(-4)!.all) / 3).toBeLessThan(0.25e6);
+      for (const h of left) {
+        expect(h.arrays).toBeLessThan(0.5e6);
+        // Not one element or listener more than after the first opening.
+        expect(h.nodes).toBeLessThanOrEqual(first.nodes);
+        expect(h.listeners).toBeLessThanOrEqual(first.listeners);
+      }
+    },
+    /** Another variant chosen while the 3D view is still being read: only the chosen one shows. */
+    async switched(data: StepSeriesComparison) {
+      const view = page.getByRole('dialog', { name: '解析結果の3D表示' });
+      const [first, chosen] = [data.variants[0]!, data.variants[1]!];
+      const only = async () => {
+        await expect(view).toContainText('3系列の最細段 · ' + chosen.label);
+        await expect(view).not.toContainText(first.label);
+        await expect(view).toHaveAttribute('data-mesh', chosen.independent.levels.at(-1)!.mesh);
+        await expect(view.locator('.cae-maxima')).toContainText(
+          chosen.independent.levels.at(-1)!.vonMises!.toPrecision(4),
+        );
+      };
+      // Every skin comes late, or only those of the variant that was left.
+      for (const held of ['/3/', '/' + first.variant + '/3/']) {
+        await page.evaluate((held) => {
+          const match = Cache.prototype.match;
+          let release = () => {};
+          const released = new Promise<void>((done) => (release = done));
+          let reads = 0;
+          Cache.prototype.match = async function (key, ...rest) {
+            if (String(key).includes(held)) {
+              reads++;
+              await released;
+            }
+            return match.call(this, key, ...rest);
+          };
+          Object.assign(window, {
+            skinGate: {
+              count: () => reads,
+              open: () => release(),
+              restore: () => void (Cache.prototype.match = match),
+            },
+          });
+        }, held);
+        type Gate = { count(): number; open(): void; restore(): void };
+        const gate = <T>(use: 'count' | 'open' | 'restore') =>
+          page.evaluate(
+            (use) => (window as unknown as { skinGate: Gate }).skinGate[use](),
+            use,
+          ) as Promise<T>;
+        await run.getByLabel('比較する変更案').selectOption(first.variant);
+        await run.getByRole('button', { name: '最細段の応力・変位・変形を3Dで比較' }).click();
+        await expect.poll(() => gate<number>('count')).toBeGreaterThan(0);
+        await expect(status).toHaveText('3D表示を準備中');
+        await run.getByLabel('比較する変更案').selectOption(chosen.variant);
+        if (held === '/3/') await gate('open');
+        await only();
+        await gate('open');
+        await page.waitForTimeout(500);
+        await only();
+        await expect(status).toHaveText('');
+        await gate('restore');
+        await page.keyboard.press('Escape');
+        await expect(view).toHaveCount(0);
+      }
     },
     /** Everything again after a reload, without one solve. */
     async restore(data: StepSeriesComparison) {
@@ -196,7 +299,9 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
       expect(await json()).toEqual(data);
       await run.scrollIntoViewIfNeeded();
       await shot('kept-restored');
+      await this.reopen(data);
       await this.inspect('restored', data);
+      await this.switched(data);
     },
     /** Keeping and restoring are no edits; an edit makes the results stale, its Undo brings them back. */
     async edit() {

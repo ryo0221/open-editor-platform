@@ -422,7 +422,8 @@ function FinestView({
     return () => {
       mounted = false;
     };
-    // Mounted anew for each opening; what it shows does not change while it is open.
+    // Mounted anew for each opening and for each variant and strength (`key` below), so an answer
+    // of the choice before is dropped and the name always belongs to the frames.
   }, []);
   return (
     frames && (
@@ -628,6 +629,7 @@ export function StepSeriesPanel({
       )}
       {viewing && data && (
         <FinestView
+          key={JSON.stringify([chosen, values])}
           load={() => finestFrames(store, doc, study.id, data, values, chosen)}
           name={'3系列の最細段 · ' + stepSeriesVariants[chosen].label}
           tell={tell}
