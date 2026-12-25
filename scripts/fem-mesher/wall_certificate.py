@@ -249,7 +249,9 @@ def trim_hulls(curves):
         for (u, v), (w, z) in zip(hull, hull[1:] + hull[:1]):
             nx, ny = z - v, u - w
             axes.append((nx, ny, nx * u + ny * v))
-        edges.append((pts[0], pts[-1], bounds(pts), axes))
+        edges.append(
+            (pts[0], pts[-1], bounds(pts), axes, getattr(pts, "controls", None))
+        )
     if any(n != 2 for n in degree.values()):
         return None
 
@@ -257,13 +259,35 @@ def trim_hulls(curves):
         l, r, b, t = uv
         x, y = (l + r) / 2, (b + t) / 2
         parity = False
-        for (u, v), (w, z), ((i, j), (k, m)), axes in edges:
+        # Refine only ambiguous rational arcs. Each child needs its own
+        # parity contribution; the original chord may cross the query box.
+        remaining = 128
+
+        def refine(row, depth):
+            nonlocal remaining, parity
+            remaining -= 1
+            if remaining < 0:
+                return False
+            points = [(a / h, c / h) for a, c, h in row]
+            (i, j), (k, m) = bounds(points)
+            if j >= l and i <= r and m >= b and k <= t:
+                if not depth:
+                    return False
+                return all(refine(child, depth - 1) for child in halve(row))
+            (u, v), (w, z) = points[0], points[-1]
+            if (v > y) != (z > y) and x < u + (w - u) * (y - v) / (z - v):
+                parity = not parity
+            return True
+
+        for (u, v), (w, z), ((i, j), (k, m)), axes, controls in edges:
             if j >= l and i <= r and m >= b and k <= t:
                 if all(
                     min(nx * l, nx * r) + min(ny * b, ny * t) <= limit
                     for nx, ny, limit in axes
                 ):
-                    return False
+                    if controls is None or not refine(controls, 12):
+                        return False
+                    continue
             if (v > y) != (z > y) and x < u + (w - u) * (y - v) / (z - v):
                 parity = not parity
         return parity == inside
@@ -271,10 +295,20 @@ def trim_hulls(curves):
     return outside
 
 
+class RationalTrimHull(list):
+    """Projected hull retaining homogeneous controls for local subdivision."""
+
+    def __init__(self, controls):
+        if any(h <= 0 for _, _, h in controls):
+            raise ValueError("trim weight")
+        super().__init__((x / w, y / w) for x, y, w in controls)
+        self.controls = tuple(controls) if len(controls) > 2 else None
+
+
 def trim_segments(controls, depth=4):
     """Tighten rational trim hulls without sampling or rounding their endpoints."""
     if not depth or len(controls) == 2:
-        yield [(x / w, y / w) for x, y, w in controls]
+        yield RationalTrimHull(controls)
     else:
         for half in halve(controls):
             yield from trim_segments(half, depth - 1)
@@ -396,7 +430,7 @@ def uv_exclusion(face, periods=(None, None)):
                     "Geom2d_BezierCurve",
                 ):
                     for pts in rational_trim(p, u, v):
-                        curves.extend(trim_segments(pts))
+                        curves.extend(trim_segments(pts, depth=1))
                         if len(curves) > 1024:
                             return None
                     continue
@@ -415,7 +449,7 @@ def uv_exclusion(face, periods=(None, None)):
                         w = Q(arc.Weight(j))
                         x, y = map(Q, arc.Pole(j).Coord())
                         pts.append((x * w, y * w, w))
-                    curves.extend(trim_segments(pts))
+                    curves.extend(trim_segments(pts, depth=1))
                     if len(curves) > 1024:
                         return None
             if seams:
@@ -832,11 +866,12 @@ def outward_family(a, b, patches, remaining, threshold):
         return False
 
     def check(p, depth):
+        # Disjoint boxes require no cone test. Keep touching seams.
+        if any(hi < x or lo > y for (lo, hi), (x, y) in zip(p.box, a.box)):
+            return True
         remaining[0] -= 1
         if remaining[0] < 0:
             return False
-        if any(hi < x or lo > y for (lo, hi), (x, y) in zip(p.box, a.box)):
-            return True
         if positive(p):
             return True
         if isinstance(p, Patch) and p.exclude and p.exclude(p.box):

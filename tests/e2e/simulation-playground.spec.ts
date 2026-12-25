@@ -5038,3 +5038,45 @@ for (const conformal of ['chain', true, false])
         .screenshot({ path: test.info().outputPath('joint.png') });
     },
   );
+
+for (const [name, lower, upper] of [
+  ['saddle0', 1.5999, 1.61],
+  ['saddle1', 0.64, 0.7],
+] as const) {
+  test('trimmed wall assessment ' + name, async ({ page }) => {
+    const dir = process.env.CAD_TRIM_WALL_DIR;
+    test.skip(!dir, 'Saddle STEP fixtures required');
+    test.setTimeout(600000);
+    const { writeFile } = await import('node:fs/promises');
+    await openRoundedStudy(page, dir!, name);
+    const empty = await nativeArtifact(page);
+    const { doc } = optimizationFixture();
+    doc.source = (empty.draft.content as SimulationDocument).source;
+    const surface = await saveEndStudy(page, doc, empty);
+    await surface.getByText('現在の条件で独立再メッシュ・安全率', { exact: true }).click();
+    const summary = surface.getByText('STEPの最小肉厚', { exact: true });
+    await summary.click();
+    const view = summary.locator('..');
+    for (const value of [lower, upper]) {
+      await view.getByLabel('必要肉厚 (mm)').fill(String(value));
+      await expect(view.getByText('肉厚検査JSON')).toHaveCount(0);
+      await view.getByText('STEPを送信して肉厚を検査').click();
+      await expect(view.getByText('肉厚検査完了')).toBeVisible();
+      const url = await view.getByText('肉厚検査JSON').getAttribute('href');
+      const data = JSON.parse(decodeURIComponent(url!.split(',')[1]!));
+      await writeFile(test.info().outputPath(name + '-' + value + '.json'), JSON.stringify(data));
+      await view.screenshot({ path: test.info().outputPath(name + '-' + value + '.png') });
+      if (value === lower) {
+        expect(data.status).toBe('conditional');
+        expect(data.proof.status).toBe('certified');
+        expect(data.proof.conditionalOnOcctSide).toBe(false);
+        expect(data.unresolved).toEqual([]);
+        expect(data.conditionalLowerMm).toBe(lower);
+      } else {
+        expect(data.status).toBe('thin-sample');
+        expect(data.measuredUpperMm).toBeLessThan(upper);
+        expect(data.conditionalLowerMm).toBeNull();
+      }
+    }
+  });
+}

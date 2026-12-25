@@ -47,6 +47,15 @@ class Trim(unittest.TestCase):
         self.assertTrue(outside(tuple(map(Q, [0, 2, -2, -1]))))
         self.assertFalse(outside((Q(1), Q(1), Q(-1, 2), Q(-1, 2))))
 
+    def test_adaptive_trim_parity(self):
+        bow = [(Q(0), Q(0), Q(1)), (Q(2), Q(-2), Q(2)), (Q(2), Q(0), Q(1))]
+        loop = list(trim_segments(bow, depth=0)) + [[(Q(2), Q(0)), (Q(0), Q(0))]]
+        check = trim_hulls(loop)
+        # In the unrefined hull, but below the lowest point at -2/3.
+        self.assertTrue(check((Q(9, 10), Q(11, 10), Q(-4, 5), Q(-7, 10))))
+        self.assertFalse(check((Q(1), Q(1), Q(-1, 2), Q(-1, 2))))
+        self.assertFalse(check((Q(1), Q(1), Q(-2, 3), Q(-2, 3))))
+
     def test_extruded_spline_with_trim(self):
         plate = (
             cq.Workplane("XZ")

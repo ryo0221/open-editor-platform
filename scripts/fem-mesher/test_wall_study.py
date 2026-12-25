@@ -23,6 +23,24 @@ class Wall(unittest.TestCase):
         data.update(kwargs)
         return study(self.path, data, budget=20000)
 
+    def test_trimmed_wall_limits(self):
+        folder = Path(__file__).resolve().parents[2] / "tests/e2e/fixtures/trimmed-wall"
+        for name, lower, upper in [("saddle0", 1.5999, 1.61), ("saddle1", 0.64, 0.7)]:
+            with self.subTest(name=name):
+                path = folder / (name + ".step")
+                request = dict(
+                    conversionMm=0, numericalMm=1e-7, manufacturingMm=0, oblique=False
+                )
+                ok = study(path, dict(request, minimumMm=lower))
+                self.assertEqual(ok["conditionalLowerMm"], lower)
+                self.assertFalse(ok["unresolved"])
+                thin = study(path, dict(request, minimumMm=upper))
+                self.assertEqual(thin["status"], "thin-sample")
+                self.assertIsNone(thin["conditionalLowerMm"])
+                self.assertLess(thin["measuredUpperMm"], upper)
+                if name == "saddle0":
+                    self.assertGreater(thin["samples"]["focusedCount"], 0)
+
     def test_source_and_budget(self):
         import base64
 
