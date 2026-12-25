@@ -1,5 +1,5 @@
 import { HistoryView } from './history-view';
-import { classColor, contactPhase, stateAt, states } from './history-geometry';
+import { interfaceEvents, classColor, contactPhase, stateAt, states } from './history-geometry';
 import { ResultTimelineControls } from './result-timeline';
 import { useState, useRef, useEffect } from 'react';
 import { PressureSurface, type PressurePatch } from './pressure-surface';
@@ -178,8 +178,9 @@ function InterfaceHistory({
   const points = row.positions ?? data.points;
   const codes = points.map((_, i) => stateAt(row, i, data.initialDamage));
   const count = (n: number) => codes.filter((v) => v === n).length;
+  const events = interfaceEvents(data.history, data.initialDamage);
   const phase = sliding
-    ? contactPhase(data.history, index)
+    ? contactPhase(data.history, index, events)
     : row.growthArea > 0
       ? 'き裂進展'
       : count(5)
@@ -210,6 +211,9 @@ function InterfaceHistory({
       : '進展面積 ' + row.growthArea.toPrecision(5) + ' mm²';
   return (
     <HistoryView
+      events={events}
+      probe={probe}
+      inspect={inspect}
       title={sliding ? '摩擦接触' : '界面損傷'}
       axis="履歴の増分"
       domain={domain.length ? domain : data.vertices}
@@ -262,7 +266,7 @@ function InterfaceHistory({
         />
       </label>
       <p data-master={row.masterTriangles?.[probe]}>
-        {states[codes[probe]].label} ·{' '}
+        {sliding ? '接触側' : '接合界面'} · 積分点 #{probe + 1} · {states[codes[probe]].label} ·{' '}
         {codes[probe] === 0
           ? '圧力未評価'
           : sliding

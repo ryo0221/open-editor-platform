@@ -1,6 +1,6 @@
 import type { Locator } from '@playwright/test';
 /** Sample the composited viewport, including anything obscuring the model. */
-export async function viewportPixels(stage: Locator, channel?: 0 | 1 | 2) {
+export async function viewportPixels(stage: Locator, channel?: 0 | 1 | 2 | 'foreground') {
   const png = await stage.screenshot({ scale: 'css' });
   return stage.evaluate(
     async (el, { data, channel }) => {
@@ -14,7 +14,13 @@ export async function viewportPixels(stage: Locator, channel?: 0 | 1 | 2) {
       const screen = el.getBoundingClientRect();
       const rgba = ctx.getImageData(0, 0, w, h).data;
       const blocked = new Uint8Array(w * h);
-      for (const label of el.querySelectorAll('.cae-legend,.cae-peak,.cae-peak span,.cae-note')) {
+      // A screenshot of a canvas also contains absolutely positioned sibling controls.
+      const labels = Array.from(
+        el.querySelectorAll('.cae-legend,.cae-peak,.cae-peak span,.cae-note'),
+      );
+      const expand = el.closest('.simulation-viewport')?.querySelector('.simulation-expand');
+      if (expand) labels.push(expand);
+      for (const label of labels) {
         const r = label.getBoundingClientRect();
         const x0 = Math.max(0, Math.floor(r.left - screen.left) - 6),
           x1 = Math.min(w, Math.ceil(r.right - screen.left) + 6);
@@ -32,8 +38,16 @@ export async function viewportPixels(stage: Locator, channel?: 0 | 1 | 2) {
         bottom = -1,
         count = 0,
         available = 0;
+      let blue = 0,
+        green = 0,
+        warm = 0;
       function coloured(i: number) {
         const [r, g, b] = [rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2]];
+        if (channel === 'foreground') {
+          return (
+            Math.max(Math.abs(r - rgba[0]), Math.abs(g - rgba[1]), Math.abs(b - rgba[2])) >= 65
+          );
+        }
         if (channel !== undefined) {
           const c = [r, g, b];
           return c.every((v, k) => k === channel || c[channel]! > v + 60);
@@ -51,6 +65,14 @@ export async function viewportPixels(stage: Locator, channel?: 0 | 1 | 2) {
         )
           continue;
         count++;
+        if (channel === 'foreground') {
+          const r = rgba[4 * i],
+            g = rgba[4 * i + 1],
+            b = rgba[4 * i + 2];
+          if (b > r + 60 && b > g + 15) blue++;
+          if (g > r + 35 && g > b + 15) green++;
+          if (r > b + 60 && r > g + 10) warm++;
+        }
         const x = i % w,
           y = Math.floor(i / w);
         left = Math.min(x, left);
@@ -60,6 +82,13 @@ export async function viewportPixels(stage: Locator, channel?: 0 | 1 | 2) {
       }
       return {
         count,
+        left,
+        right,
+        top,
+        bottom,
+        blue,
+        green,
+        warm,
         available,
         w,
         h,

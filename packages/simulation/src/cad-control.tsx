@@ -1,5 +1,7 @@
+import { stepSurface } from './step-surface';
+import { ResultWorkspace, type StudyFrame } from './result-workspace';
 import { useRef, useEffect, useState } from 'react';
-import type { independentAssessment } from './independent';
+import { stepControlInput, type independentAssessment } from './independent';
 type Editor = ReturnType<typeof independentAssessment>;
 type Row = {
   trials?: (Row & { limit: number; shear: boolean; balanced?: boolean; error?: string })[];
@@ -62,12 +64,127 @@ function describe(r: ReturnType<typeof metrics>) {
   );
 }
 export function CadControl({
+  frames,
   editor,
   post,
 }: {
+  frames: StudyFrame[];
   editor: Editor;
   post: (path: 'variant' | 'audit', data: unknown, signal: AbortSignal) => Promise<unknown>;
 }) {
+  const [report, saveReport] = useState<string>();
+  const [independent, show] = useState<StudyFrame>();
+  const [variant, pick] = useState<'shrink30' | 'balanced'>('shrink30');
+  const compareStep = async () => {
+    if (active.current) return;
+    const job = new AbortController();
+    active.current = job;
+    saveReport(undefined);
+    set('変更STEPの独立再解析中');
+    try {
+      const input = stepControlInput(editor);
+      const { material } = input;
+      const v = (await post('variant', { editor: input, variant }, job.signal)) as {
+        hash: string;
+        bytes: string;
+        correspondence: Correspondence;
+        boundMm: number;
+        maxControlMm: number;
+      };
+      if (
+        !v.correspondence.within ||
+        !(v.correspondence.upperMm <= v.boundMm && v.maxControlMm <= v.boundMm + 1e-9)
+      )
+        throw Error();
+      const { size, minSize } = input.levels.at(-1)!.settings;
+      const row = (await post(
+        'audit',
+        {
+          bytes: v.bytes,
+          hash: v.hash,
+          material: input.material,
+          placement: input.placement,
+          size,
+          minSize,
+          displaySurface: true,
+          displacementOrder: 2,
+          tolerance: 1e-9,
+          iterations: 10000,
+          actions: input.actions,
+        },
+        job.signal,
+      )) as Row & { surface: unknown; solver: string; mesher: string; applied: number[] };
+      const m = metrics(row),
+        source = stepSurface(row.surface, row.mesh);
+      if (
+        !source ||
+        row.hash !== v.hash ||
+        row.quality.bad !== 0 ||
+        row.displacementOrder !== 2 ||
+        !(row.residual <= 1e-8 && Math.abs(row.reaction[0] + 620) < 1e-4)
+      )
+        throw Error();
+      if (active.current !== job || job.signal.aborted) return;
+      const shapeOnly =
+        input.builds.solver !== 'NGSolve ' + row.solver ||
+        input.builds.mesher !== 'Gmsh ' + row.mesher ||
+        row.applied?.length !== 3 ||
+        row.applied.some((x, i) => !Number.isFinite(x) || Math.abs(x - (i ? 0 : 620)) > 1e-4);
+      if (!shapeOnly)
+        saveReport(
+          JSON.stringify({
+            input,
+            variant,
+            correspondence: v.correspondence,
+            maxControlMm: v.maxControlMm,
+            hash: v.hash,
+            mesh: row.mesh,
+            solver: row.solver,
+            mesher: row.mesher,
+            metrics: m,
+            massG: material?.density ? m.volume * material.density * 1e6 : undefined,
+            safety: '判定保留',
+            reason: '最終分割条件の単段検査 · 収束未確認',
+          }),
+        );
+      show({
+        shapeOnly,
+        source,
+        title: '独立STEP ' + variants[variant],
+        mesh: row.mesh,
+        series:
+          '独立STEP ' +
+          v.hash.slice(7, 19) +
+          ' · メッシュ ' +
+          row.mesh.slice(0, 12) +
+          ' · 制御点最大移動 ' +
+          v.maxControlMm.toPrecision(5) +
+          ' mm · 対応距離 ' +
+          v.correspondence.correspondenceLowerMm.toPrecision(5) +
+          '〜' +
+          v.correspondence.upperMm.toPrecision(5) +
+          ' mm',
+        force: 620,
+        conditions: [],
+        mass: material?.density ? m.volume * material.density * 1e6 : undefined,
+        sensitivity: false,
+        safety: ['判定保留', '判定保留'],
+        hold: ['最終分割条件の単段検査 · 収束未確認'],
+        heldModes: ['降伏', '脆性引張'],
+        peaks: {
+          'von-mises': { at: m.vmPoint, value: m.vm },
+          'principal-1': { at: m.principalPoint, value: m.principal },
+          displacement: { at: m.displacementPoint, value: m.displacement },
+        },
+      });
+      set('変更STEPの独立再解析完了');
+    } catch {
+      if (active.current === job)
+        set(job.signal.aborted ? '中止' : '独立解析の条件・品質・表面データを確認してください');
+    } finally {
+      if (active.current === job) active.current = undefined;
+    }
+  };
   const [cubic, chooseCubic] = useState(false);
   const [status, set] = useState('');
   const [rows, save] = useState<
@@ -94,14 +211,7 @@ export function CadControl({
     save([]);
     const results: typeof rows = [];
     try {
-      const { builds, material, loads, constraints, levels } = editor;
-      const input = {
-        builds,
-        material,
-        loads,
-        constraints,
-        levels: levels.map(({ settings }) => ({ settings })),
-      };
+      const input = stepControlInput(editor);
       const grid = cubic
         ? [2.5, 2.25, 2].map((size) => [size, size * 0.6] as const)
         : ([
@@ -137,16 +247,14 @@ export function CadControl({
               compare: variant === 'reference',
               bytes,
               hash,
-              material,
+              material: input.material,
+              placement: input.placement,
               size,
               minSize,
               tolerance: 1e-9,
               iterations: 10000,
               displacementOrder: cubic ? 3 : 2,
-              actions: [
-                { id: 'support', kind: 'fixed', faces: [[0, 10, 10, 400]] },
-                { id: 'pull', kind: 'force', faces: [[60, 10, 10, 400]], value: [620, 0, 0] },
-              ],
+              actions: input.actions,
             },
             job.signal,
           )) as Row;
@@ -210,6 +318,41 @@ export function CadControl({
   return (
     <details>
       <summary>79.60% 独立CAD比較</summary>
+      {!!frames.length && !active.current && (
+        <>
+          <select
+            aria-label="独立STEP案"
+            value={variant}
+            onChange={(e) => pick(e.target.value as typeof variant)}
+          >
+            <option value="shrink30">収縮 0.3</option>
+            <option value="balanced">体積補償 0.3</option>
+          </select>
+          <button type="button" onClick={() => void compareStep()}>
+            変更STEPを独立再解析して3D比較（二次・最終分割のみ）
+          </button>
+        </>
+      )}
+      {report && (
+        <button
+          type="button"
+          onClick={() => {
+            const a = document.createElement('a');
+            a.href = 'data:application/json;charset=utf-8,' + encodeURIComponent(report);
+            a.download = 'independent-step.json';
+            a.click();
+          }}
+        >
+          独立STEP比較JSON
+        </button>
+      )}
+      {independent && frames.length > 0 && (
+        <ResultWorkspace
+          name="独立STEP比較 · 620 N"
+          frames={independent.shapeOnly ? [frames[0], independent] : [...frames, independent]}
+          close={() => show(undefined)}
+        />
+      )}
       <p>
         専用サービスに材料・荷重・拘束・分割条件を送信します。196000 MPa、ν 0.3、620 N
         の基準形状専用。各STEPの双方向対応を確認します。移動量は同一パラメータ点の距離で、有限要素面との差は標本値です。強度判定は保留。

@@ -17,3 +17,5 @@ export * from './reanalysis';
 export { independentInputs } from './independent';
 export { ResultTimelineControls } from './result-timeline';
 export { HistoryView } from './history-view';
+
+export { stepSurface } from './step-surface';

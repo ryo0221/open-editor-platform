@@ -7,7 +7,7 @@ type Level = {
   boundaryAudit: { referenceHash: string; displacementPoint: number[]; principalPoint: number[] };
 };
 // Derive expected screen coordinates independently from the read-back camera and the JSON peak.
-function projected(camera: Record<string, string>, point: number[]) {
+export function projected(camera: Record<string, string>, point: number[]) {
   const read = (key: string) => camera[key].split(' ').map(Number);
   const target = read('viewTarget');
   const cross = (a: number[], b: number[]) =>

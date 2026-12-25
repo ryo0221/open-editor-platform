@@ -393,3 +393,34 @@ dialog.cae-review {
 .cae-history aside p {
   margin: 0;
 }
+.cae-review .cae-probe {
+  max-width: min(310px, 88%);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.cae-review .cae-probe select {
+  max-width: 100%;
+}
+.cae-review .cae-tools {
+  overflow-x: auto;
+}
+.cae-review .cae-cut input[type='number'] {
+  width: 90px;
+}
+.cae-review .result-transport .cae-events {
+  display: flex;
+  min-width: 0;
+  gap: 4px;
+}
+.cae-review .cae-events select {
+  flex: 1;
+  min-width: 0;
+}
+.cae-review .cae-events button {
+  white-space: nowrap;
+}
+.cae-review .cae-empty {
+  position: absolute;
+  top: 45%;
+  left: 25%;
+}

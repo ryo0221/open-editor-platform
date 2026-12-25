@@ -233,6 +233,7 @@ export interface CadViewportOptions {
 }
 /** A point picked for a distance: model-space mm on the shape shown for the current content. */
 export interface CadMeasurePoint {
+  triangle?: number;
   bodyId: string;
   point: Vec3;
   /**
@@ -1522,7 +1523,12 @@ export class CadViewport {
       const first = this.hits(ray, solids)[0];
       if (!first || first.distance >= at - tolerance) return { bodyId, point, vertex: true };
     }
-    return { bodyId, point: hit.point.toArray() as Vec3, vertex: false };
+    return {
+      bodyId,
+      point: hit.point.toArray() as Vec3,
+      vertex: false,
+      triangle: hit.faceIndex ?? undefined,
+    };
   }
   /** The display mesh's node at a kernel vertex (world space), or undefined if none is that close. */
   private renderedNode(

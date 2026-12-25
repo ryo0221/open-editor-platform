@@ -2702,6 +2702,8 @@ for (const reject of [false, true])
         await page.screenshot({ path: test.info().outputPath('simp-' + i + '.png') });
       }
       await expect(dialog.locator('canvas')).toBeVisible();
+      if (process.env.CAD_FOLLOWUP)
+        await (await import('./cae-followup')).inspectHistory(dialog, test.info(), 'simp');
       await scrub.scrollIntoViewIfNeeded();
       await page.screenshot({ path: test.info().outputPath('simp-history.png') });
       await panel.getByRole('button', { name: '再構成候補に戻る' }).click();
@@ -2807,52 +2809,11 @@ test('reanalyse the saved SIMP solid with transferred loads and record both conv
           requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
         ),
     );
-    const frame = await canvas.screenshot();
-    const stats = await page.evaluate(async (png) => {
-      const img = new Image();
-      img.src = 'data:image/png;base64,' + png;
-      await img.decode();
-      const c = document.createElement('canvas'),
-        w = (c.width = img.width),
-        h = (c.height = img.height);
-      const ctx = c.getContext('2d')!;
-      ctx.drawImage(img, 0, 0);
-      const pixels = ctx.getImageData(0, 0, w, h).data;
-      let left = w,
-        right = -1,
-        top = h,
-        bottom = -1,
-        ink = 0,
-        blue = 0,
-        green = 0,
-        warm = 0;
-      for (let i = 0; i < pixels.length; i += 4) {
-        const r = pixels[i],
-          g = pixels[i + 1],
-          b = pixels[i + 2];
-        if (
-          Math.max(Math.abs(r - pixels[0]), Math.abs(g - pixels[1]), Math.abs(b - pixels[2])) < 65
-        )
-          continue;
-        const x = (i / 4) % w,
-          y = Math.floor(i / 4 / w);
-        left = Math.min(left, x);
-        right = Math.max(right, x);
-        top = Math.min(top, y);
-        bottom = Math.max(bottom, y);
-        ink++;
-        if (b > r + 60 && b > g + 15) blue++;
-        if (g > r + 35 && g > b + 15) green++;
-        if (r > b + 60 && r > g + 10) warm++;
-      }
-      return { w, h, left, right, top, bottom, ink, blue, green, warm };
-    }, frame.toString('base64'));
+    const stats = await viewportPixels(canvas, 'foreground');
     console.log(name, stats);
     await view.screenshot({ path: test.info().outputPath(name + '.png') });
-    expect(stats.ink).toBeGreaterThan(stats.w * stats.h * 0.015);
-    expect(
-      Math.min(stats.left, stats.top, stats.w - 1 - stats.right, stats.h - 1 - stats.bottom),
-    ).toBeGreaterThan(1);
+    expect(stats.count).toBeGreaterThan(stats.w * stats.h * 0.015);
+    expect(stats.edge).toBeGreaterThan(1);
     return stats;
   };
   await expect(surface.getByLabel('Show bodies outside the analysis')).not.toBeChecked();
@@ -3407,6 +3368,9 @@ for (const native of [false, true])
           let seq = 0;
           page.on('response', async (response) => {
             if (response.url().endsWith('/__step-study')) {
+              // The detail test records its two completed pages directly. Cancelled
+              // requests may have headers but no retrievable Chromium body.
+              if (response.request().postDataJSON()?.surfacePage) return;
               const k = seq++;
               await writeFile(test.info().outputPath('step' + k + '.json'), await response.body());
             }
@@ -3445,7 +3409,15 @@ for (const native of [false, true])
         doc.materials[0]!.youngsModulus = bar ? 196000 : 72000;
         doc.materials[0]!.poissonsRatio = bar ? 0.3 : 0;
         pull.force = bar ? [620, 0, 0] : [0, 0, -370];
-        doc.mesh.size = bar ? (native ? 3.4 : 17) : native ? 2.4 : 2 * Math.SQRT2;
+        doc.mesh.size = bar
+          ? native
+            ? process.env.CAD_LARGE_VIEW
+              ? 2.6
+              : 3.4
+            : 17
+          : native
+            ? 2.4
+            : 2 * Math.SQRT2;
         doc.mesh.minSize = doc.mesh.size * (bar && !native ? 0.8 : 0.6);
         const surface = await saveEndStudy(page, doc, empty);
         const panel = surface.locator('.simulation-strength-study');
@@ -3484,6 +3456,8 @@ for (const native of [false, true])
         await page.screenshot({ path: test.info().outputPath('editor.png') });
         await panel.getByRole('link').evaluate((el) => el.scrollIntoView({ block: 'end' }));
         await page.screenshot({ path: test.info().outputPath('panel.png') });
+        if (native && shape === 'bar' && process.env.CAD_LARGE_VIEW)
+          return (await import('./cae-followup')).verifyFollowup(page, panel, test.info());
         expect(data.holds, JSON.stringify(data.failure ?? data.changes)).toEqual([]);
         expect(data.levels).toHaveLength(3);
         expect(data.builds.solver).toContain(native ? 'NGSolve' : 'geometry-fem');
@@ -3567,6 +3541,8 @@ for (const native of [false, true])
             trial.boundary.relative.displacement,
           );
         }
+        if (compare && process.env.CAD_FOLLOWUP)
+          await (await import('./cae-followup')).verifyFollowup(page, panel, test.info());
         if (compare && process.env.CAD_CONTROL_DIR) {
           await panel.getByText('79.60% 独立CAD比較').click();
           if (process.env.CAD_CUBIC_CONTROL) {
@@ -3645,6 +3621,37 @@ for (const native of [false, true])
           await expect(panel.locator('summary').first()).toBeVisible({timeout:120000});
           await panel.locator('summary').first().click();
           await expect(panel.getByRole('button',{name:'解析結果を3Dで確認'})).toHaveCount(0);
+          if (process.env.CAD_FOLLOWUP) {
+            await panel.getByText('解析結果の保存・復元').click();
+            let requests = 0;
+            page.on('request', (r) => {
+              if (r.url().endsWith('/__step-study')) requests++;
+            });
+            await panel.getByText('解析結果を復元', { exact: true }).click();
+            await expect(panel).toContainText('保存結果を復元（再求解なし）', { timeout: 20000 });
+            await expect(panel.getByRole('button', { name: '解析結果を3Dで確認' })).toBeVisible();
+            const restored = JSON.parse(
+              decodeURIComponent(
+                (await panel.getByRole('link').getAttribute('href'))!.split(',')[1],
+              ),
+            );
+            expect(restored).toEqual(data);
+            await panel.getByRole('button', { name: '解析結果を3Dで確認' }).click();
+            const workspace = page.getByRole('dialog', { name: '解析結果の3D表示' });
+            await workspace.getByLabel('表示する物理量').selectOption('split');
+            for (const option of ['1', '2']) {
+              await workspace.getByLabel('比較先 B').selectOption(option);
+              await expect(workspace.locator('canvas')).toHaveCount(2);
+              await page.screenshot({
+                path: test.info().outputPath('restored-' + option + '.png'),
+              });
+            }
+            await page.keyboard.press('Escape');
+            expect(requests).toBe(0);
+            await (await import('./cae-followup')).rejectIncompleteArchive(panel);
+            await panel.getByText('保存結果を削除').click();
+            await expect(panel).toContainText('削除済み');
+          }
           expect((await nativeArtifact(page)).draft.content).toEqual(saved);
         }
       },
@@ -5014,7 +5021,7 @@ for (const conformal of ['chain', true, false])
             if (j === 4)
               await expect(dialog.locator('header')).toContainText('対応なし・面圧未評価');
             if (j === 5 && config.substeps === 1)
-              await expect(dialog.locator('header')).toContainText('再接触（対応復帰）');
+              await expect(dialog.locator('header')).toContainText('対応復帰・圧縮再確認');
             const step = output.history[k];
             expect(step.positions).toHaveLength(output.points.length);
             await expect(dialog).toContainText(
@@ -5041,6 +5048,8 @@ for (const conformal of ['chain', true, false])
               [0, 0, 100, 146, 150, 0][j],
             );
           }
+          if (process.env.CAD_FOLLOWUP)
+            await (await import('./cae-followup')).inspectHistory(dialog, test.info(), 'contact');
           if (process.env.CAD_VIEW_CHECK) await verifyHistoryCamera(page, dialog, test.info());
           await dialog.getByRole('button', { name: '面圧' }).click();
           await expect(dialog).toContainText('面圧 MPa');
@@ -5084,6 +5093,8 @@ for (const conformal of ['chain', true, false])
               ),
             ).toBe(true);
             await openHistory.click();
+            if (process.env.CAD_FOLLOWUP)
+              await (await import('./cae-followup')).inspectHistory(dialog, test.info(), 'same');
             for (const [i, title] of ['押付け・固着', '完全離間', '再接触'].entries()) {
               await dialog.getByLabel('履歴の増分').fill(String(i));
               await expect(dialog.locator('header')).toContainText(title);
@@ -5155,6 +5166,8 @@ for (const conformal of ['chain', true, false])
                   .evaluate((el) => el.scrollWidth <= el.clientWidth),
               ).toBe(true);
               await page.screenshot({ path: test.info().outputPath('crack-' + k + '.png') });
+              if (k === crack.history.length - 1 && process.env.CAD_FOLLOWUP)
+                await (await import('./cae-followup')).inspectHistory(growth, test.info(), 'crack');
             }
             await page.keyboard.press('Escape');
             await view.screenshot({ path: test.info().outputPath('work.png') });
