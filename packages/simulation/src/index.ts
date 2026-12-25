@@ -3,6 +3,7 @@ export * from './run-aero';
 export * from './run-protocol';
 export type { SimulationRunner } from './run-panel';
 export * from './results';
+export * from './result-archive';
 export * from './compute';
 export * from './stiffness-test';
 export * from './nagi-crash';
