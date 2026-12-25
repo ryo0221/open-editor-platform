@@ -5581,12 +5581,15 @@ test('read the requirement and take proposals through the Host AI service (AI Ho
   const demo = bracketDesignFixture('demo').record;
   const asked: { task: string; input: Record<string, unknown> }[] = [];
   const service = { kind: 'recorded', provider: 'recorded', model: 'bracket-demo' };
+  // The second reading waits here until the test lets it answer.
+  let held: Promise<void> = Promise.resolve();
   await page.route('**/__design-ai/status', (route) =>
     route.fulfill({ json: { available: true, ...service } }),
   );
   await page.route('**/__design-ai/complete', async (route) => {
     const body = route.request().postDataJSON() as (typeof asked)[number];
     asked.push(body);
+    if (body.task === 'extract') await held;
     if (body.task === 'extract')
       return route.fulfill({
         json: {
@@ -5715,6 +5718,33 @@ test('read the requirement and take proposals through the Host AI service (AI Ho
   const told = proposals[0]!.input.generations as { id: string; state: string }[];
   expect(told.map((g) => [g.id, g.state])).toEqual([['G0', 'evaluated']]);
   await page.screenshot({ path: test.info().outputPath('ai-host-run.png'), fullPage: true });
+
+  // A reading that answers late starts from the record as it is then: a decision made while the
+  // service was still reading stays, with both generations, and only the confirmation goes.
+  let answer = () => {};
+  held = new Promise<void>((resolve) => (answer = resolve));
+  await again.getByRole('tab', { name: '設計要求' }).click();
+  const requirementPanel = again.locator('.design-requirement');
+  await requirementPanel.getByRole('button', { name: '要求を読み取る' }).click();
+  await expect.poll(() => asked.filter((a) => a.task === 'extract').length).toBe(2);
+  await again.getByRole('tab', { name: '設計履歴' }).click();
+  const decisions = again
+    .getByRole('region', { name: '世代の比較' })
+    .getByRole('region', { name: 'この世代の操作' });
+  await expect(decisions).toHaveAttribute('data-generation', 'G1');
+  await decisions.getByRole('button', { name: '却下', exact: true }).click();
+  await expect(
+    decisions.getByRole('list', { name: 'この世代の判断の履歴' }).locator('li'),
+  ).toHaveAttribute('data-action', 'rejected');
+  answer();
+  await again.getByRole('tab', { name: '設計要求' }).click();
+  await expect(requirementPanel.getByText('確認を外しました')).toBeVisible();
+  const late = ((await nativeArtifact(page)) as unknown as Kept).designRecord.versions.at(
+    -1,
+  )!.content;
+  expect(late.requirement.confirmation).toBeFalsy();
+  expect(late.generations.map((g) => g.id)).toEqual(['G0', 'G1']);
+  expect(late.decisions.map((d) => [d.generationId, d.action])).toEqual([['G1', 'rejected']]);
 });
 
 // #310: the integration demo of the bracket in one pass, on the real kernel, mesher and solver.

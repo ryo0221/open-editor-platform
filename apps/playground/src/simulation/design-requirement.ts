@@ -191,3 +191,23 @@ export async function saveDesignRecord<T extends Pick<StoredArtifact, 'designRec
   if (!ports.canEdit() || ports.record() !== latest) return false;
   return ports.persist(kept);
 }
+
+/**
+ * The saved analysis version a design works from: the one its record names while that version
+ * still holds the present content, else the newest version with that content. A later save of
+ * the unchanged analysis therefore leaves the record's evaluations current.
+ */
+export function designAnalysisVersion(
+  versions: readonly { versionId: string; contentHash: string }[],
+  contentHash: string,
+  analysisId: string,
+  record: DesignRecord | undefined,
+): string {
+  const named = record?.base.analysis;
+  const pinned =
+    named?.artifactId === analysisId
+      ? versions.find((v) => v.versionId === named.versionId && v.contentHash === contentHash)
+      : undefined;
+  const newest = [...versions].reverse().find((v) => v.contentHash === contentHash);
+  return (pinned ?? newest)?.versionId ?? '';
+}

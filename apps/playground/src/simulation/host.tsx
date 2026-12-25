@@ -9,7 +9,7 @@ import {DesignTabs} from './design-tabs';
 import {DesignRunPanel,designSolvePort} from './design-run-panel';
 import {designVolumes} from './design-runner';
 import {designFieldStore} from './design-fields';
-import {saveDesignRecord,storedDesignRecord} from './design-requirement';
+import {saveDesignRecord,storedDesignRecord, designAnalysisVersion} from './design-requirement';
 import {StoredDesignHistory} from './design-history-stored';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cadContentHash, type CadDocument } from '@editor-platform/cad-core';
@@ -494,9 +494,9 @@ export default function SimulationHost({
       }:undefined}
       designPanel={!shared&&!readOnly&&kept&&current&&cad&&at>=0?study=>{
        const hash=simulationContentHash(doc);
-       const saved=[...current.versions].reverse().find(v=>v.contentHash===hash);
-       const base={cad:kept,analysis:doc,analysisId:current.id,analysisVersion:saved?.versionId??''};
        const design=storedDesignRecord(current);
+       // The version the record names while it holds this content (designAnalysisVersion).
+       const base={cad:kept,analysis:doc,analysisId:current.id,analysisVersion:designAnalysisVersion(current.versions,hash,current.id,design)};
        // The version is made asynchronously: the permission is read again right before the write.
        // The analysis' own run request: the design run and a re-evaluation solve through it.
        const designRun:StudyRunRequest|undefined='code' in kernel||!mesher||shape?.status!=='ok'?undefined:{
@@ -515,7 +515,7 @@ export default function SimulationHost({
          kernel={'code' in kernel?undefined:kernel.build} unavailable={runner.unavailable} spawn={()=>new StudyWorker()}
          request={designRun} solved={designFieldsKept.keep} proposers={designAi.proposers}/>},
         {id:'history',label:'設計履歴',content:shown=><StoredDesignHistory artifact={current.designRecord} base={base}
-         baseKey={[hash,doc.source.contentHash,study.id,saved?.versionId,volumesTick].join('/')} assets={assetOf} volumes={designVolumesKept} shown={shown}
+         baseKey={[hash,doc.source.contentHash,study.id,base.analysisVersion||undefined,volumesTick].join('/')} assets={assetOf} volumes={designVolumesKept} shown={shown}
          cad={cad} load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())} save={saveDesign} lock={designLockPort} analysisId={current.id} studyId={study.id} canWrite={()=>!readOnlyNow.current} onImported={()=>setDesignImports(n=>n+1)} openCad={openCad} written={written} fields={designFieldsKept}
          solve={designRun?designSolvePort(()=>new StudyWorker(),()=>designRequest.current):undefined}/>}]}/>;
       }:undefined}
