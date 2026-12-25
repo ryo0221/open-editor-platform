@@ -14,6 +14,13 @@ from graded import check, digest
 from shell_clearance import shell_gap
 
 
+# Resource limits for cubic displacement, in tetrahedra. They bound memory and
+# time only and take no part in any quality or convergence decision. The audit
+# series solves one shape at a time and measured about 4.2 GB at 37,000.
+CUBIC_TETS = 24000
+AUDIT_CUBIC_TETS = 48000
+
+
 def require(ok, reason):
     if not ok:
         raise ValueError(reason)
@@ -163,7 +170,7 @@ def placement(request):
     return np.eye(3) + 2 * (w * cross + cross @ cross), vector(pose["translation"])
 
 
-def mesh_volume(m, solids, h, minimum, msh, smooth=False):
+def mesh_volume(m, solids, h, minimum, msh, smooth=False, budget=CUBIC_TETS):
     for _, t in m.getEntities(2):
         m.addPhysicalGroup(2, [t], name=f"face{t}")
     for i, (_, tag) in enumerate(solids):
@@ -183,7 +190,7 @@ def mesh_volume(m, solids, h, minimum, msh, smooth=False):
     if smooth:
         M.optimize("Netgen")
         M.optimize("Relocate3D", niter=4)
-        require(len(M.getElementsByType(4)[0]) <= 24000, "optimized cubic mesh budget")
+        require(len(M.getElementsByType(4)[0]) <= budget, "optimized cubic mesh budget")
     M.setOrder(2)
     M.optimize("HighOrder")
     g.write(str(msh))
@@ -445,7 +452,7 @@ def run(request, root, audit=False):
         m.mesh.setSizeCallback(size_at)
         g.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0)
     try:
-        mesh_volume(m, solids, h, minimum, msh, (multi_collar or audit) and request.get("displacementOrder") == 3)
+        mesh_volume(m, solids, h, minimum, msh, (multi_collar or audit) and request.get("displacementOrder") == 3, AUDIT_CUBIC_TETS if audit else CUBIC_TETS)
     finally:
         if phase.get("refineSeed"):
             m.mesh.removeSizeCallback()
@@ -549,6 +556,7 @@ def run(request, root, audit=False):
             deviation,
             base_volume,
             samples_by_face if seam is not None else None,
+            AUDIT_CUBIC_TETS if audit else CUBIC_TETS,
         )
 
         if limit:
@@ -570,7 +578,11 @@ def run(request, root, audit=False):
         ref["cadSamples"] = samples
     if request.get("compare") is True:
         trials = []
-        for limit, shear in ((0.1, False), (0.3, False), (0.05, False), (0.3, True)):
+        cases = ((0.1, False), (0.3, False), (0.05, False), (0.3, True))
+        if audit and request.get("compareCases") == "0.3-pair":
+            # Only the two shapes the convergence series pairs with a STEP.
+            cases = ((0.3, False),)
+        for limit, shear in cases:
             try:
                 trials.append(dict(trial(limit, ref["volume"], shear), shear=shear))
             except (ValueError, RuntimeError, ArithmeticError) as exc:
@@ -612,6 +624,7 @@ def solve(
     deviation,
     base_volume,
     seam_points=None,
+    budget=CUBIC_TETS,
 ):
     xyz, cells, quality = check(msh)
     mesh = n.Mesh(ReadGmsh(str(msh)))
@@ -627,7 +640,7 @@ def solve(
     collar = request.get("collar")
     degree = request.get("displacementOrder", 2)
     require(type(degree) is int and (degree in (2, 3)), "displacement order")
-    require(degree == 2 or mesh.ne <= 24000, "cubic mesh budget")
+    require(degree == 2 or mesh.ne <= budget, "cubic mesh budget")
     space = n.VectorH1(mesh, order=degree, dirichlet=region(fixed) if collar is None else "")
     u, v = space.TnT()
 

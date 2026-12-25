@@ -1,3 +1,4 @@
+import { verifyStepSeries } from './step-series';
 import { viewportPixels } from './viewport-pixels';
 import { inspectWorkspace } from './analysis-workspace';
 import {
@@ -3424,7 +3425,9 @@ for (const native of [false, true])
           !dir || (native && !process.env.FEM_STEP_SERVICE),
           'SIMP or L STEP and configured solver required',
         );
-        test.setTimeout(process.env.CAD_CUBIC_CONTROL ? 3400000 : 1200000);
+        test.setTimeout(
+          process.env.CAD_CUBIC_CONTROL || process.env.CAD_STEP_SERIES ? 3400000 : 1200000,
+        );
         const { cad } = await openRoundedStudy(page, dir!, compare ? 'bar' : shape);
         const empty = await nativeArtifact(page);
         const { doc } = optimizationFixture();
@@ -3586,6 +3589,10 @@ for (const native of [false, true])
           await (await import('./cae-followup')).verifyFollowup(page, panel, test.info());
         if (compare && process.env.CAD_CONTROL_DIR) {
           await panel.getByText('79.60% 独立CAD比較').click();
+          if (process.env.CAD_STEP_SERIES) {
+            await verifyStepSeries(page, panel, test.info());
+            return;
+          }
           if (process.env.CAD_CUBIC_CONTROL) {
             await panel.getByLabel('変位要素と分割').selectOption('3');
             await panel.getByRole('button', { name: '変更STEP生成と再メッシュ' }).click();

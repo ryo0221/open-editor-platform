@@ -15,7 +15,7 @@ import {
 } from '@editor-platform/simulation';
 import { encodeBytes } from '../cad/resources';
 
-import { stepSurface } from '@editor-platform/simulation';
+import { stepChecks, stepSurface } from '@editor-platform/simulation';
 export { stepSurface };
 export function stepSource(cad: CadDocument, bodyId: string, assets: Map<string, Uint8Array>) {
   const body = cad.bodies.find((b) => b.id === bodyId);
@@ -304,7 +304,6 @@ export async function solveStep(
         throw Error('不整合な解析応答');
       solver = r.solver;
       mesher = r.mesher;
-      const imbalance = Math.hypot(...r.reaction.map((x: number, i: number) => x + r.applied[i]));
       if (
         level === sizes.length - 1 &&
         !joint &&
@@ -356,38 +355,12 @@ export async function solveStep(
           'max-von-mises': r.vm,
           'max-displacement': r.disp,
         },
-        checks: [
-          {
-            name: 'mapping',
-            pass: r.mapping.length === actions.filter((a) => a.kind !== 'gravity').length,
-            detail: source.hash,
-          },
-          {
-            name: 'load',
-            pass: r.applied.length === 3,
-            detail: JSON.stringify({ resultant: r.applied, reaction: r.reaction }),
-          },
-          {
-            name: 'quality',
-            pass:
-              q.bad === 0 &&
-              q.jac >= 0.1 &&
-              q.radius >= 0.05 &&
-              q.angle >= 2 &&
-              Math.abs(r.baseVolume / r.cadVolume - 1) < 0.001,
-            detail: JSON.stringify(q),
-          },
-          {
-            name: 'solver',
-            pass: r.residual <= study.solver.tolerance,
-            detail: String(r.residual),
-          },
-          {
-            name: 'equilibrium',
-            pass: imbalance < 1e-6 * Math.max(1, Math.hypot(...r.applied)),
-            detail: String(imbalance),
-          },
-        ],
+        checks: stepChecks(
+          r,
+          source.hash,
+          actions.filter((a) => a.kind !== 'gravity').length,
+          study.solver.tolerance,
+        ),
       });
     }
   }

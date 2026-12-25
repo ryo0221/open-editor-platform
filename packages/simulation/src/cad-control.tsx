@@ -1,7 +1,9 @@
 import { stepSurface } from './step-surface';
 import { ResultWorkspace, type StudyFrame } from './result-workspace';
 import { useRef, useEffect, useState } from 'react';
-import type { independentAssessment } from './independent';
+import type { SimulationDocument, SimulationStaticStudy } from '@editor-platform/simulation-core';
+import type { Allowables, independentAssessment } from './independent';
+import { StepSeriesPanel } from './step-series-panel';
 type Editor = ReturnType<typeof independentAssessment>;
 type Row = {
   trials?: (Row & { limit: number; shear: boolean; balanced?: boolean; error?: string })[];
@@ -71,7 +73,13 @@ export function CadControl({
   frames,
   editor,
   post,
+  doc,
+  study,
+  values: strength,
 }: {
+  doc: SimulationDocument;
+  study: SimulationStaticStudy;
+  values: Allowables;
   frames: StudyFrame[];
   editor: Editor;
   post: (path: 'variant' | 'audit', data: unknown, signal: AbortSignal) => Promise<unknown>;
@@ -333,6 +341,14 @@ export function CadControl({
   return (
     <details>
       <summary>79.60% 独立CAD比較</summary>
+      <StepSeriesPanel
+        doc={doc}
+        study={study}
+        values={strength}
+        editor={editor}
+        post={post}
+        actions={controlActions}
+      />
       {!!frames.length && !active.current && (
         <>
           <select
