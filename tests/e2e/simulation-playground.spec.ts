@@ -7751,9 +7751,12 @@ test('a base CAD with an imported body is run and shown from the bytes the Host 
 for (const [name, lower, upper] of [
   ['saddle0', 1.5999, 1.61],
   ['saddle1', 0.64, 0.7],
+  ['affine293', 0.25, 0.25001],
+  ['curved293', 0.25, 0.25001],
 ] as const) {
   test('trimmed wall assessment ' + name, async ({ page }) => {
-    const dir = process.env.CAD_TRIM_WALL_DIR;
+    const affine = name === 'affine293' || name === 'curved293';
+    const dir = affine ? process.env.CAD_AFFINE_WALL_DIR : process.env.CAD_TRIM_WALL_DIR;
     test.skip(!dir, 'Saddle STEP fixtures required');
     test.setTimeout(600000);
     const { writeFile } = await import('node:fs/promises');
@@ -7766,7 +7769,16 @@ for (const [name, lower, upper] of [
     const summary = surface.getByText('STEPの最小肉厚', { exact: true });
     await summary.click();
     const view = summary.locator('..');
-    for (const value of [lower, upper]) {
+    if (affine) {
+      await view.getByLabel('数値誤差 (mm)').fill('0');
+    }
+    await view.locator('input[type=file]').setInputFiles(dir + '/' + name + '.step');
+    if (name === 'saddle0') {
+      await view.getByText('線分群と曲面の接触を調べる（任意）').click();
+      await view.getByLabel('端点Aの範囲 (mm)').fill('-3 3 2 -1 3 2');
+      await view.getByLabel('端点Bの範囲 (mm)').fill('1 3 2 3 3 2');
+    }
+    for (const value of affine ? [0.24999, lower, upper] : [lower, upper]) {
       await view.getByLabel('必要肉厚 (mm)').fill(String(value));
       await expect(view.getByText('肉厚検査JSON')).toHaveCount(0);
       await view.getByText('STEPを送信して肉厚を検査').click();
@@ -7777,25 +7789,50 @@ for (const [name, lower, upper] of [
       await view.screenshot({ path: test.info().outputPath(name + '-' + value + '.png') });
       await view.getByText('肉厚保証域を3Dで確認').click();
       const wall = page.getByRole('dialog', { name: '肉厚検査' });
-      await expect(wall).toContainText(value === lower ? '○ 条件付き保証域' : '× 肉厚不足の標本');
+      await expect(wall).toContainText(value <= lower ? '○ 条件付き保証域' : '× 肉厚不足の標本');
       await expect(wall.locator('canvas')).toBeVisible();
       await expect
         .poll(async () => (await viewportPixels(wall.locator('canvas'))).count)
         .toBeGreaterThan(50);
       await page.screenshot({
-        path: test.info().outputPath(value === lower ? 'certified.png' : 'thin.png'),
+        path: test.info().outputPath(value <= lower ? 'certified.png' : 'thin.png'),
       });
       await page.keyboard.press('Escape');
       await expect(wall).toHaveCount(0);
-      if (value === lower) {
+      if (value <= lower) {
         expect(data.status).toBe('conditional');
-        expect(data.proof.guardedTrimJoins).toBeGreaterThan(0);
-        expect(data.proof.trimJoinGuardUv).toBe(1e-10);
-        await expect(view).toContainText('トリム端点の接続 ' + data.proof.guardedTrimJoins + ' 件');
+        expect(data.proof.complete).toBe(true);
+        expect(data.proof.rootPairs).toBe((data.proof.patches * (data.proof.patches + 1)) / 2);
+        if (affine) {
+          expect(data.proof.affineCavities).toBe(2);
+          expect(data.proof.nonconvexExclusions).toBeGreaterThan(0);
+          expect(data.conversionCheck.mode).toBe(
+            name === 'curved293' ? 'exact-trimmed-brep' : 'translated-polygons',
+          );
+          await expect(view).toContainText('斜交空洞 2 件');
+        } else {
+          expect(data.conversionCheck.mode).toBe('exact-trimmed-brep');
+          await expect(view).toContainText('トリム付き面・有向辺・頂点の対応が一致');
+          expect(data.proof.guardedTrimJoins).toBeGreaterThan(0);
+          expect(data.proof.trimJoinGuardUv).toBe(1e-10);
+          await expect(view).toContainText(
+            'トリム端点の接続 ' + data.proof.guardedTrimJoins + ' 件',
+          );
+        }
+        if (name === 'saddle0') {
+          expect(data.chordCheck.proven).toBe(true);
+          expect(
+            data.chordCheck.attempts.some(
+              (a: { method: string }) => a.method === 'quantified-rational',
+            ),
+          ).toBe(true);
+          await expect(view).toContainText('指定線分群 · 全線分で内部接触を確認');
+          await expect(view).toContainText('トリムの接続根拠');
+        }
         expect(data.proof.status).toBe('certified');
         expect(data.proof.conditionalOnOcctSide).toBe(false);
         expect(data.unresolved).toEqual([]);
-        expect(data.conditionalLowerMm).toBe(lower);
+        expect(data.conditionalLowerMm).toBe(value);
       } else {
         expect(data.status).toBe('thin-sample');
         expect(data.measuredUpperMm).toBeLessThan(upper);

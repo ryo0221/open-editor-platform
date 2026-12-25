@@ -7,6 +7,7 @@ No trimming or material-side exclusion is needed for a sufficient bound.
 
 from fractions import Fraction as Q
 from itertools import combinations_with_replacement
+import wall_frame
 from functools import cached_property, lru_cache
 
 
@@ -443,10 +444,10 @@ class TrimJoin(list):
 
     def __init__(self, pair, component):
         super().__init__(pair)
-        self.component = component
+        self.component = self.support = component
 
 
-def wire_joins(ends):
+def wire_joins(ends, audit=None):
     """Pair incoming and outgoing uses of the same vertex on one wire."""
     from collections import defaultdict
 
@@ -478,6 +479,25 @@ def wire_joins(ends):
         }
         for p, (vertex, direction) in singles.items()
     }
+    if audit is not None:
+        # Count complete repairs, not local neighbours. Cap the search separately
+        # from the proof. Null is unknown, never evidence for a unique repair.
+        visits = [4096]
+
+        @lru_cache(maxsize=4096)
+        def count(left):
+            visits[0] -= 1
+            if visits[0] < 0:
+                raise OverflowError()
+            if not left:
+                return 1
+            p = min(left, key=lambda p: (len(links[p] & left), p))
+            return sum(count(left - {p, q}) for q in sorted(links[p] & left))
+
+        try:
+            audit["candidates"] = count(frozenset(links))
+        except OverflowError:
+            audit["candidates"] = None
     # A local choice can strand another end. Find a complete matching
     # before using any connection. Exhaustion cannot certify a closure.
     budget = 4096
@@ -535,7 +555,25 @@ def wire_joins(ends):
         # The symmetric difference of two complete matchings consists
         # of cycles contained in the component box. Outside that box
         # their mod-two winding is zero, independently of pairing.
-        joins.extend(TrimJoin(pair, component) for pair in pairs)
+        # A link can participate in an alternative complete matching only
+        # on an alternating cycle. Contract matched edges and direct the
+        # others from outgoing to incoming. A one-way bridge between
+        # strongly connected components cannot change the winding.
+        local = [TrimJoin(pair, component) for pair in pairs]
+        if all(singles[p][1] for p in component):
+            owner = {p: i for i, pair in enumerate(pairs) for p in pair}
+            reachable = [{i} for i in range(len(pairs))]
+            for p in starts:
+                reachable[owner[p]].update(owner[q] for q in links[p])
+            for k, via in enumerate(reachable):
+                for targets in reachable:
+                    if k in targets:
+                        targets.update(via)
+            for i, join in enumerate(local):
+                join.support = {
+                    p for j in reachable[i] if i in reachable[j] for p in pairs[j]
+                }
+        joins.extend(local)
         pending -= component
     return joins
 
@@ -600,7 +638,7 @@ def guarded_trim(curves, periods, joins, *, verified_wire=False):
     guards = [
         tuple(
             (l - TRIM_JOIN_UV, h + TRIM_JOIN_UV)
-            for l, h in bounds(getattr(pair, "component", pair))
+            for l, h in bounds(getattr(pair, "support", pair))
         )
         for pair in joins
     ]
@@ -618,7 +656,7 @@ def guarded_trim(curves, periods, joins, *, verified_wire=False):
     return lifted_trim(curves + joins, periods, outside)
 
 
-def uv_exclusion(face, periods=(None, None)):
+def uv_exclusion(face, periods=(None, None), *, audit=None, face_id=None):
     from OCP.Geom2d import Geom2d_TrimmedCurve
     from OCP.Geom2dConvert import Geom2dConvert, Geom2dConvert_BSplineCurveToBezierCurve
     from OCP.BRep import BRep_Tool
@@ -632,7 +670,12 @@ def uv_exclusion(face, periods=(None, None)):
 
         # Retain both oriented uses of seam edges. The shape-level Edges()
         # collection is unique and would drop one side of the lifted loop.
-        for wire in face.Wires():
+        for wire_id, wire in enumerate(face.Wires(), 1):
+            record = dict(
+                face=face_id, wire=wire_id, method="unresolved", candidates=None
+            )
+            if audit is not None:
+                audit.append(record)
             uses = TopExp_Explorer(wire.wrapped, TopAbs_EDGE)
             seams = []
             ends = []
@@ -685,13 +728,37 @@ def uv_exclusion(face, periods=(None, None)):
                     )
                 )
                 oriented_uses.append((edge, ends[-2], ends[-1]))
-            gaps = wire_joins(ends)
+            gaps = wire_joins(ends, record)
+            record.update(
+                uses=len(oriented_uses),
+                seamUses=len(seams),
+                degenerateUses=sum(
+                    BRep_Tool.Degenerated_s(e) for e, _, _ in oriented_uses
+                ),
+            )
+            if gaps is not None:
+                record["method"] = "common-guard" if gaps else "closed-uv"
             if gaps and any(len(pair.component) > 2 for pair in gaps):
                 ordered = ordered_wire_joins(wire, face, oriented_uses)
                 if ordered is not None:
                     gaps = ordered
+                    record["method"] = "oriented-walk"
             if gaps is None:
                 return None
+            if audit is not None:
+                record["guardsUv"] = [
+                    [
+                        [str(a - TRIM_JOIN_UV), str(b + TRIM_JOIN_UV)]
+                        for a, b in bounds(pair.support)
+                    ]
+                    for pair in gaps
+                ]
+                if (
+                    gaps
+                    and record["candidates"] == 1
+                    and record["method"] != "oriented-walk"
+                ):
+                    record["method"] = "unique-matching"
             joins.extend(gaps)
             if seams:
                 if any(
@@ -1762,6 +1829,7 @@ def certify(
     voids = getattr(patches, "voids", {}) if material else {}
 
     cells = getattr(patches, "cells", []) if material else []
+    affine = getattr(patches, "affine_cells", []) if material else []
     if classify and (not material or not hasattr(patches, "solid")):
         raise ValueError("OCCT classification needs a loaded solid and material chords")
     remaining = [500000]
@@ -1774,6 +1842,17 @@ def certify(
     nearest_budget = [50000]
     nearest = crossing = rings = projections = 0
     current_pair = None
+    families = []
+
+    def coverage(complete):
+        return dict(
+            complete=complete,
+            patches=len(patches),
+            rootPairs=len(patches) * (len(patches) + 1) // 2,
+            familyChecks=families,
+            affineCavities=len(affine),
+            trimWires=getattr(patches, "trim_wires", []),
+        )
 
     def check(a, b):
         nonlocal projections, incident, nearest, current_pair, intersections
@@ -1842,6 +1921,11 @@ def certify(
         ):
             crossing += 1
             return
+        for dual, local_cells in affine:
+            x, y = wall_frame.local_box(a, dual), wall_frame.local_box(b, dual)
+            if in_cavity(x, y, local_cells) or cuts_void_cell(x, y, local_cells):
+                crossing += 1
+                return
         # delta = a-b. A material chord must enter the selected tangent
         # halfspace at each end. At nonsmooth points this is a restricted
         # definition, so it is only enabled by explicit request.
@@ -1929,6 +2013,14 @@ def certify(
         ):
             intersections += 1
             return
+        if regular and a.depth >= 20 and len(families) < 4:
+            from wall_family import inspect
+
+            trial = inspect(patches, a.box, b.box, limit=3)
+            families.append(trial)
+            if trial["proven"]:
+                intersections += 1
+                return
         if a.depth >= 24:
             raise ValueError(f"unresolved faces {a.face}, {b.face}")
         if a is b:
@@ -1965,6 +2057,18 @@ def certify(
             dict(
                 face=p.face,
                 depth=p.depth,
+                uv=list(
+                    map(
+                        str,
+                        (
+                            p.uv
+                            if p.uv is not None
+                            else getattr(patches, "face_uv", {}).get(p.face, ())
+                        ),
+                    )
+                )
+                or None,
+                uvScope="patch" if p.uv is not None else "face",
                 boxMm=[
                     [
                         math.nextafter(float(lo), -math.inf),
@@ -1976,13 +2080,17 @@ def certify(
             for p in current_pair or ()
         ]
         return dict(
-            status="unresolved", reason=str(exc), pairs=count, stoppedAt=regions
+            status="unresolved",
+            reason=str(exc),
+            pairs=count,
+            stoppedAt=regions,
+            **coverage(False),
         )
     return dict(
         status="certified",
         lowerMm=float(threshold),
         pairs=count,
-        patches=len(patches),
+        **coverage(True),
         trimExclusions=excluded,
         trimJoinGuardUv=float(TRIM_JOIN_UV),
         guardedTrimJoins=sum(
@@ -2000,7 +2108,7 @@ def certify(
         conditionalOnOcctSide=classified > 0,
         torusVoidExclusions=rings,
         obliqueHullExclusions=projections,
-        nonconvexCells=len(cells),
+        nonconvexCells=len(cells) + sum(len(c) for _, c in affine),
         nonconvexExclusions=crossing,
         exteriorExclusions=exterior,
         scope="analytic round and exported rational Bezier surfaces",
@@ -2158,6 +2266,9 @@ class StepPatches(list):
         super().__init__()
         self.voids = {}
         self.cells = []
+        self.affine_cells = []
+        self.trim_wires = []
+        self.face_uv = {}
         self.rings = {}
         self.annuli = {}
 
@@ -2273,13 +2384,13 @@ def annulus(shell):
     return Q(min(radii)), abs(heights[0] - heights[1])
 
 
-def cavity_cells(shell):
+def cavity_cells(shell, axes_frame=None):
     """Closed cells inside an orthogonal polyhedral cavity by exact ray parity."""
     from itertools import product
 
     if not shell.Closed() or not shell.isValid():
         return []
-    pts = [tuple(map(Q, v.toTuple())) for v in shell.Vertices()]
+    pts = [wall_frame.vertex(v, axes_frame) for v in shell.Vertices()]
     if not pts or len(pts) > 256:
         return []
     axes = [sorted(set(x)) for x in zip(*pts)]
@@ -2294,7 +2405,7 @@ def cavity_cells(shell):
             return []
         edges = []
         for e in f.Edges():
-            vs = [tuple(map(Q, v.toTuple())) for v in e.Vertices()]
+            vs = [wall_frame.vertex(v, axes_frame) for v in e.Vertices()]
             if (
                 e.geomType() != "LINE"
                 or len(vs) != 2
@@ -2375,22 +2486,33 @@ def in_cavity(a, b, cells):
     return False
 
 
-def rectangles(face, face_id, grid):
+def rectangles(face, face_id, grid, axes_frame=None):
     """Partition an axis-aligned polygon into closed, material-side rectangles."""
-    edges = [[tuple(map(Q, v.toTuple())) for v in e.Vertices()] for e in face.Edges()]
+    edges = [
+        [wall_frame.vertex(v, axes_frame) for v in e.Vertices()] for e in face.Edges()
+    ]
     if not edges or any(len(p) != 2 for p in edges):
         raise ValueError("degenerate polygon")
     limits = bounds([v for e in edges for v in e])
     (k,) = [i for i, (a, b) in enumerate(limits) if a == b]
     u, v = (k + 1) % 3, (k + 2) % 3
-    reverse = face.normalAt().toTuple()[k] < 0
+    normal = face.normalAt().toTuple()
+    orientation = wall_frame.dot(normal, axes_frame[1][k]) if axes_frame else normal[k]
+    if not orientation:
+        raise ValueError("unresolved polygon orientation")
+    reverse = orientation < 0
 
     def point(x, y):
         p = [Q(0)] * 3
         p[k] = limits[k][0]
         p[u] = x
         p[v] = y
-        return tuple(p) + (Q(1),)
+        world = (
+            wall_frame.transform(tuple(zip(*axes_frame[0])), p)
+            if axes_frame
+            else tuple(p)
+        )
+        return world + (Q(1),)
 
     result = []
     for x0, x1 in zip(grid[u], grid[u][1:]):
@@ -2596,21 +2718,32 @@ def load_step(path):
                             if members[0].isSame(f):
                                 patches.rings[j] = (R, r)
             cells = cavity_cells(shell)
+            axes_frame = None
+            if not cells and len(shell.Vertices()) <= 256:
+                axes_frame = wall_frame.frame(shell)
+                if axes_frame:
+                    cells = cavity_cells(shell, axes_frame)
             if cells:
-                patches.cells.extend(cells)
+                if axes_frame:
+                    patches.affine_cells.append((axes_frame[1], cells))
+                else:
+                    patches.cells.extend(cells)
                 grid = [
                     sorted(set(map(Q, axis)))
-                    for axis in zip(*(v.toTuple() for v in shell.Vertices()))
+                    for axis in zip(
+                        *(wall_frame.vertex(v, axes_frame) for v in shell.Vertices())
+                    )
                 ]
                 for j, f in enumerate(faces, 1):
                     if any(v.isSame(f) for v in shell.Faces()):
-                        grids[j] = grid
+                        grids[j] = (grid, axes_frame)
     for face_id, face in enumerate(faces, 1):
         f = face.wrapped
+        patches.face_uv[face_id] = tuple(BRepTools.UVBounds_s(f))
         if f.Orientation() not in (TopAbs_FORWARD, TopAbs_REVERSED):
             raise ValueError("orientation")
         if face_id in grids:
-            patches.extend(rectangles(face, face_id, grids[face_id]))
+            patches.extend(rectangles(face, face_id, *grids[face_id]))
             if len(patches) > 4096:
                 raise ValueError("patch budget")
             continue
@@ -2639,7 +2772,9 @@ def load_step(path):
             "Geom_BezierSurface",
             "Geom_BSplineSurface",
         }:
-            raise ValueError("unsupported conversion")
+            raise ValueError(
+                f"unsupported conversion: face {face_id}, UV {patches.face_uv[face_id]}"
+            )
         if geom.DynamicType().Name() in {
             "Geom_SphericalSurface",
             "Geom_ToroidalSurface",
@@ -2652,7 +2787,7 @@ def load_step(path):
                     face_id,
                     f.Orientation() == TopAbs_REVERSED,
                     BRepTools.UVBounds_s(f),
-                    trim=uv_exclusion(face),
+                    trim=uv_exclusion(face, audit=patches.trim_wires, face_id=face_id),
                 )
             )
             continue
@@ -2671,7 +2806,9 @@ def load_step(path):
                     else None
                 ),
             )
-            trim = uv_exclusion(face, periods)
+            trim = uv_exclusion(
+                face, periods, audit=patches.trim_wires, face_id=face_id
+            )
             if len(patches) + (geom.NbUKnots() - 1) * (geom.NbVKnots() - 1) > 4096:
                 raise ValueError("patch budget")
             for net, uv in exact_spline_patches(geom):

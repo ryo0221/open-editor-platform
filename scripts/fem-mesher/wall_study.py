@@ -145,6 +145,10 @@ def study(path, request, budget=50000):
     )
     try:
         patches = load_step(path)
+        if request.get("chordBoxes") is not None:
+            from wall_family import inspect, boxes
+
+            result["chordCheck"] = inspect(patches, *boxes(request["chordBoxes"]))
         if request.get("sourceStep") is not None:
             from wall_source import compare
 
@@ -233,6 +237,7 @@ if __name__ == "__main__":
         # Tessellate separately after the proof. No triangulation enters the certificate.
         try:
             import cadquery as cq
+
             shape = cq.Shape.cast(load_step(path).solid)
             v, t = shape.tessellate(0.025, 0.2)
             if 0 < len(t) <= 60000:

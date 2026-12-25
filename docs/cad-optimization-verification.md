@@ -2144,3 +2144,37 @@ E=196000 MPa、ν=0.3、620 N。三次変位、h=2.5、2.25、2 mm。両端面�
 | せん断0.3 mm | 0.814637% | 0.775738% | 0.246308% |
 
 横収縮0.3 mmは変位が2%を超え、安全率を保留。体積補償とせん断は別の変形条件として保存し、横収縮の判定を置き換えない。
+
+### #293 の全域判定と保留範囲（#335・#336・#337）
+
+参照STEPを同一ファイルから再読込して、面・有向辺・頂点の対応を確認した。これは異なるCADから変換した自由曲面の誤差保証には使えない。斜交空洞の試験では境界の等号を調べるため、変換・数値・製造の各余裕を0 mmに設定した。実製造の余裕は別途必要。
+
+| STEP | 全域で条件付き保証できた要求値 mm | 初期パッチ対数（自己対含む） | 肉厚不足を検出した要求値 mm |
+| --- | --- | --- | --- |
+| saddle0 | 1.5999 | 28 | 1.61 |
+| saddle1 | 0.64 | 990 | 0.7 |
+| affine293（斜交L字空洞2個） | 0.24999、0.25 | 595 | 0.25001 |
+| curved293（さらに隅R付きL字空洞1個） | 0.24999、0.25 | 2628 | 0.25001 |
+
+表はOCCTで読み込んだ立体の判定。初期対数は細分化回数やサンプル点数と異なる。saddle0では独立に動く2端点の全組合せについて、開線分とトリム内の曲面の接触を量化式で確認した。指定線分群の診断は全域の合否を変更しない。
+
+再現にはリポジトリ直下から次を実行し、実カーネル接続済みのエディタでPlaywrightの `trimmed wall assessment` を両画面で実行する。
+
+```bash
+export CAD_TRIM_WALL_DIR="$PWD/tests/e2e/fixtures/trimmed-wall"
+export CAD_AFFINE_WALL_DIR="$(mktemp -d)"
+(
+  cd scripts/fem-mesher
+  python3 -m unittest test_wall_study test_trimmed_wall test_wall_families test_wall_certificate
+  python3 - <<'PY'
+import os
+from pathlib import Path
+from test_wall_families import export_fixture
+root = Path(os.environ['CAD_AFFINE_WALL_DIR'])
+export_fixture(root / 'affine293.step')
+export_fixture(root / 'curved293.step', rounded=True)
+PY
+)
+```
+
+接続候補で内外が変わる保護域、時間内に解けない高次接触、一般の非凸曲面空洞で材料内外を確定できない部分は未保証。斜交座標による空洞分解は、辺方向が独立な3方向で表せる多面体に限る。別の証明でも解決できない場合は判定を保留し、#293 条件1は未達のままとする。

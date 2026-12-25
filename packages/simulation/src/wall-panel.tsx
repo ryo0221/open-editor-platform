@@ -3,7 +3,19 @@ import type { Geometry } from './history-geometry';
 import { useEffect, useRef, useState } from 'react';
 import type { SimulationRunner } from './run-panel';
 
+type ChordCheck = {
+  proven: boolean;
+  reason?: string;
+  attempts: {
+    face: number;
+    method?: string;
+    parameterOpen?: string[];
+    roots?: { interval: string[]; multiplicity: number }[];
+    reason?: string;
+  }[];
+};
 type WallResult = {
+  chordCheck?: ChordCheck;
   preview?: Geometry;
   status: 'conditional' | 'thin-sample' | 'allowance-not-met' | 'unresolved';
   conditionalLowerMm: number | null;
@@ -12,10 +24,21 @@ type WallResult = {
   samples?: { count: number; shortest?: { faces: number[]; pointsMm: number[][] } };
   proof?: {
     pairs: number;
+    complete?: boolean;
+    rootPairs?: number;
+    affineCavities?: number;
+    trimWires?: {
+      face: number;
+      wire: number;
+      method: string;
+      candidates: number | null;
+      guardsUv?: string[][][];
+    }[];
+    familyChecks?: ChordCheck[];
     guardedTrimJoins?: number;
     trimJoinGuardUv?: number;
     patches?: number;
-    stoppedAt?: { face: number; depth: number; boxMm: [number, number][] }[];
+    stoppedAt?: { face: number; depth: number; uv?: string[]; boxMm: [number, number][] }[];
   };
   unresolved: string[];
   stepHash: string;
@@ -121,6 +144,15 @@ export function WallPanel({
     numericalMm: '0.0000001',
     manufacturingMm: '0',
   });
+  const [ends, setEnds] = useState(['', '']);
+  const chordBoxes = ends.some((x) => x.trim())
+    ? ends.map((x) =>
+        x
+          .trim()
+          .split(/[,、\s]+/)
+          .map(Number),
+      )
+    : undefined;
   const [reference, setReference] = useState<File>();
   const [message, show] = useState('');
   const [result, set] = useState<WallResult>();
@@ -140,9 +172,18 @@ export function WallPanel({
     onSummary?.();
   };
   const valid =
+    (!chordBoxes ||
+      chordBoxes.every(
+        (row) =>
+          row.length === 6 &&
+          row.every(
+            (x, i) => Number.isFinite(x) && Math.abs(x) <= 1e9 && (i >= 3 || x <= row[i + 3]!),
+          ),
+      )) &&
     Object.values(fields).every(
       (x) => x.trim() !== '' && Number.isFinite(Number(x)) && Number(x) >= 0,
-    ) && Number(fields.minimumMm) > 0;
+    ) &&
+    Number(fields.minimumMm) > 0;
   const start = async () => {
     if (!valid || job.current) return;
     const controller = new AbortController();
@@ -167,6 +208,7 @@ export function WallPanel({
           ...Object.fromEntries(Object.entries(fields).map(([key, v]) => [key, Number(v)])),
           oblique,
           sourceStep,
+          chordBoxes,
         },
         controller.signal,
       )) as WallResult;
@@ -223,8 +265,28 @@ export function WallPanel({
         />
       </label>
       <p>
-        参照ファイルも検査時に送信します。凸多角形の平面を対応付け、読込頂点に基づく両方向の上限を検査します。曲面や対応不明の面は保留します。
+        参照ファイルも検査時に送信します。凸多角形、または有向辺が一致する平行移動の多角形（穴ありを含む）で変換差の上限を検査します。曲面は読込後のトリム付き面と接続関係が完全一致する場合だけ照合し、対応不明の面は保留します。
       </p>
+      <details>
+        <summary>線分群と曲面の接触を調べる（任意）</summary>
+        <p>
+          STEP座標で各端点の範囲を最小X Y Z、最大X Y
+          Zの順に空白区切りで指定します。端点を除く全線分の接触を検査します。単独では肉厚を保証しません。
+        </p>
+        {ends.map((value, i) => (
+          <label className="simulation-field" key={i}>
+            端点{i ? 'B' : 'A'}の範囲 (mm)
+            <input
+              value={value}
+              placeholder="0 0 0 1 1 1"
+              onChange={(e) => {
+                clear();
+                setEnds(ends.map((x, j) => (j === i ? e.target.value : x)));
+              }}
+            />
+          </label>
+        ))}
+      </details>
       {(
         [
           ['minimumMm', '必要肉厚'],
@@ -287,6 +349,9 @@ export function WallPanel({
                 ? '変換前の面対応を確認できません'
                 : `変換差の上限 ${result.conversionCheck.upperMm.toPrecision(7)} mm（${result.conversionCheck.faces?.length} 面）・${result.conversionCheck.withinAllowance ? '入力公差内' : '入力公差を確認できないため保留'}`}
           </p>
+          {result.conversionCheck?.mode === 'exact-trimmed-brep' && (
+            <p>参照STEPとトリム付き面・有向辺・頂点の対応が一致</p>
+          )}
           <p>STEP上の必要厚さ {result.requiredStepMm} mm</p>
           <p>
             {result.status === 'conditional' &&
@@ -310,6 +375,69 @@ export function WallPanel({
             未評価領域 {result.unresolved.length ? result.unresolved.join('、') : 'なし'}
             {result.proof && <> · 比較 {result.proof.pairs} 組</>}
           </p>
+          {result.proof && (
+            <p>
+              全パッチ対の被覆 {result.proof.complete ? '完了' : '未完了'}（{result.proof.rootPairs}{' '}
+              組） · 斜交空洞 {result.proof.affineCavities} 件
+            </p>
+          )}
+          {!!result.proof?.trimWires?.length && (
+            <details>
+              <summary>トリムの接続根拠（{result.proof.trimWires.length} 周）</summary>
+              {result.proof.trimWires.map((w, i) => (
+                <p key={i}>
+                  面 {w.face} · 周 {w.wire} · UV端点補正候補 {w.candidates ?? '不明'} ·{' '}
+                  {{
+                    'closed-uv': 'UV閉路',
+                    'common-guard': '候補共通の範囲のみ',
+                    'unique-matching': '一意の接続',
+                    'oriented-walk': '有向順序で照合',
+                  }[w.method] ?? '未確定'}
+                  {w.guardsUv?.map((g, k) => (
+                    <small key={k}>
+                      {' '}
+                      保護UV {g.map(([a, b]) => '[' + a + ', ' + b + ']').join(' ')}
+                    </small>
+                  ))}
+                </p>
+              ))}
+            </details>
+          )}
+          {[result.chordCheck, ...(result.proof?.familyChecks ?? [])].map(
+            (check, i) =>
+              check && (
+                <div key={i}>
+                  <strong>
+                    {i === 0 ? '指定線分群' : '検査中の線分群'} ·{' '}
+                    {check.proven ? '全線分で内部接触を確認' : '接触未確定'}（
+                    {check.attempts.length} 件）
+                  </strong>
+                  {check.attempts.map((a, j) => (
+                    <p key={j}>
+                      面 {a.face} ·{' '}
+                      {a.method === 'quantified-rational'
+                        ? '全称判定'
+                        : a.method === 'common-polynomial'
+                          ? '共通根'
+                          : a.method === 'continuous-graph'
+                            ? '連続交差'
+                            : '判定保留'}{' '}
+                      ·{' '}
+                      {a.parameterOpen
+                        ? '交点パラメータ t ∈ (' + a.parameterOpen.join(', ') + ')'
+                        : a.reason}
+                      {a.roots?.map((r, k) => (
+                        <small key={k}>
+                          {' '}
+                          {r.multiplicity}重根 [{r.interval.join(', ')}]
+                        </small>
+                      ))}
+                    </p>
+                  ))}
+                  {check.reason && <small>{check.reason}</small>}
+                </div>
+              ),
+          )}
           {!!result.proof?.guardedTrimJoins && (
             <p>
               トリム端点の接続 {result.proof.guardedTrimJoins} 件。接続が各端点の周囲
@@ -318,8 +446,9 @@ export function WallPanel({
           )}
           {result.proof?.stoppedAt?.map((region, i) => (
             <p key={i}>
-              検査停止位置 面 {region.face}、分割深さ {region.depth}、XYZ (mm){' '}
-              {region.boxMm.map(([a, b]) => `[${a}, ${b}]`).join(' ')}
+              検査停止位置 面 {region.face}、分割深さ {region.depth}、
+              {region.uv && <>UV {region.uv.join(' / ')} · </>}
+              XYZ (mm) {region.boxMm.map(([a, b]) => `[${a}, ${b}]`).join(' ')}
             </p>
           ))}
           <a

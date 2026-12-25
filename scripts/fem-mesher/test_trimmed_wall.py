@@ -274,6 +274,11 @@ class Trim(unittest.TestCase):
         def line(t, h):
             return [(Q(a), Q(a)) for a in (18 * t, 4 * t, h)]
 
+        from wall_family import prove
+
+        hit = prove(high, line(0, 0), line(1, 0))
+        self.assertTrue(hit.get("proven"), hit)
+        self.assertEqual(hit["roots"][0]["multiplicity"], 2)
         self.assertTrue(boundary_crossing(line(0, 0), line(1, 0), [high], [1]))
         self.assertFalse(boundary_crossing(line(0, gap), line(1, gap), [high], [1]))
         strip = Patch(
