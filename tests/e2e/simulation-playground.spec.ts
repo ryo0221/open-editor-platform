@@ -3441,6 +3441,17 @@ for (const native of [false, true])
             );
             await writeFile(test.info().outputPath('cubic.json'), JSON.stringify(audit));
             expect(audit.rows).toHaveLength(6);
+            for (const variant of audit.rows.slice(1)) {
+              expect(variant.pairs).toHaveLength(3);
+              for (const pair of variant.pairs) {
+                for (const metrics of [pair.step, pair.nodes]) {
+                  expect(metrics.stiffness * metrics.displacement).toBeCloseTo(620, 4);
+                  expect(metrics.vmPoint).toHaveLength(3);
+                  expect(metrics.principalPoint).toHaveLength(3);
+                  expect(metrics.displacementPoint).toHaveLength(3);
+                }
+              }
+            }
             for (const row of audit.rows) {
               expect(row.correspondence.within).toBe(true);
               expect(row.rows).toHaveLength(3);

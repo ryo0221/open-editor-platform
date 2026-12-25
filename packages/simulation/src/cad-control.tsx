@@ -2,6 +2,9 @@ import { useRef, useEffect, useState } from 'react';
 import type { independentAssessment } from './independent';
 type Editor = ReturnType<typeof independentAssessment>;
 type Row = {
+  trials?: (Row & { limit: number; shear: boolean; balanced?: boolean; error?: string })[];
+  principalPoint: number[];
+  displacementPoint: number[];
   vm: number;
   displacementOrder: number;
   trace: number[];
@@ -29,6 +32,35 @@ const variants = {
   balanced: '体積補償 0.3',
   shear: 'せん断 0.3',
 };
+function metrics(r: Row) {
+  const data = {
+    volume: r.volume,
+    stiffness: Math.abs(r.reaction[0]!) / r.disp,
+    vm: r.vm,
+    principal: r.trace[4]!,
+    displacement: r.disp,
+    vmPoint: r.trace.slice(0, 3),
+    principalPoint: r.principalPoint,
+    displacementPoint: r.displacementPoint,
+  };
+  if (
+    ![data.vmPoint, data.principalPoint, data.displacementPoint].every((p) => p.length === 3) ||
+    !Object.values(data).flat().every(Number.isFinite)
+  )
+    throw Error();
+  return data;
+}
+function describe(r: ReturnType<typeof metrics>) {
+  const point = (p: number[]) => '(' + p.map((x) => x.toFixed(3)).join(', ') + ')';
+  return (
+    <>
+      体積 {r.volume.toFixed(4)} mm³ · 反力/最大変位 {r.stiffness.toFixed(3)} N/mm · ミーゼス{' '}
+      {r.vm.toPrecision(6)} MPa {point(r.vmPoint)} · 最大主応力 {r.principal.toPrecision(6)} MPa{' '}
+      {point(r.principalPoint)} · 最大変位 {r.displacement.toPrecision(6)} mm{' '}
+      {point(r.displacementPoint)}
+    </>
+  );
+}
 export function CadControl({
   editor,
   post,
@@ -39,7 +71,14 @@ export function CadControl({
   const [cubic, chooseCubic] = useState(false);
   const [status, set] = useState('');
   const [rows, save] = useState<
-    { name: string; rows: Row[]; hash: string; boundMm: number; correspondence: Correspondence }[]
+    {
+      name: string;
+      pairs: { step: ReturnType<typeof metrics>; nodes: ReturnType<typeof metrics> }[];
+      rows: Row[];
+      hash: string;
+      boundMm: number;
+      correspondence: Correspondence;
+    }[]
   >([]);
   const active = useRef<AbortController | undefined>(undefined);
   useEffect(
@@ -95,6 +134,7 @@ export function CadControl({
           const row = (await post(
             'audit',
             {
+              compare: variant === 'reference',
               bytes,
               hash,
               material,
@@ -124,7 +164,32 @@ export function CadControl({
             throw Error();
           series.push(row);
         }
-        results.push({ name, hash, boundMm, correspondence, rows: series });
+        const pairs =
+          variant === 'reference'
+            ? []
+            : series.map((r, i) => {
+                const base = results[0]!.rows[i]!;
+                const limit = variant === 'shrink05' ? 0.05 : variant === 'shrink10' ? 0.1 : 0.3;
+                const matches = base.trials?.filter(
+                  (t) =>
+                    t.limit === limit &&
+                    t.shear === (variant === 'shear') &&
+                    !!t.balanced === (variant === 'balanced'),
+                );
+                const t = matches?.[0];
+                if (
+                  matches?.length !== 1 ||
+                  !t ||
+                  t.error ||
+                  t.quality.bad !== 0 ||
+                  t.displacementOrder !== r.displacementOrder ||
+                  !(t.residual <= 1e-8 && Math.abs(t.reaction[0]! + 620) < 1e-4) ||
+                  (variant === 'balanced' && !(Math.abs(t.volume / base.volume - 1) < 1e-7))
+                )
+                  throw Error();
+                return { step: metrics(r), nodes: metrics(t) };
+              });
+        results.push({ name, pairs, hash, boundMm, correspondence, rows: series });
       }
       if (active.current === job) {
         save(results);
@@ -197,6 +262,20 @@ export function CadControl({
           </p>
         );
       })}
+      {rows
+        .filter((r) => r.pairs.length)
+        .map(({ name, pairs }) => (
+          <details key={name}>
+            <summary>各段の比較 · {name}（座標 mm）</summary>
+            {pairs.map(({ nodes, step }, i) => (
+              <div key={i}>
+                <strong>第{i + 1}段</strong>
+                <p>節点移動 · {describe(nodes)}</p>
+                <p>STEP再生成 · {describe(step)}</p>
+              </div>
+            ))}
+          </details>
+        ))}
       {!!rows.length && (
         <a
           download="cad-control.json"

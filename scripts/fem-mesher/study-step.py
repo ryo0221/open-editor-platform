@@ -52,7 +52,7 @@ def fade_protected(xyz, boxes, width):
     return fade
 
 
-def contract(msh, limit, groups, shear=False, audit=None, shared=(), guard=None):
+def contract(msh, limit, groups, shear=False, audit=None, shared=(), guard=None, balance=False):
     """Smooth transverse contraction of a quadratic mesh with two protected X ends."""
     require(limit in (0.05, 0.1, 0.3), "boundary limit")
     lines = msh.read_text().splitlines()
@@ -107,11 +107,20 @@ def contract(msh, limit, groups, shear=False, audit=None, shared=(), guard=None)
             shift[cells[:,k]]=(shift[cells[:,i]]+shift[cells[:,j]])/2
         require(not np.any(shift[protected]),"support motion")
     # P2 triangle Bernstein coefficients bound the norm everywhere by convexity.
-    v = shift[tri[:, :3]]
-    edge = 2 * shift[tri[:, 3:]] - (v + np.roll(v, -1, axis=1)) / 2
-    peak = max(np.linalg.norm(a, axis=2).max() for a in (v, edge))
-    require(peak > 0, "no movable surface")
-    shift *= limit * (1 - 1e-10) / peak
+    def peak(delta):
+        v = delta[tri[:, :3]]
+        edge = 2 * delta[tri[:, 3:]] - (v + np.roll(v, -1, axis=1)) / 2
+        value = max(np.linalg.norm(a, axis=2).max() for a in (v, edge))
+        require(value > 0, "no movable surface")
+        return value
+
+    if balance:
+        from balanced_nodes import balanced
+        from graded import read
+
+        shift = balanced(xyz, read(msh)[1], shift, limit * (1 - 1e-10), peak)
+    else:
+        shift *= limit * (1 - 1e-10) / peak(shift)
     try:
         shell_gap(xyz, tri, shift, audit=audit)
     except ValueError as exc:
@@ -500,7 +509,7 @@ def run(request, root, audit=False):
         samples = sample()
     g.finalize()
     original = digest(msh)
-    def trial(limit, base_volume=None, shear=False):
+    def trial(limit, base_volume=None, shear=False, balance=False):
         path = root / f"trial-{limit}.msh"
         path.write_bytes(msh.read_bytes())
         clearance = {}
@@ -513,6 +522,7 @@ def run(request, root, audit=False):
                 clearance,
                 shared if joint is not None else (),
                 guard,
+                balance,
             )
             if limit
             else 0
@@ -569,6 +579,8 @@ def run(request, root, audit=False):
                         ),
                     )
                 )
+        if audit:
+            trials.append(dict(trial(0.3, ref["volume"], balance=True), balanced=True, shear=False))
         ref["trials"] = trials
     return ref
 
