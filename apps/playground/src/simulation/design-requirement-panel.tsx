@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useRef, useMemo, useState } from 'react';
 import {
   confirmDesignRequirement,
   draftFromRequirement,
@@ -191,14 +191,19 @@ export function DesignRequirementPanel({
       (!!candidate &&
         requirementHash(candidate) === stored.requirement.confirmation?.requirementHash));
 
+  // The record as it is now: an extraction answers after other tabs may have added generations,
+  // evaluations or decisions, and what it then saves must start from those.
+  const live = useRef(stored);
+  live.current = stored;
   // Every edit goes through here: a confirmed requirement stops being one before the edit shows.
   const edit = (change: () => void) => {
     change();
     setTouched(true);
     setMessage('');
-    if (stored && isDesignRequirementConfirmed(stored) && !busy) {
+    const now = live.current;
+    if (now && isDesignRequirementConfirmed(now) && !busy) {
       setBusy(true);
-      void save(updateDesignRequirement(stored, {}))
+      void save(updateDesignRequirement(now, {}))
         .then((ok) =>
           setMessage(ok ? '編集したので確認を外しました。' : '確認を外せませんでした。'),
         )

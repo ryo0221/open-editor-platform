@@ -7,6 +7,7 @@ import {
 } from '@editor-platform/simulation-core';
 import {
   baseOf,
+  designAnalysisVersion,
   designFaces,
   designVariableChoices,
   keepDesignRecord,
@@ -160,5 +161,33 @@ describe('the design record an analysis keeps (#304)', () => {
       'load-face',
       'mount-face',
     ]);
+  });
+});
+
+describe('the analysis version a design works from', () => {
+  const hash = record.base.analysis.contentHash;
+  const id = record.base.analysis.artifactId;
+  const first = { versionId: record.base.analysis.versionId, contentHash: hash };
+  const later = { versionId: 'later', contentHash: hash };
+  const other = { versionId: 'other', contentHash: 'changed' };
+
+  it('stays on the version the record names when the same content is saved again', () => {
+    expect(designAnalysisVersion([first, later], hash, id, record)).toBe(first.versionId);
+    expect(designAnalysisVersion([first, other, later], hash, id, record)).toBe(first.versionId);
+  });
+
+  it('is the newest version with the content when the record names none that holds it', () => {
+    expect(designAnalysisVersion([first, later], hash, id, undefined)).toBe('later');
+    expect(designAnalysisVersion([first, later], hash, 'another-analysis', record)).toBe('later');
+    expect(designAnalysisVersion([later], hash, id, record)).toBe('later');
+    // The named version exists but holds other content: the analysis changed since.
+    expect(designAnalysisVersion([{ ...first, contentHash: 'old' }, later], hash, id, record)).toBe(
+      'later',
+    );
+  });
+
+  it('is empty while no saved version holds the content', () => {
+    expect(designAnalysisVersion([other], hash, id, record)).toBe('');
+    expect(designAnalysisVersion([], hash, id, record)).toBe('');
   });
 });
