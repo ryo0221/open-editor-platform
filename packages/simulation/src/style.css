@@ -1026,3 +1026,28 @@
 .step-series-key[data-series] {
   background: var(--step-colour);
 }
+
+/* #377: the reading of whether the saved design record fits the analysis and the CAD. */
+.simulation-design-consistency summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: baseline;
+  cursor: pointer;
+}
+.simulation-design-consistency ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+}
+.simulation-design-consistency li[data-check] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.6rem;
+  align-items: baseline;
+}
+.simulation-design-consistency-mark {
+  font-weight: 600;
+}
+.simulation-design-consistency li[data-ok='false'] > .simulation-design-consistency-mark {
+  color: #b42318;
+}
