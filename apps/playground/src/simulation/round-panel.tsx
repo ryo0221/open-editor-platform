@@ -10,7 +10,9 @@ type Location = {
   bodyIndex?: number;
   trimPointMm?: Position;
   edgeIndex?: number;
+  otherEdgeIndex?: number;
   side?: number;
+  faceIndex?: number;
   trimIndex?: number;
   shortageMm: number;
   availableMm: number;
@@ -61,13 +63,48 @@ export function RoundPanel({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [diagnostic, setDiagnostic] = useState<
-      Location & { candidates?: Location[]; omitted?: number; unsupported?: number }
+      Location & {
+        facePatches?: (FacetShell & { bodyIndex: number; faceIndex: number })[];
+        junctions?: {
+          bodyIndex: number;
+          vertexMm: Position;
+          status: string;
+          contacts: {
+            faceIndex: number;
+            pointMm: Position;
+            trimPointMm: Position;
+            shortageMm: number;
+            uncertaintyMm: number;
+            outside: boolean;
+          }[];
+        }[];
+        candidates?: Location[];
+        omitted?: number;
+        unsupported?: number;
+      }
     >(),
     [location, choose] = useState(0),
     [output, setResult] = useState<{ parts: Candidate[]; volume: number; original: number }>(),
     [index, setIndex] = useState(0);
   const result = output?.parts[index];
-  const selected = diagnostic?.candidates?.[location] ?? diagnostic;
+  const options: Location[] = [
+    ...(diagnostic?.candidates ?? []),
+    ...(diagnostic?.junctions ?? []).flatMap((j) =>
+      j.contacts
+        .filter((c) => c.outside)
+        .map((c) => ({
+          ...c,
+          faceCenterMm: j.vertexMm,
+          bodyIndex: j.bodyIndex,
+          kind: 'junction',
+          availableMm: 0,
+        })),
+    ),
+  ];
+  const selected = options[location] ?? diagnostic;
+  const highlight = diagnostic?.facePatches?.find(
+    (p) => p.bodyIndex === selected?.bodyIndex && p.faceIndex === selected?.faceIndex,
+  );
   const corners = result?.cornerAudit?.corners;
   const active = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -177,10 +214,20 @@ export function RoundPanel({
           計算を取消
         </button>
       )}
-      <p role="status">{busy ? 'OCCT で体積補正中…' : error}</p>
+      <p role="status">
+        {busy
+          ? 'OCCT で体積補正中…'
+          : diagnostic
+            ? (diagnostic.kind === 'junction'
+                ? '交差部　'
+                : diagnostic.kind === 'paired'
+                  ? '対向稜線の不足例　'
+                  : '単独稜線の不足例　') + error
+            : error}
+      </p>
       {error && diagnostic && selected && (
         <>
-          {!!diagnostic.candidates?.length && (
+          {!!options.length && (
             <label>
               干渉候補
               <select
@@ -188,10 +235,14 @@ export function RoundPanel({
                 onChange={(e) => choose(Number(e.target.value))}
                 style={{ maxWidth: '100%' }}
               >
-                {diagnostic.candidates.map((c, i) => (
+                {options.map((c, i) => (
                   <option key={i} value={i}>
-                    ボディ {(c.bodyIndex ?? 0) + 1} · 稜線 {(c.edgeIndex ?? 0) + 1} · 側面{' '}
-                    {(c.side ?? 0) + 1} · 境界 {(c.trimIndex ?? 0) + 1}
+                    ボディ {(c.bodyIndex ?? 0) + 1} · 面 {(c.faceIndex ?? 0) + 1} ·{' '}
+                    {c.kind === 'junction'
+                      ? '三方向交差部'
+                      : c.kind === 'paired'
+                        ? `対向稜線 ${(c.edgeIndex ?? 0) + 1}・${(c.otherEdgeIndex ?? 0) + 1}`
+                        : `稜線 ${(c.edgeIndex ?? 0) + 1} · 境界 ${(c.trimIndex ?? 0) + 1}`}
                   </option>
                 ))}
               </select>
@@ -200,24 +251,35 @@ export function RoundPanel({
           <ShellPreview
             shell={shell}
             clearance={[selected.pointMm, selected.trimPointMm ?? selected.faceCenterMm]}
+            highlight={highlight}
             diagnostic
           />
           <p>
-            赤線は不足位置から{selected.trimPointMm ? '投影先の境界' : '面中心'}まで。位置 (
-            {selected.pointMm.map((v) => v.toPrecision(5)).join(', ')}) mm。断面幅{' '}
-            {selected.availableMm.toPrecision(6)} mm、指定Rに対する不足{' '}
+            {highlight ? '橙色は選択した面。' : '面の強調表示なし。'}赤線は
+            {selected.kind === 'junction' ? '指定Rの接点' : '不足位置'}から
+            {selected.trimPointMm ? '投影先の境界' : '面中心'}まで。位置 (
+            {selected.pointMm.map((v) => v.toPrecision(5)).join(', ')}) mm。
+            {selected.kind === 'junction'
+              ? '交差部の接点から面までの不足'
+              : selected.kind === 'paired'
+                ? `共通幅 ${selected.availableMm.toPrecision(6)} mm、両側の接線に必要な幅の不足`
+                : `断面幅 ${selected.availableMm.toPrecision(6)} mm、指定Rに対する不足`}{' '}
             {selected.shortageMm.toPrecision(6)} mm。
           </p>
           <p>
             {selected.uncertaintyMm == null
               ? '誤差上限は未確定。'
-              : (selected.kind === 'line'
+              : (selected.kind === 'line' || selected.kind === 'paired'
                   ? '入力座標に対する不足量の計算誤差上限 '
-                  : '曲線投影のみの誤差上限 ') +
+                  : selected.kind === 'junction'
+                    ? '接点と面の距離の推定誤差 '
+                    : '曲線投影の推定誤差 ') +
                 selected.uncertaintyMm.toExponential(3) +
                 ' mm。'}
             未対応 {diagnostic.unsupported ?? 0}、表示省略 {diagnostic.omitted ?? 0}
-            。局所断面の評価です。交差部を含めた不成立は未確定です。
+            。交差部の未評価{' '}
+            {diagnostic.junctions?.filter((j) => j.status === 'unresolved').length ?? 0}{' '}
+            件。局所的な評価です。交差部を含めた不成立は未確定です。
           </p>
           <a
             download="setback.json"

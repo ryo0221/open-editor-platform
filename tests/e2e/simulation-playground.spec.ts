@@ -2983,11 +2983,48 @@ test('rounded cavity pair STEP adoption and Undo', async ({ page }) => {
       timeout: 120000,
     });
     const report = await excessive.json();
+    expect(report.classification).toBe('local-shortage');
+    expect(report.setback.radiusMm).toBe(50);
+    expect(report.setback.spans).toHaveLength(13);
+    for (const span of report.setback.spans) expect(span.status).toBe('projected');
+    expect(report.setback.junctions).toHaveLength(8);
+    for (const joint of report.setback.junctions) {
+      expect(joint.status).toBe('outside-trim');
+      expect(joint.contacts).toHaveLength(3);
+      for (const contact of joint.contacts) {
+        expect(contact.uncertaintyMm).toBeLessThan(1e-6);
+        expect(contact.shortageMm).toBeGreaterThan(contact.uncertaintyMm);
+      }
+    }
+    const locked = JSON.parse(await readFile(dir + '/cross.input.json', 'utf8'));
+    const paired = await (
+      await page.request.post(origin + '/__simp-round', {
+        headers: { Origin: origin },
+        data: { ...locked, radius: 5 },
+        timeout: 120000,
+      })
+    ).json();
+    expect(paired.setback.kind).toBe('paired');
+    expect(paired.setback.availableMm).toBeCloseTo(8, 8);
+    expect(paired.setback.shortageMm).toBeCloseTo(2, 8);
+    expect(paired.setback.uncertaintyMm).toBeLessThan(1e-8);
+    locked.protected = locked.shell.triangles.map((_: unknown, i: number) => i);
+    const bounded = await page.request.post(origin + '/__simp-round', {
+      headers: { Origin: origin },
+      data: locked,
+      timeout: 120000,
+    });
+    const exhausted = await bounded.json();
+    expect(exhausted.classification).toBe('search-exhausted');
+    expect(exhausted.step).toBeUndefined();
     expect(report.setback.affectedBodies).toEqual([0, 1]);
     expect(report.setback.shortageMm).toBeCloseTo(41, 8);
     expect(report.setback.uncertaintyMm).toBeLessThan(1e-8);
     const { writeFile } = await import('node:fs/promises');
-    await writeFile(test.info().outputPath('corner.json'), JSON.stringify({ audit, report }));
+    await writeFile(
+      test.info().outputPath('corner.json'),
+      JSON.stringify({ audit, report, exhausted, paired }),
+    );
   }
   const count = async () =>
     ((await nativeArtifact(page)).draft.content as CadDocument).bodies.length;
@@ -3143,9 +3180,22 @@ async function openRoundedStudy(page: Page, dir: string, name: string) {
   await page.goto('/');
   await create(page, 'cad');
   await cadReady(page);
-  await page.getByLabel('STEP file', { exact: true }).setInputFiles(dir + '/' + name + '.step');
-  await page.getByText('Insert body', { exact: true }).click();
-  await cadReady(page);
+  const insert = async () => {
+    await page.getByLabel('STEP file', { exact: true }).setInputFiles(dir + '/' + name + '.step');
+    await page.getByText('Insert body', { exact: true }).click();
+    await cadReady(page);
+  };
+  if (process.env.CAD_READOPT_CHECK === '1') {
+    const count = async () =>
+      ((await nativeArtifact(page)).draft.content as CadDocument).bodies.length;
+    const initial = await count();
+    await insert();
+    await expect.poll(count).toBe(initial + 1);
+    await undoStudyAdoption(page);
+    await expect.poll(count).toBe(initial);
+    await insert();
+    await expect.poll(count).toBe(initial + 1);
+  } else await insert();
   const cad = (await nativeArtifact(page)).draft.content as CadDocument;
   await save(page, 1);
   await page.reload();

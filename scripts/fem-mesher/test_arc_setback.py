@@ -15,10 +15,18 @@ class Arc(unittest.TestCase):
                     edge, cq.Vector(), cq.Vector(1, 0, 0), cq.Vector(0, 1, 0), 1
                 )
             ]
+            from trim_setback import projected
+
+            estimate = projected(
+                edge, cq.Vector(), cq.Vector(1, 0, 0), cq.Vector(0, 1, 0), 1
+            )
             if expected is None:
+                self.assertIsNone(estimate)
                 self.assertFalse(values)
             else:
                 self.assertAlmostEqual(min(values), expected)
+                self.assertLessEqual(abs(estimate[1] - expected), estimate[2] + 1e-12)
+                self.assertLessEqual(estimate[2], 1e-6)
 
     def test_trim(self):
         upper = cq.Edge.makeCircle(1, (0, 2, 0), angle1=0, angle2=180)

@@ -6,9 +6,11 @@ export function ShellPreview({
   shell,
   thickness,
   clearance,
+  highlight,
   diagnostic = false,
 }: {
   shell: FacetShell;
+  highlight?: FacetShell;
   diagnostic?: boolean;
   clearance?: [number, number, number][];
   thickness?: { thin: number[]; unknown: number[] };
@@ -18,7 +20,7 @@ export function ShellPreview({
     const u = Math.cos((angle * Math.PI) / 180),
       v = Math.sin((angle * Math.PI) / 180);
 
-    const points = [...shell.vertices, ...(clearance ?? [])]
+    const points = [...shell.vertices, ...(clearance ?? []), ...(highlight?.vertices ?? [])]
       .map(([x, y, z]) => [x * u - y * v, x * v + y * u, z])
       .map(([x, y, z]) => [
         (x - y) / Math.sqrt(2),
@@ -66,9 +68,12 @@ export function ShellPreview({
     });
     return {
       faces: faces.sort((a, b) => a.z - b.z),
+      overlay: highlight?.triangles.map((t) =>
+        t.map((i) => project(shell.vertices.length + (clearance?.length ?? 0) + i)).join(' '),
+      ),
       gap: clearance?.map((_, i) => project(shell.vertices.length + i)).join(' '),
     };
-  }, [shell, thickness, clearance, angle]);
+  }, [shell, thickness, clearance, angle, highlight]);
   return (
     <>
       <svg
@@ -79,6 +84,16 @@ export function ShellPreview({
       >
         {drawing.faces.map(({ path, fill }, i) => (
           <polygon key={i} points={path} fill={fill} stroke={fill} strokeWidth=".4" />
+        ))}
+        {drawing.overlay?.map((path, i) => (
+          <polygon
+            key={'overlay' + i}
+            points={path}
+            fill="#f59e0b"
+            fillOpacity={0.78}
+            stroke="#b45309"
+            strokeWidth=".35"
+          />
         ))}
         {drawing.gap && (
           <polyline

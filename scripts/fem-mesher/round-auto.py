@@ -213,6 +213,10 @@ def polygon(points):
     )
 
 
+class SearchExhausted(ValueError):
+    """The bounded construction attempts did not resolve feasibility."""
+
+
 class SetbackError(ValueError):
     def __init__(self, message, details):
         super().__init__(message)
@@ -258,10 +262,25 @@ def setback(inside, incident, radius):
     """Measure the tangent setback available over straight contours against polygonal trims."""
     from line_setback import line_shortage
 
+    try:
+        from junction_setback import inspect
+        junctions = inspect(inside, incident, radius)
+    except ModuleNotFoundError as error:
+        if error.name != "mpmath":
+            raise
+        junctions = [dict(status="unresolved", contacts=[], reason="mpmath missing")]
+    face_ids = {f: i for i, f in enumerate(dict.fromkeys(f for pair in incident.values() for f in pair))}
     candidates=[]
+    ids = {edge: i for i,edge in enumerate(inside)}
+    spans=[]
     unchecked=0
     for edge_id,e in enumerate(inside):
         a,b=incident[e]
+        span=dict(edgeIndex=edge_id,sourceFaces=[face_ids[a],face_ids[b]],
+                  edgeEndsMm=[e.startPoint().toTuple(),e.endPoint().toTuple()],
+                  lengthMm=e.Length(),status="unresolved")
+        spans.append(span)
+        before=unchecked
         if e.geomType()!="LINE" or any(f.geomType()!="PLANE" for f in (a,b)):
             unchecked+=1
             continue
@@ -274,13 +293,21 @@ def setback(inside, incident, radius):
             cross=normal.cross(axis)
             for trim_id,other in enumerate(face.Edges()):
                 if other.isSame(e):continue
-                data=dict(edgeIndex=edge_id,side=side,trimIndex=trim_id,
+                data=dict(edgeIndex=edge_id,side=side,trimIndex=trim_id,faceIndex=face_ids[face],
                           faceCenterMm=face.Center().toTuple(),
                           edgeEndsMm=[e.startPoint().toTuple(),e.endPoint().toTuple()])
                 if other.geomType()=="LINE":
                     hit=line_shortage(e,other,normal,neighbor.normalAt(),radius)
                     if hit:
                         candidates.append(dict(data,**hit,kind="line"))
+                    if edge_id < ids.get(other,-1):
+                        opposite = next(f for f in incident[other] if not f.isSame(face))
+                        if opposite.geomType()=="PLANE":
+                            both = line_shortage(e,other,normal,neighbor.normalAt(),radius,opposite.normalAt())
+                            if both:
+                                segment = cq.Edge.makeLine(both["pointMm"],both["trimPointMm"])
+                                if abs(sum(q.Length() for q in face.intersect(segment).Edges())-segment.Length()) < 1e-7:
+                                    candidates.append(dict(data,**both,kind="paired",otherEdgeIndex=ids[other]))
                     continue
                 if other.geomType() in ("BEZIER", "BSPLINE"):
                     from trim_setback import projected
@@ -291,7 +318,17 @@ def setback(inside, incident, radius):
                     options=[candidate]
                     kind="spline"
                 elif other.geomType()=="CIRCLE":
-                    options=[(t,w,None) for t,w in arc_candidates(other,mid,axis,cross,half)]
+                    # Independent rational representation bounds the transverse
+                    # minimum; keep the analytic extremum as the location.
+                    from trim_setback import projected
+                    arc = list(arc_candidates(other,mid,axis,cross,half))
+                    if not arc:
+                        continue
+                    t,w = min(arc,key=lambda p:p[1])
+                    bound = projected(other,mid,axis,cross,half)
+                    if not bound:
+                        unchecked += 1
+                    options=[(t,w,abs(bound[1]-w)+bound[2]+1e-7 if bound else None)]
                     kind="circle"
                 else:
                     unchecked+=1
@@ -300,17 +337,39 @@ def setback(inside, incident, radius):
                     if width<need:
                         candidates.append(dict(data,kind=kind,pointMm=(mid+axis.multiply(t)).toTuple(),
                             availableMm=width,shortageMm=need-width,uncertaintyMm=error))
-    if candidates:
-        candidates.sort(key=lambda c:-c["shortageMm"])
-        worst=candidates[0]
+        if unchecked == before:
+            span["status"]="projected"
+    external = [
+        dict(contact, kind="junction", faceCenterMm=row["vertexMm"], availableMm=None)
+        for row in junctions for contact in row["contacts"] if contact["outside"]
+    ]
+    if candidates or external:
+        candidates.sort(key=lambda c:(c["kind"]=="paired",-c["shortageMm"]))
+        worst=candidates[0] if candidates else max(external,key=lambda c:c["shortageMm"])
         kind=worst["kind"]
         width,short,point,center=(worst[k] for k in ("availableMm","shortageMm","pointMm","faceCenterMm"))
-        trim = {"circle": "円弧", "line": "直線", "spline": "スプライン"}[kind]
-        message = f"断面幅 {width:.5g} mm、接線まで {short:.5g} mm 不足、位置 {tuple(round(v,5) for v in point)}、面中心 {tuple(round(v,5) for v in center)}（{trim}境界の推定）"
+        if kind=="junction":
+            message=f"交差部の接点が面から {short:.5g} mm 外れています（推定）"
+        else:
+            trim = {"paired":"対向2稜線の合計", "circle": "円弧", "line": "直線", "spline": "スプライン"}[kind]
+            message = f"断面幅 {width:.5g} mm、接線まで {short:.5g} mm 不足、位置 {tuple(round(v,5) for v in point)}、面中心 {tuple(round(v,5) for v in center)}（{trim}境界の推定）"
+        relevant = {c["faceIndex"] for c in candidates[:256]}
+        relevant.update(c["faceIndex"] for j in junctions for c in j["contacts"] if c["outside"])
+        patches = []
+        budget = 25000
+        for face, index in face_ids.items():
+            if index not in relevant:
+                continue
+            vertices, triangles = face.tessellate(0.03, 0.2)
+            if len(triangles) > budget:
+                continue
+            budget -= len(triangles)
+            patches.append(dict(faceIndex=index, vertices=[p.toTuple() for p in vertices], triangles=triangles))
         return SetbackError(
             f"指定R {radius:g} mm。{message}",
-            dict(worst,radiusMm=radius,
-                 method={"line":"linear projection and tangent distance on supplied coordinates",
+            dict(worst,radiusMm=radius,spans=spans,facePatches=patches,junctions=junctions,classification="local-shortage",
+                 method={"paired":"two tangent setbacks on a common planar face","junction":"trimmed face distance at rolling ball tangency",
+                         "line":"linear projection and tangent distance on supplied coordinates",
                          "circle":"projected circular trim",
                          "spline":"rational Bezier hull, projected curve only"}[kind],
                  candidates=candidates[:256],
@@ -437,11 +496,11 @@ def analytic(v, t, locked, r, target, solid, *, reverse=False, distributed=False
         shortage = setback(inside, incident, r)
         if shortage:
             raise shortage
-        raise ValueError(
+        raise SearchExhausted(
             f"指定R {r:g} mm の探索範囲内で解なし。幾何的な不成立は未確定。検査対象の稜線中心 mm {locations}"
         )
-    raise ValueError(
-        f"保護面を保った体積補正に失敗。補正前の余剰 {excess:.6g} mm³、稜線中心 mm {locations}"
+    raise SearchExhausted(
+        f"体積補正の探索上限。幾何的な不成立は未確定。補正前の余剰 {excess:.6g} mm³、稜線中心 mm {locations}"
     )
 
 
@@ -532,6 +591,12 @@ def run(job, *, reverse=False, distributed=False):
             error.details["bodyIndex"]=body
             for candidate in error.details["candidates"]:
                 candidate["bodyIndex"]=body
+            for span in error.details["spans"]:
+                span["bodyIndex"] = body
+            for patch in error.details["facePatches"]:
+                patch["bodyIndex"] = body
+            for junction in error.details["junctions"]:
+                junction["bodyIndex"] = body
             failures.append(error)
             continue
         if before:
@@ -555,12 +620,12 @@ def run(job, *, reverse=False, distributed=False):
     if failures:
         # Do not return a partial STEP. Include all affected bodies even
         # when the first region also exceeds the requested tangent width.
-        top=max(failures,key=lambda x:x.details["shortageMm"])
+        top=max(failures,key=lambda x:(x.details["kind"]!="junction", x.details["shortageMm"]))
         rows=sorted((c for error in failures for c in error.details["candidates"]),
-                    key=lambda c:-c["shortageMm"])
+                    key=lambda c:(c["kind"]=="paired",-c["shortageMm"]))
         omitted=sum(e.details["omitted"] for e in failures)
         unavailable=sum(e.details["unsupported"] for e in failures)
-        top.details.update(candidates=rows[:256],omitted=omitted+max(0,len(rows)-256),
+        top.details.update(spans=[s for e in failures for s in e.details["spans"]],facePatches=[p for e in failures for p in e.details["facePatches"]],junctions=[j for error in failures for j in error.details["junctions"]],candidates=rows[:256],omitted=omitted+max(0,len(rows)-256),
                            unsupported=unavailable,
                            affectedBodies=[e.details["bodyIndex"] for e in failures])
         raise top
@@ -728,6 +793,11 @@ if __name__ == "__main__":
                         {"setback": exc.details}
                         if isinstance(exc, SetbackError)
                         else {}
+                    ),
+                    classification=(
+                        "search-exhausted" if isinstance(exc, SearchExhausted)
+                        else "local-shortage" if isinstance(exc, SetbackError)
+                        else "unresolved"
                     ),
                     error=(
                         str(exc)[:180]

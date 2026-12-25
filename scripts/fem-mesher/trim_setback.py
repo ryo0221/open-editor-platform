@@ -18,9 +18,20 @@ def projected(edge, mid, axis, cross, half, budget=4096):
             for x, y, z in zip(p.Coord(), mid.toTuple(), v.toTuple())
         )
 
-    if edge.geomType() == "BSPLINE":
-        spline = curve.BSpline()
-        spline.Segment(curve.FirstParameter(), curve.LastParameter())
+    if edge.geomType() in ("BSPLINE", "CIRCLE"):
+        if edge.geomType() == "CIRCLE":
+            from OCP.Geom import Geom_Circle, Geom_TrimmedCurve
+            from OCP.GeomConvert import GeomConvert
+
+            trimmed = Geom_TrimmedCurve(
+                Geom_Circle(curve.Circle()),
+                curve.FirstParameter(),
+                curve.LastParameter(),
+            )
+            spline = GeomConvert.CurveToBSplineCurve_s(trimmed)
+        else:
+            spline = curve.BSpline()
+            spline.Segment(curve.FirstParameter(), curve.LastParameter())
         arcs = GeomConvert_BSplineCurveToBezierCurve(spline)
         if arcs.NbArcs() > 512:
             return None
