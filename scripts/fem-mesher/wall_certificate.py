@@ -189,7 +189,7 @@ def polygon_exclusion(face):
     if not lines or len(lines) > 1024:
         return None
 
-    def outside(box):
+    def outside(box, *, retained=False):
         (l, r), (b, t) = [v for i, v in enumerate(box) if i != axis]
         x, y = (l + r) / 2, (b + t) / 2
         inside = False
@@ -206,8 +206,9 @@ def polygon_exclusion(face):
                     return False
             if (v > y) != (z > y) and x < u + (w - u) * (y - v) / (z - v):
                 inside = not inside
-        return not inside
+        return inside == retained
 
+    outside.inside = lambda box: outside(box, retained=True)
     return outside
 
 
@@ -292,6 +293,23 @@ def trim_hulls(curves):
                 parity = not parity
         return parity == inside
 
+    def split_at(uv, along_u):
+        # Split at a trim control hull limit in the central half of the
+        # current span. This is a partition hint only, never a side test.
+        l, r, b, t = uv
+        low, high = (l, r) if along_u else (b, t)
+        mid = (low + high) / 2
+        candidates = [
+            value
+            for _, _, ((i, j), (k, m)), _, _ in edges
+            if j >= l and i <= r and m >= b and k <= t
+            for value in ((i, j) if along_u else (k, m))
+            if abs(value - mid) * 4 <= high - low
+        ]
+        return min(candidates, key=lambda x: abs(x - mid), default=mid)
+
+    outside.split_at = split_at
+    outside.inside = lambda uv: outside(uv, inside=True)
     return outside
 
 
@@ -554,6 +572,16 @@ class Patch:
 
     @cached_property
     def children(self):
+        # Preserve exact dyadic extrema in the distance calculation.
+        return self.partition(False)
+
+    @cached_property
+    def trim_children(self):
+        if not hasattr(self.trim, "split_at"):
+            return self.children
+        return self.partition(True)
+
+    def partition(self, follow_trim):
         # Bisect the direction with the larger control polygon span.
         def span(rows):
             return max(
@@ -567,14 +595,26 @@ class Patch:
         transpose = list(zip(*self.net))
         flip = span(transpose) > span(self.net)
         regions = [None, None]
+        fraction = Q(1, 2)
         if self.trim:
             a, b, c, d = self.uv
+            if follow_trim:
+                cut = self.trim.split_at(self.uv, flip)
+                fraction = (cut - a) / (b - a) if flip else (cut - c) / (d - c)
             if flip:
-                mid = (a + b) / 2
+                mid = a + fraction * (b - a)
                 regions = [(a, mid, c, d), (mid, b, c, d)]
             else:
-                mid = (c + d) / 2
+                mid = c + fraction * (d - c)
                 regions = [(a, b, c, mid), (a, b, mid, d)]
+
+        def split(row):
+            if fraction == Q(1, 2):
+                return halve(row)
+            return trim_interval(row, Q(0), fraction), trim_interval(
+                row, fraction, Q(1)
+            )
+
         rows = transpose if flip else self.net
         children = [
             Patch(
@@ -586,9 +626,9 @@ class Patch:
                 self.trim,
                 regions[index],
             )
-            for index, side in enumerate(zip(*(halve(row) for row in rows)))
+            for index, side in enumerate(zip(*(split(row) for row in rows)))
         ]
-        if self.grid is not None:
+        if fraction == Q(1, 2) and self.grid is not None:
             for child, grid in zip(children, split_grid(self.grid, flip)):
                 child.grid = grid
         return children
@@ -994,6 +1034,90 @@ def exterior_box(box, patches, limit, remaining):
     return bool(patches) and all(check(p, 14) for p in patches)
 
 
+def transverse_hit(p, a, b):
+    """Certify an open chord/boundary intersection for every endpoint pair.
+
+    Project along each chord. Opposite strict signs on opposite parameter
+    edges for two linear forms give a common zero by Poincare-Miranda.
+    The forms must be independent, and the entire patch must lie strictly
+    between the endpoints on at least one axis. No normal sign is needed.
+    """
+    if not any(
+        y < l <= h < u or v < l <= h < x for (x, y), (u, v), (l, h) in zip(a, b, p.box)
+    ):
+        return False
+
+    def xyz(q):
+        return tuple(x / Q(q[3]) for x in q[:3])
+
+    def vector(q, r):
+        return tuple(x - y for x, y in zip(xyz(q), xyz(r)))
+
+    d = [sub(y, x) for x, y in zip(a, b)]
+    net = p.net
+    u = vector(net[-1][0], net[0][0])
+    v = vector(net[0][-1], net[0][0])
+
+    def cross(s, t):
+        return [
+            sub(mul(s[i], t[j]), mul(s[j], t[i])) for i, j in ((1, 2), (2, 0), (0, 1))
+        ]
+
+    def dot(s, t):
+        return tuple(map(sum, zip(*(mul(x, y) for x, y in zip(s, t)))))
+
+    def fixed(v):
+        return [(x, x) for x in v]
+
+    lo, hi = dot(d, cross(fixed(u), fixed(v)))
+    if lo <= 0 <= hi:
+        return False
+
+    def opposite(rows, tangent):
+        axis = cross(d, fixed(tangent))
+
+        def edge(row):
+            values = [
+                dot(axis, [sub(r, s) for r, s in zip(fixed(xyz(q)), a)]) for q in row
+            ]
+            return min(x for x, y in values), max(y for x, y in values)
+
+        l, h = edge(rows[0])
+        m, n = edge(rows[-1])
+        return h < 0 < m or n < 0 < l
+
+    return opposite(net, v) and opposite(list(zip(*net)), u)
+
+
+def boundary_crossing(a, b, patches, remaining):
+    """Only an intersection in the retained part of a face blocks a chord."""
+    envelope = [(min(x, u), max(y, v)) for (x, y), (u, v) in zip(a, b)]
+
+    def visit(p, depth):
+        if remaining[0] <= 0 or any(
+            r < x or l > y for (l, r), (x, y) in zip(p.box, envelope)
+        ):
+            return False
+        remaining[0] -= 1
+        if p.trim and hasattr(p.trim, "inside"):
+            if p.trim(p.uv):
+                return False
+            retained = p.trim.inside(p.uv)
+        elif p.exclude and hasattr(p.exclude, "inside"):
+            if p.exclude(p.box):
+                return False
+            retained = p.exclude.inside(p.box)
+        else:
+            return False
+        if retained and transverse_hit(p, a, b):
+            return True
+        if not depth:
+            return False
+        return any(visit(child, depth - 1) for child in p.trim_children)
+
+    return any(visit(p, 12) for p in patches if isinstance(p, Patch))
+
+
 def proven_void(a, b, patches, threshold, remaining):
     """One exterior section rules out every material chord in this family."""
 
@@ -1047,12 +1171,14 @@ def certify(
     incident = 0
     regular = material and hasattr(patches, "solid")
     cone_budget = [500000]
+    intersection_budget = [4096]
+    intersections = 0
     nearest_budget = [50000]
     nearest = crossing = rings = projections = 0
     current_pair = None
 
     def check(a, b):
-        nonlocal projections, incident, nearest, current_pair
+        nonlocal projections, incident, nearest, current_pair, intersections
         current_pair = (a, b)
         nonlocal annular, classified, count, excluded, exterior, void_pairs, crossing, rings
         count += 1
@@ -1197,6 +1323,14 @@ def certify(
         ):
             nearest += 1
             return
+        if (
+            regular
+            and a.depth >= 18
+            and intersection_budget[0] > 0
+            and boundary_crossing(a.box, b.box, patches, intersection_budget)
+        ):
+            intersections += 1
+            return
         if a.depth >= 24:
             raise ValueError(f"unresolved faces {a.face}, {b.face}")
         if a is b:
@@ -1256,6 +1390,7 @@ def certify(
         materialOnly=material,
         incidentNormalExclusions=incident,
         closestBoundaryExclusions=nearest,
+        intersectionExclusions=intersections,
         convexVoidExclusions=void_pairs,
         convexVoidFaces=voids,
         annularExclusions=annular,

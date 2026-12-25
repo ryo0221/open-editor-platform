@@ -162,6 +162,30 @@ class Wall(unittest.TestCase):
             self.assertTrue(body.isValid())
             self.assertEqual(len(body.Shells()), 2)
             cq.exporters.export(body, str(self.path))
+            from fractions import Fraction as Q
+            from wall_certificate import Patch, boundary_crossing, load_step
+
+            dome = [
+                p
+                for p in load_step(self.path)
+                if isinstance(p, Patch) and len(p.net) == len(p.net[0]) == 3
+            ]
+            self.assertEqual(len(dome), 1)
+
+            def point(x, y, z):
+                return [(Q(t), Q(t)) for t in (x, y, z)]
+
+            # At y=-0.7, z=4.2 the chord crosses the dome twice.
+            # The normal projection changes sign at x=0. The column
+            # through (1.7,1.8) is outside both retained trim domains.
+            self.assertTrue(
+                boundary_crossing(
+                    point(-1.9, -0.7, 4.2), point(1.9, -0.7, 4.2), dome, [4096]
+                )
+            )
+            self.assertFalse(
+                boundary_crossing(point(1.7, 1.8, 3), point(1.7, 1.8, 5), dome, [4096])
+            )
             for oblique in (False, True):
                 for t in (0.5999, 0.6):
                     r = self.measure(t, oblique=oblique)

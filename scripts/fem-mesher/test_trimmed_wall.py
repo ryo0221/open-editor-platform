@@ -56,6 +56,42 @@ class Trim(unittest.TestCase):
         self.assertFalse(check((Q(1), Q(1), Q(-1, 2), Q(-1, 2))))
         self.assertFalse(check((Q(1), Q(1), Q(-2, 3), Q(-2, 3))))
 
+    def test_trim_crossing_with_rotating_normal(self):
+        from wall_certificate import Patch, boundary_crossing, strictly_outward
+
+        # z=x². The direction (1,0,1) has normal projection 1-2x.
+        net = [
+            [tuple(map(Q, (x, y, z, 1))) for y in (-1, 1)]
+            for x, z in [(-1, 1), (0, -1), (1, 1)]
+        ]
+
+        def trimmed(left):
+            loop = [(left, -1), (2, -1), (2, 2), (left, 2)]
+            trim = trim_hulls(
+                [
+                    [tuple(map(Q, a)), tuple(map(Q, b))]
+                    for a, b in zip(loop, loop[1:] + loop[:1])
+                ]
+            )
+            return Patch(net, 1, trim=trim, uv=tuple(map(Q, (0, 1, 0, 1))))
+
+        p = trimmed(-1)
+
+        def end(x):
+            return [(Q(x), Q(x)), (Q(-1, 20), Q(1, 20)), (x + Q(1, 2), x + Q(1, 2))]
+
+        a, b = end(-3), end(3)
+        for k in (-1, 1):
+            self.assertFalse(strictly_outward(p, [(k, k), (0, 0), (k, k)]))
+        self.assertTrue(boundary_crossing(a, b, [p], [128]))
+        self.assertTrue(boundary_crossing(b, a, [p], [128]))
+        # Trim away x < 1/5, including the sole intersection.
+        cropped = trimmed(Q(3, 5))
+        self.assertEqual(cropped.trim_children[0].uv[1], Q(3, 5))
+        self.assertEqual(cropped.trim_children[1].net[0][0][0], Q(1, 5))
+        self.assertFalse(boundary_crossing(a, b, [cropped], [128]))
+        self.assertFalse(boundary_crossing(a, b, [p], [0]))
+
     def test_extruded_spline_with_trim(self):
         plate = (
             cq.Workplane("XZ")
@@ -315,6 +351,11 @@ class Trim(unittest.TestCase):
             # section y=0.875 crosses the L cavity before re-entry.
             end = box(4, 7)
             self.assertFalse(exterior_section(a, end, patches, Q(8), [50000]))
+            from wall_certificate import boundary_crossing
+
+            self.assertTrue(boundary_crossing(a, end, patches, [4096]))
+            self.assertFalse(boundary_crossing(a, b, patches, [4096]))
+            self.assertFalse(boundary_crossing(box(4, 2), box(2, 4), patches, [4096]))
             self.assertTrue(proven_void(a, end, patches, Q(8), [50000]))
             self.assertTrue(exterior_section(a, b, patches, Q(21, 10), [50000]))
             self.assertFalse(exterior_section(a, b, patches, Q(21, 10), [1]))
