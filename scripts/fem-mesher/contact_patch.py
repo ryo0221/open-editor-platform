@@ -22,10 +22,12 @@ def integrate(triangles, node_count, candidates, points, signed_pressure):
         q = signed_pressure[face]
         polygon = []
         for j in range(3):
-            if (q[j - 1] > 0) != (q[j] > 0):
+            # A vertex at exactly zero pressure is the boundary itself: it
+            # enters once as a vertex, never again as the crossing of its edges.
+            if q[j - 1] * q[j] < 0:
                 t = q[j - 1] / (q[j - 1] - q[j])
                 polygon.append(((1 - t) * p[j - 1] + t * p[j], 0.0))
-            if q[j] > 0:
+            if q[j] >= 0:
                 polygon.append((p[j], q[j]))
         a, x = polygon[0]
         for (b, y), (c, z) in zip(polygon[1:], polygon[2:]):
