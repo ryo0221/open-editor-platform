@@ -1,0 +1,3473 @@
+{
+  "byMaterial": [],
+  "boundary": {
+    "relative": {
+      "vonMises": 0,
+      "displacement": 0,
+      "principal": 0
+    },
+    "tolerance": 0.02,
+    "scope": "paired-mesh-sensitivity",
+    "reactionPerMaxDisplacementNPerMm": [
+      922292.996421787,
+      921970.8391757961,
+      921920.224162648
+    ],
+    "pass": {
+      "vonMises": true,
+      "displacement": true,
+      "principal": true
+    },
+    "peakShiftMm": 0,
+    "principalShiftMm": null,
+    "delta": [
+      0,
+      0,
+      0
+    ],
+    "volumeDeltaMm3": [
+      0,
+      0,
+      0
+    ]
+  },
+  "input": "bf7fc864fbd9c3e578d8b00fb8da0c661ae8eeb39e951c1462e5f5d0f068db99",
+  "source": {
+    "artifactId": "artifact_e593f551-7001-46c5-bdee-41e4a41553c5",
+    "versionId": "version_e62892e9-855e-4fae-8baf-168b6498459b",
+    "contentHash": "d92b40220ebbff9607a8787919740e7f6f9221999bd20fbb99b9ee982050308a",
+    "bodyId": "body_4573ada7-2eb7-4b3e-9934-6f15473d5375"
+  },
+  "preparation": {
+    "removeHolesBelow": null,
+    "removeFilletsBelow": null,
+    "removeFaces": []
+  },
+  "material": {
+    "id": "steel",
+    "name": "Structural steel",
+    "model": "linear-elastic-isotropic",
+    "youngsModulus": 196000,
+    "poissonsRatio": 0.3,
+    "density": 7.85e-9,
+    "conductivity": 50,
+    "specificHeat": 460000000,
+    "expansion": 0.000012
+  },
+  "study": {
+    "id": "static",
+    "name": "Static",
+    "kind": "linear-static",
+    "loadIds": [
+      "tip-load"
+    ],
+    "constraintIds": [
+      "fix-left"
+    ],
+    "solver": {
+      "tolerance": 1e-8,
+      "maxIterations": 10000
+    },
+    "convergence": {
+      "levels": 2,
+      "metrics": [
+        "max-displacement"
+      ],
+      "tolerance": 0.02
+    }
+  },
+  "mesh": {
+    "order": 2,
+    "size": 3.4,
+    "minSize": 2.04,
+    "grading": 1.5,
+    "local": []
+  },
+  "settings": {
+    "levels": 3,
+    "metrics": [
+      "max-displacement",
+      "max-von-mises"
+    ],
+    "tolerance": 0.02
+  },
+  "loads": [
+    {
+      "id": "tip-load",
+      "kind": "force",
+      "name": "Pull",
+      "targets": [
+        {
+          "kind": "face",
+          "ref": {
+            "kind": "face",
+            "featureId": "placement_de2d0c03-e395-4cc2-afe6-70941d9fd6f7",
+            "name": [
+              [
+                "brep",
+                "sha256:398d9bd8e8d90676d65524d7d6417eb2a717e4933a3b06f9c2a07eccc2186f0a",
+                "60.0000000,10.0000000,10.0000000,400.0000000"
+              ]
+            ],
+            "hint": {
+              "centroid": [
+                60,
+                10,
+                10
+              ],
+              "size": 400
+            }
+          }
+        }
+      ],
+      "force": [
+        620,
+        0,
+        0
+      ]
+    }
+  ],
+  "constraints": [
+    {
+      "id": "fix-left",
+      "kind": "fixed",
+      "name": "Fixed",
+      "targets": [
+        {
+          "kind": "face",
+          "ref": {
+            "kind": "face",
+            "featureId": "placement_de2d0c03-e395-4cc2-afe6-70941d9fd6f7",
+            "name": [
+              [
+                "brep",
+                "sha256:398d9bd8e8d90676d65524d7d6417eb2a717e4933a3b06f9c2a07eccc2186f0a",
+                "0.0000000,10.0000000,10.0000000,400.0000000"
+              ]
+            ],
+            "hint": {
+              "centroid": [
+                0,
+                10,
+                10
+              ],
+              "size": 400
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "values": {
+    "yieldMPa": 275,
+    "tensileMPa": 340,
+    "required": 2.5,
+    "source": "Synthetic test data",
+    "conditions": "20°C, static tension",
+    "applicable": true
+  },
+  "levels": [
+    {
+      "settings": {
+        "order": 2,
+        "size": 3.4,
+        "minSize": 2.04,
+        "grading": 1.5,
+        "local": [],
+        "facetToleranceMm": 0
+      },
+      "nodes": 4429,
+      "elements": 2483,
+      "trace": [
+        8.492719041276116,
+        3.428951138548429,
+        3.428951138548429,
+        3.239763846498562,
+        3.925945866178055,
+        -0.7156602029600244,
+        0.00007579896045686387
+      ],
+      "boundaryAudit": {
+        "limit": 0,
+        "originalMesh": "8e74c7956bd4ae0ecfaa56551f524adc4a6ba76a4e7b7bf0c2ae30bdfe57fa4a",
+        "deviation": 0,
+        "volume": 19094.727877122696,
+        "radius": 0.45201496166501565,
+        "angle": 23.28394781441883,
+        "principalPoint": [
+          8.492719041276116,
+          3.428951138548429,
+          3.428951138548429
+        ],
+        "displacementPoint": [
+          60,
+          0,
+          20
+        ],
+        "placement": {
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "translation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "appliedMoment": [
+          0,
+          6200.00000000006,
+          -6200.00000000006
+        ],
+        "reactionMoment": [
+          2.2861518414304754e-11,
+          -6200.000000000112,
+          6200.000000000054
+        ],
+        "targets": [
+          {
+            "owner": "fix-left",
+            "faces": [
+              5
+            ],
+            "area": 399.99999999999466
+          },
+          {
+            "owner": "tip-load",
+            "faces": [
+              6
+            ],
+            "area": 399.99999999999454
+          }
+        ],
+        "referenceHash": "8e74c7956bd4ae0ecfaa56551f524adc4a6ba76a4e7b7bf0c2ae30bdfe57fa4a"
+      },
+      "metrics": {
+        "reaction-force": 620.0000000000069,
+        "max-von-mises": 3.646260594569906,
+        "max-displacement": 0.0006722375670263313
+      },
+      "checks": [
+        {
+          "name": "mapping",
+          "pass": true,
+          "detail": "sha256:1f9ef6c22b7b3f43558bc268c28c0cf3c45e12967b9e0c6c5cccf81b1619335a"
+        },
+        {
+          "name": "load",
+          "pass": true,
+          "detail": "{\"resultant\":[620.000000000006,0,0],\"reaction\":[-620.0000000000069,-8.274164077034344e-13,4.916930412408986e-13]}"
+        },
+        {
+          "name": "quality",
+          "pass": true,
+          "detail": "{\"elements\":2483,\"radius\":0.45201496166501565,\"angle\":23.28394781441883,\"jac\":0.45934040080794986,\"bad\":0}"
+        },
+        {
+          "name": "solver",
+          "pass": true,
+          "detail": "1.6724240887972135e-13"
+        },
+        {
+          "name": "equilibrium",
+          "pass": true,
+          "detail": "1.3242207410755231e-12"
+        }
+      ]
+    },
+    {
+      "settings": {
+        "order": 2,
+        "size": 2.4041630560342617,
+        "minSize": 1.4424978336205572,
+        "grading": 1.5,
+        "local": [],
+        "facetToleranceMm": 0
+      },
+      "nodes": 11291,
+      "elements": 6750,
+      "trace": [
+        10.58403133504141,
+        3.650880724827963,
+        3.650880724827963,
+        2.3812744478495933,
+        3.7391098183837466,
+        -0.7727325542189672,
+        0.00011431699853470737
+      ],
+      "boundaryAudit": {
+        "limit": 0,
+        "originalMesh": "f95a02680b4c0637078dda7683f0d03496016f119a9a983f211df31aea34e021",
+        "deviation": 0,
+        "volume": 19104.635162909948,
+        "radius": 0.44101121133430776,
+        "angle": 20.080865616722864,
+        "principalPoint": [
+          9.394194367793945,
+          3.569938351169944,
+          3.569938351169944
+        ],
+        "displacementPoint": [
+          60,
+          0,
+          20
+        ],
+        "placement": {
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "translation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "appliedMoment": [
+          0,
+          6200.000000000061,
+          -6200.000000000058
+        ],
+        "reactionMoment": [
+          -1.2136924860159975e-12,
+          -6200.000000000101,
+          6200.0000000001055
+        ],
+        "targets": [
+          {
+            "owner": "fix-left",
+            "faces": [
+              5
+            ],
+            "area": 399.9999999999946
+          },
+          {
+            "owner": "tip-load",
+            "faces": [
+              6
+            ],
+            "area": 399.9999999999946
+          }
+        ],
+        "referenceHash": "f95a02680b4c0637078dda7683f0d03496016f119a9a983f211df31aea34e021"
+      },
+      "metrics": {
+        "reaction-force": 620.0000000000108,
+        "max-von-mises": 3.618323593869648,
+        "max-displacement": 0.0006724724618777153
+      },
+      "checks": [
+        {
+          "name": "mapping",
+          "pass": true,
+          "detail": "sha256:1f9ef6c22b7b3f43558bc268c28c0cf3c45e12967b9e0c6c5cccf81b1619335a"
+        },
+        {
+          "name": "load",
+          "pass": true,
+          "detail": "{\"resultant\":[620.0000000000061,0,0],\"reaction\":[-620.0000000000108,1.989441125241929e-13,-7.65211785778762e-13]}"
+        },
+        {
+          "name": "quality",
+          "pass": true,
+          "detail": "{\"elements\":6750,\"radius\":0.44101121133430776,\"angle\":20.080865616722864,\"jac\":0.4969015328169613,\"bad\":0}"
+        },
+        {
+          "name": "solver",
+          "pass": true,
+          "detail": "3.5819732966762313e-13"
+        },
+        {
+          "name": "equilibrium",
+          "pass": true,
+          "detail": "4.727741914867062e-12"
+        }
+      ]
+    },
+    {
+      "settings": {
+        "order": 2,
+        "size": 1.7000000000000004,
+        "minSize": 1.0200000000000002,
+        "grading": 1.5,
+        "local": [],
+        "facetToleranceMm": 0
+      },
+      "nodes": 27385,
+      "elements": 17349,
+      "trace": [
+        10.38679114062728,
+        3.644714475599442,
+        3.644714475599442,
+        1.6984073937828188,
+        3.766652407465024,
+        -0.8737849442548573,
+        0.00011086640197725841
+      ],
+      "boundaryAudit": {
+        "limit": 0,
+        "originalMesh": "65576c189c95578caaf1d07f49adb6273541035f41b46a7456a9259aec71c3d2",
+        "deviation": 0,
+        "volume": 19104.845910469794,
+        "radius": 0.4238540483810817,
+        "angle": 21.79802667163901,
+        "principalPoint": [
+          9.553146197697199,
+          3.587289175550815,
+          3.587289175550815
+        ],
+        "displacementPoint": [
+          60,
+          0,
+          20
+        ],
+        "placement": {
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "translation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "appliedMoment": [
+          0,
+          6200.000000000061,
+          -6200.000000000056
+        ],
+        "reactionMoment": [
+          2.402903410921048e-11,
+          -6200.000000000094,
+          6200.0000000000055
+        ],
+        "targets": [
+          {
+            "owner": "fix-left",
+            "faces": [
+              5
+            ],
+            "area": 399.99999999999466
+          },
+          {
+            "owner": "tip-load",
+            "faces": [
+              6
+            ],
+            "area": 399.99999999999466
+          }
+        ],
+        "referenceHash": "65576c189c95578caaf1d07f49adb6273541035f41b46a7456a9259aec71c3d2"
+      },
+      "metrics": {
+        "reaction-force": 620.0000000000055,
+        "max-von-mises": 3.623068775839465,
+        "max-displacement": 0.0006725093817777266
+      },
+      "checks": [
+        {
+          "name": "mapping",
+          "pass": true,
+          "detail": "sha256:1f9ef6c22b7b3f43558bc268c28c0cf3c45e12967b9e0c6c5cccf81b1619335a"
+        },
+        {
+          "name": "load",
+          "pass": true,
+          "detail": "{\"resultant\":[620.0000000000061,0,0],\"reaction\":[-620.0000000000055,-8.9680854960374e-13,7.562273664676647e-13]}"
+        },
+        {
+          "name": "quality",
+          "pass": true,
+          "detail": "{\"elements\":17349,\"radius\":0.4238540483810817,\"angle\":21.79802667163901,\"jac\":0.496526200434407,\"bad\":0}"
+        },
+        {
+          "name": "solver",
+          "pass": true,
+          "detail": "6.550899874548616e-13"
+        },
+        {
+          "name": "equilibrium",
+          "pass": true,
+          "detail": "1.3569946569526577e-12"
+        }
+      ]
+    }
+  ],
+  "changes": [
+    0.0013097134676163455,
+    0.0073122194728378965,
+    0.00005489871370066145
+  ],
+  "growth": {
+    "drift": [
+      2.1147322744466406,
+      0.1974328735333107
+    ],
+    "suspect": false,
+    "steps": [
+      "refined",
+      "refined"
+    ],
+    "unresolved": false,
+    "nearCorner": false,
+    "principalNearCorner": false,
+    "cornerConfirmed": false
+  },
+  "holds": [],
+  "builds": {
+    "kernel": "STEP sha256:1f9ef6c22b7b3f43558bc268c28c0cf3c45e12967b9e0c6c5cccf81b1619335a",
+    "solver": "NGSolve 6.2.2608",
+    "mesher": "Gmsh 4.15.1"
+  },
+  "status": {
+    "status": "verified",
+    "reasons": [],
+    "changes": {
+      "max-displacement": 0.00005489871370066145,
+      "max-von-mises": 0.0013097134676163455
+    }
+  },
+  "mapping": [],
+  "yield": {
+    "result": "指定基準内",
+    "demand": 3.623068775839465,
+    "resistance": 275,
+    "factor": 75.90250613895192,
+    "margin": 29.361002455580767
+  },
+  "brittle": {
+    "result": "指定基準内",
+    "demand": 3.766652407465024,
+    "resistance": 340,
+    "factor": 90.26582843857942,
+    "margin": 35.106331375431765
+  },
+  "comparisons": [
+    {
+      "limit": 0.1,
+      "shear": false,
+      "assessment": {
+        "byMaterial": [],
+        "boundary": {
+          "relative": {
+            "vonMises": 0.0027873873120387114,
+            "displacement": 0.009029511237896722,
+            "principal": 0.001516259624275405
+          },
+          "tolerance": 0.02,
+          "scope": "paired-mesh-sensitivity",
+          "reactionPerMaxDisplacementNPerMm": [
+            914123.208617877,
+            913757.658368639,
+            913670.2285660725
+          ],
+          "pass": {
+            "vonMises": true,
+            "displacement": true,
+            "principal": true
+          },
+          "peakShiftMm": 0.020491582502949128,
+          "principalShiftMm": 0.01776367036387083,
+          "delta": [
+            0.01009889593641855,
+            0.005711222964118967,
+            0.0000060724310203529594
+          ],
+          "volumeDeltaMm3": [
+            -153.2208575440709,
+            -154.41424826861476,
+            -155.13260408675342
+          ]
+        },
+        "input": "bf7fc864fbd9c3e578d8b00fb8da0c661ae8eeb39e951c1462e5f5d0f068db99",
+        "source": {
+          "artifactId": "artifact_e593f551-7001-46c5-bdee-41e4a41553c5",
+          "versionId": "version_e62892e9-855e-4fae-8baf-168b6498459b",
+          "contentHash": "d92b40220ebbff9607a8787919740e7f6f9221999bd20fbb99b9ee982050308a",
+          "bodyId": "body_4573ada7-2eb7-4b3e-9934-6f15473d5375"
+        },
+        "preparation": {
+          "removeHolesBelow": null,
+          "removeFilletsBelow": null,
+          "removeFaces": []
+        },
+        "material": {
+          "id": "steel",
+          "name": "Structural steel",
+          "model": "linear-elastic-isotropic",
+          "youngsModulus": 196000,
+          "poissonsRatio": 0.3,
+          "density": 7.85e-9,
+          "conductivity": 50,
+          "specificHeat": 460000000,
+          "expansion": 0.000012
+        },
+        "study": {
+          "id": "static",
+          "name": "Static",
+          "kind": "linear-static",
+          "loadIds": [
+            "tip-load"
+          ],
+          "constraintIds": [
+            "fix-left"
+          ],
+          "solver": {
+            "tolerance": 1e-8,
+            "maxIterations": 10000
+          },
+          "convergence": {
+            "levels": 2,
+            "metrics": [
+              "max-displacement"
+            ],
+            "tolerance": 0.02
+          }
+        },
+        "mesh": {
+          "order": 2,
+          "size": 3.4,
+          "minSize": 2.04,
+          "grading": 1.5,
+          "local": []
+        },
+        "settings": {
+          "levels": 3,
+          "metrics": [
+            "max-displacement",
+            "max-von-mises"
+          ],
+          "tolerance": 0.02
+        },
+        "loads": [
+          {
+            "id": "tip-load",
+            "kind": "force",
+            "name": "Pull",
+            "targets": [
+              {
+                "kind": "face",
+                "ref": {
+                  "kind": "face",
+                  "featureId": "placement_de2d0c03-e395-4cc2-afe6-70941d9fd6f7",
+                  "name": [
+                    [
+                      "brep",
+                      "sha256:398d9bd8e8d90676d65524d7d6417eb2a717e4933a3b06f9c2a07eccc2186f0a",
+                      "60.0000000,10.0000000,10.0000000,400.0000000"
+                    ]
+                  ],
+                  "hint": {
+                    "centroid": [
+                      60,
+                      10,
+                      10
+                    ],
+                    "size": 400
+                  }
+                }
+              }
+            ],
+            "force": [
+              620,
+              0,
+              0
+            ]
+          }
+        ],
+        "constraints": [
+          {
+            "id": "fix-left",
+            "kind": "fixed",
+            "name": "Fixed",
+            "targets": [
+              {
+                "kind": "face",
+                "ref": {
+                  "kind": "face",
+                  "featureId": "placement_de2d0c03-e395-4cc2-afe6-70941d9fd6f7",
+                  "name": [
+                    [
+                      "brep",
+                      "sha256:398d9bd8e8d90676d65524d7d6417eb2a717e4933a3b06f9c2a07eccc2186f0a",
+                      "0.0000000,10.0000000,10.0000000,400.0000000"
+                    ]
+                  ],
+                  "hint": {
+                    "centroid": [
+                      0,
+                      10,
+                      10
+                    ],
+                    "size": 400
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "values": {
+          "yieldMPa": 275,
+          "tensileMPa": 340,
+          "required": 2.5,
+          "source": "Synthetic test data",
+          "conditions": "20°C, static tension",
+          "applicable": true
+        },
+        "levels": [
+          {
+            "settings": {
+              "order": 2,
+              "size": 3.4,
+              "minSize": 2.04,
+              "grading": 1.5,
+              "local": [],
+              "facetToleranceMm": 0.1
+            },
+            "nodes": 4429,
+            "elements": 2483,
+            "trace": [
+              8.492719041276116,
+              3.4391857623196964,
+              3.4391857623196964,
+              3.2367874016158558,
+              3.926786775842184,
+              -0.7144069509432096,
+              0.00007580480541334036
+            ],
+            "boundaryAudit": {
+              "limit": 0.1,
+              "originalMesh": "8e74c7956bd4ae0ecfaa56551f524adc4a6ba76a4e7b7bf0c2ae30bdfe57fa4a",
+              "deviation": 0.09871735613344268,
+              "volume": 18941.507019578625,
+              "radius": 0.4511602945424582,
+              "angle": 23.30078654088144,
+              "clearance": {
+                "shells": 1,
+                "incidentPairs": 6331,
+                "wall": [
+                  {
+                    "samples": 4200,
+                    "unresolved": 0,
+                    "oblique": 583,
+                    "sampleMm": 14.738366173257148,
+                    "triangles": [
+                      315,
+                      806
+                    ],
+                    "faces": [
+                      2,
+                      4
+                    ],
+                    "points": [
+                      [
+                        12.084676290481399,
+                        17.822518129336217,
+                        2.7100710588372015
+                      ],
+                      [
+                        11.08440396917241,
+                        3.305785353261493,
+                        5.0517290715007785
+                      ]
+                    ]
+                  },
+                  {
+                    "samples": 4200,
+                    "unresolved": 0,
+                    "oblique": 592,
+                    "sampleMm": 14.701179124460756,
+                    "triangles": [
+                      315,
+                      806
+                    ],
+                    "faces": [
+                      2,
+                      4
+                    ],
+                    "points": [
+                      [
+                        12.084676290481399,
+                        17.799481439331057,
+                        2.731560810619806
+                      ],
+                      [
+                        11.035371889060556,
+                        3.3229670890258465,
+                        5.066975161018233
+                      ]
+                    ]
+                  }
+                ]
+              },
+              "principalPoint": [
+                8.492719041276116,
+                3.4391857623196964,
+                3.4391857623196964
+              ],
+              "displacementPoint": [
+                60,
+                0,
+                20
+              ],
+              "placement": {
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "translation": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "appliedMoment": [
+                0,
+                6200.00000000006,
+                -6200.000000000058
+              ],
+              "reactionMoment": [
+                -1.9242207873054392e-11,
+                -6199.999999999997,
+                6200.000000000073
+              ],
+              "targets": [
+                {
+                  "owner": "fix-left",
+                  "faces": [
+                    5
+                  ],
+                  "area": 399.99999999999466
+                },
+                {
+                  "owner": "tip-load",
+                  "faces": [
+                    6
+                  ],
+                  "area": 399.99999999999454
+                }
+              ],
+              "referenceHash": "5d816dec550586676db44a84abafdf2743fd585f53c4713952a20b5981772f4f"
+            },
+            "metrics": {
+              "reaction-force": 620.0000000000031,
+              "max-von-mises": 3.648946529776933,
+              "max-displacement": 0.0006782455517538187
+            },
+            "checks": [
+              {
+                "name": "mapping",
+                "pass": true,
+                "detail": "sha256:1f9ef6c22b7b3f43558bc268c28c0cf3c45e12967b9e0c6c5cccf81b1619335a"
+              },
+              {
+                "name": "load",
+                "pass": true,
+                "detail": "{\"resultant\":[620.0000000000061,0,0],\"reaction\":[-620.0000000000031,8.268142617668569e-13,-6.302381281952764e-13]}"
+              },
+              {
+                "name": "quality",
+                "pass": true,
+                "detail": "{\"elements\":2483,\"radius\":0.4511602945424582,\"angle\":23.30078654088144,\"jac\":0.4592352881212352,\"bad\":0}"
+              },
+              {
+                "name": "solver",
+                "pass": true,
+                "detail": "1.6130521749223178e-13"
+              },
+              {
+                "name": "equilibrium",
+                "pass": true,
+                "detail": "3.2408218227100956e-12"
+              }
+            ]
+          },
+          {
+            "settings": {
+              "order": 2,
+              "size": 2.4041630560342617,
+              "minSize": 1.4424978336205572,
+              "grading": 1.5,
+              "local": [],
+              "facetToleranceMm": 0.1
+            },
+            "nodes": 11291,
+            "elements": 6750,
+            "trace": [
+              10.58403133504141,
+              3.6657844712159466,
+              3.6657844712159466,
+              2.3824671931321193,
+              3.747398904025059,
+              -0.7702716899122866,
+              0.00011441146108033315
+            ],
+            "boundaryAudit": {
+              "limit": 0.1,
+              "originalMesh": "f95a02680b4c0637078dda7683f0d03496016f119a9a983f211df31aea34e021",
+              "deviation": 0.09936090242953331,
+              "volume": 18950.220914641333,
+              "radius": 0.44182347725165877,
+              "angle": 20.08058480486595,
+              "clearance": {
+                "shells": 1,
+                "incidentPairs": 13211,
+                "wall": [
+                  {
+                    "samples": 8736,
+                    "unresolved": 0,
+                    "oblique": 1206,
+                    "sampleMm": 14.595111410500568,
+                    "triangles": [
+                      1324,
+                      180
+                    ],
+                    "faces": [
+                      3,
+                      1
+                    ],
+                    "points": [
+                      [
+                        32.834972491800265,
+                        2.3753820269731105,
+                        17.88368499034799
+                      ],
+                      [
+                        31.703008644006342,
+                        4.464984339825354,
+                        3.4833552334870745
+                      ]
+                    ]
+                  },
+                  {
+                    "samples": 8736,
+                    "unresolved": 0,
+                    "oblique": 1215,
+                    "sampleMm": 14.475093564206624,
+                    "triangles": [
+                      1324,
+                      180
+                    ],
+                    "faces": [
+                      3,
+                      1
+                    ],
+                    "points": [
+                      [
+                        32.834972491800265,
+                        2.4385592142331607,
+                        17.818359879323094
+                      ],
+                      [
+                        31.738203784090434,
+                        4.509918786693011,
+                        3.5342812735500395
+                      ]
+                    ]
+                  }
+                ]
+              },
+              "principalPoint": [
+                10.58403133504141,
+                3.6657844712159466,
+                3.6657844712159466
+              ],
+              "displacementPoint": [
+                60,
+                0,
+                20
+              ],
+              "placement": {
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "translation": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "appliedMoment": [
+                0,
+                6200.00000000006,
+                -6200.000000000059
+              ],
+              "reactionMoment": [
+                -6.038186364309834e-12,
+                -6200.000000000023,
+                6200.000000000052
+              ],
+              "targets": [
+                {
+                  "owner": "fix-left",
+                  "faces": [
+                    5
+                  ],
+                  "area": 399.9999999999946
+                },
+                {
+                  "owner": "tip-load",
+                  "faces": [
+                    6
+                  ],
+                  "area": 399.9999999999946
+                }
+              ],
+              "referenceHash": "894b64e2e675b44f8951ff14973f25a4756f969eea8493e207ba362c9ad0d6b9"
+            },
+            "metrics": {
+              "reaction-force": 620.0000000000035,
+              "max-von-mises": 3.6290626796492464,
+              "max-displacement": 0.0006785168849987091
+            },
+            "checks": [
+              {
+                "name": "mapping",
+                "pass": true,
+                "detail": "sha256:1f9ef6c22b7b3f43558bc268c28c0cf3c45e12967b9e0c6c5cccf81b1619335a"
+              },
+              {
+                "name": "load",
+                "pass": true,
+                "detail": "{\"resultant\":[620.000000000006,0,0],\"reaction\":[-620.0000000000035,7.81864424262744e-14,-7.338331815808591e-13]}"
+              },
+              {
+                "name": "quality",
+                "pass": true,
+                "detail": "{\"elements\":6750,\"radius\":0.44182347725165877,\"angle\":20.08058480486595,\"jac\":0.4968894326927039,\"bad\":0}"
+              },
+              {
+                "name": "solver",
+                "pass": true,
+                "detail": "3.784968498961498e-13"
+              },
+              {
+                "name": "equilibrium",
+                "pass": true,
+                "detail": "2.6077150228889346e-12"
+              }
+            ]
+          },
+          {
+            "settings": {
+              "order": 2,
+              "size": 1.7000000000000004,
+              "minSize": 1.0200000000000002,
+              "grading": 1.5,
+              "local": [],
+              "facetToleranceMm": 0.1
+            },
+            "nodes": 27385,
+            "elements": 17349,
+            "trace": [
+              10.38679114062728,
+              3.659204212544521,
+              3.659204212544521,
+              1.6950059488669218,
+              3.772363630429143,
+              -0.8723490988007098,
+              0.00011095142317407598
+            ],
+            "boundaryAudit": {
+              "limit": 0.1,
+              "originalMesh": "65576c189c95578caaf1d07f49adb6273541035f41b46a7456a9259aec71c3d2",
+              "deviation": 0.0998720070945192,
+              "volume": 18949.71330638304,
+              "radius": 0.4222651203409618,
+              "angle": 21.78636920993051,
+              "clearance": {
+                "shells": 1,
+                "incidentPairs": 24945,
+                "wall": [
+                  {
+                    "samples": 16520,
+                    "unresolved": 0,
+                    "oblique": 2192,
+                    "sampleMm": 14.573591302795714,
+                    "triangles": [
+                      1195,
+                      2615
+                    ],
+                    "faces": [
+                      2,
+                      4
+                    ],
+                    "points": [
+                      [
+                        12.539069405070805,
+                        17.74778716260455,
+                        2.521447873893864
+                      ],
+                      [
+                        11.954496299009758,
+                        3.364515707604074,
+                        4.79506613480784
+                      ]
+                    ]
+                  },
+                  {
+                    "samples": 16520,
+                    "unresolved": 0,
+                    "oblique": 2214,
+                    "sampleMm": 14.529898733497056,
+                    "triangles": [
+                      1195,
+                      2615
+                    ],
+                    "faces": [
+                      2,
+                      4
+                    ],
+                    "points": [
+                      [
+                        12.539069405070805,
+                        17.723203109814456,
+                        2.545180598785116
+                      ],
+                      [
+                        11.902986338777463,
+                        3.385282336999346,
+                        4.8117602799194925
+                      ]
+                    ]
+                  }
+                ]
+              },
+              "principalPoint": [
+                9.553146197697199,
+                3.5998499873238705,
+                3.5998499873238705
+              ],
+              "displacementPoint": [
+                60,
+                0,
+                20
+              ],
+              "placement": {
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "translation": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "appliedMoment": [
+                0,
+                6200.000000000062,
+                -6200.0000000000555
+              ],
+              "reactionMoment": [
+                1.7777533413798865e-12,
+                -6199.999999999991,
+                6200.0000000000255
+              ],
+              "targets": [
+                {
+                  "owner": "fix-left",
+                  "faces": [
+                    5
+                  ],
+                  "area": 399.99999999999466
+                },
+                {
+                  "owner": "tip-load",
+                  "faces": [
+                    6
+                  ],
+                  "area": 399.99999999999466
+                }
+              ],
+              "referenceHash": "3e2c8fcaa7bc7fae1a8a02872b3129a765151cd19f264a454982924276ac86c5"
+            },
+            "metrics": {
+              "reaction-force": 620.0000000000011,
+              "max-von-mises": 3.6331676717758836,
+              "max-displacement": 0.0006785818127980795
+            },
+            "checks": [
+              {
+                "name": "mapping",
+                "pass": true,
+                "detail": "sha256:1f9ef6c22b7b3f43558bc268c28c0cf3c45e12967b9e0c6c5cccf81b1619335a"
+              },
+              {
+                "name": "load",
+                "pass": true,
+                "detail": "{\"resultant\":[620.0000000000063,0,0],\"reaction\":[-620.0000000000011,3.9034219595268845e-13,1.8067292212823105e-14]}"
+              },
+              {
+                "name": "quality",
+                "pass": true,
+                "detail": "{\"elements\":17349,\"radius\":0.4222651203409618,\"angle\":21.78636920993051,\"jac\":0.4964111600771325,\"bad\":0}"
+              },
+              {
+                "name": "solver",
+                "pass": true,
+                "detail": "6.571843256054652e-13"
+              },
+              {
+                "name": "equilibrium",
+                "pass": true,
+                "detail": "5.130809392878449e-12"
+              }
+            ]
+          }
+        ],
+        "changes": [
+          0.001129865862929102,
+          0.006617794266361386,
+          0.00009568160853402968
+        ],
+        "growth": {
+          "drift": [
+            2.115722349411838,
+            0.19745960068046717
+          ],
+          "suspect": false,
+          "steps": [
+            "refined",
+            "refined"
+          ],
+          "unresolved": false,
+          "nearCorner": false,
+          "principalNearCorner": false,
+          "cornerConfirmed": false
+        },
+        "holds": [],
+        "builds": {
+          "kernel": "STEP sha256:1f9ef6c22b7b3f43558bc268c28c0cf3c45e12967b9e0c6c5cccf81b1619335a",
+          "solver": "NGSolve 6.2.2608",
+          "mesher": "Gmsh 4.15.1"
+        },
+        "status": {
+          "status": "verified",
+          "reasons": [],
+          "changes": {
+            "max-displacement": 0.00009568160853402968,
+            "max-von-mises": 0.001129865862929102
+          }
+        },
+        "mapping": [],
+        "yield": {
+          "result": "指定基準内",
+          "demand": 3.6331676717758836,
+          "resistance": 275,
+          "factor": 75.69152454380963,
+          "margin": 29.276609817523855
+        },
+        "brittle": {
+          "result": "指定基準内",
+          "demand": 3.772363630429143,
+          "resistance": 340,
+          "factor": 90.1291692183242,
+          "margin": 35.051667687329676
+        }
+      }
+    },
+    {
+      "limit": 0.3,
+      "shear": false,
+      "assessment": {
+        "byMaterial": [],
+        "boundary": {
+          "relative": {
+            "vonMises": 0.008388556002812372,
+            "displacement": 0.027639758812325475,
+            "principal": 0.004560807007929339
+          },
+          "tolerance": 0.02,
+          "scope": "paired-mesh-sensitivity",
+          "reactionPerMaxDisplacementNPerMm": [
+            897739.1649824932,
+            897285.5038849211,
+            897123.9349751697
+          ],
+          "pass": {
+            "vonMises": true,
+            "displacement": false,
+            "principal": true
+          },
+          "peakShiftMm": 0.06147474750884676,
+          "principalShiftMm": 0.05329101109161186,
+          "delta": [
+            0.030392315328170216,
+            0.017178974696400395,
+            0.000018587997111362475
+          ],
+          "volumeDeltaMm3": [
+            -456.76570991174594,
+            -460.3025490664804,
+            -462.4301634340263
+          ]
+        },
+        "input": "bf7fc864fbd9c3e578d8b00fb8da0c661ae8eeb39e951c1462e5f5d0f068db99",
+        "source": {
+          "artifactId": "artifact_e593f551-7001-46c5-bdee-41e4a41553c5",
+          "versionId": "version_e62892e9-855e-4fae-8baf-168b6498459b",
+          "contentHash": "d92b40220ebbff9607a8787919740e7f6f9221999bd20fbb99b9ee982050308a",
+          "bodyId": "body_4573ada7-2eb7-4b3e-9934-6f15473d5375"
+        },
+        "preparation": {
+          "removeHolesBelow": null,
+          "removeFilletsBelow": null,
+          "removeFaces": []
+        },
+        "material": {
+          "id": "steel",
+          "name": "Structural steel",
+          "model": "linear-elastic-isotropic",
+          "youngsModulus": 196000,
+          "poissonsRatio": 0.3,
+          "density": 7.85e-9,
+          "conductivity": 50,
+          "specificHeat": 460000000,
+          "expansion": 0.000012
+        },
+        "study": {
+          "id": "static",
+          "name": "Static",
+          "kind": "linear-static",
+          "loadIds": [
+            "tip-load"
+          ],
+          "constraintIds": [
+            "fix-left"
+          ],
+          "solver": {
+            "tolerance": 1e-8,
+            "maxIterations": 10000
+          },
+          "convergence": {
+            "levels": 2,
+            "metrics": [
+              "max-displacement"
+            ],
+            "tolerance": 0.02
+          }
+        },
+        "mesh": {
+          "order": 2,
+          "size": 3.4,
+          "minSize": 2.04,
+          "grading": 1.5,
+          "local": []
+        },
+        "settings": {
+          "levels": 3,
+          "metrics": [
+            "max-displacement",
+            "max-von-mises"
+          ],
+          "tolerance": 0.02
+        },
+        "loads": [
+          {
+            "id": "tip-load",
+            "kind": "force",
+            "name": "Pull",
+            "targets": [
+              {
+                "kind": "face",
+                "ref": {
+                  "kind": "face",
+                  "featureId": "placement_de2d0c03-e395-4cc2-afe6-70941d9fd6f7",
+                  "name": [
+                    [
+                      "brep",
+                      "sha256:398d9bd8e8d90676d65524d7d6417eb2a717e4933a3b06f9c2a07eccc2186f0a",
+                      "60.0000000,10.0000000,10.0000000,400.0000000"
+                    ]
+                  ],
+                  "hint": {
+                    "centroid": [
+                      60,
+                      10,
+                      10
+                    ],
+                    "size": 400
+                  }
+                }
+              }
+            ],
+            "force": [
+              620,
+              0,
+              0
+            ]
+          }
+        ],
+        "constraints": [
+          {
+            "id": "fix-left",
+            "kind": "fixed",
+            "name": "Fixed",
+            "targets": [
+              {
+                "kind": "face",
+                "ref": {
+                  "kind": "face",
+                  "featureId": "placement_de2d0c03-e395-4cc2-afe6-70941d9fd6f7",
+                  "name": [
+                    [
+                      "brep",
+                      "sha256:398d9bd8e8d90676d65524d7d6417eb2a717e4933a3b06f9c2a07eccc2186f0a",
+                      "0.0000000,10.0000000,10.0000000,400.0000000"
+                    ]
+                  ],
+                  "hint": {
+                    "centroid": [
+                      0,
+                      10,
+                      10
+                    ],
+                    "size": 400
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "values": {
+          "yieldMPa": 275,
+          "tensileMPa": 340,
+          "required": 2.5,
+          "source": "Synthetic test data",
+          "conditions": "20°C, static tension",
+          "applicable": true
+        },
+        "levels": [
+          {
+            "settings": {
+              "order": 2,
+              "size": 3.4,
+              "minSize": 2.04,
+              "grading": 1.5,
+              "local": [],
+              "facetToleranceMm": 0.3
+            },
+            "nodes": 4429,
+            "elements": 2483,
+            "trace": [
+              8.492719041276116,
+              3.459655009862232,
+              3.459655009862232,
+              3.2308524244715526,
+              3.9284720889209046,
+              -0.7118919969308735,
+              0.00007581852957867084
+            ],
+            "boundaryAudit": {
+              "limit": 0.3,
+              "originalMesh": "8e74c7956bd4ae0ecfaa56551f524adc4a6ba76a4e7b7bf0c2ae30bdfe57fa4a",
+              "deviation": 0.29615206840032804,
+              "volume": 18637.96216721095,
+              "radius": 0.4494223437086076,
+              "angle": 23.33450201694883,
+              "clearance": {
+                "shells": 1,
+                "incidentPairs": 6331,
+                "wall": [
+                  {
+                    "samples": 4200,
+                    "unresolved": 0,
+                    "oblique": 583,
+                    "sampleMm": 14.738366173257148,
+                    "triangles": [
+                      315,
+                      806
+                    ],
+                    "faces": [
+                      2,
+                      4
+                    ],
+                    "points": [
+                      [
+                        12.084676290481399,
+                        17.822518129336217,
+                        2.7100710588372015
+                      ],
+                      [
+                        11.08440396917241,
+                        3.305785353261493,
+                        5.0517290715007785
+                      ]
+                    ]
+                  },
+                  {
+                    "samples": 4200,
+                    "unresolved": 0,
+                    "oblique": 605,
+                    "sampleMm": 14.6284941145545,
+                    "triangles": [
+                      315,
+                      806
+                    ],
+                    "faces": [
+                      2,
+                      4
+                    ],
+                    "points": [
+                      [
+                        12.084676290481399,
+                        17.75340805932074,
+                        2.7745403141850153
+                      ],
+                      [
+                        10.938071847108509,
+                        3.3561424637111603,
+                        5.097659269268879
+                      ]
+                    ]
+                  }
+                ]
+              },
+              "principalPoint": [
+                8.492719041276116,
+                3.459655009862232,
+                3.459655009862232
+              ],
+              "displacementPoint": [
+                60,
+                0,
+                20
+              ],
+              "placement": {
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "translation": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "appliedMoment": [
+                0,
+                6200.000000000061,
+                -6200.000000000061
+              ],
+              "reactionMoment": [
+                -3.869368244395571e-12,
+                -6200.000000000094,
+                6200.000000000111
+              ],
+              "targets": [
+                {
+                  "owner": "fix-left",
+                  "faces": [
+                    5
+                  ],
+                  "area": 399.99999999999466
+                },
+                {
+                  "owner": "tip-load",
+                  "faces": [
+                    6
+                  ],
+                  "area": 399.99999999999454
+                }
+              ],
+              "referenceHash": "2a65cfac1f34e27f590987f546dd892c97c919cae8ed94f65351658b6d10f4de"
+            },
+            "metrics": {
+              "reaction-force": 620.0000000000074,
+              "max-von-mises": 3.6543123055963593,
+              "max-displacement": 0.000690623762651703
+            },
+            "checks": [
+              {
+                "name": "mapping",
+                "pass": true,
+                "detail": "sha256:1f9ef6c22b7b3f43558bc268c28c0cf3c45e12967b9e0c6c5cccf81b1619335a"
+              },
+              {
+                "name": "load",
+                "pass": true,
+                "detail": "{\"resultant\":[620.0000000000063,0,0],\"reaction\":[-620.0000000000074,5.97431136441003e-13,5.021602254858272e-13]}"
+              },
+              {
+                "name": "quality",
+                "pass": true,
+                "detail": "{\"elements\":2483,\"radius\":0.4494223437086076,\"angle\":23.33450201694883,\"jac\":0.45902194683732,\"bad\":0}"
+              },
+              {
+                "name": "solver",
+                "pass": true,
+                "detail": "1.6620917296971188e-13"
+              },
+              {
+                "name": "equilibrium",
+                "pass": true,
+                "detail": "1.3789701091623672e-12"
+              }
+            ]
+          },
+          {
+            "settings": {
+              "order": 2,
+              "size": 2.4041630560342617,
+              "minSize": 1.4424978336205572,
+              "grading": 1.5,
+              "local": [],
+              "facetToleranceMm": 0.3
+            },
+            "nodes": 11291,
+            "elements": 6750,
+            "trace": [
+              10.58403133504141,
+              3.695591963991914,
+              3.695591963991914,
+              2.384916172991223,
+              3.769699986450112,
+              -0.7653454825100081,
+              0.00011460470326800597
+            ],
+            "boundaryAudit": {
+              "limit": 0.3,
+              "originalMesh": "f95a02680b4c0637078dda7683f0d03496016f119a9a983f211df31aea34e021",
+              "deviation": 0.29808270728859987,
+              "volume": 18644.332613843468,
+              "radius": 0.4404744562807601,
+              "angle": 20.079972145200575,
+              "clearance": {
+                "shells": 1,
+                "incidentPairs": 13211,
+                "wall": [
+                  {
+                    "samples": 8736,
+                    "unresolved": 0,
+                    "oblique": 1206,
+                    "sampleMm": 14.595111410500568,
+                    "triangles": [
+                      1324,
+                      180
+                    ],
+                    "faces": [
+                      3,
+                      1
+                    ],
+                    "points": [
+                      [
+                        32.834972491800265,
+                        2.3753820269731105,
+                        17.88368499034799
+                      ],
+                      [
+                        31.703008644006342,
+                        4.464984339825354,
+                        3.4833552334870745
+                      ]
+                    ]
+                  },
+                  {
+                    "samples": 8736,
+                    "unresolved": 0,
+                    "oblique": 1245,
+                    "sampleMm": 14.23507705817337,
+                    "triangles": [
+                      1324,
+                      180
+                    ],
+                    "faces": [
+                      3,
+                      1
+                    ],
+                    "points": [
+                      [
+                        32.834972491800265,
+                        2.56491358875326,
+                        17.6877096572733
+                      ],
+                      [
+                        31.807328803314675,
+                        4.599755555806507,
+                        3.636347251059144
+                      ]
+                    ]
+                  }
+                ]
+              },
+              "principalPoint": [
+                10.58403133504141,
+                3.695591963991914,
+                3.695591963991914
+              ],
+              "displacementPoint": [
+                60,
+                0,
+                20
+              ],
+              "placement": {
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "translation": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "appliedMoment": [
+                0,
+                6200.000000000061,
+                -6200.000000000061
+              ],
+              "reactionMoment": [
+                1.835374394944757e-11,
+                -6200.000000000102,
+                6199.999999999972
+              ],
+              "targets": [
+                {
+                  "owner": "fix-left",
+                  "faces": [
+                    5
+                  ],
+                  "area": 399.9999999999946
+                },
+                {
+                  "owner": "tip-load",
+                  "faces": [
+                    6
+                  ],
+                  "area": 399.9999999999946
+                }
+              ],
+              "referenceHash": "87824e0be2e5ef2f8f8ac84dcee8ce8c81a37d555cbecb89ebde391881a935c9"
+            },
+            "metrics": {
+              "reaction-force": 620.000000000006,
+              "max-von-mises": 3.650661231904911,
+              "max-displacement": 0.0006909729370591977
+            },
+            "checks": [
+              {
+                "name": "mapping",
+                "pass": true,
+                "detail": "sha256:1f9ef6c22b7b3f43558bc268c28c0cf3c45e12967b9e0c6c5cccf81b1619335a"
+              },
+              {
+                "name": "load",
+                "pass": true,
+                "detail": "{\"resultant\":[620.000000000006,0,0],\"reaction\":[-620.000000000006,-1.1578757624088939e-12,9.750388840521244e-13]}"
+              },
+              {
+                "name": "quality",
+                "pass": true,
+                "detail": "{\"elements\":6750,\"radius\":0.4404744562807601,\"angle\":20.079972145200575,\"jac\":0.4968646459585495,\"bad\":0}"
+              },
+              {
+                "name": "solver",
+                "pass": true,
+                "detail": "3.79908803790711e-13"
+              },
+              {
+                "name": "equilibrium",
+                "pass": true,
+                "detail": "1.5137295354810215e-12"
+              }
+            ]
+          },
+          {
+            "settings": {
+              "order": 2,
+              "size": 1.7000000000000004,
+              "minSize": 1.0200000000000002,
+              "grading": 1.5,
+              "local": [],
+              "facetToleranceMm": 0.3
+            },
+            "nodes": 27385,
+            "elements": 17349,
+            "trace": [
+              10.38679114062728,
+              3.6881836864346784,
+              3.6881836864346784,
+              1.6882311074189205,
+              3.7838313821614245,
+              -0.8694764309912891,
+              0.00011112548931517368
+            ],
+            "boundaryAudit": {
+              "limit": 0.3,
+              "originalMesh": "65576c189c95578caaf1d07f49adb6273541035f41b46a7456a9259aec71c3d2",
+              "deviation": 0.2996160212835576,
+              "volume": 18642.415747035768,
+              "radius": 0.41895991005997313,
+              "angle": 21.76251684355504,
+              "clearance": {
+                "shells": 1,
+                "incidentPairs": 24945,
+                "wall": [
+                  {
+                    "samples": 16520,
+                    "unresolved": 0,
+                    "oblique": 2192,
+                    "sampleMm": 14.573591302795714,
+                    "triangles": [
+                      1195,
+                      2615
+                    ],
+                    "faces": [
+                      2,
+                      4
+                    ],
+                    "points": [
+                      [
+                        12.539069405070805,
+                        17.74778716260455,
+                        2.521447873893864
+                      ],
+                      [
+                        11.954496299009758,
+                        3.364515707604074,
+                        4.79506613480784
+                      ]
+                    ]
+                  },
+                  {
+                    "samples": 16520,
+                    "unresolved": 0,
+                    "oblique": 2259,
+                    "sampleMm": 14.34644321992508,
+                    "triangles": [
+                      2047,
+                      539
+                    ],
+                    "faces": [
+                      3,
+                      1
+                    ],
+                    "points": [
+                      [
+                        32.84741887014072,
+                        2.5852499472744133,
+                        17.685183630717045
+                      ],
+                      [
+                        31.837236036458282,
+                        4.78940268073506,
+                        3.54511027756058
+                      ]
+                    ]
+                  }
+                ]
+              },
+              "principalPoint": [
+                9.553146197697199,
+                3.624971610869981,
+                3.624971610869981
+              ],
+              "displacementPoint": [
+                60,
+                0,
+                20
+              ],
+              "placement": {
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "translation": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "appliedMoment": [
+                0,
+                6200.000000000061,
+                -6200.000000000057
+              ],
+              "reactionMoment": [
+                4.71121445690613e-12,
+                -6199.999999999969,
+                6200.000000000013
+              ],
+              "targets": [
+                {
+                  "owner": "fix-left",
+                  "faces": [
+                    5
+                  ],
+                  "area": 399.99999999999466
+                },
+                {
+                  "owner": "tip-load",
+                  "faces": [
+                    6
+                  ],
+                  "area": 399.99999999999466
+                }
+              ],
+              "referenceHash": "86b17189e7bc802d5665ae189b51f28b982c110348830eb08b2e7de0716278c2"
+            },
+            "metrics": {
+              "reaction-force": 620.0000000000053,
+              "max-von-mises": 3.6534610911676353,
+              "max-displacement": 0.000691097378889089
+            },
+            "checks": [
+              {
+                "name": "mapping",
+                "pass": true,
+                "detail": "sha256:1f9ef6c22b7b3f43558bc268c28c0cf3c45e12967b9e0c6c5cccf81b1619335a"
+              },
+              {
+                "name": "load",
+                "pass": true,
+                "detail": "{\"resultant\":[620.0000000000063,0,0],\"reaction\":[-620.0000000000053,-5.052318890396501e-13,-4.663834177522407e-13]}"
+              },
+              {
+                "name": "quality",
+                "pass": true,
+                "detail": "{\"elements\":17349,\"radius\":0.41895991005997313,\"angle\":21.76251684355504,\"jac\":0.496175645783588,\"bad\":0}"
+              },
+              {
+                "name": "solver",
+                "pass": true,
+                "detail": "6.565641321683981e-13"
+              },
+              {
+                "name": "equilibrium",
+                "pass": true,
+                "detail": "1.1401549748213451e-12"
+              }
+            ]
+          }
+        ],
+        "changes": [
+          0.0007663580349857383,
+          0.003734679028757427,
+          0.00018006410339942868
+        ],
+        "growth": {
+          "drift": [
+            2.1177628768825456,
+            0.1975182509168555
+          ],
+          "suspect": false,
+          "steps": [
+            "refined",
+            "refined"
+          ],
+          "unresolved": false,
+          "nearCorner": false,
+          "principalNearCorner": false,
+          "cornerConfirmed": false
+        },
+        "holds": [
+          "変位の境界誤差超過"
+        ],
+        "builds": {
+          "kernel": "STEP sha256:1f9ef6c22b7b3f43558bc268c28c0cf3c45e12967b9e0c6c5cccf81b1619335a",
+          "solver": "NGSolve 6.2.2608",
+          "mesher": "Gmsh 4.15.1"
+        },
+        "status": {
+          "status": "verified",
+          "reasons": [],
+          "changes": {
+            "max-displacement": 0.00018006410339942868,
+            "max-von-mises": 0.0007663580349857383
+          }
+        },
+        "mapping": [],
+        "yield": {
+          "result": "判定保留"
+        },
+        "brittle": {
+          "result": "判定保留"
+        }
+      }
+    },
+    {
+      "limit": 0.05,
+      "shear": false,
+      "assessment": {
+        "byMaterial": [],
+        "boundary": {
+          "relative": {
+            "vonMises": 0.0013926079795675075,
+            "displacement": 0.0044923327040270284,
+            "principal": 0.0007576443369985505
+          },
+          "tolerance": 0.02,
+          "scope": "paired-mesh-sensitivity",
+          "reactionPerMaxDisplacementNPerMm": [
+            918209.9730627661,
+            917866.1748250768,
+            917797.1739026532
+          ],
+          "pass": {
+            "vonMises": true,
+            "displacement": true,
+            "principal": true
+          },
+          "peakShiftMm": 0.01024579125147425,
+          "principalShiftMm": 0.008881835181935416,
+          "delta": [
+            0.00504551448775592,
+            0.0028537828659578324,
+            0.0000030211358895250798
+          ],
+          "volumeDeltaMm3": [
+            -76.73113138539702,
+            -77.32963229008965,
+            -77.68995407777038
+          ]
+        },
+        "input": "bf7fc864fbd9c3e578d8b00fb8da0c661ae8eeb39e951c1462e5f5d0f068db99",
+        "source": {
+          "artifactId": "artifact_e593f551-7001-46c5-bdee-41e4a41553c5",
+          "versionId": "version_e62892e9-855e-4fae-8baf-168b6498459b",
+          "contentHash": "d92b40220ebbff9607a8787919740e7f6f9221999bd20fbb99b9ee982050308a",
+          "bodyId": "body_4573ada7-2eb7-4b3e-9934-6f15473d5375"
+        },
+        "preparation": {
+          "removeHolesBelow": null,
+          "removeFilletsBelow": null,
+          "removeFaces": []
+        },
+        "material": {
+          "id": "steel",
+          "name": "Structural steel",
+          "model": "linear-elastic-isotropic",
+          "youngsModulus": 196000,
+          "poissonsRatio": 0.3,
+          "density": 7.85e-9,
+          "conductivity": 50,
+          "specificHeat": 460000000,
+          "expansion": 0.000012
+        },
+        "study": {
+          "id": "static",
+          "name": "Static",
+          "kind": "linear-static",
+          "loadIds": [
+            "tip-load"
+          ],
+          "constraintIds": [
+            "fix-left"
+          ],
+          "solver": {
+            "tolerance": 1e-8,
+            "maxIterations": 10000
+          },
+          "convergence": {
+            "levels": 2,
+            "metrics": [
+              "max-displacement"
+            ],
+            "tolerance": 0.02
+          }
+        },
+        "mesh": {
+          "order": 2,
+          "size": 3.4,
+          "minSize": 2.04,
+          "grading": 1.5,
+          "local": []
+        },
+        "settings": {
+          "levels": 3,
+          "metrics": [
+            "max-displacement",
+            "max-von-mises"
+          ],
+          "tolerance": 0.02
+        },
+        "loads": [
+          {
+            "id": "tip-load",
+            "kind": "force",
+            "name": "Pull",
+            "targets": [
+              {
+                "kind": "face",
+                "ref": {
+                  "kind": "face",
+                  "featureId": "placement_de2d0c03-e395-4cc2-afe6-70941d9fd6f7",
+                  "name": [
+                    [
+                      "brep",
+                      "sha256:398d9bd8e8d90676d65524d7d6417eb2a717e4933a3b06f9c2a07eccc2186f0a",
+                      "60.0000000,10.0000000,10.0000000,400.0000000"
+                    ]
+                  ],
+                  "hint": {
+                    "centroid": [
+                      60,
+                      10,
+                      10
+                    ],
+                    "size": 400
+                  }
+                }
+              }
+            ],
+            "force": [
+              620,
+              0,
+              0
+            ]
+          }
+        ],
+        "constraints": [
+          {
+            "id": "fix-left",
+            "kind": "fixed",
+            "name": "Fixed",
+            "targets": [
+              {
+                "kind": "face",
+                "ref": {
+                  "kind": "face",
+                  "featureId": "placement_de2d0c03-e395-4cc2-afe6-70941d9fd6f7",
+                  "name": [
+                    [
+                      "brep",
+                      "sha256:398d9bd8e8d90676d65524d7d6417eb2a717e4933a3b06f9c2a07eccc2186f0a",
+                      "0.0000000,10.0000000,10.0000000,400.0000000"
+                    ]
+                  ],
+                  "hint": {
+                    "centroid": [
+                      0,
+                      10,
+                      10
+                    ],
+                    "size": 400
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "values": {
+          "yieldMPa": 275,
+          "tensileMPa": 340,
+          "required": 2.5,
+          "source": "Synthetic test data",
+          "conditions": "20°C, static tension",
+          "applicable": true
+        },
+        "levels": [
+          {
+            "settings": {
+              "order": 2,
+              "size": 3.4,
+              "minSize": 2.04,
+              "grading": 1.5,
+              "local": [],
+              "facetToleranceMm": 0.05
+            },
+            "nodes": 4429,
+            "elements": 2483,
+            "trace": [
+              8.492719041276116,
+              3.434068450434063,
+              3.434068450434063,
+              3.238274879410877,
+              3.926366228131733,
+              -0.7150339271802225,
+              0.00007580179839431614
+            ],
+            "boundaryAudit": {
+              "limit": 0.05,
+              "originalMesh": "8e74c7956bd4ae0ecfaa56551f524adc4a6ba76a4e7b7bf0c2ae30bdfe57fa4a",
+              "deviation": 0.04935867806672134,
+              "volume": 19017.9967457373,
+              "radius": 0.45158881707650267,
+              "angle": 23.292365590198028,
+              "clearance": {
+                "shells": 1,
+                "incidentPairs": 6331,
+                "wall": [
+                  {
+                    "samples": 4200,
+                    "unresolved": 0,
+                    "oblique": 583,
+                    "sampleMm": 14.738366173257148,
+                    "triangles": [
+                      315,
+                      806
+                    ],
+                    "faces": [
+                      2,
+                      4
+                    ],
+                    "points": [
+                      [
+                        12.084676290481399,
+                        17.822518129336217,
+                        2.7100710588372015
+                      ],
+                      [
+                        11.08440396917241,
+                        3.305785353261493,
+                        5.0517290715007785
+                      ]
+                    ]
+                  },
+                  {
+                    "samples": 4200,
+                    "unresolved": 0,
+                    "oblique": 589,
+                    "sampleMm": 14.719701802795209,
+                    "triangles": [
+                      315,
+                      806
+                    ],
+                    "faces": [
+                      2,
+                      4
+                    ],
+                    "points": [
+                      [
+                        12.084676290481399,
+                        17.810999784333635,
+                        2.720815934728504
+                      ],
+                      [
+                        11.059855670879305,
+                        3.3144260502956016,
+                        5.059344068929471
+                      ]
+                    ]
+                  }
+                ]
+              },
+              "principalPoint": [
+                8.492719041276116,
+                3.434068450434063,
+                3.434068450434063
+              ],
+              "displacementPoint": [
+                60,
+                0,
+                20
+              ],
+              "placement": {
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "translation": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "appliedMoment": [
+                0,
+                6200.00000000006,
+                -6200.000000000059
+              ],
+              "reactionMoment": [
+                1.4930669449127606e-11,
+                -6200.000000000049,
+                6199.999999999976
+              ],
+              "targets": [
+                {
+                  "owner": "fix-left",
+                  "faces": [
+                    5
+                  ],
+                  "area": 399.99999999999466
+                },
+                {
+                  "owner": "tip-load",
+                  "faces": [
+                    6
+                  ],
+                  "area": 399.99999999999454
+                }
+              ],
+              "referenceHash": "1ae410e88141c5e2a7c2ff5f4836066f6bcb6e5c7505156ea7fd61cc3db62587"
+            },
+            "metrics": {
+              "reaction-force": 620.0000000000033,
+              "max-von-mises": 3.6476038480266726,
+              "max-displacement": 0.0006752268197784233
+            },
+            "checks": [
+              {
+                "name": "mapping",
+                "pass": true,
+                "detail": "sha256:1f9ef6c22b7b3f43558bc268c28c0cf3c45e12967b9e0c6c5cccf81b1619335a"
+              },
+              {
+                "name": "load",
+                "pass": true,
+                "detail": "{\"resultant\":[620.0000000000061,0,0],\"reaction\":[-620.0000000000033,-7.815352655530336e-13,4.799874592531202e-13]}"
+              },
+              {
+                "name": "quality",
+                "pass": true,
+                "detail": "{\"elements\":2483,\"radius\":0.45158881707650267,\"angle\":23.292365590198028,\"jac\":0.45928797271039407,\"bad\":0}"
+              },
+              {
+                "name": "solver",
+                "pass": true,
+                "detail": "1.549821100857802e-13"
+              },
+              {
+                "name": "equilibrium",
+                "pass": true,
+                "detail": "2.98648974580635e-12"
+              }
+            ]
+          },
+          {
+            "settings": {
+              "order": 2,
+              "size": 2.4041630560342617,
+              "minSize": 1.4424978336205572,
+              "grading": 1.5,
+              "local": [],
+              "facetToleranceMm": 0.05
+            },
+            "nodes": 11291,
+            "elements": 6750,
+            "trace": [
+              10.58403133504141,
+              3.6583325980219548,
+              3.6583325980219548,
+              2.381868171755116,
+              3.741837942687133,
+              -0.7715023157026297,
+              0.0001143640510249387
+            ],
+            "boundaryAudit": {
+              "limit": 0.05,
+              "originalMesh": "f95a02680b4c0637078dda7683f0d03496016f119a9a983f211df31aea34e021",
+              "deviation": 0.049680451214766656,
+              "volume": 19027.30553061986,
+              "radius": 0.4414185167044738,
+              "angle": 20.080727337262,
+              "clearance": {
+                "shells": 1,
+                "incidentPairs": 13211,
+                "wall": [
+                  {
+                    "samples": 8736,
+                    "unresolved": 0,
+                    "oblique": 1206,
+                    "sampleMm": 14.595111410500568,
+                    "triangles": [
+                      1324,
+                      180
+                    ],
+                    "faces": [
+                      3,
+                      1
+                    ],
+                    "points": [
+                      [
+                        32.834972491800265,
+                        2.3753820269731105,
+                        17.88368499034799
+                      ],
+                      [
+                        31.703008644006342,
+                        4.464984339825354,
+                        3.4833552334870745
+                      ]
+                    ]
+                  },
+                  {
+                    "samples": 8736,
+                    "unresolved": 0,
+                    "oblique": 1210,
+                    "sampleMm": 14.535101599513762,
+                    "triangles": [
+                      1324,
+                      180
+                    ],
+                    "faces": [
+                      3,
+                      1
+                    ],
+                    "points": [
+                      [
+                        32.834972491800265,
+                        2.406970620603136,
+                        17.851022434835542
+                      ],
+                      [
+                        31.720658890493134,
+                        4.487452906718412,
+                        3.5088093154006597
+                      ]
+                    ]
+                  }
+                ]
+              },
+              "principalPoint": [
+                10.58403133504141,
+                3.6583325980219548,
+                3.6583325980219548
+              ],
+              "displacementPoint": [
+                60,
+                0,
+                20
+              ],
+              "placement": {
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "translation": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "appliedMoment": [
+                0,
+                6200.000000000059,
+                -6200.000000000058
+              ],
+              "reactionMoment": [
+                9.068741881854249e-12,
+                -6199.999999999981,
+                6199.999999999981
+              ],
+              "targets": [
+                {
+                  "owner": "fix-left",
+                  "faces": [
+                    5
+                  ],
+                  "area": 399.9999999999946
+                },
+                {
+                  "owner": "tip-load",
+                  "faces": [
+                    6
+                  ],
+                  "area": 399.9999999999946
+                }
+              ],
+              "referenceHash": "aab1dcc62eb10a531307d8df934044d08937f986f6233f98e1e4e8572442cd80"
+            },
+            "metrics": {
+              "reaction-force": 620.0000000000022,
+              "max-von-mises": 3.6236881758091863,
+              "max-displacement": 0.0006754797344157052
+            },
+            "checks": [
+              {
+                "name": "mapping",
+                "pass": true,
+                "detail": "sha256:1f9ef6c22b7b3f43558bc268c28c0cf3c45e12967b9e0c6c5cccf81b1619335a"
+              },
+              {
+                "name": "load",
+                "pass": true,
+                "detail": "{\"resultant\":[620.000000000006,0,0],\"reaction\":[-620.0000000000022,-8.835475073914482e-13,2.8249257096592584e-13]}"
+              },
+              {
+                "name": "quality",
+                "pass": true,
+                "detail": "{\"elements\":6750,\"radius\":0.4414185167044738,\"angle\":20.080727337262,\"jac\":0.4968955067080457,\"bad\":0}"
+              },
+              {
+                "name": "solver",
+                "pass": true,
+                "detail": "3.6872426406354756e-13"
+              },
+              {
+                "name": "equilibrium",
+                "pass": true,
+                "detail": "3.975098497485018e-12"
+              }
+            ]
+          },
+          {
+            "settings": {
+              "order": 2,
+              "size": 1.7000000000000004,
+              "minSize": 1.0200000000000002,
+              "grading": 1.5,
+              "local": [],
+              "facetToleranceMm": 0.05
+            },
+            "nodes": 27385,
+            "elements": 17349,
+            "trace": [
+              10.38679114062728,
+              3.6519593440719813,
+              3.6519593440719813,
+              1.696705508489398,
+              3.769506190330982,
+              -0.8730670619648018,
+              0.00011090874590003911
+            ],
+            "boundaryAudit": {
+              "limit": 0.05,
+              "originalMesh": "65576c189c95578caaf1d07f49adb6273541035f41b46a7456a9259aec71c3d2",
+              "deviation": 0.0499360035472596,
+              "volume": 19027.155956392024,
+              "radius": 0.4230648172827806,
+              "angle": 21.792220166617735,
+              "clearance": {
+                "shells": 1,
+                "incidentPairs": 24945,
+                "wall": [
+                  {
+                    "samples": 16520,
+                    "unresolved": 0,
+                    "oblique": 2192,
+                    "sampleMm": 14.573591302795714,
+                    "triangles": [
+                      1195,
+                      2615
+                    ],
+                    "faces": [
+                      2,
+                      4
+                    ],
+                    "points": [
+                      [
+                        12.539069405070805,
+                        17.74778716260455,
+                        2.521447873893864
+                      ],
+                      [
+                        11.954496299009758,
+                        3.364515707604074,
+                        4.79506613480784
+                      ]
+                    ]
+                  },
+                  {
+                    "samples": 16520,
+                    "unresolved": 0,
+                    "oblique": 2202,
+                    "sampleMm": 14.55167221498357,
+                    "triangles": [
+                      1195,
+                      2615
+                    ],
+                    "faces": [
+                      2,
+                      4
+                    ],
+                    "points": [
+                      [
+                        12.539069405070805,
+                        17.7354951362095,
+                        2.5333142363394905
+                      ],
+                      [
+                        11.928701339283556,
+                        3.3749484469910342,
+                        4.803405393841436
+                      ]
+                    ]
+                  }
+                ]
+              },
+              "principalPoint": [
+                9.553146197697199,
+                3.5935695814373427,
+                3.5935695814373427
+              ],
+              "displacementPoint": [
+                60,
+                0,
+                20
+              ],
+              "placement": {
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "translation": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "appliedMoment": [
+                0,
+                6200.000000000059,
+                -6200.0000000000555
+              ],
+              "reactionMoment": [
+                -1.7766032912727584e-11,
+                -6200.000000000004,
+                6200.0000000000355
+              ],
+              "targets": [
+                {
+                  "owner": "fix-left",
+                  "faces": [
+                    5
+                  ],
+                  "area": 399.99999999999466
+                },
+                {
+                  "owner": "tip-load",
+                  "faces": [
+                    6
+                  ],
+                  "area": 399.99999999999466
+                }
+              ],
+              "referenceHash": "97e83f4471ff009c96e88a0e36d9b1c3265b0c68cb6f5dd129fca1cff0e6d0bc"
+            },
+            "metrics": {
+              "reaction-force": 619.9999999999999,
+              "max-von-mises": 3.628114290327221,
+              "max-displacement": 0.0006755305176672517
+            },
+            "checks": [
+              {
+                "name": "mapping",
+                "pass": true,
+                "detail": "sha256:1f9ef6c22b7b3f43558bc268c28c0cf3c45e12967b9e0c6c5cccf81b1619335a"
+              },
+              {
+                "name": "load",
+                "pass": true,
+                "detail": "{\"resultant\":[620.0000000000061,0,0],\"reaction\":[-619.9999999999999,1.2331327577141095e-12,-1.54719481783458e-13]}"
+              },
+              {
+                "name": "quality",
+                "pass": true,
+                "detail": "{\"elements\":17349,\"radius\":0.4230648172827806,\"angle\":21.792220166617735,\"jac\":0.4964689022853434,\"bad\":0}"
+              },
+              {
+                "name": "solver",
+                "pass": true,
+                "detail": "6.614121059249138e-13"
+              },
+              {
+                "name": "equilibrium",
+                "pass": true,
+                "detail": "6.375089266543069e-12"
+              }
+            ]
+          }
+        ],
+        "changes": [
+          0.001219949032431241,
+          0.007340019155511554,
+          0.00007517536250146855
+        ],
+        "growth": {
+          "drift": [
+            2.1152247932171417,
+            0.19744602053307
+          ],
+          "suspect": false,
+          "steps": [
+            "refined",
+            "refined"
+          ],
+          "unresolved": false,
+          "nearCorner": false,
+          "principalNearCorner": false,
+          "cornerConfirmed": false
+        },
+        "holds": [],
+        "builds": {
+          "kernel": "STEP sha256:1f9ef6c22b7b3f43558bc268c28c0cf3c45e12967b9e0c6c5cccf81b1619335a",
+          "solver": "NGSolve 6.2.2608",
+          "mesher": "Gmsh 4.15.1"
+        },
+        "status": {
+          "status": "verified",
+          "reasons": [],
+          "changes": {
+            "max-displacement": 0.00007517536250146855,
+            "max-von-mises": 0.001219949032431241
+          }
+        },
+        "mapping": [],
+        "yield": {
+          "result": "指定基準内",
+          "demand": 3.628114290327221,
+          "resistance": 275,
+          "factor": 75.7969507005794,
+          "margin": 29.31878028023176
+        },
+        "brittle": {
+          "result": "指定基準内",
+          "demand": 3.769506190330982,
+          "resistance": 340,
+          "factor": 90.19749082044783,
+          "margin": 35.07899632817913
+        }
+      }
+    },
+    {
+      "limit": 0.3,
+      "shear": true,
+      "assessment": {
+        "byMaterial": [],
+        "boundary": {
+          "relative": {
+            "vonMises": 0.00824827865346485,
+            "displacement": 0.002390338072952127,
+            "principal": 0.009020450789355096
+          },
+          "tolerance": 0.02,
+          "scope": "paired-mesh-sensitivity",
+          "reactionPerMaxDisplacementNPerMm": [
+            920104.0720875775,
+            919774.5143922974,
+            919721.7781797417
+          ],
+          "pass": {
+            "vonMises": true,
+            "displacement": true,
+            "principal": true
+          },
+          "peakShiftMm": 0.8419412494052448,
+          "principalShiftMm": 0.04554805325936817,
+          "delta": [
+            0.029884080843791683,
+            0.03397690268214415,
+            0.0000016075247796807973
+          ],
+          "volumeDeltaMm3": [
+            0.0000685668237565551,
+            0.00003505373388179578,
+            0.000014095723599893972
+          ]
+        },
+        "input": "bf7fc864fbd9c3e578d8b00fb8da0c661ae8eeb39e951c1462e5f5d0f068db99",
+        "source": {
+          "artifactId": "artifact_e593f551-7001-46c5-bdee-41e4a41553c5",
+          "versionId": "version_e62892e9-855e-4fae-8baf-168b6498459b",
+          "contentHash": "d92b40220ebbff9607a8787919740e7f6f9221999bd20fbb99b9ee982050308a",
+          "bodyId": "body_4573ada7-2eb7-4b3e-9934-6f15473d5375"
+        },
+        "preparation": {
+          "removeHolesBelow": null,
+          "removeFilletsBelow": null,
+          "removeFaces": []
+        },
+        "material": {
+          "id": "steel",
+          "name": "Structural steel",
+          "model": "linear-elastic-isotropic",
+          "youngsModulus": 196000,
+          "poissonsRatio": 0.3,
+          "density": 7.85e-9,
+          "conductivity": 50,
+          "specificHeat": 460000000,
+          "expansion": 0.000012
+        },
+        "study": {
+          "id": "static",
+          "name": "Static",
+          "kind": "linear-static",
+          "loadIds": [
+            "tip-load"
+          ],
+          "constraintIds": [
+            "fix-left"
+          ],
+          "solver": {
+            "tolerance": 1e-8,
+            "maxIterations": 10000
+          },
+          "convergence": {
+            "levels": 2,
+            "metrics": [
+              "max-displacement"
+            ],
+            "tolerance": 0.02
+          }
+        },
+        "mesh": {
+          "order": 2,
+          "size": 3.4,
+          "minSize": 2.04,
+          "grading": 1.5,
+          "local": []
+        },
+        "settings": {
+          "levels": 3,
+          "metrics": [
+            "max-displacement",
+            "max-von-mises"
+          ],
+          "tolerance": 0.02
+        },
+        "loads": [
+          {
+            "id": "tip-load",
+            "kind": "force",
+            "name": "Pull",
+            "targets": [
+              {
+                "kind": "face",
+                "ref": {
+                  "kind": "face",
+                  "featureId": "placement_de2d0c03-e395-4cc2-afe6-70941d9fd6f7",
+                  "name": [
+                    [
+                      "brep",
+                      "sha256:398d9bd8e8d90676d65524d7d6417eb2a717e4933a3b06f9c2a07eccc2186f0a",
+                      "60.0000000,10.0000000,10.0000000,400.0000000"
+                    ]
+                  ],
+                  "hint": {
+                    "centroid": [
+                      60,
+                      10,
+                      10
+                    ],
+                    "size": 400
+                  }
+                }
+              }
+            ],
+            "force": [
+              620,
+              0,
+              0
+            ]
+          }
+        ],
+        "constraints": [
+          {
+            "id": "fix-left",
+            "kind": "fixed",
+            "name": "Fixed",
+            "targets": [
+              {
+                "kind": "face",
+                "ref": {
+                  "kind": "face",
+                  "featureId": "placement_de2d0c03-e395-4cc2-afe6-70941d9fd6f7",
+                  "name": [
+                    [
+                      "brep",
+                      "sha256:398d9bd8e8d90676d65524d7d6417eb2a717e4933a3b06f9c2a07eccc2186f0a",
+                      "0.0000000,10.0000000,10.0000000,400.0000000"
+                    ]
+                  ],
+                  "hint": {
+                    "centroid": [
+                      0,
+                      10,
+                      10
+                    ],
+                    "size": 400
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "values": {
+          "yieldMPa": 275,
+          "tensileMPa": 340,
+          "required": 2.5,
+          "source": "Synthetic test data",
+          "conditions": "20°C, static tension",
+          "applicable": true
+        },
+        "levels": [
+          {
+            "settings": {
+              "order": 2,
+              "size": 3.4,
+              "minSize": 2.04,
+              "grading": 1.5,
+              "local": [],
+              "facetToleranceMm": 0.3
+            },
+            "nodes": 4429,
+            "elements": 2483,
+            "trace": [
+              8.492719041276116,
+              3.3915937806430336,
+              3.428951138548429,
+              3.2381573171031794,
+              3.966326404275179,
+              -0.7168458385430789,
+              0.00007639450435519724
+            ],
+            "boundaryAudit": {
+              "limit": 0.3,
+              "originalMesh": "8e74c7956bd4ae0ecfaa56551f524adc4a6ba76a4e7b7bf0c2ae30bdfe57fa4a",
+              "deviation": 0.29724943377893676,
+              "volume": 19094.72794568952,
+              "radius": 0.4523323106154828,
+              "angle": 23.275398895598094,
+              "clearance": {
+                "shells": 1,
+                "incidentPairs": 6331,
+                "wall": [
+                  {
+                    "samples": 4200,
+                    "unresolved": 0,
+                    "oblique": 583,
+                    "sampleMm": 14.738366173257148,
+                    "triangles": [
+                      315,
+                      806
+                    ],
+                    "faces": [
+                      2,
+                      4
+                    ],
+                    "points": [
+                      [
+                        12.084676290481399,
+                        17.822518129336217,
+                        2.7100710588372015
+                      ],
+                      [
+                        11.08440396917241,
+                        3.305785353261493,
+                        5.0517290715007785
+                      ]
+                    ]
+                  },
+                  {
+                    "samples": 4200,
+                    "unresolved": 0,
+                    "oblique": 589,
+                    "sampleMm": 14.802108638076591,
+                    "triangles": [
+                      315,
+                      806
+                    ],
+                    "faces": [
+                      2,
+                      4
+                    ],
+                    "points": [
+                      [
+                        12.084676290481399,
+                        17.744078475218732,
+                        2.7100710588372015
+                      ],
+                      [
+                        10.909960453611944,
+                        3.202101036266047,
+                        5.210741969017272
+                      ]
+                    ]
+                  }
+                ]
+              },
+              "principalPoint": [
+                8.492719041276116,
+                3.3915937806430336,
+                3.428951138548429
+              ],
+              "displacementPoint": [
+                60,
+                0,
+                20
+              ],
+              "placement": {
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "translation": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "appliedMoment": [
+                0,
+                6200.000000000059,
+                -6200.000000000062
+              ],
+              "reactionMoment": [
+                1.3992411409181846e-11,
+                -6200.000000000035,
+                6199.999999999995
+              ],
+              "targets": [
+                {
+                  "owner": "fix-left",
+                  "faces": [
+                    5
+                  ],
+                  "area": 399.99999999999466
+                },
+                {
+                  "owner": "tip-load",
+                  "faces": [
+                    6
+                  ],
+                  "area": 399.99999999999454
+                }
+              ],
+              "referenceHash": "ceac2e3cd010686a7304fa0e46d45fca93d3ca4637509635274c85cf27c31190"
+            },
+            "metrics": {
+              "reaction-force": 620.0000000000035,
+              "max-von-mises": 3.6815349441567498,
+              "max-displacement": 0.0006738368178213981
+            },
+            "checks": [
+              {
+                "name": "mapping",
+                "pass": true,
+                "detail": "sha256:1f9ef6c22b7b3f43558bc268c28c0cf3c45e12967b9e0c6c5cccf81b1619335a"
+              },
+              {
+                "name": "load",
+                "pass": true,
+                "detail": "{\"resultant\":[620.000000000006,0,0],\"reaction\":[-620.0000000000035,-1.335521547826124e-12,-2.777187741175812e-13]}"
+              },
+              {
+                "name": "quality",
+                "pass": true,
+                "detail": "{\"elements\":2483,\"radius\":0.4523323106154828,\"angle\":23.275398895598094,\"jac\":0.4596015917982274,\"bad\":0}"
+              },
+              {
+                "name": "solver",
+                "pass": true,
+                "detail": "1.5723276080967384e-13"
+              },
+              {
+                "name": "equilibrium",
+                "pass": true,
+                "detail": "2.848911880813011e-12"
+              }
+            ]
+          },
+          {
+            "settings": {
+              "order": 2,
+              "size": 2.4041630560342617,
+              "minSize": 1.4424978336205572,
+              "grading": 1.5,
+              "local": [],
+              "facetToleranceMm": 0.3
+            },
+            "nodes": 11291,
+            "elements": 6750,
+            "trace": [
+              10.58403133504141,
+              3.5966538442059246,
+              3.650880724827963,
+              2.384239261250063,
+              3.7727628278638736,
+              -0.7660653839200863,
+              0.00011522485677495542
+            ],
+            "boundaryAudit": {
+              "limit": 0.3,
+              "originalMesh": "f95a02680b4c0637078dda7683f0d03496016f119a9a983f211df31aea34e021",
+              "deviation": 0.2989421166813661,
+              "volume": 19104.635197963682,
+              "radius": 0.43804522368381776,
+              "angle": 20.07917882137004,
+              "clearance": {
+                "shells": 1,
+                "incidentPairs": 13211,
+                "wall": [
+                  {
+                    "samples": 8736,
+                    "unresolved": 0,
+                    "oblique": 1206,
+                    "sampleMm": 14.595111410500568,
+                    "triangles": [
+                      1324,
+                      180
+                    ],
+                    "faces": [
+                      3,
+                      1
+                    ],
+                    "points": [
+                      [
+                        32.834972491800265,
+                        2.3753820269731105,
+                        17.88368499034799
+                      ],
+                      [
+                        31.703008644006342,
+                        4.464984339825354,
+                        3.4833552334870745
+                      ]
+                    ]
+                  },
+                  {
+                    "samples": 8736,
+                    "unresolved": 0,
+                    "oblique": 1203,
+                    "sampleMm": 14.731491896723586,
+                    "triangles": [
+                      669,
+                      1641
+                    ],
+                    "faces": [
+                      2,
+                      4
+                    ],
+                    "points": [
+                      [
+                        11.727233660315223,
+                        17.738702500608316,
+                        2.565559164078541
+                      ],
+                      [
+                        10.188875787006198,
+                        3.2807437978363208,
+                        4.935736099625829
+                      ]
+                    ]
+                  }
+                ]
+              },
+              "principalPoint": [
+                9.394194367793945,
+                3.525705529643689,
+                3.569938351169944
+              ],
+              "displacementPoint": [
+                60,
+                0,
+                20
+              ],
+              "placement": {
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "translation": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "appliedMoment": [
+                0,
+                6200.000000000059,
+                -6200.000000000058
+              ],
+              "reactionMoment": [
+                -8.451242290886964e-12,
+                -6200.000000000069,
+                6200.000000000043
+              ],
+              "targets": [
+                {
+                  "owner": "fix-left",
+                  "faces": [
+                    5
+                  ],
+                  "area": 399.9999999999946
+                },
+                {
+                  "owner": "tip-load",
+                  "faces": [
+                    6
+                  ],
+                  "area": 399.9999999999946
+                }
+              ],
+              "referenceHash": "28fe5d0e1f20641ef2130e9d859741e4b9c9bf5603b847115c6e2487e18a2376"
+            },
+            "metrics": {
+              "reaction-force": 620.0000000000067,
+              "max-von-mises": 3.645481856544998,
+              "max-displacement": 0.0006740782553750642
+            },
+            "checks": [
+              {
+                "name": "mapping",
+                "pass": true,
+                "detail": "sha256:1f9ef6c22b7b3f43558bc268c28c0cf3c45e12967b9e0c6c5cccf81b1619335a"
+              },
+              {
+                "name": "load",
+                "pass": true,
+                "detail": "{\"resultant\":[620.0000000000061,0,0],\"reaction\":[-620.0000000000067,2.249724366770233e-13,1.4473668843064605e-13]}"
+              },
+              {
+                "name": "quality",
+                "pass": true,
+                "detail": "{\"elements\":6750,\"radius\":0.43804522368381776,\"angle\":20.07917882137004,\"jac\":0.49674722505594904,\"bad\":0}"
+              },
+              {
+                "name": "solver",
+                "pass": true,
+                "detail": "3.8890969193021273e-13"
+              },
+              {
+                "name": "equilibrium",
+                "pass": true,
+                "detail": "6.282346162229472e-13"
+              }
+            ]
+          },
+          {
+            "settings": {
+              "order": 2,
+              "size": 1.7000000000000004,
+              "minSize": 1.0200000000000002,
+              "grading": 1.5,
+              "local": [],
+              "facetToleranceMm": 0.3
+            },
+            "nodes": 27385,
+            "elements": 17349,
+            "trace": [
+              9.553146197697199,
+              3.5417411222914468,
+              3.587289175550815,
+              1.4136757116929188,
+              3.800629310147168,
+              -0.8680498058267159,
+              0.00009631166208666774
+            ],
+            "boundaryAudit": {
+              "limit": 0.3,
+              "originalMesh": "65576c189c95578caaf1d07f49adb6273541035f41b46a7456a9259aec71c3d2",
+              "deviation": 0.29939343789795375,
+              "volume": 19104.845924565518,
+              "radius": 0.42643027107816844,
+              "angle": 21.594485734685858,
+              "clearance": {
+                "shells": 1,
+                "incidentPairs": 24945,
+                "wall": [
+                  {
+                    "samples": 16520,
+                    "unresolved": 0,
+                    "oblique": 2192,
+                    "sampleMm": 14.573591302795714,
+                    "triangles": [
+                      1195,
+                      2615
+                    ],
+                    "faces": [
+                      2,
+                      4
+                    ],
+                    "points": [
+                      [
+                        12.539069405070805,
+                        17.74778716260455,
+                        2.521447873893864
+                      ],
+                      [
+                        11.954496299009758,
+                        3.364515707604074,
+                        4.79506613480784
+                      ]
+                    ]
+                  },
+                  {
+                    "samples": 16520,
+                    "unresolved": 0,
+                    "oblique": 2187,
+                    "sampleMm": 14.615713341813178,
+                    "triangles": [
+                      1195,
+                      2615
+                    ],
+                    "faces": [
+                      2,
+                      4
+                    ],
+                    "points": [
+                      [
+                        12.539069405070805,
+                        17.661727484546518,
+                        2.521447873893864
+                      ],
+                      [
+                        11.780733704486552,
+                        3.271123712479371,
+                        4.9616377293440275
+                      ]
+                    ]
+                  }
+                ]
+              },
+              "principalPoint": [
+                9.553146197697199,
+                3.5417411222914468,
+                3.587289175550815
+              ],
+              "displacementPoint": [
+                60,
+                0,
+                20
+              ],
+              "placement": {
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "translation": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "appliedMoment": [
+                0,
+                6200.000000000061,
+                -6200.000000000059
+              ],
+              "reactionMoment": [
+                4.466271976956358e-12,
+                -6199.999999999963,
+                6199.999999999997
+              ],
+              "targets": [
+                {
+                  "owner": "fix-left",
+                  "faces": [
+                    5
+                  ],
+                  "area": 399.99999999999466
+                },
+                {
+                  "owner": "tip-load",
+                  "faces": [
+                    6
+                  ],
+                  "area": 399.99999999999466
+                }
+              ],
+              "referenceHash": "f53576487951ba84114b143ebabad36eab32d773e0b4b5239a65905e80ae1b34"
+            },
+            "metrics": {
+              "reaction-force": 620.0000000000055,
+              "max-von-mises": 3.6529528566832568,
+              "max-displacement": 0.0006741169065574074
+            },
+            "checks": [
+              {
+                "name": "mapping",
+                "pass": true,
+                "detail": "sha256:1f9ef6c22b7b3f43558bc268c28c0cf3c45e12967b9e0c6c5cccf81b1619335a"
+              },
+              {
+                "name": "load",
+                "pass": true,
+                "detail": "{\"resultant\":[620.0000000000059,0,0],\"reaction\":[-620.0000000000055,-2.284366913542602e-12,-2.3154359587719844e-12]}"
+              },
+              {
+                "name": "quality",
+                "pass": true,
+                "detail": "{\"elements\":17349,\"radius\":0.42643027107816844,\"angle\":21.594485734685858,\"jac\":0.4967050455091787,\"bad\":0}"
+              },
+              {
+                "name": "solver",
+                "pass": true,
+                "detail": "6.947931930651266e-13"
+              },
+              {
+                "name": "equilibrium",
+                "pass": true,
+                "detail": "3.2842611083774605e-12"
+              }
+            ]
+          }
+        ],
+        "changes": [
+          0.0020451947866204742,
+          0.007332070562339459,
+          0.000057336022828020346
+        ],
+        "growth": {
+          "drift": [
+            2.11302850927016,
+            1.0343033687292698
+          ],
+          "suspect": false,
+          "steps": [
+            "refined",
+            "refined"
+          ],
+          "unresolved": false,
+          "nearCorner": false,
+          "principalNearCorner": false,
+          "cornerConfirmed": false
+        },
+        "holds": [],
+        "builds": {
+          "kernel": "STEP sha256:1f9ef6c22b7b3f43558bc268c28c0cf3c45e12967b9e0c6c5cccf81b1619335a",
+          "solver": "NGSolve 6.2.2608",
+          "mesher": "Gmsh 4.15.1"
+        },
+        "status": {
+          "status": "verified",
+          "reasons": [],
+          "changes": {
+            "max-displacement": 0.000057336022828020346,
+            "max-von-mises": 0.0020451947866204742
+          }
+        },
+        "mapping": [],
+        "yield": {
+          "result": "指定基準内",
+          "demand": 3.6529528566832568,
+          "resistance": 275,
+          "factor": 75.28156283125143,
+          "margin": 29.112625132500575
+        },
+        "brittle": {
+          "result": "指定基準内",
+          "demand": 3.800629310147168,
+          "resistance": 340,
+          "factor": 89.45886911208252,
+          "margin": 34.78354764483301
+        }
+      }
+    }
+  ]
+}
