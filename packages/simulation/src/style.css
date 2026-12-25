@@ -1051,3 +1051,40 @@
 .simulation-design-consistency li[data-ok='false'] > .simulation-design-consistency-mark {
   color: #b42318;
 }
+
+/* #375: one branch replayed in one 3D view. */
+.design-compare-size {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+  justify-content: flex-end;
+}
+.design-compare-layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.design-replay-frame figcaption [data-frame] {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted, #667085);
+}
+.design-replay-measures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  margin: 0;
+}
+.design-replay-measures > div {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.design-replay-measures dt {
+  color: var(--muted, #667085);
+}
+.design-replay-measures dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
