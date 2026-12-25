@@ -117,7 +117,7 @@ export function stepSeriesStore(
 ) {
   const root = encodeURIComponent([doc.source.artifactId, doc.source.bodyId, studyId].join(':'));
   const at = (...key: (string | number)[]) => [root, ...key].join('/');
-  // Skins that could not be written, so that a full device still shows this run.
+  // Skins that are not in the store, so that a run without one, or on a full device, still shows.
   const loose = new Map<string, unknown>();
 
   return {
@@ -168,6 +168,15 @@ export function stepSeriesStore(
       kept.changed = [...changed].map((k) => parts[k]);
       return kept;
     },
+    /** For a run that cannot be kept: nothing to reuse, and its skins stay in memory. */
+    unkept: (): SeriesStages => ({
+      step: () => undefined,
+      row: () => undefined,
+      keepStep: async () => {},
+      async keepRow(shape, i, _row, skins) {
+        for (const [name, skin] of Object.entries(skins)) loose.set(at(shape, i, name), skin);
+      },
+    }),
     /** Hands kept stages to the solve and keeps new ones. A failed write is told, not thrown. */
     stages(
       input: ReturnType<typeof stepControlInput>,
@@ -205,23 +214,25 @@ export function stepSeriesStore(
         },
         async keepRow(shape, i, row, skins, signal) {
           const key = at(shape, i);
+          // In memory until written: whatever fails below, this run can still be shown.
+          for (const [name, skin] of Object.entries(skins)) loose.set(at(shape, i, name), skin);
           try {
             // The row is written last: a stage is there only once all of it is.
             await store.remove(key);
             for (const [name, skin] of Object.entries(skins)) {
-              loose.delete(at(shape, i, name));
               try {
                 await keepSkin(at(shape, i, name), skin, signal);
+                loose.delete(at(shape, i, name));
               } catch (e) {
                 await store.remove(at(shape, i, name));
                 if (signal.aborted) throw e;
-                loose.set(at(shape, i, name), skin);
                 tell(e);
               }
             }
             await put(key, stageContext(input, i, versions), row);
           } catch (e) {
             if (signal.aborted) {
+              for (const name of Object.keys(skins)) loose.delete(at(shape, i, name));
               await store.remove(key);
               signal.throwIfAborted();
             }
@@ -233,7 +244,8 @@ export function stepSeriesStore(
     /** One skin of the finest stage, checked against the row it belongs to. */
     async skin(shape: SeriesShape, name: SkinName, row: StepRow | undefined) {
       const key = at(shape, stepSeriesGrid.length - 1, name);
-      const raw = loose.get(key) ?? (await store.read(key));
+      const unwritten = loose.get(key);
+      const raw = unwritten ?? (await store.read(key));
       const source = row && raw ? stepSurface(raw, row.mesh) : undefined;
       if (!source?.sampling) return;
       const { sampleMap, mesh } = raw as { sampleMap?: string; mesh?: string };
@@ -250,7 +262,7 @@ export function stepSeriesStore(
         detail:
           preview &&
           ((async (page: number, signal: AbortSignal) =>
-            (await store.read(key + '/' + page)) ??
+            (unwritten ? undefined : await store.read(key + '/' + page)) ??
             hostSurfacePage(preview.id)(page, signal)) satisfies SurfacePageReader | undefined),
       };
     },

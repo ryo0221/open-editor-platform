@@ -288,3 +288,39 @@ test('a device without room still finishes, says so and shows this run', async (
   expect(s.cache.held.size).toBe(0);
   expect(await s.skin('balanced', 'own', own)).toBeUndefined();
 });
+
+test('a run that cannot be kept still shows its finest skins', async () => {
+  const shown = async (s: ReturnType<typeof store>, result: StepSeriesData) => {
+    const own = result.variants[0]!.series.rows.at(-1)!;
+    const base = result.reference.rows.at(-1)!;
+    const skins = [
+      await s.skin('shrink30', 'own', own),
+      await s.skin('reference', 'own', base),
+      await s.skin('reference', 'shrink30', base.trials!.find((t) => !t.balanced)!),
+    ];
+    expect(skins[0]!.source.sampling!.frameId).toBe(own.mesh);
+    for (const skin of skins) expect(skin?.detail).toBeDefined();
+  };
+  // The versions are unknown: the panel solves with nothing to keep.
+  const unknown = store();
+  const from = service();
+  const solved = await solveStepSeries(
+    from.post,
+    editor,
+    from.job.signal,
+    () => {},
+    unknown.unkept(),
+  );
+  expect(from.asked).toHaveLength(3 + seriesStageCount);
+  expect(unknown.cache.held.size).toBe(0);
+  await shown(unknown, solved);
+
+  // The browser refuses its cache altogether.
+  const refused = store({
+    ...fakeCache(),
+    open: () => Promise.reject(Error('保存先を開けません')),
+  });
+  const { result, failed } = await run(refused);
+  expect(failed).toContain('保存先を開けません');
+  await shown(refused, result);
+});

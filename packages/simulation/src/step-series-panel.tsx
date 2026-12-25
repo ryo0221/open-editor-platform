@@ -10,7 +10,6 @@ import {
   stepSeriesGrid,
   stepSeriesVariants,
   trialsOf,
-  type SeriesStages,
   type SeriesSummary,
   type StepSeriesComparison,
   type StepSeriesData,
@@ -498,13 +497,16 @@ export function StepSeriesPanel({
     view(false);
     warn('');
     work(true);
-    let stages: SeriesStages | undefined;
+    // Until the store is known to be usable, the skins of this run stay in memory.
+    let stages = store.unkept();
+    let keeping = false;
     try {
       if (fresh) await store.clear();
       try {
         const { input, versions, found } = await look(mine.signal);
         if (!mineStill()) return;
         stages = store.stages(input, versions, found, (reason) => mineStill() && warn(reason));
+        keeping = true;
         if (solved)
           await store.base
             .put(storedStudy(solved))
@@ -539,7 +541,7 @@ export function StepSeriesPanel({
       if (mineStill()) {
         work(false);
         try {
-          if (stages) await show((await look(new AbortController().signal)).found);
+          if (keeping) await show((await look(new AbortController().signal)).found);
         } catch {
           keep(undefined);
         }
