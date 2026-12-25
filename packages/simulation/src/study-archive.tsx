@@ -1,26 +1,21 @@
 import { runCheckNames } from '@editor-platform/simulation-core';
+import { encodeArchive, readArchive, resultArchiveCap, resultStore } from './result-archive';
 import { validStepSurface } from './step-surface';
 import { useRef, useEffect, useState } from 'react';
 import type { StudyRun } from './run';
 import type { Allowables } from './independent';
 type Entry = { binding: string; run: StudyRun; values: Allowables };
-const cap = 48 * 1024 * 1024;
-const key = '/__local-step-archive';
-const digest = async (bytes: Uint8Array<ArrayBuffer>) =>
-  Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))).join('-');
-export async function encodeStudy(entry: Entry) {
-  const bytes = new TextEncoder().encode(
-    JSON.stringify({ version: 1, ...entry }, (_, v) =>
-      v instanceof Float64Array || v instanceof Uint32Array
-        ? { array: v.constructor.name, data: Array.from(v) }
-        : v,
-    ),
-  );
-  if (bytes.length > cap) throw Error('保存上限48 MiBを超過');
-  return new Response(bytes, {
-    headers: { 'x-check': await digest(bytes), 'x-size': String(bytes.length) },
-  });
-}
+// One entry, at the path #364 already stores it under.
+export const studyStoreOptions = {
+  prefix: '/__local-step-archive',
+  cap: resultArchiveCap,
+  count: 1,
+};
+const store = resultStore(studyStoreOptions);
+const key = '';
+// The stored form is the shared one (`result-archive.ts`); the format of an entry is unchanged.
+const storedStudy = (entry: Entry) => ({ version: 1, ...entry });
+export const encodeStudy = (entry: Entry) => encodeArchive(storedStudy(entry));
 type Context = { inputHash: string; studyId: string };
 const present = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
 function validStepLevel(level: StudyRun['levels'][number]) {
@@ -139,19 +134,7 @@ function validateStudy(entry: Entry, context?: Context) {
   }
 }
 export async function readStudy(response: Response, binding: string, context?: Context) {
-  const length = Number(response.headers.get('x-size'));
-  if (!(length > 0 && length <= cap)) throw Error('保存サイズ不正');
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.length !== length || (await digest(bytes)) !== response.headers.get('x-check'))
-    throw Error('保存データ破損');
-  const entry = JSON.parse(new TextDecoder().decode(bytes), (_, v) => {
-    if (v?.array !== 'Float64Array' && v?.array !== 'Uint32Array') return v;
-    if (!Array.isArray(v.data) || !v.data.every(Number.isFinite)) throw Error('保存配列が不正');
-    if (v.array === 'Float64Array') return Float64Array.from(v.data);
-    if (!v.data.every((x: number) => Number.isInteger(x) && x >= 0 && x <= 0xffffffff))
-      throw Error('保存インデックスが不正');
-    return Uint32Array.from(v.data);
-  }) as Entry & { version: number };
+  const entry = (await readArchive(response)) as Entry & { version: number };
   if (entry.version !== 1) throw Error('未対応の保存版');
   if (entry.binding !== binding) throw Error('形状・解析条件が異なります');
   validateStudy(entry, context);
@@ -184,16 +167,15 @@ export function StudyArchive({
     wait(true);
     set('処理中');
     try {
-      const cache = await caches.open('cae-results-v1');
       if (op === 'save' && run) {
         validateStudy({ binding, run, values }, context);
-        const data = await encodeStudy({ binding, run, values });
-        if (token !== seq.current) return;
-        await cache.put(key, data);
+        await store.put(key, storedStudy({ binding, run, values }), {
+          cancelled: () => token !== seq.current,
+        });
       }
-      if (op === 'delete') await cache.delete(key);
+      if (op === 'delete') await store.remove();
       if (op === 'load') {
-        const data = await cache.match(key);
+        const data = await store.match(key);
         if (!data) throw Error('保存結果なし');
         const entry = await readStudy(data, binding, context);
         if (token !== seq.current) return;
