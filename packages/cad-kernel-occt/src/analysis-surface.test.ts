@@ -571,3 +571,60 @@ describe('analysis surface quality (R3e-3)', () => {
     expect(volume(s)).toBeCloseTo(1 * 2.168 * 0.901, 10);
   });
 });
+
+// #343: a hole's wall as the kernel gives it is long narrow triangles; the diagonal of one is
+// longer than its upright shape edge by under 1%.
+describe('graded splitting of edges barely over their size (#343)', () => {
+  // Four walls 0.42 wide and 4 tall: the uprights are 4 long, the walls' diagonals 4.022.
+  const walls = () => box(0.42, 0.42, 4);
+  const sizing = (slack?: number): SurfaceSizing => ({
+    maxEdgeMm: Infinity,
+    maxTriangles: 10_000,
+    graded: { slope: 0.5, minMm: 4, slack },
+  });
+  const sub = (a: Xyz, b: Xyz): Xyz => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  /** The widest corner of any triangle (degrees): near 180 is a flat triangle, a cap. */
+  const widest = (raw: RawSurface) => {
+    const at = (i: number): Xyz => [
+      raw.points[3 * i]!,
+      raw.points[3 * i + 1]!,
+      raw.points[3 * i + 2]!,
+    ];
+    let worst = 0;
+    for (const t of raw.triangles) {
+      const p = t.v.map(at) as [Xyz, Xyz, Xyz];
+      for (let j = 0; j < 3; j++) {
+        const u = sub(p[(j + 1) % 3]!, p[j]!);
+        const v = sub(p[(j + 2) % 3]!, p[j]!);
+        const cos =
+          (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (Math.hypot(...u) * Math.hypot(...v));
+        worst = Math.max(worst, (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI);
+      }
+    }
+    return worst;
+  };
+
+  it('splits such a diagonal alone by default, which leaves a flat triangle', () => {
+    const raw = walls();
+    expect(widest(raw)).toBeCloseTo(90, 9);
+    expect(refineSurface(raw, sizing())).toBeGreaterThan(0);
+    // The diagonal's middle is 0.21 from the upright shape edge, which is not split (4 is not
+    // over 4): a triangle 4 long and 0.21 high over an edge that no flip may remove.
+    expect(widest(raw)).toBeGreaterThan(165);
+  });
+
+  it('leaves it with a slack, and still splits what is well over its size', () => {
+    const raw = walls();
+    expect(refineSurface(raw, sizing(0.05))).toBe(0);
+    expect(widest(raw)).toBeCloseTo(90, 9);
+    // Twice as tall: the uprights (8) and the diagonals are well over 4 and are split, into
+    // narrow triangles like the walls' own, none of them flat.
+    const tall = box(0.42, 0.42, 8);
+    expect(refineSurface(tall, sizing(0.05))).toBeGreaterThan(0);
+    expect(widest(tall)).toBeLessThan(100);
+    // Without the slack the same walls get the flat triangles.
+    const flat = box(0.42, 0.42, 8);
+    refineSurface(flat, sizing());
+    expect(widest(flat)).toBeGreaterThan(165);
+  });
+});

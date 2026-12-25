@@ -192,6 +192,16 @@ export interface CadAnalysisSurfaceRequest {
    */
   minEdgeMm?: number;
   /**
+   * #343: with `minEdgeMm`, an edge is split for the graded size only when it is longer than that
+   * size by more than this fraction (0 to 0.25; absent: by any excess). Where a face's triangles
+   * are long and narrow (a hole's wall, 4 mm tall and under 1 mm wide), the diagonal is longer
+   * than the upright edge by under 1%: split alone, its middle lands beside the upright edge and
+   * leaves a triangle a fraction of a millimetre high that no flip can remove when that edge is a
+   * shape edge (the cylinder's seam). A run asks for this only for a mesh that failed the shape
+   * limits, so the surface of every run that passes is the one it was.
+   */
+  gradedSlack?: number;
+  /**
    * R3d-2b: smaller limits on some faces, by topology face index of the body (mesh.local). With a
    * preparation, each applies to the analysis faces its face became (the smallest wins).
    */

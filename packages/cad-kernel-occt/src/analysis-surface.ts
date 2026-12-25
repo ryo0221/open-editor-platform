@@ -46,8 +46,9 @@ export interface SurfaceSizing {
    * volume mesh's smallest size: finer surface triangles would only make more of them). An edge longer than the smaller
    * size at its ends is split, so the faces' triangles shrink towards finely divided edges instead
    * of fanning out thin. A new point takes the smaller end's size grown over half the edge. Absent: sizes only.
+   * `slack` (#343): the fraction by which an edge must be over that size to be split (none: any).
    */
-  graded?: { slope: number; minMm: number };
+  graded?: { slope: number; minMm: number; slack?: number };
   /**
    * CR5e-2: a smaller size around points (x, y, z each): `sizeMm` within `radiusMm` of a point,
    * growing by the distance beyond (the smallest of this and the face's size wins).
@@ -257,7 +258,8 @@ export function refineSurface(raw: RawSurface, sizing: SurfaceSizing): number {
     }
   }
   const thin = (a: number, b: number, len: number) =>
-    !!sizing.graded && len > Math.min(h[a] ?? Infinity, h[b] ?? Infinity) * (1 + 1e-9);
+    !!sizing.graded &&
+    len > Math.min(h[a] ?? Infinity, h[b] ?? Infinity) * (1 + 1e-9 + (sizing.graded.slack ?? 0));
   const consider = (a: number, b: number) => {
     const k = keyOf(a, b);
     if (
@@ -983,7 +985,7 @@ export function evenNarrowFaces(raw: RawSurface, sizing: SurfaceSizing): Map<num
 
 export function improveSurface(
   raw: RawSurface,
-  sizing: SurfaceSizing & { minEdgeMm?: number },
+  sizing: SurfaceSizing & { minEdgeMm?: number; gradedSlack?: number },
 ): void {
   flipSurface(raw);
   // CR5e: a shell's faces meshed one by one before the bisection: on a sheet's 3 mm bend 1200 mm
@@ -1011,7 +1013,10 @@ export function improveSurface(
   refineSurface(raw, sizing);
   flipSurface(raw);
   if (sizing.minEdgeMm !== undefined) {
-    refineSurface(raw, { ...sizing, graded: { slope: 0.5, minMm: sizing.minEdgeMm } });
+    refineSurface(raw, {
+      ...sizing,
+      graded: { slope: 0.5, minMm: sizing.minEdgeMm, slack: sizing.gradedSlack },
+    });
     flipSurface(raw);
   }
   for (let k = 0; k < 8; k++) {

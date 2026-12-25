@@ -5,7 +5,8 @@ import { convergenceLevelSettings } from '@editor-platform/simulation-core';
 import { boxTetMesh, solveThermal } from '@editor-platform/geometry-fem';
 import {
   levelFaceSizes,
-  meshRetryOptimizeSteps,
+  meshRetries,
+  meshRetrySettings,
   meshWithinShapeLimits,
   runStudy,
   surfaceVolume,
@@ -293,19 +294,31 @@ describe('a mesh below the shape limits is made again before the run stops on it
     expect(calls).toBe(0);
   });
 
-  it('takes the first retry that passes, in the order of the steps', () => {
-    const tried: number[] = [];
-    const second = report(false);
-    const got = meshWithinShapeLimits(report(true), (steps) => {
-      tried.push(steps);
-      return steps === meshRetryOptimizeSteps[1] ? second : report(true);
+  it('takes the first retry that passes, in the order of the retries', () => {
+    const tried: unknown[] = [];
+    const third = report(false);
+    const got = meshWithinShapeLimits(report(true), (retry) => {
+      tried.push(retry);
+      return retry === meshRetries[2] ? third : report(true);
     });
-    expect(got).toBe(second);
-    expect(tried).toEqual([...meshRetryOptimizeSteps]);
+    expect(got).toBe(third);
+    expect(tried).toEqual(meshRetries.slice(0, 3));
     // The first retry already passes: the later ones are not made.
-    const once: number[] = [];
-    meshWithinShapeLimits(report(true), (steps) => (once.push(steps), report(false)));
-    expect(once).toEqual([meshRetryOptimizeSteps[0]]);
+    const once: unknown[] = [];
+    meshWithinShapeLimits(report(true), (retry) => (once.push(retry), report(false)));
+    expect(once).toEqual([meshRetries[0]]);
+  });
+
+  it('retries with more optimisation first, then with a slower growth of the same sizes', () => {
+    const sizing = { type: 'tet10' as const, size: 10, minSize: 4, grading: 2 };
+    expect(meshRetries.map((r) => meshRetrySettings(sizing, r))).toEqual([
+      { ...sizing, optimizeSteps: 6, grading: 2 },
+      { ...sizing, optimizeSteps: 10, grading: 2 },
+      { ...sizing, optimizeSteps: 10, grading: 1.7 },
+      { ...sizing, optimizeSteps: 10, grading: 1.5 },
+    ]);
+    // A growth ratio of 1 has nothing to slow.
+    expect(meshRetrySettings({ ...sizing, grading: 1 }, meshRetries[3]!).grading).toBe(1);
   });
 
   it('returns the first mesh when no retry passes, a folded or a refused one included', () => {
