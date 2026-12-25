@@ -498,8 +498,14 @@ class Patch:
     @cached_property
     def normal(self):
         if self.grid is not None:
-            lo = self.grid[..., 0].min(axis=(0, 1)).tolist()
-            hi = self.grid[..., 1].max(axis=(0, 1)).tolist()
+            # Preserve zeros in the subdivision grid, but omit identically
+            # zero vector coefficients from the direction hull at poles.
+            # An interval merely containing zero must stay in the hull.
+            active = self.grid[self.grid.any(axis=(2, 3))]
+            if not len(active):
+                raise ValueError("degenerate normal net")
+            lo = active[..., 0].min(axis=0).tolist()
+            hi = active[..., 1].max(axis=0).tolist()
             return [(-y, -x) if self.reverse else (x, y) for x, y in zip(lo, hi)]
         # d(X/W) has numerator W*dX-X*dW. Positive scales do not affect angles.
         mid = [(a + b) / 2 for a, b in self.box]
@@ -843,6 +849,21 @@ def projected_cones(a, b, oblique):
     )
 
 
+def strictly_outward(p, direction):
+    """Prove positive projection for every regular and limiting normal."""
+    if sum(mul(d, n)[0] for d, n in zip(direction, p.normal)) > 0:
+        return True
+    # Component bounds lose correlations on rotating tangent planes.
+    # With mixed signs in the box, minimize separately for each exact
+    # Bernstein generator. Strict positivity also separates the closed cone.
+    if not isinstance(p, Patch) or not p.rays:
+        return False
+    return all(
+        sum((lo if c >= 0 else hi) * c for (lo, hi), c in zip(direction, ray)) > 0
+        for ray in p.rays
+    )
+
+
 def outward_family(a, b, patches, remaining, threshold):
     """Certify that *every* chord from a to b immediately exits a regular solid.
 
@@ -859,10 +880,7 @@ def outward_family(a, b, patches, remaining, threshold):
         for x, y in (sub(v, u) for u, v in zip(a.box, b.box))
     ]
 
-    def positive(p):
-        return sum(mul(d, n)[0] for d, n in zip(direction, p.normal)) > 0
-
-    if not positive(a):
+    if not strictly_outward(a, direction):
         return False
 
     def check(p, depth):
@@ -872,7 +890,12 @@ def outward_family(a, b, patches, remaining, threshold):
         remaining[0] -= 1
         if remaining[0] < 0:
             return False
-        if positive(p):
+        # A competing sheet can only contribute at a shared endpoint.
+        clipped = [
+            (max(lo, x - v), min(hi, y - u))
+            for (lo, hi), (x, y), (u, v) in zip(direction, b.box, p.box)
+        ]
+        if any(lo > hi for lo, hi in clipped) or strictly_outward(p, clipped):
             return True
         if isinstance(p, Patch) and p.exclude and p.exclude(p.box):
             return True
@@ -907,7 +930,7 @@ def exterior_section(a, b, patches, threshold, remaining, t=Q(1, 2)):
         delta = [sub(x, y) for x, y in zip(box, p.box)]
         if norm_lower(delta) >= limit:
             return True
-        if sum(mul(d, n)[0] for d, n in zip(delta, p.normal)) > 0:
+        if strictly_outward(p, delta):
             return True
         if isinstance(p, Patch) and p.exclude and p.exclude(p.box):
             return True
@@ -918,6 +941,24 @@ def exterior_section(a, b, patches, threshold, remaining, t=Q(1, 2)):
         return all(check(c, depth - 1) for c in p.children)
 
     return bool(patches) and all(check(p, 14) for p in patches)
+
+
+def proven_void(a, b, patches, threshold, remaining):
+    """One exterior section rules out every material chord in this family."""
+
+    def sections():
+        for k in (4, 2, 6, 1, 7, 3, 5):
+            yield Q(k, 8)
+        # Locate additional sections between possible boundary crossings.
+        # Their location alone proves nothing about the material side.
+        yield from clear_parameters(a, b, patches, remaining)
+
+    for t in sections():
+        if remaining[0] <= 0:
+            break
+        if exterior_section(a, b, patches, threshold, remaining, t):
+            return True
+    return False
 
 
 def certify(
@@ -1089,7 +1130,7 @@ def certify(
             and a.depth >= 14
             and b.depth >= 8
             and nearest_budget[0] > 0
-            and exterior_section(a.box, b.box, patches, threshold, nearest_budget)
+            and proven_void(a.box, b.box, patches, threshold, nearest_budget)
         ):
             nearest += 1
             return

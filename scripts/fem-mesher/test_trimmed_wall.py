@@ -237,8 +237,31 @@ class Trim(unittest.TestCase):
             self.assertEqual(result["status"], "certified")
             self.assertFalse(result["conditionalOnOcctSide"])
 
+    def test_limiting_normal_cones(self):
+        from wall_certificate import Patch, strictly_outward, norm_lower
+
+        # (u², 2u-u², v) has rotating normal (2-2u, -2u, 0).
+        net = [
+            [tuple(map(Q, (x, y, z, 1))) for z in (0, 1)]
+            for x, y in [(0, 0), (0, 1), (1, 1)]
+        ]
+        patch = Patch(net, 1)
+        self.assertEqual(norm_lower(patch.normal), 0)
+        direction = [(Q(x), Q(x)) for x in (1, -1, 0)]
+        self.assertTrue(strictly_outward(patch, direction))
+        self.assertFalse(strictly_outward(Patch(net, 1, True), direction))
+        self.assertFalse(strictly_outward(patch, [(0, 1), (-1, -1), (0, 0)]))
+
+        # Degree-six representation of (u, uv, 0) collapses at u=0.
+        pole = Patch(
+            [[(Q(i, 6), Q(i * j, 36), Q(0), Q(1)) for j in range(7)] for i in range(7)],
+            2,
+        )
+        for region in (pole, *pole.children):
+            self.assertGreater(region.normal[2][0], 0)
+
     def test_exterior_section(self):
-        from wall_certificate import exterior_section
+        from wall_certificate import exterior_section, proven_void
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "rounded.step"
@@ -257,6 +280,11 @@ class Trim(unittest.TestCase):
                 return [(Q(x), Q(x)), (Q(y), Q(y)), (Q(1), Q(1))]
 
             a, b = box(4, 0), box(4, 2)
+            # The half section y=3.5 is in material. The eighth
+            # section y=0.875 crosses the L cavity before re-entry.
+            end = box(4, 7)
+            self.assertFalse(exterior_section(a, end, patches, Q(8), [50000]))
+            self.assertTrue(proven_void(a, end, patches, Q(8), [50000]))
             self.assertTrue(exterior_section(a, b, patches, Q(21, 10), [50000]))
             self.assertFalse(exterior_section(a, b, patches, Q(21, 10), [1]))
             self.assertFalse(
