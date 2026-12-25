@@ -4515,7 +4515,15 @@ test('the bracket demo from the requirement to the adopted shape (#310)', async 
   // The adopted shape in the CAD editor at a phone's width, then back.
   await page.setViewportSize({ width: 390, height: 844 });
   await cadReady(page);
+  // The drawers cover the shape at this width: the picture is of the shape, in focus mode.
+  const focus = page.getByRole('button', { name: 'Focus mode', exact: true });
+  await focus.click();
+  await expect(focus).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Fit view', exact: true }).click();
+  await page.waitForTimeout(500);
   await page.screenshot({ path: test.info().outputPath('picture-cad-adopted-mobile.png') });
+  await focus.click();
+  await expect(focus).toHaveAttribute('aria-pressed', 'false');
   await page.setViewportSize(desktop);
   await cadReady(page);
   const nav = page.getByRole('navigation', { name: 'Artifacts', exact: true });
