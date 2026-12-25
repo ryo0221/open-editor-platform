@@ -4,15 +4,17 @@ import {GradedPanel} from './graded-panel';
 import {importedAnalysisFaces} from './import-faces';
 import { decodeBytes } from '../cad/resources';
 import {OptimizationPanel} from './optimization-panel';
+import {DesignRequirementPanel} from './design-requirement-panel';
+import {DesignTabs} from './design-tabs';
+import {DesignRunPanel,designSolvePort} from './design-run-panel';
+import {designVolumes} from './design-runner';
+import {designFieldStore} from './design-fields';
+import {saveDesignRecord,updateDesignRecord,storedDesignRecord, designAnalysisVersion} from './design-requirement';
+import {StoredDesignHistory} from './design-history-stored';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cadContentHash, type CadDocument } from '@editor-platform/cad-core';
-import {
-  resolveKernelBuild,
-  WorkerKernelPort,
-  type CadCatalogBuild,
-  type CadMesh,
-} from '@editor-platform/cad-kernel-occt';
-import KernelWorker from '@editor-platform/cad-kernel-occt/worker?worker';
+import type { CadMesh } from '@editor-platform/cad-kernel-occt';
+import {analysisKernel,sourceKernelPort} from './source-kernel';
 import type {
   EditorInputBoundary,
   EditorInputs,
@@ -20,6 +22,7 @@ import type {
 import {
   simulationContentHash,
   simulationEditorCommand,
+  type DesignRecord,
   type SimulationDocument,
   type SimulationOperation,
 } from '@editor-platform/simulation-core';
@@ -33,32 +36,14 @@ import {
 import { SimulationSurface, type SimulationShape } from '@editor-platform/simulation/surface';
 import StudyWorker from '@editor-platform/simulation/run-worker?worker';
 import mesher from 'virtual:fem-mesher-build';
+import { useDesignAiOptions } from './design-ai-options';
 import computeHost from 'virtual:simulation-compute-host';
 import '@editor-platform/simulation/style.css';
-import { cadKernel, cadKernels, type StoredArtifact } from '../model';
+import type { StoredArtifact } from '../model';
 import {
   localSimulationSource, simulationSourceOf, simulationVersionChoices, stageSimulationSource,
 } from './source';
 import type { EditorDraftPort } from '../kinds/editor-draft-port';
-
-/**
- * The exact kernel build the analysed version names, from the Host's catalog (current or
- * retained). A read-only substitute is not enough: an analysis measures the shape.
- */
-function analysisKernel(content: CadDocument): { build: CadCatalogBuild } | { code: string } {
-  if (!cadKernel) return { code: 'kernel-build-unavailable' };
-  const absolute = (b: CadCatalogBuild): CadCatalogBuild => ({
-    ...b,
-    moduleUrl: new URL(b.moduleUrl, location.href).href,
-    wasmUrl: new URL(b.wasmUrl, location.href).href,
-  });
-  const r = resolveKernelBuild(
-    { ...cadKernels, current: absolute(cadKernel), retained: cadKernels.retained?.map(absolute) },
-    content.kernelProfile,
-  );
-  if (r.mode === 'exact') return { build: r.build };
-  return { code: r.mode === 'reference' ? 'kernel-build-reference-only' : r.code };
-}
 
 /**
  * R3e-4b: the analysed version evaluated once by its own kernel Worker, for the body's display
@@ -87,8 +72,7 @@ function useSourceShape(
     let meshes: CadMesh[] = [];
     let live = true;
     let distanceRuns = 0;
-    const port = new WorkerKernelPort({
-      spawn: () => new KernelWorker() as never,
+    const port = sourceKernelPort({
       build: resolved.build,
       assets: hash=>assets.get(hash),
       onMeshes: (h, m) => {
@@ -213,6 +197,7 @@ function useSourceShape(
  */
 export default function SimulationHost({
   openCad,
+  written,
   session,
   shared,
   readOnly,
@@ -223,6 +208,8 @@ export default function SimulationHost({
   persistRecord,
 }: {
   openCad(id:string):void;
+  /** An Artifact as the storage last confirmed it written (its versions are really saved). */
+  written(id:string):StoredArtifact|undefined;
   session: EditorDraftPort<SimulationDocument>;
   shared: boolean;
   readOnly: boolean;
@@ -251,6 +238,21 @@ export default function SimulationHost({
   const at = cad?.versions.findIndex((v) => v.versionId === doc.source.versionId) ?? -1;
   // The CAD Artifact may since be renamed, changed or deleted: the kept version still evaluates.
   const assets = useMemo(()=>new Map((current?.cadResources??[]).filter(r=>kept?.assets.some(a=>a.sha256===r.sha256)).map(r=>[r.sha256,decodeBytes(r.bytes)])),[kept,current?.cadResources]);
+  // #306: the volumes this Host's kernel measured for the design generations, kept for the page.
+  const designVolumesKept = useMemo(()=>designVolumes(),[current?.id]);
+  const designBody = useRef(doc.source.bodyId);
+  designBody.current = doc.source.bodyId;
+  const designFieldsKept = useMemo(()=>designFieldStore(()=>designBody.current),[current?.id]);
+  // #309: a design run and a re-evaluation from the history write the same record, one at a time.
+  const designRequest = useRef<StudyRunRequest|undefined>(undefined);
+  const designLock = useRef(false);
+  const designLockPort = useMemo(()=>({get current(){return designLock.current},set current(v:boolean){designLock.current=v}}),[]);
+  const [volumesTick,setVolumesTick] = useState(0);
+  // #310: a record read from a file replaces the requirement too; its form starts again from it.
+  const [designImports,setDesignImports] = useState(0);
+  // U1: the Host's AI service, asked once; both design panels take their AI way from it.
+  const designAi = useDesignAiOptions();
+  const assetOf = useCallback((sha256:string)=>assets.get(sha256),[assets]);
   const shape = useSourceShape(kept, doc.source.bodyId, body?.resultFeatureId,assets);
   const cadName = cad && at >= 0 ? `${cad.name} · v${at + 1}` : 'A saved 3D CAD version';
   // A number field being typed in is pending at the Host's boundaries (save, export, switch).
@@ -483,11 +485,43 @@ export default function SimulationHost({
       optimizationPanel={!shared&&!readOnly&&kept&&current&&cad&&at>=0?study=>{
        const hash=simulationContentHash(doc);
        const saved=[...current.versions].reverse().find(v=>v.contentHash===hash);
-       return <><GradedPanel cad={kept} bodyId={doc.source.bodyId} /><OptimizationPanel key={[hash,study.id,saved?.versionId].join('/')} study={study} base={{cad:kept,analysis:doc,analysisId:current.id,analysisVersion:saved?.versionId??''}} openCad={openCad}
+       return <><GradedPanel cad={kept} bodyId={doc.source.bodyId} />
+        <OptimizationPanel key={[hash,study.id,saved?.versionId].join('/')} study={study} base={{cad:kept,analysis:doc,analysisId:current.id,analysisVersion:saved?.versionId??''}} openCad={openCad}
         unavailable={runner.unavailable} spawn={()=>new StudyWorker()} request={'code' in kernel||!mesher||shape?.status!=='ok'?undefined:{
          type:'run',doc,cad:kept,assets,cadContentHash:doc.source.contentHash,studyId:study.id,table:shape.mesh.topology,kernel:kernel.build,
          mesher:{...mesher,moduleUrl:new URL(mesher.moduleUrl,location.href).href,wasmUrl:new URL(mesher.wasmUrl,location.href).href}
         }}/></>;
+      }:undefined}
+      designPanel={!shared&&!readOnly&&kept&&current&&cad&&at>=0?study=>{
+       const hash=simulationContentHash(doc);
+       const design=storedDesignRecord(current);
+       // The version the record names while it holds this content (designAnalysisVersion).
+       const base={cad:kept,analysis:doc,analysisId:current.id,analysisVersion:designAnalysisVersion(current.versions,hash,current.id,design)};
+       // The version is made asynchronously: the permission is read again right before the write.
+       // The analysis' own run request: the design run and a re-evaluation solve through it.
+       const designRun:StudyRunRequest|undefined='code' in kernel||!mesher||shape?.status!=='ok'?undefined:{
+        type:'run',doc,cad:kept,assets,cadContentHash:doc.source.contentHash,studyId:study.id,table:shape.mesh.topology,kernel:kernel.build,
+        mesher:{...mesher,moduleUrl:new URL(mesher.moduleUrl,location.href).href,wasmUrl:new URL(mesher.wasmUrl,location.href).href}
+       };
+       designRequest.current=designRun;
+       // Every panel writes the design record through these two: a save names the record it was made from, an update is made on the record as it is.
+       const designPorts={record,canEdit:()=>!readOnlyNow.current,persist:persistRecord};
+       const saveDesign=(next:DesignRecord,from:DesignRecord|undefined)=>saveDesignRecord(designPorts,next,from);
+       const updateDesign=(change:(latest:DesignRecord|undefined)=>DesignRecord|undefined)=>updateDesignRecord(designPorts,change);
+       const loadDesign=()=>readOnlyNow.current?undefined:storedDesignRecord(record());
+       // #304: one part of the design side at a time; #306 and the history add their tabs here.
+       return <DesignTabs tabs={[{id:'requirement',label:'設計要求',content:()=>
+        <DesignRequirementPanel key={['design',hash,study.id,designImports].join('/')} base={base} study={study} stored={design}
+         load={loadDesign} save={saveDesign} update={updateDesign} extractors={designAi.extractors}/>},
+        {id:'run',label:'設計実行',content:()=><DesignRunPanel base={base} stored={design} assets={assets}
+         load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())}
+         save={saveDesign} volumes={designVolumesKept} onVolumes={()=>setVolumesTick(t=>t+1)} lock={designLockPort}
+         kernel={'code' in kernel?undefined:kernel.build} unavailable={runner.unavailable} spawn={()=>new StudyWorker()}
+         request={designRun} solved={designFieldsKept.keep} proposers={designAi.proposers}/>},
+        {id:'history',label:'設計履歴',content:shown=><StoredDesignHistory artifact={current.designRecord} base={base}
+         baseKey={[hash,doc.source.contentHash,study.id,base.analysisVersion||undefined,volumesTick].join('/')} assets={assetOf} volumes={designVolumesKept} shown={shown}
+         cad={cad} load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())} save={saveDesign} lock={designLockPort} analysisId={current.id} studyId={study.id} canWrite={()=>!readOnlyNow.current} onImported={()=>setDesignImports(n=>n+1)} openCad={openCad} written={written} fields={designFieldsKept}
+         solve={designRun?designSolvePort(()=>new StudyWorker(),()=>designRequest.current):undefined}/>}]}/>;
       }:undefined}
     />
   );

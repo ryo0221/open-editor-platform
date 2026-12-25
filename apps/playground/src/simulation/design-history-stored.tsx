@@ -1,0 +1,150 @@
+import { useMemo, useRef } from 'react';
+import type { Artifact } from '@editor-platform/artifact-core';
+import type { DesignRecord, OptimizationBase } from '@editor-platform/simulation-core';
+import { savedAdoptions, useDesignDecisions } from './design-decisions-host';
+import type { DesignFieldStore } from './design-fields';
+import { DesignHistoryPanel, designExample } from './design-history-panel';
+import { DesignRecordFile } from './design-record-file';
+import { parseStoredDesignRecord, storedDesignRecord } from './design-requirement';
+import { resolvedDesignInputs, type DesignRunPorts, type DesignVolumes } from './design-runner';
+import type { StoredArtifact } from '../model';
+
+/**
+ * The history tab on the record the analysis keeps (#306): once the design run has made a
+ * generation, the saved record is what is shown; until then, the hand-made example, said to be
+ * one. The record and its inputs are the same objects while the saved version and the analysed
+ * content are the same, so the view's 3D material is not made again on every render.
+ */
+export function StoredDesignHistory({
+  artifact,
+  base,
+  baseKey,
+  assets,
+  volumes,
+  shown,
+  cad,
+  load,
+  save,
+  solve,
+  lock,
+  analysisId,
+  studyId,
+  canWrite,
+  onImported,
+  openCad,
+  written,
+  fields,
+}: {
+  artifact: Artifact<DesignRecord> | undefined;
+  base: OptimizationBase;
+  /** What `base` is made of: it changes when, and only when, the base does. */
+  baseKey: string;
+  assets(sha256: string): Uint8Array | undefined;
+  /** The volumes the Host's kernel measured (see `resolvedDesignInputs`). */
+  volumes: DesignVolumes;
+  shown: boolean;
+  /** The base CAD Artifact as stored now: its draft and its saved versions. */
+  cad: StoredArtifact | undefined;
+  /** The saved record as it is now (not the one of this render); nothing once read only. */
+  load(): DesignRecord | undefined;
+  save(record: DesignRecord, from: DesignRecord | undefined): Promise<boolean>;
+  /** Solves a candidate for a re-evaluation; left out while the analysis cannot run. */
+  solve?: DesignRunPorts['solve'];
+  lock: { current: boolean };
+  analysisId: string;
+  /** The analysed study: a record read from a file must be one of this study. */
+  studyId: string;
+  /** Whether the record may be written now (not read only), read at the moment of asking. */
+  canWrite(): boolean;
+  /** A record file was read in and saved. */
+  onImported(): void;
+  openCad(id: string): void;
+  /** An Artifact as the storage last confirmed it written. */
+  written(id: string): StoredArtifact | undefined;
+  /** The fields the Host kept from the runs this page solved. */
+  fields: DesignFieldStore;
+}) {
+  const version = artifact?.versions.at(-1);
+  const record = useMemo(
+    () => (version ? parseStoredDesignRecord(version.content) : undefined),
+    [version],
+  );
+  const latest = useRef(base);
+  latest.current = base;
+  // The adoptions whose CAD version is saved: the only ones the draft can be recognised by.
+  const cadVersions = cad?.versions;
+  const adopted = useMemo(
+    () => (record ? savedAdoptions(record, cad) : []),
+    // The stored CAD is read when its versions or the record change.
+    [record, cadVersions],
+  );
+  const resolved = useMemo(
+    () => (record ? resolvedDesignInputs(record, latest.current, volumes, adopted) : undefined),
+    [record, baseKey, volumes, adopted],
+  );
+  const stored = useRef({ cad, volumes });
+  stored.current = { cad, volumes };
+  const decisions = useDesignDecisions({
+    read: () => {
+      const now = load();
+      return now
+        ? {
+            record: now,
+            resolved: resolvedDesignInputs(
+              now,
+              latest.current,
+              stored.current.volumes,
+              savedAdoptions(now, stored.current.cad),
+            ),
+          }
+        : undefined;
+    },
+    save,
+    solve,
+    solved: fields.keep,
+    cad: cad && record && cad.id === record.base.cad.artifactId ? cad : undefined,
+    analysisId,
+    openCad,
+    written,
+    lock,
+  });
+  const cadId = base.analysis.source.artifactId;
+  // #310: the record as a file. A read file is checked against the versions the storage holds.
+  const file = (
+    <DesignRecordFile
+      artifact={artifact}
+      record={record}
+      analysisId={analysisId}
+      studyId={studyId}
+      cadId={cadId}
+      cadVersions={written(cadId)?.versions ?? []}
+      load={() => (canWrite() ? { record: load() } : undefined)}
+      confirmed={() => storedDesignRecord(written(analysisId))}
+      onImported={onImported}
+      save={save}
+      lock={lock}
+    />
+  );
+  if (!artifact || !version || !record?.generations.length || !resolved)
+    return (
+      <>
+        {shown && file}
+        <DesignHistoryPanel {...designExample} synthetic shown={shown} />
+      </>
+    );
+  return (
+    <>
+      {shown && file}
+      <DesignHistoryPanel
+        record={record}
+        resolved={resolved}
+        recordId={artifact.id}
+        recordVersion={version.versionId}
+        assets={assets}
+        fields={fields.get}
+        shown={shown}
+        decisions={decisions}
+      />
+    </>
+  );
+}

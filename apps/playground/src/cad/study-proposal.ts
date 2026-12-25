@@ -19,8 +19,13 @@ export interface StudyProposal {
   analysisHash: string;
   label: string;
   operation: CadOperation;
+  /**
+   * An adoption from a design record (#309): the record's own look right before apply, on the
+   * draft as it is then (words when it refuses), and what to note once it was applied.
+   */
+  design?: { check(draft: CadDocument): string | undefined; applied(): void };
 }
-type StepProposal = Omit<StudyProposal, 'resultHash' | 'operation' | 'recheck'> & {
+type StepProposal = Omit<StudyProposal, 'resultHash' | 'operation' | 'recheck' | 'design'> & {
   step: Uint8Array;
 };
 export const proposals = new Map<string, StudyProposal | StepProposal>();

@@ -22,6 +22,38 @@ class TestPatch(unittest.TestCase):
         self.assertAlmostEqual(solve([1, 1, -1])["areaMm2"], 3.75)
         self.assertFalse(solve([1, 1])["complete"])
 
+    def test_zero_pressure_vertex(self):
+        p = np.array([[0.0, 0, 0], [1, 0, 0], [0, 1, 0]])
+        triangles = np.array([[0, 1, 2]])
+
+        def solve(q, points=p):
+            return integrate(triangles, 3, [0, 1, 2], points, np.array(q, float))
+
+        # One vertex exactly on the boundary: the whole triangle carries pressure.
+        for q in ([1, 0, 1], [0, 1, 1], [1, 1, 0]):
+            full = solve(q)
+            self.assertTrue(full["complete"], q)
+            self.assertEqual(len(full["pressureTriangles"]), 1)
+            self.assertAlmostEqual(full["areaMm2"], 0.5)
+            self.assertAlmostEqual(full["integratedPressureN"], 1 / 3)
+        for q in ([1, 0, 0], [0, 1, 0], [0, 0, 1]):
+            one = solve(q)
+            self.assertAlmostEqual(one["areaMm2"], 0.5)
+            self.assertAlmostEqual(one["integratedPressureN"], 1 / 6)
+        # A zero vertex beside a negative one: the cut runs from that vertex.
+        for q in ([1, 0, -1], [-1, 1, 0], [0, -1, 1]):
+            half = solve(q)
+            self.assertAlmostEqual(half["areaMm2"], 0.25)
+            self.assertAlmostEqual(half["integratedPressureN"], 0.25 / 3)
+        self.assertAlmostEqual(solve([1, 1, 1])["integratedPressureN"], 0.5)
+        # A triangle that was degenerate to begin with is still refused.
+        flat = np.array([[0.0, 0, 0], [1, 0, 0], [2, 0, 0]])
+        for q in ([1, 0, 1], [1, 1, 1]):
+            self.assertEqual(
+                solve(q, flat),
+                dict(complete=False, reason="degenerate pressure triangle"),
+            )
+
     def test_series_rejects_incomplete_and_changed_material(self):
         from contact_convergence import study_pair
 

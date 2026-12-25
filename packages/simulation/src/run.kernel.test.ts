@@ -1087,8 +1087,11 @@ describe.skipIf(!available)('a study run with the kernel and Netgen (R3e-3)', ()
           );
         }
         expect(exact.status.status).toBe('reference');
-        expect(trend(exact.levels.slice(0,3)).steps).toEqual(['refined', 'moved']);
-        const adjusted = compareBoundaries([{...exact,levels:exact.levels.slice(0,3)}, again], 0.02)[1];
+        expect(trend(exact.levels.slice(0, 3)).steps).toEqual(['refined', 'moved']);
+        const adjusted = compareBoundaries(
+          [{ ...exact, levels: exact.levels.slice(0, 3) }, again],
+          0.02,
+        )[1];
         expect(adjusted.relativeToReference.displacement).toBeCloseTo(0.009812, 4);
         expect(adjusted.stressDeltaMPa).toBeNull();
         expect(adjusted.principalReady).toBe(false);

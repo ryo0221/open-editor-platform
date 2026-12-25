@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CadMesh } from '@editor-platform/cad-kernel-occt';
 import { CadViewport } from '@editor-platform/cad/viewport';
 import '@editor-platform/cad/style.css';
+import { fromSharedView, sameSharedView, toSharedView, type SharedView } from './design-view';
 
 export interface SimulationViewMark {
   /** Face index on the body's topology table (an edge index with `edge`). */
@@ -43,6 +44,9 @@ export function SimulationViewport({
   fitKey,
   onPoint,
   outline = true,
+  shared,
+  onShared,
+  label,
 }: {
   /** The analysed body's display mesh, or undefined while it is evaluated or when it failed. */
   mesh: CadMesh | undefined;
@@ -65,6 +69,15 @@ export function SimulationViewport({
   onPoint?(point: [number, number, number]): void;
   /** The shown body's edge lines; a shower's water is drawn without them, so its colours show. */
   outline?: boolean;
+  /**
+   * The camera of a comparison, shared with another viewport: shown in parallel projection at
+   * its px per mm whatever this viewport's size, in place of the automatic fit.
+   */
+  shared?: SharedView;
+  /** With `shared`: the camera after the user moved it here, for the other viewport. */
+  onShared?(view: SharedView): void;
+  /** Names the view for assistive technology when a page shows more than one. */
+  label?: string;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<CadViewport | null>(null);
@@ -109,6 +122,65 @@ export function SimulationViewport({
       view.current = null;
     };
   }, []);
+  const sharing = useRef({ shared, onShared });
+  sharing.current = { shared, onShared };
+  // What this viewport really shows, read back from its camera: checked against the other pane.
+  const stamp = () => {
+    const el = host.current;
+    const now = view.current && el && toSharedView(view.current.currentView(), el.clientHeight);
+    if (el?.parentElement && now) {
+      el.parentElement.dataset.pxPerMm = now.pxPerMm.toFixed(6);
+      el.parentElement.dataset.viewTarget = now.target.map((x) => x.toFixed(3)).join(' ');
+      el.parentElement.dataset.viewPosition = now.position.map((x) => x.toFixed(3)).join(' ');
+    }
+  };
+  // The shared camera is applied when it changes and when this viewport changes size: the span
+  // follows the height, so the scale in px per mm stays the other viewport's.
+  const applyShared = () => {
+    const v = view.current;
+    const el = host.current;
+    const wanted = sharing.current.shared;
+    if (!v || !el || !wanted) return;
+    if (!sameSharedView(toSharedView(v.currentView(), el.clientHeight), wanted)) {
+      const next = fromSharedView(wanted, el.clientHeight);
+      if (next) v.setView(next);
+    }
+    stamp();
+  };
+  useEffect(applyShared, [shared, restored]);
+  const isShared = !!shared;
+  useEffect(() => {
+    const el = host.current;
+    if (!el || !isShared) return;
+    const resized = new ResizeObserver(applyShared);
+    resized.observe(el);
+    // The user's own moves (drag, wheel, keys) are read after the controls applied them.
+    let frame = 0;
+    let trailing: ReturnType<typeof setTimeout> | undefined;
+    const report = () => {
+      const v = view.current;
+      const moved = v && toSharedView(v.currentView(), el.clientHeight);
+      if (moved && !sameSharedView(moved, sharing.current.shared))
+        sharing.current.onShared?.(moved);
+      stamp();
+    };
+    const moved = (e: Event) => {
+      if (e instanceof PointerEvent && e.type === 'pointermove' && !e.buttons) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(report);
+      clearTimeout(trailing);
+      trailing = setTimeout(report, 150);
+    };
+    const events = ['pointermove', 'pointerup', 'wheel', 'keyup'] as const;
+    for (const type of events) el.addEventListener(type, moved, { passive: true });
+    return () => {
+      resized.disconnect();
+      cancelAnimationFrame(frame);
+      clearTimeout(trailing);
+      for (const type of events) el.removeEventListener(type, moved);
+    };
+    // Attached once per mode: the handlers read the current camera through `sharing`.
+  }, [isShared]);
   useEffect(() => view.current?.setTopologyTool(picking ? 'face' : undefined), [picking]);
   const measuring = !!onPoint;
   useEffect(() => view.current?.setMeasureTool(measuring), [measuring]);
@@ -152,13 +224,17 @@ export function SimulationViewport({
     );
     // The camera fits a newly shown shape once; later marks keep the user's view.
     const key = fitKey ?? mesh;
-    if (mesh && fitted.current !== key) {
+    if (sharing.current.shared) applyShared();
+    else if (mesh && fitted.current !== key) {
       fitted.current = key;
       v.fit({ reset: true });
     }
   }, [mesh, marks, others, colors, color, fitKey, restored, outline]);
   return (
-    <div className="cad-viewport simulation-viewport">
+    <div
+      className="cad-viewport simulation-viewport"
+      {...(label ? { role: 'group', 'aria-label': label } : {})}
+    >
       <div ref={host} className="cad-canvas-host" />
       {lost && <p className="cad-viewport-note">The 3D view is not available (WebGL).</p>}
       {!mesh && !lost && (

@@ -311,6 +311,140 @@
   }
 }
 
+/* #304: the side panel's tabs. Only the chosen side is laid out; the other keeps its state. */
+.simulation-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--line, #d0d5dd);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface, #fff);
+}
+.simulation-tabs button {
+  flex: 1 1 0;
+  min-height: 40px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: none;
+  font-weight: 600;
+  color: var(--muted, #667085);
+  cursor: pointer;
+}
+.simulation-tabs button[aria-selected='true'] {
+  border-bottom-color: var(--accent, #2563eb);
+  color: inherit;
+}
+/* The analysis side is many parts of the panel: away together (not drawn, so not focusable). */
+.simulation-panel[data-side='design'] > :not(.simulation-tabs, .simulation-design-side),
+.simulation-design-side[hidden] {
+  display: none;
+}
+.simulation-design-side,
+.simulation-design {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* The part that is not chosen stays mounted and is away (the grid would show it again). */
+.simulation-design[hidden] {
+  display: none;
+}
+.simulation-design input,
+.simulation-design select,
+.simulation-design fieldset {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 480px) {
+  .simulation-design .simulation-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* #306: the run of the design record: its generations in a table that scrolls on its own. */
+.design-run {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.design-run > p {
+  margin: 0;
+}
+.design-run-scroll {
+  overflow-x: auto;
+}
+.design-run-table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+  min-width: 100%;
+}
+.design-run-table th,
+.design-run-table td {
+  border-bottom: 1px solid var(--line, #d0d5dd);
+  padding: 4px 6px;
+  text-align: left;
+  white-space: nowrap;
+}
+.design-run-table small {
+  color: var(--muted, #667085);
+}
+
+/* #304: the requirement text beside its items; one column where the panel is narrow. */
+.design-requirement {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.design-requirement > p {
+  margin: 0;
+}
+.design-requirement .design-columns {
+  display: grid;
+  /* Side by side where the panel is wide enough for two readable columns. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 10px;
+  align-items: start;
+}
+.design-requirement .design-item {
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid var(--line, #d0d5dd);
+  padding-top: 6px;
+}
+.design-requirement .simulation-field {
+  grid-template-columns: minmax(0, 1fr) minmax(90px, 160px);
+}
+.design-requirement .simulation-field-wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+.design-requirement button {
+  margin: 0 6px 6px 0;
+}
+.design-requirement .design-source {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.7;
+}
+.design-requirement mark {
+  background: #fef0c7;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+.design-requirement mark.design-active {
+  outline: 2px solid var(--accent, #2563eb);
+}
+.design-requirement .design-open {
+  margin: 0;
+  padding-left: 1.2em;
+}
+.design-requirement .design-open li[data-kind='conflict'] strong {
+  color: var(--danger, #b42318);
+}
+
 .simulation-strength {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -390,4 +524,362 @@
   .simulation-view .simulation-viewport {
     min-height: min(300px, 30dvh);
   }
+}
+
+/* Design history (docs/autonomous-design/comparison-history-design.md): charts and tables. */
+.design-compare {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.design-compare-sides {
+  display: grid;
+  gap: 6px;
+}
+.design-compare-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+.design-compare-charts > p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.design-chart {
+  margin: 0;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.design-chart figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-size: 0.8rem;
+  color: var(--muted, #667085);
+}
+.design-chart figcaption strong {
+  color: inherit;
+  font-weight: 600;
+}
+.design-chart svg {
+  width: 100%;
+  height: auto;
+  touch-action: manipulation;
+}
+.design-chart-frame {
+  fill: none;
+  stroke: var(--line, #d0d5dd);
+}
+.design-chart-grid {
+  stroke: var(--line, #d0d5dd);
+  stroke-width: 0.5;
+}
+.design-chart-tick,
+.design-chart-gap {
+  font-size: 9px;
+  fill: var(--muted, #667085);
+}
+.design-chart-line {
+  fill: none;
+  stroke: var(--accent, #1570ef);
+  stroke-width: 1.5;
+}
+.design-chart-requirement {
+  stroke: var(--danger, #b42318);
+  stroke-width: 1;
+  stroke-dasharray: 5 3;
+}
+.design-chart-mark {
+  cursor: pointer;
+}
+.design-chart-mark text {
+  font-size: 12px;
+  fill: currentColor;
+  paint-order: stroke;
+  stroke: var(--surface, #fff);
+  stroke-width: 2px;
+  pointer-events: none;
+}
+.design-chart-hit {
+  fill: transparent;
+  stroke: none;
+}
+.design-chart-mark[data-chosen] .design-chart-hit {
+  stroke: var(--accent, #1570ef);
+  stroke-width: 1.5;
+}
+.design-chart-mark[data-chosen='a'] .design-chart-hit {
+  stroke-dasharray: 3 2;
+}
+.design-chart-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+.design-compare-scroll {
+  min-width: 0;
+  overflow-x: auto;
+}
+.design-compare-levels {
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  width: 100%;
+}
+.design-compare-levels th,
+.design-compare-levels td {
+  border-bottom: 1px solid var(--line, #d0d5dd);
+  padding: 2px 4px;
+  text-align: right;
+}
+.design-compare-table,
+.design-compare-diff {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+.design-compare-table small {
+  display: block;
+  color: var(--muted, #667085);
+}
+.design-compare-table tr[data-chosen] > th {
+  box-shadow: inset 3px 0 0 var(--accent, #1570ef);
+}
+.design-compare-margin {
+  display: block;
+}
+.design-compare-pick {
+  font: inherit;
+  font-weight: 600;
+  min-height: 28px;
+  min-width: 40px;
+}
+
+/* The comparison over the whole page (#310): the two shapes large, the rest beside them. */
+.design-compare-size {
+  display: flex;
+  justify-content: flex-end;
+}
+.design-compare[data-wide] {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 12px 16px 24px;
+  background: var(--surface, #fff);
+  grid-template-columns: minmax(0, 5fr) minmax(300px, 2fr);
+  /* The shapes span the rows beside them; what they need beyond those goes to the last one. */
+  grid-template-rows: auto repeat(5, max-content) 1fr;
+  align-content: start;
+  gap: 10px 16px;
+}
+.design-compare[data-wide] > * {
+  grid-column: 2;
+}
+.design-compare[data-wide] > .design-compare-size,
+.design-compare[data-wide] > .design-compare-scroll {
+  grid-column: 1 / -1;
+}
+.design-compare[data-wide] > .design-compare-3d {
+  grid-column: 1;
+  grid-row: 2 / 8;
+  align-self: start;
+}
+.design-compare[data-wide] .design-compare-pane .simulation-viewport {
+  height: min(68dvh, 720px);
+}
+.design-compare[data-wide] .design-compare-pane figcaption {
+  font-size: 1rem;
+}
+@media (max-width: 900px) {
+  .design-compare[data-wide] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    padding: 8px 10px 20px;
+  }
+  .design-compare[data-wide] > *,
+  .design-compare[data-wide] > .design-compare-3d {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .design-compare[data-wide] > .design-compare-size {
+    order: -2;
+  }
+  .design-compare[data-wide] > .design-compare-3d {
+    order: -1;
+  }
+  .design-compare[data-wide] .design-compare-pane .simulation-viewport {
+    height: min(40dvh, 380px);
+  }
+}
+
+/* Two generations in 3D: side by side, one above the other on a narrow screen. */
+.design-compare-3d {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.design-compare-panes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.design-compare-pane {
+  margin: 0;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.design-compare-pane figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-size: 0.85rem;
+}
+.design-compare-pane .simulation-viewport {
+  position: relative;
+  height: 220px;
+  min-height: 0;
+}
+.design-compare-pane > p {
+  margin: 0;
+}
+.design-compare-legend input {
+  width: 6em;
+  font: inherit;
+}
+.design-compare-legend .simulation-range {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+  font-size: 0.8rem;
+}
+@media (max-width: 480px) {
+  .design-compare-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .design-compare-pane .simulation-viewport {
+    height: 180px;
+  }
+}
+.design-compare-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: 0.85rem;
+}
+.design-compare-modes label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+}
+
+/* Replay of a design history: the controls and what the shown generation changed. */
+.design-replay {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.design-replay-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.design-replay-controls button,
+.design-replay-controls select {
+  font: inherit;
+  min-height: 32px;
+}
+.design-replay-step {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+}
+.design-replay-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 0;
+}
+.design-replay-changes th,
+.design-replay-changes td {
+  white-space: nowrap;
+}
+.design-replay-changes .design-replay-reason {
+  white-space: normal;
+  text-align: left;
+  min-width: 10em;
+}
+.design-replay-proposal {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 10px;
+  margin: 0;
+  font-size: 0.85rem;
+}
+.design-replay-proposal dt {
+  color: var(--muted, #667085);
+}
+.design-replay-proposal dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.design-decisions {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--line, #d0d5dd);
+}
+.design-decisions-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 0;
+}
+.design-decisions-entries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.design-decisions-entries button {
+  font: inherit;
+  min-height: 32px;
+}
+.design-decisions-reasons,
+.design-decisions-history {
+  margin: 0;
+  padding-left: 1.2em;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.design-decisions-review {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--line, #d0d5dd);
+  border-radius: 6px;
+  overflow-x: auto;
+}
+.design-decisions-review p {
+  margin: 0;
+}
+.design-run-proposal {
+  margin: 8px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line, #d0d4da);
+  border-radius: 4px;
+  font-size: 12px;
+}
+.design-run-proposal p,
+.design-run-proposal ul {
+  margin: 4px 0;
 }

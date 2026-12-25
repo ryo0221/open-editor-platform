@@ -46,11 +46,13 @@ const outcomes = {
   cancelled: '取消',
 };
 type Done = Extract<StudyRunMessage, { type: 'done' }>;
-function evaluate(
+export function evaluate(
   spawn: () => Worker,
   request: StudyRunRequest,
   signal: AbortSignal,
   progress: (step: string) => void,
+  /** #306: the whole progress (its level too), for a caller that shows more than the step. */
+  detail?: (progress: Extract<StudyRunMessage, { type: 'progress' }>['progress']) => void,
 ) {
   return new Promise<Done>((resolve, reject) => {
     signal.throwIfAborted();
@@ -67,6 +69,7 @@ function evaluate(
     worker.onmessage = ({ data }: MessageEvent<StudyRunMessage>) => {
       if (data.type === 'progress') {
         progress(data.progress.step);
+        detail?.(data.progress);
         return;
       }
       stop();

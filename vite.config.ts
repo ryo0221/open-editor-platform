@@ -8,6 +8,7 @@ import { dependencySecurity } from './scripts/dev/dependency-security.mjs';
 import { cadDevelopmentKernel } from './scripts/dev/cad-kernel.mjs';
 import { femDevelopmentMesher } from './scripts/dev/fem-mesher.mjs';
 import { simulationReferenceHost } from './scripts/dev/simulation-host.mjs';
+import { designAiHost } from './scripts/dev/design-ai-host.mjs';
 import { playgroundMangaSample } from './scripts/dev/playground-manga.mjs';
 export default defineConfig({
   root: 'apps/playground',
@@ -19,6 +20,7 @@ export default defineConfig({
     cadDevelopmentKernel(),
     femDevelopmentMesher(),
     simulationReferenceHost(),
+    designAiHost(),
     roundingHost(),
     playgroundMangaSample(),
   ],

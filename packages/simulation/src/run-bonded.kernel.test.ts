@@ -234,9 +234,9 @@ describe.skipIf(!available)('a bonded study with the kernel and Netgen (R3j-4b)'
       expect(audit.maxJump).toBeLessThan(1e-7);
       expect(audit.bodies).toHaveLength(2);
       audit.bodies.forEach((id, i) => {
-        const [x,y,z]=audit.forces[i]!;
+        const [x, y, z] = audit.forces[i]!;
         expect(x).toBeCloseTo(id === 'left' ? 500 : -500, 3);
-        expect(Math.hypot(y!,z!)).toBeLessThan(1e-4);
+        expect(Math.hypot(y!, z!)).toBeLessThan(1e-4);
       });
       expect(level.checks.every((c) => c.pass)).toBe(true);
       expect(level.metrics['reaction-force']).toBeCloseTo(500, 3);

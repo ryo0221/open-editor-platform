@@ -124,7 +124,7 @@ export function studyStatus(input: StudyStatusInput): StudyStatus {
         reasons.push(`convergence: ${m} not measured on the last two levels`);
         continue;
       }
-      const change = a === b ? 0 : Math.abs(b - a) / Math.max(Math.abs(a), Math.abs(b));
+      const change = convergenceChange(a, b);
       changes[m] = change;
       if (!(change <= tolerance))
         reasons.push(
@@ -133,4 +133,9 @@ export function studyStatus(input: StudyStatusInput): StudyStatus {
     }
   }
   return { status: reasons.length ? 'reference' : 'verified', reasons, changes };
+}
+
+/** The relative change of a metric between two mesh levels, as the convergence check reads it. */
+export function convergenceChange(a: number, b: number): number {
+  return a === b ? 0 : Math.abs(b - a) / Math.max(Math.abs(a), Math.abs(b));
 }
