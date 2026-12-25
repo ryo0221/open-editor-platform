@@ -1,3 +1,4 @@
+import { viewportPixels } from './viewport-pixels';
 import { f02Plate, type CadDocument } from '@editor-platform/cad-core';
 import {
   compareGenerations,
@@ -178,6 +179,7 @@ export async function designHistory3d(page: Page, shot: string) {
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   const surface = await savedAnalysis(page);
+  const originalArtifact = await nativeArtifact(page);
   await surface.getByRole('tab', { name: '設計', exact: true }).click();
   await surface.getByRole('tab', { name: '設計履歴' }).click();
   const view = surface.getByRole('region', { name: '世代の比較' });
@@ -211,6 +213,17 @@ export async function designHistory3d(page: Page, shot: string) {
     Math.max(stress('G1'), stress('G2')),
     3,
   );
+  await compare.locator('summary').filter({ hasText: '断面・透過' }).click();
+  const axis = compare.getByLabel('断面軸');
+  await axis.selectOption('0');
+  await compare.getByLabel('透過率').fill('20');
+  for (const side of ['a', 'b'] as const) {
+    const canvas = viewport(side).locator('canvas').first();
+    await expect.poll(async () => (await viewportPixels(canvas)).count).toBeGreaterThan(300);
+  }
+  await axis.selectOption('none');
+  await compare.getByLabel('透過率').fill('0');
+  await compare.locator('summary').filter({ hasText: '断面・透過' }).click();
   // Stress is drawn on the shape where it stands; the deformation moves it, by one scale.
   await expect(legend.locator('[data-deformation="0"]')).toBeVisible();
   await compare.getByRole('radio', { name: '変形' }).check();
@@ -301,6 +314,7 @@ export async function designHistory3d(page: Page, shot: string) {
     .poll(async () => (await viewport('a').boundingBox())!.height)
     .toBeLessThan(small.height + 2);
   await same();
+  expect(await nativeArtifact(page)).toEqual(originalArtifact);
   expect(errors).toEqual([]);
 }
 

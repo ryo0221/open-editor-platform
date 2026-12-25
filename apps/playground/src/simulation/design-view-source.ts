@@ -1,3 +1,4 @@
+import { DisplayStore } from './display-store';
 import type { CadMesh } from '@editor-platform/cad-kernel-occt';
 import {
   generationCad,
@@ -90,8 +91,10 @@ export function designViewSource(
   keepFields(evaluationId: string, inputHash: string, fields: ResultSource): void;
   dispose(): void;
 } {
-  const kept = new Map<string, { inputHash: string; fields: ResultSource }>();
-  const shapes = new Map<string, Promise<CadMesh | Missing>>();
+  const kept = new DisplayStore<{ inputHash: string; fields: ResultSource }>();
+  const shapes = new DisplayStore<CadMesh>();
+  const pending = new Map<string, Promise<CadMesh | Missing>>();
+  let disposed = false;
   const ports = new Set<ReturnType<typeof sourceKernelPort>>();
   const bodyId = resolved.base.analysis.source.bodyId;
   // The example names the fixture's kernel, which no Host has: it alone is drawn by this Host's
@@ -151,15 +154,28 @@ export function designViewSource(
         ports.delete(port);
       });
   }
-  const shapeOf = (generationId: string) => {
-    let made = shapes.get(generationId);
-    if (!made) shapes.set(generationId, (made = shape(generationId)));
+  const shapeOf = (generationId: string): Promise<CadMesh | Missing> => {
+    if (disposed) return Promise.resolve({ missing: 'no-fields' });
+    const stored = shapes.get(generationId);
+    if (stored) return Promise.resolve(stored);
+    let made = pending.get(generationId);
+    if (!made) {
+      made = shape(generationId)
+        .then((result): CadMesh | Missing => {
+          if (disposed) return { missing: 'no-fields' };
+          if (!('missing' in result)) shapes.set(generationId, result);
+          return result;
+        })
+        .finally(() => pending.delete(generationId));
+      pending.set(generationId, made);
+    }
     return made;
   };
   return {
     synthetic: example,
     shape: ({ generationId }) => shapeOf(generationId),
     async fields({ generationId, evaluationId }) {
+      if (disposed) return { missing: 'no-fields' };
       const evaluation = generation(generationId)?.evaluations.find((e) => e.id === evaluationId);
       if (!evaluation) return { missing: 'failed' };
       if (evaluation.provenance === 'synthetic') {
@@ -173,9 +189,15 @@ export function designViewSource(
       // Fields of another mesh or load never stand in for this evaluation's.
       return held.inputHash === evaluation.inputHash ? held.fields : { missing: 'input-changed' };
     },
-    keepFields: (evaluationId, inputHash, fields) =>
-      void kept.set(evaluationId, { inputHash, fields }),
+    keepFields(evaluationId, inputHash, fields) {
+      if (disposed) return;
+      kept.delete(evaluationId);
+      kept.set(evaluationId, { inputHash, fields });
+    },
     dispose() {
+      disposed = true;
+      shapes.clear();
+      pending.clear();
       for (const port of ports) port.dispose();
       ports.clear();
       kept.clear();

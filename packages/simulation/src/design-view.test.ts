@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { CadViewportView } from '@editor-platform/cad/viewport';
 import {
+  fitSharedSources,
+  resizeSharedView,
   compareModes,
+  sampleLocation,
   paneDisplay,
   fitSharedView,
   fromSharedView,
@@ -180,11 +183,23 @@ describe('one legend for two panes', () => {
 });
 
 describe('what both panes show', () => {
+  it('does not warp a gap, thickness or a displacement without paired vectors', () => {
+    const a = source([1, 2, 3], 1);
+    for (const id of ['gap', 'thickness'])
+      a.scalars.push({ id, label: id, unit: 'mm', values: new Float64Array(3) });
+    const modes = compareModes(sharedScalars([a, { ...a, displacement: undefined }]));
+    expect(modes.every((m) => !m.deforms)).toBe(true);
+    expect(
+      compareModes(sharedScalars([a]))
+        .filter((m) => m.deforms)
+        .map((m) => m.id),
+    ).toEqual(['displacement']);
+  });
   it('always offers the shape, and moves the shape only for the deformation', () => {
     const a = source([1, 2, 3], 0.3);
     expect(compareModes(sharedScalars([a, a]))).toMatchObject([
       { id: 'shape', label: '形状', deforms: false },
-      { id: 'von-mises', label: '応力', deforms: false, scalar: { unit: 'MPa' } },
+      { id: 'von-mises', label: '応力（von Mises）', deforms: false, scalar: { unit: 'MPa' } },
       { id: 'displacement', label: '変形', deforms: true, scalar: { unit: 'mm' } },
     ]);
     // A real run has several stresses: each is named, none is one of three 「応力」.
@@ -192,7 +207,7 @@ describe('what both panes show', () => {
       compareModes([
         { id: 'von-mises', label: 'von Mises stress', unit: 'MPa' },
         { id: 'principal-1', label: 'Max principal stress', unit: 'MPa' },
-        { id: 'displacement', label: 'Displacement', unit: 'mm' },
+        { id: 'displacement', label: 'Displacement', unit: 'mm', canDeform: true },
       ]).map((m) => m.label),
     ).toEqual(['形状', '応力（von Mises stress）', '応力（Max principal stress）', '変形']);
     // No field on either side, or other load conditions: the shape alone.
@@ -267,4 +282,25 @@ describe('what one pane draws under the shared mode', () => {
     });
     expect(paneDisplay(stress, undefined, undefined, false)).toEqual({ kind: 'none' });
   });
+});
+
+it('uses the complete P2 skin to distinguish interior peaks from exterior samples', () => {
+  const a = source([1, 2, 3], 0);
+  expect(sampleLocation(a, [0, 0, 0])).toBe('位置未確認');
+  a.sampling = { frameId: 'example', location: 'element-side-p2' };
+  expect(sampleLocation(a, [100, 0, 0])).toBe('表面');
+  expect(sampleLocation(a, [0, 0, 2])).toBe('内部');
+});
+
+it('keeps a manual zoom and pose across aspect changes and split panes', () => {
+  const model = source([1, 2, 3], 0);
+  model.nodes[7] = 20;
+  const a: [number, number] = [390, 550],
+    b: [number, number] = [544, 270];
+  const v = fitSharedSources([model], ...a, '上面')!;
+  const moved = { ...v, pxPerMm: v.pxPerMm * 1.3 };
+  const wide = resizeSharedView(moved, [model], a, b);
+  expect(wide.pxPerMm).toBeCloseTo(fitSharedSources([model], ...b, '上面')!.pxPerMm * 1.3, 9);
+  expect(wide.position).toEqual(v.position);
+  expect(resizeSharedView(wide, [model], b, a).pxPerMm).toBeCloseTo(moved.pxPerMm, 9);
 });

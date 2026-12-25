@@ -51,7 +51,25 @@ for (const type of ['tet4', 'tet10'] as const)
         expect(difference).toBeGreaterThan(0.001);
         rows.push([type, k, raw.history.at(-1), filtered.history.at(-1), difference]);
       }
-      if (process.env.CAD_VERIFY) process.stderr.write(JSON.stringify(rows)+'\n');
+      if (process.env.CAD_VERIFY) process.stderr.write(JSON.stringify(rows) + '\n');
     },
     180000,
   );
+
+it('samples solved densities at the requested stride and at the final solve without mutating results', () => {
+  const options = { fraction: 0.6, iterations: 8, preserve: [0] };
+  const actual = new Map<number, Float64Array>();
+  const sampled = optimizeMaterial(beam, {
+    ...options,
+    snapshots: {
+      stride: 3,
+      receive(step, values) {
+        actual.set(step, values.slice());
+        values.fill(0);
+      },
+    },
+  });
+  expect([...actual.keys()]).toEqual([0, 3, 6, 8]);
+  expect(actual.get(8)).toEqual(sampled.density);
+  expect(sampled).toEqual(optimizeMaterial(beam, options));
+});

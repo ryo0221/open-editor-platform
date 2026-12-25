@@ -85,6 +85,7 @@ export function packageArea(name) {
 export const specRules = [
   { match: /^cad-hosts$/, area: 'engineering', heavy: true, owners: ['cad'], suite: 'cad.hosts' },
   { match: /^cad-playground$/, area: 'engineering', heavy: true, owners: ['cad'] },
+  { match: /^design-history-playground/, area: 'engineering', owners: ['simulation'] },
   { match: /^simulation-/, area: 'engineering', heavy: true, owners: ['simulation'] },
   { match: /^drawing-sets$/, area: 'engineering', heavy: true, owners: ['drawing'] },
   { match: /^character-playground$/, area: 'engineering', heavy: true, owners: ['character'] },

@@ -264,7 +264,32 @@ export function topologyResult(input: ElasticInput, options: TopologyOptions) {
       if (nodes.has(p)) preserve.add(Math.floor(i / nodesPerElement(mesh.type)));
     });
   const meshHash = femSha256(encodeFem(mesh));
-  const out = optimizeMaterial(input, { ...options, preserve: [...preserve] });
+  // Retain actual isosurfaces only. Preview extraction failure cannot invalidate a solve.
+  const stride = Math.max(1, Math.ceil(options.iterations / 12));
+  const snapshots: { step: number; shell?: FacetShell }[] = [];
+  let remaining = 48000;
+  const out = optimizeMaterial(input, {
+    ...options,
+    preserve: [...preserve],
+    snapshots: {
+      stride,
+      receive(step, density) {
+        const sample: { step: number; shell?: FacetShell } = { step };
+        snapshots.push(sample);
+        if (remaining <= 0 || density.length > 50000) return;
+        try {
+          const shell = materialShell(mesh, density, options.threshold, preserve);
+          const size = shell.vertices.length + shell.triangles.length;
+          if (size <= remaining) {
+            sample.shell = shell;
+            remaining -= size;
+          }
+        } catch {
+          /* No valid shell at the fixed preview threshold. Leave an explicit gap. */
+        }
+      },
+    },
+  });
   const metadata = {
     meshHash,
     cadWall: undefined as ReturnType<typeof inspectCadWall>[] | undefined,
@@ -274,6 +299,8 @@ export function topologyResult(input: ElasticInput, options: TopologyOptions) {
     options,
     converged: out.converged,
     history: out.history,
+    snapshots,
+    stride,
     volume: out.volume,
     designVolume: out.total,
     continuousFraction: out.volume / out.total,

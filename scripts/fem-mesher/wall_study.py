@@ -230,4 +230,13 @@ if __name__ == "__main__":
         path = Path(tmp) / "solid.step"
         path.write_bytes(payload)
         report = study(path, data)
+        # Tessellate separately after the proof. No triangulation enters the certificate.
+        try:
+            import cadquery as cq
+            shape = cq.Shape.cast(load_step(path).solid)
+            v, t = shape.tessellate(0.025, 0.2)
+            if 0 < len(t) <= 60000:
+                report["preview"] = dict(vertices=[p.toTuple() for p in v], triangles=t)
+        except Exception:
+            report["preview"] = None
     print(json.dumps(report, allow_nan=False))

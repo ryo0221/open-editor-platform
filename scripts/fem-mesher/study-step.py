@@ -528,7 +528,14 @@ def run(request, root, audit=False):
             else 0
         )
         result = solve(
-            request,
+            dict(
+                request,
+                displaySurface=(
+                    request.get("displaySurface") is True
+                    and not shear
+                    and limit in (0, request.get("displayLimit"))
+                ),
+            ),
             path,
             groups,
             fixed,
@@ -581,6 +588,11 @@ def run(request, root, audit=False):
                 )
         if audit:
             trials.append(dict(trial(0.3, ref["volume"], balance=True), balanced=True, shear=False))
+        if request.get("balancedView") is True and joint is None and not audit:
+            try:
+                ref["balancedTrial"] = dict(trial(0.3, ref["volume"], balance=True), balanced=True, shear=False)
+            except (ValueError, RuntimeError, ArithmeticError):
+                ref["balancedTrial"] = dict(limit=0.3, balanced=True, shear=False, error="体積補償の品質検査または求解に失敗")
         ref["trials"] = trials
     return ref
 
@@ -811,11 +823,24 @@ def solve(
             peaks=peaks,
             **{k: max(p[k] for p in peaks) for k in ("vm", "principal")},
         )
+    presentation = {}
+    if request.get("displaySurface") is True and degree == 2 and seam_points is None:
+        from display_surface import surface
+
+        skin = surface(mesh, pts, coords, field(mp).reshape(-1, 3), vm, eig[:, 2])
+        if skin is not None:
+            for key in ("nodes", "displacement"):
+                points = np.asarray(skin[key]).reshape(-1, 3) @ rotation.T
+                if key == "nodes":
+                    points += origin
+                skin[key] = points.ravel().tolist()
+            presentation["surface"] = skin
     coords = coords @ rotation.T + origin
     peak = coords[vm.argmax()]
     local = coords.reshape(-1, len(pts), 3)[vm.argmax() // len(pts)]
     radius = np.linalg.norm(local - peak, axis=1).max()
     return dict(
+        **presentation,
         **(dict(interfaceValues=interface_values) if seam_points is not None else {}),
         displacementOrder=degree,
         collar=collar,

@@ -224,7 +224,18 @@ export function sharedScalars(sources: readonly (ResultSource | undefined)[]) {
   if (!first) return [];
   return first.scalars
     .filter((s) => rest.every((r) => r.scalars.some((x) => x.id === s.id && x.unit === s.unit)))
-    .map(({ id, label, unit }) => ({ id, label, unit }));
+    .map(({ id, label, unit }) => ({
+      id,
+      label,
+      unit,
+      canDeform:
+        id === 'displacement' &&
+        unit === 'mm' &&
+        [first, ...rest].every((r) => {
+          const u = r.scalars.find((x) => x.id === id)?.displacement ?? r.displacement;
+          return !!u && u.length > 0 && u.length === r.nodes.length && u.every(Number.isFinite);
+        }),
+    }));
 }
 
 export interface CompareMode {
@@ -235,25 +246,21 @@ export interface CompareMode {
   /** The shape is moved by the displacement (a length field); a stress is drawn where it is. */
   deforms: boolean;
 }
-/**
- * What both panes can show: always the shape, then one mode per field both sides have. A field
- * in mm is the deformation; any other is coloured on the shape as it stands. Fields that would
- * get the same name (a real run has several stresses) are told apart by their own names.
- */
+/** Units alone do not imply displacement. A gap or wall thickness is a length too. */
 export function compareModes(
-  scalars: readonly { id: string; label: string; unit: string }[],
+  scalars: readonly { id: string; label: string; unit: string; canDeform?: boolean }[],
 ): CompareMode[] {
-  const kind = (scalar: { label: string; unit: string }) =>
-    scalar.unit === 'mm' ? '変形' : scalar.unit === 'MPa' ? '応力' : scalar.label;
-  const count = new Map<string, number>();
-  for (const s of scalars) count.set(kind(s), (count.get(kind(s)) ?? 0) + 1);
   return [
     { id: 'shape', label: '形状', deforms: false },
     ...scalars.map((scalar) => {
-      const name = kind(scalar);
-      const label =
-        count.get(name)! > 1 && name !== scalar.label ? `${name}（${scalar.label}）` : name;
-      return { id: scalar.id, label, scalar, deforms: scalar.unit === 'mm' };
+      const deforms =
+        scalar.id === 'displacement' && scalar.unit === 'mm' && scalar.canDeform === true;
+      const label = deforms
+        ? '変形'
+        : scalar.unit === 'MPa'
+          ? `応力（${scalar.label}）`
+          : scalar.label;
+      return { id: scalar.id, label, scalar, deforms };
     }),
   ];
 }
@@ -291,4 +298,89 @@ export function paneDisplay(
     // A missing shape already explains the pane; "not evaluated" is said by the verdict beside it.
     ...(missingFields && !missingShape ? { missingFields } : {}),
   };
+}
+
+const cross = (a: Vec3, b: Vec3): Vec3 => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+const unit = (v: Vec3) => v.map((x) => x / Math.hypot(...v)) as Vec3;
+function fitProjector(view: SharedView) {
+  const z = unit(view.position.map((v, i) => v - view.target[i]) as Vec3);
+  const x = unit(cross(view.up, z)),
+    y = cross(z, x);
+  return (p: readonly number[]) =>
+    [x, y].map(
+      (axis) => axis.reduce((s, a, i) => s + a * (p[i] - view.target[i]), 0) * view.pxPerMm,
+    );
+}
+export const sharedViews: Record<string, Vec3> = {
+  等角: [0.6, -1, 0.64],
+  正面: [0, -1, 0],
+  背面: [0, 1, 0],
+  上面: [0, 0, 1],
+  側面: [1, 0, 0],
+};
+export function fitSharedSources(
+  sources: ResultSource[],
+  width: number,
+  height: number,
+  key: string,
+) {
+  const v = fitSharedView(
+    sources.map((s) => meshBounds({ positions: Float32Array.from(s.nodes), origin: [0, 0, 0] })),
+    [{ widthPx: width, heightPx: height }],
+  );
+  if (!v) return;
+  const dir = unit(sharedViews[key]);
+  const distance = Math.hypot(...v.position.map((p, i) => p - v.target[i]));
+  v.position = v.target.map((p, i) => p + dir[i] * distance) as Vec3;
+  v.up = key === '上面' ? [0, 1, 0] : [0, 0, 1];
+  const [x, y] = projectedHalfSize(v, sources);
+  if (x + y > 0) v.pxPerMm = 0.42 * Math.min(width / x, height / y);
+  return v;
+}
+
+// A tall viewport can be width-limited while the same view in landscape is
+// height-limited. Keep the user's magnification relative to the projected fit.
+export function resizeSharedView(
+  view: SharedView,
+  sources: ResultSource[],
+  before: [number, number],
+  after: [number, number],
+) {
+  const [x, y] = projectedHalfSize(view, sources);
+  if (!(x + y > 0)) return view;
+  const span = ([w, h]: [number, number]) => Math.min(w / x, h / y);
+  return { ...view, pxPerMm: (view.pxPerMm * span(after)) / span(before) };
+}
+
+function projectedHalfSize(v: SharedView, sources: ResultSource[]) {
+  const project = fitProjector({ ...v, pxPerMm: 1 });
+  let x = 0,
+    y = 0;
+  for (const s of sources)
+    for (let i = 0; i < s.nodes.length; i += 3) {
+      const [a, b] = project([s.nodes[i], s.nodes[i + 1], s.nodes[i + 2]]);
+      x = Math.max(x, Math.abs(a));
+      y = Math.max(y, Math.abs(b));
+    }
+  return [x, y];
+}
+
+/** The P2 run samples vertices and edge midpoints. The exported skin contains
+ * every exterior P2 point. Never infer depth from the colour at the cursor. */
+export function sampleLocation(source: ResultSource, point: readonly number[]) {
+  if (
+    source.sampling?.location !== 'element-side-p2' ||
+    point.length !== 3 ||
+    !point.every(Number.isFinite)
+  )
+    return '位置未確認';
+  const nodes = source.nodes;
+  for (let i = 0; i < nodes.length; i += 3) {
+    if (point.every((v, k) => Math.abs(nodes[i + k] - v) <= 1e-7)) return '表面';
+  }
+  return '内部';
 }

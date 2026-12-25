@@ -883,3 +883,29 @@
 .design-run-proposal ul {
   margin: 4px 0;
 }
+
+.simulation-viewport .simulation-expand {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  padding: 6px 10px;
+  border: 1px solid #a4b6c4;
+  border-radius: 6px;
+  background: white;
+  color: #173b54;
+}
+.simulation-viewport[data-expanded='true'].cad-viewport {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-height: none;
+  z-index: 10000;
+  background: #f4f6f8;
+}
+.simulation-viewport canvas { touch-action: none; }
+.result-transport { min-width: 0; font-size: 13px; }
+.result-transport > label { display: grid; gap: 2px; }
+.result-transport input[type='range'] { width: 100%; margin: 0; min-height: 24px; }
+.result-transport > div { display: flex; gap: 3px; flex-wrap: wrap; }
+.result-transport > div > :is(button,select) { padding: 3px; flex: 1 0 auto; min-width: 28px; min-height: 34px; font-size: 13px; }

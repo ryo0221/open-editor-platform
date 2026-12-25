@@ -1,5 +1,6 @@
 import type { CadDocument } from '@editor-platform/cad-core';
 import {
+  simulationInputHash,
   convergenceLevelSettings,
   studyStatus,
   type SimulationDocument,
@@ -8,10 +9,53 @@ import {
 import {
   independentInputs,
   type RunLevel,
+  type ResultSource,
   type RunProgress,
   type StudyRun,
 } from '@editor-platform/simulation';
 import { encodeBytes } from '../cad/resources';
+
+/** Keep element-side samples distinct even at a shared node. */
+export function stepSurface(data: unknown, mesh: string): ResultSource | undefined {
+  if (!mesh || !data || typeof data !== 'object') return;
+  const { nodes, triangles, displacement, mises, principal } = data as Record<string, number[]>;
+  if (
+    ![nodes, triangles, displacement, mises, principal].every(
+      (a) => Array.isArray(a) && a.length > 0 && a.length <= 108000 && a.every(Number.isFinite),
+    )
+  )
+    return;
+  const n = nodes.length / 3;
+  if (
+    n !== mises.length ||
+    n !== principal.length ||
+    displacement.length !== nodes.length ||
+    triangles.length % 3 ||
+    triangles.some((i) => !Number.isInteger(i) || i < 0 || i >= n)
+  )
+    return;
+  const u = Float64Array.from(displacement);
+  return {
+    sampling: { frameId: mesh, location: 'element-side-p2' },
+    origin: 'NGSolve · ' + mesh,
+    nodes: Float64Array.from(nodes),
+    triangles: Uint32Array.from(triangles),
+    tets: new Uint32Array(),
+    displacement: u,
+    scalars: [
+      { id: 'von-mises', label: 'ミーゼス応力', unit: 'MPa', values: Float64Array.from(mises) },
+      { id: 'principal-1', label: '最大主応力', unit: 'MPa', values: Float64Array.from(principal) },
+      {
+        id: 'displacement',
+        label: '変位量',
+        unit: 'mm',
+        values: Float64Array.from({ length: n }, (_, i) =>
+          Math.hypot(u[i * 3], u[i * 3 + 1], u[i * 3 + 2]),
+        ),
+      },
+    ],
+  };
+}
 
 export function stepSource(cad: CadDocument, bodyId: string, assets: Map<string, Uint8Array>) {
   const body = cad.bodies.find((b) => b.id === bodyId);
@@ -159,6 +203,7 @@ export async function solveStep(
   collar?: number,
 ): Promise<StudyRun> {
   const { study, actions, joint } = prepare(source, doc, id);
+  const displayInputHash = simulationInputHash(doc);
   const stepped =
     collar !== undefined &&
     actions.reduce((n, a) => n + (a.kind === 'fixed' ? a.faces.length : 0), 0) > 1;
@@ -184,7 +229,10 @@ export async function solveStep(
     });
   }
   const limits = compare ? [0, 0.1, 0.3, 0.05, 0.3] : [0];
+  const balancedView = compare && !joint && !stepped && collar === undefined;
+  if (balancedView) limits.push(0.3);
   const series = limits.map((): RunLevel[] => []);
+  const surfaces = new Map<RunLevel[], ResultSource>();
   const failures = new Map<number, string>();
   const contacts = new Map<number, NonNullable<StudyRun['boundaryTrials']>[number]['contact']>();
   const bytes = encodeBytes(source.bytes);
@@ -198,6 +246,9 @@ export async function solveStep(
       signal,
       body: JSON.stringify({
         bytes,
+        displaySurface: !joint && !stepped && level === sizes.length - 1,
+        balancedView,
+        displayLimit: Math.max(...limits),
         refineFixedRim,
         sweepX,
         collar,
@@ -223,7 +274,11 @@ export async function solveStep(
     if (stepped && base.displacementOrder !== 3) throw Error('変位近似次数の照合に失敗');
     if (collar !== undefined && base.collar !== collar) throw Error('支持条件の照合に失敗');
     for (const [index, limit] of limits.entries()) {
-      const r = index === 0 ? base : base.trials?.[index - 1];
+      const r = index === 0 ? base : index === 5 ? base.balancedTrial : base.trials?.[index - 1];
+      if (index === 5 && !r?.balanced) {
+        failures.set(index, '体積補償の結果未取得');
+        continue;
+      }
       if (!r || r.limit !== limit || (index > 0 && r.shear !== (index === 4)))
         throw Error('境界条件の不一致');
       if (index && r.error) {
@@ -290,6 +345,29 @@ export async function solveStep(
       solver = r.solver;
       mesher = r.mesher;
       const imbalance = Math.hypot(...r.reaction.map((x: number, i: number) => x + r.applied[i]));
+      if (
+        level === sizes.length - 1 &&
+        !joint &&
+        !stepped &&
+        !r.shear &&
+        (limit === 0 || limit === Math.max(...limits))
+      ) {
+        const shown = stepSurface(r.surface, r.mesh);
+        if (shown) {
+          if (
+            shown.sampling &&
+            typeof r.surface.sampleMap === 'string' &&
+            /^[0-9a-f]{64}$/.test(r.surface.sampleMap)
+          ) {
+            Object.assign(shown.sampling, {
+              original: r.original,
+              sampleMap: r.surface.sampleMap,
+              input: displayInputHash,
+            });
+          }
+          surfaces.set(levels, shown);
+        }
+      }
       levels.push({
         settings: { ...settings, facetToleranceMm: limit },
         nodes: r.nodes,
@@ -354,6 +432,8 @@ export async function solveStep(
   }
   const makeRun = (levels: RunLevel[]): StudyRun => ({
     studyId: id,
+    displaySource: surfaces.get(levels),
+    displayInputHash,
     supportOverride: collar
       ? { kind: 'sin2-cylindrical-spring', localAxis: 'Z', peakNPerMm3: collar }
       : undefined,
@@ -380,12 +460,17 @@ export async function solveStep(
   const result = makeRun(series[0]!);
   if (compare)
     result.boundaryTrials = limits
-      .slice(1)
+      .slice(1, 5)
       .map((limit, i) =>
         failures.has(i + 1)
           ? { limit, shear: i === 3, error: failures.get(i + 1), contact: contacts.get(i + 1) }
           : { limit, shear: i === 3, run: makeRun(series[i + 1]!) },
       );
+  if (balancedView) {
+    if (failures.has(5)) result.balanceError = failures.get(5);
+    else result.balancedTrial = makeRun(series[5]!);
+  }
+  signal.throwIfAborted();
   return result;
 }
 

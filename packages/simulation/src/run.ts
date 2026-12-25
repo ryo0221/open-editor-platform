@@ -411,7 +411,12 @@ export interface ModalRunFields {
   modes: { frequency: number; shape: Float64Array; effectiveMass: [number, number, number] }[];
 }
 export interface StudyRun {
+  /** Optional transient display data. Never used to rate a study. */
+  displaySource?: import('./results').ResultSource;
+  displayInputHash?: string;
   supportOverride?: { kind: 'sin2-cylindrical-spring'; localAxis: 'Z'; peakNPerMm3: number };
+  balancedTrial?: StudyRun;
+  balanceError?: string;
   boundaryTrials?: {
     contact?: import('./contact-preview').ContactPatch;
     limit: number;
