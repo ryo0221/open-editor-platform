@@ -14,7 +14,7 @@ IMAGE_PREFIX=mirror.gcr.io/ sh scripts/fem-mesher/build.sh work/fem-mesher
 
 ## Private production service
 
-Install Python 3 with CadQuery 2.7.0, NumPy and SciPy on the compute host.
+Install Python 3 with CadQuery 2.7.0, NumPy, SciPy and SymPy 1.14.0 on the compute host.
 Run from the repository root with a verified mesher distribution.
 
 ```sh

@@ -212,7 +212,7 @@ def polygon_exclusion(face):
     return outside
 
 
-def trim_hulls(curves):
+def trim_hulls(curves, *, verified_wire=False):
     """Certify exclusion on closed positive-weight rational trim loops.
 
     Away from every control hull each arc may be homotoped to its chord
@@ -253,7 +253,9 @@ def trim_hulls(curves):
         edges.append(
             (pts[0], pts[-1], bounds(pts), axes, getattr(pts, "controls", None))
         )
-    if any(n != 2 for n in degree.values()):
+    # At a verified shared vertex the continuation of an even number
+    # of arcs does not affect parity outside the vertex.
+    if any(n % 2 or (n != 2 and not verified_wire) for n in degree.values()):
         return None
 
     @lru_cache(maxsize=512)
@@ -436,51 +438,122 @@ def lifted_trim(curves, periods, base=None):
 TRIM_JOIN_UV = Q(1, 10**10)
 
 
+class TrimJoin(list):
+    """One representative connection and the support of all alternatives."""
+
+    def __init__(self, pair, component):
+        super().__init__(pair)
+        self.component = component
+
+
 def wire_joins(ends):
-    """Match UV ends only through a unique shared OCCT vertex on one wire."""
+    """Pair incoming and outgoing uses of the same vertex on one wire."""
     from collections import defaultdict
 
     by_point = defaultdict(list)
-    for point, vertex in ends:
+    for point, vertex, *orientation in ends:
         if vertex.IsNull():
             return None
-        by_point[point].append(vertex)
+        by_point[point].append((vertex, orientation[0] if orientation else 0))
     singles = {}
-    for point, vertices in by_point.items():
-        if len(vertices) == 1:
-            singles[point] = vertices[0]
-        elif len(vertices) != 2 or not vertices[0].IsSame(vertices[1]):
+    for point, uses in by_point.items():
+        if len(uses) == 1:
+            singles[point] = uses[0]
+        elif (
+            len(uses) % 2
+            or any(not uses[0][0].IsSame(v) for v, _ in uses)
+            or abs(sum(d for _, d in uses)) > sum(d == 0 for _, d in uses)
+        ):
             return None
     if len(singles) > 128:
         return None
-    joins = []
-    # Reject ambiguous seam lifts and large gaps. Never move the poles.
-    for p, vertex in singles.items():
-        matches = [
+    links = {
+        p: {
             q
-            for q, other in singles.items()
+            for q, (other, incoming) in singles.items()
             if p != q
             and vertex.IsSame(other)
+            and direction * incoming <= 0
             and max(abs(x - y) for x, y in zip(p, q)) <= TRIM_JOIN_UV
-        ]
-        if len(matches) != 1:
+        }
+        for p, (vertex, direction) in singles.items()
+    }
+    # A local choice can strand another end. Find a complete matching
+    # before using any connection. Exhaustion cannot certify a closure.
+    budget = 4096
+
+    def match(left):
+        nonlocal budget
+        if not left:
+            return []
+        budget -= 1
+        if budget < 0:
             return None
-        if p < matches[0]:
-            joins.append([p, matches[0]])
+        first = min(left, key=lambda p: (len(links[p] & left), p))
+        for other in sorted(links[first] & left):
+            rest = match(left - {first, other})
+            if rest is not None:
+                return [sorted((first, other)), *rest]
+        return None
+
+    joins = []
+    pending = set(links)
+    while pending:
+        component = {min(pending)}
+        todo = list(component)
+        while todo:
+            more = links[todo.pop()] - component
+            component.update(more)
+            todo.extend(more)
+        if len(component) % 2:
+            return None
+        if all(singles[p][1] for p in component):
+            # Oriented OCCT uses form a bipartite graph. Augmenting paths
+            # can reroute previous assignments without enumerating pairings.
+            paired = {}
+
+            def assign(p, seen):
+                for q in sorted(links[p]):
+                    if q in seen:
+                        continue
+                    seen.add(q)
+                    if q not in paired or assign(paired[q], seen):
+                        paired[q] = p
+                        return True
+                return False
+
+            starts = sorted(p for p in component if singles[p][1] > 0)
+            if 2 * len(starts) != len(component) or not all(
+                assign(p, set()) for p in starts
+            ):
+                return None
+            pairs = sorted(sorted((p, q)) for q, p in paired.items())
+        else:
+            pairs = match(component)
+        if pairs is None:
+            return None
+        # The symmetric difference of two complete matchings consists
+        # of cycles contained in the component box. Outside that box
+        # their mod-two winding is zero, independently of pairing.
+        joins.extend(TrimJoin(pair, component) for pair in pairs)
+        pending -= component
     return joins
 
 
-def guarded_trim(curves, periods, joins):
+def guarded_trim(curves, periods, joins, *, verified_wire=False):
+    test = trim_hulls(curves + joins, verified_wire=verified_wire)
     if not joins:
-        return lifted_trim(curves, periods)
-    test = trim_hulls(curves + joins)
+        return lifted_trim(curves, periods, test) if test else None
     if not test:
         return None
     # A connecting chord is usable for parity only away from the entire
     # uncertainty rectangle. Every connector inside has the same parity
     # there by homotopy. This explicitly assumes a local vertex repair.
     guards = [
-        tuple((l - TRIM_JOIN_UV, h + TRIM_JOIN_UV) for l, h in bounds(pair))
+        tuple(
+            (l - TRIM_JOIN_UV, h + TRIM_JOIN_UV)
+            for l, h in bounds(getattr(pair, "component", pair))
+        )
         for pair in joins
     ]
 
@@ -505,7 +578,7 @@ def uv_exclusion(face, periods=(None, None)):
     curves = []
     joins = []
     try:
-        from OCP.TopAbs import TopAbs_EDGE
+        from OCP.TopAbs import TopAbs_EDGE, TopAbs_FORWARD, TopAbs_REVERSED
         from OCP.TopExp import TopExp_Explorer, TopExp
         from OCP.TopoDS import TopoDS
 
@@ -553,10 +626,13 @@ def uv_exclusion(face, periods=(None, None)):
                             return None
                 if first == len(curves):
                     return None
+                direction = {TopAbs_FORWARD: 1, TopAbs_REVERSED: -1}.get(
+                    edge.Orientation(), 0
+                )
                 ends.extend(
                     (
-                        (curves[first][0], TopExp.FirstVertex_s(edge)),
-                        (curves[-1][-1], TopExp.LastVertex_s(edge)),
+                        (curves[first][0], TopExp.FirstVertex_s(edge), direction),
+                        (curves[-1][-1], TopExp.LastVertex_s(edge), -direction),
                     )
                 )
             gaps = wire_joins(ends)
@@ -573,11 +649,11 @@ def uv_exclusion(face, periods=(None, None)):
                     for e in seams
                 ):
                     return None
-                if not trim_hulls(curves[start:] + gaps):
+                if not trim_hulls(curves[start:] + gaps, verified_wire=True):
                     return None
     except Exception:
         return None
-    return guarded_trim(curves, periods, joins)
+    return guarded_trim(curves, periods, joins, verified_wire=True)
 
 
 class Patch:
@@ -1127,6 +1203,38 @@ def exterior_box(box, patches, limit, remaining):
     return bool(patches) and all(check(p, 14) for p in patches)
 
 
+def common_nonpositive(controls):
+    """Find a common nonpositive slice, even if it is a single multiple root."""
+    # Each column bounds one homogeneous coefficient along the other
+    # parameter. A positive constant sign column rules out this test.
+    columns = [col for col in zip(*controls) if max(col) > 0]
+    if not columns:
+        return True
+    if any(min(col) > 0 for col in columns):
+        return False
+    from math import comb
+    from sympy import Poly, QQ, symbols, intervals
+
+    t = symbols("t")
+    n = len(controls) - 1
+    base = [comb(n, i) * t**i * (1 - t) ** (n - i) for i in range(n + 1)]
+    polynomials = [
+        Poly(sum(x * b for x, b in zip(col, base)), t, domain=QQ) for col in columns
+    ]
+    # Every connected feasible set starts at 0 or at a root. Isolate
+    # all roots jointly. Non-vanishing polynomials have constant sign
+    # across the isolating interval, including for irrational roots.
+    if all(poly.eval(0) <= 0 for poly in polynomials):
+        return True
+    for (l, r), zeros in intervals(polynomials, inf=0, sup=1, strict=True):
+        if all(
+            i in zeros or poly.eval((l + r) / 2) <= 0
+            for i, poly in enumerate(polynomials)
+        ):
+            return True
+    return False
+
+
 def transverse_hit(p, a, b):
     """Certify an open chord/boundary intersection for every endpoint pair.
 
@@ -1164,7 +1272,20 @@ def transverse_hit(p, a, b):
 
     lo, hi = dot(d, cross(fixed(u), fixed(v)))
     if lo <= 0 <= hi:
-        return False
+        # At tangency a secant of the patch can be parallel to the
+        # chord. Complete the independent projection with a coordinate axis.
+        axes = [tuple(int(i == j) for i in range(3)) for j in range(3)]
+        for x, y in [(e, v) for e in axes] + [(u, e) for e in axes]:
+            l, h = dot(d, cross(fixed(x), fixed(y)))
+            if l > 0 or h < 0:
+                u, v = x, y
+                break
+        else:
+            return False
+
+    # The midpoint lies on the same line. Centering reduces dependency
+    # between the unknown endpoint and the range of possible directions.
+    center = [(Q(l + x) / 2, Q(h + y) / 2) for (l, h), (x, y) in zip(a, b)]
 
     def opposite(rows, tangent, allow_slice=False):
         axis = cross(d, fixed(tangent))
@@ -1173,7 +1294,10 @@ def transverse_hit(p, a, b):
             # Positive homogeneous weights preserve signs and give
             # polynomial bounds even for a rational isoparametric curve.
             return [
-                dot(axis, [(x - q[3] * h, x - q[3] * l) for x, (l, h) in zip(q[:3], a)])
+                dot(
+                    axis,
+                    [(x - q[3] * h, x - q[3] * l) for x, (l, h) in zip(q[:3], center)],
+                )
                 for q in row
             ]
 
@@ -1182,6 +1306,17 @@ def transverse_hit(p, a, b):
             h for _, h in last
         ) <= 0 <= min(l for l, _ in first):
             return True
+        if allow_slice and 3 < len(rows) <= 17:
+            data = [first, *[coefficients(row) for row in rows[1:-1]], last]
+            for sign in (1, -1):
+                if any(
+                    all((lo if sign == 1 else -hi) >= 0 for lo, hi in edge)
+                    for edge in (first, last)
+                ):
+                    if common_nonpositive(
+                        [[hi if sign == 1 else -lo for lo, hi in line] for line in data]
+                    ):
+                        return True
         if not allow_slice or len(rows) != 3:
             return False
         middle = coefficients(rows[1])
@@ -1224,6 +1359,104 @@ def transverse_hit(p, a, b):
     if opposite(net, v):
         return opposite(transposed, u, True)
     return opposite(transposed, u) and opposite(net, v, True)
+
+
+def algebraic_contact(p, origin, d, k):
+    """Isolate isolated line/surface contacts over Q, including multiple roots.
+
+    Eliminate both parameters separately. Adding the square-free eliminants
+    preserves the common zero set and removes multiplicity. In separating
+    coordinates the radical ideal has shape (u-h(w), g(w)), w=v+c*u.
+    Check both original equations modulo g before using any real root.
+    """
+    from math import comb
+    from sympy import Poly, QQ, groebner, symbols
+
+    u, v, w = symbols("u v w")
+    m, n = len(p.net) - 1, len(p.net[0]) - 1
+
+    def basis(t, degree):
+        return [
+            comb(degree, i) * t**i * (1 - t) ** (degree - i) for i in range(degree + 1)
+        ]
+
+    bu, bv = basis(u, m), basis(v, n)
+
+    def coordinate(axis):
+        return sum(
+            bu[i] * bv[j] * q[axis]
+            for i, row in enumerate(p.net)
+            for j, q in enumerate(row)
+        ).expand()
+
+    weight = coordinate(3)
+    offset = [(coordinate(i) - origin[i] * weight).expand() for i in range(3)]
+    equations = [
+        (offset[i] * d[k] - offset[k] * d[i]).expand() for i in range(3) if i != k
+    ]
+
+    def eliminate(x, y):
+        basis = groebner(equations, x, y, domain=QQ, order="lex")
+        if not basis.is_zero_dimensional:
+            return None
+        return Poly(basis[-1], y, domain=QQ).sqf_part().as_expr()
+
+    ev = eliminate(u, v)
+    if ev is None:
+        return False
+    eu = eliminate(v, u)
+    if eu is None:
+        return False
+
+    def enclosure(poly, box):
+        lo = hi = Q(0)
+        for c in poly.all_coeffs():
+            lo, hi = mul((lo, hi), box)
+            lo += Q(c)
+            hi += Q(c)
+        return lo, hi
+
+    for shift in (0, 1, -1, 2, -2, 3, -3):
+        reduced = groebner(
+            [f.subs(v, w - shift * u) for f in (*equations, eu, ev)],
+            u,
+            w,
+            domain=QQ,
+            order="lex",
+        )
+        if len(reduced) != 2:
+            continue
+        h = (u - reduced[0]).expand()
+        if h.has(u) or reduced[1].has(u):
+            continue
+        g = Poly(reduced[1], w, domain=QQ).sqf_part()
+        if g.degree() < 1:
+            return False
+
+        def project(f):
+            return Poly(f.subs({u: h, v: w - shift * h}), w, domain=QQ).rem(g)
+
+        if any(not project(f).is_zero for f in equations):
+            continue
+        x, y = project(u), project(v)
+        # Positive weights. Strict inequalities exclude both chord endpoints.
+        start = project(offset[k] / d[k])
+        end = project(weight) - start
+        l, r, s, t = p.uv
+        for (left, right), _ in g.intervals(eps=QQ(1, 2**96)):
+            interval = (Q(left), Q(right))
+            a, b = enclosure(x, interval)
+            c, e = enclosure(y, interval)
+            if not (0 <= a <= b <= 1 and 0 <= c <= e <= 1):
+                continue
+            if min(enclosure(poly, interval)[0] for poly in (start, end)) <= 0:
+                continue
+            if p.trim.inside(
+                (l + a * (r - l), l + b * (r - l), s + c * (t - s), s + e * (t - s))
+            ):
+                return True
+        return False
+    return False
 
 
 def fixed_chord_contact(p, a, b):
@@ -1284,6 +1517,9 @@ def fixed_chord_contact(p, a, b):
                 x, y = l + x * (r - l), s + y * (t - s)
                 if p.trim.inside((x, x, y, y)):
                     return True
+    # Keep symbolic elimination out of unbounded-size input nets.
+    if len(p.net) * len(p.net[0]) <= 64:
+        return algebraic_contact(p, origin, d, k)
     return False
 
 

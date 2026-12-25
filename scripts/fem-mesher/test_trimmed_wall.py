@@ -65,6 +65,99 @@ class Trim(unittest.TestCase):
                 self.assertFalse(trim(box))
                 self.assertFalse(trim.inside(box))
 
+    def test_ambiguous_trim_component(self):
+        from wall_certificate import guarded_trim, wire_joins
+
+        vertex = cq.Workplane().box(1, 1, 1).vertices().val().wrapped
+        delta = Q(1, 10**12)
+        # Two valid matchings around the same vertex, on two open chains.
+        a, b, c, d = [(Q(0), i * delta) for i in range(4)]
+        ends = [(p, vertex, sign) for p, sign in zip((a, b, c, d), (1, -1, 1, -1))]
+        joins = wire_joins(ends)
+        self.assertEqual(len(joins), 2)
+        self.assertEqual(joins, wire_joins(ends[::-1]))
+        self.assertEqual(len(joins[0].component), 4)
+        self.assertIsNone(wire_joins([(p, vertex, 1) for p, _, _ in ends]))
+        curves = []
+        for chain in (
+            [a, (Q(1), Q(-1)), (Q(1), Q(1)), b],
+            [c, (Q(-1), Q(-1)), (Q(-1), Q(1)), d],
+        ):
+            curves.extend([list(edge) for edge in zip(chain, chain[1:])])
+        test = guarded_trim(curves, (None, None), joins)
+        self.assertTrue(test.inside((Q(1, 2), Q(3, 4), Q(0), Q(1, 4))))
+        self.assertTrue(test((Q(2), Q(3), Q(0), Q(1))))
+        self.assertFalse(test.inside((0, 0, delta, delta)))
+        self.assertFalse(test((0, 0, delta, delta)))
+
+    def test_oriented_trim_matching(self):
+        from wall_certificate import wire_joins, guarded_trim
+
+        vertex = cq.Workplane().box(1, 1, 1).vertices().val().wrapped
+        a, b, c, d = [(Q(i, 10**11), Q(0)) for i in (0, 8, 9, -8)]
+        # First end can use either destination, the second can only use c.
+        ends = [(p, vertex, sign) for p, sign in ((a, 1), (b, 1), (c, -1), (d, -1))]
+        self.assertEqual(wire_joins(ends), [[d, a], [b, c]])
+        # Four uses of the same vertex. Winding parity is independent
+        # of which incoming arc continues into which outgoing arc.
+        origin = (Q(0), Q(0))
+        self.assertEqual(wire_joins([(origin, vertex, i) for i in (-1, 1, -1, 1)]), [])
+        chains = []
+        for sign in (1, -1):
+            path = [origin, (Q(sign), Q(-1)), (Q(sign), Q(1)), origin]
+            chains.extend(list(edge) for edge in zip(path, path[1:]))
+        test = guarded_trim(chains, (None, None), [], verified_wire=True)
+        self.assertTrue(test.inside((Q(1, 2), Q(3, 4), Q(0), Q(1, 4))))
+        self.assertFalse(test.inside((0, 0, 0, 0)))
+        self.assertFalse(test((0, 0, 0, 0)))
+
+    def test_quartic_contact(self):
+        from OCP.Geom import Geom_BezierSurface
+        from OCP.TColgp import TColgp_Array2OfPnt
+        from OCP.gp import gp_Pnt
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+        from wall_certificate import Patch, boundary_crossing, transverse_hit
+
+        # z=12[(u²-1/2)²+(v²-1/2)²]. The diagonal chord has one
+        # isolated real double contact in the trim, u=v=1/sqrt(2).
+        controls = (3, 3, 1, -3, 3)
+        grid = TColgp_Array2OfPnt(1, 5, 1, 5)
+        for i, x in enumerate(controls):
+            for j, y in enumerate(controls):
+                grid.SetValue(i + 1, j + 1, gp_Pnt(i, j, x + y))
+        surface = Geom_BezierSurface(grid)
+        face = cq.Face(BRepBuilderAPI_MakeFace(surface, 1e-8).Face())
+        self.assertTrue(face.isValid())
+        net = [
+            [tuple(map(Q, surface.Pole(i, j).Coord())) + (Q(1),) for j in range(1, 6)]
+            for i in range(1, 6)
+        ]
+        patch = Patch(net, 1, trim=uv_exclusion(face), uv=tuple(map(Q, (0, 1, 0, 1))))
+
+        def point(x, z=Q(0)):
+            return [(Q(a), Q(a)) for a in (x, x, z)]
+
+        self.assertTrue(boundary_crossing(point(-1), point(5), [patch], [1]))
+        self.assertFalse(boundary_crossing(point(-1), point(2), [patch], [64]))
+        gap = Q(-1, 10**12)
+        self.assertFalse(
+            boundary_crossing(point(-1, gap), point(5, gap), [patch], [64])
+        )
+        # A whole family of chords along the extruded quartic profile.
+        strip = Patch(
+            [
+                [(Q(i), Q(j), Q(z), Q(1)) for j in (0, 4)]
+                for i, z in enumerate(controls)
+            ],
+            2,
+        )
+
+        def end(x, z):
+            return [(Q(x), Q(x)), (Q(1), Q(3)), (z, z)]
+
+        self.assertTrue(transverse_hit(strip, end(-1, 0), end(5, 0)))
+        self.assertFalse(transverse_hit(strip, end(-1, gap), end(5, gap)))
+
     def test_rational_trim(self):
         arcs = list(
             trim_segments([(Q(0), Q(0), Q(1)), (Q(2), Q(-2), Q(2)), (Q(2), Q(0), Q(1))])
