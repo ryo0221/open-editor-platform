@@ -849,9 +849,13 @@ def projected_cones(a, b, oblique):
     )
 
 
-def strictly_outward(p, direction):
-    """Prove positive projection for every regular and limiting normal."""
-    if sum(mul(d, n)[0] for d, n in zip(direction, p.normal)) > 0:
+def strictly_outward(p, direction, *, allow_tangent=False):
+    """Require positive projection, or nonnegative on a whole incident piece."""
+
+    def accepts(value):
+        return value > 0 or (allow_tangent and value == 0)
+
+    if accepts(sum(mul(d, n)[0] for d, n in zip(direction, p.normal))):
         return True
     # Component bounds lose correlations on rotating tangent planes.
     # With mixed signs in the box, minimize separately for each exact
@@ -859,19 +863,24 @@ def strictly_outward(p, direction):
     if not isinstance(p, Patch) or not p.rays:
         return False
     return all(
-        sum((lo if c >= 0 else hi) * c for (lo, hi), c in zip(direction, ray)) > 0
+        accepts(sum((lo if c >= 0 else hi) * c for (lo, hi), c in zip(direction, ray)))
         for ray in p.rays
     )
 
 
 def outward_family(a, b, patches, remaining, threshold):
-    """Certify that *every* chord from a to b immediately exits a regular solid.
+    """Exclude chords that cannot enter the open material from a.
 
     At a reentrant edge it is insufficient to use the normal of one face.
     Check the limits of *all* patches whose closures may meet a, including
-    seams, corners and pieces of the same patch. Strictly positive projection
-    makes the solid locally a subgraph along the chord; it enters exterior.
-    Failure to separate, a zero normal, or exhaustion proves nothing.
+    seams, corners and pieces of the same patch. For each fixed chord d
+    we require n.d >= 0 on WHOLE incident pieces, not just at the endpoint.
+    The finite closed cover then gives a neighborhood with this sign. For
+    a regular solid the distributional derivative of its indicator along d
+    is -n.d times boundary area, hence nonpositive there. An interior point
+    immediately ahead would translate an open ball back into the solid,
+    contradicting that the start is a boundary point. This includes sliding
+    on a plane. A tangent at one point of a curved face alone is insufficient.
     """
     # Only a chord shorter than the target can violate the bound. Clip
     # the separation componentwise before testing the outward normal cone.
@@ -880,7 +889,7 @@ def outward_family(a, b, patches, remaining, threshold):
         for x, y in (sub(v, u) for u, v in zip(a.box, b.box))
     ]
 
-    if not strictly_outward(a, direction):
+    if not strictly_outward(a, direction, allow_tangent=True):
         return False
 
     def check(p, depth):
@@ -895,7 +904,9 @@ def outward_family(a, b, patches, remaining, threshold):
             (max(lo, x - v), min(hi, y - u))
             for (lo, hi), (x, y), (u, v) in zip(direction, b.box, p.box)
         ]
-        if any(lo > hi for lo, hi in clipped) or strictly_outward(p, clipped):
+        if any(lo > hi for lo, hi in clipped) or strictly_outward(
+            p, clipped, allow_tangent=True
+        ):
             return True
         if isinstance(p, Patch) and p.exclude and p.exclude(p.box):
             return True
@@ -906,6 +917,40 @@ def outward_family(a, b, patches, remaining, threshold):
         return all(check(c, depth - 1) for c in p.children)
 
     return all(check(p, min(15, a.depth + 2)) for p in patches)
+
+
+def plane_cut(a, b, axis, position):
+    """Enclose crossings of an interior plane, with a separate t per chord."""
+    x, y = a[axis]
+    u, v = b[axis]
+    if v < position < x:
+        return plane_cut(b, a, axis, position)
+    if not y < position < u:
+        return None
+    # (position-start)/(end-start) decreases in both endpoint coordinates.
+    lo = Q(position - y) / (v - y)
+    hi = Q(position - x) / (u - x)
+    box = [
+        (min(l + t * (r - l) for t in (lo, hi)), max(h + t * (k - h) for t in (lo, hi)))
+        for (l, h), (r, k) in zip(a, b)
+    ]
+    box[axis] = (position, position)
+    return box, min(hi, 1 - lo, Q(1, 2))
+
+
+def cuts_void_cell(a, b, cells):
+    # Cartesian decompositions repeat the same plane across many cells.
+    seen = set()
+    for cell in cells:
+        for axis, (l, h) in enumerate(cell):
+            key = (axis, Q(l + h) / 2)
+            if key in seen:
+                continue
+            seen.add(key)
+            cut = plane_cut(a, b, *key)
+            if cut and covered(cut[0], cells, [128]):
+                return True
+    return False
 
 
 def exterior_section(a, b, patches, threshold, remaining, t=Q(1, 2)):
@@ -922,6 +967,12 @@ def exterior_section(a, b, patches, threshold, remaining, t=Q(1, 2)):
         return False
     box = [(x * (1 - t) + u * t, y * (1 - t) + v * t) for (x, y), (u, v) in zip(a, b)]
     limit = (min(t, 1 - t) * threshold) ** 2
+
+    return exterior_box(box, patches, limit, remaining)
+
+
+def exterior_box(box, patches, limit, remaining):
+    """Exclude all possible nearest boundary points within a strict squared limit."""
 
     def check(p, depth):
         remaining[0] -= 1
@@ -958,6 +1009,16 @@ def proven_void(a, b, patches, threshold, remaining):
             break
         if exterior_section(a, b, patches, threshold, remaining, t):
             return True
+        for axis, ((x, y), (u, v)) in enumerate(zip(a, b)):
+            if remaining[0] <= 0:
+                return False
+            if (x, y) == (u, v) or (x == y and u == v):
+                continue
+            cut = plane_cut(a, b, axis, ((1 - t) * (x + y) + t * (u + v)) / 2)
+            if cut and exterior_box(
+                cut[0], patches, (cut[1] * threshold) ** 2, remaining
+            ):
+                return True
     return False
 
 
@@ -1052,7 +1113,9 @@ def certify(
             if 3 * R * threshold**2 <= 4 * r * (R - r) ** 2:
                 rings += 1
                 return
-        if cells and in_cavity(a.box, b.box, cells):
+        if cells and (
+            in_cavity(a.box, b.box, cells) or cuts_void_cell(a.box, b.box, cells)
+        ):
             crossing += 1
             return
         # delta = a-b. A material chord must enter the selected tangent

@@ -149,7 +149,7 @@ class Trim(unittest.TestCase):
             )
 
     def test_thin_void_between_sample_stations(self):
-        from wall_certificate import in_cavity
+        from wall_certificate import in_cavity, cuts_void_cell
 
         cell = [[(Q(101, 1000), Q(102, 1000)), (Q(-1), Q(1)), (Q(-1), Q(1))]]
 
@@ -158,7 +158,12 @@ class Trim(unittest.TestCase):
 
         for a, b in ((0, 1), (1, 0)):
             self.assertTrue(in_cavity(box(a), box(b), cell))
-            self.assertFalse(in_cavity(box(a, Q(1, 100)), box(b, Q(1, 100)), cell))
+            left, right = box(a, Q(1, 100)), box(b, Q(1, 100))
+            self.assertFalse(in_cavity(left, right, cell))
+            self.assertTrue(cuts_void_cell(left, right, cell))
+            self.assertFalse(
+                cuts_void_cell(left, right, [[cell[0][0], (1, 2), (-1, 1)]])
+            )
         self.assertFalse(in_cavity(box(0), box(Q(101, 1000)), cell))
 
     def test_nonconvex(self):
@@ -252,6 +257,11 @@ class Trim(unittest.TestCase):
         self.assertFalse(strictly_outward(Patch(net, 1, True), direction))
         self.assertFalse(strictly_outward(patch, [(0, 1), (-1, -1), (0, 0)]))
 
+        # Tangent at u=0 but inward at every u>0.
+        self.assertFalse(
+            strictly_outward(patch, [(0, 0), (1, 1), (0, 0)], allow_tangent=True)
+        )
+
         # Degree-six representation of (u, uv, 0) collapses at u=0.
         pole = Patch(
             [[(Q(i, 6), Q(i * j, 36), Q(0), Q(1)) for j in range(7)] for i in range(7)],
@@ -278,6 +288,27 @@ class Trim(unittest.TestCase):
 
             def box(x, y):
                 return [(Q(x), Q(x)), (Q(y), Q(y)), (Q(1), Q(1))]
+
+            from wall_certificate import outward_family, Patch
+
+            # Slide along the planar part of the cavity. A displacement
+            # towards the material, however small, must remain a candidate.
+            def strip(x, y):
+                return Patch(
+                    [
+                        [(Q(i), Q(y), Q(z), Q(1)) for z in (1, 2)]
+                        for i in (x, x + Q(1, 8))
+                    ],
+                    1,
+                    reverse=True,
+                )
+
+            start = strip(3, 0)
+            self.assertTrue(outward_family(start, strip(4, 0), patches, [50000], Q(2)))
+            self.assertFalse(
+                outward_family(start, strip(4, Q(-1, 10**8)), patches, [50000], Q(2))
+            )
+            self.assertFalse(outward_family(start, strip(4, 0), patches, [0], Q(2)))
 
             a, b = box(4, 0), box(4, 2)
             # The half section y=3.5 is in material. The eighth
