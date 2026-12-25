@@ -24,7 +24,7 @@ import type { StudyRunRequest } from '@editor-platform/simulation';
 import {
   evaluationStatusLabels,
   measureLabels,
-  originLabels,
+  generationSourceLabel,
   resultReasonText,
   stopLabels,
   verdictMarks,
@@ -500,7 +500,7 @@ export function DesignRunPanel({
                         ).text
                       }
                     </td>
-                    <td>{originLabels[g.origin]}</td>
+                    <td>{generationSourceLabel(g)}</td>
                   </tr>
                 );
               })}
@@ -517,7 +517,7 @@ export function DesignRunPanel({
             return (
               <section key={g.id} className="design-run-proposal" aria-label={`${g.id} の提案`}>
                 <strong>
-                  {g.id}（{originLabels[g.origin]}・{g.proposal!.proposer}、親 {g.parent}）
+                  {g.id}（{generationSourceLabel(g)}・{g.proposal!.proposer}、親 {g.parent}）
                 </strong>
                 <p>{g.proposal!.rationale || '理由の記載なし'}</p>
                 <ul>

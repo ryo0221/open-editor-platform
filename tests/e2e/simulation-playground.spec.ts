@@ -4014,10 +4014,13 @@ async function confirmBracketRequirement(
   surface: Locator,
   record: DesignRecord,
   safetyFactor?: string,
+  /** The reader chosen under 抽出の方法 (the rule reader when not given). */
+  method?: string,
 ) {
   await surface.getByRole('tab', { name: '設計要求' }).click();
   const panel = surface.locator('.design-requirement');
   await panel.getByLabel('要求文').fill(record.requirement.sourceText);
+  if (method) await panel.getByLabel('抽出の方法').selectOption({ label: method });
   await panel.getByRole('button', { name: '要求を読み取る' }).click();
   await panel.getByRole('button', { name: 'A6061-T6 相当の合成試験値を使う' }).click();
   for (const v of record.variables) {
@@ -4166,6 +4169,154 @@ test('propose and evaluate design generations until a reason to stop (#307)', as
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.setViewportSize({ width: 390, height: 2800 });
   await page.screenshot({ path: test.info().outputPath('design-loop-mobile.png') });
+});
+
+// U1 (docs/autonomous-design/execution-design.md §6.2): the Host's AI service, as both design
+// panels use it. The service is stood in for at the network here and says it is a replay, so no
+// model is called: the requirement is read through it and the loop takes its proposals from it.
+// What it answers is checked like any other answer; when it stops answering the loop stops and
+// says so, and the rule proposer does not take over.
+test('read the requirement and take proposals through the Host AI service (AI Host)', async ({
+  page,
+}) => {
+  test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
+  test.setTimeout(2_400_000);
+  const demo = bracketDesignFixture('demo').record;
+  const asked: { task: string; input: Record<string, unknown> }[] = [];
+  const service = { kind: 'recorded', provider: 'recorded', model: 'bracket-demo' };
+  await page.route('**/__design-ai/status', (route) =>
+    route.fulfill({ json: { available: true, ...service } }),
+  );
+  await page.route('**/__design-ai/complete', async (route) => {
+    const body = route.request().postDataJSON() as (typeof asked)[number];
+    asked.push(body);
+    if (body.task === 'extract')
+      return route.fulfill({
+        json: {
+          ...service,
+          output: {
+            objective: { metric: 'mass', sense: 'minimize', quote: 'できるだけ軽く' },
+            constraints: [
+              {
+                metric: 'max-displacement',
+                bound: 'max',
+                value: 0.5,
+                unit: 'mm',
+                quote: '0.5 mm以下',
+              },
+              { metric: 'yield-safety-factor', bound: 'min', value: 2, unit: '', quote: '2以上' },
+            ],
+            loads: [
+              {
+                role: 'load-face',
+                value: 500,
+                unit: 'N',
+                direction: { x: 1, y: 0, z: 0 },
+                quote: '500 N',
+              },
+            ],
+            fixtures: [{ role: 'mount-face', quote: '取付面をボルトで固定し' }],
+            material: {
+              name: 'A6061-T6相当',
+              youngsModulus: null,
+              poissonsRatio: null,
+              density: null,
+              yield: null,
+              strengthSource: null,
+              conditions: null,
+            },
+          },
+        },
+      });
+    if (body.input.proposalsMade === 0)
+      return route.fulfill({
+        json: {
+          ...service,
+          output: {
+            parent: 'G0',
+            changes: [
+              {
+                parameterId: demo.variables[0]!.parameterId,
+                to: 6,
+                reason: '安全率 1.0 が下限 2 に届かないため、板厚を増やす。',
+              },
+              {
+                parameterId: demo.variables[1]!.parameterId,
+                to: 4,
+                reason: '曲げを受ける根元の剛性を上げる。',
+              },
+              {
+                parameterId: demo.variables[2]!.parameterId,
+                to: 2.5,
+                reason: '隅の応力の山を下げる。',
+              },
+            ],
+            // The model's own claim of what is unmet is not what is kept.
+            unmet: ['made-up'],
+            rationale: '初期案は安全率が未達なので、板厚を中心に剛性と強度を上げる。',
+            predicted: { mass: 0.07, 'max-displacement': null, 'yield-safety-factor': 2.3 },
+          },
+        },
+      });
+    return route.fulfill({ status: 502, json: { error: 'provider-failed', code: 'ended' } });
+  });
+  const { surface: again } = await bracketAnalysis(page);
+  const replay = '記録の再生（AI を呼ばない。bracket-demo）';
+  // The requirement is read through the service; the safety factor of 2 comes from the text.
+  await confirmBracketRequirement(again, demo, undefined, replay);
+  await expect(again.locator('.design-requirement').getByLabel('降伏安全率 以上')).toHaveValue('2');
+  expect(asked.map((a) => a.task)).toEqual(['extract']);
+  expect(asked[0]!.input.text).toBe(demo.requirement.sourceText);
+
+  await again.getByRole('tab', { name: '設計実行' }).click();
+  const run = again.locator('.design-run');
+  await run.getByLabel('提案器').selectOption({ label: replay });
+  await run.getByRole('button', { name: '評価して提案を続ける' }).click();
+  const stop = run.getByRole('status', { name: '停止の理由' });
+  await expect(stop).toBeVisible({ timeout: 2_000_000 });
+  const rows = run.getByRole('table', { name: '世代と評価' }).locator('tbody tr');
+  const cells = async (i: number) => rows.nth(i).locator('th, td').allInnerTexts();
+  await expect(rows).toHaveCount(2);
+  const g1 = await cells(1);
+  // A replay is shown as a replay, not as an AI's proposal.
+  expect([...g1.slice(0, 4), g1.at(-1)]).toEqual([
+    'G1',
+    '6 / 4 / 2.5',
+    '評価済み',
+    '適合',
+    '記録の再生',
+  ]);
+  await expect(run.getByRole('region', { name: 'G1 の提案' })).toContainText(
+    '記録の再生・recorded:bracket-demo、親 G0',
+  );
+  await expect(run.getByRole('region', { name: 'G1 の提案' })).toContainText(
+    '板厚を中心に剛性と強度を上げる',
+  );
+  type Kept = { designRecord: { versions: { content: DesignRecord }[] } };
+  const record = ((await nativeArtifact(page)) as unknown as Kept).designRecord.versions.at(
+    -1,
+  )!.content;
+  // The service stopped answering: the loop stops for that reason and no rule proposal follows.
+  expect(record.stop).toMatchObject({ reason: 'proposer-unavailable' });
+  expect(record.generations.map((g) => [g.id, g.origin, g.values])).toEqual([
+    ['G0', 'initial', [4, 3, 2]],
+    ['G1', 'ai-proposal', [6, 4, 2.5]],
+  ]);
+  const g1Proposal = record.generations[1]!.proposal!;
+  expect(g1Proposal.proposer).toBe('recorded:bracket-demo');
+  expect(g1Proposal.unmet).not.toContain('made-up');
+  expect(g1Proposal.unmet.length).toBeGreaterThan(0);
+  expect(record.generations[1]!.evaluations.at(-1)).toMatchObject({
+    status: 'evaluated',
+    verdict: 'pass',
+    provenance: 'solved',
+  });
+  // The proposer was told measured values only, and asked twice.
+  const proposals = asked.filter((a) => a.task === 'propose');
+  expect(proposals.map((p) => p.input.proposalsMade)).toEqual([0, 1]);
+  const told = proposals[0]!.input.generations as { id: string; state: string }[];
+  expect(told.map((g) => [g.id, g.state])).toEqual([['G0', 'evaluated']]);
+  await page.screenshot({ path: test.info().outputPath('ai-host-run.png'), fullPage: true });
 });
 
 // #310: the integration demo of the bracket in one pass, on the real kernel, mesher and solver.
