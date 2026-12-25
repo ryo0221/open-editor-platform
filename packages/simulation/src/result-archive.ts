@@ -64,15 +64,30 @@ function inTurn<T>(name: string, work: () => Promise<T>): Promise<T> {
   );
   return next;
 }
-/** A key as a cache URL writes it: no part of it can leave the prefix or become a query. */
-function pathOf(prefix: string, key: string) {
-  const parts = key.split('/');
-  if (key && parts.some((p) => !p || p === '.' || p === '..')) throw Error('保存キーが不正');
-  return prefix + parts.map(encodeURIComponent).join('/');
+/**
+ * Where a use keeps its entries: `/name/` holds many, `/name` is one entry and nothing below it.
+ * A name is one path segment, so no use can lie inside another, whatever the names are.
+ */
+function placeOf(prefix: string) {
+  if (!/^\/[\w-]+\/?$/.test(prefix)) throw Error('保存先の名前が不正');
+  const many = prefix.endsWith('/');
+  return {
+    holds: (path: string) => (many ? path.startsWith(prefix) : path === prefix),
+    /** A key as a cache URL writes it: no part of it can leave the use or become a query. */
+    pathOf(key: string) {
+      const parts = key.split('/');
+      if (many ? parts.some((p) => !p || p === '.' || p === '..') : key)
+        throw Error('保存キーが不正');
+      return prefix + parts.map(encodeURIComponent).join('/');
+    },
+  };
 }
 
 export interface ResultStoreOptions {
-  /** Start of every key of this use. A store never reads, counts or deletes any other key. */
+  /**
+   * The place of this use: `/name/` for many entries, or `/name` for a single one, whose key is
+   * empty. A store never reads, counts or deletes anything outside it.
+   */
   prefix: string;
   /** Bytes this use may hold in total. */
   cap: number;
@@ -89,11 +104,12 @@ export function resultStore(
   { prefix, cap, count = Infinity, group = (key) => key }: ResultStoreOptions,
   open: () => Promise<ResultCache> = browserCache,
 ) {
+  const { holds, pathOf } = placeOf(prefix);
   const held = async (cache: ResultCache) => {
     const entries = [];
     for (const request of await cache.keys()) {
       const path = new URL(request.url).pathname;
-      if (!path.startsWith(prefix)) continue;
+      if (!holds(path)) continue;
       const headers = (await cache.match(path))?.headers;
       entries.push({
         key: path.slice(prefix.length).split('/').map(decodeURIComponent).join('/'),
@@ -149,7 +165,7 @@ export function resultStore(
       value: unknown,
       { now = Date.now(), cancelled }: { now?: number; cancelled?: () => boolean } = {},
     ) {
-      const path = pathOf(prefix, key);
+      const path = pathOf(key);
       const response = await encodeArchive(value, { [savedAt]: String(now) });
       const bytes = Number(response.headers.get('x-size'));
       return inTurn(prefix, async () => {
@@ -176,10 +192,10 @@ export function resultStore(
       });
     },
     /** The stored bytes as they are, for an owner with a reader of its own. */
-    match: async (key: string) => (await open()).match(pathOf(prefix, key)),
+    match: async (key: string) => (await open()).match(pathOf(key)),
     /** One value with its size and digest checked, or nothing when it is not stored. */
     async read(key: string): Promise<unknown> {
-      const response = await (await open()).match(pathOf(prefix, key));
+      const response = await (await open()).match(pathOf(key));
       return response && readArchive(response);
     },
     /** Deletes one key and everything below it, or this whole use. */
