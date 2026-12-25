@@ -533,7 +533,6 @@ def run(request, root, audit=False):
                 displaySurface=(
                     request.get("displaySurface") is True
                     and not shear
-                    and not balance
                     and limit in (0, request.get("displayLimit"))
                 ),
             ),
@@ -589,6 +588,11 @@ def run(request, root, audit=False):
                 )
         if audit:
             trials.append(dict(trial(0.3, ref["volume"], balance=True), balanced=True, shear=False))
+        if request.get("balancedView") is True and joint is None and not audit:
+            try:
+                ref["balancedTrial"] = dict(trial(0.3, ref["volume"], balance=True), balanced=True, shear=False)
+            except (ValueError, RuntimeError, ArithmeticError):
+                ref["balancedTrial"] = dict(limit=0.3, balanced=True, shear=False, error="体積補償の品質検査または求解に失敗")
         ref["trials"] = trials
     return ref
 

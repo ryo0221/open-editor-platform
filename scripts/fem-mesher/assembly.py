@@ -745,6 +745,11 @@ def solve(model, config):
                     energyGapNmm=work - bulk - stored - loss if search else None,
                     interfaceEnergy=stored,
                     frictionWork=loss,
+                    # Same displaced facets and quadrature locations as project/ray_project.
+                    master=(vertices + u.reshape(-1, 3)[a]).tolist() if search else None,
+                    slave=(vertices + u.reshape(-1, 3)[b]).tolist() if search else None,
+                    positions=((QUAD @ (vertices + u.reshape(-1, 3)[b])[faces])
+                               .reshape(-1, 3).tolist()) if search else None,
                     masterTriangles=matches.tolist() if search else None,
                     pressureHold=(
                         "no-master-triangle" if search and np.any(matches < 0) else None
@@ -766,6 +771,7 @@ def solve(model, config):
 
     return dict(
         frontOnly=bool(compact),
+        initialDamage=initial.tolist(),
         releaseMotion=motion,
         forceControl=(
             assess(history, config.get("machineNPerMm")) if cohesive.all() else None

@@ -378,7 +378,15 @@ export interface StudyRun {
   displaySource?: import('./results').ResultSource;
   displayInputHash?: string;
   supportOverride?: { kind: 'sin2-cylindrical-spring'; localAxis: 'Z'; peakNPerMm3: number };
-  boundaryTrials?: { contact?: import('./contact-preview').ContactPatch; limit: number; shear?: boolean; run?: StudyRun; error?: string }[];
+  balancedTrial?: StudyRun;
+  balanceError?: string;
+  boundaryTrials?: {
+    contact?: import('./contact-preview').ContactPatch;
+    limit: number;
+    shear?: boolean;
+    run?: StudyRun;
+    error?: string;
+  }[];
   studyId: string;
   status: StudyStatus;
   levels: RunLevel[];

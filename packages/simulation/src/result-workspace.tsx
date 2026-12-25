@@ -1,5 +1,6 @@
-import { ResultTimelineControls } from './result-timeline';
-import { signedChange, surfaceMinimum } from './result-inspection';
+import type { WallSummary } from './wall-panel';
+import { FrameDownload, ResultTimelineControls } from './result-timeline';
+import { pairedDifference, signedChange, surfaceMinimum } from './result-inspection';
 import { sharedScalars, sharedDeformationScale } from './design-view';
 import { ResultViewControls, useResultView } from './result-view';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -27,6 +28,7 @@ export type StudyFrame = {
   force: number;
   mesh: string;
   safety: string[];
+  factors?: (number | undefined)[];
   mass?: number;
   conditions: {
     label: string;
@@ -40,11 +42,13 @@ const marks: never[] = [];
 const pct = (x: number) => (x * 100).toFixed(3) + '%';
 export function ResultWorkspace({
   frames,
+  wall,
   name,
   close,
 }: {
   frames: StudyFrame[];
   name: string;
+  wall?: WallSummary;
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -67,14 +71,23 @@ export function ResultWorkspace({
   const min = useMemo(() => surfaceMinimum(frame.source, field), [frame.source, field]);
   const peak = low && min ? min : frame.peaks[field];
   const point = target?.at ?? peak.at;
+  const proof = mode === 'wall' && !frame.sensitivity ? wall : undefined;
+  const globalOnly = mode === 'safety' || mode === 'wall';
   const animated = mode === 'deform';
   const split = mode === 'split';
   const overlay = mode === 'overlay';
-  const comparing = split || overlay;
+  const difference = mode === 'difference';
+  const comparing = split || overlay || difference;
   const base = frames[0];
-  const other = frames.at(-1)!;
+  const other = index === 0 ? frames.at(-1)! : frame;
+  const pair = useMemo(
+    () => (frames.length > 1 ? pairedDifference(base.source, other.source, field) : undefined),
+    [base, other, field, frames.length],
+  );
   const sources = useMemo(() => frames.map((f) => f.source), [frames]);
-  const range = useMemo(() => sharedRange(sources, field)!, [sources, field]);
+  const commonRange = useMemo(() => sharedRange(sources, field)!, [sources, field]);
+  const range = difference && pair ? pair.range : commonRange;
+  const shown = difference && pair ? pair.source : frame.source;
   const canMove = useMemo(() => sharedScalars(sources).some((x) => x.canDeform), [sources]);
   const auto = useMemo(
     () => Math.max(1, Math.floor(0.7 * sharedDeformationScale(sources))),
@@ -86,12 +99,12 @@ export function ResultWorkspace({
   const { axis, opacity, section, reverse } = settings;
   const clipped = section && (point[section.axis] - section.offset) * (reverse ? -1 : 1) > 0;
   const display = useMemo(
-    () => resultDisplay(frame.source, field, deformation, range, section),
-    [frame.source, field, range, section, deformation],
+    () => resultDisplay(shown, field, deformation, range, section),
+    [shown, field, range, section, deformation],
   );
   const reference = useMemo(
-    () => (comparing ? resultDisplay(base.source, field, 0, range, section) : undefined),
-    [comparing, base.source, field, range, section],
+    () => (split || overlay ? resultDisplay(base.source, field, 0, range, section) : undefined),
+    [split, overlay, base.source, field, range, section],
   );
   const ghost = useMemo(
     () =>
@@ -195,12 +208,15 @@ export function ResultWorkspace({
             setLow(false);
             pickCondition(undefined);
             expand(false);
-            if (id === 'deform') {
+            if (id === 'safety' || id === 'wall') {
+              modeTo(id);
+              showShape(true);
+            } else if (id === 'deform') {
               select('displacement');
               seek(20);
               modeTo(id);
-            } else if (id === 'split' || id === 'overlay') {
-              choose(frames.length - 1);
+            } else if (id === 'split' || id === 'overlay' || id === 'difference') {
+              if (!index) choose(frames.length - 1);
               modeTo(id);
             } else {
               modeTo('single');
@@ -213,11 +229,16 @@ export function ResultWorkspace({
               {s.label}
             </option>
           ))}
+          <option value="safety">安全率</option>
+          <option value="wall">肉厚</option>
           {canMove && <option value="deform">変形形状</option>}
-          {frames.length === 2 && (
+          {frames.length >= 2 && (
             <>
               <option value="split">左右比較</option>
               <option value="overlay">重ね合わせ</option>
+              <option value="difference" disabled={!pair}>
+                局所差 B−A
+              </option>
             </>
           )}
         </select>
@@ -244,6 +265,7 @@ export function ResultWorkspace({
               mesh={pane.mesh}
               others={ghost}
               opacity={opacity / 100}
+              color={proof?.color}
               colors={shape ? undefined : pane.colors}
               outline={false}
               shared={view}
@@ -257,9 +279,42 @@ export function ResultWorkspace({
               onPickFace={() => {}}
             />
           ))}
+        {globalOnly && (
+          <div className="cae-legend">
+            {proof ? (
+              <>
+                {proof.label} · STEP基準形状
+                <br />
+                保証下限 {proof.lower ?? 'なし'} mm · 標本{' '}
+                {proof.sample?.toPrecision(5) ?? '未取得'} mm
+                <br />
+                標本面 {proof.faces?.join(' / ') ?? '—'} · 局所厚さ場なし
+              </>
+            ) : mode === 'wall' ? (
+              <>
+                — 肉厚 · mm
+                <br />
+                {frame.sensitivity
+                  ? '節点移動案は肉厚場なし。基準の保証は適用外'
+                  : '肉厚場なし。STEP肉厚検査で保証域を確認'}
+              </>
+            ) : (
+              <>
+                全体安全率 · 局所分布なし
+                <br />
+                母材降伏 {frame.safety[0]}
+                <br />
+                脆性引張 {frame.safety[1]}
+                <br />
+                界面剥離 — 未評価
+              </>
+            )}
+          </div>
+        )}
         {!shape && (
           <div className="cae-legend">
             <b>
+              {difference ? 'B−A · ' : ''}
               {scalar.label} · {scalar.unit}
               {animated ? '（最終値）' : '（変形なし）'}
             </b>
@@ -280,6 +335,7 @@ export function ResultWorkspace({
             <label>
               <input
                 type="checkbox"
+                disabled={globalOnly}
                 checked={shape}
                 onChange={(e) => showShape(e.target.checked)}
               />
@@ -289,7 +345,7 @@ export function ResultWorkspace({
               type="button"
               onClick={() => {
                 settings.reset();
-                showShape(false);
+                showShape(globalOnly);
                 showControls(false);
               }}
             >
@@ -326,6 +382,7 @@ export function ResultWorkspace({
                 <>
                   {low ? '表面最小（投影）' : '全要素最大（投影）'}· {location}
                   <br />
+                  {min && (low ? min.ties > 1 : min.value === peak.value) && '同値あり · 代表点 '}
                   {peak.value.toPrecision(4)} {scalar.unit}
                 </>
               )}
@@ -381,14 +438,52 @@ export function ResultWorkspace({
               <button type="button" onClick={() => setGain(undefined)}>
                 自動 ×{auto}
               </button>
+              <FrameDownload
+                index={step}
+                axis="表示補間"
+                snapshot={() => ({
+                  mesh: frame.mesh,
+                  unit: 'mm',
+                  fraction: step / 20,
+                  displayScale: scale,
+                  original: Array.from(frame.source.nodes),
+                  finalDisplacement: Array.from(frame.source.displacement ?? []),
+                  finalMagnitude: Array.from(scalar.values),
+                  source: frame.source.sampling,
+                })}
+              />
             </div>
           </>
         )}
         {comparing ? (
           <div className="cae-deltas">
+            {frames.length > 2 && (
+              <label>
+                比較先 B{' '}
+                <select
+                  aria-label="比較先 B"
+                  value={index}
+                  onChange={(e) => choose(+e.target.value)}
+                >
+                  {frames.slice(1).map((f, i) => (
+                    <option
+                      key={f.mesh}
+                      value={i + 1}
+                      disabled={difference && !pairedDifference(base.source, f.source, field)}
+                    >
+                      {f.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <strong>B − A · 全要素最大値</strong>
             <div>
               A {base.title} → B {other.title}
+              <br />
+              {other.title.includes('体積補償')
+                ? '厚さ変更時の体積変化を抑制'
+                : '境界変更に対する感度を確認'}
             </div>
             {base.source.scalars.map((x) => (
               <p key={x.id}>
@@ -407,10 +502,20 @@ export function ResultWorkspace({
             ) : (
               <p>質量は未取得</p>
             )}
-            <small>標本対応が未確認のため局所差は未評価。</small>
+            {pair ? (
+              <p data-delta={pair.delta}>
+                要素側の対応標本 · 最大絶対差の位置 #{pair.at}
+                <br />A {pair.baseline.toPrecision(5)} → B {pair.trial.toPrecision(5)}
+                <br />
+                B−A {signedChange(pair.baseline, pair.trial)} {scalar.unit}
+              </p>
+            ) : (
+              <small>標本対応が未確認のため局所差は未評価。</small>
+            )}
             {['降伏', '脆性引張'].map((s, i) => (
               <p key={s}>
-                {s} {base.safety[i]} → {other.safety[i]}
+                {s} {base.safety[i]} → {other.safety[i]} · 差{' '}
+                {signedChange(base.factors?.[i], other.factors?.[i])}
               </p>
             ))}
             <button type="button" onClick={() => modeTo('single')}>

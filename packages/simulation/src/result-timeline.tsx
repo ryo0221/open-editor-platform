@@ -117,3 +117,33 @@ export function ResultTimelineControls({
     </div>
   );
 }
+
+export function FrameDownload({
+  index,
+  axis,
+  snapshot,
+}: {
+  index: number;
+  axis: string;
+  snapshot: () => unknown;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        const link = document.createElement('a');
+        const url = URL.createObjectURL(
+          new Blob([JSON.stringify({ index, axis, frame: snapshot() })], {
+            type: 'application/json',
+          }),
+        );
+        link.href = url;
+        link.download = 'frame-' + (index + 1) + '.json';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 0);
+      }}
+    >
+      表示フレームJSON
+    </button>
+  );
+}

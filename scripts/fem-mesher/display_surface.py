@@ -1,5 +1,7 @@
 """Export only sampled exterior P2 faces. Keep owner-specific stresses at seams."""
 
+import hashlib
+
 import numpy as np
 
 
@@ -15,6 +17,7 @@ def surface(mesh, points, coordinates, displacement, mises, principal):
     corners = [points.index(tuple(v)) for v in np.eye(4)[:, :3]]
     xyz = coordinates.reshape(-1, len(rule), 3)
     samples, triangles = [], []
+    topology = hashlib.sha256()
     for element in mesh.Elements(ng.VOL):
         ids = [v.nr for v in element.vertices]
         for opposite in range(4):
@@ -23,6 +26,8 @@ def surface(mesh, points, coordinates, displacement, mises, principal):
             if key not in boundary:
                 continue
             boundary.remove(key)
+            # Bind each occurrence to its ordered owner tetrahedron AND oriented face.
+            topology.update(np.asarray([element.nr, *ids, opposite], dtype="<i8").tobytes())
             p = xyz[element.nr, corners]
             expected = [mesh[v].point for v in element.vertices]
             if not np.allclose(p, expected, rtol=0, atol=1e-7):
@@ -37,7 +42,10 @@ def surface(mesh, points, coordinates, displacement, mises, principal):
             triangles.extend(base + i for i in (0, 3, 5, 3, 1, 4, 5, 4, 2, 3, 4, 5))
     if boundary:
         return None
+    topology.update(np.asarray(samples, dtype="<i8").tobytes())
+    topology.update(np.asarray(rule, dtype="<f8").tobytes())
     return dict(
+        sampleMap=topology.hexdigest(),
         nodes=coordinates[samples].ravel().tolist(),
         displacement=displacement[samples].ravel().tolist(),
         mises=mises[samples].tolist(),

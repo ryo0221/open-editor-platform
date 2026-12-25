@@ -876,12 +876,17 @@ export function TransientTimeline({
       (_, i) => `${x(time[i]!).toFixed(1)},${y(v[i]!).toFixed(1)}`,
     ).join(' ');
   const shown = timeline.times[index] ?? 0;
+  // Preserve irregular output spacing at an average display rate of 600 ms per frame.
+  const times = timeline.times;
+  const meanStep = ((times.at(-1) ?? 0) - (times[0] ?? 0)) / Math.max(1, times.length - 1);
+  const nextStep = (times[index + 1] ?? shown) - shown;
   return (
     <div className="simulation-timeline">
       <ResultTimelineControls
         count={timeline.fields.length}
         index={index}
         seek={(i) => setField(timeline.fields[i]!)}
+        interval={meanStep > 0 && nextStep > 0 ? (600 * nextStep) / meanStep : 600}
         axis={'Time ' + transientTime(shown)}
         label="Result time"
       />

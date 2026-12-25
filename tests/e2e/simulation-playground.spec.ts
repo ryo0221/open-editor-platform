@@ -2687,7 +2687,17 @@ for (const reject of [false, true])
       const scrub = panel.getByLabel('材料配置の反復');
       await expect(scrub).toHaveValue('0');
       await scrub.press('End');
-      await expect(panel.getByRole('img', { name: '反復密度の等値面' })).toBeVisible();
+      const dialog = page.getByRole('dialog', { name: '材料配置の履歴' });
+      for (let i = 0; i <= Number(await scrub.getAttribute('max')); i++) {
+        await scrub.fill(String(i));
+        await expect(dialog).toHaveAttribute('data-step', String(i));
+        if (await dialog.locator('canvas').count())
+          await expect
+            .poll(async () => (await viewportPixels(dialog.locator('canvas'))).count)
+            .toBeGreaterThan(3000);
+        await page.screenshot({ path: test.info().outputPath('simp-' + i + '.png') });
+      }
+      await expect(dialog.locator('canvas')).toBeVisible();
       await scrub.scrollIntoViewIfNeeded();
       await page.screenshot({ path: test.info().outputPath('simp-history.png') });
       await panel.getByRole('button', { name: '再構成候補に戻る' }).click();
@@ -4827,6 +4837,17 @@ for (const conformal of ['chain', true, false])
             await view.getByLabel(/荷重段階/).press('ArrowLeft');
             await view.getByRole('img', { name: '母材の節点損傷分布' }).scrollIntoViewIfNeeded();
             await view.screenshot({ path: test.info().outputPath('bulk.png') });
+            await view.getByText('母材損傷を3Dで確認').click();
+            const modal = page.getByRole('dialog', { name: '母材き裂' });
+            for (const k of [0, Math.floor(travel.length / 2), travel.length - 1]) {
+              await modal.getByLabel('母材荷重段階').fill(String(k));
+              await expect(modal).toContainText('反力 ' + data.history[k].reactionN.toPrecision(6) + ' N');
+              await expect
+                .poll(async () => (await viewportPixels(modal.locator('canvas'))).count)
+                .toBeGreaterThan(300);
+              await page.screenshot({ path: test.info().outputPath('bulk-' + k + '.png') });
+            }
+            await page.keyboard.press('Escape');
             return;
           }
           config.interfaces[0] = {
@@ -4905,6 +4926,7 @@ for (const conformal of ['chain', true, false])
             expect(Math.abs(again.force[0] / initial.force[0] - 1)).toBeLessThan(0.001);
             expect(Math.abs(open.backwardFrictionWork / open.frictionWork - 1)).toBeLessThan(0.02);
           }
+          await view.getByText('基準配置の投影図を照合').click();
           const plot = view.getByRole('img', { name: '界面節点の等角投影' });
           for (const [j, state] of [initial, stick, partial, edge, open, again].entries()) {
             const ids: number[] = state.masterTriangles;
@@ -4936,6 +4958,43 @@ for (const conformal of ['chain', true, false])
             .evaluate((el) => el.scrollIntoView({ block: 'center' }));
           await page.screenshot({ path: test.info().outputPath('interface.png') });
           await view.screenshot({ path: test.info().outputPath('slide.png') });
+          await view.getByText('界面履歴を3Dで確認').click();
+          const dialog = page.getByRole('dialog', { name: '摩擦接触' });
+          for (let j = 0; j < 6; j++) {
+            const k = (j + 1) * config.substeps - 1;
+            await dialog.getByLabel('履歴の増分').fill(String(k));
+            await expect(dialog).toHaveAttribute('data-step', String(k));
+            const step = output.history[k];
+            expect(step.positions).toHaveLength(output.points.length);
+            await expect(dialog).toContainText(
+              '対応なし ' +
+                step.masterTriangles.filter((n: number) => n < 0).length +
+                ' / ' +
+                output.points.length,
+            );
+            await expect
+              .poll(async () => (await viewportPixels(dialog.locator('canvas'))).count)
+              .toBeGreaterThan(300);
+            await page.screenshot({ path: test.info().outputPath('contact-' + j + '.png') });
+            const download = page.waitForEvent('download');
+            await dialog.getByText('表示フレームJSON').click();
+            const snapshot = JSON.parse(
+              await (
+                await import('node:fs/promises')
+              ).readFile(await (await download).path(), 'utf8'),
+            );
+            expect(snapshot.index).toBe(k);
+            expect(snapshot.frame.samples.points).toEqual(step.positions);
+            expect(snapshot.frame.partner.vertices).toEqual(step.master);
+            expect(snapshot.frame.samples.values.filter((n: number) => n === 0)).toHaveLength(
+              [0, 0, 100, 146, 150, 0][j],
+            );
+          }
+          await dialog.getByRole('button', { name: '面圧' }).click();
+          await expect(dialog).toContainText('面圧 MPa');
+          await page.screenshot({ path: test.info().outputPath('pressure.png') });
+          await page.keyboard.press('Escape');
+          await expect(dialog).toHaveCount(0);
           if (process.env.CAD_FRONT_CHECK) {
             delete config.release;
             config.substeps = 1;
@@ -4967,6 +5026,24 @@ for (const conformal of ['chain', true, false])
             expect(crack.forceControl.machine.negativeInterval).not.toBeNull();
             await view.getByRole('slider').press('ArrowRight');
             await view.getByRole('slider').press('ArrowRight');
+            await view.getByText('界面履歴を3Dで確認').click();
+            const growth = page.getByRole('dialog', { name: '界面損傷' });
+            for (const k of [0, 2, crack.history.length - 1]) {
+              await growth.getByLabel('履歴の増分').fill(String(k));
+              await expect(growth).toContainText(
+                crack.history[k].growthArea.toPrecision(5) + ' mm²',
+              );
+              await expect
+                .poll(async () => (await viewportPixels(growth.locator('canvas'))).count)
+                .toBeGreaterThan(500);
+              expect(
+                await page
+                  .locator('dialog[open] .cae-legend')
+                  .evaluate((el) => el.scrollWidth <= el.clientWidth),
+              ).toBe(true);
+              await page.screenshot({ path: test.info().outputPath('crack-' + k + '.png') });
+            }
+            await page.keyboard.press('Escape');
             await view.screenshot({ path: test.info().outputPath('work.png') });
           }
           return;
@@ -5075,6 +5152,8 @@ for (const conformal of ['chain', true, false])
           );
           expect(history.history).toHaveLength(3);
           await writeFile(test.info().outputPath('assembly.json'), JSON.stringify(history));
+          if (!(await panel.getByRole('img', { name: '界面節点の等角投影' }).isVisible()))
+            await panel.getByText('基準配置の投影図を照合').click();
           await panel.getByRole('img', { name: '界面節点の等角投影' }).scrollIntoViewIfNeeded();
           await page.screenshot({ path: test.info().outputPath('assembly.png') });
           if (process.env.CAD_SWEEP_CHECK) {
@@ -5114,6 +5193,8 @@ for (const conformal of ['chain', true, false])
                 expect(Math.abs(historyFile.history[2].force[0])).toBeLessThan(0.0001);
                 expect(historyFile.history[3].force[0]).toBeLessThan(0);
               }
+              if (!(await panel.getByRole('img', { name: '界面節点の等角投影' }).isVisible()))
+                await panel.getByText('基準配置の投影図を照合').click();
               await panel.getByRole('img', { name: '界面節点の等角投影' }).scrollIntoViewIfNeeded();
               await page.screenshot({ path: test.info().outputPath(mode + '.png') });
             }
@@ -6327,6 +6408,18 @@ for (const [name, lower, upper] of [
       const data = JSON.parse(decodeURIComponent(url!.split(',')[1]!));
       await writeFile(test.info().outputPath(name + '-' + value + '.json'), JSON.stringify(data));
       await view.screenshot({ path: test.info().outputPath(name + '-' + value + '.png') });
+      await view.getByText('肉厚保証域を3Dで確認').click();
+      const wall = page.getByRole('dialog', { name: '肉厚検査' });
+      await expect(wall).toContainText(value === lower ? '○ 条件付き保証域' : '× 肉厚不足の標本');
+      await expect(wall.locator('canvas')).toBeVisible();
+      await expect
+        .poll(async () => (await viewportPixels(wall.locator('canvas'))).count)
+        .toBeGreaterThan(50);
+      await page.screenshot({
+        path: test.info().outputPath(value === lower ? 'certified.png' : 'thin.png'),
+      });
+      await page.keyboard.press('Escape');
+      await expect(wall).toHaveCount(0);
       if (value === lower) {
         expect(data.status).toBe('conditional');
         expect(data.proof.guardedTrimJoins).toBeGreaterThan(0);

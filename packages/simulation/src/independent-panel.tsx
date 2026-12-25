@@ -1,6 +1,6 @@
 import { safetyText } from './result-inspection';
 import { ResultWorkspace, type StudyFrame } from './result-workspace';
-import { WallPanel } from './wall-panel';
+import { WallPanel, type WallSummary } from './wall-panel';
 import { InterfaceControl } from './interface-control';
 import { AssemblyPanel } from './assembly-panel';
 import { CadControl } from './cad-control';
@@ -22,6 +22,7 @@ export function IndependentPanel({
   study: SimulationStaticStudy;
 }) {
   const reviewButton = useRef<HTMLButtonElement>(null);
+  const [wall, updateWall] = useState<WallSummary>();
   const [review, openReview] = useState(false);
   const [values, set] = useState<Allowables>({
     yieldMPa: 0,
@@ -74,6 +75,7 @@ export function IndependentPanel({
     if (blocked || job.current) return;
     openReview(false);
     setRun(undefined);
+    updateWall(undefined);
     message('解析中');
     let current: typeof job.current | ReturnType<SimulationRunner['run']>;
     try {
@@ -126,12 +128,13 @@ export function IndependentPanel({
   const append = (
     title: string,
     source: StudyRun['displaySource'],
-    assessment: Omit<NonNullable<typeof base>, 'comparisons'>,
+    assessment: Omit<NonNullable<typeof base>, 'comparisons' | 'balanced' | 'balanceError'>,
     trial = false,
   ) => {
     const level = assessment?.levels.at(-1);
     const audit = level?.boundaryAudit;
     if (
+      (trial && !frames.length) ||
       !assessment ||
       assessment.display.provenance !== 'solver' ||
       !source ||
@@ -173,6 +176,13 @@ export function IndependentPanel({
         ),
       ),
       hold: assessment.holds,
+      factors: [assessment.yield, assessment.brittle].map((c) =>
+        !assessment.holds.length &&
+        !/synthetic|合成/i.test(assessment.values.source) &&
+        ['指定基準内', '指定基準未達'].includes(c.result)
+          ? (c.factor ?? undefined)
+          : undefined,
+      ),
       sensitivity: trial,
       heldModes: [
         ...(assessment.yield.result === '判定保留' ? ['降伏'] : []),
@@ -190,6 +200,8 @@ export function IndependentPanel({
   };
   if (run && base) {
     append('基準', run.displaySource, base);
+    if (base.balanced)
+      append('体積補償 0.3 mm', run.balancedTrial?.displaySource, base.balanced, true);
     for (const row of base.comparisons ?? []) {
       const trial = run.boundaryTrials?.find(
         (t) => t.limit === row.limit && !!t.shear === !!row.shear,
@@ -206,6 +218,7 @@ export function IndependentPanel({
   return (
     <details className="simulation-strength-study">
       <summary>現在の条件で独立再メッシュ・安全率</summary>
+      {base?.balanceError && <p>{base.balanceError}</p>}
       {base && run?.displayInputHash && frames.length === 0 && (
         <p>表面分布は未取得、または解析条件と一致しません。</p>
       )}
@@ -220,6 +233,11 @@ export function IndependentPanel({
             (frames.length > 1 ? '境界変更の影響' : study.name) + ' · ' + (material?.name ?? '')
           }
           frames={frames}
+          wall={
+            wall && !doc.bodies?.length && run?.builds.kernel === 'STEP ' + wall.stepHash
+              ? wall
+              : undefined
+          }
           close={() => {
             openReview(false);
             reviewButton.current?.focus({ preventScroll: true });
@@ -352,6 +370,7 @@ export function IndependentPanel({
         <WallPanel
           key={'wall-' + JSON.stringify([doc.source, doc.bodies])}
           bodies={[doc.source.bodyId, ...(doc.bodies ?? []).map((part) => part.bodyId)]}
+          onSummary={updateWall}
           run={runner.wallCheck}
         />
       )}

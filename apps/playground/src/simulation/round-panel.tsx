@@ -1,3 +1,4 @@
+import { HistoryView } from '@editor-platform/simulation';
 import { useEffect, useRef, useState } from 'react';
 import type { FacetShell } from '@editor-platform/cad-core';
 import { ShellPreview } from './shell-preview';
@@ -58,6 +59,7 @@ export function RoundPanel({
   protectedFaces: number[];
   designVolume: number;
 }) {
+  const [inspect, show] = useState(false);
   const [radius, setRadius] = useState(1),
     [refit, setRefit] = useState(false),
     [busy, setBusy] = useState(false),
@@ -247,6 +249,61 @@ export function RoundPanel({
                 ))}
               </select>
             </label>
+          )}
+          <button type="button" onClick={() => show(true)}>
+            隅Rの不足位置を3Dで確認
+          </button>
+          {inspect && (
+            <HistoryView
+              title="隅R検査"
+              domain={shell.vertices}
+              index={0}
+              count={1}
+              axis="候補"
+              seek={() => {}}
+              close={() => show(false)}
+              controls={
+                options.length > 1 && (
+                  <select
+                    aria-label="不足候補"
+                    value={location}
+                    onChange={(e) => choose(+e.target.value)}
+                  >
+                    {options.map((_, i) => (
+                      <option key={i} value={i}>
+                        候補 {i + 1}
+                      </option>
+                    ))}
+                  </select>
+                )
+              }
+              frame={{
+                title: '× 隅Rの干渉候補',
+                surface: shell,
+                partner: highlight,
+                note: '元形状 · 位置は検査標本。全域の保証なし',
+                radius: Math.max(0.03, radius * 0.22),
+                value: '不足 ' + selected.shortageMm.toPrecision(5) + ' mm',
+                samples: {
+                  points: [selected.pointMm, selected.trimPointMm ?? selected.faceCenterMm],
+                  values: [0, 1],
+                  classes: [
+                    { label: '不足位置', color: [1, 0, 0] },
+                    { label: selected.trimPointMm ? '境界' : '面中心', color: [0, 0.3, 1] },
+                  ],
+                },
+              }}
+            >
+              <p>
+                ボディ {selected.bodyIndex == null ? '—' : selected.bodyIndex + 1} · 面{' '}
+                {selected.faceIndex == null ? '—' : selected.faceIndex + 1}
+              </p>
+              <p>位置 {selected.pointMm.join(' / ')} mm</p>
+              <p>
+                不確かさ{' '}
+                {selected.uncertaintyMm == null ? '未評価' : selected.uncertaintyMm + ' mm'}
+              </p>
+            </HistoryView>
           )}
           <ShellPreview
             shell={shell}

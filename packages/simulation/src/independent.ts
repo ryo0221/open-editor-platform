@@ -78,6 +78,8 @@ function evaluate(
         studyId: study.id,
         frameId: sampling.frameId,
         location: sampling.location,
+        sampleMap: sampling.sampleMap,
+        original: sampling.original,
         coordinates: 'world-mm',
         fields: surface.scalars.map(({ id, label, unit }) => ({ id, label, unit })),
       }
@@ -468,5 +470,25 @@ export function independentAssessment(
       return { limit, shear, error: '基準解が未確定またはメッシュ不一致', levels: trial.levels };
     return { limit, shear, assessment: evaluate(doc, study, trial, values, run) };
   });
-  return { ...base, comparisons };
+  const trial = run.balancedTrial;
+  const balanced =
+    trial &&
+    !base.holds.length &&
+    trial.levels.length === run.levels.length &&
+    trial.levels.every(
+      (l, i) =>
+        l.boundaryAudit?.limit === 0.3 &&
+        !!l.boundaryAudit.originalMesh &&
+        l.boundaryAudit.originalMesh === run.levels[i]?.boundaryAudit?.referenceHash,
+    )
+      ? evaluate(doc, study, trial, values, run)
+      : undefined;
+  return {
+    ...base,
+    comparisons,
+    balanced,
+    balanceError:
+      run.balanceError ??
+      (trial && !balanced ? '体積補償は基準解未確定またはメッシュ不一致' : undefined),
+  };
 }

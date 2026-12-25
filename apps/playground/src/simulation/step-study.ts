@@ -229,6 +229,8 @@ export async function solveStep(
     });
   }
   const limits = compare ? [0, 0.1, 0.3, 0.05, 0.3] : [0];
+  const balancedView = compare && !joint && !stepped && collar === undefined;
+  if (balancedView) limits.push(0.3);
   const series = limits.map((): RunLevel[] => []);
   const surfaces = new Map<RunLevel[], ResultSource>();
   const failures = new Map<number, string>();
@@ -245,6 +247,7 @@ export async function solveStep(
       body: JSON.stringify({
         bytes,
         displaySurface: !joint && !stepped && level === sizes.length - 1,
+        balancedView,
         displayLimit: Math.max(...limits),
         refineFixedRim,
         sweepX,
@@ -271,7 +274,11 @@ export async function solveStep(
     if (stepped && base.displacementOrder !== 3) throw Error('変位近似次数の照合に失敗');
     if (collar !== undefined && base.collar !== collar) throw Error('支持条件の照合に失敗');
     for (const [index, limit] of limits.entries()) {
-      const r = index === 0 ? base : base.trials?.[index - 1];
+      const r = index === 0 ? base : index === 5 ? base.balancedTrial : base.trials?.[index - 1];
+      if (index === 5 && !r?.balanced) {
+        failures.set(index, '体積補償の結果未取得');
+        continue;
+      }
       if (!r || r.limit !== limit || (index > 0 && r.shear !== (index === 4)))
         throw Error('境界条件の不一致');
       if (index && r.error) {
@@ -346,7 +353,20 @@ export async function solveStep(
         (limit === 0 || limit === Math.max(...limits))
       ) {
         const shown = stepSurface(r.surface, r.mesh);
-        if (shown) surfaces.set(levels, shown);
+        if (shown) {
+          if (
+            shown.sampling &&
+            typeof r.surface.sampleMap === 'string' &&
+            /^[0-9a-f]{64}$/.test(r.surface.sampleMap)
+          ) {
+            Object.assign(shown.sampling, {
+              original: r.original,
+              sampleMap: r.surface.sampleMap,
+              input: displayInputHash,
+            });
+          }
+          surfaces.set(levels, shown);
+        }
       }
       levels.push({
         settings: { ...settings, facetToleranceMm: limit },
@@ -440,12 +460,16 @@ export async function solveStep(
   const result = makeRun(series[0]!);
   if (compare)
     result.boundaryTrials = limits
-      .slice(1)
+      .slice(1, 5)
       .map((limit, i) =>
         failures.has(i + 1)
           ? { limit, shear: i === 3, error: failures.get(i + 1), contact: contacts.get(i + 1) }
           : { limit, shear: i === 3, run: makeRun(series[i + 1]!) },
       );
+  if (balancedView) {
+    if (failures.has(5)) result.balanceError = failures.get(5);
+    else result.balancedTrial = makeRun(series[5]!);
+  }
   signal.throwIfAborted();
   return result;
 }

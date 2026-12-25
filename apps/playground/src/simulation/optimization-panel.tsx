@@ -27,7 +27,7 @@ import {
   type OptimizationStudy,
 } from '@editor-platform/simulation-core';
 import {
-  ResultTimelineControls,
+  HistoryView,
   recordRunOp,
   type StudyRunMessage,
   type StudyRunRequest,
@@ -99,31 +99,28 @@ function MaterialHistory({ field }: { field: NonNullable<Done['topology']> }) {
     <>
       {sample ? (
         <>
-          <ResultTimelineControls
+          <HistoryView
+            title="材料配置の履歴"
+            domain={frames.flatMap((f) => f.shell?.vertices ?? [])}
+            frame={{
+              title: 'SIMP · 反復 ' + sample.step,
+              value: 'コンプライアンス ' + field.history[sample.step].toPrecision(5) + ' N·mm',
+              note: '密度しきい値 ' + field.options.threshold + ' · 反復等値面（採用対象外）',
+              surface: sample.shell,
+            }}
             count={frames.length}
             index={at!}
             seek={seek}
-            axis={'SIMP 反復 ' + sample.step}
-            label="材料配置の反復"
-          />
-          <p>
-            反復0～{field.history.length - 1} · {field.stride}反復ごとと最終 · 密度しきい値{' '}
-            {field.options.threshold} · コンプライアンス {field.history[sample.step].toPrecision(5)}{' '}
-            N·mm
-          </p>
-          {sample.shell ? (
-            <ShellPreview
-              shell={sample.shell}
-              label="反復密度の等値面"
-              domain={frames.flatMap((f) => (f.shell ? [f.shell] : []))}
-            />
-          ) : (
-            <p>等値面未取得（抽出不可または保存上限）</p>
-          )}
-          <button type="button" onClick={() => seek(undefined)}>
-            再構成候補に戻る
-          </button>
-          <p>反復の参考表示。採用対象は最終再構成候補のみです。</p>
+            axis="材料配置の反復"
+            close={() => seek(undefined)}
+          >
+            <p>
+              反復0～{field.history.length - 1} · {field.stride}反復ごとと最終
+            </p>
+            <button type="button" onClick={() => seek(undefined)}>
+              再構成候補に戻る
+            </button>
+          </HistoryView>
         </>
       ) : (
         <>

@@ -178,6 +178,20 @@ export async function inspectWorkspace(
   await slider.fill('10');
   await expect(view).toContainText('表示用補間 50%');
   await page.screenshot({ path: info.outputPath('11-half.png') });
+  const download = page.waitForEvent('download');
+  await view.getByText('表示フレームJSON').click();
+  const { readFile } = await import('node:fs/promises');
+  const saved = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+  expect(saved.index).toBe(10);
+  expect(saved.frame.fraction).toBe(0.5);
+  expect(saved.frame.mesh).toBe(trial.boundaryAudit.referenceHash);
+  expect(Math.max(...saved.frame.finalMagnitude)).toBeCloseTo(trial.metrics['max-displacement'], 10);
+  if (process.env.CAD_CAPTURE_STEP) {
+    const response = JSON.parse(await readFile(info.outputPath('step2.json'), 'utf8'));
+    const raw = response.trials[1].surface;
+    expect(saved.frame.original).toEqual(raw.nodes);
+    expect(saved.frame.finalDisplacement).toEqual(raw.displacement);
+  }
   await slider.press('End');
   await expect(view).toContainText('表示用補間 100%');
   expect((await viewportPixels(canvas)).edge).toBeGreaterThan(2);
@@ -190,7 +204,7 @@ export async function inspectWorkspace(
   await field.selectOption('split');
   const pair = view.locator('.simulation-viewport');
   await expect(pair).toHaveCount(2);
-  await expect(view).toContainText('局所差は未評価');
+  await checkDelta(false);
   await expect(view).toContainText(
     (trial.metrics['max-von-mises'] - base.metrics['max-von-mises']).toPrecision(4),
   );
@@ -207,6 +221,42 @@ export async function inspectWorkspace(
   await field.selectOption('overlay');
   await expect(pair).toHaveCount(1);
   await page.screenshot({ path: info.outputPath('14-overlay.png') });
+  async function checkDelta(balanced: boolean) {
+    const label = view.locator('[data-delta]');
+    await expect(label).toBeVisible();
+    if (!process.env.CAD_CAPTURE_STEP) return;
+    const { readFile } = await import('node:fs/promises');
+    const raw = JSON.parse(await readFile(info.outputPath('step2.json'), 'utf8'));
+    const trial = balanced ? raw.balancedTrial : raw.trials[1];
+    await expect(view).toHaveAttribute('data-mesh', trial.mesh);
+    expect(trial.original).toBe(raw.mesh);
+    expect(trial.surface.sampleMap).toBe(raw.surface.sampleMap);
+    const a: number[] = raw.surface.mises;
+    const delta = a
+      .map((n, i) => trial.surface.mises[i] - n)
+      .reduce((x, y) => (Math.abs(x) >= Math.abs(y) ? x : y));
+    expect(Number(await label.getAttribute('data-delta'))).toBeCloseTo(delta, 10);
+  }
+  await field.selectOption('difference');
+  await expect(view.locator('.cae-legend')).toContainText('B−A');
+  await checkDelta(false);
+  await page.screenshot({ path: info.outputPath('17-delta.png') });
+  await view.getByLabel('比較先 B').selectOption('1');
+  await expect(view.locator('.cae-deltas')).toContainText('体積補償');
+  await checkDelta(true);
+  await page.screenshot({ path: info.outputPath('18-balanced.png') });
+  await field.selectOption('split');
+  await expect(pair).toHaveCount(2);
+  await page.screenshot({ path: info.outputPath('19-balanced-pair.png') });
+  await view.getByLabel('比較先 B').selectOption('2');
+  await field.selectOption('safety');
+  await expect(view.locator('.cae-legend')).toContainText('判定保留');
+  await expect(pin).toBeHidden();
+  await page.screenshot({ path: info.outputPath('20-safety.png') });
+  const position = await camera.getAttribute('data-view-position');
+  await field.selectOption('wall');
+  await expect(view.locator('.cae-legend')).toContainText('肉厚場なし');
+  await expect(camera).toHaveAttribute('data-view-position', position!);
   await field.selectOption('principal-1');
   await view.locator('summary').filter({ hasText: '最大位置' }).click();
   await view.getByRole('button', { name: /表面最小/ }).click();
