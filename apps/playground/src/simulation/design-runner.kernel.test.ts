@@ -46,8 +46,8 @@ import {
  * #306 (execution-design.md §5.4): the bracket's design run on the real kernel, Netgen and the
  * solver. The first generation is the fixture's initial bracket: it is solved, verified and does
  * not meet the requirement, with the values of a run by hand under the same conditions. The
- * other two stop at the mesh quality check, and are recorded so. A candidate that passes is not
- * shown here yet: see the verification record (the bracket's meshing is an open point).
+ * second stops at the mesh quality check and the third is held (its mesh levels disagree); both
+ * are recorded so. A passing candidate is shown by the demo test below (#310).
  */
 const root = path.resolve(__dirname, '../../../..');
 const kernel = process.env.CAD_OCCT_DIST ?? path.join(root, 'work/cad-kernel');
@@ -178,18 +178,28 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
     const last = byHand.levels.at(-1)!.metrics;
     expect(g0.measures['max-displacement'].value).toBe(last['max-displacement']);
     expect(g0.measures['max-von-mises'].value).toBe(last['max-von-mises']);
-    // G1 and G2: Netgen leaves an element below the quality limit, so the run stops. That is
-    // recorded as it is (no values, the reason kept); nothing is made up and nothing is adopted.
-    for (const id of ['G1', 'G2']) {
-      const e = of(id);
-      expect(e).toMatchObject({
-        status: 'solve-failed',
-        verdict: 'error',
-        reasons: ['mesh-quality'],
-      });
-      expect(Object.values(e.measures).map((m) => m.value)).toEqual([null, null, null, null]);
+    // G1: Netgen leaves an element below the quality limit, more optimisation passes included
+    // (#343), so the run stops. That is recorded as it is (no values, the reason kept).
+    const g1 = of('G1');
+    expect(g1).toMatchObject({
+      status: 'solve-failed',
+      verdict: 'error',
+      reasons: ['mesh-quality'],
+    });
+    expect(Object.values(g1.measures).map((m) => m.value)).toEqual([null, null, null, null]);
+    // G2: its first mesh has such an element too; the mesh made again with more passes has none
+    // (#343), and both levels are solved. They do not agree on the stress, so it is held: the
+    // displacement and the mass are kept, no safety factor is, and it passes nothing.
+    const g2 = of('G2');
+    expect(g2).toMatchObject({ status: 'held', verdict: 'hold' });
+    expect(g2.reasons).toEqual([expect.stringMatching(/^convergence: max-von-mises changed/)]);
+    expect(g2.run?.status).toBe('reference');
+    expect(g2.measures['yield-safety-factor'].value).toBeNull();
+    expect(g2.measures['max-displacement'].value).toBeGreaterThan(0.09);
+    expect(g2.measures['max-displacement'].value).toBeLessThan(0.11);
+    // Nothing is made up and nothing is adopted.
+    for (const id of ['G1', 'G2'])
       expect(adoptableGeneration(record, resolved, id)).toMatchObject({ ok: false });
-    }
     expect(adoptableGeneration(record, resolved, 'G0')).toEqual({
       ok: false,
       reason: 'not-passing',
@@ -292,13 +302,14 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
       geometry: { status: 'ok' },
       proposal: { proposer: 'recorded', predicted: { 'yield-safety-factor': 3 } },
     });
-    // What the proposer predicted is not a result: the evaluation is the solver's, and here it
-    // stopped at the mesh quality check, so G1 has no values and passes nothing.
+    // What the proposer predicted is not a result: the evaluation is the solver's. Here the two
+    // mesh levels do not agree on the stress, so G1 is held: no safety factor, and it passes
+    // nothing.
     expect(currentEvaluation(record, resolved, 'G0')).toMatchObject({ verdict: 'fail' });
-    expect(currentEvaluation(record, resolved, 'G1')).toMatchObject({
-      status: 'solve-failed',
-      reasons: ['mesh-quality'],
-    });
+    const e1 = currentEvaluation(record, resolved, 'G1')!;
+    expect(e1).toMatchObject({ status: 'held', verdict: 'hold' });
+    expect(e1.reasons).toEqual([expect.stringMatching(/^convergence: max-von-mises changed/)]);
+    expect(e1.measures['yield-safety-factor'].value).toBeNull();
     expect(recommendDesign(record, resolved)).toEqual({ generationId: null, reason: 'no-passing' });
   }, 1_200_000);
   // #310: the integration demo on the real kernel, Netgen and the solver, with the rule proposer
@@ -386,12 +397,16 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
       9,
     );
     expect(value('G1', 'mass')).toBeGreaterThan(value('G0', 'mass'));
-    // G2 and G3, the lighter proposals from G1: the mesh quality check stops them. No value is
-    // made up for them, and after two generations without a better one the loop stops.
-    for (const id of ['G2', 'G3']) {
-      expect(of(id)).toMatchObject({ status: 'solve-failed', reasons: ['mesh-quality'] });
-      expect(Object.values(of(id).measures).map((m) => m.value)).toEqual([null, null, null, null]);
-    }
+    // G2 and G3, the lighter proposals from G1. G2's two mesh levels do not agree on the stress:
+    // held, without a safety factor. G3 stops at the mesh quality check, with no value made up.
+    // Neither is better than G1, and after two such generations the loop stops.
+    expect(of('G2')).toMatchObject({ status: 'held', verdict: 'hold' });
+    expect(of('G2').reasons).toEqual([
+      expect.stringMatching(/^convergence: max-von-mises changed/),
+    ]);
+    expect(of('G2').measures['yield-safety-factor'].value).toBeNull();
+    expect(of('G3')).toMatchObject({ status: 'solve-failed', reasons: ['mesh-quality'] });
+    expect(Object.values(of('G3').measures).map((m) => m.value)).toEqual([null, null, null, null]);
     // A generation by hand whose two mesh levels do not agree: held, with the reason, not passed.
     record = await addInspectedGeneration(
       record,
