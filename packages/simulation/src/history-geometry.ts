@@ -14,6 +14,10 @@ export const states: ResultClass[] = [
   { label: '接合', color: [0.06, 0.36, 0.79] },
   { label: '前縁', color: [1, 0, 0.46] },
 ];
+export function classColor(c: ResultClass) {
+  return 'rgb(' + c.color.map((x) => Math.round(x * 255)).join(',') + ')';
+}
+
 export type Samples = {
   points: number[][];
   values: number[];
@@ -103,9 +107,11 @@ export function stateAt(row: InterfaceStep, i: number, seed?: boolean[]) {
   if (seed?.[i]) return 4;
   if (row.damage[i] >= 1) return 6;
   if (row.damage[i] > 0) return 5;
-  if (row.masterTriangles && row.normalMPa[i] === 0) return 1;
-  if (row.slip[i]) return 3;
-  if (row.normalMPa[i] < 0) return 2;
+  // An intact cohesive spring carries tensile traction across a positive
+  // opening. Only an unloaded opening represents a traction-free gap.
+  const traction = row.normalMPa[i];
+  if (traction > 0) return 7;
+  if (traction < 0) return row.slip[i] ? 3 : 2;
   return row.opening[i] > 0 || row.masterTriangles ? 1 : 7;
 }
 

@@ -4,7 +4,13 @@ import { useResultCamera } from './use-result-camera';
 import { sharedViews } from './design-view';
 import { resultDisplay, resultGradient, type ResultSource } from './results';
 import { FrameDownload, ResultTimelineControls } from './result-timeline';
-import { historySource, pointSource, type Geometry, type Samples } from './history-geometry';
+import {
+  classColor,
+  historySource,
+  pointSource,
+  type Geometry,
+  type Samples,
+} from './history-geometry';
 import './result-workspace.css';
 const marks: never[] = [];
 export interface SceneFrame {
@@ -130,7 +136,7 @@ export function HistoryView({
               <span key={i}>
                 <i
                   style={{
-                    background: 'rgb(' + c.color.map((x) => Math.round(x * 255)).join(',') + ')',
+                    background: classColor(c),
                   }}
                 />
                 {c.label}{' '}

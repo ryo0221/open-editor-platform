@@ -4985,7 +4985,7 @@ for (const conformal of ['chain', true, false])
               .evaluateAll((nodes) =>
                 nodes.map((node) => [
                   Number(node.getAttribute('data-master-triangle')),
-                  node.getAttribute('fill') === '#161e33',
+                  node.getAttribute('fill') === 'rgb(43,36,158)',
                   node.textContent?.includes('対応面なし・圧力未評価'),
                 ]),
               );
@@ -5122,9 +5122,25 @@ for (const conformal of ['chain', true, false])
             expect(crack.forceControl.unstableFractureN).toBeNull();
             expect(crack.forceControl.machine.negativeInterval).not.toBeNull();
             await view.getByRole('slider').press('ArrowRight');
-            await view.getByRole('slider').press('ArrowRight');
+            const tension = crack.history[1];
+            const bonded = tension.normalMPa.flatMap((p: number, i: number) =>
+              p > 0 && tension.opening[i] > 0 && tension.damage[i] === 0 ? [i] : [],
+            );
+            expect(bonded.length).toBeGreaterThan(0);
+            for (const i of bonded) {
+              await expect(
+                view.locator('svg[aria-label="界面節点の等角投影"] circle').nth(i),
+              ).toContainText('接合 ·');
+            }
             await view.getByText('界面履歴を3Dで確認').click();
             const growth = page.getByRole('dialog', { name: '界面損傷' });
+            await expect(growth).toHaveAttribute('data-step', '1');
+            for (const i of bonded) {
+              await growth.getByLabel('標本番号').fill(String(i + 1));
+              await expect(growth.locator('p').filter({ hasText: ' · 損傷 ' })).toContainText(
+                '接合 ·',
+              );
+            }
             for (const k of [0, 2, crack.history.length - 1]) {
               await growth.getByLabel('履歴の増分').fill(String(k));
               await expect(growth).toContainText(

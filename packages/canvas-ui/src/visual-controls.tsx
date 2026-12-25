@@ -373,6 +373,13 @@ function mixedTypography(items: Drawing[], key: keyof InspectorTypography) {
   const style = items[0].typography ?? {};
   return items.some((item) => item.typography?.[key] !== style[key]);
 }
+const geometryLabels = {
+  x: 'Element x',
+  y: 'Element y',
+  width: 'Element width',
+  height: 'Element height',
+} as const;
+
 function GeometrySection(props: {
   items: Drawing[];
   ratio: boolean;
@@ -390,7 +397,7 @@ function GeometrySection(props: {
         {(['x', 'y', 'width', 'height'] as const).map((k) => (
           <CommitInput
             key={k}
-            label={`Element ${k}`}
+            label={geometryLabels[k]}
             type="number"
             min={k === 'width' || k === 'height' ? 1 : undefined}
             value={
@@ -422,10 +429,9 @@ function GeometrySection(props: {
         onCommit={(v) => props.onPatch({ rotation: Number(v) % 360 })}
       />
       <p className="hint">
-        <T>
-          Coordinates and dimensions in px. Positive sizes; negative positions allowed. Blank or
-          invalid numbers are cancelled.
-        </T>
+        {t(
+          'Coordinates and dimensions in px. Positive sizes; negative positions allowed. Blank or invalid numbers are cancelled.',
+        )}
       </p>
     </Section>
   );

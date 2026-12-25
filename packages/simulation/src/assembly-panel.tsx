@@ -1,5 +1,5 @@
 import { HistoryView } from './history-view';
-import { contactPhase, stateAt, states } from './history-geometry';
+import { classColor, contactPhase, stateAt, states } from './history-geometry';
 import { ResultTimelineControls } from './result-timeline';
 import { useState, useRef, useEffect } from 'react';
 import { PressureSurface, type PressurePatch } from './pressure-surface';
@@ -425,6 +425,10 @@ export function AssemblyPanel({
     return [(u - v) * 0.707, (u + v - 2 * z) * 0.408];
   };
   const points = result?.points.map(project) ?? [];
+  const codes =
+    row?.normalMPa && row.opening && row.damage && row.slip
+      ? row.normalMPa.map((_, i) => stateAt(row, i, result?.initialDamage))
+      : [];
   const xs = points.map((p) => p[0]),
     ys = points.map((p) => p[1]);
   const left = Math.min(...xs),
@@ -603,8 +607,7 @@ export function AssemblyPanel({
               row.normalMPa?.filter((p, i) => p === 0 && (row.masterTriangles?.[i] ?? 0) >= 0)
                 .length
             }{' '}
-            点が法線応力ゼロ · 滑り{' '}
-            {row.slip?.filter((v, i) => v && (row.masterTriangles?.[i] ?? 0) >= 0).length} 点
+            点が法線応力ゼロ · 滑り {row.slip ? codes.filter((code) => code === 3).length : '—'} 点
           </p>
           <p>
             駆動力 {row.force.map((x) => x.toFixed(3)).join(' / ')} N · 進展面積{' '}
@@ -684,30 +687,18 @@ export function AssemblyPanel({
               viewBox="0 0 300 170"
               style={{ width: '100%', background: '#f1f5f9' }}
             >
-              {points.map(([x, y], i) => (
+              {codes.map((code, i) => (
                 <circle
                   key={i}
                   data-master-triangle={row.masterTriangles?.[i]}
-                  cx={5 + (x - left) * scale}
-                  cy={5 + (y - top) * scale}
+                  cx={5 + (points[i][0] - left) * scale}
+                  cy={5 + (points[i][1] - top) * scale}
                   r="3"
-                  fill={
-                    row.masterTriangles?.[i] === -1
-                      ? '#161e33'
-                      : row.damage[i] >= 1
-                        ? '#b91c1c'
-                        : row.damage[i] > 0
-                          ? '#e98010'
-                          : row.slip[i]
-                            ? '#9333ea'
-                            : row.opening[i] > 0 && row.normalMPa[i] === 0
-                              ? '#64748b'
-                              : '#0369a1'
-                  }
+                  fill={classColor(states[code])}
                 >
                   <title>
-                    {result.points[i].join(', ')} mm ·{' '}
-                    {row.masterTriangles?.[i] === -1
+                    {result.points[i].join(', ')} mm · {states[code].label} ·{' '}
+                    {code === 0
                       ? '対応面なし・圧力未評価'
                       : (row.masterTriangles
                           ? '相手三角形 ' + row.masterTriangles[i] + ' · '
@@ -731,8 +722,16 @@ export function AssemblyPanel({
               ))}
             </svg>
             <p>
-              青 接着・固着、紫 滑り、灰 開口、濃紺 対応面なし、橙 損傷、赤 破断、黒線
-              完全剥離の推定前縁。界面以外は表示対象外。
+              {codes.length === 0 && '界面標本なし。'}
+              {states.map(
+                (state, code) =>
+                  codes.includes(code) && (
+                    <span key={code}>
+                      <span style={{ color: classColor(state) }}>●</span> {state.label}{' '}
+                    </span>
+                  ),
+              )}
+              黒線は完全剥離の推定前縁。界面以外は表示対象外。
             </p>
           </details>
           <a

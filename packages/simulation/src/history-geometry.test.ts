@@ -70,3 +70,29 @@ it('identifies recontact by pressure history even when the projected face does n
     expect(contactPhase([prior, press], 1)).toBe('押付け・固着');
   expect(contactPhase([press, step(0, 0), press], 2)).toBe('押付け・固着');
 });
+
+it.each([
+  ['引張', 5, 0.0005, 0, false, '接合'],
+  ['無負荷', 0, 0, 0, false, '接合'],
+  ['圧縮', -5, -0.0005, 0, false, '固着'],
+  ['圧縮滑り', -5, -0.0005, 0, true, '滑り'],
+  ['離間', 0, 0.0005, 0, false, '離間・圧力ゼロ'],
+  ['部分損傷', 5, 0.0005, 0.4, false, '損傷進行'],
+  ['完全損傷', 0, 0.0005, 1, false, '完全損傷'],
+] as const)('classifies cohesive samples under %s', (_, p, gap, damage, slip, expected) => {
+  const row = { normalMPa: [p], opening: [gap], damage: [damage], slip: [slip], growthArea: 0 };
+  expect(states[stateAt(row, 0)].label).toBe(expected);
+  expect(states[stateAt(row, 0, [true])].label).toBe('初期き裂');
+});
+
+it('does not count tensile opening as a traction-free interval before compression', () => {
+  const step = (p: number) => ({
+    normalMPa: [p],
+    opening: [p < 0 ? -0.001 : 0.001],
+    damage: [0],
+    slip: [false],
+    growthArea: 0,
+  });
+  expect(contactPhase([step(-2), step(5), step(-2)], 2)).toBe('押付け・固着');
+  expect(contactPhase([step(-2), step(0), step(-2)], 2)).toBe('再接触');
+});
