@@ -80,6 +80,45 @@ class Pose(unittest.TestCase):
                 np.add(row["appliedMoment"], row["reactionMoment"]), 0, atol=1e-5
             )
 
+    def test_same_area_concentric_supports(self):
+        # Coplanar disk and annulus share a centroid and area 4*pi.
+        # A groove keeps them separate on the same connected STEP solid.
+        with tempfile.TemporaryDirectory() as temp:
+            g.initialize()
+            try:
+                g.option.setNumber("General.Terminal", 0)
+                occ = g.model.occ
+                body = occ.addCylinder(0, 0, 0, 0, 0, 6, np.sqrt(13))
+                outer = occ.addCylinder(0, 0, 4, 0, 0, 3, 3)
+                inner = occ.addCylinder(0, 0, 4, 0, 0, 3, 2)
+                groove, _ = occ.cut([(3, outer)], [(3, inner)])
+                occ.cut([(3, body)], groove)
+                occ.synchronize()
+                matches = [
+                    t
+                    for _, t in g.model.getEntities(2)
+                    if np.allclose(occ.getCenterOfMass(2, t), [0, 0, 6])
+                    and np.isclose(occ.getMass(2, t), 4 * np.pi)
+                ]
+                self.assertEqual(len(matches), 2)
+                path = Path(temp) / "groove.step"
+                g.write(str(path))
+                data = path.read_bytes()
+            finally:
+                g.finalize()
+        actions = [
+            dict(id="ambiguous", kind="fixed", faces=[[0, 0, 6, 4 * np.pi]]),
+            dict(
+                id="pull",
+                kind="force",
+                value=[0, 0, -100],
+                faces=[[0, 0, 0, 13 * np.pi]],
+            ),
+        ]
+        with self.assertRaises(subprocess.CalledProcessError) as error:
+            solve(data, actions)
+        self.assertIn("missing or ambiguous face", error.exception.stderr)
+
     def test_changed_bore_reselection(self):
         self.check_seat(4.5, False)
 

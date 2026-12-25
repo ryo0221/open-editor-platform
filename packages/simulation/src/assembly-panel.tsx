@@ -373,7 +373,16 @@ export function AssemblyPanel({
         }}
       />
       {msg === '計算中' ? (
-        <button type="button" onClick={() => task.current?.abort()}>
+        <button
+          type="button"
+          onClick={() => {
+            const pending = task.current;
+            task.current = undefined;
+            pending?.abort();
+            reset();
+            set('中止');
+          }}
+        >
           中止
         </button>
       ) : (

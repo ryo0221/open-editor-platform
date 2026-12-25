@@ -3573,6 +3573,43 @@ for (const bore of [false, true])
           doc.studies[0]!.convergence.levels = 4;
         }
       }
+      if (stepped && process.env.CAD_REASSIGN_CHECK) {
+        const fixed = doc.constraints[0]!;
+        const expected = structuredClone([fixed, load]);
+        fixed.targets.splice(1);
+        const old = fixed.targets[0]!.ref;
+        old.hint = { centroid: [13, 16, 8], size: 36 * Math.PI };
+        old.name = [['brep', hash, [13, 16, 8, 36 * Math.PI].map((v) => v.toFixed(7)).join(',')]];
+        const view = await saveEndStudy(page, doc, empty);
+        const item = view.getByRole('listitem', { name: fixed.name, exact: true });
+        await expect(item).toContainText('1 not found on the shown shape');
+        await view.getByText('Find faces by area or centroid').click();
+        const search = view.getByRole('searchbox', { name: 'Face filter (mm² or mm)' });
+        for (const area of [18 * Math.PI, 27 * Math.PI]) {
+          await search.fill(area.toFixed(4).slice(0, -1));
+          await view.getByRole('button', { name: new RegExp(area.toFixed(5) + ' mm²') }).click();
+        }
+        await item.getByRole('button', { name: 'Use selected faces' }).click();
+        await expect(item).toContainText('2 faces');
+        await expect(item).not.toContainText('not found');
+        await save(page, 2);
+        await page.reload();
+        await expect(item).toContainText('2 faces');
+        await expect(item).not.toContainText('not found');
+        const restored = (await nativeArtifact(page)).draft.content as SimulationDocument;
+        const applied = restored.constraints[0]!;
+        expect(restored.loads[0]).toEqual(expected[1]);
+        expect(applied.id).toEqual(fixed.id);
+        expect(applied.targets.map((t) => t.ref.name)).toEqual(
+          (expected[0] as typeof fixed).targets.map((t) => t.ref.name),
+        );
+        const { writeFile } = await import('node:fs/promises');
+        await writeFile(
+          test.info().outputPath('reassigned.json'),
+          JSON.stringify([applied, restored.loads[0]]),
+        );
+        return;
+      }
       const panel = (await saveEndStudy(page, doc, empty)).locator('.simulation-strength-study');
       await panel.getByText('現在の条件で独立再メッシュ・安全率', { exact: true }).click();
       await panel.getByText('曲面STEPのサーバー解析').click();
@@ -4952,6 +4989,23 @@ for (const conformal of ['chain', true, false])
               await page.screenshot({ path: test.info().outputPath(mode + '.png') });
             }
           }
+          expect(errors).toEqual([]);
+          const endpoint = '**/__step-study';
+          const historyLink = panel.getByText('組立履歴JSON');
+          const assemble = panel.getByRole('button', { name: '組立解析を実行' });
+          await page.route(endpoint, () => {});
+          await assemble.click();
+          await panel.getByRole('button', { name: '中止', exact: true }).click();
+          await expect(assemble).toBeEnabled();
+          await expect(historyLink).toHaveCount(0);
+          await page.unroute(endpoint);
+          await page.route(endpoint, (route) =>
+            route.fulfill({ json: { history: [], points: [] } }),
+          );
+          await assemble.click();
+          await expect(panel).toContainText('入力・支持・収束を確認してください。判定保留');
+          await expect(historyLink).toHaveCount(0);
+          await page.unroute(endpoint);
           await panel.getByText('組立STEPの界面解析').click();
           expect(data.holds).toEqual([]);
           expect(data.byMaterial).toHaveLength(2);
@@ -5002,6 +5056,29 @@ for (const conformal of ['chain', true, false])
             expect(l.metrics['reaction-force']).toBeCloseTo(500, 3);
             expect(l.metrics['max-displacement']).toBeCloseTo((7.8125 * 80) / 210000, 4);
           }
+          const solve = panel.getByRole('button', { name: 'STEPを送信してNGSolveで再解析' });
+          if (!(await solve.isVisible())) await panel.getByText('曲面STEPのサーバー解析').click();
+          let level = 0;
+          await page.route(endpoint, (route) =>
+            ++level === 1
+              ? route.continue()
+              : route.fulfill({ contentType: 'text/plain', body: 'incomplete' }),
+          );
+          await solve.click();
+          await expect(panel.getByRole('status')).toHaveText('STEP解析サービスが未設定です', {
+            timeout: 120000,
+          });
+          expect(level).toBe(2);
+          await expect(link).toHaveCount(0);
+          await page.unroute(endpoint);
+          await page.route(endpoint, () => {});
+          await panel.getByText('曲面STEPのサーバー解析').click();
+          await solve.click();
+          await panel.getByRole('button', { name: '再解析を中止' }).click();
+          await expect(panel.getByRole('status')).toHaveText('中止');
+          await expect(link).toHaveCount(0);
+          await page.unroute(endpoint);
+          expect(errors).toEqual([]);
           return;
         }
         expect(data.holds).toEqual([]);

@@ -169,6 +169,23 @@ class Joint(unittest.TestCase):
                 dict(req["actions"][1], owners=[2], faces=[[24, 2, 2, 16]]),
             ],
         )
+        # Exact uniform tractions put initiation anywhere on the weaker plane.
+        # Export only when requested for the editor's independent debond test.
+        from os import environ
+
+        series = []
+
+        def record(h, normal, shear, peaks):
+            fields = ("normalMPa", "shearMPa", "normalPoint", "shearPoint")
+            series.append(
+                dict(
+                    h=h,
+                    normal=normal,
+                    shear=shear,
+                    peaks=[{key: peak[key] for key in fields} for peak in peaks],
+                )
+            )
+
         for size in [2, 1.5, 1]:
             chain["size"] = size
             chain["compare"] = size == 2
@@ -184,6 +201,7 @@ class Joint(unittest.TestCase):
             self.assertAlmostEqual(r["disp"], 40 * 6 / 210000, places=9)
             self.assertAlmostEqual(r["reaction"][0], -80, places=6)
             self.assertEqual(len(r["joint"]["peaks"]), 2)
+            record(size, 5, 0, r["joint"]["peaks"])
             self.assertEqual(len(r["joint"]["domains"]), 3)
             for domain in r["joint"]["domains"]:
                 for stress in domain.values():
@@ -232,6 +250,7 @@ class Joint(unittest.TestCase):
                         timeout=120,
                     )
                 )
+                record(h, normal, shear, result["joint"]["peaks"])
                 for i, peak in enumerate(result["joint"]["peaks"]):
                     self.assertAlmostEqual(peak["normalMPa"], normal, places=5)
                     self.assertAlmostEqual(peak["shearMPa"], shear, places=5)
@@ -249,6 +268,8 @@ class Joint(unittest.TestCase):
                                 actual, sign * 16 * expected, places=5
                             )
                     self.assertAlmostEqual(peak["shearPoint"][0], 8 * (i + 1), places=5)
+        if destination := environ.get("CAD_DEBOND_SERIES"):
+            Path(destination).write_text(json.dumps(series, indent=2) + "\n")
         for x, owner, target, error in [
             (8, 1, face, None),
             (8.1, 1, face, "one coincident joint required"),
