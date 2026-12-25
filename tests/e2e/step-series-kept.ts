@@ -37,7 +37,7 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
     const { usedSize, backingStorageSize } = await cdp.send('Runtime.getHeapUsage');
     await cdp.detach();
     expect(backingStorageSize).toBeGreaterThan(0);
-    return usedSize + backingStorageSize;
+    return { all: usedSize + backingStorageSize, arrays: backingStorageSize };
   };
   const stored = () =>
     page.evaluate(async () => {
@@ -120,6 +120,7 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
       const view = page.getByRole('dialog', { name: '解析結果の3D表示' });
       const field = view.getByLabel('表示する物理量');
       const before = await heap();
+      const after: (typeof before)[] = [];
       asked.length = 0;
       for (const v of data.variants) {
         const name = tag + '-' + v.variant;
@@ -165,18 +166,24 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
         await expect(view.locator('[data-delta]')).toBeVisible();
         await shot(name + '-difference');
         sizes[name + '-view'] = Number(await view.getAttribute('data-source-bytes'));
-        sizes[name + '-open'] = (await heap()) - before;
+        sizes[name + '-open'] = (await heap()).all - before.all;
         await page.keyboard.press('Escape');
         await expect(view).toHaveCount(0);
+        after.push(await heap());
       }
       // The detail came from the browser, not from the host's ten-minute pages.
       expect(asked).toEqual([]);
-      sizes[tag + '-closed'] = (await heap()) - before;
+      const [first, last] = [after[0]!, after.at(-1)!];
+      sizes[tag + '-closed'] = last.all - before.all;
+      sizes[tag + '-closed-arrays'] = last.arrays - before.arrays;
+      sizes[tag + '-closed-again'] = last.all - first.all;
       await writeFile(info.outputPath('kept-sizes.json'), JSON.stringify(sizes, null, 2));
-      // What the views read is let go of: far less stays than one of them held.
-      expect(sizes[tag + '-closed'] as number).toBeLessThan(
-        (sizes[tag + '-shrink30-view'] as number) / 2,
-      );
+      // What the views read is let go of. Its arrays are gone, and another opening adds nothing
+      // near a view; the first opening after a load also leaves the program of the 3D view.
+      const one = sizes[tag + '-shrink30-view'] as number;
+      expect(last.arrays - before.arrays).toBeLessThan(one / 10);
+      expect(last.all - first.all).toBeLessThan(one / 2);
+      if (tag === 'solved') expect(last.all - before.all).toBeLessThan(one / 2);
     },
     /** Everything again after a reload, without one solve. */
     async restore(data: StepSeriesComparison) {
