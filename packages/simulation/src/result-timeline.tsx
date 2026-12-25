@@ -1,3 +1,4 @@
+import type { FrameEvent } from './history-geometry';
 import { useEffect, useState, useMemo, useCallback } from 'react';
 import { playback, type PlaybackEvent } from '@editor-platform/simulation-core';
 function useReducedMotion() {
@@ -44,6 +45,8 @@ export function ResultTimelineControls({
   seek,
   axis,
   label,
+  events,
+  onEvent,
   interval = 600,
 }: {
   count: number;
@@ -51,6 +54,8 @@ export function ResultTimelineControls({
   seek: (index: number) => void;
   axis: string;
   label: string;
+  events?: FrameEvent[];
+  onEvent?: (e: FrameEvent) => void;
   interval?: number;
 }) {
   const [playing, play] = useState(false);
@@ -66,6 +71,15 @@ export function ResultTimelineControls({
   );
   const reduced = usePlaybackClock(playing, send, interval / speed);
   const go = (i: number) => send({ type: 'go', generationId: String(i) });
+  const jump = (e?: FrameEvent) => {
+    if (e) {
+      play(false);
+      seek(e.index);
+      onEvent?.(e);
+    }
+  };
+  const prev = events?.filter((e) => e.index < index).at(-1),
+    next = events?.find((e) => e.index > index);
   if (!count) return null;
   return (
     <div className="result-transport" data-frame={index} data-playing={playing}>
@@ -113,6 +127,26 @@ export function ResultTimelineControls({
           ))}
         </select>
       </div>
+      {!!events?.length && (
+        <div className="cae-events">
+          <button type="button" disabled={!prev} onClick={() => jump(prev)}>
+            前の変化
+          </button>
+          <select aria-label="変化点" value="" onChange={(e) => jump(events[+e.target.value])}>
+            <option value="" disabled>
+              変化点
+            </option>
+            {events.map((e, i) => (
+              <option value={i} key={i}>
+                増分{e.index + 1} {e.label} {e.points.length}点 · {e.reason}
+              </option>
+            ))}
+          </select>
+          <button type="button" disabled={!next} onClick={() => jump(next)}>
+            次の変化
+          </button>
+        </div>
+      )}
       {reduced && <small>動きを減らす設定 · 手動送り</small>}
     </div>
   );

@@ -124,7 +124,7 @@ export interface ChartGeometry {
   x(index: number): number;
 }
 
-function niceStep(span: number) {
+export function niceStep(span: number) {
   const raw = span / 3;
   const power = 10 ** Math.floor(Math.log10(raw));
   const unit = raw / power;

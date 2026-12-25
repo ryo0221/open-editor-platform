@@ -1,6 +1,11 @@
 import { it, expect } from 'vitest';
 import { optimizationFixture, runCheckNames } from '@editor-platform/simulation-core';
-import { assemblyBinding, independentInputs, independentAssessment } from './independent';
+import {
+  assemblyBinding,
+  independentInputs,
+  independentAssessment,
+  stepControlInput,
+} from './independent';
 import type { StudyRun } from './run';
 
 it('invalidates saved assembly conditions when only the active actions change', () => {
@@ -63,6 +68,19 @@ it('requires all checks on every mesh, unchanged boundary and convergence of bot
   expect(result(true).brittle.factor).toBeUndefined();
   expect(result().yield.factor).toBe(3);
   expect(result().brittle.factor).toBe(4);
+  const control = result();
+  expect(() => stepControlInput(control)).toThrow(/基準STEP/);
+  const placement = { rotation: [0, 0, 1, 0], translation: [1, -3, 8] };
+  const positioned = structuredClone(control);
+  positioned.levels.at(-1)!.boundaryAudit!.placement = placement;
+  expect(stepControlInput(positioned)).toMatchObject({
+    placement,
+    loads: control.loads,
+    actions: [
+      { kind: 'fixed', faces: [[1, -13, 18, 400]] },
+      { kind: 'force', faces: [[-59, -13, 18, 400]], value: [620, 0, 0] },
+    ],
+  });
   const fixedInput = result().input;
   expect(result().display.provenance).toBe('missing');
   run.displayInputHash = fixedInput;

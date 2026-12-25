@@ -1,3 +1,4 @@
+import { verifyStepSeries } from './step-series';
 import { viewportPixels } from './viewport-pixels';
 import { inspectWorkspace } from './analysis-workspace';
 import {
@@ -2710,6 +2711,8 @@ for (const reject of [false, true])
         await page.screenshot({ path: test.info().outputPath('simp-' + i + '.png') });
       }
       await expect(dialog.locator('canvas')).toBeVisible();
+      if (process.env.CAD_FOLLOWUP)
+        await (await import('./cae-followup')).inspectHistory(dialog, test.info(), 'simp');
       await scrub.scrollIntoViewIfNeeded();
       await page.screenshot({ path: test.info().outputPath('simp-history.png') });
       await panel.getByRole('button', { name: '再構成候補に戻る' }).click();
@@ -2815,52 +2818,11 @@ test('reanalyse the saved SIMP solid with transferred loads and record both conv
           requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
         ),
     );
-    const frame = await canvas.screenshot();
-    const stats = await page.evaluate(async (png) => {
-      const img = new Image();
-      img.src = 'data:image/png;base64,' + png;
-      await img.decode();
-      const c = document.createElement('canvas'),
-        w = (c.width = img.width),
-        h = (c.height = img.height);
-      const ctx = c.getContext('2d')!;
-      ctx.drawImage(img, 0, 0);
-      const pixels = ctx.getImageData(0, 0, w, h).data;
-      let left = w,
-        right = -1,
-        top = h,
-        bottom = -1,
-        ink = 0,
-        blue = 0,
-        green = 0,
-        warm = 0;
-      for (let i = 0; i < pixels.length; i += 4) {
-        const r = pixels[i],
-          g = pixels[i + 1],
-          b = pixels[i + 2];
-        if (
-          Math.max(Math.abs(r - pixels[0]), Math.abs(g - pixels[1]), Math.abs(b - pixels[2])) < 65
-        )
-          continue;
-        const x = (i / 4) % w,
-          y = Math.floor(i / 4 / w);
-        left = Math.min(left, x);
-        right = Math.max(right, x);
-        top = Math.min(top, y);
-        bottom = Math.max(bottom, y);
-        ink++;
-        if (b > r + 60 && b > g + 15) blue++;
-        if (g > r + 35 && g > b + 15) green++;
-        if (r > b + 60 && r > g + 10) warm++;
-      }
-      return { w, h, left, right, top, bottom, ink, blue, green, warm };
-    }, frame.toString('base64'));
+    const stats = await viewportPixels(canvas, 'foreground');
     console.log(name, stats);
     await view.screenshot({ path: test.info().outputPath(name + '.png') });
-    expect(stats.ink).toBeGreaterThan(stats.w * stats.h * 0.015);
-    expect(
-      Math.min(stats.left, stats.top, stats.w - 1 - stats.right, stats.h - 1 - stats.bottom),
-    ).toBeGreaterThan(1);
+    expect(stats.count).toBeGreaterThan(stats.w * stats.h * 0.015);
+    expect(stats.edge).toBeGreaterThan(1);
     return stats;
   };
   await expect(surface.getByLabel('Show bodies outside the analysis')).not.toBeChecked();
@@ -3415,6 +3377,9 @@ for (const native of [false, true])
           let seq = 0;
           page.on('response', async (response) => {
             if (response.url().endsWith('/__step-study')) {
+              // The detail test records its two completed pages directly. Cancelled
+              // requests may have headers but no retrievable Chromium body.
+              if (response.request().postDataJSON()?.surfacePage) return;
               const k = seq++;
               await writeFile(test.info().outputPath('step' + k + '.json'), await response.body());
             }
@@ -3427,7 +3392,9 @@ for (const native of [false, true])
           !dir || (native && !process.env.FEM_STEP_SERVICE),
           'SIMP or L STEP and configured solver required',
         );
-        test.setTimeout(process.env.CAD_CUBIC_CONTROL ? 3400000 : 1200000);
+        test.setTimeout(
+          process.env.CAD_CUBIC_CONTROL || process.env.CAD_STEP_SERIES ? 3400000 : 1200000,
+        );
         const { cad } = await openRoundedStudy(page, dir!, compare ? 'bar' : shape);
         const empty = await nativeArtifact(page);
         const { doc } = optimizationFixture();
@@ -3453,7 +3420,15 @@ for (const native of [false, true])
         doc.materials[0]!.youngsModulus = bar ? 196000 : 72000;
         doc.materials[0]!.poissonsRatio = bar ? 0.3 : 0;
         pull.force = bar ? [620, 0, 0] : [0, 0, -370];
-        doc.mesh.size = bar ? (native ? 3.4 : 17) : native ? 2.4 : 2 * Math.SQRT2;
+        doc.mesh.size = bar
+          ? native
+            ? process.env.CAD_LARGE_VIEW
+              ? 2.6
+              : 3.4
+            : 17
+          : native
+            ? 2.4
+            : 2 * Math.SQRT2;
         doc.mesh.minSize = doc.mesh.size * (bar && !native ? 0.8 : 0.6);
         const surface = await saveEndStudy(page, doc, empty);
         const panel = surface.locator('.simulation-strength-study');
@@ -3492,6 +3467,8 @@ for (const native of [false, true])
         await page.screenshot({ path: test.info().outputPath('editor.png') });
         await panel.getByRole('link').evaluate((el) => el.scrollIntoView({ block: 'end' }));
         await page.screenshot({ path: test.info().outputPath('panel.png') });
+        if (native && shape === 'bar' && process.env.CAD_LARGE_VIEW)
+          return (await import('./cae-followup')).verifyFollowup(page, panel, test.info());
         expect(data.holds, JSON.stringify(data.failure ?? data.changes)).toEqual([]);
         expect(data.levels).toHaveLength(3);
         expect(data.builds.solver).toContain(native ? 'NGSolve' : 'geometry-fem');
@@ -3575,8 +3552,14 @@ for (const native of [false, true])
             trial.boundary.relative.displacement,
           );
         }
+        if (compare && process.env.CAD_FOLLOWUP)
+          await (await import('./cae-followup')).verifyFollowup(page, panel, test.info());
         if (compare && process.env.CAD_CONTROL_DIR) {
           await panel.getByText('79.60% 独立CAD比較').click();
+          if (process.env.CAD_STEP_SERIES) {
+            await verifyStepSeries(page, panel, test.info());
+            return;
+          }
           if (process.env.CAD_CUBIC_CONTROL) {
             await panel.getByLabel('変位要素と分割').selectOption('3');
             await panel.getByRole('button', { name: '変更STEP生成と再メッシュ' }).click();
@@ -3653,6 +3636,37 @@ for (const native of [false, true])
           await expect(panel.locator('summary').first()).toBeVisible({ timeout: 120000 });
           await panel.locator('summary').first().click();
           await expect(panel.getByRole('button', { name: '解析結果を3Dで確認' })).toHaveCount(0);
+          if (process.env.CAD_FOLLOWUP) {
+            await panel.getByText('解析結果の保存・復元').click();
+            let requests = 0;
+            page.on('request', (r) => {
+              if (r.url().endsWith('/__step-study')) requests++;
+            });
+            await panel.getByText('解析結果を復元', { exact: true }).click();
+            await expect(panel).toContainText('保存結果を復元（再求解なし）', { timeout: 20000 });
+            await expect(panel.getByRole('button', { name: '解析結果を3Dで確認' })).toBeVisible();
+            const restored = JSON.parse(
+              decodeURIComponent(
+                (await panel.getByRole('link').getAttribute('href'))!.split(',')[1],
+              ),
+            );
+            expect(restored).toEqual(data);
+            await panel.getByRole('button', { name: '解析結果を3Dで確認' }).click();
+            const workspace = page.getByRole('dialog', { name: '解析結果の3D表示' });
+            await workspace.getByLabel('表示する物理量').selectOption('split');
+            for (const option of ['1', '2']) {
+              await workspace.getByLabel('比較先 B').selectOption(option);
+              await expect(workspace.locator('canvas')).toHaveCount(2);
+              await page.screenshot({
+                path: test.info().outputPath('restored-' + option + '.png'),
+              });
+            }
+            await page.keyboard.press('Escape');
+            expect(requests).toBe(0);
+            await (await import('./cae-followup')).rejectIncompleteArchive(panel);
+            await panel.getByText('保存結果を削除').click();
+            await expect(panel).toContainText('削除済み');
+          }
           expect((await nativeArtifact(page)).draft.content).toEqual(saved);
         }
       },
@@ -5024,7 +5038,7 @@ for (const conformal of ['chain', true, false])
             if (j === 4)
               await expect(dialog.locator('header')).toContainText('対応なし・面圧未評価');
             if (j === 5 && config.substeps === 1)
-              await expect(dialog.locator('header')).toContainText('再接触（対応復帰）');
+              await expect(dialog.locator('header')).toContainText('対応復帰・圧縮再確認');
             const step = output.history[k];
             expect(step.positions).toHaveLength(output.points.length);
             await expect(dialog).toContainText(
@@ -5051,6 +5065,8 @@ for (const conformal of ['chain', true, false])
               [0, 0, 100, 146, 150, 0][j],
             );
           }
+          if (process.env.CAD_FOLLOWUP)
+            await (await import('./cae-followup')).inspectHistory(dialog, test.info(), 'contact');
           if (process.env.CAD_VIEW_CHECK) await verifyHistoryCamera(page, dialog, test.info());
           await dialog.getByRole('button', { name: '面圧' }).click();
           await expect(dialog).toContainText('面圧 MPa');
@@ -5094,6 +5110,8 @@ for (const conformal of ['chain', true, false])
               ),
             ).toBe(true);
             await openHistory.click();
+            if (process.env.CAD_FOLLOWUP)
+              await (await import('./cae-followup')).inspectHistory(dialog, test.info(), 'same');
             for (const [i, title] of ['押付け・固着', '完全離間', '再接触'].entries()) {
               await dialog.getByLabel('履歴の増分').fill(String(i));
               await expect(dialog.locator('header')).toContainText(title);
@@ -5165,6 +5183,8 @@ for (const conformal of ['chain', true, false])
                   .evaluate((el) => el.scrollWidth <= el.clientWidth),
               ).toBe(true);
               await page.screenshot({ path: test.info().outputPath('crack-' + k + '.png') });
+              if (k === crack.history.length - 1 && process.env.CAD_FOLLOWUP)
+                await (await import('./cae-followup')).inspectHistory(growth, test.info(), 'crack');
             }
             await page.keyboard.press('Escape');
             await view.screenshot({ path: test.info().outputPath('work.png') });
@@ -6636,6 +6656,242 @@ test('adopt a solved generation into the CAD, undo it, and record it once saved 
   ).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+// #346 (#302・#309, comparison-history-design.md 保存とUndo): two generations that pass are solved
+// here. A is adopted and the CAD saved, then B is adopted onto it and the CAD saved again. Undo in
+// the CAD brings back A's shape and Redo B's; the history names the generation the CAD holds each
+// time, and the two recorded adoptions keep the CAD versions they were saved as; it is all there
+// after a reload. The whole scenario runs once per screen size, each on an analysis of its own:
+// at 390 px the requirement, the solves, both adoptions and both saves are made on that screen.
+async function adoptTwoGenerations(page: Page, shot: 'desktop' | 'mobile') {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const { surface, sides, record } = await bracketAnalysis(page);
+  // The narrow screen from here on: the requirement, the solves, both adoptions and both saves.
+  const narrow = shot === 'mobile';
+  const fits = async () =>
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+    ).toBe(true);
+  if (narrow) await page.setViewportSize({ width: 390, height: 844 });
+  // A safety factor of 2: the initial bracket (about 1.0) falls short; 6 / 4 / 2 and 7 / 4 / 3
+  // are both solved, verified and above it.
+  await confirmBracketRequirement(surface, record, '2');
+  await surface.getByRole('tab', { name: '設計実行' }).click();
+  const run = surface.locator('.design-run');
+  await run.getByRole('button', { name: '初期案を作って評価' }).click();
+  await expect(run.getByRole('status', { name: '設計実行の結果' })).toHaveText(
+    '実行が終わりました。',
+    { timeout: 600_000 },
+  );
+  const rows = run.getByRole('table', { name: '世代と評価' }).locator('tbody tr');
+  const shapes = { G1: [6, 4, 2], G2: [7, 4, 3] } as const;
+  type Id = keyof typeof shapes;
+  const ids = Object.keys(shapes) as Id[];
+  for (const [n, id] of ids.entries()) {
+    const [t, rib, r] = shapes[id];
+    await run.getByLabel('板厚 の寸法').fill(String(t));
+    await run.getByLabel('リブ厚 の寸法').fill(String(rib));
+    await run.getByLabel('隅R の寸法').fill(String(r));
+    await run.getByRole('button', { name: '世代を足す' }).click();
+    await expect(rows).toHaveCount(n + 2, { timeout: 120_000 });
+    await run.getByRole('button', { name: '実行・再開' }).click();
+    await expect(rows.nth(n + 1)).toContainText('適合', { timeout: 600_000 });
+    await expect(run.getByRole('button', { name: '実行・再開' })).toBeEnabled({ timeout: 60_000 });
+    expect(
+      (
+        await rows
+          .nth(n + 1)
+          .locator('th, td')
+          .allInnerTexts()
+      ).slice(0, 2),
+    ).toEqual([id, shapes[id].join(' / ')]);
+  }
+
+  const nav = page.getByRole('navigation', { name: 'Artifacts', exact: true });
+  const open = async (name: RegExp) => {
+    if (!(await nav.isVisible()))
+      await page.getByRole('button', { name: 'Toggle library', exact: true }).click();
+    await nav.getByRole('button', { name }).click();
+  };
+  const view = surface.getByRole('region', { name: '世代の比較' });
+  const decisions = view.getByRole('region', { name: 'この世代の操作' });
+  const history = decisions.getByRole('list', { name: 'この世代の判断の履歴' });
+  const button = (name: string) => decisions.getByRole('button', { name, exact: true });
+  /** The history showing one generation: its branch first, since the two are siblings. */
+  const pick = async (id: Id) => {
+    const branch = view.getByLabel('枝');
+    if (await branch.count()) await branch.selectOption(id);
+    await view.getByLabel('比較先の世代').selectOption(id);
+    await expect(decisions).toHaveAttribute('data-generation', id);
+  };
+  const toHistory = async () => {
+    await open(/Bracket analysis/);
+    await expect(sides).toBeVisible({ timeout: 300_000 });
+    await sides.getByRole('tab', { name: '設計' }).click();
+    // The run tab measures the shapes' volumes again in this session; the history's gates on
+    // adoption wait for that.
+    await surface.getByRole('tab', { name: '設計実行' }).click();
+    await expect(rows).toHaveCount(3);
+    await surface.getByRole('tab', { name: '設計履歴' }).click();
+    await expect(view).toBeVisible();
+  };
+  const toCad = async () => {
+    await open(/Plate/);
+    await cadReady(page);
+  };
+  const cad = async () => {
+    const held = await nativeArtifact(page);
+    const parameters = (held.draft.content as CadDocument).parameters;
+    return {
+      dimensions: record.variables.map(
+        (v) => parameters.find((p) => p.id === v.parameterId)!.value,
+      ),
+      versions: held.versions.map((v) => v.versionId),
+    };
+  };
+  const proposal = page.getByLabel('最適化候補', { exact: true });
+  /** From the history: confirm a generation, apply it in the CAD's review, save the CAD. */
+  const adoptAndSave = async (id: Id, from: readonly number[], version: number) => {
+    await pick(id);
+    await expect(button('採用…')).toBeEnabled({ timeout: 120_000 });
+    await button('採用…').click();
+    const confirm = decisions.getByRole('group', { name: '採用の確認' });
+    // The review starts from what the draft holds now: the base first, then the adopted A.
+    const thickness = confirm
+      .getByRole('table', { name: '変わる寸法' })
+      .locator('tr', { hasText: '板厚' });
+    await expect(thickness).toContainText(String(from[0]));
+    await expect(thickness).toContainText(String(shapes[id][0]));
+    await confirm.getByRole('button', { name: 'CADで確認して採用' }).click();
+    await cadReady(page);
+    await expect(proposal).toContainText(`設計記録の世代 ${id}`);
+    await proposal.getByRole('button', { name: 'CADに採用' }).click();
+    await expect(proposal).toHaveCount(0, { timeout: 120_000 });
+    await cadReady(page);
+    expect((await cad()).dimensions).toEqual([...shapes[id]]);
+    await save(page, version);
+    const saved = (await cad()).versions.at(-1)!;
+    await toHistory();
+    await pick(id);
+    await expect(decisions.locator('[data-notice="true"]')).toContainText('採用を記録しました');
+    await expect(history.locator('li')).toHaveCount(1);
+    await expect(history.locator('li')).toHaveAttribute('data-action', 'adopted');
+    await expect(history.locator('li')).toContainText(saved);
+    await expect(decisions).toHaveAttribute('data-applied', 'true');
+    await expect(decisions.locator('[data-state="pending"]')).toHaveCount(0);
+    return saved;
+  };
+  /** What the history says while the CAD holds one generation's shape. */
+  const holds = async (now: Id, versions: Record<Id, string>) => {
+    await toHistory();
+    for (const id of ids) {
+      await pick(id);
+      await expect(decisions).toHaveAttribute('data-applied', String(id === now));
+      // Both adoptions stay recorded, each with the version it was saved as; nothing is pending.
+      await expect(history.locator('li')).toHaveCount(1);
+      await expect(history.locator('li')).toHaveAttribute('data-action', 'adopted');
+      await expect(history.locator('li')).toContainText(versions[id]);
+      await expect(decisions.locator('[data-state="pending"]')).toHaveCount(0);
+      // The one the CAD holds is not adopted twice, and says so; the other one can be adopted
+      // onto it, since the draft is a shape this record made.
+      if (id === now) {
+        await expect(decisions.locator('[data-reason="applied"]')).toBeVisible({
+          timeout: 120_000,
+        });
+        await expect(decisions.locator('[data-reason]')).toHaveCount(1);
+        await expect(button('採用…')).toBeDisabled();
+      } else {
+        await expect(button('採用…')).toBeEnabled({ timeout: 120_000 });
+        await expect(decisions.locator('[data-reason]')).toHaveCount(0);
+      }
+    }
+  };
+  const step = async (name: 'Undo' | 'Redo') => {
+    const control = page.getByRole('button', { name, exact: true });
+    const narrow = !(await control.isVisible());
+    if (narrow)
+      await page.getByRole('button', { name: 'More artifact actions', exact: true }).click();
+    await control.click();
+    if (narrow) await page.keyboard.press('Escape');
+    await cadReady(page);
+  };
+
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  const versions = {
+    G1: await adoptAndSave('G1', [4, 3, 2], 2),
+    G2: await adoptAndSave('G2', shapes.G1, 3),
+  };
+  expect(versions.G1).not.toBe(versions.G2);
+  await holds('G2', versions);
+
+  /** The picture of the generation the CAD holds now, not of the last one looked at. */
+  const picture = async (now: Id, name: string) => {
+    await pick(now);
+    await expect(decisions).toHaveAttribute('data-applied', 'true');
+    await decisions.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath(`design-adoption-${name}-${shot}.png`) });
+  };
+  await toCad();
+  const saved = (await cad()).versions;
+  expect(saved).toHaveLength(3);
+  expect(saved.slice(1)).toEqual([versions.G1, versions.G2]);
+  /** Undo to A, Redo to B, in the CAD; the saved versions stay as they are at every step. */
+  const round = async () => {
+    await toCad();
+    await step('Undo');
+    expect(await cad()).toEqual({ dimensions: [...shapes.G1], versions: saved });
+    await holds('G1', versions);
+    await picture('G1', 'undo');
+    // Looking at the history changed nothing in the CAD: still A, and the same saved versions.
+    await toCad();
+    expect(await cad()).toEqual({ dimensions: [...shapes.G1], versions: saved });
+    await step('Redo');
+    expect(await cad()).toEqual({ dimensions: [...shapes.G2], versions: saved });
+    await holds('G2', versions);
+    await picture('G2', 'redo');
+  };
+  await round();
+
+  // The record: two adoptions, in order, each on the CAD version saved for it.
+  type Kept = { designRecord: { versions: { content: DesignRecord }[] } };
+  const kept = async () =>
+    ((await nativeArtifact(page)) as unknown as Kept).designRecord.versions
+      .at(-1)!
+      .content.decisions.map((d) => [
+        d.generationId,
+        d.action,
+        d.action === 'adopted' ? d.cadAfter.versionId : undefined,
+      ]);
+  const recorded = [
+    ['G1', 'adopted', versions.G1],
+    ['G2', 'adopted', versions.G2],
+  ];
+  expect(await kept()).toEqual(recorded);
+  if (narrow) await fits();
+
+  // After a reload: B in the CAD, both adoptions in the record.
+  await page.reload();
+  await expect(sides).toBeVisible({ timeout: 300_000 });
+  await sides.getByRole('tab', { name: '設計' }).click();
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  await holds('G2', versions);
+  expect(await kept()).toEqual(recorded);
+  if (narrow) await fits();
+  await toCad();
+  expect(await cad()).toEqual({ dimensions: [...shapes.G2], versions: saved });
+  expect(errors).toEqual([]);
+}
+// Each screen size starts from its own new analysis and goes the whole way: nothing a wide screen
+// did is left for the narrow one to find already done.
+for (const shot of ['desktop', 'mobile'] as const)
+  test(`adopt two solved generations one after the other and go between them by Undo and Redo (#346, ${shot})`, async ({
+    page,
+  }) => {
+    test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
+    test.setTimeout(2_400_000);
+    await adoptTwoGenerations(page, shot);
+  });
 
 // #310 (comparison-history-guide.md, 記録を書き出す・読み込む): the record solved here is written
 // to a file and read back. The same file changes nothing, a file whose content was changed is

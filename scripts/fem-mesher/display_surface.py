@@ -11,12 +11,12 @@ def surface(mesh, points, coordinates, displacement, mises, principal):
     # Interpolation points are local to the element. Use topological IDs for
     # boundary membership, never spatial proximity to a neighbouring element.
     boundary = {tuple(sorted(v.nr for v in e.vertices)) for e in mesh.Elements(ng.BND)}
-    if not boundary or len(boundary) > 6000:
+    if not boundary or len(boundary) > 11000:
         return None
     rule = np.array(points)
     corners = [points.index(tuple(v)) for v in np.eye(4)[:, :3]]
     xyz = coordinates.reshape(-1, len(rule), 3)
-    samples, triangles = [], []
+    samples, triangles, owners = [], [], []
     topology = hashlib.sha256()
     for element in mesh.Elements(ng.VOL):
         ids = [v.nr for v in element.vertices]
@@ -35,6 +35,7 @@ def surface(mesh, points, coordinates, displacement, mises, principal):
             a, b, c = f
             if np.dot(np.cross(p[b] - p[a], p[c] - p[a]), p[opposite] - p[a]) > 0:
                 b, c = c, b
+            owners.append(element.nr)
             base = len(samples)
             for i, j in [(a, a), (b, b), (c, c), (a, b), (b, c), (c, a)]:
                 local = points.index(tuple((rule[corners[i]] + rule[corners[j]]) / 2))
@@ -45,6 +46,7 @@ def surface(mesh, points, coordinates, displacement, mises, principal):
     topology.update(np.asarray(samples, dtype="<i8").tobytes())
     topology.update(np.asarray(rule, dtype="<f8").tobytes())
     return dict(
+        owners=owners,
         sampleMap=topology.hexdigest(),
         nodes=coordinates[samples].ravel().tolist(),
         displacement=displacement[samples].ravel().tolist(),

@@ -15,48 +15,8 @@ import {
 } from '@editor-platform/simulation';
 import { encodeBytes } from '../cad/resources';
 
-/** Keep element-side samples distinct even at a shared node. */
-export function stepSurface(data: unknown, mesh: string): ResultSource | undefined {
-  if (!mesh || !data || typeof data !== 'object') return;
-  const { nodes, triangles, displacement, mises, principal } = data as Record<string, number[]>;
-  if (
-    ![nodes, triangles, displacement, mises, principal].every(
-      (a) => Array.isArray(a) && a.length > 0 && a.length <= 108000 && a.every(Number.isFinite),
-    )
-  )
-    return;
-  const n = nodes.length / 3;
-  if (
-    n !== mises.length ||
-    n !== principal.length ||
-    displacement.length !== nodes.length ||
-    triangles.length % 3 ||
-    triangles.some((i) => !Number.isInteger(i) || i < 0 || i >= n)
-  )
-    return;
-  const u = Float64Array.from(displacement);
-  return {
-    sampling: { frameId: mesh, location: 'element-side-p2' },
-    origin: 'NGSolve · ' + mesh,
-    nodes: Float64Array.from(nodes),
-    triangles: Uint32Array.from(triangles),
-    tets: new Uint32Array(),
-    displacement: u,
-    scalars: [
-      { id: 'von-mises', label: 'ミーゼス応力', unit: 'MPa', values: Float64Array.from(mises) },
-      { id: 'principal-1', label: '最大主応力', unit: 'MPa', values: Float64Array.from(principal) },
-      {
-        id: 'displacement',
-        label: '変位量',
-        unit: 'mm',
-        values: Float64Array.from({ length: n }, (_, i) =>
-          Math.hypot(u[i * 3], u[i * 3 + 1], u[i * 3 + 2]),
-        ),
-      },
-    ],
-  };
-}
-
+import { stepChecks, stepSurface } from '@editor-platform/simulation';
+export { stepSurface };
 export function stepSource(cad: CadDocument, bodyId: string, assets: Map<string, Uint8Array>) {
   const body = cad.bodies.find((b) => b.id === bodyId);
   const placed = cad.features.find((f) => f.id === body?.resultFeatureId);
@@ -344,7 +304,6 @@ export async function solveStep(
         throw Error('不整合な解析応答');
       solver = r.solver;
       mesher = r.mesher;
-      const imbalance = Math.hypot(...r.reaction.map((x: number, i: number) => x + r.applied[i]));
       if (
         level === sizes.length - 1 &&
         !joint &&
@@ -356,6 +315,7 @@ export async function solveStep(
         if (shown) {
           if (
             shown.sampling &&
+            !shown.sampling.preview &&
             typeof r.surface.sampleMap === 'string' &&
             /^[0-9a-f]{64}$/.test(r.surface.sampleMap)
           ) {
@@ -395,38 +355,12 @@ export async function solveStep(
           'max-von-mises': r.vm,
           'max-displacement': r.disp,
         },
-        checks: [
-          {
-            name: 'mapping',
-            pass: r.mapping.length === actions.filter((a) => a.kind !== 'gravity').length,
-            detail: source.hash,
-          },
-          {
-            name: 'load',
-            pass: r.applied.length === 3,
-            detail: JSON.stringify({ resultant: r.applied, reaction: r.reaction }),
-          },
-          {
-            name: 'quality',
-            pass:
-              q.bad === 0 &&
-              q.jac >= 0.1 &&
-              q.radius >= 0.05 &&
-              q.angle >= 2 &&
-              Math.abs(r.baseVolume / r.cadVolume - 1) < 0.001,
-            detail: JSON.stringify(q),
-          },
-          {
-            name: 'solver',
-            pass: r.residual <= study.solver.tolerance,
-            detail: String(r.residual),
-          },
-          {
-            name: 'equilibrium',
-            pass: imbalance < 1e-6 * Math.max(1, Math.hypot(...r.applied)),
-            detail: String(imbalance),
-          },
-        ],
+        checks: stepChecks(
+          r,
+          source.hash,
+          actions.filter((a) => a.kind !== 'gravity').length,
+          study.solver.tolerance,
+        ),
       });
     }
   }

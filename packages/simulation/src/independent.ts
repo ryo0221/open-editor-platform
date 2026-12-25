@@ -1,3 +1,4 @@
+import { rotateVector } from '@editor-platform/cad-core';
 import {
   runCheckNames,
   simulationInputHash,
@@ -6,6 +7,13 @@ import {
 } from '@editor-platform/simulation-core';
 import { assess, compareBoundaries, trend, type Strength } from './assessment';
 import type { StudyRun } from './run';
+import {
+  discretisationRange,
+  errorHolds,
+  measureOf,
+  separateErrors,
+  type StepBoundary,
+} from './step-errors';
 
 // Bind saved histories to the same ordered actions selected by stepActions.
 export function assemblyBinding(doc: SimulationDocument, study: SimulationStaticStudy) {
@@ -51,12 +59,22 @@ export function independentInputs(doc: SimulationDocument, id: string) {
   );
   return copy;
 }
-function evaluate(
+/** Series of STEP shapes meshed on their own, instead of one mesh whose nodes are moved. */
+interface SeriesOptions {
+  /** The shape's correspondence with the reference STEP. Absent for the reference itself. */
+  step?: StepBoundary;
+  /** The node-moved run of the same change, used to tell shape from mesh. Never decides. */
+  moved?: StudyRun;
+  /** Why the solution of the reference shape is not settled. A comparison rests on it. */
+  referenceHolds?: readonly string[];
+}
+export function evaluate(
   doc: SimulationDocument,
   study: SimulationStaticStudy,
   run: StudyRun,
   values: Allowables,
   reference?: StudyRun,
+  series?: SeriesOptions,
 ) {
   const input = independentInputs(doc, study.id);
   const settings = input.studies.find((s) => s.id === study.id)!.convergence;
@@ -117,11 +135,18 @@ function evaluate(
   )
     holds.push('複数円筒面の分布ばね支持で連続2段の収束未確認');
   if (
+    series &&
+    (levels.length < 3 ||
+      [...changes, ...changeAt(-2)].some(
+        (x) => x === null || x > Math.min(settings.tolerance, 0.02),
+      ))
+  )
+    holds.push('独立STEPで連続2段の収束未確認');
+  if (
     reference &&
     JSON.stringify(reference.supportOverride) !== JSON.stringify(run.supportOverride)
   )
     holds.push('支持モデルが一致しません');
-  if (values.cracked) holds.push('き裂あり。未き裂材の静的評価は適用できません');
   if (
     run.studyId !== study.id ||
     run.failure ||
@@ -235,6 +260,36 @@ function evaluate(
     -1,
   )!;
   const ref = reference?.levels.at(-1);
+  const step = series?.step;
+  const meshes = [...(reference?.levels ?? []), ...levels].map(
+    (l) => l.boundaryAudit?.referenceHash,
+  );
+  // A changed STEP has its own meshes. Matching node movement does not apply to it, so the
+  // correspondence of the two STEPs, equal sizing and distinct meshes are required instead.
+  const corresponds =
+    !!reference &&
+    !!step &&
+    step.within &&
+    step.hash !== step.referenceHash &&
+    step.upperMm > 0 &&
+    step.upperMm <= step.limitMm &&
+    reference.studyId === run.studyId &&
+    reference.levels.length === levels.length &&
+    reference.builds.solver === run.builds.solver &&
+    reference.builds.mesher === run.builds.mesher &&
+    meshes.every(Boolean) &&
+    new Set(meshes).size === meshes.length &&
+    levels.every(
+      (l, i) =>
+        l.settings.size === reference.levels[i]!.settings.size &&
+        l.settings.minSize === reference.levels[i]!.settings.minSize &&
+        l.boundaryAudit!.limit === step.limitMm &&
+        l.boundaryAudit!.deviation === step.upperMm,
+    );
+  const errors =
+    step && reference
+      ? separateErrors(reference, run, series?.moved, settings.tolerance)
+      : undefined;
   const paired =
     !!reference &&
     reference.studyId === run.studyId &&
@@ -248,7 +303,12 @@ function evaluate(
         l.boundaryAudit.deviation <= l.boundaryAudit.limit,
     );
   if (reference || levels.some((l) => l.boundaryAudit?.deviation)) {
-    if (!paired) holds.push('同一の基準メッシュが必要です');
+    if (step ? !corresponds : !paired)
+      holds.push(
+        step
+          ? 'STEP間の対応、同じ分割条件または独立したメッシュを確認できません'
+          : '同一の基準メッシュが必要です',
+      );
     const labels = { vonMises: 'ミーゼス応力', principal: '最大主応力', displacement: '変位' };
     for (const k of Object.keys(labels) as (keyof typeof labels)[]) {
       if (boundary.withinTolerance[k] !== true)
@@ -258,6 +318,7 @@ function evaluate(
         );
     }
   }
+  if (errors) holds.push(...errorHolds(errors));
   const growth = trend(levels);
   if (growth.suspect || growth.unresolved) holds.push('ピーク未確定');
   if (
@@ -265,6 +326,24 @@ function evaluate(
     (!boundary.principalReady && boundary.principalDeltaMPa === null)
   )
     holds.push('応力または変位が未収束');
+  // What is wrong with the solution itself, before any strength is compared.
+  const solutionHolds = [...holds];
+  if (values.cracked) holds.push('き裂あり。未き裂材の静的評価は適用できません');
+  for (const hold of series?.referenceHolds ?? []) holds.push('基準形状が未確定：' + hold);
+  if (series) {
+    // The factor must still reach the requirement at the largest stress the meshes gave.
+    for (const [name, strength, measure] of [
+      ['降伏', values.yieldMPa, 'vonMises'],
+      ['脆性引張', values.tensileMPa, 'principal'],
+    ] as const) {
+      const range = discretisationRange(levels, measure);
+      const stress = measureOf(last, measure);
+      if (range === null || !stress || !(strength > 0)) continue;
+      const factor = strength / stress;
+      if (factor >= values.required && factor / (1 + range) < values.required)
+        holds.push(name + 'の安全率はメッシュ離散化の幅を含めると要求値を下回ります');
+    }
+  }
   const ids = [doc.materialId, ...(doc.bodies ?? []).map((b) => b.materialId)];
   const mixed = new Set(ids).size > 1;
   const groups = mixed
@@ -380,7 +459,7 @@ function evaluate(
         ? {
             relative: boundary.relativeToReference,
             tolerance: settings.tolerance,
-            scope: 'paired-mesh-sensitivity',
+            scope: step ? ('independent-step' as const) : ('paired-mesh-sensitivity' as const),
             reactionPerMaxDisplacementNPerMm: levels.map((l) => {
               const u = l.metrics['max-displacement'],
                 force = l.metrics['reaction-force'];
@@ -439,6 +518,8 @@ function evaluate(
       : undefined,
     growth,
     holds,
+    solutionHolds,
+    errors,
     builds: run.builds,
     status: run.status,
     failure: run.failure,
@@ -490,5 +571,38 @@ export function independentAssessment(
     balanceError:
       run.balanceError ??
       (trial && !balanced ? '体積補償は基準解未確定またはメッシュ不一致' : undefined),
+  };
+}
+
+/** Keep the STEP-local faces and world-space forces in the final reference frame. */
+export function stepControlInput(editor: ReturnType<typeof independentAssessment>) {
+  const { builds, material, loads, constraints, levels } = editor;
+  const placement = levels.at(-1)?.boundaryAudit?.placement;
+  if (!placement) throw Error('基準STEPの配置を確認できません');
+  const { rotation: q, translation } = placement;
+  if (
+    q.length !== 4 ||
+    translation.length !== 3 ||
+    ![...q, ...translation].every(Number.isFinite) ||
+    Math.abs(Math.hypot(...q) - 1) >= 1e-7
+  )
+    throw Error('基準STEPの配置が不正です');
+  // The solver resolves face centres in world coordinates. Area and world force stay fixed.
+  const face = (x: number) => [
+    ...rotateVector([q[0]!, q[1]!, q[2]!, q[3]!], [x, 10, 10]).map((v, i) => v + translation[i]!),
+    400,
+  ];
+  const actions = [
+    { id: 'support', kind: 'fixed', faces: [face(0)] },
+    { id: 'pull', kind: 'force', faces: [face(60)], value: [620, 0, 0] },
+  ];
+  return {
+    builds,
+    material,
+    loads,
+    constraints,
+    placement,
+    actions,
+    levels: levels.map(({ settings }) => ({ settings })),
   };
 }
