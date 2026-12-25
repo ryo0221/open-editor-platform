@@ -4798,6 +4798,26 @@ for (const conformal of ['chain', true, false])
             expect(Math.abs(again.force[0] / initial.force[0] - 1)).toBeLessThan(0.001);
             expect(Math.abs(open.backwardFrictionWork / open.frictionWork - 1)).toBeLessThan(0.02);
           }
+          const plot = view.getByRole('img', { name: '界面節点の等角投影' });
+          for (const [j, state] of [initial, stick, partial, edge, open, again].entries()) {
+            const ids: number[] = state.masterTriangles;
+            const unmatched = ids.filter((id) => id < 0).length;
+            expect(state.pressureHold).toBe(unmatched ? 'no-master-triangle' : null);
+            await view.getByRole('slider').fill(String((j + 1) * config.substeps - 1));
+            await expect(view.getByText(/対応面なしの点は圧力未評価/)).toHaveCount(
+              unmatched ? 1 : 0,
+            );
+            const projected = await plot
+              .locator('circle')
+              .evaluateAll((nodes) =>
+                nodes.map((node) => [
+                  Number(node.getAttribute('data-master-triangle')),
+                  node.getAttribute('fill') === '#161e33',
+                  node.textContent?.includes('対応面なし・圧力未評価'),
+                ]),
+              );
+            expect(projected).toEqual(ids.map((id) => [id, id < 0, id < 0]));
+          }
           await view.getByRole('slider').press('Home');
           for (let i = 1; i < 3 * config.substeps; i++)
             await view.getByRole('slider').press('ArrowRight');

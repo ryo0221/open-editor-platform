@@ -144,6 +144,7 @@ type Result = {
     balanceResidualNmm?: number;
     frictionWork: number;
     masterTriangles?: number[] | null;
+    pressureHold?: string | null;
     crackFront?: number[][][];
   }[];
 };
@@ -514,6 +515,8 @@ export function AssemblyPanel({
               {row.balanceResidualNmm?.toPrecision(5)}。投影変更を含めない差{' '}
               {row.energyGapNmm?.toPrecision(5)} N mm。基準配置の積分点。対応面なし{' '}
               {row.masterTriangles.filter((k) => k < 0).length} / {points.length}
+              {(row.pressureHold || row.masterTriangles.some((k) => k < 0)) &&
+                ' · 対応面なしの点は圧力未評価・判定保留'}
             </p>
           )}
           <button type="button" onClick={() => rotate(!rotated)}>
@@ -528,6 +531,7 @@ export function AssemblyPanel({
             {points.map(([x, y], i) => (
               <circle
                 key={i}
+                data-master-triangle={row.masterTriangles?.[i]}
                 cx={5 + (x - left) * scale}
                 cy={5 + (y - top) * scale}
                 r="3"
@@ -549,7 +553,9 @@ export function AssemblyPanel({
                   {result.points[i].join(', ')} mm ·{' '}
                   {row.masterTriangles?.[i] === -1
                     ? '対応面なし・圧力未評価'
-                    : row.normalMPa[i] + ' MPa'}
+                    : (row.masterTriangles ? '相手三角形 ' + row.masterTriangles[i] + ' · ' : '') +
+                      row.normalMPa[i] +
+                      ' MPa'}
                 </title>
               </circle>
             ))}

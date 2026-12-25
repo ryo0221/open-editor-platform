@@ -746,6 +746,9 @@ def solve(model, config):
                     interfaceEnergy=stored,
                     frictionWork=loss,
                     masterTriangles=matches.tolist() if search else None,
+                    pressureHold=(
+                        "no-master-triangle" if search and np.any(matches < 0) else None
+                    ),
                     crackFront=(
                         [] if search else contour(faces, points, seed_margin, margin)
                     ),

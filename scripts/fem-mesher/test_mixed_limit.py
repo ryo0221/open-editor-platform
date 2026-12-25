@@ -8,7 +8,7 @@ from test_assembly import run
 from load_limit import assess
 
 
-def check(h, n, direction):
+def check(h, n, direction, seeded=False):
     x, y = direction
     # Traction onset ellipse with proportional separation (s*x,s*y).
     law = dict(
@@ -29,11 +29,24 @@ def check(h, n, direction):
     gc = 5e-6 * (1 + (0.5 * y * y / k) ** 1.5)
     sf = 2 * gc / (k * s0)
     path = np.r_[np.linspace(0, s0, 6), np.linspace(s0, sf, n + 1)[1:], sf * 1.02]
-    r = run(h, law, [[v * x, v * y, 0] for v in path], machineNPerMm=0)
+    area = 16
+    if seeded:
+        # Uniform separation limit of a bar with a circular starter crack.
+        # Virtual extension at fixed pre-damage displacement gives
+        # G = -dU/dA = k*s^2/2. Compare two radii on the same mesh.
+        area -= np.pi
+        law["crack"] = dict(center=[8, 2, 2], radius=1)
+    r = run(
+        h,
+        law,
+        [[v * x, v * y, 0] for v in path],
+        machineNPerMm=0,
+        refinements=3 if seeded else 0,
+    )
     curve = np.array(
         [x * row["force"][0] + y * row["force"][1] for row in r["history"]]
     )
-    peak = 16 * k * s0
+    peak = area * k * s0
     exact = np.maximum(0, np.minimum(path / s0, (sf - path) / (sf - s0))) * peak
     work = r["history"][-1]["externalWork"]
     critical = float(peak / (sf - s0))
@@ -57,10 +70,41 @@ def check(h, n, direction):
         referencePeakN=peak,
         peakN=max(curve),
         maxRelativeError=max(abs(curve - exact)) / peak,
-        relativeWorkError=abs(work / (16 * gc) - 1),
+        relativeWorkError=abs(work / (area * gc) - 1),
         fullySeparated=min(r["history"][-1]["damage"]) == 1,
         safety=None,
     )
+    if seeded:
+        level = 4
+        d = path[level]
+        extended = dict(law, crack=dict(center=[8, 2, 2], radius=1.25))
+        other = run(h, extended, [[d * x, d * y, 0]], refinements=3)["history"][0]
+        base = r["history"][level]
+        da = other["crackArea"] - base["crackArea"]
+
+        def energy(row):
+            return row["interfaceEnergy"] + row["bulkEnergy"]
+
+        release = (energy(base) - energy(other)) / da
+        # For rigid arms and uniform separation the remaining ligament
+        # breaks simultaneously. Bracket the jump instead of interpolating.
+        growth = np.array([row["growthArea"] for row in r["history"]])
+        report.update(
+            initialArea=base["crackArea"],
+            growthArea=growth[-1],
+            growthError=abs(growth[-1] / area - 1),
+            referenceG=k * d * d / 2,
+            measuredG=release,
+            releaseError=abs(release / (k * d * d / 2) - 1),
+            separationBracket=[path[-3], path[-1]],
+            forceCurve=curve.tolist(),
+            travel=path.tolist(),
+            referenceCurve=exact.tolist(),
+            growthHistory=growth.tolist(),
+        )
+        assert max(growth[:-2]) == 0 and min(np.diff(growth)) >= 0
+        assert path[-3] < sf < path[-1]
+        assert max(report["growthError"], report["releaseError"]) < 0.01
     print(json.dumps(report), flush=True)
     assert (
         report["fullySeparated"]
@@ -73,3 +117,4 @@ if __name__ == "__main__":
         for h in [2, 1.5, 1]:
             for n in [10, 20]:
                 check(h, n, direction)
+                check(h, n, direction, seeded=True)
