@@ -2058,7 +2058,7 @@ test('hold a face hot, cool another and look at the temperature (FE80, R3h-2)', 
 test('heat a face over a minute, radiate from another and step through time (VS11d-2)', async ({
   page,
 }) => {
-  test.skip(test.info().project.name !== 'desktop', 'desktop flow');
+  test.skip(test.info().project.name !== 'desktop' && !process.env.CAD_VIEW_CHECK, 'desktop flow');
   test.skip(!process.env.FEM_MESHER_DIST, 'FEM_MESHER_DIST is not set');
   test.setTimeout(600_000);
   const surface = await analysePlate(page);
@@ -2701,6 +2701,34 @@ for (const reject of [false, true])
       await scrub.scrollIntoViewIfNeeded();
       await page.screenshot({ path: test.info().outputPath('simp-history.png') });
       await panel.getByRole('button', { name: '再構成候補に戻る' }).click();
+      if (process.env.CAD_RADIUS_CHECK) {
+        await panel.locator('summary').filter({ hasText: '最小隅R' }).click();
+        await panel.getByLabel('最小隅R (mm)').fill('6');
+        const checked = page.waitForResponse((r) => r.url().endsWith('/__simp-round'));
+        await panel.getByText('隅Rを自動適用').click();
+        const result = await (await checked).json();
+        expect(result.setback, result.error).toBeTruthy();
+        await panel.getByText('隅Rの不足位置を3Dで確認').click();
+        const check = page.getByRole('dialog', { name: '隅R検査' });
+        const sample = result.setback.candidates?.[0] ?? result.setback;
+        await expect(check).toContainText(sample.shortageMm.toPrecision(5) + ' mm');
+        await expect(check).toContainText(
+          sample.pointMm.map((v: number) => v.toPrecision(6)).join(' / '),
+        );
+        await expect
+          .poll(async () => (await viewportPixels(check.locator('canvas'))).count)
+          .toBeGreaterThan(50);
+        await expect
+          .poll(async () => (await viewportPixels(check.locator('canvas'), 0)).count)
+          .toBeGreaterThan(10);
+        await page.screenshot({ path: test.info().outputPath('radius.png') });
+        await check.getByRole('button', { name: '参照点へ' }).click();
+        await expect
+          .poll(async () => (await viewportPixels(check.locator('canvas'), 2)).count)
+          .toBeGreaterThan(10);
+        await page.keyboard.press('Escape');
+        await expect(check).toHaveCount(0);
+      }
       await review.click();
       await cadReady(page);
       const proposal = page.getByLabel('最適化候補', { exact: true });
