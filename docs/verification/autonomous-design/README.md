@@ -480,7 +480,7 @@ Ryo の指示（2026-12-25: main への最終マージは当初の条件との�
 | `vitest run apps/playground/src/simulation/design-ai.test.ts`（6 件）                                                                                                                                         | PASS                                                                                                                                                                                                                      |
 | E2E `simulation-playground.spec.ts -g "AI Host"`（サービスをネットワークで代役にし、記録の再生として要求の読み取り → 確認 → 初期案の実解析 → 提案 6 / 4 / 2.5 の実解析（適合）→ 応答が尽きて停止。約 1.5 分） | PASS                                                                                                                                                                                                                      |
 | 開発サーバーを `DESIGN_AI_PROVIDER=recorded` で起動し、`/__design-ai/status` と `/complete` を直接呼ぶ。別のオリジンからは 403                                                                                | PASS（手動）                                                                                                                                                                                                              |
-| **実際のモデルでの確認**（要求の抽出と再設計の提案）                                                                                                                                                          | **NOT RUN**。外部 API の料金がかかるので、提供元と鍵の扱いを Ryo に相談中。提供元の SDK（`@anthropic-ai/sdk`）もまだ依存に足していない。足すまで `anthropic` は「部品がサーバーに入っていない」と示して使えない           |
+| **実際のモデルでの確認**（要求の抽出と再設計の提案）                                                                                                                                                          | **NOT RUN**。提供元は Claude に決まった（2026-12-25 Ryo）。SDK（`@anthropic-ai/sdk`）は依存に足した。鍵を置いた環境で `scripts/dev/design-ai-check.mjs` を流し、結果をここに書く                                          |
 | `e2e:affected`                                                                                                                                                                                                | この変更は `vite.config.ts` と `scripts/dev/` を触るので、選定は全体（240 ファイル）になる。**全体は NOT RUN**（夜の定期試験に任せる）。設定以外の変更が選ぶ範囲（`simulation` の 13 ファイル）を流した。結果は PR に書く |
 
 ### 実行手順
@@ -490,8 +490,12 @@ Ryo の指示（2026-12-25: main への最終マージは当初の条件との�
 DESIGN_AI_PROVIDER=recorded DESIGN_AI_RECORDED=/path/to/recording.json npm run dev
 # recording.json: { "name": "...", "extract": [応答, ...], "propose": [応答, ...] }
 
-# 実際のモデル（SDK を入れ、鍵をサーバーの環境に置いたあと）
+# 実際のモデル（鍵をサーバーの環境に置く。呼び出しごとに提供元の料金がかかる）
 DESIGN_AI_PROVIDER=anthropic DESIGN_AI_MODEL=<モデル> ANTHROPIC_API_KEY=... npm run dev
+
+# 実際のモデルに課題の一覧を尋ね、応答を記録の形で書き出す（画面を使わない確認）
+DESIGN_AI_PROVIDER=anthropic DESIGN_AI_MODEL=<モデル> ANTHROPIC_API_KEY=... \
+  node scripts/dev/design-ai-check.mjs tasks.json answers.json
 ```
 
 ### 既知の制限
