@@ -472,8 +472,10 @@ describe('the design loop of the Playground (#307)', () => {
       recordOf([[4, 3, 2]]),
       recordedDesignProposer([step(4), step(40), step(6), step(7), step(8)]),
     );
-    // Two refused (duplicate, out of range), then two generations whose shape is rejected.
-    expect(await end).toMatchObject({ status: 'finished', stop: 'no-improvement' });
+    // Two refused (duplicate, out of range), then two generations whose shape is rejected. The
+    // first result is a made-up one that is not verified either: three in a row, and the loop
+    // stops for that.
+    expect(await end).toMatchObject({ status: 'finished', stop: 'not-verified' });
     const record = h.now();
     expect(parseDesignRecord(JSON.parse(JSON.stringify(record))).issues).toEqual([]);
     expect(record.rejectedProposals.map((p) => p.reasons)).toEqual([
@@ -488,7 +490,7 @@ describe('the design loop of the Playground (#307)', () => {
       ],
     );
     expect(record.generations[1]!.proposal).toMatchObject({ proposer: 'test' });
-    expect(record.stop).toEqual({ reason: 'no-improvement', at });
+    expect(record.stop).toEqual({ reason: 'not-verified', at });
     // The rejected shapes were recorded as such and never solved.
     expect(rows(record)).toEqual([['evaluated'], ['geometry-rejected'], ['geometry-rejected']]);
     expect(h.solved).toHaveLength(1);
