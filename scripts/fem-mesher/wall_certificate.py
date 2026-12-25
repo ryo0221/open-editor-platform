@@ -7,7 +7,7 @@ No trimming or material-side exclusion is needed for a sufficient bound.
 
 from fractions import Fraction as Q
 from itertools import combinations_with_replacement
-from functools import cached_property
+from functools import cached_property, lru_cache
 
 
 def mul(a, b):
@@ -256,6 +256,7 @@ def trim_hulls(curves):
     if any(n != 2 for n in degree.values()):
         return None
 
+    @lru_cache(maxsize=512)
     def outside(uv, *, inside=False):
         l, r, b, t = uv
         x, y = (l + r) / 2, (b + t) / 2
@@ -272,7 +273,10 @@ def trim_hulls(curves):
             points = [(a / h, c / h) for a, c, h in row]
             (i, j), (k, m) = bounds(points)
             if j >= l and i <= r and m >= b and k <= t:
-                if not depth:
+                # A contained endpoint is already a boundary witness.
+                if not depth or any(
+                    l <= a <= r and b <= c <= t for a, c in (points[0], points[-1])
+                ):
                     return False
                 return all(refine(child, depth - 1) for child in halve(row))
             (u, v), (w, z) = points[0], points[-1]
@@ -282,6 +286,8 @@ def trim_hulls(curves):
 
         for (u, v), (w, z), ((i, j), (k, m)), axes, controls in edges:
             if j >= l and i <= r and m >= b and k <= t:
+                if (l <= u <= r and b <= v <= t) or (l <= w <= r and b <= z <= t):
+                    return False
                 if all(
                     min(nx * l, nx * r) + min(ny * b, ny * t) <= limit
                     for nx, ny, limit in axes
@@ -391,17 +397,20 @@ def rational_trim(p, u, v):
         raise ValueError("trim out of domain")
 
 
-def lifted_trim(curves, periods):
+def lifted_trim(curves, periods, base=None):
     """Exclude a periodic UV box only when every translated copy is outside."""
     from math import ceil, floor
     from itertools import product
 
-    outside = trim_hulls(curves)
+    outside = base or trim_hulls(curves)
     if not outside or not any(periods):
         return outside
     support = bounds([p for curve in curves for p in curve])
+    # Keep translated guard boxes even just beyond the last trim pole.
+    if getattr(outside, "joins", 0):
+        support = [(lo - TRIM_JOIN_UV, hi + TRIM_JOIN_UV) for lo, hi in support]
 
-    def check(uv):
+    def check(uv, *, inside=False):
         shifts = []
         for i, period in enumerate(periods):
             if not period:
@@ -414,9 +423,78 @@ def lifted_trim(curves, periods):
                 return False
             shifts.append([j * period for j in range(first, last + 1)])
         a, b, c, d = uv
-        return all(outside((a + i, b + i, c + j, d + j)) for i, j in product(*shifts))
+        boxes = ((a + i, b + i, c + j, d + j) for i, j in product(*shifts))
+        if inside:
+            return any(outside.inside(box) for box in boxes)
+        return all(outside(box) for box in boxes)
 
+    check.inside = lambda uv: check(uv, inside=True)
+    check.joins = getattr(outside, "joins", 0)
     return check
+
+
+TRIM_JOIN_UV = Q(1, 10**10)
+
+
+def wire_joins(ends):
+    """Match UV ends only through a unique shared OCCT vertex on one wire."""
+    from collections import defaultdict
+
+    by_point = defaultdict(list)
+    for point, vertex in ends:
+        if vertex.IsNull():
+            return None
+        by_point[point].append(vertex)
+    singles = {}
+    for point, vertices in by_point.items():
+        if len(vertices) == 1:
+            singles[point] = vertices[0]
+        elif len(vertices) != 2 or not vertices[0].IsSame(vertices[1]):
+            return None
+    if len(singles) > 128:
+        return None
+    joins = []
+    # Reject ambiguous seam lifts and large gaps. Never move the poles.
+    for p, vertex in singles.items():
+        matches = [
+            q
+            for q, other in singles.items()
+            if p != q
+            and vertex.IsSame(other)
+            and max(abs(x - y) for x, y in zip(p, q)) <= TRIM_JOIN_UV
+        ]
+        if len(matches) != 1:
+            return None
+        if p < matches[0]:
+            joins.append([p, matches[0]])
+    return joins
+
+
+def guarded_trim(curves, periods, joins):
+    if not joins:
+        return lifted_trim(curves, periods)
+    test = trim_hulls(curves + joins)
+    if not test:
+        return None
+    # A connecting chord is usable for parity only away from the entire
+    # uncertainty rectangle. Every connector inside has the same parity
+    # there by homotopy. This explicitly assumes a local vertex repair.
+    guards = [
+        tuple((l - TRIM_JOIN_UV, h + TRIM_JOIN_UV) for l, h in bounds(pair))
+        for pair in joins
+    ]
+
+    def clear(uv):
+        l, r, b, t = uv
+        return all(r < x or l > y or t < u or b > v for (x, y), (u, v) in guards)
+
+    def outside(uv):
+        return clear(uv) and test(uv)
+
+    outside.inside = lambda uv: clear(uv) and test.inside(uv)
+    outside.split_at = test.split_at
+    outside.joins = len(joins)
+    return lifted_trim(curves + joins, periods, outside)
 
 
 def uv_exclusion(face, periods=(None, None)):
@@ -425,9 +503,10 @@ def uv_exclusion(face, periods=(None, None)):
     from OCP.BRep import BRep_Tool
 
     curves = []
+    joins = []
     try:
         from OCP.TopAbs import TopAbs_EDGE
-        from OCP.TopExp import TopExp_Explorer
+        from OCP.TopExp import TopExp_Explorer, TopExp
         from OCP.TopoDS import TopoDS
 
         # Retain both oriented uses of seam edges. The shape-level Edges()
@@ -435,12 +514,14 @@ def uv_exclusion(face, periods=(None, None)):
         for wire in face.Wires():
             uses = TopExp_Explorer(wire.wrapped, TopAbs_EDGE)
             seams = []
+            ends = []
             start = len(curves)
             while uses.More():
                 edge = TopoDS.Edge_s(uses.Current())
                 uses.Next()
                 if BRep_Tool.IsClosed_s(edge, face.wrapped):
                     seams.append(edge)
+                first = len(curves)
                 p = BRep_Tool.CurveOnSurface_s(edge, face.wrapped, 0.0, 0.0)
                 u, v = BRep_Tool.Range_s(edge, face.wrapped)
                 if p.DynamicType().Name() in (
@@ -451,25 +532,37 @@ def uv_exclusion(face, periods=(None, None)):
                         curves.extend(trim_segments(pts, depth=1))
                         if len(curves) > 1024:
                             return None
-                    continue
-                spline = Geom2dConvert.CurveToBSplineCurve_s(
-                    Geom2d_TrimmedCurve(p, u, v)
-                )
-                arcs = Geom2dConvert_BSplineCurveToBezierCurve(spline)
-                if arcs.NbArcs() + len(curves) > 1024:
-                    return None
-                for i in range(1, arcs.NbArcs() + 1):
-                    arc = arcs.Arc(i)
-                    pts = []
-                    for j in range(1, arc.NbPoles() + 1):
-                        if not arc.Weight(j) > 0:
-                            return None
-                        w = Q(arc.Weight(j))
-                        x, y = map(Q, arc.Pole(j).Coord())
-                        pts.append((x * w, y * w, w))
-                    curves.extend(trim_segments(pts, depth=1))
-                    if len(curves) > 1024:
+                else:
+                    spline = Geom2dConvert.CurveToBSplineCurve_s(
+                        Geom2d_TrimmedCurve(p, u, v)
+                    )
+                    arcs = Geom2dConvert_BSplineCurveToBezierCurve(spline)
+                    if arcs.NbArcs() + len(curves) > 1024:
                         return None
+                    for i in range(1, arcs.NbArcs() + 1):
+                        arc = arcs.Arc(i)
+                        pts = []
+                        for j in range(1, arc.NbPoles() + 1):
+                            if not arc.Weight(j) > 0:
+                                return None
+                            w = Q(arc.Weight(j))
+                            x, y = map(Q, arc.Pole(j).Coord())
+                            pts.append((x * w, y * w, w))
+                        curves.extend(trim_segments(pts, depth=1))
+                        if len(curves) > 1024:
+                            return None
+                if first == len(curves):
+                    return None
+                ends.extend(
+                    (
+                        (curves[first][0], TopExp.FirstVertex_s(edge)),
+                        (curves[-1][-1], TopExp.LastVertex_s(edge)),
+                    )
+                )
+            gaps = wire_joins(ends)
+            if gaps is None:
+                return None
+            joins.extend(gaps)
             if seams:
                 if any(
                     sum(
@@ -480,11 +573,11 @@ def uv_exclusion(face, periods=(None, None)):
                     for e in seams
                 ):
                     return None
-                if not trim_hulls(curves[start:]):
+                if not trim_hulls(curves[start:] + gaps):
                     return None
     except Exception:
         return None
-    return lifted_trim(curves, periods)
+    return guarded_trim(curves, periods, joins)
 
 
 class Patch:
@@ -1037,7 +1130,7 @@ def exterior_box(box, patches, limit, remaining):
 def transverse_hit(p, a, b):
     """Certify an open chord/boundary intersection for every endpoint pair.
 
-    Project along each chord. Opposite strict signs on opposite parameter
+    Project along each chord. Opposite weak signs on opposite parameter
     edges for two linear forms give a common zero by Poincare-Miranda.
     The forms must be independent, and the entire patch must lie strictly
     between the endpoints on at least one axis. No normal sign is needed.
@@ -1073,20 +1166,125 @@ def transverse_hit(p, a, b):
     if lo <= 0 <= hi:
         return False
 
-    def opposite(rows, tangent):
+    def opposite(rows, tangent, allow_slice=False):
         axis = cross(d, fixed(tangent))
 
-        def edge(row):
-            values = [
-                dot(axis, [sub(r, s) for r, s in zip(fixed(xyz(q)), a)]) for q in row
+        def coefficients(row):
+            # Positive homogeneous weights preserve signs and give
+            # polynomial bounds even for a rational isoparametric curve.
+            return [
+                dot(axis, [(x - q[3] * h, x - q[3] * l) for x, (l, h) in zip(q[:3], a)])
+                for q in row
             ]
-            return min(x for x, y in values), max(y for x, y in values)
 
-        l, h = edge(rows[0])
-        m, n = edge(rows[-1])
-        return h < 0 < m or n < 0 < l
+        first, last = coefficients(rows[0]), coefficients(rows[-1])
+        if max(h for _, h in first) <= 0 <= min(l for l, _ in last) or max(
+            h for _, h in last
+        ) <= 0 <= min(l for l, _ in first):
+            return True
+        if not allow_slice or len(rows) != 3:
+            return False
+        middle = coefficients(rows[1])
+        # Find a common slice on which every projected control value
+        # has the opposite weak sign. This includes a double root where
+        # the slice merely touches zero. Restricting the other pair of
+        # edges to the smaller rectangle preserves its sign bounds.
+        for sign in (1, -1):
 
-    return opposite(net, v) and opposite(list(zip(*net)), u)
+            def lower(row):
+                return [l if sign == 1 else -h for l, h in row]
+
+            if min(lower(first)) < 0 and min(lower(last)) < 0:
+                continue
+            lo, hi = Q(0), Q(1)
+            for left, mid, right in zip(first, middle, last):
+                f, g, h = [b if sign == 1 else -x for x, b in (left, mid, right)]
+                # Convex quadratic <=0. Retain a common candidate at
+                # the minimum for a repeated root, then recheck exactly.
+                den = f - 2 * g + h
+                if den > 0 and g * g == f * h:
+                    lo = max(lo, Q(f - g) / den)
+                    hi = min(hi, Q(f - g) / den)
+            if lo > hi:
+                continue
+            t = (lo + hi) / 2
+            if 0 < t < 1 and all(
+                (1 - t) ** 2 * f + 2 * t * (1 - t) * g + t * t * h <= 0
+                for f, g, h in zip(
+                    *(
+                        [b if sign == 1 else -x for x, b in row]
+                        for row in (first, middle, last)
+                    )
+                )
+            ):
+                return True
+        return False
+
+    transposed = list(zip(*net))
+    if opposite(net, v):
+        return opposite(transposed, u, True)
+    return opposite(transposed, u) and opposite(net, v, True)
+
+
+def fixed_chord_contact(p, a, b):
+    """Find an exact point on the open chord, including isolated contacts.
+
+    A plane containing the chord may pull back to a constant-u or
+    constant-v line. For a quadratic section, a repeated root of the
+    second plane is rational. All candidates are verified on the actual
+    homogeneous surface and inside the retained trim.
+    """
+    if not p.trim or not hasattr(p.trim, "inside") or any(l != h for l, h in (*a, *b)):
+        return False
+    origin = [Q(x) for x, _ in a]
+    d = [Q(u) - x for x, (u, _) in zip(origin, b)]
+    k = max(range(3), key=lambda i: abs(d[i]))
+    if not d[k]:
+        return False
+
+    def residual(q, i):
+        return (q[i] - origin[i] * q[3]) * d[k] - (q[k] - origin[k] * q[3]) * d[i]
+
+    def evaluate(row, t):
+        while len(row) > 1:
+            row = [
+                tuple(x + t * (y - x) for x, y in zip(l, r))
+                for l, r in zip(row, row[1:])
+            ]
+        return row[0]
+
+    def candidates(rows):
+        yield Q(1, 2)
+        for row in rows:
+            for i in range(3):
+                if i == k:
+                    continue
+                f = [residual(q, i) for q in row]
+                if len(f) == 2 or (len(f) == 3 and f[0] + f[2] == 2 * f[1]):
+                    if f[0] != f[-1]:
+                        yield f[0] / (f[0] - f[-1])
+                elif len(f) == 3 and f[1] ** 2 == f[0] * f[2]:
+                    yield (f[0] - f[1]) / (f[0] - 2 * f[1] + f[2])
+
+    l, r, s, t = p.uv
+    for flip, net in ((False, p.net), (True, list(zip(*p.net)))):
+        for v in set(candidates(net)):
+            if not 0 <= v <= 1:
+                continue
+            curve = [evaluate(row, v) for row in net]
+            for u in set(candidates([curve])):
+                if not 0 <= u <= 1:
+                    continue
+                q = evaluate(curve, u)
+                if any(residual(q, i) for i in range(3)):
+                    continue
+                if not 0 < (q[k] / q[3] - origin[k]) / d[k] < 1:
+                    continue
+                x, y = (v, u) if flip else (u, v)
+                x, y = l + x * (r - l), s + y * (t - s)
+                if p.trim.inside((x, x, y, y)):
+                    return True
+    return False
 
 
 def boundary_crossing(a, b, patches, remaining):
@@ -1109,6 +1307,8 @@ def boundary_crossing(a, b, patches, remaining):
             retained = p.exclude.inside(p.box)
         else:
             return False
+        if depth == 12 and fixed_chord_contact(p, a, b):
+            return True
         if retained and transverse_hit(p, a, b):
             return True
         if not depth:
@@ -1386,6 +1586,10 @@ def certify(
         pairs=count,
         patches=len(patches),
         trimExclusions=excluded,
+        trimJoinGuardUv=float(TRIM_JOIN_UV),
+        guardedTrimJoins=sum(
+            getattr(f, "joins", 0) for f in set(p.trim for p in patches)
+        ),
         inwardOnly=inward,
         materialOnly=material,
         incidentNormalExclusions=incident,
@@ -1404,9 +1608,6 @@ def certify(
         scope="analytic round and exported rational Bezier surfaces",
         maximumNormalCosine=-0.25 if oblique else -0.5,
     )
-
-
-from functools import lru_cache
 
 
 @lru_cache(maxsize=256)
@@ -1526,7 +1727,14 @@ class RoundPatch:
         ]
         self.frame_lower = Q(0)
         self.radius = a
-        self.axial_span = (self.uv[3] - self.uv[2]) if self.trim else 0
+        # An endpoint repair must not force axial splitting before the
+        # angular normal cone has separated. The unsplit axial range
+        # remains in the enclosure and in every trim test.
+        self.axial_span = (
+            (self.uv[3] - self.uv[2])
+            if self.trim and not getattr(self.trim, "joins", 0)
+            else 0
+        )
         self.ball = self.torus = False
         self.size = max(hi - lo for lo, hi in self.box)
 

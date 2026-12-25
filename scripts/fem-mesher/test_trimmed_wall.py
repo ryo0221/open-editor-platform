@@ -38,6 +38,33 @@ class Trim(unittest.TestCase):
         self.assertTrue(polygon_exclusion(triangle)(box(3, 4)))
         self.assertFalse(polygon_exclusion(triangle)(box(2, 3)))
 
+    def test_shared_vertex_trim_closure(self):
+        from wall_certificate import guarded_trim, wire_joins
+
+        a, b = [v.wrapped for v in cq.Workplane().box(1, 1, 1).vertices().vals()[:2]]
+        x = (Q(0), Q(0))
+        y = (Q(1, 10**12), Q(0))
+        self.assertIsNone(wire_joins([(x, a), (y, b)]))
+        self.assertIsNone(wire_joins([(x, a), ((Q(1, 10**6), Q(0)), a)]))
+        self.assertIsNone(wire_joins([(x, a), (y, a), ((Q(0), Q(1, 10**12)), a)]))
+        joins = wire_joins([(x, a), (y, a)])
+        self.assertEqual(joins, [[x, y]])
+        points = [y, (Q(1), Q(0)), (Q(1), Q(1)), (Q(0), Q(1)), x]
+        open_loop = [list(pair) for pair in zip(points, points[1:])]
+        self.assertIsNone(trim_hulls(open_loop))
+        for period, offset in ((None, 0), (Q(3), 3)):
+            trim = guarded_trim(open_loop, (period, None), joins)
+            self.assertTrue(
+                trim.inside((Q(1, 3) + offset, Q(2, 3) + offset, Q(1, 3), Q(2, 3)))
+            )
+            self.assertTrue(
+                trim((Q(4, 3) + offset, Q(5, 3) + offset, Q(1, 3), Q(2, 3)))
+            )
+            for delta in (Q(-1, 10**12), Q(1, 10**12)):
+                box = (offset + delta, offset + delta, abs(delta), abs(delta))
+                self.assertFalse(trim(box))
+                self.assertFalse(trim.inside(box))
+
     def test_rational_trim(self):
         arcs = list(
             trim_segments([(Q(0), Q(0), Q(1)), (Q(2), Q(-2), Q(2)), (Q(2), Q(0), Q(1))])
@@ -85,6 +112,18 @@ class Trim(unittest.TestCase):
             self.assertFalse(strictly_outward(p, [(k, k), (0, 0), (k, k)]))
         self.assertTrue(boundary_crossing(a, b, [p], [128]))
         self.assertTrue(boundary_crossing(b, a, [p], [128]))
+
+        # Tangency at x=1/3, not a dyadic subdivision boundary.
+        def tangent(x, gap=Q(0)):
+            z = Q(2, 3) * x - Q(1, 9) - gap
+            return [(Q(x), Q(x)), (Q(-1, 20), Q(1, 20)), (z, z)]
+
+        self.assertTrue(boundary_crossing(tangent(-3), tangent(3), [p], [1]))
+        self.assertFalse(
+            boundary_crossing(
+                tangent(-3, Q(1, 10**12)), tangent(3, Q(1, 10**12)), [p], [128]
+            )
+        )
         # Trim away x < 1/5, including the sole intersection.
         cropped = trimmed(Q(3, 5))
         self.assertEqual(cropped.trim_children[0].uv[1], Q(3, 5))

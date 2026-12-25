@@ -175,6 +175,18 @@ class Wall(unittest.TestCase):
             def point(x, y, z):
                 return [(Q(t), Q(t)) for t in (x, y, z)]
 
+            from wall_certificate import fixed_chord_contact
+
+            # Use the imported rational height. Decimal 4.4 is not exact.
+            apex = Q(4) + (dome[0].net[1][1][2] - 4) / 4
+            start = point(-1, 0, apex)
+            self.assertTrue(fixed_chord_contact(dome[0], start, point(1, 0, apex)))
+            self.assertTrue(boundary_crossing(start, point(1, 0, apex), dome, [2]))
+            self.assertFalse(boundary_crossing(start, point(0, 0, apex), dome, [128]))
+            above = apex + Q(1, 10**12)
+            self.assertFalse(
+                boundary_crossing(point(-1, 0, above), point(1, 0, above), dome, [128])
+            )
             # At y=-0.7, z=4.2 the chord crosses the dome twice.
             # The normal projection changes sign at x=0. The column
             # through (1.7,1.8) is outside both retained trim domains.

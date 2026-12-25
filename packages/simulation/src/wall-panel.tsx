@@ -9,6 +9,8 @@ type WallResult = {
   samples?: { count: number; shortest?: { faces: number[] } };
   proof?: {
     pairs: number;
+    guardedTrimJoins?: number;
+    trimJoinGuardUv?: number;
     patches?: number;
     stoppedAt?: { face: number; depth: number; boxMm: [number, number][] }[];
   };
@@ -222,6 +224,12 @@ export function WallPanel({
             未評価領域 {result.unresolved.length ? result.unresolved.join('、') : 'なし'}
             {result.proof && <> · 比較 {result.proof.pairs} 組</>}
           </p>
+          {!!result.proof?.guardedTrimJoins && (
+            <p>
+              トリム端点の接続 {result.proof.guardedTrimJoins} 件。接続が各端点の周囲
+              {result.proof.trimJoinGuardUv}（曲面のUV座標）内に収まることが保証の前提です。
+            </p>
+          )}
           {result.proof?.stoppedAt?.map((region, i) => (
             <p key={i}>
               検査停止位置 面 {region.face}、分割深さ {region.depth}、XYZ (mm){' '}

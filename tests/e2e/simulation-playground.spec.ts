@@ -5068,6 +5068,9 @@ for (const [name, lower, upper] of [
       await view.screenshot({ path: test.info().outputPath(name + '-' + value + '.png') });
       if (value === lower) {
         expect(data.status).toBe('conditional');
+        expect(data.proof.guardedTrimJoins).toBeGreaterThan(0);
+        expect(data.proof.trimJoinGuardUv).toBe(1e-10);
+        await expect(view).toContainText('トリム端点の接続 ' + data.proof.guardedTrimJoins + ' 件');
         expect(data.proof.status).toBe('certified');
         expect(data.proof.conditionalOnOcctSide).toBe(false);
         expect(data.unresolved).toEqual([]);
