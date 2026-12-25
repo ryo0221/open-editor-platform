@@ -17,6 +17,8 @@ import {
   bracketDesignFixture,
   optimizationFixture,
   applySimulationOperation,
+  readDesignRecordFile,
+  writeDesignRecordFile,
   f98SealSimulation,
   showerStudy,
   simulationMaterialPresets,
@@ -24,6 +26,7 @@ import {
   type SimulationDocument,
 } from '@editor-platform/simulation-core';
 import { spawnSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
 import { create, expect, nativeArtifact, save, test } from './fixtures';
 
@@ -4537,6 +4540,33 @@ test('adopt a solved generation into the CAD, undo it, and record it once saved 
   }
   await view.scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath('design-fields.png'), fullPage: true });
+
+  // A hand edit of the draft that no generation made: nothing is adopted onto it, and the
+  // history says why. One Undo in the CAD takes the edit back, and the adoption opens again.
+  await expect(button('採用…')).toBeEnabled({ timeout: 120_000 });
+  await open(/Plate/);
+  await cadReady(page);
+  await page
+    .getByRole('list', { name: 'Parameters' })
+    .getByRole('button', { name: /^隅R/ })
+    .click();
+  const value = page.locator('.cad-inspector').getByLabel(/^Value/);
+  await value.fill('2.5');
+  await value.press('Enter');
+  await cadReady(page);
+  expect(await dimensions()).toEqual([4, 3, 2.5]);
+  await toHistory();
+  await expect(button('採用…')).toBeDisabled();
+  await expect(decisions.locator('[data-reason="stale"]')).toContainText(
+    'CADの下書きが基準版から変更されています。',
+  );
+  await open(/Plate/);
+  await cadReady(page);
+  await undoStudyAdoption(page);
+  expect(await dimensions()).toEqual([4, 3, 2]);
+  await toHistory();
+  await expect(decisions.locator('[data-reason="stale"]')).toHaveCount(0);
+
   await adopt();
   // One Undo takes the adoption back; nothing was recorded.
   await undoStudyAdoption(page);
@@ -4597,6 +4627,116 @@ test('adopt a solved generation into the CAD, undo it, and record it once saved 
       Object.keys(localStorage).filter((k) => k.startsWith('design-adoption-pending')),
     ),
   ).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+// #310 (comparison-history-guide.md, 記録を書き出す・読み込む): the record solved here is written
+// to a file and read back. The same file changes nothing, a file whose content was changed is
+// refused, and a record of 66 generations is saved as the next version: the list holds all of
+// them, the charts say which 64 they draw, and it is all there after a reload, at 390 px too.
+test('write the design record to a file, read it back, and show 66 generations (#310)', async ({
+  page,
+}) => {
+  test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
+  test.setTimeout(1_200_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const { surface, sides, record } = await bracketAnalysis(page);
+  await confirmBracketRequirement(surface, record);
+  await surface.getByRole('tab', { name: '設計実行' }).click();
+  const run = surface.locator('.design-run');
+  await run.getByRole('button', { name: '初期案を作って評価' }).click();
+  await expect(run.getByRole('status', { name: '設計実行の結果' })).toHaveText(
+    '実行が終わりました。',
+    { timeout: 600_000 },
+  );
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  const file = surface.getByRole('region', { name: '設計記録のファイル' });
+  const message = file.locator('[data-record-file]');
+  const view = surface.getByRole('region', { name: '世代の比較' });
+  const list = view.getByRole('table', { name: '世代の一覧' }).locator('tr[data-generation]');
+  await expect(list).toHaveCount(1);
+  const first = await list.first().innerText();
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    file.getByRole('button', { name: '記録を書き出す（JSON）' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^design-record-.+\.json$/);
+  await expect(message).toHaveAttribute('data-record-file', 'ok');
+  const text = await readFile((await download.path())!, 'utf8');
+  const read = readDesignRecordFile(text);
+  if (!read.ok) throw new Error(`the written file does not read back: ${read.reason}`);
+  expect(read.record.generations.map((g) => g.id)).toEqual(['G0']);
+  expect(read.record.generations[0].evaluations).toHaveLength(1);
+
+  const give = (name: string, content: string) =>
+    file.locator('input[type="file"]').setInputFiles({
+      name,
+      mimeType: 'application/json',
+      buffer: Buffer.from(content),
+    });
+  // The same file: nothing to save.
+  await give('same.json', text);
+  await expect(message).toHaveAttribute('data-record-file', 'refused');
+  await expect(message).toContainText('同じ内容');
+  // Changed after it was written: the hash no longer fits, and nothing is read.
+  const changed = JSON.parse(text) as { record: DesignRecord };
+  changed.record.generations[0].evaluations[0].measures.mass.value! *= 0.5;
+  await give('changed.json', JSON.stringify(changed));
+  await expect(message).toHaveAttribute('data-record-file', 'refused');
+  await expect(message).not.toContainText('同じ内容');
+  // Not a record file at all: text is data, and it is refused as such.
+  await give('other.json', '<script>window.__read = true</script>');
+  await expect(message).toHaveAttribute('data-record-file', 'refused');
+  expect(await page.evaluate(() => '__read' in window)).toBe(false);
+  await expect(list).toHaveCount(1);
+
+  // 66 generations on one branch: G0 as solved here, then 65 more that were never evaluated.
+  const long = structuredClone(read.record);
+  for (let i = 1; i <= 65; i++)
+    long.generations.push({
+      ...structuredClone(read.record.generations[0]),
+      id: `L${i}`,
+      parent: i === 1 ? 'G0' : `L${i - 1}`,
+      origin: 'manual',
+      evaluations: [],
+      changes: [],
+    });
+  await give('long.json', writeDesignRecordFile(long));
+  await expect(message).toHaveAttribute('data-record-file', 'ok');
+  await expect(message).toContainText('66世代');
+  await expect(message).toContainText('この環境では解き直していません');
+  const shown = async () => {
+    await expect(list).toHaveCount(66);
+    // The solved generation is as it was; the charts draw 64 of the 66 and say which.
+    expect(await list.first().innerText()).toBe(first);
+    const note = view.locator('.design-chart-window').first();
+    await expect(note).toHaveAttribute('data-total', '66');
+    // The window holds the compared generation, the last one: L2 to L65.
+    await expect(view.getByLabel('比較先の世代')).toHaveValue('L65');
+    await expect(note).toHaveAttribute('data-from', 'L2');
+    await expect(note).toHaveAttribute('data-to', 'L65');
+    await expect(note).toContainText('64世代まで');
+    await expect(view.getByLabel('比較先の世代').locator('option')).toHaveCount(66);
+  };
+  await shown();
+  await view.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('design-record-long.png') });
+
+  // Saved as the record's next version: there after a reload, and it fits a narrow screen.
+  await page.reload();
+  await expect(sides).toBeVisible({ timeout: 300_000 });
+  await sides.getByRole('tab', { name: '設計' }).click();
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  await shown();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shown();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+  ).toBe(true);
+  await view.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('design-record-long-mobile.png') });
   expect(errors).toEqual([]);
 });
 
