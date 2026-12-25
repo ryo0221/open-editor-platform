@@ -1,4 +1,4 @@
-import {viewportPixels} from './viewport-pixels';
+import { viewportPixels } from './viewport-pixels';
 import { inspectWorkspace } from './analysis-workspace';
 import {
   applyCadOperation,

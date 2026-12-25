@@ -908,7 +908,8 @@ export function resultDisplay(
     }
     return i;
   };
-  const side = (n: number) => section ? (source.nodes[n*3+section.axis]!-section.offset)*(section.reverse?-1:1) : -1;
+  const side = (n: number) =>
+    section ? (source.nodes[n * 3 + section.axis]! - section.offset) * (section.reverse ? -1 : 1) : -1;
   /** A new vertex on the plane, between nodes p and q (signed distances dp > 0 ≥ dq or the reverse). */
   const between = (p: number, q: number, dp: number, dq: number) => {
     const f = dp / (dp - dq);
@@ -1003,7 +1004,7 @@ export function resultDisplay(
           Math.atan2(rest[v * 3 + r]! - cy, rest[v * 3 + s]! - cx) -
           Math.atan2(rest[w * 3 + r]! - cy, rest[w * 3 + s]! - cx),
       );
-      if(section.reverse) cut.reverse();
+      if (section.reverse) cut.reverse();
       for (let k = 1; k + 1 < cut.length; k++) indices.push(cut[0]!, cut[k]!, cut[k + 1]!);
     }
   }

@@ -1,4 +1,4 @@
-import {viewportPixels} from './viewport-pixels';
+import { viewportPixels } from './viewport-pixels';
 import { f02Plate, type CadDocument } from '@editor-platform/cad-core';
 import {
   compareGenerations,

@@ -20,6 +20,7 @@ export function IndependentPanel({
   doc: SimulationDocument;
   study: SimulationStaticStudy;
 }) {
+  const reviewButton = useRef<HTMLButtonElement>(null);
   const [review, openReview] = useState(false);
   const [values, set] = useState<Allowables>({
     yieldMPa: 0,
@@ -181,7 +182,7 @@ export function IndependentPanel({
         <p>表面分布は未取得、または解析条件と一致しません。</p>
       )}
       {frames.length > 0 && (
-        <button type="button" onClick={() => openReview(true)}>
+        <button ref={reviewButton} type="button" onClick={() => openReview(true)}>
           解析結果を3Dで確認
         </button>
       )}
@@ -191,7 +192,10 @@ export function IndependentPanel({
             (frames.length > 1 ? '境界変更の影響' : study.name) + ' · ' + (material?.name ?? '')
           }
           frames={frames}
-          close={() => openReview(false)}
+          close={() => {
+            openReview(false);
+            reviewButton.current?.focus({ preventScroll: true });
+          }}
         />
       )}
       <p>

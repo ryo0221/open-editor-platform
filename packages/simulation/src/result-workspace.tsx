@@ -99,7 +99,9 @@ export function ResultWorkspace({
       ref={dialog}
       className="cae-review"
       aria-label="解析結果の3D表示"
-      onCancel={close}
+      onClose={(event) => {
+        if (!event.currentTarget.open) close();
+      }}
       data-field={field}
       data-section={axis === undefined ? 'off' : 'XYZ'[axis]}
       data-opacity={opacity}
@@ -121,7 +123,7 @@ export function ResultWorkspace({
           <small>NGSolve&#x3000;/&#x3000;静解析&#x3000;·&#x3000;{frame.force.toFixed(0)} N</small>
           <strong>{name}</strong>
         </div>
-        <button onClick={close} type="button">
+        <button onClick={() => dialog.current?.close()} type="button">
           閉じる ×
         </button>
       </header>

@@ -1,4 +1,4 @@
-import {viewportPixels} from './viewport-pixels';
+import { viewportPixels } from './viewport-pixels';
 import { expect, type Page, type TestInfo } from '@playwright/test';
 
 type Level = {
