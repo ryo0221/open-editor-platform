@@ -1,3 +1,4 @@
+import { DisplayStore, displayBudget } from './display-store';
 import { runResult, type ResultSource, type StudyRun } from '@editor-platform/simulation';
 
 /**
@@ -10,10 +11,14 @@ export interface DesignFieldStore {
   keep(evaluationId: string, inputHash: string, run: StudyRun): void;
   get(evaluationId: string): { inputHash: string; fields: ResultSource } | undefined;
 }
-export function designFieldStore(bodyId: () => string, limit = 12): DesignFieldStore {
-  const kept = new Map<string, { inputHash: string; fields: ResultSource }>();
+export function designFieldStore(bodyId: () => string, limit = 4): DesignFieldStore {
+  const kept = new DisplayStore<{ inputHash: string; fields: ResultSource }>(
+    limit,
+    displayBudget() / 2,
+  );
   return {
     keep(evaluationId, inputHash, run) {
+      kept.delete(evaluationId);
       if (!run.fields) return;
       let fields: ResultSource;
       try {
@@ -22,12 +27,7 @@ export function designFieldStore(bodyId: () => string, limit = 12): DesignFieldS
         // Fields that cannot be shown are not kept; the evaluation itself is unaffected.
         return;
       }
-      kept.delete(evaluationId);
       kept.set(evaluationId, { inputHash, fields });
-      for (const oldest of kept.keys()) {
-        if (kept.size <= limit) break;
-        kept.delete(oldest);
-      }
     },
     get: (evaluationId) => kept.get(evaluationId),
   };

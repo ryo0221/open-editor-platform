@@ -61,8 +61,28 @@ function evaluate(
   const input = independentInputs(doc, study.id);
   const settings = input.studies.find((s) => s.id === study.id)!.convergence;
   const { levels } = run;
-  const material = doc.materials.find((m) => m.id === doc.materialId);
   const last = levels.at(-1);
+  const inputHash = simulationInputHash(doc);
+  const surface = run.displaySource;
+  const sampling = surface?.sampling;
+  const available =
+    !!surface &&
+    !!sampling &&
+    sampling.frameId === last?.boundaryAudit?.referenceHash &&
+    run.displayInputHash === inputHash &&
+    run.studyId === study.id;
+  const display = available
+    ? {
+        provenance: 'solver' as const,
+        inputHash,
+        studyId: study.id,
+        frameId: sampling.frameId,
+        location: sampling.location,
+        coordinates: 'world-mm',
+        fields: surface.scalars.map(({ id, label, unit }) => ({ id, label, unit })),
+      }
+    : { provenance: 'missing' as const, reason: surface ? 'input-or-mesh-changed' : 'no-field' };
+  const material = doc.materials.find((m) => m.id === doc.materialId);
   const previous = levels.at(-2);
   const changeAt = (index: number) => {
     const previous = levels.at(index - 1);
@@ -391,6 +411,7 @@ function evaluate(
       simulationInputHash(doc) +
       (run.supportOverride ? ':' + JSON.stringify(run.supportOverride) : ''),
     supportOverride: run.supportOverride,
+    display,
     source: doc.source,
     preparation: doc.preparation,
     overrides: doc.overrides,

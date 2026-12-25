@@ -1,5 +1,6 @@
 import type { CadDocument } from '@editor-platform/cad-core';
 import {
+  simulationInputHash,
   convergenceLevelSettings,
   studyStatus,
   type SimulationDocument,
@@ -202,6 +203,7 @@ export async function solveStep(
   collar?: number,
 ): Promise<StudyRun> {
   const { study, actions, joint } = prepare(source, doc, id);
+  const displayInputHash = simulationInputHash(doc);
   const stepped =
     collar !== undefined &&
     actions.reduce((n, a) => n + (a.kind === 'fixed' ? a.faces.length : 0), 0) > 1;
@@ -411,6 +413,7 @@ export async function solveStep(
   const makeRun = (levels: RunLevel[]): StudyRun => ({
     studyId: id,
     displaySource: surfaces.get(levels),
+    displayInputHash,
     supportOverride: collar
       ? { kind: 'sin2-cylindrical-spring', localAxis: 'Z', peakNPerMm3: collar }
       : undefined,
@@ -443,6 +446,7 @@ export async function solveStep(
           ? { limit, shear: i === 3, error: failures.get(i + 1), contact: contacts.get(i + 1) }
           : { limit, shear: i === 3, run: makeRun(series[i + 1]!) },
       );
+  signal.throwIfAborted();
   return result;
 }
 

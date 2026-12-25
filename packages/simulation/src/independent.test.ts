@@ -64,6 +64,29 @@ it('requires all checks on every mesh, unchanged boundary and convergence of bot
   expect(result().yield.factor).toBe(3);
   expect(result().brittle.factor).toBe(4);
   const fixedInput = result().input;
+  expect(result().display.provenance).toBe('missing');
+  run.displayInputHash = fixedInput;
+  run.levels[2]!.boundaryAudit!.referenceHash = 'fine';
+  run.displaySource = {
+    origin: 'NGSolve',
+    sampling: { location: 'element-side-p2', frameId: 'fine' },
+    nodes: new Float64Array(3),
+    triangles: new Uint32Array(),
+    tets: new Uint32Array(),
+    scalars: [],
+  };
+  expect(result().display.provenance).toBe('solver');
+  for (const key of ['loadIds', 'constraintIds'] as const) {
+    const before = study[key];
+    study[key] = [];
+    expect(result().display.provenance).toBe('missing');
+    study[key] = before;
+  }
+  run.levels[2]!.boundaryAudit!.referenceHash = 'coarse';
+  expect(result().display.provenance).toBe('missing');
+  delete run.displaySource;
+  delete run.displayInputHash;
+
   run.supportOverride = {
     kind: 'sin2-cylindrical-spring',
     localAxis: 'Z',

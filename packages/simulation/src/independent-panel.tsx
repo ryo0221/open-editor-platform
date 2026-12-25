@@ -131,6 +131,7 @@ export function IndependentPanel({
     const audit = level?.boundaryAudit;
     if (
       !assessment ||
+      assessment.display.provenance !== 'solver' ||
       !source ||
       !audit?.principalPoint ||
       !audit.displacementPoint ||
@@ -176,6 +177,9 @@ export function IndependentPanel({
   return (
     <details className="simulation-strength-study">
       <summary>現在の条件で独立再メッシュ・安全率</summary>
+      {base && run?.displayInputHash && frames.length === 0 && (
+        <p>表面分布は未取得、または解析条件と一致しません。</p>
+      )}
       {frames.length > 0 && (
         <button type="button" onClick={() => openReview(true)}>
           解析結果を3Dで確認

@@ -376,6 +376,7 @@ export interface ModalRunFields {
 export interface StudyRun {
   /** Optional transient display data. Never used to rate a study. */
   displaySource?: import('./results').ResultSource;
+  displayInputHash?: string;
   supportOverride?: { kind: 'sin2-cylindrical-spring'; localAxis: 'Z'; peakNPerMm3: number };
   boundaryTrials?: { contact?: import('./contact-preview').ContactPatch; limit: number; shear?: boolean; run?: StudyRun; error?: string }[];
   studyId: string;
