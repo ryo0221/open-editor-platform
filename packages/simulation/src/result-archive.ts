@@ -105,7 +105,13 @@ export function resultStore(
     return entries;
   };
   /** Drops whole groups, oldest first, until `bytes` more fit beside the group being written. */
-  const makeRoom = async (cache: ResultCache, key: string, bytes: number, all = false) => {
+  const makeRoom = async (
+    cache: ResultCache,
+    key: string,
+    bytes: number,
+    cancelled?: () => boolean,
+    all = false,
+  ) => {
     const own = group(key);
     const others = new Map<string, { at: number; bytes: number; paths: string[] }>();
     let total = bytes;
@@ -124,6 +130,7 @@ export function resultStore(
     const oldest = [...others.values()].sort((a, b) => a.at - b.at);
     if (total - oldest.reduce((n, g) => n + g.bytes, 0) > cap) throw Error(overCap(cap));
     let groups = oldest.length + 1;
+    if (cancelled?.()) return 0;
     for (const g of oldest) {
       if (!all && total <= cap && groups <= count) break;
       for (const path of g.paths) await cache.delete(path);
@@ -135,7 +142,7 @@ export function resultStore(
   return {
     /**
      * Stores one value and returns its size, or throws with the reason; what was stored under the
-     * key before then stays. `cancelled` is asked once the value is ready, before anything moves.
+     * key before then stays. `cancelled` is asked again right before anything is dropped or written.
      */
     async put(
       key: string,
@@ -148,14 +155,16 @@ export function resultStore(
       return inTurn(prefix, async () => {
         if (cancelled?.()) return 0;
         const cache = await open();
-        await makeRoom(cache, key, bytes);
+        await makeRoom(cache, key, bytes, cancelled);
+        if (cancelled?.()) return 0;
         const full = (e: unknown) => (e as Error)?.name === 'QuotaExceededError';
         try {
           await cache.put(path, response.clone());
         } catch (e) {
           if (!full(e)) throw e;
           // The device is fuller than this use's own limit: only this use's older groups make way.
-          const dropped = await makeRoom(cache, key, bytes, true);
+          const dropped = await makeRoom(cache, key, bytes, cancelled, true);
+          if (cancelled?.()) return 0;
           try {
             if (!dropped) throw e;
             await cache.put(path, response);

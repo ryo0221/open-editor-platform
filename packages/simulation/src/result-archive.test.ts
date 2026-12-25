@@ -83,7 +83,23 @@ test('a cancelled save moves nothing', async () => {
   const store = resultStore({ prefix: '/one/', cap: 150, count: 1 }, open);
   await store.put('a', text(100));
   expect(await store.put('b', text(100), { cancelled: () => true })).toBe(0);
+  // Cancelled while the cache opens, or while what it holds is read.
+  let stop = false;
+  const cancelled = () => stop;
+  const slow = (at: 'open' | 'keys') =>
+    resultStore({ prefix: '/one/', cap: 150, count: 1 }, async () => {
+      const cache = await open();
+      stop = at === 'open';
+      return { ...cache, keys: async () => ((stop = true), cache.keys()) };
+    });
+  for (const at of ['open', 'keys'] as const) {
+    stop = false;
+    expect(await slow(at).put('b', text(100), { cancelled })).toBe(0);
+    stop = false;
+    expect(await slow(at).put('a', text(5), { cancelled })).toBe(0);
+  }
   expect([...held.keys()]).toEqual(['/one/a']);
+  expect(await store.read('a')).toBe(text(100));
 });
 
 test('saves that overlap are counted one after the other', async () => {
