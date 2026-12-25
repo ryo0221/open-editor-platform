@@ -52,6 +52,25 @@ const browserCache = async (): Promise<ResultCache> => {
   return caches.open(resultCacheName);
 };
 
+const turns = new Map<string, Promise<unknown>>();
+/** One change of a use at a time, across tabs where the browser can, so its limits hold. */
+function inTurn<T>(name: string, work: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== 'undefined' && navigator.locks)
+    return navigator.locks.request(resultCacheName + name, work) as Promise<T>;
+  const next = (turns.get(name) ?? Promise.resolve()).then(work);
+  turns.set(
+    name,
+    next.catch(() => {}),
+  );
+  return next;
+}
+/** A key as a cache URL writes it: no part of it can leave the prefix or become a query. */
+function pathOf(prefix: string, key: string) {
+  const parts = key.split('/');
+  if (key && parts.some((p) => !p || p === '.' || p === '..')) throw Error('保存キーが不正');
+  return prefix + parts.map(encodeURIComponent).join('/');
+}
+
 export interface ResultStoreOptions {
   /** Start of every key of this use. A store never reads, counts or deletes any other key. */
   prefix: string;
@@ -77,7 +96,7 @@ export function resultStore(
       if (!path.startsWith(prefix)) continue;
       const headers = (await cache.match(path))?.headers;
       entries.push({
-        key: path.slice(prefix.length),
+        key: path.slice(prefix.length).split('/').map(decodeURIComponent).join('/'),
         path,
         bytes: Number(headers?.get('x-size')) || 0,
         at: Number(headers?.get(savedAt)) || 0,
@@ -123,40 +142,45 @@ export function resultStore(
       value: unknown,
       { now = Date.now(), cancelled }: { now?: number; cancelled?: () => boolean } = {},
     ) {
-      const cache = await open();
+      const path = pathOf(prefix, key);
       const response = await encodeArchive(value, { [savedAt]: String(now) });
       const bytes = Number(response.headers.get('x-size'));
-      if (cancelled?.()) return 0;
-      await makeRoom(cache, key, bytes);
-      const full = (e: unknown) => (e as Error)?.name === 'QuotaExceededError';
-      try {
-        await cache.put(prefix + key, response.clone());
-      } catch (e) {
-        if (!full(e)) throw e;
-        // The device is fuller than this use's own limit: only this use's older groups make way.
-        const dropped = await makeRoom(cache, key, bytes, true);
+      return inTurn(prefix, async () => {
+        if (cancelled?.()) return 0;
+        const cache = await open();
+        await makeRoom(cache, key, bytes);
+        const full = (e: unknown) => (e as Error)?.name === 'QuotaExceededError';
         try {
-          if (!dropped) throw e;
-          await cache.put(prefix + key, response);
-        } catch (again) {
-          throw full(again) ? Error('端末の保存容量が不足しています') : again;
+          await cache.put(path, response.clone());
+        } catch (e) {
+          if (!full(e)) throw e;
+          // The device is fuller than this use's own limit: only this use's older groups make way.
+          const dropped = await makeRoom(cache, key, bytes, true);
+          try {
+            if (!dropped) throw e;
+            await cache.put(path, response);
+          } catch (again) {
+            throw full(again) ? Error('端末の保存容量が不足しています') : again;
+          }
         }
-      }
-      return bytes;
+        return bytes;
+      });
     },
     /** The stored bytes as they are, for an owner with a reader of its own. */
-    match: async (key: string) => (await open()).match(prefix + key),
+    match: async (key: string) => (await open()).match(pathOf(prefix, key)),
     /** One value with its size and digest checked, or nothing when it is not stored. */
     async read(key: string): Promise<unknown> {
-      const response = await (await open()).match(prefix + key);
+      const response = await (await open()).match(pathOf(prefix, key));
       return response && readArchive(response);
     },
     /** Deletes one key and everything below it, or this whole use. */
     async remove(key?: string) {
-      const cache = await open();
-      for (const e of await held(cache))
-        if (key === undefined || e.key === key || e.key.startsWith(key + '/'))
-          await cache.delete(e.path);
+      await inTurn(prefix, async () => {
+        const cache = await open();
+        for (const e of await held(cache))
+          if (key === undefined || e.key === key || e.key.startsWith(key + '/'))
+            await cache.delete(e.path);
+      });
     },
     /** What this use holds now. */
     entries: async () =>

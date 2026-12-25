@@ -85,3 +85,24 @@ test('a cancelled save moves nothing', async () => {
   expect(await store.put('b', text(100), { cancelled: () => true })).toBe(0);
   expect([...held.keys()]).toEqual(['/one/a']);
 });
+
+test('saves that overlap are counted one after the other', async () => {
+  const { held, open } = fakeCache();
+  const store = () => resultStore({ prefix: '/one/', cap: 150, count: 1 }, open);
+  await Promise.all([store().put('a', text(100)), store().put('b', text(100))]);
+  expect([...held.keys()]).toEqual(['/one/b']);
+});
+
+test('a key stays inside its use, whatever it contains', async () => {
+  const { held, open } = fakeCache();
+  const store = resultStore({ prefix: '/one/', cap: 1000 }, open);
+  for (const key of ['../two/a', 'a/../../b', './a', 'a//b'])
+    await expect(store.put(key, 1)).rejects.toThrow('保存キー');
+  for (const key of ['run?step=1', 'a#b', 'スタディ 1/50%']) {
+    await store.put(key, key);
+    expect(await store.read(key)).toBe(key);
+    expect((await store.entries()).map((e) => e.key)).toEqual([key]);
+    await store.remove(key);
+    expect(held.size).toBe(0);
+  }
+});
