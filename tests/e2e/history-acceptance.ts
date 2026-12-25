@@ -55,8 +55,8 @@ export async function verifyHistoryCamera(page: Page, dialog: Locator, info: Tes
 }
 
 // The renderer is Three.js/WebGL2. Count real buffer lifetimes without retaining GL handles.
-export async function observePlayback(page: Page) {
-  return page.evaluateHandle(() => {
+export async function observePlayback(page: Page, scope = '.cae-history') {
+  return page.evaluateHandle((selector) => {
     const proto = WebGL2RenderingContext.prototype;
     const create = proto.createBuffer,
       remove = proto.deleteBuffer;
@@ -66,11 +66,7 @@ export async function observePlayback(page: Page) {
       peak = 0;
     proto.createBuffer = function () {
       const buffer = create.call(this);
-      if (
-        buffer &&
-        this.canvas instanceof HTMLCanvasElement &&
-        this.canvas.closest('.cae-history')
-      ) {
+      if (buffer && this.canvas instanceof HTMLCanvasElement && this.canvas.closest(selector)) {
         tracked.add(buffer);
         made++;
         peak = Math.max(peak, made - deleted);
@@ -84,7 +80,7 @@ export async function observePlayback(page: Page) {
     const canvases: WeakRef<HTMLCanvasElement>[] = [];
     return {
       watch() {
-        const c = document.querySelector<HTMLCanvasElement>('.cae-history canvas');
+        const c = document.querySelector<HTMLCanvasElement>(selector + ' canvas');
         if (c) canvases.push(new WeakRef(c));
       },
       counts() {
@@ -101,7 +97,7 @@ export async function observePlayback(page: Page) {
         proto.deleteBuffer = remove;
       },
     };
-  });
+  }, scope);
 }
 
 export async function soakHistory(

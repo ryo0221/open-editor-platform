@@ -155,3 +155,51 @@ export function contactPhase(history: readonly InterfaceStep[], index: number) {
   if (open === now.normalMPa.length) return '完全離間';
   return missing ? '一部対応なし' : '面圧ゼロ';
 }
+
+export type FrameEvent = { index: number; label: string; points: number[]; reason: string };
+export function interfaceEvents(rows: readonly InterfaceStep[], seed?: boolean[]) {
+  const events: FrameEvent[] = [];
+  const seen = new Set<number>(),
+    gaps = new Set<number>(),
+    missing = new Set<number>();
+  rows.forEach((row, index) => {
+    const groups = new Map<string, FrameEvent>();
+    const add = (label: string, reason: string, i: number) => {
+      let event = groups.get(label);
+      if (!event) {
+        event = { index, label, reason, points: [] };
+        groups.set(label, event);
+      }
+      event.points.push(i);
+    };
+    const prev = rows[index - 1];
+    row.normalMPa.forEach((p, i) => {
+      const code = stateAt(row, i, seed);
+      const before = prev && stateAt(prev, i, seed);
+      if (code === 0) {
+        if (before !== 0) add('対応喪失', '相手面なし・圧力未評価', i);
+        missing.add(i);
+        return;
+      }
+      if (missing.delete(i)) add('対応復帰', '相手面を再取得', i);
+      if (code === 1 && row.opening[i] > 0) {
+        if (!gaps.has(i)) add('離間', '開口正・法線応力ゼロ', i);
+        gaps.add(i);
+      }
+      if (code === 2 || code === 3) {
+        const gap = gaps.delete(i);
+        if (!seen.has(i)) add('初回押付け', '初めて圧縮を記録', i);
+        else if (gap) add('再接触', '離間後に圧縮を記録', i);
+        if (before === 2 && code === 3) add('滑り開始', '固着から滑りへ変化', i);
+        seen.add(i);
+      }
+      if (code === 5 || code === 6) {
+        if (!prev?.damage[i]) add('損傷開始', '損傷が正になった最初の記録', i);
+        else if (row.damage[i] > prev.damage[i]) add('損傷進展', '損傷値が増加', i);
+        if (code === 6 && before !== 6) add('完全損傷', '損傷値が1に到達', i);
+      }
+    });
+    events.push(...groups.values());
+  });
+  return events;
+}

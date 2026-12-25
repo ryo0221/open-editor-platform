@@ -60,6 +60,8 @@ export interface ResultClass {
 export interface ResultSource {
   /** Provenance for sampled fields. A mesh hash alone does not establish correspondence. */
   sampling?: {
+    preview?: { id: string; count: number; stride: number; first?: number };
+    owners?: number[];
     frameId: string;
     location: 'element-side-p2';
     sampleMap?: string;
@@ -865,6 +867,7 @@ export interface ResultSection {
 
 /** The shown surface: a display mesh, a colour and the scalar's value at each of its vertices. */
 export interface ResultDisplay {
+  sourceFaces?: Uint32Array;
   mesh: CadMesh;
   colors: Float32Array;
   values: Float32Array;
@@ -874,7 +877,7 @@ export interface ResultDisplay {
  * The boundary as a display mesh for the CAD viewport, moved by `scale` × displacement, with one
  * colour per vertex over `range`. With a section, the boundary is clipped to the side below the
  * plane and each element the plane cuts adds its cut polygon, coloured by the values interpolated
- * along the cut edges. It has no pick table: a result is looked at, never picked.
+ * along the cut edges. Clipped triangles retain their original surface identity for probing.
  */
 export function resultDisplay(
   source: ResultSource,
@@ -883,6 +886,7 @@ export function resultDisplay(
   range: [number, number],
   section?: ResultSection,
 ): ResultDisplay {
+  const sourceFaces: number[] = [];
   const chosen = source.scalars.find((s) => s.id === scalarId);
   const scalar = chosen?.values ?? new Float64Array(source.nodes.length / 3);
   const u = chosen?.displacement ?? source.displacement;
@@ -943,6 +947,7 @@ export function resultDisplay(
     const two = allTwoSided || source.twoSided?.[t / 3] === 1;
     if (d.every((x) => x <= 0)) {
       indices.push(...tri.map(vertex));
+      sourceFaces.push(t / 3);
       sided.push(two);
       continue;
     }
@@ -957,6 +962,7 @@ export function resultDisplay(
     }
     for (let k = 1; k + 1 < kept.length; k++) {
       indices.push(kept[0]!, kept[k]!, kept[k + 1]!);
+      sourceFaces.push(t / 3);
       sided.push(two);
     }
   }
@@ -966,7 +972,8 @@ export function resultDisplay(
     const front = indices.length;
     const back = new Map<number, number>();
     for (let k = 0; k < front; k += 3)
-      if (sided[k / 3])
+      if (sided[k / 3]) {
+        sourceFaces.push(sourceFaces[k / 3]!);
         indices.push(
           ...[indices[k]!, indices[k + 2]!, indices[k + 1]!].map((v) => {
             let b = back.get(v);
@@ -980,6 +987,7 @@ export function resultDisplay(
             return b;
           }),
         );
+      }
   }
   if (section) {
     const { axis } = section;
@@ -1044,6 +1052,7 @@ export function resultDisplay(
   );
   return {
     colors,
+    sourceFaces: Uint32Array.from(sourceFaces),
     values: new Float32Array(values),
     mesh: {
       bodyId: 'simulation-result',

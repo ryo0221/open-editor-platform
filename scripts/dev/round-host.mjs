@@ -1,3 +1,4 @@
+import { surfacePages } from './surface-pages.mjs';
 import { execFile } from 'node:child_process';
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
@@ -7,6 +8,7 @@ const script = fileURLToPath(new URL('../fem-mesher/round-auto.py', import.meta.
 const liveScript = fileURLToPath(new URL('../fem-mesher/graded-live.py', import.meta.url));
 const stepScript = fileURLToPath(new URL('../fem-mesher/study-step.py', import.meta.url));
 export function roundingHost() {
+  const pages = surfacePages();
   let active = 0;
   const handle = async (req, res, live = false) => {
     const wall = live === 'wall';
@@ -42,7 +44,13 @@ export function roundingHost() {
       if (active >= 2) return fail(429, '別の計算が実行中です');
 
       const body = Buffer.concat(chunks);
-      const bulk = live === 'step' ? JSON.parse(body.toString('utf8'))?.assembly?.bulkPhase : null;
+      const request = live === 'step' ? JSON.parse(body.toString('utf8')) : null;
+      if (request?.surfacePage) {
+        const page = pages.get(request.surfacePage, request.page);
+        if (!page) return fail(410, '詳細の保持期限切れ');
+        return res.end(page);
+      }
+      const bulk = request?.assembly?.bulkPhase;
       const sweep = bulk?.sweepMesh || bulk?.sweepSeries;
       const child = execFile(
         variant || wall || !live
@@ -72,7 +80,11 @@ export function roundingHost() {
           if (err && live)
             return fail(422, 'STEP、独立メッシュまたはNGSolveの計算を確認してください');
           if (err) return fail(422, 'CadQuery の環境、形状または計算上限を確認してください');
-          res.end(stdout);
+          try {
+            res.end(request?.displaySurface ? pages.prepare(stdout) : stdout);
+          } catch {
+            return fail(422, '表示データの取得失敗');
+          }
         },
       );
       active++;
