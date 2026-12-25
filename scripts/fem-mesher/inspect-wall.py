@@ -91,7 +91,47 @@ if __name__ == "__main__":
         type=Path,
         help="CadQuery Python for continuous opposing-surface bounds",
     )
+    for key in ("conversion", "manufacturing", "numerical"):
+        parser.add_argument(
+            "--" + key,
+            type=float,
+            default=1e-9 if key == "numerical" else 0,
+            help="per-face displacement bound in mm, fixed opposing pairs",
+        )
+    parser.add_argument(
+        "--oblique",
+        action="store_true",
+        help="include normal cosine <= -0.25 in continuous certificate",
+    )
+    parser.add_argument(
+        "--inward",
+        action="store_true",
+        help="limit the proof to chords entering both selected inward halfspaces",
+    )
+    parser.add_argument(
+        "--material",
+        action="store_true",
+        help="exclude chords inside a certified convex cavity",
+    )
     args = parser.parse_args()
+    from fractions import Fraction
+    import math
+
+    budget = dict(
+        conversion=args.conversion,
+        manufacturing=args.manufacturing,
+        numerical=args.numerical,
+    )
+    if (
+        not all(math.isfinite(x) and x >= 0 for x in budget.values())
+        or not math.isfinite(args.minimum)
+        or args.minimum <= 0
+    ):
+        parser.error("invalid bounds")
+    target = Fraction(args.minimum) + 2 * sum(map(Fraction, budget.values()))
+    threshold = float(target)
+    if threshold < target:
+        threshold = math.nextafter(threshold, math.inf)
     try:
         result = inspect(args.step, args.size, args.minimum)
     except (ValueError, RuntimeError, ArithmeticError) as exc:
@@ -105,7 +145,10 @@ if __name__ == "__main__":
                     str(args.cad_python.absolute()),
                     str(Path(__file__).with_name("wall_certificate.py")),
                     str(args.step),
-                    str(args.minimum),
+                    str(threshold),
+                    *(["--material"] if args.material else []),
+                    *(["--inward"] if args.inward else []),
+                    *(["--oblique"] if args.oblique else []),
                 ],
                 text=True,
                 capture_output=True,
@@ -118,11 +161,22 @@ if __name__ == "__main__":
                     "certified"
                     if proc.returncode == 0
                     and proof.get("status") == "certified"
-                    and proof.get("lowerMm") == args.minimum
+                    and proof.get("lowerMm") == threshold
                     else "unresolved"
                 )
         except (ValueError, OSError, subprocess.TimeoutExpired):
             result.update(status="unresolved", reason="CAD certificate unavailable")
+    import hashlib
+
+    result.update(
+        stepHash=hashlib.sha256(args.step.read_bytes()).hexdigest(),
+        perFaceMm=budget,
+        requiredStepMm=threshold,
+        conditionalLowerMm=args.minimum if result["status"] == "certified" else None,
+        scope="tracked STEP opposing pairs only, no change in topology or opposing set"
+        + (", material interior chords" if args.material else "")
+        + (", inward chords only" if args.inward else ""),
+    )
     print(json.dumps(result, allow_nan=False))
     if result["status"] not in ("sampled-only", "certified"):
         raise SystemExit(1)

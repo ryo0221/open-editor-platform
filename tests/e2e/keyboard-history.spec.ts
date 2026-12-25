@@ -11,7 +11,7 @@ import {
 import { readFile } from 'node:fs/promises';
 import { artifactMenu } from './template-fixtures';
 import { confirmed, monitor } from './practical-fixtures';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 const undo = (page: Page) => page.getByRole('button', { name: 'Undo', exact: true });
 const redo = (page: Page) => page.getByRole('button', { name: 'Redo', exact: true });
@@ -21,10 +21,32 @@ async function action(page: Page, label: string) {
 }
 async function append(page: Page, value: string) {
   const body = page.getByRole('textbox', { name: 'Document body', exact: true });
-  await body.press('Control+End');
+  // Focusing the body queues the editor's own read of the focus caret (start of
+  // the heading). Under load that read can land after Control+End and put the
+  // caret back, so the text went to the heading start (nightly 2026-12-25).
+  // Press again until the caret stays at the end of the last block.
+  await expect(async () => {
+    await body.press('Control+End');
+    expect(await caretAtEnd(body)).toBe(true);
+  }).toPass();
   await page.keyboard.insertText(value);
-  await expect(body).toContainText(value);
+  await expect(body.locator(':scope > *').last()).toContainText(value);
   return body;
+}
+async function caretAtEnd(body: Locator) {
+  return body.evaluate(async (element) => {
+    // Let the editor finish its pending selection read before checking.
+    for (let frame = 0; frame < 2; frame++)
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    const selection = element.ownerDocument.getSelection();
+    const last = element.lastElementChild;
+    if (!selection?.isCollapsed || !last || !selection.anchorNode) return false;
+    if (selection.anchorNode !== last && !last.contains(selection.anchorNode)) return false;
+    const rest = element.ownerDocument.createRange();
+    rest.setStart(selection.anchorNode, selection.anchorOffset);
+    rest.setEnd(last, last.childNodes.length);
+    return rest.toString() === '';
+  });
 }
 
 for (const mod of ['Control', 'Meta']) {

@@ -1,4 +1,5 @@
-import {stepSource,solveStep} from './step-study';
+import { encodeBytes } from '../cad/resources';
+import {stepSource,solveStep,solveAssembly} from './step-study';
 import {GradedPanel} from './graded-panel';
 import {importedAnalysisFaces} from './import-faces';
 import { decodeBytes } from '../cad/resources';
@@ -333,7 +334,29 @@ export default function SimulationHost({
   const parts=(doc.bodies??[]).map(b=>primary&&kept?stepSource(kept,b.bodyId,assets):undefined);
   const step=primary&&parts.every(p=>p!==undefined)?{...primary,parts}:undefined;
   const runner: SimulationRunner = {
-    stepSolve:step?(id,progress,signal,compare)=>solveStep(step,doc,id,progress,signal,compare):undefined,
+    assembly:step?(id,data,signal)=>solveAssembly(step,doc,id,data,signal):undefined,
+    wallCheck: step
+      ? async (part, data, signal) => {
+          const source = part === 0 ? step : step.parts[part - 1];
+          if (!source) throw Error('Missing STEP');
+          const response = await fetch('/__cad-wall', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...data, hash: source.hash, bytes: encodeBytes(source.bytes) }),
+            signal,
+          });
+          if (!response.ok) throw Error('Wall study unavailable');
+          const result = await response.json();
+          if (result.stepHash !== source.hash) throw Error('STEP mismatch');
+          return { ...result, bodyId: part === 0 ? doc.source.bodyId : doc.bodies?.[part - 1]?.bodyId };
+        }
+      : undefined,
+    cadControl:step?async(path,data,signal)=>{
+      const response=await fetch('/__cad-'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal});
+      if(!response.ok)throw Error('CAD control unavailable')
+      return response.json()
+    }:undefined,
+    stepSolve:step?(id,progress,signal,compare,refineFixedRim,sweepX,collar)=>solveStep(step,doc,id,progress,signal,compare,refineFixedRim,sweepX,collar):undefined,
     supportsIndependent: true,
     unavailable: !kept
       ? 'the analysed version is not kept'
