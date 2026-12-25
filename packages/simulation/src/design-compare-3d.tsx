@@ -42,7 +42,9 @@ const missingText: Record<string, string> = {
   'input-changed': '保持している場は今の入力のものではありません。再評価すると表示できます。',
   failed: '表示用の資料を取得できませんでした。',
 };
-const sentence = (code: string) => missingText[code] ?? `表示できません（${code}）。`;
+/** Why a shape or a field is not shown, in words; a code without wording is shown as it is. */
+export const missingSentence = (code: string) => missingText[code] ?? `表示できません（${code}）。`;
+const sentence = missingSentence;
 const isMissing = (x: unknown): x is GenerationMissing =>
   !!x && typeof x === 'object' && 'missing' in x;
 const fmt = (v: number) => (Number.isFinite(v) ? Number(v.toPrecision(3)).toString() : '—');

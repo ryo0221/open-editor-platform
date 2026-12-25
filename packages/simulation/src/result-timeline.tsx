@@ -1,5 +1,5 @@
 import type { FrameEvent } from './history-geometry';
-import { useEffect, useState, useMemo, useCallback } from 'react';
+import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { playback, type PlaybackEvent } from '@editor-platform/simulation-core';
 function useReducedMotion() {
   const query = '(prefers-reduced-motion: reduce)';
@@ -39,6 +39,16 @@ export function usePlaybackClock(
   return reduced;
 }
 
+/**
+ * For a timeline whose position and playing are held by its owner (a selection other controls
+ * move too): the controls keep the clock, the speed and the buttons, and send every event to the
+ * owner instead of moving the frame themselves. A `go` names the frame by its index.
+ */
+export interface TimelineTransport {
+  playing: boolean;
+  send(event: PlaybackEvent): void;
+}
+
 export function ResultTimelineControls({
   count,
   index,
@@ -48,6 +58,7 @@ export function ResultTimelineControls({
   events,
   onEvent,
   interval = 600,
+  transport,
 }: {
   count: number;
   index: number;
@@ -57,12 +68,17 @@ export function ResultTimelineControls({
   events?: FrameEvent[];
   onEvent?: (e: FrameEvent) => void;
   interval?: number;
+  transport?: TimelineTransport;
 }) {
-  const [playing, play] = useState(false);
+  const [own, play] = useState(false);
+  const owner = useRef(transport);
+  owner.current = transport;
+  const playing = transport?.playing ?? own;
   const [speed, setSpeed] = useState(1);
   const path = useMemo(() => Array.from({ length: count }, (_, i) => String(i)), [count]);
   const send = useCallback(
     (event: PlaybackEvent) => {
+      if (owner.current) return owner.current.send(event);
       const next = playback({ index, playing, path }, event);
       play(next.playing);
       if (next.index !== index) seek(next.index);
@@ -73,7 +89,7 @@ export function ResultTimelineControls({
   const go = (i: number) => send({ type: 'go', generationId: String(i) });
   const jump = (e?: FrameEvent) => {
     if (e) {
-      play(false);
+      send({ type: 'stop' });
       seek(e.index);
       onEvent?.(e);
     }

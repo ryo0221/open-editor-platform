@@ -344,9 +344,11 @@ export async function designHistoryReplay(page: Page, shot: string) {
   await replay.getByLabel('再生する世代').selectOption('G0');
   await expect(step).toHaveAttribute('data-generation', 'G0');
   await expect(step).toContainText('最初の世代です');
-  await expect(button('前の世代')).toBeDisabled();
+  // There is no generation before the root: a step back stays on it.
+  await button('前のコマ').click();
+  await expect(step).toHaveAttribute('data-generation', 'G0');
   // One step on: the changed dimension, before and after, with the record's reason and proposal.
-  await button('次の世代').click();
+  await button('次のコマ').click();
   await expect(step).toHaveAttribute('data-generation', 'G1');
   const g1 = generation('G1');
   const changes = step.getByRole('table', { name: '変更した寸法' });
@@ -368,7 +370,7 @@ export async function designHistoryReplay(page: Page, shot: string) {
   await button('再生').click();
   await expect(replay).toHaveAttribute('data-playing', 'true');
   await expect(step).toHaveAttribute('data-generation', 'G2', { timeout: 6_000 });
-  await button('停止').click();
+  await button('一時停止').click();
   await expect(replay).toHaveAttribute('data-playing', 'false');
   await page.waitForTimeout(2_500);
   await expect(step).toHaveAttribute('data-generation', 'G2');
@@ -387,10 +389,11 @@ export async function designHistoryReplay(page: Page, shot: string) {
   await button('再生').click();
   await expect(step).toHaveAttribute('data-generation', 'G4', { timeout: 15_000 });
   await expect(replay).toHaveAttribute('data-playing', 'false');
-  await expect(button('次の世代')).toBeDisabled();
+  await button('次のコマ').click();
+  await expect(step).toHaveAttribute('data-generation', 'G4');
   await expect(step.locator('[data-field="reasons"]')).toContainText('shape-not-made');
   await expect(view.getByLabel('比較元の世代')).toHaveValue('G3');
-  await button('前の世代').click();
+  await button('前のコマ').click();
   await expect(step).toHaveAttribute('data-generation', 'G3');
   await replay.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `work/e2e/design-history/${shot}.png` });
@@ -398,8 +401,8 @@ export async function designHistoryReplay(page: Page, shot: string) {
   // With reduced motion nothing plays by itself; the steps are taken by hand.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(button('再生')).toBeDisabled();
-  await expect(replay.getByRole('note')).toContainText('自動再生は止めています');
-  await button('次の世代').click();
+  await expect(replay.locator('.result-transport')).toContainText('動きを減らす設定');
+  await button('次のコマ').click();
   await expect(step).toHaveAttribute('data-generation', 'G4');
 
   // Replay changed nothing: the same Artifact, draft and history as before it.
