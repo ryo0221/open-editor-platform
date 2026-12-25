@@ -3,7 +3,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { designRecordFixtures, historyPath } from '@editor-platform/simulation-core';
 import { missingSentence } from './design-compare-3d';
-import { DesignReplay3D, inTurn, replayBlock } from './design-replay-3d';
+import {
+  DesignReplay3D,
+  inTurn,
+  replayBlock,
+  sharedOfSummaries,
+  type FrameSummary,
+} from './design-replay-3d';
 import type { GenerationViewSource } from './design-view';
 
 // Nothing answers in a static render: what is checked is what each frame says of its generation
@@ -99,5 +105,31 @@ describe('one branch replayed in one 3D view (#375)', () => {
       () => begun.length < 2,
     );
     expect(begun).toEqual([0, 1]);
+  });
+
+  it('shares one range, legend and scale over the summaries of the frames', () => {
+    type Field = NonNullable<FrameSummary['field']>;
+    const scalar = (id: string, canDeform = false) => ({ id, label: id, unit: 'MPa', canDeform });
+    const a: Field = {
+      scalars: [scalar('von-mises'), scalar('max-principal')],
+      ranges: { 'von-mises': [1, 200], 'max-principal': [-5, 90] },
+      scale: 40,
+    };
+    const b: Field = {
+      scalars: [scalar('von-mises')],
+      ranges: { 'von-mises': [0.5, 120] },
+      scale: 25,
+    };
+    const one = sharedOfSummaries([a, b]);
+    // Only what every solved frame has is in the legend; the range spans all of them; the scale
+    // is that of the frame that moves most.
+    expect(one.scalars.map((s) => s.id)).toEqual(['von-mises']);
+    expect(one.range('von-mises')).toEqual([0.5, 200]);
+    expect(one.range('max-principal')).toEqual([-5, 90]);
+    expect(one.scale).toBe(25);
+    const none = sharedOfSummaries([]);
+    expect(none.scalars).toEqual([]);
+    expect(none.range('von-mises')).toBeUndefined();
+    expect(none.scale).toBe(0);
   });
 });

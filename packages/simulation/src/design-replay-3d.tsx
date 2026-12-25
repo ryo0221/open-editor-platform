@@ -82,14 +82,67 @@ interface Frame {
   shape?: CadMesh | GenerationMissing;
   fields?: ResultSource | GenerationMissing;
 }
-/** What is asked of the Host for one branch: answers to another asking are dropped. */
+type Scalars = ReturnType<typeof sharedScalars>;
+/**
+ * What one generation adds to the view all frames share: the box of its shape for the camera,
+ * and of its field the scalars, their ranges and its deformation scale. Small numbers only: the
+ * meshes and the arrays are not held for it.
+ */
+export interface FrameSummary {
+  bounds?: ReturnType<typeof meshBounds>;
+  field?: { scalars: Scalars; ranges: Record<string, [number, number]>; scale: number };
+  /** Both the shape and the field were answered (with material or with a reason). */
+  done: boolean;
+}
+export function summariseField(fields: ResultSource): NonNullable<FrameSummary['field']> {
+  const scalars = sharedScalars([fields]);
+  const ranges: Record<string, [number, number]> = {};
+  for (const s of scalars) {
+    const range = sharedRange([fields], s.id);
+    if (range) ranges[s.id] = range;
+  }
+  return { scalars, ranges, scale: sharedDeformationScale([fields]) };
+}
+/** One legend, one colour range per scalar and one deformation scale from the summaries. */
+export function sharedOfSummaries(fields: readonly NonNullable<FrameSummary['field']>[]) {
+  const [first, ...rest] = fields;
+  const scalars: Scalars = !first
+    ? []
+    : first.scalars
+        .filter((s) => rest.every((r) => r.scalars.some((x) => x.id === s.id && x.unit === s.unit)))
+        .map((s) => ({
+          ...s,
+          canDeform: fields.every((r) => r.scalars.find((x) => x.id === s.id)?.canDeform),
+        }));
+  const range = (id: string): [number, number] | undefined => {
+    const all = fields.flatMap((f) => (f.ranges[id] ? [f.ranges[id]] : []));
+    return all.length
+      ? [Math.min(...all.map((r) => r[0])), Math.max(...all.map((r) => r[1]))]
+      : undefined;
+  };
+  const scales = fields.map((f) => f.scale).filter((x) => x > 0);
+  return { scalars, range, scale: scales.length ? Math.min(...scales) : 0 };
+}
+/** The frames whose meshes and fields are held: the one shown and its two neighbours. */
+export const heldAround = 1;
+
+/** What is asked of the Host for one block: answers to another asking are dropped. */
 interface Asked {
   source: GenerationViewSource;
   key: string;
 }
+interface Held {
+  asked: Asked;
+  summaries: Record<string, FrameSummary>;
+  /** Material of the frames near the one shown, and of no other. */
+  frames: Record<string, Frame>;
+}
 /**
- * The material of every frame, asked once per branch and record version. An answer that comes
- * after the branch, the record or the source changed is dropped, however late.
+ * The material of a block of frames. Every generation is asked once, a few at a time, and only
+ * its summary is kept; the meshes and fields themselves are held for the frame shown and its
+ * neighbours, and asked again of the Host (whose own store is bounded) when the replay comes
+ * back to a frame. An answer that comes after the block, the record or the source changed is
+ * dropped, however late.
  */
 function useFrames(
   source: GenerationViewSource,
@@ -97,60 +150,107 @@ function useFrames(
   recordVersion: string,
   wanted: readonly { generationId: string; evaluationId: string | undefined }[],
   /** The frame looked at: asked first, then its neighbours. */
-  first: number,
+  at: number,
 ) {
   const key = [
     recordId,
     recordVersion,
     ...wanted.map((w) => `${w.generationId}:${w.evaluationId ?? ''}`),
   ].join('|');
-  const [held, setHeld] = useState<{ asked: Asked; frames: Record<string, Frame> }>();
-  const latest = useRef({ wanted, first });
-  latest.current = { wanted, first };
+  const [held, setHeld] = useState<Held>();
+  const latest = useRef({ wanted, at });
+  latest.current = { wanted, at };
+  const near = (generationId: string) => {
+    const { wanted, at } = latest.current;
+    const n = wanted.findIndex((w) => w.generationId === generationId);
+    return n >= 0 && Math.abs(n - at) <= heldAround;
+  };
   useEffect(() => {
     const asked: Asked = { source, key };
     let live = true;
-    const keep = (generationId: string, part: Frame) => {
+    const mine = (now: Held | undefined): Held =>
+      now?.asked.source === source && now.asked.key === key
+        ? now
+        : { asked, summaries: {}, frames: {} };
+    const failed = (): GenerationMissing => ({ missing: 'failed' });
+    /** One generation: its summary always, its material while it is near the frame shown. */
+    const ask = async ({ generationId, evaluationId }: (typeof wanted)[number]) => {
+      const shape = await source.shape({ recordId, generationId }).catch(failed);
+      const fields =
+        evaluationId === undefined
+          ? ({ missing: 'not-evaluated' } as GenerationMissing)
+          : await source.fields({ recordId, generationId, evaluationId }).catch(failed);
       if (!live) return;
+      const summary: FrameSummary = {
+        bounds: isMissing(shape) ? undefined : meshBounds(shape),
+        field: isMissing(fields) ? undefined : summariseField(fields),
+        done: true,
+      };
       setHeld((now) => {
-        const frames = now?.asked.source === source && now.asked.key === key ? now.frames : {};
+        const mineNow = mine(now);
         return {
           asked,
-          frames: { ...frames, [generationId]: { ...frames[generationId], ...part } },
+          summaries: { ...mineNow.summaries, [generationId]: summary },
+          frames: near(generationId)
+            ? { ...mineNow.frames, [generationId]: { shape, fields } }
+            : mineNow.frames,
         };
       });
     };
-    const failed = (): GenerationMissing => ({ missing: 'failed' });
     // A shape may start a kernel of its own in the Host: only a few are asked at a time, the
     // frame looked at first and then the ones nearest to it.
-    const { wanted, first } = latest.current;
+    const { wanted, at } = latest.current;
     const queue = wanted
-      .map((w, n) => ({ w, far: Math.abs(n - first) }))
+      .map((w, n) => ({ w, far: Math.abs(n - at) }))
       .sort((a, b) => a.far - b.far)
       .map((x) => x.w);
+    void inTurn(queue, shapesAtOnce, ask, () => live);
+    return () => {
+      live = false;
+    };
+  }, [source, recordId, key]);
+  // As the frame moves: what is no longer near is let go, and what is near again is asked again.
+  useEffect(() => {
+    let live = true;
+    setHeld((now) => {
+      if (!now || now.asked.source !== source || now.asked.key !== key) return now;
+      const kept = Object.fromEntries(Object.entries(now.frames).filter(([id]) => near(id)));
+      return Object.keys(kept).length === Object.keys(now.frames).length
+        ? now
+        : { ...now, frames: kept };
+    });
+    const again = wanted.filter(
+      (w, n) =>
+        Math.abs(n - at) <= heldAround &&
+        held?.asked.source === source &&
+        held.asked.key === key &&
+        held.summaries[w.generationId]?.done &&
+        !held.frames[w.generationId],
+    );
     void inTurn(
-      queue,
+      again,
       shapesAtOnce,
       async ({ generationId, evaluationId }) => {
-        await source.shape({ recordId, generationId }).then(
-          (shape) => keep(generationId, { shape }),
-          () => keep(generationId, { shape: failed() }),
+        const failed = (): GenerationMissing => ({ missing: 'failed' });
+        const shape = await source.shape({ recordId, generationId }).catch(failed);
+        const fields =
+          evaluationId === undefined
+            ? ({ missing: 'not-evaluated' } as GenerationMissing)
+            : await source.fields({ recordId, generationId, evaluationId }).catch(failed);
+        if (!live) return;
+        setHeld((now) =>
+          now && now.asked.source === source && now.asked.key === key && near(generationId)
+            ? { ...now, frames: { ...now.frames, [generationId]: { shape, fields } } }
+            : now,
         );
-        if (evaluationId === undefined)
-          keep(generationId, { fields: { missing: 'not-evaluated' } });
-        else
-          await source.fields({ recordId, generationId, evaluationId }).then(
-            (fields) => keep(generationId, { fields }),
-            () => keep(generationId, { fields: failed() }),
-          );
       },
       () => live,
     );
     return () => {
       live = false;
     };
-  }, [source, recordId, key]);
-  return held?.asked.source === source && held.asked.key === key ? held.frames : undefined;
+  }, [source, recordId, key, at]);
+  return held?.asked.source === source && held.asked.key === key ? held : undefined;
 }
 
 export function DesignReplay3D({
@@ -191,33 +291,39 @@ export function DesignReplay3D({
     [record, resolved, path, block.from, block.count],
   );
   const at = place - block.from;
-  const frames = useFrames(source, recordId, recordVersion, steps, at);
+  const held = useFrames(source, recordId, recordVersion, steps, at);
   const step = steps[at];
-  const { all, fields, solved } = useMemo(() => {
-    const all = steps.map((s) => frames?.[s.generationId]);
-    const fields = all.map((f) => (f?.fields && !isMissing(f.fields) ? f.fields : undefined));
-    return { all, fields, solved: fields.filter((f) => !!f) };
-  }, [frames, steps]);
-  const shapesSettled = all.filter((f) => f?.shape !== undefined).length;
-  const settled = steps.length > 0 && shapesSettled === steps.length;
-  // One legend for the branch: the scalars every solved frame has.
-  const modes = compareModes(sharedScalars(solved));
+  const summaries = steps.map((s) => held?.summaries[s.generationId]);
+  const answered = summaries.filter((x) => x?.done).length;
+  // Every shape and every field of the block is answered: only then is there one colour range
+  // and one deformation scale, so no frame changes its colours while others are still coming.
+  const settled = steps.length > 0 && answered === steps.length;
+  const sharedOf = useMemo(
+    () =>
+      settled
+        ? sharedOfSummaries(summaries.flatMap((x) => (x?.field ? [x.field] : [])))
+        : sharedOfSummaries([]),
+    // The summaries are complete and fixed once the block is settled.
+    [settled, held?.asked],
+  );
+  // One legend for the block: the scalars every solved frame has.
+  const modes = compareModes(sharedOf.scalars);
   const [modeId, setModeId] = useState<string>();
   const mode = modes.find((m) => m.id === modeId) ?? modes[1] ?? modes[0];
   const scalar = mode.scalar;
-  const range = scalar ? sharedRange(solved, scalar.id) : undefined;
-  const scale = mode.deforms ? sharedDeformationScale(solved) : 0;
-  const frame = all[at];
+  const range = scalar ? sharedOf.range(scalar.id) : undefined;
+  const scale = mode.deforms ? sharedOf.scale : 0;
+  const frame = step ? held?.frames[step.generationId] : undefined;
+  const field = frame?.fields && !isMissing(frame.fields) ? frame.fields : undefined;
   const shown = useMemo(() => {
-    const f = fields[at];
-    if (f && scalar && range) {
-      const display = resultDisplay(f, scalar.id, scale, range);
+    if (field && scalar && range) {
+      const display = resultDisplay(field, scalar.id, scale, range);
       return { mesh: display.mesh, colors: display.colors };
     }
     return frame?.shape && !isMissing(frame.shape)
       ? { mesh: frame.shape, colors: undefined }
       : undefined;
-  }, [frame, fields[at], scalar?.id, scale, range?.[0], range?.[1]]);
+  }, [frame, field, scalar?.id, scale, range?.[0], range?.[1]]);
 
   // One camera for every frame, fitted once to all the shapes of the branch; the user's own
   // view is kept from then on, through play, stop and single steps.
@@ -233,7 +339,7 @@ export function DesignReplay3D({
     if (shared || !settled) return;
     const el = host.current?.querySelector('.cad-canvas-host');
     const fit = fitSharedView(
-      all.map((f) => (f?.shape && !isMissing(f.shape) ? meshBounds(f.shape) : undefined)),
+      summaries.map((x) => x?.bounds),
       [{ widthPx: el?.clientWidth ?? 0, heightPx: el?.clientHeight ?? 0 }],
     );
     if (fit) setShared(fit);
@@ -312,7 +418,7 @@ export function DesignReplay3D({
           note={
             frame?.shape !== undefined
               ? (notes[0] ?? words.noShape)
-              : words.loading(shapesSettled, steps.length)
+              : words.loading(answered, steps.length)
           }
         />
         {notes.map((n) => (
