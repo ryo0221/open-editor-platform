@@ -335,14 +335,12 @@ export function StepSeriesPanel({
   values,
   editor,
   post,
-  actions,
 }: {
   doc: SimulationDocument;
   study: SimulationStaticStudy;
   values: Allowables;
   editor: ReturnType<typeof independentAssessment>;
   post: (path: 'variant' | 'audit', data: unknown, signal: AbortSignal) => Promise<unknown>;
-  actions: unknown;
 }) {
   const [data, save] = useState<StepSeriesData>();
   const [status, tell] = useState('');
@@ -355,7 +353,7 @@ export function StepSeriesPanel({
     save(undefined);
     work(true);
     try {
-      const solved = await solveStepSeries(post, editor, actions, mine.signal, (text) => {
+      const solved = await solveStepSeries(post, editor, mine.signal, (text) => {
         if (job.current === mine) tell(text);
       });
       if (job.current !== mine || mine.signal.aborted) return;

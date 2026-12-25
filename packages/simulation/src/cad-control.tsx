@@ -2,7 +2,7 @@ import { stepSurface } from './step-surface';
 import { ResultWorkspace, type StudyFrame } from './result-workspace';
 import { useRef, useEffect, useState } from 'react';
 import type { SimulationDocument, SimulationStaticStudy } from '@editor-platform/simulation-core';
-import type { Allowables, independentAssessment } from './independent';
+import { stepControlInput, type Allowables, type independentAssessment } from './independent';
 import { StepSeriesPanel } from './step-series-panel';
 type Editor = ReturnType<typeof independentAssessment>;
 type Row = {
@@ -28,10 +28,6 @@ type Correspondence = {
   correspondenceLowerMm: number;
   trimAllowanceMm: number;
 };
-const controlActions = [
-  { id: 'support', kind: 'fixed', faces: [[0, 10, 10, 400]] },
-  { id: 'pull', kind: 'force', faces: [[60, 10, 10, 400]], value: [620, 0, 0] },
-];
 const variants = {
   reference: '基準',
   shrink05: '収縮 0.05',
@@ -94,14 +90,8 @@ export function CadControl({
     saveReport(undefined);
     set('変更STEPの独立再解析中');
     try {
-      const { builds, material, loads, constraints, levels } = editor;
-      const input = {
-        builds,
-        material,
-        loads,
-        constraints,
-        levels: levels.map(({ settings }) => ({ settings })),
-      };
+      const input = stepControlInput(editor);
+      const { material } = input;
       const v = (await post('variant', { editor: input, variant }, job.signal)) as {
         hash: string;
         bytes: string;
@@ -114,20 +104,21 @@ export function CadControl({
         !(v.correspondence.upperMm <= v.boundMm && v.maxControlMm <= v.boundMm + 1e-9)
       )
         throw Error();
-      const { size, minSize } = levels.at(-1)!.settings;
+      const { size, minSize } = input.levels.at(-1)!.settings;
       const row = (await post(
         'audit',
         {
           bytes: v.bytes,
           hash: v.hash,
-          material,
+          material: input.material,
+          placement: input.placement,
           size,
           minSize,
           displaySurface: true,
           displacementOrder: 2,
           tolerance: 1e-9,
           iterations: 10000,
-          actions: controlActions,
+          actions: input.actions,
         },
         job.signal,
       )) as Row & { surface: unknown; solver: string; mesher: string; applied: number[] };
@@ -143,8 +134,8 @@ export function CadControl({
         throw Error();
       if (active.current !== job || job.signal.aborted) return;
       const shapeOnly =
-        builds.solver !== 'NGSolve ' + row.solver ||
-        builds.mesher !== 'Gmsh ' + row.mesher ||
+        input.builds.solver !== 'NGSolve ' + row.solver ||
+        input.builds.mesher !== 'Gmsh ' + row.mesher ||
         row.applied?.length !== 3 ||
         row.applied.some((x, i) => !Number.isFinite(x) || Math.abs(x - (i ? 0 : 620)) > 1e-4);
       if (!shapeOnly)
@@ -228,14 +219,7 @@ export function CadControl({
     save([]);
     const results: typeof rows = [];
     try {
-      const { builds, material, loads, constraints, levels } = editor;
-      const input = {
-        builds,
-        material,
-        loads,
-        constraints,
-        levels: levels.map(({ settings }) => ({ settings })),
-      };
+      const input = stepControlInput(editor);
       const grid = cubic
         ? [2.5, 2.25, 2].map((size) => [size, size * 0.6] as const)
         : ([
@@ -271,13 +255,14 @@ export function CadControl({
               compare: variant === 'reference',
               bytes,
               hash,
-              material,
+              material: input.material,
+              placement: input.placement,
               size,
               minSize,
               tolerance: 1e-9,
               iterations: 10000,
               displacementOrder: cubic ? 3 : 2,
-              actions: controlActions,
+              actions: input.actions,
             },
             job.signal,
           )) as Row;
@@ -341,14 +326,7 @@ export function CadControl({
   return (
     <details>
       <summary>79.60% 独立CAD比較</summary>
-      <StepSeriesPanel
-        doc={doc}
-        study={study}
-        values={strength}
-        editor={editor}
-        post={post}
-        actions={controlActions}
-      />
+      <StepSeriesPanel doc={doc} study={study} values={strength} editor={editor} post={post} />
       {!!frames.length && !active.current && (
         <>
           <select

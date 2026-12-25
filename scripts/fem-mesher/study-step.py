@@ -10,6 +10,7 @@ import gmsh as g
 import numpy as np
 import ngsolve as n
 from netgen.read_gmsh import ReadGmsh
+from step_placement import placement
 from graded import check, digest
 from shell_clearance import shell_gap
 
@@ -158,16 +159,6 @@ def contract(msh, limit, groups, shear=False, audit=None, shared=(), guard=None,
         lines[start + i] = str(i + 1) + " " + " ".join(map(str, point))
     msh.write_text("\n".join(lines) + "\n")
     return deviation
-
-
-def placement(request):
-    """STEP-local to world, quaternion xyzw and millimetres."""
-    pose = request.get("placement", dict(rotation=[0, 0, 0, 1], translation=[0, 0, 0]))
-    q = np.array(pose["rotation"], float)
-    require(q.shape == (4,) and abs(np.linalg.norm(q) - 1) < 1e-7, "invalid rotation")
-    x, y, z, w = q / np.linalg.norm(q)
-    cross = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
-    return np.eye(3) + 2 * (w * cross + cross @ cross), vector(pose["translation"])
 
 
 def mesh_volume(m, solids, h, minimum, msh, smooth=False, budget=CUBIC_TETS):

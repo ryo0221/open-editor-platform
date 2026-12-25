@@ -220,8 +220,16 @@ it('asks for a new STEP per shape, a mesh per size, and stops when cancelled', a
         }
       : {};
   };
-  const editor = { builds: {}, material: {}, loads: [], constraints: [], levels: [] };
-  const data = await solveStepSeries(post, editor, [], job.signal, () => {});
+  // The last level is turned 180 degrees and moved; the centres follow, the force stays.
+  const placement = { rotation: [0, 0, 1, 0], translation: [1, -3, 8] };
+  const editor = {
+    builds: {},
+    material: {},
+    loads: [],
+    constraints: [],
+    levels: [{ settings: {}, boundaryAudit: { placement } }],
+  } as unknown as Parameters<typeof solveStepSeries>[1];
+  const data = await solveStepSeries(post, editor, job.signal, () => {});
   expect(calls.filter(([p]) => p === 'variant').map(([, b]) => b.variant)).toEqual([
     'reference',
     'shrink30',
@@ -231,9 +239,17 @@ it('asks for a new STEP per shape, a mesh per size, and stops when cancelled', a
   expect(audits.map((b) => b.size)).toEqual([
     2.5, 2, 1.6, 1.28, 2.5, 2, 1.6, 1.28, 2.5, 2, 1.6, 1.28,
   ]);
+  for (const b of audits)
+    expect(b).toMatchObject({
+      placement,
+      actions: [
+        { kind: 'fixed', faces: [[1, -13, 18, 400]] },
+        { kind: 'force', faces: [[-59, -13, 18, 400]], value: [620, 0, 0] },
+      ],
+    });
   expect(audits.map((b) => b.compare)).toEqual([...Array(4).fill(true), ...Array(8).fill(false)]);
   expect(data.variants.map((v) => v.boundary.referenceHash)).toEqual(['h1', 'h1']);
   await expect(
-    solveStepSeries(post, editor, [], job.signal, (t) => t.includes('2 mm') && job.abort()),
+    solveStepSeries(post, editor, job.signal, (t) => t.includes('2 mm') && job.abort()),
   ).rejects.toThrow();
 });

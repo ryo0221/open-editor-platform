@@ -2810,52 +2810,11 @@ test('reanalyse the saved SIMP solid with transferred loads and record both conv
           requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
         ),
     );
-    const frame = await canvas.screenshot();
-    const stats = await page.evaluate(async (png) => {
-      const img = new Image();
-      img.src = 'data:image/png;base64,' + png;
-      await img.decode();
-      const c = document.createElement('canvas'),
-        w = (c.width = img.width),
-        h = (c.height = img.height);
-      const ctx = c.getContext('2d')!;
-      ctx.drawImage(img, 0, 0);
-      const pixels = ctx.getImageData(0, 0, w, h).data;
-      let left = w,
-        right = -1,
-        top = h,
-        bottom = -1,
-        ink = 0,
-        blue = 0,
-        green = 0,
-        warm = 0;
-      for (let i = 0; i < pixels.length; i += 4) {
-        const r = pixels[i],
-          g = pixels[i + 1],
-          b = pixels[i + 2];
-        if (
-          Math.max(Math.abs(r - pixels[0]), Math.abs(g - pixels[1]), Math.abs(b - pixels[2])) < 65
-        )
-          continue;
-        const x = (i / 4) % w,
-          y = Math.floor(i / 4 / w);
-        left = Math.min(left, x);
-        right = Math.max(right, x);
-        top = Math.min(top, y);
-        bottom = Math.max(bottom, y);
-        ink++;
-        if (b > r + 60 && b > g + 15) blue++;
-        if (g > r + 35 && g > b + 15) green++;
-        if (r > b + 60 && r > g + 10) warm++;
-      }
-      return { w, h, left, right, top, bottom, ink, blue, green, warm };
-    }, frame.toString('base64'));
+    const stats = await viewportPixels(canvas, 'foreground');
     console.log(name, stats);
     await view.screenshot({ path: test.info().outputPath(name + '.png') });
-    expect(stats.ink).toBeGreaterThan(stats.w * stats.h * 0.015);
-    expect(
-      Math.min(stats.left, stats.top, stats.w - 1 - stats.right, stats.h - 1 - stats.bottom),
-    ).toBeGreaterThan(1);
+    expect(stats.count).toBeGreaterThan(stats.w * stats.h * 0.015);
+    expect(stats.edge).toBeGreaterThan(1);
     return stats;
   };
   await expect(surface.getByLabel('Show bodies outside the analysis')).not.toBeChecked();
@@ -6172,11 +6131,15 @@ test('the bracket demo from the requirement to the adopted shape (#310)', async 
   expect(Number(g0[6])).toBeLessThan(2);
   expect(Number(g1[6])).toBeGreaterThan(2);
   expect(Number(g1[5])).toBeLessThan(0.5);
-  for (const i of [2, 3]) {
-    const row = await cells(i);
-    expect(row[2]).toContain('mesh-quality');
-    expect(row.slice(3)).toEqual(['解析失敗', '—', '—', '—', '規則の提案']);
-  }
+  // G2: the two mesh levels do not agree on the stress, so it is held (#343: its mesh passes
+  // the quality check since a failing mesh is made again). G3 stops at that check.
+  const g2 = await cells(2);
+  expect(g2[2]).toContain('保留');
+  expect(g2[3]).toBe('保留');
+  expect(g2.at(-1)).toBe('規則の提案');
+  const g3 = await cells(3);
+  expect(g3[2]).toContain('mesh-quality');
+  expect(g3.slice(3)).toEqual(['解析失敗', '—', '—', '—', '規則の提案']);
   // The rule's reason for G1 is shown with the proposal, apart from what was measured.
   await expect(run.getByRole('region', { name: 'G1 の提案' })).toContainText(
     '規則の提案・rule、親 G0',
@@ -6211,7 +6174,7 @@ test('the bracket demo from the requirement to the adopted shape (#310)', async 
     [
       ['evaluated', 'fail', 'solved'],
       ['evaluated', 'pass', 'solved'],
-      ['solve-failed', 'error', 'solved'],
+      ['held', 'hold', 'solved'],
       ['solve-failed', 'error', 'solved'],
       ['held', 'hold', 'solved'],
     ],

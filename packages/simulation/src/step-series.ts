@@ -11,7 +11,12 @@ import {
   type SimulationDocument,
   type SimulationStaticStudy,
 } from '@editor-platform/simulation-core';
-import { evaluate, type Allowables } from './independent';
+import {
+  evaluate,
+  stepControlInput,
+  type Allowables,
+  type independentAssessment,
+} from './independent';
 import { errorMeasures, measureOf, type StepBoundary } from './step-errors';
 import type { RunLevel, StudyRun } from './run';
 
@@ -278,24 +283,12 @@ type Post = (path: 'variant' | 'audit', data: unknown, signal: AbortSignal) => P
 /** Makes each STEP, then meshes and solves it on every size. Rows are judged later, not here. */
 export async function solveStepSeries(
   post: Post,
-  editor: {
-    builds: { kernel?: string };
-    material: unknown;
-    loads: unknown;
-    constraints: unknown;
-    levels: { settings: unknown }[];
-  },
-  actions: unknown,
+  editor: ReturnType<typeof independentAssessment>,
   signal: AbortSignal,
   progress: (text: string) => void,
 ): Promise<StepSeriesData> {
-  const input = {
-    builds: editor.builds,
-    material: editor.material,
-    loads: editor.loads,
-    constraints: editor.constraints,
-    levels: editor.levels.map(({ settings }) => ({ settings })),
-  };
+  // One placement, face centres and world forces for every shape and every mesh.
+  const input = stepControlInput(editor);
   const solve = async (variant: 'reference' | StepVariant, label: string) => {
     progress(label + ' · STEP生成');
     const made = (await post('variant', { editor: input, variant }, signal)) as {
@@ -314,14 +307,15 @@ export async function solveStepSeries(
           {
             bytes: made.bytes,
             hash: made.hash,
-            material: editor.material,
+            material: input.material,
+            placement: input.placement,
             ...grid,
             displacementOrder: 3,
             tolerance: 1e-9,
             iterations: 10000,
             compare: variant === 'reference',
             compareCases: '0.3-pair',
-            actions,
+            actions: input.actions,
           },
           signal,
         )) as StepRow,
