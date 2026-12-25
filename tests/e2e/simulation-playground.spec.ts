@@ -6893,6 +6893,114 @@ for (const shot of ['desktop', 'mobile'] as const)
     await adoptTwoGenerations(page, shot);
   });
 
+// #344: the requirement of #302 as it was written. 500 N, 0.5 mm at most and a safety factor of 3
+// at least are typed and confirmed on the screen; the rule proposer and the analysis' own solver
+// go from the initial bracket (short) to one that passes, and then to a lighter one that still
+// passes. The lightest passing generation is the one offered for adoption. Each screen size runs
+// the whole of it from a new analysis.
+async function lightenAtSafetyFactor3(page: Page, shot: 'desktop' | 'mobile') {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const { surface } = await bracketAnalysis(page);
+  const narrow = shot === 'mobile';
+  if (narrow) await page.setViewportSize({ width: 390, height: 844 });
+  const { record: wanted } = bracketDesignFixture('safety3');
+  await confirmBracketRequirement(surface, wanted);
+  const requirement = surface.locator('.design-requirement');
+  await expect(requirement.getByLabel('要求文')).toHaveValue(/500 N.*0\.5 mm以下.*安全率は3以上/);
+  await expect(requirement.getByLabel('降伏安全率 以上')).toHaveValue('3');
+  await expect(requirement.getByLabel('リブ厚 上限')).toHaveValue('4');
+
+  await surface.getByRole('tab', { name: '設計実行' }).click();
+  const run = surface.locator('.design-run');
+  await run.getByLabel('提案器').selectOption({ label: '規則（AIを使わない）' });
+  await run.getByRole('button', { name: '評価して提案を続ける' }).click();
+  const stop = run.getByRole('status', { name: '停止の理由' });
+  await expect(stop).toContainText('2世代続けて改善がありませんでした。', { timeout: 2_000_000 });
+  const rows = run.getByRole('table', { name: '世代と評価' }).locator('tbody tr');
+  await expect(rows).toHaveCount(6);
+  // 世代, 寸法, 状態, 判定, 質量 (g), 最大変位 (mm), 降伏安全率, 出所.
+  const table = await Promise.all(
+    [0, 1, 2, 3, 4, 5].map((i) => rows.nth(i).locator('th, td').allInnerTexts()),
+  );
+  expect(table.map((row) => [row[0], row[2]!.split('\n')[0], row[3], row.at(-1)])).toEqual([
+    ['G0', '評価済み', '未達', '初期案'],
+    ['G1', '評価済み', '未達', '規則の提案'],
+    ['G2', '評価済み', '適合', '規則の提案'],
+    ['G3', '評価済み', '適合', '規則の提案'],
+    ['G4', expect.stringContaining('保留'), '保留', '規則の提案'],
+    ['G5', '評価済み', '未達', '規則の提案'],
+  ]);
+  const factor = (i: number) => Number(table[i]![6]);
+  const mass = (i: number) => Number(table[i]![4]);
+  // Short of 3 twice, then over it, then lighter and still over it; never over 0.5 mm.
+  expect(factor(0)).toBeLessThan(3);
+  expect(factor(1)).toBeLessThan(3);
+  expect(factor(2)).toBeGreaterThanOrEqual(3);
+  expect(factor(3)).toBeGreaterThanOrEqual(3);
+  expect(mass(3)).toBeLessThan(mass(2) * 0.95);
+  expect(table[4]![6]).toBe('—');
+  expect(factor(5)).toBeLessThan(3);
+  for (const i of [0, 1, 2, 3, 5]) expect(Number(table[i]![5])).toBeLessThan(0.5);
+  await page.screenshot({
+    path: test.info().outputPath(`safety-factor-3-run-${shot}.png`),
+    fullPage: true,
+  });
+
+  // The saved record: real solves on two mesh levels, the requirement of #302 and the stop.
+  type Kept = { designRecord: { versions: { content: DesignRecord }[] } };
+  const record = ((await nativeArtifact(page)) as unknown as Kept).designRecord.versions.at(
+    -1,
+  )!.content;
+  expect(record.requirement.loadCase.loads[0]!.forceN).toEqual([500, 0, 0]);
+  expect(record.requirement.constraints.map((c) => [c.metric, c.bound, c.value])).toEqual([
+    ['max-displacement', 'max', 0.5],
+    ['yield-safety-factor', 'min', 3],
+  ]);
+  expect(record.stop).toMatchObject({ reason: 'no-improvement' });
+  const last = (i: number) => record.generations[i]!.evaluations.at(-1)!;
+  expect(
+    record.generations.map((_, i) => [last(i).status, last(i).verdict, last(i).provenance]),
+  ).toEqual([
+    ['evaluated', 'fail', 'solved'],
+    ['evaluated', 'fail', 'solved'],
+    ['evaluated', 'pass', 'solved'],
+    ['evaluated', 'pass', 'solved'],
+    ['held', 'hold', 'solved'],
+    ['evaluated', 'fail', 'solved'],
+  ]);
+  for (const i of [2, 3]) expect(last(i).run?.status).toBe('verified');
+
+  // The history offers the lighter passing generation for adoption, and not the held one.
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  const view = surface.getByRole('region', { name: '世代の比較' });
+  const decisions = view.getByRole('region', { name: 'この世代の操作' });
+  const adopt = decisions.getByRole('button', { name: '採用…', exact: true });
+  await view.getByLabel('比較先の世代').selectOption('G3');
+  await view.getByLabel('比較元の世代').selectOption('G2');
+  await expect(decisions).toHaveAttribute('data-generation', 'G3');
+  await expect(adopt).toBeEnabled({ timeout: 120_000 });
+  await decisions.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath(`safety-factor-3-history-${shot}.png`) });
+  await view.getByLabel('枝').selectOption('G4');
+  await view.getByLabel('比較先の世代').selectOption('G4');
+  await expect(decisions).toHaveAttribute('data-generation', 'G4');
+  await expect(adopt).toBeDisabled();
+  if (narrow)
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+    ).toBe(true);
+  expect(errors).toEqual([]);
+}
+for (const shot of ['desktop', 'mobile'] as const)
+  test(`reach a safety factor of 3 and then a lighter bracket that still passes (#344, ${shot})`, async ({
+    page,
+  }) => {
+    test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
+    test.setTimeout(2_400_000);
+    await lightenAtSafetyFactor3(page, shot);
+  });
+
 // #376 (#302・#309): candidates that fall short, pass, are held for convergence and cannot be
 // evaluated at all are solved here, and the held one is rejected. Every one of them stays in the
 // history with its state and reason: in the list of all generations, on its own branch, in the
