@@ -725,7 +725,7 @@ export function AssemblyPanel({
               {codes.length === 0 && '界面標本なし。'}
               {states.map(
                 (state, code) =>
-                  codes.includes(code) && (
+                  codes.some((value) => value === code) && (
                     <span key={code}>
                       <span style={{ color: classColor(state) }}>●</span> {state.label}{' '}
                     </span>
