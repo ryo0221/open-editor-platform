@@ -96,6 +96,17 @@ describe('design AI service, the Playground side', () => {
       ['constraints[1].value', 'ambiguous'],
       ['material.yieldMPa', 'ambiguous'],
     ]);
+    // An objective whose quote the text does not have (or has twice) is not taken.
+    for (const quote of ['軽量化を最優先', '面'])
+      expect(
+        parseRequirementDraft(
+          text,
+          quotedRequirementDraft(text, {
+            ...modelDraft,
+            objective: { ...modelDraft.objective, quote },
+          }),
+        ).draft?.objective,
+      ).toBeNull();
     // An answer of another shape is refused whole.
     expect(
       parseRequirementDraft(text, quotedRequirementDraft(text, { ...modelDraft, limits: {} }))
@@ -212,6 +223,15 @@ describe('design AI service, the Playground side', () => {
       'recorded:bracket-demo',
       '記録の再生（AI を呼ばない。bracket-demo）',
     ]);
+    // A recording may be named in any script.
+    expect(
+      readDesignAiStatus({
+        available: true,
+        kind: 'recorded',
+        provider: 'recorded',
+        model: 'ブラケット検証',
+      }),
+    ).toMatchObject({ available: true, model: 'ブラケット検証' });
     // A status that is not well formed is no service; so is a name that could carry markup.
     expect(readDesignAiStatus({ available: true, kind: 'ai', provider: 'x' }).available).toBe(
       false,

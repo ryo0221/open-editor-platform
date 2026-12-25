@@ -23,7 +23,7 @@ export type DesignAiStatus =
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const label = (v: unknown) =>
-  typeof v === 'string' && /^[\w.:/@ -]{1,80}$/.test(v) ? v : undefined;
+  typeof v === 'string' && /^[\p{L}\p{N}_.:/@ -]{1,80}$/u.test(v) ? v : undefined;
 
 /** What the service says of itself. Anything else than a well-formed answer is "none". */
 export function readDesignAiStatus(raw: unknown): DesignAiStatus {
@@ -108,7 +108,13 @@ export function quotedRequirementDraft(text: string, raw: unknown): unknown {
   };
   const each = (v: unknown, map: (item: unknown) => unknown) => (Array.isArray(v) ? v.map(map) : v);
   const out: Record<string, unknown> = { ...raw };
-  if ('objective' in raw) out.objective = placed(raw.objective);
+  // An objective is a statement, not a number the text is read again for: without a place in
+  // the text there is nothing to hold it to, so it is left for the user.
+  if ('objective' in raw)
+    out.objective =
+      isRecord(raw.objective) && !quoteSpan(text, raw.objective.quote)
+        ? null
+        : placed(raw.objective);
   if ('constraints' in raw) out.constraints = each(raw.constraints, placed);
   if ('loads' in raw)
     out.loads = each(raw.loads, (l) => {
