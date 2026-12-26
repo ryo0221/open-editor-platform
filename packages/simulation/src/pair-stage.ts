@@ -13,7 +13,7 @@ import type { stepTransfer } from './step-transfer';
 
 type Plan = ReturnType<typeof stepTransfer>;
 type Request = ReturnType<typeof stepStageSettings> &
-  Pick<ReturnType<Plan['stage']>, 'actions' | 'hash'> & {
+  Pick<ReturnType<Plan['stage']>, 'actions' | 'hash' | 'placement'> & {
     material: Pick<SimulationMaterial, 'youngsModulus' | 'poissonsRatio' | 'density' | 'model'>;
   };
 
@@ -38,11 +38,11 @@ export async function pairStage(
     throw Error('unsupported STEP stage');
   const { cad, solver, programs } = solverVersions(environment, 'pair');
   const stage = plan.stage(side);
-  const { hash, actions } = stage;
+  const { hash, actions, placement } = stage;
   const mesh = stepStageSettings(index);
   const context: StageContext = {
     shape: canonicalJson({ inputs: plan.review.evidence.inputs, side }),
-    conditions: canonicalJson({ actions, frame: 'identity-mm' }),
+    conditions: canonicalJson({ actions, placement }),
     solver: canonicalJson({ cad, solver, programs }),
     mesh: canonicalJson(mesh),
     material: canonicalJson(material),
@@ -71,7 +71,7 @@ export async function pairStage(
     // A damaged stage is a cache miss. Never fall back to an older verdict.
   }
   signal.throwIfAborted();
-  const answer = await solve({ ...mesh, material, hash, actions }, signal);
+  const answer = await solve({ ...mesh, material, hash, actions, placement }, signal);
   signal.throwIfAborted();
   const result = checked(answer);
   let saveError: string | undefined;
