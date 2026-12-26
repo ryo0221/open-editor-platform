@@ -7,6 +7,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import {
   cadMotionEasings,
+  movingJoints,
   cadMotionLimits,
   motionCameraAt,
   motionDeltas,
@@ -60,6 +61,8 @@ export function MotionsSection({
   const joints = evaluated?.joints;
   const [draft, setDraft] = useState<CadMotion>();
   const inspectionTicks = useId();
+  const [jointId, setJointId] = useState('');
+  const [hold, setHold] = useState<'start' | 'end'>('start');
   const [timeMs, setTimeMs] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [note, setNote] = useState('');
@@ -431,6 +434,64 @@ export function MotionsSection({
               {seconds(Math.min(timeMs, total))} / {seconds(total)}
             </output>
           </div>
+          {motions.some((m) => JSON.stringify(m) === JSON.stringify(draft)) && (
+            <details>
+              <summary>中間姿勢と別モーションの候補</summary>
+              <p>
+                ステップ途中の時刻を選びます。中間姿勢は組立に追加され、候補を取り消しても残ります。候補は
+                Save motion
+                で別に保存します。補間は分割した各区間で再開します。干渉は再検査してください。
+              </p>
+              <select
+                aria-label="中間姿勢の関節"
+                value={jointId}
+                onChange={(e) => setJointId(e.target.value)}
+              >
+                <option value="">全関節を現在の補間値にする</option>
+                {movingJoints(doc).map((j) => (
+                  <option key={j.id} value={j.id}>
+                    {j.id}
+                  </option>
+                ))}
+              </select>
+              {jointId && (
+                <select
+                  aria-label="関節の動作時刻"
+                  value={hold}
+                  onChange={(e) => setHold(e.target.value === 'start' ? 'start' : 'end')}
+                >
+                  <option value="start">この時刻から動かす</option>
+                  <option value="end">この時刻までに到達</option>
+                </select>
+              )}
+              <button
+                type="button"
+                disabled={disabled || playing || draftStale || !joints || !!partsLeft}
+                onClick={async () => {
+                  try {
+                    const next = await assembly.insertMotionKey(
+                      draft,
+                      Math.round(timeMs),
+                      jointId ? { jointId, hold } : undefined,
+                    );
+                    if (next) {
+                      setDraft(next);
+                      setNote(
+                        '中間姿勢を追加しました。候補を確認し、別モーションとして保存してください。',
+                      );
+                    } else
+                      setNote('中間姿勢を追加できませんでした。組立の状態を確認してください。');
+                  } catch (error) {
+                    setNote(
+                      String(error) + ' ステップ内の時刻、関節の制限と保存数を確認してください。',
+                    );
+                  }
+                }}
+              >
+                {Math.round(timeMs)} ms に姿勢を追加し候補を開く
+              </button>
+            </details>
+          )}
           <MotionInspection
             tickList={inspectionTicks}
             timeMs={timeMs}
