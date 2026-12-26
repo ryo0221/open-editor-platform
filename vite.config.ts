@@ -14,6 +14,22 @@ export default defineConfig({
   root: 'apps/playground',
   plugins: [
     react(),
+    {
+      // The development server serves unbundled sources. Keep the ordinary library in
+      // the initial module graph, but avoid loading every editor on a direct invitation.
+      // NormalHost still validates the route and decides what the user may open.
+      name: 'video-invitation-entry',
+      apply: 'serve',
+      transformIndexHtml: {
+        order: 'pre',
+        handler(html, context) {
+          if (context.path !== '/index.html') return;
+          const search = new URLSearchParams(context.originalUrl?.split('?')[1]);
+          if (!search.get('videoCollaboration') || search.has('privateEditor')) return;
+          return html.replace('src="/src/main.tsx"', 'src="/src/video-collaboration/invitation.tsx"');
+        },
+      },
+    },
     officeMermaidHtml(),
     privateVideoBuild(),
     dependencySecurity(),

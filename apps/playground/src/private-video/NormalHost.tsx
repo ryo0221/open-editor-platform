@@ -7,7 +7,7 @@ import {
   privateVideoM2Url,
 } from '../private-video-m2/registration';
 // The library imports every editor. Opening an invited room must not initialize them.
-const ReferencePlayground = lazy(async () => ({
+const LazyLibrary = lazy(async () => ({
   default: (await import('../shared-host')).ReferencePlayground,
 }));
 const VideoCollaboration = lazy(() => import('../video-collaboration/Workspace'));
@@ -98,7 +98,11 @@ function Workspace({ entryId, navigate }: { entryId?: string; navigate: (url: st
     </>
   );
 }
-export function NormalHost() {
+export function NormalHost({
+  ReferencePlayground = LazyLibrary,
+}: {
+  ReferencePlayground?: typeof LazyLibrary | typeof import('../shared-host').ReferencePlayground;
+}) {
   const [navigation, setNavigation] = useState(0);
   const navigate = useCallback((destination: string) => {
     const url = new URL(destination, location.href);
