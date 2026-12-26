@@ -3,7 +3,6 @@
 import base64
 import contextlib
 import json
-import os
 from pathlib import Path
 import sys
 import tempfile
@@ -12,7 +11,7 @@ import numpy as np
 import ngsolve as n
 from netgen.read_gmsh import ReadGmsh
 from step_placement import placement
-from load_cases import read_cases, traction as case_traction
+from load_cases import read_cases, traction as case_traction, usable_cpus
 from graded import check, digest
 from shell_clearance import shell_gap
 
@@ -35,7 +34,7 @@ def has_cases(request):
 
 def threads(request):
     """Two for load cases on a machine with room for them: the Host runs up to two solves."""
-    return 2 if has_cases(request) and len(os.sched_getaffinity(0)) >= 4 else 1
+    return 2 if has_cases(request) and usable_cpus() >= 4 else 1
 
 
 def parallel(request):

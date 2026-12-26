@@ -4,9 +4,19 @@ Tension, bending, transverse shear and torsion are the same definition with othe
 so one stiffness matrix and one preconditioner serve them all.
 """
 
+import os
+
 import numpy as np
 
 LIMIT = 12
+
+
+def usable_cpus():
+    """The CPUs this process may run on; where the system cannot say, all it has, or one."""
+    try:
+        return len(os.sched_getaffinity(0)) or 1
+    except (AttributeError, OSError):  # macOS and Windows have no affinity call
+        return os.cpu_count() or 1
 
 
 def read_cases(action):

@@ -8,8 +8,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import gmsh as g
 import numpy as np
+import load_cases
 
 L, B, H, E = 60.0, 12.0, 8.0, 196000.0
 CASES = {
@@ -49,6 +51,21 @@ def solve(data, cases, **more):
         capture_output=True,
         text=True,
     )
+
+
+class Cpus(unittest.TestCase):
+    def test_where_affinity_is_known(self):
+        with mock.patch.object(load_cases.os, "sched_getaffinity", lambda _: {0, 3}, create=True):
+            self.assertEqual(load_cases.usable_cpus(), 2)
+
+    def test_where_it_is_not(self):
+        for error in (AttributeError, OSError):
+            with mock.patch.object(
+                load_cases.os, "sched_getaffinity", side_effect=error, create=True
+            ):
+                for count, usable in ((6, 6), (None, 1)):
+                    with mock.patch.object(load_cases.os, "cpu_count", return_value=count):
+                        self.assertEqual(load_cases.usable_cpus(), usable)
 
 
 class LoadCases(unittest.TestCase):
