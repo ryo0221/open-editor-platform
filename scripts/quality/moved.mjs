@@ -90,6 +90,59 @@ export function risenPlaces(changes, metric) {
   });
 }
 
+/** This many rows in a line that are the same are moved code; fewer are only alike. */
+const sameRows = 5;
+/** Every run of that many rows in a file (empty ones aside), with the lines it covers. */
+function runsOf(file) {
+  const rows = (file?.rows ?? [])
+    .map((row, index) => ({ text: plain(row), line: index + 1 }))
+    .filter((row) => row.text);
+  return rows.slice(sameRows - 1).map((last, index) => ({
+    key: rows
+      .slice(index, index + sameRows)
+      .map((row) => row.text)
+      .join('\n'),
+    first: rows[index].line,
+    last: last.line,
+  }));
+}
+/** The runs with no equal one on the other side. */
+function runsWithout(runs, other) {
+  const left = Map.groupBy(other, (run) => run.key);
+  return runs.filter((run) => !left.get(run.key)?.pop());
+}
+
+/**
+ * How many lines of each file over `start` came out of another changed file that was over `start`
+ * itself, by the path of now. A file gives away no more lines than it has fewer of now.
+ */
+export function movedLines(changes, start) {
+  const givers = changes
+    .filter(({ before, after }) => before?.lines > start && before.lines > (after?.lines ?? 0))
+    .map(({ before, after }) => ({
+      left: before.lines - (after?.lines ?? 0),
+      gone: Map.groupBy(runsWithout(runsOf(before), runsOf(after)), (run) => run.key),
+    }));
+  const moved = new Map();
+  if (!givers.length) return moved;
+  for (const { to, before, after } of changes) {
+    if (!(after?.lines > start)) continue;
+    const fresh = runsWithout(runsOf(after), runsOf(before));
+    let count = 0;
+    for (const giver of givers) {
+      const lines = new Set();
+      for (const run of fresh)
+        if (giver.gone.get(run.key)?.pop())
+          for (let line = run.first; line <= run.last; line++) lines.add(line);
+      const given = Math.min(lines.size, giver.left);
+      giver.left -= given;
+      count += given;
+    }
+    moved.set(to, count);
+  }
+  return moved;
+}
+
 const rowsOf = (file, f) =>
   file.rows
     .slice(f.line - 1, f.line - 1 + f.lines)

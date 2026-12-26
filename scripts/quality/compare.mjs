@@ -1,6 +1,6 @@
 import { isTest } from './files.mjs';
 import { large, siteMetrics } from './measure.mjs';
-import { pairLarge, risenPlaces } from './moved.mjs';
+import { movedLines, pairLarge, risenPlaces } from './moved.mjs';
 
 /** How far something already large may grow in one change before it asks for a review. */
 export const growth = { fileLines: 100, functionLines: 50, complexity: 10 };
@@ -24,11 +24,12 @@ export function compareTotals(current, limits) {
  */
 export function compareChange(changes) {
   const findings = siteMetrics.flatMap((metric) => risenPlaces(changes, metric));
+  const moved = movedLines(changes, large.fileLines);
   for (const { to, before, after } of changes) {
     if (!after || after.lines <= large.fileLines) continue;
     const was = before?.lines ?? 0;
     const limit = was > large.fileLines ? was + growth.fileLines : large.fileLines;
-    if (after.lines > limit)
+    if (after.lines - (moved.get(to) ?? 0) > limit)
       findings.push({ metric: 'fileLines', file: to, was, value: after.lines, limit });
   }
   const product = changes.filter((c) => !isTest(c.to ?? c.from));

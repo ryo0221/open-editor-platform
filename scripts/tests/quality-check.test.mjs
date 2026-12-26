@@ -242,6 +242,33 @@ test('a large function is not excused by another one of its name', (t) => {
   assert.deepEqual(repo.run().change, []);
 });
 
+test('a file is not too large for code that moved out of a large one', (t) => {
+  const rows = (name, count) =>
+    Array.from({ length: count }, (_, i) => `export const ${name}${i} = ${i};\n`).join('');
+  const repo = repository(t, {
+    'packages/a/src/index.ts': `${rows('a', 1200)}export const last = 1;\n`,
+    'packages/a/src/small.ts': rows('s', 900),
+  });
+  const left = 'export const last = 1;\n';
+  const found = () => repo.run().change.map((f) => [f.metric, f.file, f.was, f.value]);
+  repo.edit({ 'packages/a/src/index.ts': left, 'packages/a/src/b.ts': rows('a', 1200) });
+  assert.deepEqual(found(), []);
+  // Other code of the same size is new, and moved code excuses only one place.
+  repo.edit({ 'packages/a/src/b.ts': rows('b', 1200) });
+  assert.deepEqual(found(), [['fileLines', 'packages/a/src/b.ts', 0, 1200]]);
+  repo.edit({ 'packages/a/src/b.ts': rows('a', 1200), 'packages/a/src/c.ts': rows('a', 1200) });
+  assert.deepEqual(found(), [['fileLines', 'packages/a/src/c.ts', 0, 1200]]);
+  // Small files put together make a new large one.
+  repo.edit({
+    'packages/a/src/b.ts': null,
+    'packages/a/src/c.ts': null,
+    'packages/a/src/index.ts': null,
+    'packages/a/src/small.ts': left,
+    'packages/a/src/d.ts': rows('s', 900) + rows('d', 200),
+  });
+  assert.deepEqual(found(), [['fileLines', 'packages/a/src/d.ts', 0, 1100]]);
+});
+
 test('a limit is a whole number from zero up; anything else fails', (t) => {
   const repo = repository(t, { 'packages/a/src/index.ts': 'export const a = 1;\n' });
   const good = readFileSync(repo.baselineFile, 'utf8');
