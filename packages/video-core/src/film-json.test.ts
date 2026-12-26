@@ -86,3 +86,119 @@ describe('native film JSON', () => {
     expect(readFilmJson(JSON.stringify(body))).toMatchObject({ code: 'invalid-content' });
   });
 });
+
+it('keeps pinned image and caption references with an Animation snapshot', () => {
+  const body = fixture();
+  const still = { assetId: 'still', sha256: '1'.repeat(64), byteLength: 2000 };
+  const font = { assetId: 'font', sha256: '2'.repeat(64), byteLength: 17000000 };
+  body.sources.push(
+    {
+      id: 'pic',
+      kind: 'image',
+      asset: still,
+      mime: 'image/png',
+      width: 320,
+      height: 180,
+      orientation: 1,
+    },
+    {
+      id: 'typeface',
+      kind: 'font',
+      asset: font,
+      fontProfile: 'noto-cjk-jp-2.004',
+      weight: 'regular',
+    },
+  );
+  const placement = {
+    trackId: 'visual',
+    sourceIn: time(0),
+    sourceOut: time(1),
+    duration: time(1),
+    rate: time(1),
+  };
+  body.sequence.clips.push(
+    { ...placement, id: 'opening', kind: 'image', sourceId: 'pic', start: time(0) },
+    {
+      ...placement,
+      id: 'credits',
+      kind: 'caption',
+      sourceId: 'typeface',
+      text: '字幕',
+      start: time(3),
+      style: { x: 0, y: 0.8, width: 1, height: 0.2, size: 0.04, color: '#ffffff', align: 'center' },
+    },
+  );
+  expect(readFilmJson(JSON.stringify(body))).toEqual({ ok: true, content: body });
+  for (const source of body.sources) {
+    expect(readFilmJson(JSON.stringify({ ...body, sources: [source] }))).toMatchObject({
+      ok: false,
+      code: 'invalid-content',
+      message: expect.stringMatching(/Missing (title font|image source)/),
+    });
+  }
+});
+
+it('keeps nonzero presentation origins, rational frame rates and audio sample origins', () => {
+  const body = fixture();
+  body.sequence.frameRate = time(30000, 1001);
+  body.sequence.tracks.push({ id: 'sound', kind: 'audio', locked: false, enabled: true });
+  body.sources.push({
+    id: 'movie',
+    asset: { assetId: 'movie', sha256: 'a'.repeat(64), byteLength: 12345 },
+    streams: [
+      {
+        id: 'avc',
+        kind: 'video',
+        presentationOrigin: time(1),
+        timebase: time(1, 90000),
+        startPts: 0,
+        endPts: 180000,
+      },
+      {
+        id: 'aac',
+        kind: 'audio',
+        presentationOrigin: time(1),
+        sampleOrigin: time(1, 10),
+        sampleRate: 48000,
+        sampleCount: 96000,
+        validity: { start: time(1, 10), end: time(21, 10) },
+      },
+    ],
+  });
+  const placement = {
+    sourceId: 'movie',
+    start: time(3),
+    sourceIn: time(11, 10),
+    sourceOut: time(21, 10),
+    duration: time(1),
+  };
+  body.sequence.clips.push(
+    {
+      ...placement,
+      id: 'video-clip',
+      kind: 'video',
+      streamId: 'avc',
+      trackId: 'visual',
+      rate: time(1),
+    },
+    {
+      ...placement,
+      id: 'audio-clip',
+      kind: 'audio',
+      streamId: 'aac',
+      trackId: 'sound',
+      gain: 0.5,
+      fade: {
+        start: placement.sourceIn,
+        end: placement.sourceOut,
+        in: time(1, 10),
+        out: time(1, 10),
+      },
+    },
+  );
+  expect(readFilmJson(JSON.stringify(body))).toEqual({ ok: true, content: body });
+  expect(readFilmJson(JSON.stringify({ ...body, sources: [] }))).toMatchObject({
+    ok: false,
+    code: 'invalid-content',
+  });
+});
