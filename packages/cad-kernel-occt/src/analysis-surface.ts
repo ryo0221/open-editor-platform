@@ -53,7 +53,23 @@ export interface SurfaceSizing {
    * CR5e-2: a smaller size around points (x, y, z each): `sizeMm` within `radiusMm` of a point,
    * growing by the distance beyond (the smallest of this and the face's size wins).
    */
-  near?: { points: readonly number[]; radiusMm: number; sizeMm: number };
+  near?: SizeAround;
+  /**
+   * #420: a second set of points with a size around them, beside `near` (the narrow faces' own
+   * points, set by `improveSurface`; the smallest size wins).
+   */
+  around?: SizeAround;
+  /**
+   * #420: the narrow faces (a blend strip between two walls: area ÷ longest shape edge under half
+   * the face's size) take a size of their width ÷ `parts` (never under an eighth of the face's
+   * size), their shape edges are split to it and points are seeded inside them on a lattice
+   * (`seedSurface`), before the bisection. The kernel returns such a strip as slivers as long as
+   * the strip, which the bisection alone turns into thin triangles or thousands of them. The
+   * size then grows away from the strip's points by `slope` × the distance in space, so the
+   * faces across a plate's thickness are refined with it and the tetrahedra between stay
+   * well shaped. Absent: as before.
+   */
+  narrow?: { parts: number; slope: number };
   /**
    * CR5e: split only the chain segments of these faces that are longer than their size, without
    * longest-edge propagation (the inner edges are left to flips and the full refinement).
@@ -67,6 +83,19 @@ export interface SurfaceSizing {
    * bisection then only keeps the sizes. Absent (a solid's surface), the bisection alone.
    */
   seed?: boolean;
+  /** #420: `seedSurface` seeds only these faces (absent: every face). */
+  seedOnly?: ReadonlySet<number>;
+}
+
+/**
+ * A size around points (x, y, z each): `sizeMm` within `radiusMm` of a point, growing by `slope`
+ * (1 when absent) × the distance beyond.
+ */
+export interface SizeAround {
+  points: readonly number[];
+  radiusMm: number;
+  sizeMm: number;
+  slope?: number;
 }
 
 export class AnalysisSurfaceLimit extends Error {
@@ -131,21 +160,20 @@ class EdgeHeap {
 
 /** The longest an edge from a to b on a face may be (mm). */
 export type EdgeLimit = (face: number, a: Xyz, b: Xyz) => number;
-type NearFn = ((x: number, y: number, z: number) => number) | undefined;
-const bothNear = (a: NearFn, b: NearFn): NearFn => (!a ? b : !b ? a : (x, y, z) => Math.min(a(x, y, z), b(x, y, z)));
-/** The slope a point size grows by beyond its radius (CR5e-2). */
-const nearSlopeOf = () => (globalThis as { SCOUT_SLOPE?: number }).SCOUT_SLOPE || 1;
+/** The slope a point size grows by beyond its radius (CR5e-2), unless the size gives its own. */
+const nearSlope = 1;
 /**
  * CR5e-2: the size at a position from `sizing.near` (Infinity far from every point), looked up in
  * a hash of cells as wide as the distance at which the size reaches `cap` (nothing farther counts).
  */
 export function nearSize(
-  near: SurfaceSizing['near'],
+  near: SizeAround | undefined,
   cap: number,
 ): ((x: number, y: number, z: number) => number) | undefined {
   if (!near?.points.length || !(near.sizeMm < cap)) return undefined;
   const { points, radiusMm, sizeMm } = near;
-  const reach = Number.isFinite(cap) ? radiusMm + (cap - sizeMm) / nearSlopeOf() : Infinity;
+  const slope = near.slope ?? nearSlope;
+  const reach = Number.isFinite(cap) ? radiusMm + (cap - sizeMm) / slope : Infinity;
   const cell = Number.isFinite(reach) ? Math.max(reach, 1e-6) : Infinity;
   const cells = new Map<string, number[]>();
   const keyAt = (i: number, j: number, k: number) => `${i},${j},${k}`;
@@ -166,10 +194,21 @@ export function nearSize(
               y - points[3 * p + 1]!,
               z - points[3 * p + 2]!,
             );
-            best = Math.min(best, sizeMm + nearSlopeOf() * Math.max(0, d - radiusMm));
+            best = Math.min(best, sizeMm + slope * Math.max(0, d - radiusMm));
           }
     return best;
   };
+}
+
+/** The sizes around `sizing.near` and `sizing.around` together (the smaller wins). */
+function sizesAround(
+  sizing: SurfaceSizing,
+): ((x: number, y: number, z: number) => number) | undefined {
+  const cap = Math.max(sizing.maxEdgeMm, ...(sizing.faces?.values() ?? []));
+  const a = nearSize(sizing.near, cap);
+  const b = nearSize(sizing.around, cap);
+  if (!a || !b) return a ?? b;
+  return (x, y, z) => Math.min(a(x, y, z), b(x, y, z));
 }
 
 /**
@@ -187,10 +226,11 @@ export function refineSurface(raw: RawSurface, sizing: SurfaceSizing): number {
     !Number.isFinite(sizing.maxEdgeMm) &&
     !sizing.faces?.size &&
     !sizing.graded &&
-    !sizing.near?.points.length
+    !sizing.near?.points.length &&
+    !sizing.around?.points.length
   )
     return 0;
-  const near = bothNear(nearSize(sizing.near, Math.max(sizing.maxEdgeMm, ...(sizing.faces?.values() ?? []))), nearSize((sizing as { near2?: SurfaceSizing['near'] }).near2, Math.max(sizing.maxEdgeMm, ...(sizing.faces?.values() ?? []))));
+  const near = sizesAround(sizing);
   let splits = 0;
   /** Joined edge → the triangles that use it (two on a closed surface). */
   const users = new Map<number, number[]>();
@@ -813,7 +853,7 @@ export function seedSurface(raw: RawSurface, sizing: SurfaceSizing): number {
   };
   let added = 0;
   for (const [face, list] of byFace) {
-    if ((sizing as { seedOnly?: Set<number> }).seedOnly && !(sizing as { seedOnly?: Set<number> }).seedOnly!.has(face)) continue;
+    if (sizing.seedOnly && !sizing.seedOnly.has(face)) continue;
     const size = Math.min(sizing.maxEdgeMm, sizing.faces?.get(face) ?? Infinity);
     if (!Number.isFinite(size) || list.some((i) => !triangles[i]!.uv)) continue;
     // The mean stretch |∂X/∂u|, |∂X/∂v| over the face, weighted by area.
@@ -986,76 +1026,82 @@ export function evenNarrowFaces(raw: RawSurface, sizing: SurfaceSizing): Map<num
   return out;
 }
 
+/**
+ * #420: the sizes of the narrow faces (`SurfaceSizing.narrow`): a face whose width (its area ÷
+ * its longest shape edge) is under half its size takes the width ÷ `parts`, never under an eighth
+ * of its size nor over it.
+ */
+export function narrowFaceSizes(
+  raw: RawSurface,
+  sizing: SurfaceSizing,
+  parts: number,
+): Map<number, number> {
+  const { points, triangles, chains } = raw;
+  const P = (n: number): Xyz => [points[3 * n]!, points[3 * n + 1]!, points[3 * n + 2]!];
+  const area = new Map<number, number>();
+  const edgeFaces = new Map<number, Set<number>>();
+  for (const t of triangles) {
+    const n = normalOf(P(t.v[0]), P(t.v[1]), P(t.v[2]));
+    area.set(t.face, (area.get(t.face) ?? 0) + Math.hypot(n[0], n[1], n[2]) / 2);
+    for (let j = 0; j < 3; j++) {
+      const key = keyOf(t.v[j]!, t.v[(j + 1) % 3]!);
+      (edgeFaces.get(key) ?? edgeFaces.set(key, new Set()).get(key)!).add(t.face);
+    }
+  }
+  const longest = new Map<number, number>();
+  for (const c of chains) {
+    let length = 0;
+    const faces = new Set<number>();
+    for (let i = 1; i < c.nodes.length; i++) {
+      const [a, b] = [P(c.nodes[i - 1]!), P(c.nodes[i]!)];
+      length += Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      for (const f of edgeFaces.get(keyOf(c.nodes[i - 1]!, c.nodes[i]!)) ?? []) faces.add(f);
+    }
+    for (const f of faces) longest.set(f, Math.max(longest.get(f) ?? 0, length));
+  }
+  const out = new Map<number, number>();
+  for (const [f, a] of area) {
+    const size = Math.min(sizing.maxEdgeMm, sizing.faces?.get(f) ?? Infinity);
+    const along = longest.get(f) ?? 0;
+    if (!Number.isFinite(size) || !(along > 0)) continue;
+    const width = a / along;
+    if (width > 0 && width < size / 2)
+      out.set(f, Math.min(size, Math.max(width / parts, size / 8)));
+  }
+  return out;
+}
+
 export function improveSurface(
   raw: RawSurface,
   sizing: SurfaceSizing & { minEdgeMm?: number; gradedSlack?: number },
 ): void {
   flipSurface(raw);
-  // SCOUT #420: narrow faces (a blend strip) take a size of a part of their width.
-  const k = Number((globalThis as { SCOUT_NARROW?: number }).SCOUT_NARROW ?? 0);
-  if (k > 0) {
-    const { points, triangles, chains } = raw;
-    const P = (n: number): Xyz => [points[3 * n]!, points[3 * n + 1]!, points[3 * n + 2]!];
-    const area = new Map<number, number>();
-    const edgeFaces = new Map<number, Set<number>>();
-    for (const t of triangles) {
-      const n = normalOf(P(t.v[0]), P(t.v[1]), P(t.v[2]));
-      area.set(t.face, (area.get(t.face) ?? 0) + Math.hypot(n[0], n[1], n[2]) / 2);
-      for (let j = 0; j < 3; j++) {
-        const key = keyOf(t.v[j]!, t.v[(j + 1) % 3]!);
-        (edgeFaces.get(key) ?? edgeFaces.set(key, new Set()).get(key)!).add(t.face);
-      }
-    }
-    const longest = new Map<number, number>();
-    for (const c of chains) {
-      let length = 0;
-      const faces = new Set<number>();
-      for (let i = 1; i < c.nodes.length; i++) {
-        const [a, b] = [P(c.nodes[i - 1]!), P(c.nodes[i]!)];
-        length += Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-        for (const f of edgeFaces.get(keyOf(c.nodes[i - 1]!, c.nodes[i]!)) ?? []) faces.add(f);
-      }
-      for (const f of faces) longest.set(f, Math.max(longest.get(f) ?? 0, length));
-    }
-    const first = new Map<number, Xyz>();
-    const curved = new Set<number>();
-    for (const t of triangles) {
-      const n = unit(normalOf(P(t.v[0]), P(t.v[1]), P(t.v[2])));
-      const m = first.get(t.face);
-      if (!m) first.set(t.face, n);
-      else if (dot3(m, n) < 0.995) curved.add(t.face);
-    }
-    const faces = new Map(sizing.faces ?? []);
-    for (const [f, a] of area) {
-      const size = Math.min(sizing.maxEdgeMm, faces.get(f) ?? Infinity);
-      const width = a / (longest.get(f) || Infinity);
-      if (width > 0 && width < size / 2 && (!(globalThis as { SCOUT_CURVED?: number }).SCOUT_CURVED || curved.has(f))) {
-        faces.set(f, Math.min(size, Math.max(width / k, size / ((globalThis as { SCOUT_FLOOR?: number }).SCOUT_FLOOR || 8))));
-        process.stderr.write(`SCOUT narrow face ${f} width ${width.toFixed(3)} area ${a.toFixed(1)} longest ${(longest.get(f) ?? 0).toFixed(1)} size ${size} -> ${faces.get(f)!.toFixed(2)}\n`);
-      }
-    }
-    sizing = { ...sizing, faces };
-    const narrow = new Set<number>();
-    for (const [f, a] of area) if ((!(globalThis as { SCOUT_CURVED?: number }).SCOUT_CURVED || curved.has(f)) && faces.get(f) !== undefined && a / (longest.get(f) || Infinity) < Math.min(sizing.maxEdgeMm) / 2) narrow.add(f);
-    refineSurface(raw, { ...sizing, chainsOf: narrow });
-    flipSurface(raw);
-    seedSurface(raw, { ...sizing, seedOnly: narrow } as SurfaceSizing);
-    flipSurface(raw);
-    process.stderr.write(`SCOUT seeded tris ${raw.triangles.length}\n`);
-    if ((globalThis as { SCOUT_NEAR?: number }).SCOUT_NEAR) {
+  // #420: the narrow faces first (a shell's faces are all meshed one by one below).
+  const narrowing = sizing.narrow;
+  if (narrowing && !sizing.seed) {
+    const narrow = narrowFaceSizes(raw, sizing, narrowing.parts);
+    if (narrow.size) {
+      const only = new Set(narrow.keys());
+      sizing = { ...sizing, faces: new Map([...(sizing.faces ?? []), ...narrow]) };
+      refineSurface(raw, { ...sizing, chainsOf: only });
+      flipSurface(raw);
+      seedSurface(raw, { ...sizing, seedOnly: only });
+      flipSurface(raw);
+      // The size spreads from the strips' points through space.
       const seen = new Set<number>();
-      const pts: number[] = [];
-      let h = Infinity;
+      const around: number[] = [];
       for (const t of raw.triangles)
-        if (narrow.has(t.face)) {
-          h = Math.min(h, faces.get(t.face)!);
+        if (only.has(t.face))
           for (const n of t.v)
             if (!seen.has(n)) {
               seen.add(n);
-              pts.push(raw.points[3 * n]!, raw.points[3 * n + 1]!, raw.points[3 * n + 2]!);
+              around.push(raw.points[3 * n]!, raw.points[3 * n + 1]!, raw.points[3 * n + 2]!);
             }
-        }
-      if (pts.length) sizing = { ...sizing, near2: { points: pts, radiusMm: h, sizeMm: h * (globalThis as { SCOUT_NEAR?: number }).SCOUT_NEAR! } } as SurfaceSizing;
+      const finest = Math.min(...narrow.values());
+      sizing = {
+        ...sizing,
+        around: { points: around, radiusMm: finest, sizeMm: finest, slope: narrowing.slope },
+      };
     }
   }
   // CR5e: a shell's faces meshed one by one before the bisection: on a sheet's 3 mm bend 1200 mm
@@ -1079,12 +1125,8 @@ export function improveSurface(
     // splits with flips between, so a split's long new edges are flipped away, not split in turn.
     for (let k = 0; k < 64 && refineSurface(raw, { ...sizing, once: true }); k++) flipSurface(raw);
   }
-  const T0 = Date.now(); const L = (m: string) => k > 0 && process.stderr.write(`SCOUT ${m} ${Date.now() - T0}ms tris ${raw.triangles.length}\n`);
-  L('start');
   // The sizes first, so the graded size is measured along edges no longer than them.
   refineSurface(raw, sizing);
-  L('refine1');
-  if (k > 0) { const c = new Map<number, number>(); for (const t of raw.triangles) c.set(t.face, (c.get(t.face) ?? 0) + 1); process.stderr.write(`SCOUT perface ${JSON.stringify([...c].sort((a, b) => b[1] - a[1]).slice(0, 12))} maxEdge ${sizing.maxEdgeMm} minEdge ${sizing.minEdgeMm} seed ${!!sizing.seed}\n`); }
   flipSurface(raw);
   if (sizing.minEdgeMm !== undefined) {
     refineSurface(raw, {
@@ -1092,7 +1134,6 @@ export function improveSurface(
       graded: { slope: 0.5, minMm: sizing.minEdgeMm, slack: sizing.gradedSlack },
     });
     flipSurface(raw);
-    L('graded');
   }
   for (let k = 0; k < 8; k++) {
     if (!smoothSurface(raw, 2)) break;
@@ -1101,16 +1142,14 @@ export function improveSurface(
   // Moves and flips may have lengthened edges: the sizes again (the request's contract), then
   // flips and moves that keep every edge within its face's size.
   // Codex on #1018: the point sizes too, at the edge's middle, as the refinement measures them.
-  const near = bothNear(nearSize(sizing.near, Math.max(sizing.maxEdgeMm, ...(sizing.faces?.values() ?? []))), nearSize((sizing as { near2?: SurfaceSizing['near'] }).near2, Math.max(sizing.maxEdgeMm, ...(sizing.faces?.values() ?? []))));
+  const near = sizesAround(sizing);
   const sizeOf: EdgeLimit = (f, a, b) =>
     Math.min(
       sizing.maxEdgeMm,
       sizing.faces?.get(f) ?? Infinity,
       near ? near((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2) : Infinity,
     );
-  L('smooth');
   refineSurface(raw, sizing);
-  L('refine2');
   flipSurface(raw, undefined, sizeOf);
   for (let k = 0; k < 4; k++) {
     if (!smoothSurface(raw, 2, sizeOf)) break;

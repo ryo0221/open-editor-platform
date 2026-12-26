@@ -4,6 +4,7 @@ import {
   finishSurface,
   flipSurface,
   improveSurface,
+  narrowFaceSizes,
   nearSize,
   seedSurface,
   refineSurface,
@@ -626,5 +627,73 @@ describe('graded splitting of edges barely over their size (#343)', () => {
     const flat = box(0.42, 0.42, 8);
     refineSurface(flat, sizing());
     expect(widest(flat)).toBeGreaterThan(165);
+  });
+});
+
+describe('narrow faces meshed in rows across (#420)', () => {
+  // A 40 × 3 × 12 bar: the four faces 3 mm wide are narrow at size 10, the two 40 × 12 are not.
+  const bar = () => box(40, 3, 12);
+  const countOn = (s: ReturnType<typeof finishSurface>, faces: Set<number>) =>
+    Array.from(s.faces).filter((f) => faces.has(f)).length;
+
+  it('sizes a face under half its size wide at a part of its width, never under an eighth of the size', () => {
+    const sizes = narrowFaceSizes(bar(), { maxEdgeMm: 10, maxTriangles: 1e6 }, 2);
+    expect(sizes.size).toBe(4);
+    for (const size of sizes.values()) expect(size).toBeCloseTo(1.5, 9);
+    // An eighth of the size where the part of the width is finer.
+    for (const size of narrowFaceSizes(bar(), { maxEdgeMm: 10, maxTriangles: 1e6 }, 4).values())
+      expect(size).toBeCloseTo(1.25, 9);
+    // At size 4 the faces are no longer narrow (3 mm is not under 2 mm).
+    expect(narrowFaceSizes(bar(), { maxEdgeMm: 4, maxTriangles: 1e6 }, 2).size).toBe(0);
+    // A face's own size counts: the strips are narrow against 10 mm, whatever the others take.
+    const own = narrowFaceSizes(
+      bar(),
+      { maxEdgeMm: 10, maxTriangles: 1e6, faces: new Map([...sizes.keys()].map((f) => [f, 4])) },
+      2,
+    );
+    expect(own.size).toBe(0);
+  });
+
+  it('meshes the strips at their size, well shaped, and refines the wide faces beside them', () => {
+    const plain = bar();
+    improveSurface(plain, { maxEdgeMm: 10, minEdgeMm: 4, maxTriangles: 1e6 });
+    const before = finishSurface(plain);
+    const rows = bar();
+    const narrow = new Set(narrowFaceSizes(rows, { maxEdgeMm: 10, maxTriangles: 1e6 }, 2).keys());
+    improveSurface(rows, {
+      maxEdgeMm: 10,
+      minEdgeMm: 4,
+      maxTriangles: 1e6,
+      narrow: { parts: 2, slope: 0.5 },
+    });
+    const after = finishSurface(rows);
+    closed(after);
+    expect(volume(after)).toBeCloseTo(40 * 3 * 12, 6);
+    for (const f of narrow) expect(longest(after, f)).toBeLessThanOrEqual(1.5 + 1e-9);
+    expect(longest(after)).toBeLessThanOrEqual(10 + 1e-9);
+    expect(smallestAngle(after)).toBeGreaterThan(15);
+    // The size spreads through space: the wide faces take more triangles than without.
+    const wide = new Set([0, 1, 2, 3, 4, 5].filter((f) => !narrow.has(f)));
+    expect(wide.size).toBe(2);
+    expect(countOn(after, wide)).toBeGreaterThan(2 * countOn(before, wide));
+  });
+
+  it('changes nothing where no face is narrow, and nothing without the option', () => {
+    const a = box(10, 10, 10);
+    const b = box(10, 10, 10);
+    improveSurface(a, { maxEdgeMm: 4, minEdgeMm: 2, maxTriangles: 1e6 });
+    improveSurface(b, {
+      maxEdgeMm: 4,
+      minEdgeMm: 2,
+      maxTriangles: 1e6,
+      narrow: { parts: 2, slope: 0.5 },
+    });
+    expect(Array.from(finishSurface(b).points)).toEqual(Array.from(finishSurface(a).points));
+  });
+
+  it('grows a size around points by its own slope (#420)', () => {
+    const size = nearSize({ points: [0, 0, 0], radiusMm: 1, sizeMm: 1, slope: 0.5 }, 10)!;
+    expect(size(0.5, 0, 0)).toBeCloseTo(1, 9);
+    expect(size(5, 0, 0)).toBeCloseTo(3, 9);
   });
 });

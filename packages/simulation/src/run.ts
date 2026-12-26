@@ -269,6 +269,11 @@ export const meshRetrySettings = (sizing: MesherSettings, retry: MeshRetry): Mes
  * (`CadAnalysisSurfaceRequest.gradedSlack`).
  */
 export const surfaceRetryGradedSlack = 0.05;
+/**
+ * #420: in the narrow-face retry the stress peak's size holds within this many of the peak's
+ * element sizes around the peak (`CadAnalysisSurfaceRequest.pointSizes`), and grows beyond.
+ */
+export const narrowRetryPeakRadius = 3;
 
 /** A mesh within the shape limits, with no folded curved element. */
 export const meshPassesShapeLimits = (r: MeshReport) =>
@@ -971,8 +976,9 @@ export async function runStudy(
     }
     const focus = refinePeak ? levels.at(-1)?.trace : undefined;
     const faceSizes = levelFaceSizes(localFaces, settings);
-    const scoutPoint = !!(globalThis as { SCOUT_PEAKPOINT?: number }).SCOUT_PEAKPOINT && !!focus;
-    if (!scoutPoint && focus && !conditioned && peakFace >= 0 && !faceSizes.some((s) => s.face === peakFace))
+    const localFace = (face: number) =>
+      levelFaceSizes(localFaces, settings).some((s) => s.face === face);
+    if (focus && !conditioned && peakFace >= 0 && !faceSizes.some((s) => s.face === peakFace))
       faceSizes.push({
         face: peakFace,
         maxEdgeMm: peakFaceSize(settings, focus[3]!, judgement),
@@ -985,15 +991,6 @@ export async function runStudy(
       minEdgeMm: settings.minSize,
       faceSizes,
       preparation,
-      ...(scoutPoint
-        ? {
-            pointSizes: {
-              points: (globalThis as { SCOUT_PEAKPTS?: number[] }).SCOUT_PEAKPTS?.length ? (globalThis as { SCOUT_PEAKPTS?: number[] }).SCOUT_PEAKPTS! : [focus![0]!, focus![1]!, focus![2]!],
-              radiusMm: (globalThis as { SCOUT_PEAKPOINT?: number }).SCOUT_PEAKPOINT! * focus![3]!,
-              maxEdgeMm: peakFaceSize(settings, focus![3]!, judgement),
-            },
-          }
-        : {}),
     };
     const seededRequest = { ...surfaceRequest, seedFaces: true, angularDeflectionRad: 1.3 };
     const result = await env.surface(cad, seedImported ? seededRequest : surfaceRequest);
@@ -1182,6 +1179,44 @@ export async function runStudy(
             }
             if (remade && meshPassesShapeLimits(remade)) {
               surface = evenSurface;
+              original = remade;
+            }
+          }
+        }
+        // #420: still failing. The surface is asked for once more with its narrow faces (a blend
+        // strip between two walls) meshed in rows across and the size spread from them through
+        // space; the stress peak then takes its size around the point, not over its whole face
+        // (a wide face at the peak's size crowds the faces behind it). Used only if its mesh
+        // passes.
+        if (!meshPassesShapeLimits(original) && surfaceRequest.minEdgeMm !== undefined) {
+          const peakAt = faceSizes.find((s) => s.face === peakFace && focus && !localFace(s.face));
+          const rows = await env.surface(cad, {
+            ...surfaceRequest,
+            ...(peakAt && focus
+              ? {
+                  faceSizes: faceSizes.filter((s) => s !== peakAt),
+                  pointSizes: {
+                    points: [focus[0]!, focus[1]!, focus[2]!],
+                    radiusMm: narrowRetryPeakRadius * focus[3]!,
+                    maxEdgeMm: peakAt.maxEdgeMm,
+                  },
+                }
+              : {}),
+            narrowFaces: true,
+            angularDeflectionRad: seededRequest.angularDeflectionRad,
+          });
+          if ('surface' in rows && sameTable(rows.surface.bodyTopology, table)) {
+            const rowSurface = rows.surface;
+            let remade: MeshReport | undefined;
+            try {
+              remade = meshWithinShapeLimits(env.mesh(rowSurface, sizing), (retry) =>
+                env.mesh(rowSurface, meshRetrySettings(sizing, retry)),
+              );
+            } catch {
+              // The first surface's mesh stays, and the run stops on it.
+            }
+            if (remade && meshPassesShapeLimits(remade)) {
+              surface = rowSurface;
               original = remade;
             }
           }
@@ -1584,27 +1619,6 @@ export async function runStudy(
     }
     const bad = loadChecks.filter((c) => !c.ok);
     const { trace, principalPoint } = stressPeaks(mesh, r.vonMises, r.stress, r.displacement);
-    {
-      const g = globalThis as { SCOUT_PEAKALL?: number; SCOUT_PEAKPTS?: number[] };
-      if (g.SCOUT_PEAKALL) {
-        let top = 0;
-        for (let i = 0; i < r.vonMises.length; i++) top = Math.max(top, r.vonMises[i]!);
-        const seen = new Set<string>();
-        const pts: number[] = [];
-        const cell = Math.max(trace[3]!, 1e-6);
-        for (let i = 0; i < r.vonMises.length; i++)
-          if (r.vonMises[i]! >= g.SCOUT_PEAKALL * top) {
-            const [x, y, z] = [mesh.nodes[3 * i]!, mesh.nodes[3 * i + 1]!, mesh.nodes[3 * i + 2]!];
-            const k = `${Math.round(x / cell)},${Math.round(y / cell)},${Math.round(z / cell)}`;
-            if (!seen.has(k)) {
-              seen.add(k);
-              pts.push(x, y, z);
-            }
-          }
-        g.SCOUT_PEAKPTS = pts;
-        process.stderr.write(`SCOUT peakall ${pts.length / 3} pts ${JSON.stringify(pts.map((v) => Math.round(v * 10) / 10))}\n`);
-      }
-    }
     let nearest = Infinity;
     if (refinePeak)
       mesh.boundary.elements.forEach((e, i) => {

@@ -202,6 +202,13 @@ export interface CadAnalysisSurfaceRequest {
    */
   gradedSlack?: number;
   /**
+   * #420: the narrow faces (a blend strip between two walls) meshed in rows across before the
+   * bisection, and the size spread from them through space (`SurfaceSizing.narrow`: half the
+   * width, slope 0.5). A run asks for this only for a mesh that failed the shape limits, so the
+   * surface of every run that passes is the one it was.
+   */
+  narrowFaces?: boolean;
+  /**
    * R3d-2b: smaller limits on some faces, by topology face index of the body (mesh.local). With a
    * preparation, each applies to the analysis faces its face became (the smallest wins).
    */
