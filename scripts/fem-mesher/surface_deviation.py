@@ -8,7 +8,8 @@ from dataclasses import dataclass
 from fractions import Fraction as Q
 from itertools import product
 from heapq import heappush, heappop
-from math import isqrt, nextafter, inf
+from math import isqrt
+from rational_bounds import outward
 
 from line_setback import root
 from deviation_spline import Spline
@@ -22,13 +23,6 @@ def sqrt_bounds(x):
         a = Q(p, q)
         return a, a
     return root(x)
-
-
-def outward(x, up):
-    v = float(x)
-    if (up and Q(v) < x) or (not up and Q(v) > x):
-        return nextafter(v, inf if up else -inf)
-    return v
 
 
 def delta(x, a, b):

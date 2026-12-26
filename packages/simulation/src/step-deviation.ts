@@ -1,5 +1,6 @@
 import {
-  deviationNumber,
+  displayRatio,
+  outwardSpan,
   type StepDirection,
   type StepDeviation,
 } from '@editor-platform/simulation-core';
@@ -13,11 +14,11 @@ export function deviationOverlay(r: StepDeviation, direction: StepDirection) {
     hash: r.inputs[v.source],
     status: r.status,
     reason: r.reason,
-    witness: v.lowerWitness.pointExactMm.map(deviationNumber),
+    witness: v.lowerWitness.pointExactMm.map(displayRatio),
     face: v.lowerWitness.face,
     unresolved: v.unresolved.map((c) => ({
       face: c.face,
-      box: c.boxExactMm.map((row) => row.map(deviationNumber)),
+      box: c.boxExactMm.map(outwardSpan),
     })),
     matches: r.regions!.matches,
   };

@@ -83,6 +83,18 @@ export async function checkDeviation(page: Page, surface: Locator, dir: string) 
   expect(ambiguous.regions!.matches[0].kind).toBe('ambiguous');
   await expect(result).toContainText('保護面 1 → 1 · 曖昧 · 保護面と変更許可面が混在');
   await inspect(ambiguous, 'mixed');
+  const mixedSpline = await run('double', 'single', '1', '100', 'mixedSpline', 'held');
+  expect(mixedSpline.geometryStatus).toBe('within');
+  await expect(result).toContainText('保護面 1 → 1 · 曖昧 · 保護面と変更許可面が混在');
+  await inspect(mixedSpline, 'mixedSpline');
+  const high = await run('degree10', 'degree10', '1', '100', 'degree10', 'within');
+  expect(high.forward!.resolved).toHaveLength(4);
+  expect(
+    high
+      .forward!.resolved.flatMap((c) => c.boxExactMm.flat())
+      .some((x) => x.split('/').every((k) => k.length >= 400)),
+  ).toBe(true);
+  await inspect(high, 'degree10', true);
   const budget = await run('cut', 'bow', '', '5', 'budget', 'held');
   expect(budget.forward!.unresolved.length).toBeGreaterThan(0);
   await expect(result).toContainText('判定保留 · 分割上限');

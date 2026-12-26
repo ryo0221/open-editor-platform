@@ -3,7 +3,7 @@
 from math import prod
 from itertools import combinations
 from surface_deviation import Rectangle
-from step_match import identical_faces
+from step_match import proven_face_pairs
 
 
 def overlap(a, b):
@@ -18,12 +18,34 @@ def overlap(a, b):
     )
 
 
+def possible_overlap(a, b):
+    """Exclude shared edges/points, never infer equality from boxes.
+    A regular surface region needs extent in at least two coordinates.
+    """
+    if isinstance(a, Rectangle) and isinstance(b, Rectangle):
+        return bool(overlap(a, b))
+
+    def cover(p):
+        return [p.box] if isinstance(p, Rectangle) else [root.box for root in p.roots]
+
+    for x in cover(a):
+        for y in cover(b):
+            widths = [min(v, t) - max(u, s) for (u, v), (s, t) in zip(x, y)]
+            if min(widths) >= 0 and sum(w > 0 for w in widths) >= 2:
+                return True
+    return False
+
+
 def classify(old, new, faces, exact):
     if not new:
         if any(not isinstance(p, Rectangle) for p in old):
             return "ambiguous", "unverified trimmed correspondence"
         return "missing", "no matching face"
-    if any(overlap(a, b) for group in (old, new) for a, b in combinations(group, 2)):
+    if any(
+        possible_overlap(a, b)
+        for group in (old, new)
+        for a, b in combinations(group, 2)
+    ):
         return "ambiguous", "overlapping candidates"
     if len(old) == len(new) == 1 and (old[0].face, new[0].face) in exact:
         return "same", None
@@ -74,25 +96,10 @@ def protection(models, protected, exact):
     for i in sorted(ids - before):
         record([i], [], "missing", "unknown source face")
     todo = ids & before
-    # A change elsewhere invalidates the whole-body shortcut. Retain
-    # exact face-local evidence without inferring nearest or unique by ID.
-    if not exact:
-        exact = set()
-        for i in todo:
-            for j in after:
-                if (
-                    isinstance(x[i - 1], Rectangle)
-                    and isinstance(y[j - 1], Rectangle)
-                    and not (x[i - 1].hole or y[j - 1].hole)
-                ):
-                    continue
-                try:
-                    identical_faces(faces[0][i - 1], faces[1][j - 1])
-                except (ValueError, RuntimeError, KeyError):
-                    continue
-                exact.add((i, j))
+    # Include every possible competitor even if the whole-body match
+    # supplied a bijection. A geometric pair alone cannot prove ownership.
     edges = {
-        i: {j for j in after if (i, j) in exact or overlap(x[i - 1], y[j - 1])}
+        i: {j for j in after if (i, j) in exact or possible_overlap(x[i - 1], y[j - 1])}
         for i in todo
     }
     while todo:
@@ -106,9 +113,15 @@ def protection(models, protected, exact):
         todo -= src
         old = [x[i - 1] for i in sorted(src)]
         new = [y[j - 1] for j in sorted(dst)]
-        if any(overlap(x[k - 1], p) for k in before - ids for p in old + new):
+        if any(possible_overlap(x[k - 1], p) for k in before - ids for p in old + new):
             kind, reason = "ambiguous", "mixed protection"
         else:
+            if len(src) == len(dst) == 1:
+                i, j = min(src), min(dst)
+                if (i, j) not in exact and proven_face_pairs(
+                    faces[0][i - 1], faces[1][j - 1]
+                ):
+                    exact.add((i, j))
             kind, reason = classify(old, new, faces, exact)
         record(src, dst, kind, reason)
     claimed = {j for m in matches for j in m["after"]}

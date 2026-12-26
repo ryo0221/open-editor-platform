@@ -26,3 +26,4 @@ export * from './design-proposal';
 export * from './design-record-file';
 export * from './design-consistency';
 export * from './step-deviation';
+export * from './rational';

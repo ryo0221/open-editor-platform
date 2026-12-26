@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+from rational_bounds import outward
 import math
 import sys
 import tempfile
@@ -131,9 +132,7 @@ def study(path, request, budget=50000):
     if type(oblique) is not bool:
         raise ValueError("invalid normal threshold")
     target = Q(minimum) + 2 * sum(map(Q, fields.values()))
-    threshold = float(target)
-    if threshold < target:
-        threshold = math.nextafter(threshold, math.inf)
+    threshold = outward(target, True)
     cosine = -0.25 if oblique else -0.5
     result = dict(
         stepHash="sha256:" + hashlib.sha256(path.read_bytes()).hexdigest(),

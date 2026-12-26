@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   stepShapeHash,
-  deviationNumber,
+  displayRatio,
   readStepDeviation,
   type StepDeviation,
   type StepDirection,
@@ -135,7 +135,7 @@ function Evidence({ r, close }: { r: Report; close: () => void }) {
     >
       <p>
         証人点の概算 ({layer.witness.map((x) => Number(x.toPrecision(6))).join(', ')}) mm ·
-        公差の概算 {deviationNumber(r.toleranceMm)} mm
+        公差の概算 {displayRatio(r.toleranceMm)} mm
       </p>
       <ExactBounds v={v} tolerance={r.toleranceMm} />
       {pending && (

@@ -32,6 +32,26 @@ describe.runIf(process.env.CAD_CONTROL_PYTHON)('STEP evidence across tracks B/C/
       toleranceMm: '0.5',
       budgetPerDirection: r.budgetPerDirection,
     });
+  it.each(['mixedSpline', 'duplicateSource', 'duplicateTarget', 'duplicateBoth'])(
+    'holds %s despite zero geometric deviation',
+    (name) => {
+      const r = read(reports[name]);
+      expect(r.geometryStatus).toBe('within');
+      expect(r.status).toBe('held');
+      expect(r.regions?.matches[0].kind).toBe('ambiguous');
+      expect(r.regions?.allowedAfter).toBeNull();
+    },
+  );
+  it('reads nonuniform degree 10 spline boxes beyond binary64 integer range', () => {
+    const d = reports.degree10.forward!;
+    expect(d.resolved).toHaveLength(4);
+    expect(
+      d.resolved
+        .flatMap((c) => c.boxExactMm.flat())
+        .some((x) => x.split('/').every((k) => k.length >= 400)),
+    ).toBe(true);
+    expect(read(reports.degree10).status).toBe('within');
+  });
   it('distinguishes an exact decimal endpoint from a straddling interval with identical display bounds', () => {
     const r = structuredClone(reports.tenth);
     const request = { ...r, toleranceMm: '0.1', accuracyMm: '0.001' };

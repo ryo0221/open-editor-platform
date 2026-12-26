@@ -1,3 +1,11 @@
+import {
+  binary64,
+  parseRatio,
+  decimalRatio,
+  compareRatios,
+  displayRatio,
+  outwardSpan,
+} from './rational';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
 
@@ -55,52 +63,8 @@ export interface StepDeviation extends DeviationRequest {
   reverse?: DirectedDeviation;
 }
 
-export function deviationNumber(value: string) {
-  if (typeof value !== 'string' || !/^[-]?\d+(?:\/[1-9]\d*)?$/.test(value))
-    throw Error('invalid rational');
-  const [n, d = '1'] = value.split('/');
-  const v = Number(n) / Number(d);
-  if (!Number.isFinite(v) || !Number.isFinite(Number(d))) throw Error('out of display range');
-  return v;
-}
 function requireValue(ok: unknown): asserts ok {
   if (!ok) throw Error('invalid STEP deviation evidence');
-}
-type Ratio = { n: bigint; d: bigint };
-function exact(value: string): Ratio {
-  requireValue(typeof value === 'string' && /^\d+(?:\/[1-9]\d*)?$/.test(value));
-  const [n, d = '1'] = value.split('/');
-  return { n: BigInt(n), d: BigInt(d) };
-}
-function decimal(value: string): Ratio {
-  requireValue(typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value));
-  const [a, b = ''] = value.split('.');
-  return { n: BigInt(a + b), d: 10n ** BigInt(b.length) };
-}
-function compare(a: Ratio, b: Ratio) {
-  return a.n * b.d - b.n * a.d;
-}
-
-// Check Python outward() against the adjacent binary64 values using exact
-// integer arithmetic. Nonnegative finite doubles are ordered by their bits.
-function checkOutward(q: Ratio, value: number, up: boolean) {
-  const view = new DataView(new ArrayBuffer(8));
-  view.setFloat64(0, Math.abs(value));
-  const bits = view.getBigUint64(0);
-  function delta(code: bigint) {
-    const exponent = code >> 52n;
-    const mantissa = (code & ((1n << 52n) - 1n)) + (exponent ? 1n << 52n : 0n);
-    const shift = (exponent || 1n) - 1075n;
-    return compare(
-      shift >= 0n ? { n: mantissa << shift, d: 1n } : { n: mantissa, d: 1n << -shift },
-      q,
-    );
-  }
-  const diff = delta(bits);
-  if (diff === 0n) return;
-  requireValue(
-    up ? diff > 0n && bits > 0n && delta(bits - 1n) < 0n : diff < 0n && delta(bits + 1n) > 0n,
-  );
 }
 const id = (n: number) => Number.isSafeInteger(n) && n > 0;
 function ids(a: number[], b: number[]) {
@@ -130,12 +94,13 @@ export function readStepDeviation(data: unknown, expected: DeviationRequest): St
   for (const k of ['before', 'after'] as const)
     requireValue(/^sha256:[a-f0-9]{64}$/.test(r.inputs[k]) && r.inputs[k] === expected.inputs[k]);
   ids(r.requestedProtection, expected.requestedProtection);
-  const tol = exact(r.toleranceMm),
-    eps = exact(r.accuracyMm);
+  const tol = parseRatio(r.toleranceMm),
+    eps = parseRatio(r.accuracyMm);
   requireValue(
     eps.n > 0n &&
-      compare(eps, decimal(expected.accuracyMm)) === 0n &&
-      compare(tol, decimal(expected.toleranceMm)) === 0n &&
+      tol.n >= 0n &&
+      compareRatios(eps, decimalRatio(expected.accuracyMm)) === 0n &&
+      compareRatios(tol, decimalRatio(expected.toleranceMm)) === 0n &&
       Number.isSafeInteger(r.budgetPerDirection) &&
       r.budgetPerDirection >= 0 &&
       r.budgetPerDirection === expected.budgetPerDirection,
@@ -194,7 +159,7 @@ export function readStepDeviation(data: unknown, expected: DeviationRequest): St
     );
     const w = v.lowerWitness;
     requireValue(id(w.face) && w.face <= count && w.pointExactMm.length === 3);
-    w.pointExactMm.forEach(deviationNumber);
+    w.pointExactMm.forEach(displayRatio);
     requireValue(
       Number.isSafeInteger(v.splits) && v.splits >= 0 && v.splits <= r.budgetPerDirection,
     );
@@ -210,20 +175,19 @@ export function readStepDeviation(data: unknown, expected: DeviationRequest): St
           Number.isFinite(c.upperMm) &&
           c.upperMm >= 0,
       );
-      for (const span of c.boxExactMm)
-        requireValue(span.length === 2 && deviationNumber(span[0]) <= deviationNumber(span[1]));
+      for (const span of c.boxExactMm) outwardSpan(span);
       faces.add(c.face);
       upper = Math.max(upper, c.upperMm);
     }
     requireValue(faces.size === count && upper === v.upperMm);
     requireValue(Array.isArray(v.intervalExactMm) && v.intervalExactMm.length === 2);
-    const [lo, hi] = v.intervalExactMm.map(exact);
-    requireValue(compare(lo, hi) <= 0n);
-    checkOutward(lo, v.lowerMm, false);
-    checkOutward(hi, v.upperMm, true);
-    within &&= compare(hi, tol) <= 0n;
-    exceeds ||= compare(lo, tol) > 0n;
-    const accurate = compare(hi, lo) * eps.d <= eps.n * hi.d * lo.d;
+    const [lo, hi] = v.intervalExactMm.map(parseRatio);
+    requireValue(lo.n >= 0n && compareRatios(lo, hi) <= 0n);
+    requireValue(binary64(lo, 'lower') === v.lowerMm);
+    requireValue(binary64(hi, 'upper') === v.upperMm);
+    within &&= compareRatios(hi, tol) <= 0n;
+    exceeds ||= compareRatios(lo, tol) > 0n;
+    const accurate = compareRatios(hi, lo) * eps.d <= eps.n * hi.d * lo.d;
     requireValue(accurate === (v.unresolved.length === 0));
     requireValue(
       v.unresolved.length

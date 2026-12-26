@@ -10,7 +10,7 @@ import cadquery as cq
 from wall_certificate import bounds
 from wall_transfer import transfer_step
 from protected_faces import protection
-from step_match import identical_faces
+from step_match import proven_face_pairs
 from surface_deviation import Rectangle, compare
 from deviation_spline import Spline, spline
 
@@ -132,15 +132,9 @@ def assess(before, after, *, protected=(), display=False, **options):
     result["splineDomains"] = [
         [face.audit() for face in faces if isinstance(face, Spline)] for faces in (x, y)
     ]
-    try:
-        matched = identical_faces(a, b)
-    except (ValueError, RuntimeError, KeyError):
-        matched = []
-    # A correspondence is metadata, never a shortcut over a missing face.
-    result["identicalPairs"] = [[r["sourceFace"], r["stepFace"]] for r in matched]
-    policy = protection(
-        models, protected, {tuple(pair) for pair in result["identicalPairs"]}
-    )
+    pairs = proven_face_pairs(a, b)
+    result["identicalPairs"] = [list(pair) for pair in pairs]
+    policy = protection(models, protected, set(pairs))
     data = compare(x, y, **options)
     if "forward" in data:
         for key, src, dst in (

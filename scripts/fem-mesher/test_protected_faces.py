@@ -7,11 +7,13 @@ import unittest
 
 import cadquery as cq
 from test_step_deviation import fixtures, panel
+from deviation_fixtures import identity_fixtures
 from step_deviation import assess
 
 
 def reports(d):
     fixtures(d)
+    identity_fixtures(d)
     for name, faces in {
         "partial": [panel(-4, 0, -4, 4)],
         "overlap": [panel(-4, 1, -4, 4), panel(-1, 4, -4, 4)],
@@ -29,6 +31,11 @@ def reports(d):
         )
 
     return dict(
+        mixedSpline=run("double", "single", [1]),
+        duplicateSource=run("double", "single", [1, 2]),
+        duplicateTarget=run("single", "double", [1]),
+        duplicateBoth=run("double", "double", [2]),
+        degree10=run("degree10", "degree10", [1]),
         below=run("flat", "eighth", [], tol="0.12500000000000001"),
         equal=run("flat", "eighth", [], tol="0.125"),
         above=run("flat", "eighth", [], tol="0.124999999999999999"),
@@ -47,6 +54,34 @@ def reports(d):
 
 
 class Protected(unittest.TestCase):
+    def test_identity_is_independent_of_order_and_support_type(self):
+        from protected_faces import protection
+        from step_deviation import read
+        from step_match import proven_face_pairs
+
+        with TemporaryDirectory() as folder:
+            d = Path(folder)
+            identity_fixtures(d)
+            target = read(d / "degree10")
+            spline = target[0].Faces()[0]
+            for z in (0, 1):
+                plane = panel(0, 1, 0, 1, z)
+                for order in ([spline, plane], [plane, spline]):
+                    cq.Compound.makeCompound(order).exportStep(str(d / "mixed"))
+                    source = read(d / "mixed")
+                    ids = [
+                        i
+                        for i, face in enumerate(source[0].Faces(), 1)
+                        if face.geomType() == "BSPLINE"
+                    ]
+                    self.assertEqual(len(ids), 1)
+                    exact = set(proven_face_pairs(source[0], target[0]))
+                    r = protection((source, target), ids, exact)
+                    self.assertEqual(r["verified"], z == 1)
+                    self.assertEqual(
+                        r["matches"][0]["kind"], "same" if z else "ambiguous"
+                    )
+
     def test_kernel(self):
         with TemporaryDirectory() as d:
             data = reports(Path(d))
