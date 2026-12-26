@@ -47,6 +47,8 @@ type Match = {
   reason: string | null;
 };
 export interface StepDeviation extends DeviationRequest {
+  /** Oriented geometric matches only. May be many-to-many, never proof of identity. */
+  localPairs?: [number, number][];
   boundaries?: Record<
     Side,
     Record<number, { signature: number[]; normal: number[]; edges: number[][][] }> | null
@@ -109,6 +111,15 @@ export function readStepDeviation(data: unknown, expected: DeviationRequest): St
       r.budgetPerDirection >= 0 &&
       r.budgetPerDirection === expected.budgetPerDirection,
   );
+  if (r.localPairs !== undefined)
+    requireValue(
+      !r.forward &&
+        !r.reverse &&
+        !r.regions &&
+        Array.isArray(r.localPairs) &&
+        r.localPairs.length <= 1024 &&
+        r.localPairs.every((p) => Array.isArray(p) && p.length === 2 && p.every(id)),
+    );
   if (!r.forward || !r.reverse) {
     requireValue(!r.forward && !r.reverse && r.status === 'held' && !r.geometryStatus);
     return r;
