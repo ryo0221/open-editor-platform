@@ -63,28 +63,7 @@ function validateStudy(entry: StudyEntry, context?: Context) {
     (context && (r.studyId !== context.studyId || r.displayInputHash !== context.inputHash))
   )
     throw Error('入力またはスタディ不一致');
-  const v = entry.values;
-  function validStrength(a: Omit<Allowables, 'required' | 'others'>) {
-    return (
-      a &&
-      [a.yieldMPa, a.tensileMPa].every((x) => Number.isFinite(x) && x >= 0) &&
-      typeof a.source === 'string' &&
-      typeof a.conditions === 'string' &&
-      typeof a.applicable === 'boolean' &&
-      (a.cracked === undefined || typeof a.cracked === 'boolean')
-    );
-  }
-  if (
-    !validStrength(v) ||
-    !Number.isFinite(v.required) ||
-    v.required <= 0 ||
-    (v.others !== undefined &&
-      (!v.others ||
-        typeof v.others !== 'object' ||
-        Array.isArray(v.others) ||
-        !Object.values(v.others).every(validStrength)))
-  )
-    throw Error('強度条件が不完全');
+  validateAllowables(entry.values);
   if (
     !/^STEP \S+/.test(r.builds?.kernel) ||
     !/^NGSolve \S+/.test(r.builds?.solver) ||
@@ -235,4 +214,28 @@ export function StudyArchive({
       <p role="status">{status}</p>
     </details>
   );
+}
+
+export function validateAllowables(v: Allowables) {
+  function validStrength(a: Omit<Allowables, 'required' | 'others'>) {
+    return (
+      a &&
+      [a.yieldMPa, a.tensileMPa].every((x) => Number.isFinite(x) && x >= 0) &&
+      typeof a.source === 'string' &&
+      typeof a.conditions === 'string' &&
+      typeof a.applicable === 'boolean' &&
+      (a.cracked === undefined || typeof a.cracked === 'boolean')
+    );
+  }
+  if (
+    !validStrength(v) ||
+    !Number.isFinite(v.required) ||
+    v.required <= 0 ||
+    (v.others !== undefined &&
+      (!v.others ||
+        typeof v.others !== 'object' ||
+        Array.isArray(v.others) ||
+        !Object.values(v.others).every(validStrength)))
+  )
+    throw Error('強度条件が不完全');
 }

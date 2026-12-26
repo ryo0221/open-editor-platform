@@ -1,7 +1,11 @@
+import { resultStore } from './result-archive';
+import { validateAllowables } from './study-archive';
+import { simulationInputHash } from '@editor-platform/simulation-core';
+import type { Allowables } from './independent';
 import { solvePair } from './pair-analysis';
 import type { SimulationDocument } from '@editor-platform/simulation-core';
 import { solverVersions } from './step-series-store';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react';
 import {
   stepShapeHash,
   displayRatio,
@@ -162,12 +166,17 @@ function Evidence({ r, close }: { r: Report; close: () => void }) {
     </HistoryView>
   );
 }
+const archive = resultStore({ prefix: '/__local-pair-inputs', cap: 16 * 1024 * 1024 });
 export function DeviationPanel({
+  strength,
+  restoreStrength,
   post,
   doc,
   studyId,
   conditions,
 }: {
+  strength: Allowables;
+  restoreStrength: (v: Allowables) => void;
   doc: SimulationDocument;
   studyId: string;
   conditions?: (
@@ -204,6 +213,85 @@ export function DeviationPanel({
     toggle(false);
     say('');
   };
+  const strengthKey = JSON.stringify(strength);
+  const previous = useRef(strengthKey);
+  useLayoutEffect(() => {
+    if (previous.current !== strengthKey) clear();
+    previous.current = strengthKey;
+  }, [strengthKey]);
+  async function manage(action: 'save' | 'load' | 'remove') {
+    if (request.current) return;
+    clear();
+    const ctl = new AbortController();
+    request.current = ctl;
+    say('保存領域を確認中');
+    try {
+      const binding = JSON.stringify([simulationInputHash(doc), studyId]);
+      if (action === 'remove') {
+        await archive.remove();
+        say('保存した入力を削除しました');
+      } else if (action === 'save') {
+        validateAllowables(strength);
+        const steps = await Promise.all(
+          files.map(async (f) => {
+            const { bytes, encoded } = await stepFile(f!, 4400000);
+            return { encoded, hash: stepShapeHash(bytes), name: f!.name };
+          }),
+        );
+        await archive.put(
+          '',
+          { version: 1, binding, steps, fields, selected, strength },
+          { cancelled: () => ctl.signal.aborted },
+        );
+        say('入力を端末に保存しました');
+      } else {
+        const v = (await archive.read('')) as {
+          version: number;
+          binding: string;
+          steps: { encoded: string; hash: string; name: string }[];
+          fields: typeof fields;
+          selected: string[];
+          strength: Allowables;
+        };
+        ctl.signal.throwIfAborted();
+        if (
+          v?.version !== 1 ||
+          v.binding !== binding ||
+          !Array.isArray(v.steps) ||
+          v.steps.length !== 2 ||
+          !Object.keys(fields).every(
+            (k) => typeof v.fields[k as keyof typeof fields] === 'string',
+          ) ||
+          !Array.isArray(v.selected) ||
+          new Set(v.selected).size !== v.selected.length ||
+          !v.selected.every(
+            (id) =>
+              id !== studyId && doc.studies.some((s) => s.kind === 'linear-static' && s.id === id),
+          )
+        )
+          throw Error('入力またはスタディ不一致');
+        validateAllowables(v.strength);
+        const restored = v.steps.map(({ encoded, hash, name }) => {
+          if (typeof name !== 'string' || typeof encoded !== 'string' || encoded.length > 5900000)
+            throw Error();
+          const bytes = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+          if (!bytes.length || bytes.length > 4400000 || stepShapeHash(bytes) !== hash)
+            throw Error();
+          return new File([bytes], name);
+        });
+        previous.current = JSON.stringify(v.strength);
+        restoreStrength(v.strength);
+        filesSet(restored);
+        edit(v.fields);
+        select(v.selected);
+        say('入力を復元しました。求解・再開で再検証します');
+      }
+    } catch {
+      if (!ctl.signal.aborted) say('保存・復元不可 · 入力、スタディ、保存内容を確認してください');
+    } finally {
+      if (request.current === ctl) request.current = undefined;
+    }
+  }
   const parse = (s: string) =>
     s.trim()
       ? s
@@ -367,10 +455,25 @@ export function DeviationPanel({
         選択した2ファイルを計算Hostへ送信します（各4.4
         MBまで）。読込後の面集合を比較し、元CADの変換誤差と強度は評価しません。
       </p>
+      <p>{files.map((f) => f?.name).join(' → ')}</p>
+      <p>
+        このブラウザにSTEP・面指定・強度・荷重ケース選択を1組保存します。同じ解析入力でのみ復元できます。
+      </p>
+      <button type="button" disabled={!valid || !!request.current} onClick={() => manage('save')}>
+        入力を端末に保存
+      </button>
+      <button type="button" disabled={!!request.current} onClick={() => manage('load')}>
+        入力を復元
+      </button>
+      <button type="button" disabled={!!request.current} onClick={() => manage('remove')}>
+        保存した入力を削除
+      </button>
       {['変更前STEP', '変更後STEP'].map((name, i) => (
         <label key={name}>
           {name}
           <input
+            aria-label={name}
+            key={files[i]?.name}
             type="file"
             onChange={(e) => {
               clear();
