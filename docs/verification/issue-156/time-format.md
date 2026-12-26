@@ -5,6 +5,8 @@
 から差分を再確認する。形式案 b732355f、時刻 b76a8b59、実機資料 94465b23 は
 df262d89 から各1コミット。生成物・外部資料はコピーしない。
 
+後続の main 比較は [再検証記録](regression-main.md) に記載する。
+
 ## 読み込み境界
 
 - Video Core の readFilmJson は JSON 本文を最大 8 Mi UTF-16 コード単位に制限。
@@ -68,29 +70,10 @@ v を i × 分母 × Hz として floor((v+n-1)/n) の結果 s が 0 ≤ s×n−
 - FAIL 旧 Windows 総合。先頭128サンプル RMSE 0.363082 が基準 0.18 超過。
   旧人手確認と独立復号は別。NOT RUN 修正後の Windows、macOS 実機。Linux の結果は下記。
 
-## 実データの予備調査
+## CAD の検証先
 
-#427 のデータ照合のみ。[入力の固定版](https://github.com/ryo0221/paobub-dogfooding/tree/a02c7dfbb08cffe2636aa076a346907c4537f51f/projects)。
-PASS 構造の照合。shiraha/cad/shiraha.cad.json の components[].partId が parts[].id と
-一対一。各 part の source.artifactId を projects/shiraha/ 基準で上記コミットから取得し、
-153ファイル全てが JSON として読め、schemaVersion 2、mm、right-handed-z-up。
-21姿勢の values に各152関節分のキーがあり、shiraha.motion.json の17関節は ID と型が
-組立に一致。外部ファイルの存在は OEP での固定版認可や contentHash の証明ではない。
-car-sho/cad/detail-model.cad.json には左右外板、窓ガラス、床、左右ディフューザーがある。
-
-両 CAD とも schemaVersion 2、mm、右手 Z-up。
-白羽の組立 blob 191b12ce99808331bd1fe9a6aa7375e52ca659eb は地面を含む153部品、
-153 components、152 joints、21 configurations。motion blob
-c00448393364bf49addb0cdb6394b8ac3fe2fd1c は17 joints、19 configurations。
-組立だけに f-17 飛ぶ形（扇）、f-18 決めのポーズ（扇）がある。
-共通 ID の values を motion 側の関節に限り照合。f-0 は左右の腕・肘・股・膝が
-motion 側でゼロ、組立では屈曲。f-19 の j-helmet-arm と f-20 の j-helmet は
-小数末尾が違う。組立を照合基準とし、自動上書きしない。翔の詳細モデル blob
-e83ec59ab18b5d3fb50f74a3cfaf8553ea373b03 は30 bodies、80 features、62 sketches。
-[補間の検査と姿勢選択の提案](motion-input.md)。再出力は NOT RUN。
-BLOCKED 東京駅の実用都市モデルと利用条件の確定。README の静止画は都市形状を
-代替しない。PLATEAU 千代田区の対象年度・範囲・地形・テクスチャと個別権利を
-確認し、出典・国土交通省 Project PLATEAU・CC BY 4.0 のリンク・加工内容を記載する。
+白羽と翔の入力照合・補間検査・検証用 CLI は [#450 の記録](https://github.com/ryo0221/open-editor-platform/blob/feat/cad-interference-batches/docs/verification/issue-156/motion-input.md)
+に移した。姿勢の比較と明示採用は #451。#422 の受入には含めない。
 
 ## AAC の先頭欠落と回帰検証
 
