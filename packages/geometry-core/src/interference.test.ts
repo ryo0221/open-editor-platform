@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   checkInterference,
+  checkInterferenceBatched,
   interferenceLimits,
   trianglesPenetrate,
   type InterferenceBody,
@@ -439,5 +440,45 @@ describe('MR3 static interference on meshes (TS-1707)', () => {
     const n = Math.ceil(Math.sqrt(2 * interferenceLimits.candidatePairs)) + 2;
     const many = Array.from({ length: n }, (_, i) => body(`b${i}`, mesh));
     expect(kinds(many)).toBe('interference-limit');
+  });
+});
+
+describe('whole-body interference jobs', () => {
+  it('matches exhaustive pairs across every boundary including group, sphere and containment cases', () => {
+    const meshes = [box([0, 0, 0], [2, 2, 2])];
+    const bodies: InterferenceBody[] = Array.from({ length: 9 }, (_, i) => ({
+      id: 'b' + i,
+      ...(i === 1 || i === 3 ? { group: 'shared' } : {}),
+      pose: { ...still, translationMm: [i * 0.6, 0, 0] },
+      meshes: i === 2 ? [box([0.1, 0.1, 0.1], [0.2, 0.2, 0.2])] : meshes,
+    }));
+    for (const allowances of [
+      [],
+      [
+        { a: 'b0', b: 'shared', region: { kind: 'pair' as const } },
+        {
+          a: 'b4',
+          b: 'b6',
+          region: {
+            kind: 'sphere' as const,
+            centerMm: [4, 0, 0] as InterferenceVec3,
+            radiusMm: 0.1,
+          },
+        },
+      ],
+    ]) {
+      const full = checkInterference(bodies, allowances);
+      expect(full.status === 'ok' && full.findings.length).toBeGreaterThan(0);
+      for (const size of [1, 2, 3, 4, 5, 9])
+        expect(checkInterferenceBatched(bodies, allowances, size)).toEqual(full);
+    }
+  });
+  it('rejects unsafe block sizes and oversized indivisible bodies', () => {
+    expect(checkInterferenceBatched([], [], 101).status).toBe('refused');
+    const mesh = box([0, 0, 0], [1, 1, 1]);
+    expect(
+      checkInterferenceBatched([{ id: 'large', pose: still, meshes: Array(166667).fill(mesh) }])
+        .status,
+    ).toBe('refused');
   });
 });

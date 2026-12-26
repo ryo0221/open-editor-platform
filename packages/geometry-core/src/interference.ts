@@ -889,6 +889,15 @@ export function checkInterference(
   bodies: readonly InterferenceBody[],
   allowances: readonly InterferenceAllowance[] = [],
 ): InterferenceResult {
+  return checkBlock(bodies, allowances);
+}
+
+// When split is supplied only pairs from opposite sides of it belong to this job.
+function checkBlock(
+  bodies: readonly InterferenceBody[],
+  allowances: readonly InterferenceAllowance[],
+  split?: number,
+): InterferenceResult {
   const ready = bodies.map((b) => {
     const triangles = b.meshes.reduce((n, m) => n + Math.floor(m.indices.length / 3), 0);
     return { body: b, triangles };
@@ -900,8 +909,8 @@ export function checkInterference(
   const boxes = bodies.map((b, i) => worldBox(preps[i]!, b.pose));
   const pad = interferenceContactMm;
   const candidates: [number, number][] = [];
-  for (let i = 0; i < bodies.length; i++)
-    for (let j = i + 1; j < bodies.length; j++) {
+  for (let i = 0; i < (split ?? bodies.length); i++)
+    for (let j = split ?? i + 1; j < bodies.length; j++) {
       const g = bodies[i]!.group;
       if (g !== undefined && g === bodies[j]!.group) continue;
       const a = boxes[i]!;
@@ -1076,4 +1085,65 @@ export function checkInterference(
       });
   }
   return { status: 'ok', findings, pairs: candidates.length, triangles };
+}
+
+/**
+ * Partition whole bodies, never triangle soup: splitting a closed shell would lose containment.
+ * A pair has exactly one owner (min block, max block). A refused job has no usable partial result.
+ * Run in the CAD worker. Each job still passes through checkBlock's original limits and BVHs.
+ */
+export function checkInterferenceBatched(
+  bodies: readonly InterferenceBody[],
+  allowances: readonly InterferenceAllowance[] = [],
+  blockSize = Math.floor(Math.sqrt(interferenceLimits.candidatePairs)),
+): InterferenceResult {
+  const groups: InterferenceBody[][] = [];
+  let triangles = 0,
+    pairs = 0,
+    weight = 0;
+  const refused = () =>
+    ({ status: 'refused', code: 'interference-limit', triangles, pairs }) as const;
+  if (
+    !Number.isSafeInteger(blockSize) ||
+    blockSize < 1 ||
+    blockSize * blockSize > interferenceLimits.candidatePairs
+  )
+    return refused();
+  const order = new Map<string, number>();
+  for (const body of bodies) {
+    const count = body.meshes.reduce((n, m) => n + Math.floor(m.indices.length / 3), 0);
+    triangles += count;
+    if (count > interferenceLimits.triangles || order.has(body.id)) return refused();
+    order.set(body.id, order.size);
+    if (
+      !groups.length ||
+      groups.at(-1)!.length >= blockSize ||
+      weight + count > interferenceLimits.triangles / 2
+    ) {
+      // Bound total scheduling work even when a caller requests single-body jobs.
+      if (groups.length >= 128) return refused();
+      groups.push([]);
+      weight = 0;
+    }
+    groups.at(-1)!.push(body);
+    weight += count;
+  }
+  const findings: InterferenceFinding[] = [];
+  for (const [i, left] of groups.entries()) {
+    for (let j = i; j < groups.length; j++) {
+      const r =
+        i === j
+          ? checkBlock(left, allowances)
+          : checkBlock([...left, ...groups[j]!], allowances, left.length);
+      pairs += r.pairs;
+      if (
+        r.status !== 'ok' ||
+        findings.length + r.findings.length > interferenceLimits.candidatePairs
+      )
+        return refused();
+      findings.push(...r.findings);
+    }
+  }
+  findings.sort((a, b) => order.get(a.a)! - order.get(b.a)! || order.get(a.b)! - order.get(b.b)!);
+  return { status: 'ok', findings, triangles, pairs };
 }

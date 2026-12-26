@@ -5,6 +5,7 @@
  */
 import {
   checkInterference,
+  checkInterferenceBatched,
   type InterferenceAllowance,
   type InterferenceBody,
   type InterferenceFinding,
@@ -174,6 +175,8 @@ export function checkedMeshes(meshes: readonly CadInterferenceMesh[]) {
   return usable.filter((m) => !m.lod || !standard.has(m.bodyId));
 }
 export interface CadInterferenceInput {
+  /** Opt in to bounded whole-body blocks, keeping every cross-block pair. */
+  batched?: boolean;
   doc: CadDocument;
   lookup: CadPartLookup;
   /** A version's meshes by content hash; undefined when they are not at hand. */
@@ -378,7 +381,8 @@ export function checkCadInterference(input: CadInterferenceInput): CadInterferen
       });
     }
   }
-  const result: InterferenceResult = checkInterference(bodies, allowances);
+  const check = input.batched ? checkInterferenceBatched : checkInterference;
+  const result: InterferenceResult = check(bodies, allowances);
   if (result.status === 'refused') return { status: 'refused', code: result.code };
   const back = (key: string) => paths.get(key) ?? (JSON.parse(key) as string[]);
   // One finding per occurrence pair from its bodies' findings: the strongest kind (crossing,
