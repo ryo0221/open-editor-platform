@@ -211,7 +211,14 @@ export function DesignCompare3D({
     !!changeFaces && (focusing || mode.id === 'shape'),
   );
   const [pickedNone, setPickedNone] = useState(false);
-  useEffect(() => setPickedNone(false), [b, focus]);
+  const [pickedUnknown, setPickedUnknown] = useState<string[]>([]);
+  useEffect(() => {
+    setPickedNone(false);
+    setPickedUnknown([]);
+  }, [b, focus]);
+  // A face is read back to its dimensions only once every changed dimension was compared: one
+  // still on its way would read as one that did not move the face.
+  const compared = !!moved && !!changed?.changes.every((c) => moved[c.parameterId] !== undefined);
   const shown = useMemo(
     () =>
       panes.map((p, i) => {
@@ -249,7 +256,7 @@ export function DesignCompare3D({
   /** A face picked on a shape: the changed dimensions that moved it. */
   const pick = (i: number, face: number) => {
     const mesh = panes[i]?.shape;
-    if (!changeFaces || !moved || !mesh || isMissing(mesh)) return;
+    if (!changeFaces || !moved || !compared || !mesh || isMissing(mesh)) return;
     const key = faceKeyAt(mesh, face);
     const kind = (parameterId: string) => {
       const faces = moved[parameterId];
@@ -258,7 +265,12 @@ export function DesignCompare3D({
     // In the order the generation lists its changes; the one that moved the face itself is
     // shown first, before those that only moved its border.
     const ids = (changed?.changes ?? []).map((c) => c.parameterId).filter((id) => kind(id));
-    setPickedNone(!ids.length);
+    // A dimension whose comparison failed is not known to have left the face alone.
+    const unknown = (changed?.changes ?? [])
+      .map((c) => c.parameterId)
+      .filter((id) => isMissing(moved[id]!));
+    setPickedUnknown(unknown.map((id) => names.get(id) ?? id));
+    setPickedNone(!ids.length && !unknown.length);
     changeFaces.picked(ids, ids.find((id) => kind(id) === 'reshaped') ?? ids[0]);
   };
 
@@ -329,7 +341,7 @@ export function DesignCompare3D({
                 opacity={settings.opacity / 100}
                 colors={shown[i]?.colors}
                 marks={marks[i]}
-                picking={!!changeFaces && !!moved && !!shown[i] && !shown[i]?.colors}
+                picking={!!changeFaces && compared && !!shown[i] && !shown[i]?.colors}
                 onPickFace={(face) => pick(i, face)}
                 shared={shared}
                 onShared={setShared}
@@ -372,8 +384,16 @@ export function DesignCompare3D({
           className="simulation-note design-change-faces"
           role="status"
           data-picked-none={pickedNone}
+          data-compared={compared}
+          data-unknown={pickedUnknown.length || undefined}
         >
-          {pickedNone ? changeFaceWords.pickedNone : changeFaceWords.pickHint}
+          {!compared
+            ? changeFaceWords.pickWait
+            : pickedUnknown.length
+              ? changeFaceWords.pickedUnknown(pickedUnknown.join('、'))
+              : pickedNone
+                ? changeFaceWords.pickedNone
+                : changeFaceWords.pickHint}
         </p>
       )}
       <div className="design-compare-modes" role="radiogroup" aria-label="表示">

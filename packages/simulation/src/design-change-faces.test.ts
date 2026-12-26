@@ -96,6 +96,26 @@ describe('the faces a changed dimension moved (#374)', () => {
     });
   });
 
+  it('does not take the same centre and area for the same face: the border is compared too', () => {
+    const top = (w: number, d: number) =>
+      shape([
+        {
+          name: ['top'],
+          corners: [
+            [-w / 2, -d / 2, 4],
+            [w / 2, -d / 2, 4],
+            [w / 2, d / 2, 4],
+            [-w / 2, d / 2, 4],
+          ],
+        },
+      ]);
+    // 4 × 1 and 2 × 2 about the same point, in the same plane: as large and centred alike.
+    expect([...changedFaces(top(4, 1), top(2, 2)).values()]).toEqual(['trimmed']);
+    expect(changedFaces(top(4, 1), top(4, 1)).size).toBe(0);
+    // The border is the outline, not the side two triangles of the face share.
+    expect(faceShapes(top(4, 1))[0].border).toHaveLength(4);
+  });
+
   it('counts a face that is on one side only as changed, and passes faces without a name', () => {
     const rib = {
       name: ['tool:rib', 'side'],

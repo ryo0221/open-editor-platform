@@ -3,7 +3,9 @@
  * made from the same CAD definition, one with the dimension as it was and one with only that
  * dimension changed, are compared face by face under their persistent names. A face whose
  * surface moved, or that is there on one side only, is `reshaped`; a face that lies where it
- * lay and only ends elsewhere (its neighbour moved) is `trimmed`. Pure.
+ * lay and only ends elsewhere (its neighbour moved) is `trimmed`. A face is unchanged only when
+ * its border is where it was too: the same centre and area do not show that (two holes moved
+ * apart by the same amount leave both as they were). Pure.
  */
 import { faceNameKey } from '@editor-platform/cad-core';
 import type { CadMesh } from '@editor-platform/cad-kernel-occt';
@@ -19,6 +21,8 @@ type FaceMesh = Pick<
 const lengthTolerance = 1e-4;
 const areaTolerance = 1e-6;
 const normalTolerance = 1e-5;
+/** Border points come from the display mesh, which holds single-precision numbers. */
+const borderTolerance = 1e-3;
 
 interface FaceShape {
   key: string;
@@ -26,6 +30,8 @@ interface FaceShape {
   area: number;
   /** The plane of a flat face: unit normal and distance from the origin. */
   plane?: { normal: [number, number, number]; offset: number };
+  /** The points of the face's border: the ends of the triangle sides only one triangle has. */
+  border: number[][];
 }
 /** Every named face of a display mesh: where the kernel says it is, and its plane if it is flat. */
 export function faceShapes(mesh: FaceMesh): FaceShape[] {
@@ -33,10 +39,28 @@ export function faceShapes(mesh: FaceMesh): FaceShape[] {
   const planes: ({ normal: [number, number, number]; offset: number } | null | undefined)[] =
     faces.map(() => undefined);
   const point = (node: number, k: number) => mesh.positions[node * 3 + k] + mesh.origin[k];
+  // A side inside the face belongs to two of its triangles, a side of its border to one. Sides
+  // are told by where their ends are, so a mesh that repeats its nodes reads the same.
+  const sides: Map<string, { ends: number[][]; count: number }>[] = faces.map(() => new Map());
+  const at = (node: number) => [point(node, 0), point(node, 1), point(node, 2)];
+  const side = (face: number, i: number, j: number) => {
+    const ends = [at(i), at(j)];
+    const key = ends
+      .map((p) => p.join(','))
+      .sort()
+      .join('|');
+    const held = sides[face].get(key);
+    if (held) held.count += 1;
+    else sides[face].set(key, { ends, count: 1 });
+  };
   for (let t = 0; t < mesh.faceIds.length; t++) {
     const face = mesh.faceIds[t] - mesh.faceBase - 1;
-    if (face < 0 || face >= faces.length || planes[face] === null) continue;
+    if (face < 0 || face >= faces.length) continue;
     const [a, b, c] = [mesh.indices[t * 3], mesh.indices[t * 3 + 1], mesh.indices[t * 3 + 2]];
+    side(face, a, b);
+    side(face, b, c);
+    side(face, c, a);
+    if (planes[face] === null) continue;
     const u = [0, 1, 2].map((k) => point(b, k) - point(a, k));
     const v = [0, 1, 2].map((k) => point(c, k) - point(a, k));
     const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
@@ -61,10 +85,29 @@ export function faceShapes(mesh: FaceMesh): FaceShape[] {
             centroid: face.centroid,
             area: face.area,
             ...(planes[i] ? { plane: planes[i]! } : {}),
+            border: borderOf(sides[i]),
           },
         ]
       : [],
   );
+}
+
+function borderOf(sides: Map<string, { ends: number[][]; count: number }>) {
+  const points = new Map<string, number[]>();
+  for (const { ends, count } of sides.values())
+    if (count === 1) for (const p of ends) points.set(p.join(','), p);
+  return [...points.values()];
+}
+/** Every point of one border has its own point of the other within the tolerance. */
+function sameBorder(a: FaceShape, b: FaceShape) {
+  if (a.border.length !== b.border.length) return false;
+  const left = [...b.border];
+  for (const p of a.border) {
+    const i = left.findIndex((q) => Math.hypot(...p.map((x, k) => x - q[k])) <= borderTolerance);
+    if (i < 0) return false;
+    left.splice(i, 1);
+  }
+  return true;
 }
 
 const samePlace = (a: FaceShape, b: FaceShape) =>
@@ -101,9 +144,16 @@ export function changedFaces(before: FaceMesh, after: FaceMesh): Map<string, Fac
     const left = [...b];
     let worst: FaceChange | undefined;
     for (const face of a) {
-      const same = left.findIndex((x) => samePlace(face, x));
+      const same = left.findIndex((x) => samePlace(face, x) && sameBorder(face, x));
       if (same >= 0) {
         left.splice(same, 1);
+        continue;
+      }
+      // Where it was and as large, with another border: it ends elsewhere.
+      const held = left.findIndex((x) => samePlace(face, x));
+      if (held >= 0) {
+        left.splice(held, 1);
+        worst ??= 'trimmed';
         continue;
       }
       const flat = left.findIndex((x) => samePlane(face, x));
