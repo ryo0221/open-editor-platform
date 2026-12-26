@@ -6,7 +6,10 @@ import {
   privateVideoM2Route,
   privateVideoM2Url,
 } from '../private-video-m2/registration';
-import { ReferencePlayground } from '../shared-host';
+// The library imports every editor. Opening an invited room must not initialize them.
+const ReferencePlayground = lazy(async () => ({
+  default: (await import('../shared-host')).ReferencePlayground,
+}));
 const VideoCollaboration = lazy(() => import('../video-collaboration/Workspace'));
 
 interface PrivateHandle {
@@ -137,12 +140,14 @@ export function NormalHost() {
   return (
     <>
       {problem && <p role="alert">Video Library unavailable: {problem}</p>}
-      <ReferencePlayground
-        privateM2Entries={entries}
-        onOpenPrivateM2={
-          build.enabled && !problem ? (id) => navigate(privateVideoM2Url(id)) : undefined
-        }
-      />
+      <Suspense fallback={<main>ライブラリを開いています…</main>}>
+        <ReferencePlayground
+          privateM2Entries={entries}
+          onOpenPrivateM2={
+            build.enabled && !problem ? (id) => navigate(privateVideoM2Url(id)) : undefined
+          }
+        />
+      </Suspense>
     </>
   );
 }

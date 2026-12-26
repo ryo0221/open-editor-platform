@@ -8,7 +8,7 @@ import {
   createVideoTimelineCodec,
   type EditorConnectionCredentials,
   type SharedVideoEdit,
-} from '@editor-platform/collaboration-adapters';
+} from '@editor-platform/collaboration-adapters/video';
 import {
   add,
   subtract,
