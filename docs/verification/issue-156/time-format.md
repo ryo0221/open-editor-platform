@@ -1,5 +1,10 @@
 # #422 形式と時刻の照合
 
+このページは初回の試験記録。更新した親 #429 と main a31c4b31 を取り込んだ
+後の判定は [main との比較と再試験](regression-main.md) を参照。
+実験用 MP4 と [製品経路の境界検査](https://github.com/ryo0221/open-editor-platform/pull/448)
+は別々に判定する。
+
 [親の再現手順](integration.md)・[設計](../../film-production/README.md)。基点 #429
 70dd1cb35b9df0479c7f9427d2b77e473365522c、最終先 main 48946498。親を取り込んで
 から差分を再確認する。形式案 b732355f、時刻 b76a8b59、実機資料 94465b23 は
