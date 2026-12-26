@@ -6,6 +6,8 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import os
+from unittest.mock import patch
 
 import cadquery as cq
 from pair_study import study
@@ -75,7 +77,10 @@ class Intake(unittest.TestCase):
             data = request(
                 *[(self.d / (key + s + ".step")).read_bytes() for s in ("", "After")]
             )
-            out = study(data)
+            missing = self.d / "absent-control"
+            with patch.dict(os.environ, CAD_CONTROL_DIR=str(missing)):
+                out = study(data)
+            self.assertFalse(missing.exists())
             self.assertEqual(out["status"], "loaded", out)
             self.assertEqual(
                 [round(v["volumeMm3"]) for v in out["solids"].values()], vols
@@ -86,15 +91,15 @@ class Intake(unittest.TestCase):
         for k in ("material", "placement", "actions", "strength"):
             data = request(self.base, self.base)
             del data["editor"][k]
-            self.assertEqual(study(data)["status"], "held")
+            self.assertEqual(study(data), dict(status="held", reason=f"missing {k}"))
         for change in (
             dict(path="/tmp/bar.step"),
             dict(before="bad"),
             dict(inputs=dict(before="", after="")),
         ):
-            self.assertEqual(
-                study(request(self.base, self.base) | change)["status"], "held"
-            )
+            out = study(request(self.base, self.base) | change)
+            self.assertEqual(out["status"], "held")
+            self.assertTrue(out["reason"])
         mm = b"SI_UNIT(.MILLI.,.METRE.)"
         self.assertIn(mm, self.base)
         self.assertEqual(
