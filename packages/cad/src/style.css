@@ -906,3 +906,20 @@
 .cad-stack-contributors li.stale {
   color: #8a5a00;
 }
+
+.cad-form-review {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
+}
+.cad-form-review > label {
+  display: block;
+  margin-block: 6px;
+}
+.cad-form-review :is(input, select, button) {
+  max-width: 100%;
+}
+.cad-form-review summary {
+  cursor: pointer;
+  padding-block: 6px;
+}

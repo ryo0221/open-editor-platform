@@ -95,8 +95,9 @@ export class CadInterferenceJobs {
 
   constructor(private readonly start: () => Worker = defaultWorker) {}
 
-  run(request: CadInterferenceRequest): Promise<CadInterferenceJobReport> {
+  run(request: CadInterferenceRequest, requireWorker = false): Promise<CadInterferenceJobReport> {
     const worker = this.ensure();
+    if (!worker && requireWorker) return Promise.reject(new Error('interference-worker-failed'));
     if (!worker)
       return new Promise((resolve, reject) => {
         try {

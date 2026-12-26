@@ -4,7 +4,7 @@
  * A motion starts in a saved form and moves to each step's form over the step's duration; camera
  * keys are taken from the view at the time on the timeline.
  */
-import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import {
   cadMotionEasings,
   cadMotionLimits,
@@ -22,6 +22,7 @@ import { browserVideoEncoding, encodeMp4, videoSizes } from '@editor-platform/ch
 import { useEditorInput } from '@editor-platform/editor-ui';
 import type { CadAssembly } from './assembly';
 import type { CadSnapshot } from './controller';
+import { MotionInspection } from './motion-inspection';
 import type { CadViewport } from './viewport';
 
 const fps = 30;
@@ -58,6 +59,7 @@ export function MotionsSection({
   const evaluated = snapshot.evaluation?.status === 'ok' ? snapshot.evaluation.assembly : undefined;
   const joints = evaluated?.joints;
   const [draft, setDraft] = useState<CadMotion>();
+  const inspectionTicks = useId();
   const [timeMs, setTimeMs] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [note, setNote] = useState('');
@@ -414,6 +416,7 @@ export function MotionsSection({
             <input
               type="range"
               aria-label="Motion time"
+              list={inspectionTicks}
               min={0}
               max={total}
               step={10}
@@ -428,6 +431,18 @@ export function MotionsSection({
               {seconds(Math.min(timeMs, total))} / {seconds(total)}
             </output>
           </div>
+          <MotionInspection
+            tickList={inspectionTicks}
+            timeMs={timeMs}
+            assembly={assembly}
+            doc={doc}
+            draft={draft}
+            disabled={!!recording || draftStale || !joints || !!partsLeft}
+            seek={(ms) => {
+              setPlaying(false);
+              setTimeMs(ms);
+            }}
+          />
           <div className="cad-row">
             <button
               type="button"
