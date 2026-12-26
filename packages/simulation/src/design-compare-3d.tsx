@@ -20,7 +20,7 @@ import {
   pickedDimensions,
   type FaceChange,
 } from './design-change-faces';
-import { verdictMark } from './design-chart';
+import { GenerationVerdict } from './design-parts';
 import {
   compareModes,
   fitSharedView,
@@ -37,7 +37,7 @@ import {
   type PaneRequest,
   type SharedView,
 } from './design-view';
-import { changeFaceWords, provenanceLabels } from './design-words';
+import { changeFaceWords } from './design-words';
 import { askChangeComparisons } from './design-change-requests';
 import { requestLineOf } from './request-line';
 import { resultDisplay, resultGradient, type ResultSource } from './results';
@@ -363,7 +363,6 @@ export function DesignCompare3D({
       <div className="design-compare-panes">
         {sides.map((side, i) => {
           const pane = panes[i];
-          const mark = verdictMark(side.current?.verdict ?? null);
           const display = paneDisplay(mode, pane?.shape, pane?.fields, !!shown[i]?.colors);
           const notes = [
             display.missingShape ? sentence(display.missingShape) : undefined,
@@ -386,10 +385,7 @@ export function DesignCompare3D({
             >
               <figcaption>
                 <strong>{side.generationId}</strong>
-                <span data-verdict={side.current?.verdict ?? 'none'}>
-                  {mark.mark} {mark.label}
-                </span>
-                {side.current && <span>{provenanceLabels[side.current.provenance]}</span>}
+                <GenerationVerdict state={side} source />
               </figcaption>
               <SimulationViewport
                 label={`${side.generationId} の3D`}

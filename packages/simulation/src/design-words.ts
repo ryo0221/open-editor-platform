@@ -169,11 +169,99 @@ export const historyWords = {
 
 /** The comparison shown over the whole page, and back in its panel. */
 export const compareWords = {
-  wide: '大きく表示',
-  narrow: '元の大きさに戻す',
+  /** #432: the comparison takes the room of the base CAD view, which comes back on request. */
+  wide: '比較を広く表示',
+  narrow: '元のCAD（荷重・拘束）を表示',
   layout: '3Dの見せ方',
   pair: '2世代を並べる',
-  single: '1つの3Dで再生',
+  single: '1つの3Dで切り替え',
+  parts: '設計履歴の切り替え',
+  part: { compare: '比較', trend: '推移', record: '記録' },
+  shown: '1つの3Dに出す世代',
+  shownSide: { a: '比較元', b: '比較先' },
+} as const;
+
+/**
+ * #432: the summary of one generation. Three sources are named apart wherever they are shown:
+ * what the proposer (an AI or the rule) thought, what the analysis measured, and what the system
+ * judged from it.
+ */
+/**
+ * #432: a generation's verdict as it is named in the history: a verdict of the system, or why
+ * there is none. Held (the analysis ran, its result is not yet to be trusted) is told apart from
+ * not evaluable and not evaluated by its word, its mark and its tone.
+ */
+export const shownVerdicts = {
+  pass: { mark: '●', label: '適合', tone: 'pass' },
+  fail: { mark: '▲', label: '未達', tone: 'fail' },
+  hold: { mark: '◇', label: '判定保留', tone: 'hold' },
+  error: { mark: '×', label: '評価不能', tone: 'none' },
+  'not-evaluated': { mark: '–', label: '未評価', tone: 'none' },
+  'no-verdict': { mark: '–', label: '判定なし', tone: 'none' },
+  earlier: { mark: '–', label: '失効', tone: 'none' },
+} as const;
+/** Where a value is from, said in full beside the verdict. */
+export const sourceWords: Record<DesignEvaluation['provenance'], string> = {
+  solved: '実際に解析した結果',
+  synthetic: '合成（解析していない値）',
+};
+const massChange = (amount: string, word: string) => `質量は ${amount} ${word}`;
+/** #432: said by the operations of a generation. */
+export const decisionWords = {
+  oldJudgement:
+    'この適合は判定 版1（旧判定）によるものです。版2（新判定）では検証していません。採用の前に、版2 で評価し直すことを勧めます。',
+} as const;
+/** #432: the summary of one generation beside its 3D view. */
+export const summaryWords = {
+  region: (id: string) => `${id} の判定の要約`,
+  judged: 'システムの判定',
+  requirement: '要求',
+  objective: '目的: できるだけ軽く',
+  predicted: { ai: 'AI の予測', recorded: 'AI の予測（記録の再生）', rule: '規則の予測' },
+  predictedShort: '予測',
+  predictedNote: '解析の前の見込みで、結果ではありません。',
+  rows: { pass: '満たす', fail: '満たさない', hold: '保留', none: '判定なし' },
+  from: (id: string, text: string) => `${id} の ${text} から`,
+  changed: '変えた寸法',
+  /** What a difference means: its worth is said in words, never by its sign alone. */
+  change: {
+    reached: '要求に到達',
+    lost: '要求を割った',
+    nearer: '要求に近づいた',
+    farther: '要求から遠のいた',
+    'more-margin': '余裕が増えた',
+    'less-margin': '余裕が減った',
+    same: '変わらない',
+    cost: '要求を満たすための増加',
+    gain: '要求を満たし、軽くもなった',
+    lighter: '適合のまま軽量化',
+    heavier: '適合のまま重くなった',
+    'unmet-lighter': '軽いが要求は未達',
+    'unmet-heavier': '重くなり要求も未達',
+  },
+  /** One sentence on the generation against the compared one. */
+  meaning: {
+    reached: (a: string) => `${a} で未達だった要求をすべて満たしました。`,
+    cost: (amount: string) => `そのために${massChange(amount, '増えています')}。`,
+    gain: (amount: string) => `${massChange(amount, '減りました')}。`,
+    lighter: (amount: string) => `適合のまま${massChange(amount, '減りました（軽量化）')}。`,
+    heavier: (amount: string) => `適合のままですが、${massChange(amount, '増えています')}。`,
+    stillPassing: '適合のままです。',
+    lost: (a: string) => `${a} は適合でしたが、この世代は要求を満たしません。`,
+    stillUnmet: 'まだ要求を満たしません。',
+    nearer: (names: string) => `${names}は要求に近づきました。`,
+    unjudged: (a: string) => `${a} に判定がないため、差の良否は言えません。`,
+  },
+  held: (reasons: string) =>
+    `解析は終わりましたが、結果をまだ信頼できません: ${reasons || '結果を検証できていません'}。値は参考値です。`,
+  failed: (reasons: string) => `${reasons || '解析の結果がありません'}。`,
+  notEvaluated: 'この世代はまだ解析していません。',
+  noVerdict: '解析が終わっていません。',
+  earlier:
+    '以前の条件または判定による結果です。いまの条件と判定では未評価のため、推薦・採用には使えません。',
+  oldJudgement: '旧判定（版1）による結果です。版2（新判定）で検証済みの結果ではありません。',
+  /** Why it matters; left out where there is no room (a narrow screen). */
+  oldJudgementWhy: '応力の山の周りが細分されたかは確かめていません。',
 } as const;
 
 /** #374: a changed dimension and the faces it moves, shown on the compared shapes. */

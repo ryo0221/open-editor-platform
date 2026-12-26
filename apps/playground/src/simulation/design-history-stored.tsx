@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type { Artifact } from '@editor-platform/artifact-core';
-import type { DesignRecord, OptimizationBase } from '@editor-platform/simulation-core';
+import {
+  convergenceJudgement,
+  type DesignRecord,
+  type OptimizationBase,
+} from '@editor-platform/simulation-core';
 import type { CadDocument } from '@editor-platform/cad-core';
 import { DesignConsistency } from './design-consistency';
 import { savedAdoptions, useDesignDecisions } from './design-decisions-host';
@@ -174,39 +178,37 @@ export function StoredDesignHistory({
     />
   );
   if (!artifact || !version || !record?.generations.length || !resolved)
-    return (
-      <>
-        {shown && file}
-        <DesignHistoryPanel {...designExample} synthetic shown={shown} />
-      </>
-    );
+    return <DesignHistoryPanel {...designExample} synthetic shown={shown} records={file} />;
   // #377: read against the versions the storage confirmed, like a record file is.
   const cadWritten = written(cadId);
+  // #395: the judgement's version is the analysis study's; one written before the versions is 1.
+  const study = base.analysis.studies.find((s) => s.id === record.base.studyId);
   return (
-    <>
-      {shown && file}
-      {shown && (
-        <DesignConsistency
-          record={record}
-          resolved={resolved}
-          analysisId={analysisId}
-          studyId={studyId}
-          cadId={cadId}
-          cadVersions={cadWritten?.versions ?? noVersions}
-          draft={cad?.id === cadId ? (cad.draft.content as CadDocument) : undefined}
-        />
-      )}
-      <DesignHistoryPanel
-        record={record}
-        resolved={resolved}
-        recordId={artifact.id}
-        recordVersion={version.versionId}
-        assets={assets}
-        fields={fields.get}
-        restore={fields.restore}
-        shown={shown}
-        decisions={decisions}
-      />
-    </>
+    <DesignHistoryPanel
+      record={record}
+      resolved={resolved}
+      recordId={artifact.id}
+      recordVersion={version.versionId}
+      assets={assets}
+      fields={fields.get}
+      restore={fields.restore}
+      shown={shown}
+      decisions={decisions}
+      judgement={study ? convergenceJudgement(study) : undefined}
+      records={
+        <>
+          {file}
+          <DesignConsistency
+            record={record}
+            resolved={resolved}
+            analysisId={analysisId}
+            studyId={studyId}
+            cadId={cadId}
+            cadVersions={cadWritten?.versions ?? noVersions}
+            draft={cad?.id === cadId ? (cad.draft.content as CadDocument) : undefined}
+          />
+        </>
+      }
+    />
   );
 }

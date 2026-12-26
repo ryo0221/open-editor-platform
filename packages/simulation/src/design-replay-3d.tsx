@@ -20,7 +20,8 @@ import {
   type MeasureName,
   type ResolvedDesignInputs,
 } from '@editor-platform/simulation-core';
-import { stateLabel, verdictMark } from './design-chart';
+import { stateLabel } from './design-chart';
+import { GenerationVerdict } from './design-parts';
 import { requestLineOf, takeNearest } from './request-line';
 import {
   compareModes,
@@ -354,7 +355,6 @@ export function DesignReplay3D({
   });
 
   if (!step) return null;
-  const mark = verdictMark(step.view.current?.verdict ?? null);
   const display = paneDisplay(mode, frame?.shape, frame?.fields, !!shown?.colors);
   const notes = [
     display.missingShape ? missingText(display.missingShape) : undefined,
@@ -389,9 +389,7 @@ export function DesignReplay3D({
           <span data-frame>{words.frame(place + 1, total)}</span>
           <strong>{step.generationId}</strong>
           <span>{generationSourceLabel(step.g)}</span>
-          <span data-verdict={step.view.current?.verdict ?? 'none'}>
-            {mark.mark} {mark.label}
-          </span>
+          <GenerationVerdict state={step.view} />
           <span>{stateLabel(step.view)}</span>
           {step.view.current && (
             <span data-provenance={step.view.current.provenance}>

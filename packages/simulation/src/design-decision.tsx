@@ -12,6 +12,7 @@ import {
   displayMeasure,
   openAdoption,
   type AdoptionReview,
+  type ConvergenceJudgement,
   type DecisionContext,
   type DecisionGate,
   type OpenedAdoption,
@@ -20,6 +21,7 @@ import {
   type ResolvedDesignInputs,
 } from '@editor-platform/simulation-core';
 import { decisionReasonText, measureTitle, verdictMark } from './design-chart';
+import { decisionWords } from './design-words';
 
 /** The Host's side of the decisions. A port left out closes its entry. */
 export interface DesignDecisionPorts {
@@ -58,12 +60,15 @@ export function DesignDecisions({
   resolved,
   generationId,
   ports,
+  judgement,
   onConfirming,
 }: {
   record: DesignRecord;
   resolved: ResolvedDesignInputs;
   generationId: string;
   ports: DesignDecisionPorts;
+  /** The version of the convergence judgement the record's analysis is judged by, when known. */
+  judgement?: ConvergenceJudgement;
   /** A confirmation was opened: whatever moves the generation by itself (replay) stops. */
   onConfirming?(): void;
 }) {
@@ -152,6 +157,7 @@ export function DesignDecisions({
         ) : (
           <button
             type="button"
+            data-entry="reevaluate"
             onClick={() => ports.reevaluate?.(generationId)}
             disabled={!gates.reevaluate.ok || !ports.reevaluate || busy}
           >
@@ -160,6 +166,7 @@ export function DesignDecisions({
         )}
         <button
           type="button"
+          data-entry="adopt"
           onClick={begin}
           disabled={!gates.adopt.ok || !ports.adopt || busy || !!open}
         >
@@ -167,6 +174,7 @@ export function DesignDecisions({
         </button>
         <button
           type="button"
+          data-entry="reject"
           onClick={() => {
             const gate = gates.reject;
             if (gate.ok && ports.reject)
@@ -180,6 +188,13 @@ export function DesignDecisions({
           却下
         </button>
       </div>
+      {judgement === 1 && gates.adopt.ok && (
+        // Said where it would be adopted: the pass is the old judgement's, and adopting it is
+        // still the record's to allow. Nothing here changes what can be adopted.
+        <p className="design-decisions-judgement" role="note" data-judgement={judgement}>
+          {decisionWords.oldJudgement}
+        </p>
+      )}
       {running && (
         <p className="simulation-note" role="status" data-running={running.generationId}>
           {running.generationId} を再評価しています{running.note ? `（${running.note}）` : ''}。

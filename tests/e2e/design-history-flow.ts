@@ -66,6 +66,15 @@ async function savedAnalysis(page: Page) {
 const charted: MeasureName[] = ['mass', 'max-displacement', 'yield-safety-factor'];
 const attribute = async (cell: Locator, name: string) => cell.getAttribute(name);
 
+/** #432: the history is in three parts (比較 / 推移 / 記録); one is shown at a time. */
+const openPart = async (view: Locator, name: '比較' | '推移' | '記録') => {
+  const tab = view.getByRole('tablist', { name: '設計履歴の切り替え' }).getByRole('tab', { name });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+};
+/** Both generations side by side (a narrow screen starts with one 3D view, #432). */
+const sideBySide = (view: Locator) => view.getByRole('radio', { name: '2世代を並べる' }).check();
+
 /**
  * C2 (docs/autonomous-design/comparison-history-design.md): the table and the charts show the
  * record's own values, a missing value is a gap and not a number, and choosing a point changes
@@ -80,10 +89,11 @@ export async function designHistoryTable(page: Page, shot: string) {
   await surface.getByRole('tab', { name: '設計', exact: true }).click();
   await surface.getByRole('tab', { name: '設計履歴' }).click();
   const view = surface.getByRole('region', { name: '世代の比較' });
-  await expect(view.getByRole('note').first()).toContainText('合成例');
+  await expect(view.getByRole('note').filter({ hasText: '合成例' })).toBeVisible();
 
   const { record, resolved } = designRecordFixtures();
   const path = historyPath(record, 'G4');
+  await openPart(view, '推移');
   const table = view.getByRole('table', { name: '世代の一覧' });
   await expect(table.locator('tbody tr')).toHaveCount(path.length);
   for (const g of path) {
@@ -130,17 +140,21 @@ export async function designHistoryTable(page: Page, shot: string) {
   // The default pair is the last two generations; a point of a chart replaces the far side.
   const from = view.getByLabel('比較元の世代');
   const to = view.getByLabel('比較先の世代');
+  await openPart(view, '比較');
   await expect(from).toHaveValue('G3');
   await expect(to).toHaveValue('G4');
+  await openPart(view, '推移');
   await view
     .locator('figure[data-metric="max-displacement"] .design-chart-mark[data-generation="G2"]')
     .click();
+  await openPart(view, '比較');
   await expect(to).toHaveValue('G2');
   await from.selectOption('G1');
   await from.press('ArrowLeft');
   await expect(from).toHaveValue('G0');
   await from.press('ArrowRight');
   await expect(from).toHaveValue('G1');
+  await openPart(view, '推移');
   const diff = view.getByRole('table', { name: '2世代の差' });
   const expected = compareGenerations(record, resolved, 'G1', 'G2');
   for (const d of expected.dimensions) {
@@ -183,6 +197,7 @@ export async function designHistory3d(page: Page, shot: string) {
   await surface.getByRole('tab', { name: '設計', exact: true }).click();
   await surface.getByRole('tab', { name: '設計履歴' }).click();
   const view = surface.getByRole('region', { name: '世代の比較' });
+  await sideBySide(view);
   const compare = view.getByRole('region', { name: '2世代の3D比較' });
   await expect(compare.getByRole('note')).toContainText('合成');
   const pane = (side: 'a' | 'b') => compare.locator(`.design-compare-pane[data-side="${side}"]`);
@@ -290,29 +305,25 @@ export async function designHistory3d(page: Page, shot: string) {
   await compare.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `work/e2e/design-history/${shot}.png` });
 
-  // Shown large (#310): the same comparison over the page, the shapes fitted again to the panes.
+  // #432: the comparison has the room of the base CAD view; that view comes back on request,
+  // and the two panes stay one comparison either way.
   await viewport('b').evaluate((el) => ((el as HTMLElement).style.height = ''));
-  const small = (await viewport('a').boundingBox())!;
-  const smallScale = await scaleOf('a');
-  await view.getByRole('button', { name: '大きく表示' }).click();
+  const base = surface.locator('.simulation-view');
   await expect(view).toHaveAttribute('data-wide', 'true');
-  await expect
-    .poll(async () => (await viewport('a').boundingBox())!.height)
-    .toBeGreaterThan(small.height * 1.5);
-  await expect.poll(() => scaleOf('a')).toBeGreaterThan(smallScale * 1.2);
+  await expect(base).toBeHidden();
   await same();
-  const page_ = page.viewportSize()!;
-  const whole = (await view.boundingBox())!;
-  expect(whole.width).toBeGreaterThan(page_.width - 2);
   expect(await view.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await expect(pane('a')).toHaveAttribute('data-shown', 'fields');
   await expect(view.getByRole('region', { name: '履歴の再生' })).toBeVisible();
   await page.screenshot({ path: `work/e2e/design-history/${shot}-wide.png` });
-  await page.keyboard.press('Escape');
+  await view.getByRole('button', { name: '元のCAD（荷重・拘束）を表示' }).click();
   await expect(view).not.toHaveAttribute('data-wide', 'true');
-  await expect
-    .poll(async () => (await viewport('a').boundingBox())!.height)
-    .toBeLessThan(small.height + 2);
+  await expect(base).toBeVisible();
+  await expect(pane('a')).toHaveAttribute('data-shown', 'fields');
+  await same();
+  await view.getByRole('button', { name: '比較を広く表示' }).click();
+  await expect(view).toHaveAttribute('data-wide', 'true');
+  await expect(base).toBeHidden();
   await same();
   expect(await nativeArtifact(page)).toEqual(originalArtifact);
   expect(errors).toEqual([]);
@@ -429,9 +440,10 @@ export async function designHistoryDecisions(page: Page, shot: string) {
   const step = view.locator('.design-replay-step');
   const pane = view.locator('figure.design-compare-pane[data-side="b"]');
   const button = (name: string) => decisions.getByRole('button', { name, exact: true });
-  const mass = () =>
-    view.getByRole('table', { name: '世代の一覧' }).locator('tr[data-generation="G2"] td').first();
+  // The mass of the generation looked at, as the summary says it.
+  const mass = () => view.locator('.design-summary li[data-metric="mass"] .design-summary-value');
 
+  await sideBySide(view);
   await view.getByLabel('比較先の世代').selectOption('G2');
   await expect(decisions).toHaveAttribute('data-generation', 'G2');
   await expect(pane).toHaveAttribute('data-evaluation', 'E-G2-1');
@@ -481,5 +493,110 @@ export async function designHistoryDecisions(page: Page, shot: string) {
 
   // None of it touched the Artifact: the same draft and history as before.
   expect(JSON.stringify(await nativeArtifact(page))).toBe(before);
+  expect(errors).toEqual([]);
+}
+
+/**
+ * #432: the summary of the generation looked at stands beside its 3D view, in the room of the
+ * base CAD view, and says the record's own values and verdicts; the base view comes back on
+ * request.
+ */
+export async function designHistorySummary(page: Page, shot: string) {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  const surface = await savedAnalysis(page);
+  await surface.getByRole('tab', { name: '設計', exact: true }).click();
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  const view = surface.getByRole('region', { name: '世代の比較' });
+  const narrow = page.viewportSize()!.width <= 760;
+  const { record, resolved } = designRecordFixtures();
+
+  // The comparison has the room of the base view: that view is away until it is asked for.
+  await expect(view).toHaveAttribute('data-wide', 'true');
+  const base = surface.locator('.simulation-view');
+  await expect(base).toBeHidden();
+  // A passing generation beside the one before it.
+  const passed = historyPath(record, 'G4').find(
+    (g) => evaluationHistory(record, resolved, g.id).current?.verdict === 'pass',
+  )!;
+  await view.getByLabel('比較先の世代').selectOption(passed.id);
+  const summary = view.getByRole('region', { name: `${passed.id} の判定の要約` });
+  await expect(summary).toBeVisible();
+  const e = evaluationHistory(record, resolved, passed.id).current!;
+  await expect(summary).toHaveAttribute('data-tone', 'pass');
+  // A value made by hand is never called an analysed one.
+  await expect(summary.locator('[data-source="analysis"]')).toHaveText('合成（解析していない値）');
+  for (const c of e.checks) {
+    const row = summary.locator(`li[data-metric="${c.metric}"][data-kind="constraint"]`);
+    expect(Number(await row.locator('.design-summary-value').getAttribute('data-value'))).toBe(
+      c.measured,
+    );
+    await expect(row).toHaveAttribute('data-tone', c.verdict);
+  }
+  const mass = summary.locator('li[data-kind="objective"]');
+  expect(Number(await mass.locator('.design-summary-value').getAttribute('data-value'))).toBe(
+    e.measures.mass.value,
+  );
+
+  // One 3D view on a narrow screen, two side by side on a wide one.
+  const single = view.getByRole('radio', { name: '1つの3Dで切り替え' });
+  if (narrow) await expect(single).toBeChecked();
+  else await expect(single).not.toBeChecked();
+  const shape = view.locator('.simulation-viewport').first();
+  await expect(shape).toBeVisible({ timeout: 120_000 });
+  await expect(view.getByText('読み込み中')).toHaveCount(0, { timeout: 120_000 });
+  // The summary and the shape are both on the first screen.
+  const screen = page.viewportSize()!;
+  const top = (await summary.boundingBox())!;
+  const box = (await shape.boundingBox())!;
+  expect(top.y).toBeGreaterThanOrEqual(0);
+  expect(top.y + top.height).toBeLessThanOrEqual(box.y + 1);
+  // The whole of the 3D view, not its top: the shape is seen before any scrolling (#432).
+  expect(box.y + box.height).toBeLessThanOrEqual(screen.height);
+  expect(box.height).toBeGreaterThanOrEqual(narrow ? 300 : 320);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    screen.width,
+  );
+  if (narrow) {
+    // Touch: the controls of the history are at least 44 px high.
+    for (const control of await view.locator('button:visible, select:visible').all())
+      expect(
+        (await control.boundingBox())!.height,
+        await control.evaluate(
+          (el) => `${el.className} ${el.getAttribute('aria-label') ?? el.textContent}`,
+        ),
+      ).toBeGreaterThanOrEqual(44);
+  }
+  await page.screenshot({ path: `work/e2e/design-history/${shot}-first.png` });
+  await page.screenshot({ path: `work/e2e/design-history/${shot}-full.png`, fullPage: true });
+
+  // The parts of the history, one at a time beside the shapes.
+  await view.getByRole('tab', { name: '推移' }).click();
+  await expect(view.getByRole('table', { name: '世代の一覧' })).toBeVisible();
+  await expect(summary).toBeVisible();
+  await view.getByRole('tab', { name: '記録' }).click();
+  await expect(view.getByRole('table', { name: 'すべての世代' })).toBeVisible();
+  await view.getByRole('tab', { name: '比較' }).click();
+
+  // An unevaluated generation is grey and says so; a held one is orange.
+  for (const g of record.generations) {
+    const state = evaluationHistory(record, resolved, g.id);
+    await view.getByLabel('比較先の世代').selectOption(g.id);
+    const at = view.getByRole('region', { name: `${g.id} の判定の要約` });
+    const tone = !state.current
+      ? 'none'
+      : (({ pass: 'pass', fail: 'fail', hold: 'hold' } as Record<string, string>)[
+          state.current.verdict ?? ''
+        ] ?? 'none');
+    await expect(at).toHaveAttribute('data-tone', tone);
+  }
+
+  // The base CAD view comes back, and goes away again.
+  await view.getByRole('button', { name: '元のCAD（荷重・拘束）を表示' }).click();
+  await expect(base).toBeVisible();
+  await expect(view).not.toHaveAttribute('data-wide', 'true');
+  await view.getByRole('button', { name: '比較を広く表示' }).click();
+  await expect(base).toBeHidden();
   expect(errors).toEqual([]);
 }

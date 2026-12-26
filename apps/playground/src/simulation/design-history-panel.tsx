@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import {
   DesignCompare,
   type DesignDecisionPorts,
@@ -10,6 +10,7 @@ import {
   designRecordFixtures,
   type DesignRecord,
   type ResolvedDesignInputs,
+  type ConvergenceJudgement,
 } from '@editor-platform/simulation-core';
 
 /**
@@ -49,6 +50,8 @@ export function DesignHistoryPanel({
   fields,
   restore,
   decisions,
+  judgement,
+  records,
 }: {
   record: DesignRecord;
   resolved: ResolvedDesignInputs;
@@ -70,6 +73,10 @@ export function DesignHistoryPanel({
    * read, and the example answers by a stand-in kept in this view.
    */
   decisions?: DesignDecisionPorts;
+  /** #395: the version of the convergence judgement of the record's analysis. */
+  judgement?: ConvergenceJudgement;
+  /** The record's file and checks: shown in the comparison's last part. */
+  records?: ReactNode;
 }) {
   const standIn = useStandInDecisions(given, resolved);
   const example = !!synthetic && !decisions;
@@ -95,6 +102,8 @@ export function DesignHistoryPanel({
       synthetic={synthetic}
       view3d={view3d}
       decisions={ports}
+      judgement={judgement}
+      records={records}
     />
   ) : null;
 }

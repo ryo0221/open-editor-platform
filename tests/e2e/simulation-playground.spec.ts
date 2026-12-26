@@ -22,6 +22,7 @@ import {
 } from '@editor-platform/cad-core';
 import {
   bracketDesignFixture,
+  displayMeasure,
   optimizationFixture,
   applySimulationOperation,
   readDesignRecordFile,
@@ -5542,6 +5543,15 @@ for (const conformal of ['chain', true, false])
     },
   );
 
+/** #432: the design history is in three parts (比較 / 推移 / 記録); the one asked for is opened. */
+const historyPart = async (within: Locator, name: '比較' | '推移' | '記録') => {
+  const tab = within
+    .getByRole('tablist', { name: '設計履歴の切り替え' })
+    .getByRole('tab', { name, exact: true });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+};
+
 // #304 (docs/autonomous-design/execution-design.md §3): the requirement of the bracket is read
 // from the user's text, shown beside it, completed, compared with the analysis, confirmed and
 // saved; it comes back after a reload and an edit removes the confirmation.
@@ -5893,6 +5903,7 @@ test('run the design generations of the bracket and keep what happened (#306)', 
   const view = surface.getByRole('region', { name: '世代の比較' });
   await expect(view).toBeVisible();
   await expect(view.getByText('合成例')).toHaveCount(0);
+  await historyPart(view, '推移');
   await expect(view.getByRole('rowheader', { name: 'G0' }).first()).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -6149,6 +6160,7 @@ test('read the requirement and take proposals through the Host AI service (AI Ho
   await requirementPanel.getByRole('button', { name: '要求を読み取る' }).click();
   await expect.poll(() => asked.filter((a) => a.task === 'extract').length).toBe(before + 1);
   await again.getByRole('tab', { name: '設計履歴' }).click();
+  await historyPart(again, '記録');
   // The record as it was right after the run: confirmed, both generations, no decision yet.
   const file = again.getByRole('region', { name: '設計記録のファイル' });
   await file.locator('input[type="file"]').setInputFiles({
@@ -6322,7 +6334,8 @@ test('the bracket demo from the requirement to the adopted shape (#310)', async 
     await expect(pane(side).locator('figcaption')).toContainText('実求解');
     await expect(pane(side).locator('figcaption')).not.toContainText('合成');
   }
-  const table = view.getByRole('table', { name: '世代の一覧' });
+  // The list is in the part 推移 (#432); what it holds is read whichever part is shown.
+  const table = view.locator('table[aria-label="世代の一覧"]');
   for (const i of [0, 1]) {
     const row = table.locator(`tr[data-generation="G${i}"]`);
     await expect(row.locator('td[data-verdict]')).toHaveAttribute('data-verdict', last(i).verdict!);
@@ -6341,7 +6354,7 @@ test('the bracket demo from the requirement to the adopted shape (#310)', async 
     await replay.getByLabel('再生する世代').selectOption('G1');
     await expect(replay.locator('.design-replay-step')).toHaveAttribute('data-generation', 'G1');
     await expect(view.getByLabel('比較元の世代')).toHaveValue('G0');
-    await view.getByRole('button', { name: '大きく表示' }).click();
+    // #432: the comparison has the room of the base CAD view from the start.
     await expect(view).toHaveAttribute('data-wide', 'true');
     for (const [label, shown, name] of [
       [/^形状/, 'shape', 'shape'],
@@ -6358,13 +6371,13 @@ test('the bracket demo from the requirement to the adopted shape (#310)', async 
     }
     await replay.evaluate((el) => el.scrollIntoView({ block: 'start' }));
     await page.screenshot({ path: test.info().outputPath(`picture-replay${suffix}.png`) });
+    await historyPart(view, '推移');
     await view
       .locator('.design-chart')
       .first()
       .evaluate((el) => el.scrollIntoView({ block: 'start' }));
     await page.screenshot({ path: test.info().outputPath(`picture-trend${suffix}.png`) });
-    await page.keyboard.press('Escape');
-    await expect(view).not.toHaveAttribute('data-wide', 'true');
+    await historyPart(view, '比較');
   };
   await pictures('');
   // The same at a phone's width, while the solved fields are still held (they are not kept
@@ -6504,7 +6517,7 @@ test('evaluate again, cancel and reject a solved generation from the history (#3
   await expect(decisions.locator('[data-reason="not-passing"]')).toContainText('採用');
   await expect(step.locator('[data-verdict]')).toHaveAttribute('data-verdict', 'fail');
   const shown = () =>
-    view.getByRole('table', { name: '世代の一覧' }).locator('tr[data-generation="G0"]').innerText();
+    view.locator('table[aria-label="世代の一覧"] tr[data-generation="G0"]').innerText();
   const first = await shown();
 
   // Evaluated again by the analysis' own solver: one more evaluation, the same judgement.
@@ -7152,6 +7165,63 @@ test('explore from a held bracket under judgement 2 and hold each one (#395)', a
   expect(fine!.metrics['max-von-mises']!).toBeGreaterThan(coarse!.metrics['max-von-mises']! * 1.02);
   const study = ((await nativeArtifact(page)).draft.content as SimulationDocument).studies[0]!;
   expect(study.convergence.judgement).toBe(2);
+
+  // #432: the history says the hold as the new judgement's own, in the hold's colour and with
+  // no figure passed off as verified; nothing is offered for adoption. The same on a narrow
+  // screen, where the shape is seen whole before any scrolling.
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  const view = surface.getByRole('region', { name: '世代の比較' });
+  await view.getByLabel('比較先の世代').selectOption('G2');
+  await view.getByLabel('比較元の世代').selectOption('G1');
+  const summary = view.getByRole('region', { name: 'G2 の判定の要約' });
+  for (const [width, height, shot] of [
+    [1440, 900, 'desktop'],
+    [390, 844, 'mobile'],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    // A narrow screen starts with one 3D view; the page was opened wide, so it is chosen here.
+    if (shot === 'mobile') await view.getByLabel('1つの3Dで切り替え').check();
+    await expect(summary).toHaveAttribute('data-tone', 'hold');
+    await expect(summary).toHaveAttribute('data-judgement', '2');
+    await expect(summary.locator('.design-verdict').first()).toHaveText(/判定保留/);
+    await expect(summary.locator('.design-verdict[data-old]')).toHaveCount(0);
+    await expect(summary.locator('[data-source="analysis"]')).toHaveText('実際に解析した結果');
+    await expect(
+      summary.locator('li[data-metric="yield-safety-factor"] .design-summary-value'),
+    ).toHaveAttribute('data-missing', /.*/);
+    // The record's own judgement of each requirement: the displacement is met, the safety
+    // factor has no verified value and is held, so nothing calls the generation a pass.
+    await expect(summary.locator('li[data-metric="yield-safety-factor"]')).toHaveAttribute(
+      'data-tone',
+      'hold',
+    );
+    await expect(summary.locator('.design-verdict[data-shown-verdict="pass"]')).toHaveCount(0);
+    const decisions = view.getByRole('region', { name: 'この世代の操作' });
+    await historyPart(view, '比較');
+    await expect(decisions.getByRole('button', { name: /^採用/ })).toBeDisabled();
+    await expect(decisions.locator('[data-judgement]')).toHaveCount(0);
+    await expect(view.locator('[data-shown]:visible').last()).toHaveAttribute(
+      'data-shown',
+      /shape|fields/,
+      { timeout: 180_000 },
+    );
+    await page.waitForTimeout(1_000);
+    await summary.evaluate((el) => {
+      for (let at: Element | null = el; at; at = at.parentElement) at.scrollTop = 0;
+      window.scrollTo(0, 0);
+    });
+    const box = (await view.locator('.simulation-viewport:visible').first().boundingBox())!;
+    expect(box.y).toBeGreaterThan(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(height);
+    await page.screenshot({ path: test.info().outputPath(`design-hold2-${shot}-first.png`) });
+    await page.screenshot({
+      path: test.info().outputPath(`design-hold2-${shot}.png`),
+      fullPage: true,
+    });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+    ).toBe(true);
+  }
   expect(errors).toEqual([]);
 });
 
@@ -7305,6 +7375,66 @@ async function designLoopWithAi(
     expect(record.stop!.reason).toBe(recording.stop);
     expect(heard.extract).toHaveLength(1);
   }
+  // #432: in the history, what the model said, what the analysis gave and what the system judged
+  // are told apart for a generation the model proposed and the analysis passed.
+  const ai = passed[0]!;
+  const solved = ai.evaluations.at(-1)!;
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  const view = surface.getByRole('region', { name: '世代の比較' });
+  await view.getByLabel('比較先の世代').selectOption(ai.id);
+  await view.getByLabel('比較元の世代').selectOption(ai.parent!);
+  const summary = view.getByRole('region', { name: `${ai.id} の判定の要約` });
+  await expect(summary).toHaveAttribute('data-tone', 'pass');
+  await expect(summary.locator('[data-source="judgement"]')).toContainText('システムの判定');
+  await expect(summary.locator('[data-source="analysis"]')).toHaveText('実際に解析した結果');
+  // The reason is the model's own words, under the proposal and not under the judgement.
+  const told = view.locator('.design-replay-step');
+  await expect(told).toHaveAttribute('data-generation', ai.id);
+  await expect(told).toContainText(ai.proposal!.rationale);
+  await expect(summary).not.toContainText(ai.proposal!.rationale);
+  // Looked at by a person: what is seen before any scrolling, then the whole page.
+  await expect(view.locator('[data-shown]:visible').last()).toHaveAttribute(
+    'data-shown',
+    /shape|fields/,
+    { timeout: 180_000 },
+  );
+  await page.waitForTimeout(1_000);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: test.info().outputPath(`design-ai-summary-${shot}-first.png`) });
+  await page.screenshot({
+    path: test.info().outputPath(`design-ai-summary-${shot}.png`),
+    fullPage: true,
+  });
+  const said = recording ? 'AI の予測（記録の再生）' : 'AI の予測';
+  // The prediction has a place of its own (in each figure, or folded under its name on a
+  // narrow screen), named as the model's; the value beside the verdict is the analysis' own.
+  if (narrow) await summary.locator('details[data-source="proposal"] summary').click();
+  const predictions = summary.locator('[data-source="proposal"]:visible');
+  await expect(summary.getByText(said, { exact: true }).locator('visible=true')).toHaveCount(1);
+  const factor = summary.locator('li[data-metric="yield-safety-factor"]');
+  await expect(factor.locator('.design-summary-value')).toHaveAttribute(
+    'data-value',
+    String(solved.measures['yield-safety-factor'].value),
+  );
+  const predicted = ai.proposal!.predicted['yield-safety-factor']!;
+  expect(predicted).not.toBe(solved.measures['yield-safety-factor'].value);
+  await expect(
+    predictions.filter({ hasText: displayMeasure('yield-safety-factor', predicted).text }),
+  ).not.toHaveCount(0);
+  // What the difference means is said in words: the requirement is reached, and the mass that
+  // took is its cost, not a loss.
+  await expect(factor).toHaveAttribute('data-change', 'reached');
+  await expect(summary.locator('li[data-kind="objective"]')).toHaveAttribute('data-change', 'cost');
+  await expect(summary.locator('.design-summary-meaning')).toContainText(
+    `${ai.parent} で未達だった要求をすべて満たしました。そのために質量は`,
+  );
+  // The pass is the old judgement's (this record names version 1): said by the summary and
+  // again where it would be adopted.
+  await expect(summary).toHaveAttribute('data-judgement', '1');
+  await expect(summary.locator('.design-verdict')).toHaveAttribute('data-old', 'true');
+  await expect(
+    view.getByRole('region', { name: 'この世代の操作' }).locator('[data-judgement="1"]'),
+  ).toContainText('版2（新判定）では検証していません');
   if (narrow)
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
@@ -7380,6 +7510,7 @@ test('keep unmet, held, failed and rejected candidates in the history (#376)', a
   const pane = view
     .getByRole('region', { name: '2世代の3D比較' })
     .locator('.design-compare-pane[data-side="b"]');
+  await historyPart(view, '記録');
   await expect(all.locator('tbody tr')).toHaveCount(4);
   // What the record says of each, read from the list of all generations.
   const expected = {
@@ -7392,6 +7523,7 @@ test('keep unmet, held, failed and rejected candidates in the history (#376)', a
   const ids = Object.keys(expected) as Id[];
 
   // The held candidate is rejected: a decision of the record, on the evaluation it has.
+  await historyPart(view, '記録');
   await entry('G2').getByRole('button', { name: 'G2 を表示' }).click();
   await expect(decisions).toHaveAttribute('data-generation', 'G2');
   await decisions.getByRole('button', { name: '却下', exact: true }).click();
@@ -7399,8 +7531,11 @@ test('keep unmet, held, failed and rejected candidates in the history (#376)', a
 
   /** Every candidate is listed, and each can be looked at on its own branch. */
   const kept = async () => {
+    await historyPart(view, '記録');
     await expect(all.locator('tbody tr')).toHaveCount(4);
     for (const id of ids) {
+      // Showing a generation goes to the comparison; the list is in the record's part.
+      await historyPart(view, '記録');
       const want = expected[id];
       const row = entry(id);
       await expect(row.locator('[data-verdict]')).toHaveAttribute('data-verdict', want.verdict);
@@ -7427,14 +7562,17 @@ test('keep unmet, held, failed and rejected candidates in the history (#376)', a
       if (id === 'G2') await expect(decisions.locator('[data-reason="rejected"]')).toBeVisible();
     }
     // The charts leave a gap where there is no value, and never draw another generation's.
+    await historyPart(view, '記録');
     await entry('G3').getByRole('button', { name: 'G3 を表示' }).click();
     const gap = view.locator(
       'figure[data-metric="yield-safety-factor"] .design-chart-gap[data-generation="G3"]',
     );
     await expect(gap).toHaveAttribute('data-missing', /.+/);
   };
-  const told = async () =>
-    Promise.all(ids.map(async (id) => (await entry(id).innerText()).replace(/\s+/g, ' ')));
+  const told = async () => {
+    await historyPart(view, '記録');
+    return Promise.all(ids.map(async (id) => (await entry(id).innerText()).replace(/\s+/g, ' ')));
+  };
   await kept();
   const before = await told();
   await all.scrollIntoViewIfNeeded();
@@ -7458,6 +7596,7 @@ test('keep unmet, held, failed and rejected candidates in the history (#376)', a
   expect(first.decisions.map((d) => d.slice(0, 2))).toEqual([['G2', 'rejected']]);
 
   // Written to a file and read back: the same generations, evaluations and decision.
+  await historyPart(surface, '記録');
   const file = surface.getByRole('region', { name: '設計記録のファイル' });
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -7491,6 +7630,7 @@ test('keep unmet, held, failed and rejected candidates in the history (#376)', a
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
   ).toBe(true);
+  await historyPart(view, '記録');
   await all.scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath('design-history-kept-mobile.png') });
   expect(errors).toEqual([]);
@@ -7550,6 +7690,7 @@ test('say whether the saved design record fits the analysis and the CAD (#377)',
   const all = ['base', 'conditions', 'shapes', 'evaluations', 'adoptions', 'draft'];
   /** The items that do not hold are exactly these, each with exactly these issues. */
   const reads = async (failing: Record<string, string[]>, applied?: string) => {
+    await historyPart(surface, '記録');
     for (const id of all) {
       const issues = failing[id];
       await expect(item(id)).toHaveAttribute('data-ok', String(!issues), { timeout: 120_000 });
@@ -7579,6 +7720,7 @@ test('say whether the saved design record fits the analysis and the CAD (#377)',
 
   // As made: every item holds. Both shapes are made again to their hashes; the CAD is the base.
   await surface.getByRole('tab', { name: '設計履歴' }).click();
+  await historyPart(surface, '記録');
   await reads({}, 'G0');
   await details();
   await expect(item('shapes')).toContainText('2世代の形状を作り直し');
@@ -7589,6 +7731,7 @@ test('say whether the saved design record fits the analysis and the CAD (#377)',
   // and the CAD holds G1's shape.
   const view = surface.getByRole('region', { name: '世代の比較' });
   const decisions = view.getByRole('region', { name: 'この世代の操作' });
+  await historyPart(view, '比較');
   await expect(decisions).toHaveAttribute('data-generation', 'G1');
   const adopt = decisions.getByRole('button', { name: '採用…', exact: true });
   await expect(adopt).toBeEnabled({ timeout: 120_000 });
@@ -7683,6 +7826,7 @@ test('say whether the saved design record fits the analysis and the CAD (#377)',
   await expect(sides).toBeVisible({ timeout: 300_000 });
   await sides.getByRole('tab', { name: '設計' }).click();
   await surface.getByRole('tab', { name: '設計履歴' }).click();
+  await historyPart(surface, '記録');
   await reads({}, 'G1');
   await details();
   await expect(item('adoptions')).toContainText('採用1件');
@@ -7747,7 +7891,7 @@ test('replay the solved branch in one 3D view, a frame per generation (#375)', a
 
   await surface.getByRole('tab', { name: '設計履歴' }).click();
   const view = surface.getByRole('region', { name: '世代の比較' });
-  await view.getByRole('radio', { name: '1つの3Dで再生' }).check();
+  await view.getByRole('radio', { name: '1つの3Dで切り替え' }).check();
   const replay3d = view.getByRole('region', { name: '1つの3Dでの再生' });
   const frame = replay3d.locator('.design-replay-frame');
   const viewport = frame.locator('.simulation-viewport');
@@ -7764,6 +7908,14 @@ test('replay the solved branch in one 3D view, a frame per generation (#375)', a
     target: await viewport.getAttribute('data-view-target'),
     scale: Number(await viewport.getAttribute('data-px-per-mm')),
   });
+  // The view takes the room the summary of the generation shown leaves (#432), so its height
+  // may differ by a part of a pixel: the same camera is the same eye and target, and the same
+  // length on the screen to five figures.
+  const sameCamera = async (as: Awaited<ReturnType<typeof camera>>) => {
+    const now = await camera();
+    expect([now.position, now.target]).toEqual([as.position, as.target]);
+    expect(Math.abs(now.scale / as.scale - 1)).toBeLessThan(1e-5);
+  };
   const range = async () => [
     await legend.locator('[data-range-lo]').getAttribute('data-range-lo'),
     await legend.locator('[data-range-hi]').getAttribute('data-range-hi'),
@@ -7805,14 +7957,14 @@ test('replay the solved branch in one 3D view, a frame per generation (#375)', a
   await expect(changes.locator('tr', { hasText: '板厚' })).toContainText('6');
   await expect(changes.locator('tr', { hasText: 'リブ厚' })).toContainText('4');
   // Another shape under the same camera and the same colours.
-  expect(await camera()).toEqual(fitted);
+  await sameCamera(fitted);
   expect(await range()).toEqual(colours);
   await expect.poll(picture).not.toBe(first);
   await controls.getByRole('button', { name: '次のコマ' }).click();
   // The one that could not be evaluated is a frame too: its shape, and why there is no result.
   await shows(2, 'G2', 'error', 'shape');
   await expect(step.locator('[data-field="reasons"]')).toContainText('メッシュ');
-  expect(await camera()).toEqual(fitted);
+  await sameCamera(fitted);
   expect(await range()).toEqual(colours);
 
   // The user's own view is kept through steps and play.
@@ -7826,7 +7978,7 @@ test('replay the solved branch in one 3D view, a frame per generation (#375)', a
   const turned = await camera();
   await controls.getByRole('button', { name: '前のコマ' }).click();
   await shows(1, 'G1', 'pass', 'fields');
-  expect(await camera()).toEqual(turned);
+  await sameCamera(turned);
 
   // Played from the root at four times the speed: every generation is passed in order, and it
   // stops on the last one. The frames are kept as pictures (for the PR, not for Git).
@@ -7854,15 +8006,14 @@ test('replay the solved branch in one 3D view, a frame per generation (#375)', a
   await expect(controls).toHaveAttribute('data-playing', 'false');
   expect(seen).toEqual(['G0', 'G1', 'G2']);
   await shows(2, 'G2', 'error', 'shape');
-  expect(await camera()).toEqual(turned);
+  await sameCamera(turned);
   expect(await range()).toEqual(colours);
 
   // Replay wrote nothing: the record is the version it was, with the same content.
   expect(await stored()).toEqual(before);
 
-  // Shown large, and on a narrow screen.
+  // In the room of the base CAD view (#432), and on a narrow screen.
   await controls.getByLabel('再生する世代').selectOption('G1');
-  await view.getByRole('button', { name: '大きく表示' }).click();
   await expect(view).toHaveAttribute('data-wide', 'true');
   await shows(1, 'G1', 'pass', 'fields');
   await page.screenshot({ path: test.info().outputPath('design-replay-3d-wide.png') });
@@ -7877,7 +8028,7 @@ test('replay the solved branch in one 3D view, a frame per generation (#375)', a
   ).toBe(true);
   await view.evaluate((el) => el.scrollTo(0, 0));
   await page.screenshot({ path: test.info().outputPath('design-replay-3d-wide-mobile.png') });
-  await view.getByRole('button', { name: '元の大きさに戻す' }).click();
+  await view.getByRole('button', { name: '元のCAD（荷重・拘束）を表示' }).click();
   await replay3d.scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath('design-replay-3d-mobile.png') });
   expect(await stored()).toEqual(before);
@@ -8024,18 +8175,19 @@ test('show the faces each changed dimension moves, and the dimensions of a picke
   const canvas = pane('b').locator('canvas').first();
   await canvas.scrollIntoViewIfNeeded();
   const box = (await canvas.boundingBox())!;
-  await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.45);
+  // The inside of the wall, in the wide pane the comparison has since #432.
+  await page.mouse.click(box.x + box.width * 0.34, box.y + box.height * 0.3);
   await expect(changes.locator('tr[data-affecting]')).toHaveCount(3);
   await shows(expected[2]);
   await page.screenshot({ path: test.info().outputPath('design-change-faces-picked.png') });
 
-  // Shown large, then on a narrow screen: the same faces by the same rows.
-  await view.getByRole('button', { name: '大きく表示' }).click();
+  // In the room of the base CAD view (#432), then on a narrow screen: the same faces by the
+  // same rows.
   await expect(view).toHaveAttribute('data-wide', 'true');
   await choose(expected[1]);
   await shows(expected[1]);
   await page.screenshot({ path: test.info().outputPath('design-change-faces-wide.png') });
-  await view.getByRole('button', { name: '元の大きさに戻す' }).click();
+  await view.getByRole('button', { name: '元のCAD（荷重・拘束）を表示' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await shows(expected[1], 'mobile');
   await choose(expected[0]);
@@ -8108,8 +8260,9 @@ test('show each generation with the values and the field of one evaluation, also
   const compare = view.getByRole('region', { name: '2世代の3D比較' });
   const pane = compare.locator('.design-compare-pane[data-side="b"]');
   const decisions = view.getByRole('region', { name: 'この世代の操作' });
-  const list = view.getByRole('table', { name: '世代の一覧' });
-  const diff = view.getByRole('table', { name: '2世代の差' });
+  // Both tables are in the part 推移 (#432); their values are read whichever part is shown.
+  const list = view.locator('table[aria-label="世代の一覧"]');
+  const diff = view.locator('table[aria-label="2世代の差"]');
   const metrics = ['mass', 'max-von-mises', 'max-displacement', 'yield-safety-factor'] as const;
   /** One generation looked at: everything shown is of its one evaluation. */
   const aligned = async (id: string, field: 'fields' | 'no-fields' = 'fields') => {
@@ -8257,13 +8410,17 @@ test('write the design record to a file, read it back, and show 66 generations (
     { timeout: 600_000 },
   );
   await surface.getByRole('tab', { name: '設計履歴' }).click();
+  await historyPart(surface, '記録');
   const file = surface.getByRole('region', { name: '設計記録のファイル' });
   const message = file.locator('[data-record-file]');
   const view = surface.getByRole('region', { name: '世代の比較' });
-  const list = view.getByRole('table', { name: '世代の一覧' }).locator('tr[data-generation]');
+  // The list is in the part 推移 (#432); its rows are counted whichever part is shown.
+  const list = view.locator('table[aria-label="世代の一覧"] tr[data-generation]');
+  await historyPart(view, '推移');
   await expect(list).toHaveCount(1);
   const first = await list.first().innerText();
 
+  await historyPart(view, '記録');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     file.getByRole('button', { name: '記録を書き出す（JSON）' }).click(),
@@ -8337,6 +8494,7 @@ test('write the design record to a file, read it back, and show 66 generations (
   await expect(message).toContainText('66世代');
   await expect(message).toContainText('この環境では解き直していません');
   const shown = async () => {
+    await historyPart(view, '推移');
     await expect(list).toHaveCount(66);
     // The solved generation is as it was; the charts draw 64 of the 66 and say which.
     expect(await list.first().innerText()).toBe(first);

@@ -663,63 +663,550 @@
   min-width: 40px;
 }
 
-/* The comparison over the whole page (#310): the two shapes large, the rest beside them. */
+/*
+ * #432: the comparison takes the room of the base CAD view. While it is spread (`data-wide`) on
+ * the design side, the analysis view is away and the panel spans the page: the summary and the
+ * shapes on one side, the parts of the history beside them. The view comes back on request.
+ */
+.simulation-body:has(
+    .simulation-panel[data-side='design'] .simulation-design:not([hidden]) .design-compare[data-wide]
+  ) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.simulation-body:has(
+    .simulation-panel[data-side='design'] .simulation-design:not([hidden]) .design-compare[data-wide]
+  )
+  > .simulation-view {
+  display: none;
+}
+/* The shapes are what is looked at: the heading above them is one line. */
+.simulation-surface:has(
+    .simulation-panel[data-side='design'] .simulation-design:not([hidden]) .design-compare[data-wide]
+  )
+  > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+.simulation-surface:has(
+    .simulation-panel[data-side='design'] .simulation-design:not([hidden]) .design-compare[data-wide]
+  )
+  > header
+  .simulation-source {
+  margin: 0;
+}
+.design-compare-stage,
+.design-compare-side {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  align-content: start;
+}
+.design-compare .simulation-tabs {
+  position: static;
+}
+/* The shapes come right under the summary; how they are laid out is chosen below them. */
+.design-compare-stage > .design-compare-size {
+  order: 3;
+}
+.design-summary-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+}
 .design-compare-size {
   display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
 }
-.design-compare[data-wide] {
-  position: fixed;
-  inset: 0;
-  z-index: 70;
-  overflow: auto;
-  box-sizing: border-box;
-  padding: 12px 16px 24px;
+.design-compare-size button,
+.design-compare-layout label {
+  font: inherit;
+  min-height: 32px;
+}
+/* A choice of two, drawn as one segmented control; the radio itself stays for the keyboard. */
+.design-compare-layout {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 0;
+  border: 1px solid var(--line, #d0d5dd);
+  border-radius: 6px;
+  overflow: hidden;
+  width: fit-content;
+  max-width: 100%;
+}
+.design-compare-layout label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  white-space: nowrap;
+  cursor: pointer;
   background: var(--surface, #fff);
-  grid-template-columns: minmax(0, 5fr) minmax(300px, 2fr);
-  /* The shapes span the rows beside them; what they need beyond those goes to the last one. */
-  grid-template-rows: auto repeat(5, max-content) 1fr;
-  align-content: start;
-  gap: 10px 16px;
 }
-.design-compare[data-wide] > * {
-  grid-column: 2;
+.design-compare-layout label + label {
+  border-left: 1px solid var(--line, #d0d5dd);
 }
-.design-compare[data-wide] > .design-compare-size,
-.design-compare[data-wide] > .design-compare-scroll {
-  grid-column: 1 / -1;
+.design-compare-layout label {
+  position: relative;
 }
-.design-compare[data-wide] > .design-compare-3d {
-  grid-column: 1;
-  grid-row: 2 / 8;
-  align-self: start;
+/* The radio lies over its segment, unseen: pressing the segment presses it. */
+.design-compare-layout input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
 }
-.design-compare[data-wide] .design-compare-pane .simulation-viewport {
-  height: min(68dvh, 720px);
+.design-compare-part {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
 }
-.design-compare[data-wide] .design-compare-pane figcaption {
-  font-size: 1rem;
+.design-compare-part[hidden] {
+  display: none;
+}
+.design-compare-layout label:has(input:checked) {
+  background: var(--accent, #2563eb);
+  color: #fff;
+  font-weight: 600;
+}
+.design-compare-layout label:has(input:focus-visible) {
+  outline: 2px solid var(--accent, #2563eb);
+  outline-offset: -4px;
+}
+.design-compare-layout small {
+  color: inherit;
+  opacity: 0.8;
+}
+@media (min-width: 901px) {
+  .design-compare[data-wide] {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+    gap: 10px 16px;
+    align-items: start;
+  }
+  /* The parts scroll beside the shapes, which stay in sight with the summary. */
+  .design-compare[data-wide] > .design-compare-side {
+    max-height: calc(100dvh - 190px);
+    overflow: auto;
+    padding: 0 2px 2px;
+  }
+  /* The shapes take what the screen has left under the summary. */
+  .design-compare[data-wide] .design-compare-pane .simulation-viewport,
+  .design-compare[data-wide] .design-replay-frame .simulation-viewport {
+    /* Under it stay the choice of what is shown and the top of the colour scale. */
+    height: clamp(280px, calc(var(--design-view-room, 100dvh - 500px) - 44px), 720px);
+  }
+  .design-compare[data-wide] .design-compare-pane figcaption {
+    font-size: 1rem;
+  }
+  .design-compare[data-wide] .design-compare-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 @media (max-width: 900px) {
-  .design-compare[data-wide] {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: none;
-    padding: 8px 10px 20px;
+  .design-compare[data-wide] .design-compare-pane .simulation-viewport,
+  .design-compare[data-wide] .design-replay-frame .simulation-viewport {
+    height: clamp(240px, calc(var(--design-view-room, 100dvh - 500px) - 10px), 520px);
   }
-  .design-compare[data-wide] > *,
-  .design-compare[data-wide] > .design-compare-3d {
-    grid-column: 1;
-    grid-row: auto;
+}
+
+/*
+ * #432: the judgement of the generation looked at. Read in this order, and sized so: the
+ * generation and its verdict; a figure per requirement; what its difference means; the limit;
+ * the proposer's prediction and the notes.
+ */
+.design-summary {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line, #d0d5dd);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+}
+.design-summary p {
+  margin: 0;
+}
+.design-summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.design-summary-id {
+  font-size: 1.3rem;
+  line-height: 1.1;
+}
+.design-summary-sources {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-left: auto;
+}
+.design-summary-meaning {
+  font-weight: 600;
+  line-height: 1.4;
+}
+.design-summary-meaning[data-note] {
+  font-weight: 400;
+  /* A reason can be long; in whole it is beside the generation under 比較. The shape keeps its room. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+.design-summary-meaning[data-note='hold'] {
+  color: #93510a;
+}
+.design-summary-note,
+.design-summary-changes,
+.design-summary-predicted-legend {
+  color: var(--muted, #667085);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+.design-summary-note small,
+.design-summary-predicted-legend small,
+.design-summary-predictions small {
+  font-size: inherit;
+}
+.design-summary-changes > span {
+  display: inline-block;
+  margin-right: 0.9em;
+  white-space: nowrap;
+}
+.design-summary-changes > span:first-child {
+  font-weight: 600;
+}
+/* A verdict: a mark and a word, with a tone. Held is orange; not judged, not evaluated grey. */
+.design-verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 10px;
+  border: 1px solid var(--verdict-line);
+  border-radius: 999px;
+  background: var(--verdict-fill);
+  color: var(--verdict-ink);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.design-summary-head .design-verdict {
+  padding: 2px 14px;
+  font-size: 1.1rem;
+}
+.design-verdict,
+.design-summary-verdict {
+  --verdict-ink: #475467;
+  --verdict-line: #c4c9d2;
+  --verdict-fill: #f2f4f7;
+}
+[data-tone='pass'].design-verdict,
+[data-tone='pass'].design-summary-verdict {
+  --verdict-ink: #0b5d2a;
+  --verdict-line: #7cc596;
+  --verdict-fill: #e3f5e9;
+}
+[data-tone='fail'].design-verdict,
+[data-tone='fail'].design-summary-verdict {
+  --verdict-ink: #a11a12;
+  --verdict-line: #e9a19b;
+  --verdict-fill: #fdeceb;
+}
+[data-tone='hold'].design-verdict,
+[data-tone='hold'].design-summary-verdict {
+  --verdict-ink: #93510a;
+  --verdict-line: #e8a85a;
+  --verdict-fill: #fff0dc;
+}
+/* A result of the old judgement, or of other conditions: outlined and dashed, never filled. */
+.design-verdict[data-old] {
+  border-style: dashed;
+  background: transparent;
+}
+/* Where a line comes from: the system's judgement, the analysis, or the proposer. */
+.design-origin {
+  padding: 0 6px;
+  border: 1px solid;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.design-origin[data-source='judgement'] {
+  border-color: #7cc596;
+  background: #f1faf4;
+  color: #0b5d2a;
+}
+.design-origin[data-source='judgement'][data-old] {
+  border-style: dashed;
+  border-color: #98a2b3;
+  background: transparent;
+  color: #475467;
+}
+.design-origin[data-source='analysis'] {
+  border-color: #84a9e6;
+  background: #eef4fd;
+  color: #17438f;
+}
+.design-origin[data-source='analysis'][data-provenance='synthetic'] {
+  border-color: #98a2b3;
+  background: #f2f4f7;
+  color: #475467;
+}
+/* A figure per requirement and one for the objective, side by side. */
+.design-summary-figures {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.design-summary-figures > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-content: flex-start;
+  gap: 0 8px;
+  min-width: 0;
+  padding: 4px 10px;
+  border-left: 3px solid var(--line, #d0d5dd);
+  background: #f8f9fb;
+}
+.design-summary-figures > li[data-tone='pass'] {
+  border-left-color: #7cc596;
+}
+.design-summary-figures > li[data-tone='fail'] {
+  border-left-color: #e9a19b;
+}
+.design-summary-figures > li[data-tone='hold'] {
+  border-left-color: #e8a85a;
+}
+.design-summary-name {
+  flex: 0 0 100%;
+  color: var(--muted, #667085);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.design-summary-value {
+  font-size: 1.45rem;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.design-summary-value[data-earlier],
+.design-summary-value[data-missing] {
+  color: var(--muted, #667085);
+  font-weight: 600;
+}
+.design-summary-verdict {
+  color: var(--verdict-ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.design-summary-delta {
+  flex: 0 0 100%;
+  font-size: 0.85rem;
+}
+.design-summary-delta > span {
+  white-space: nowrap;
+}
+.design-summary-delta > span:first-child {
+  color: var(--muted, #667085);
+}
+.design-summary-delta > span:nth-child(2) {
+  font-weight: 700;
+}
+/* What the difference means, in words; the tone follows the meaning, not the sign. */
+.design-summary-delta em {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #eef0f3;
+  color: #475467;
+  font-size: 0.75rem;
+  font-style: normal;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.design-summary-delta[data-change-tone='good'] em {
+  background: #e3f5e9;
+  color: #0b5d2a;
+}
+.design-summary-delta[data-change-tone='trade'] em {
+  background: #fff0dc;
+  color: #93510a;
+}
+.design-summary-delta[data-change-tone='bad'] em {
+  background: #fdeceb;
+  color: #a11a12;
+}
+.design-summary-limit,
+.design-summary-predicted {
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+.design-summary-limit {
+  color: var(--muted, #667085);
+}
+/* An objective is said in words with no figure in them: it may break where the tile is narrow. */
+.design-summary-figures > li[data-kind='objective'] .design-summary-limit {
+  min-width: 0;
+  white-space: normal;
+}
+/* The proposer's own figures: never beside the verdict, and in a colour of their own. */
+.design-summary [data-source='proposal'] {
+  color: #6a3d9a;
+}
+.design-summary-predicted-legend strong {
+  margin-right: 0.6em;
+}
+.design-summary-predictions {
+  display: none;
+  font-size: 0.8rem;
+}
+.design-summary-predictions > span {
+  display: inline-block;
+  margin-right: 0.8em;
+  white-space: nowrap;
+}
+.design-summary-predictions summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+/* By the operations: an old judgement's pass is said again where it would be adopted. */
+.design-decisions-judgement {
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px dashed #98a2b3;
+  border-radius: 4px;
+  color: #475467;
+  font-size: 0.8rem;
+}
+@media (max-width: 760px) {
+  /* The heading is in the bar above; the shape needs the room. */
+  .simulation-surface:has(
+      .simulation-panel[data-side='design'] .simulation-design:not([hidden])
+        .design-compare[data-wide]
+    )
+    > header {
+    display: none;
   }
-  .design-compare[data-wide] > .design-compare-size {
-    order: -2;
+  .design-summary {
+    gap: 4px;
+    padding: 6px 8px;
   }
-  .design-compare[data-wide] > .design-compare-3d {
-    order: -1;
+  .design-summary-sources {
+    margin-left: 0;
   }
-  .design-compare[data-wide] .design-compare-pane .simulation-viewport {
-    height: min(40dvh, 380px);
+  .design-origin {
+    font-size: 0.68rem;
   }
+  .design-summary-meaning {
+    font-size: 0.85rem;
+  }
+  .design-summary-figures {
+    gap: 4px;
+  }
+  .design-summary-figures > li {
+    padding: 3px 6px;
+  }
+  .design-summary-name,
+  .design-summary-verdict,
+  .design-summary-delta,
+  .design-summary-limit {
+    font-size: 0.72rem;
+  }
+  .design-summary-value {
+    font-size: 1.1rem;
+  }
+  .design-summary-delta > span:first-child {
+    display: none;
+  }
+  .design-summary-delta em {
+    display: block;
+    width: fit-content;
+    margin: 1px 0 0;
+    font-size: 0.68rem;
+    white-space: normal;
+  }
+  /* The predictions fold away under their own name. */
+  .design-summary-predicted,
+  .design-summary-predicted-legend {
+    display: none;
+  }
+  .design-summary-predictions {
+    display: block;
+  }
+  /* The version is on the chip above and by the operations below. */
+  .design-summary-note[data-note='old-judgement'] {
+    display: none;
+  }
+  .design-summary-changes {
+    font-size: 0.72rem;
+  }
+  /* The summary and the switch above name the generation drawn; the caption is for readers. */
+  .design-compare-stage .design-replay-frame figcaption {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .design-compare-stage .design-compare-3d > .simulation-note {
+    font-size: 0.72rem;
+    line-height: 1.3;
+  }
+  /* The summary above says these values. */
+  .design-compare-stage .design-replay-measures {
+    display: none;
+  }
+  /* Touch: every control of the history is at least 44 px high. */
+  .design-compare[data-part] button,
+  .design-compare[data-part] select,
+  .design-compare[data-part] input[type='range'],
+  .design-compare-layout label {
+    min-height: 44px;
+  }
+  .design-compare .simulation-tabs button {
+    white-space: nowrap;
+  }
+}
+/* #432: adopting is the main action; rejecting is the quiet one. */
+.design-decisions-entries button[data-entry='adopt'] {
+  order: -1;
+  padding-inline: 16px;
+  border: 1px solid var(--accent, #2563eb);
+  border-radius: 6px;
+  background: var(--accent, #2563eb);
+  color: #fff;
+  font-weight: 700;
+}
+.design-decisions-entries button[data-entry='adopt']:disabled {
+  border-color: var(--line, #d0d5dd);
+  background: #eef0f3;
+  color: var(--muted, #667085);
+}
+.design-decisions-entries button[data-entry='reject'] {
+  margin-left: auto;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--danger, #b42318);
+}
+.design-decisions-entries button[data-entry='reject']:disabled {
+  color: var(--muted, #667085);
 }
 
 /* Two generations in 3D: side by side, one above the other on a narrow screen. */
@@ -1096,13 +1583,6 @@
 }
 
 /* #375: one branch replayed in one 3D view. */
-.design-compare-size {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  align-items: center;
-  justify-content: flex-end;
-}
 .design-compare-layout {
   display: flex;
   flex-wrap: wrap;
