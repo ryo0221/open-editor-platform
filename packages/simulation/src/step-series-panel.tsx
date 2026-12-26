@@ -4,7 +4,16 @@ import { stepControlInput, type Allowables, type independentAssessment } from '.
 import { ResultWorkspace, type StudyFrame } from './result-workspace';
 import { errorLabels, errorMeasures, type ErrorMeasure, type SeparatedError } from './step-errors';
 import {
-  compareStepSeries,
+  compareLoadCases,
+  strengthModes,
+  type LoadCaseComparison,
+  type LoadCaseId,
+  type LoadVerdict,
+  type StrengthMode,
+} from './load-case-series';
+import { stepLoadCases } from './load-cases';
+import {
+  forLoadCase,
   solveStepSeries,
   stepSeriesFrames,
   stepSeriesGrid,
@@ -12,7 +21,8 @@ import {
   trialsOf,
   type SeriesSummary,
   type StepSeriesComparison,
-  type StepSeriesData,
+  type SeriesShape,
+  type StepSeriesAnswers,
   type StepSeriesPost,
   type StepVariant,
 } from './step-series';
@@ -183,15 +193,167 @@ function Safety({ title, summary }: { title: string; summary: SeriesSummary | un
   );
 }
 
-export function StepSeriesView({
+const standings: Record<LoadVerdict, string> = {
+  pass: '✓ 指定基準内',
+  fail: '✕ 指定基準未達',
+  held: '？ 保留',
+  outside: '— 適用外',
+};
+const modeKeys = Object.keys(strengthModes) as StrengthMode[];
+const loadLabel = (id: LoadCaseId) => stepLoadCases.find((c) => c.id === id)!.label;
+
+/** Every load on one shape in one table: the verdicts, the hardest one, and why others wait. */
+function Loads({
+  result,
+  shape,
+  load,
+  chooseLoad,
+}: {
+  result: LoadCaseComparison;
+  shape: SeriesShape;
+  load: LoadCaseId;
+  chooseLoad: (load: LoadCaseId) => void;
+}) {
+  const s = result.shapes.find((x) => x.shape === shape);
+  if (!s) return null;
+  return (
+    <section className="step-series-loads" aria-label={s.label + 'の荷重条件ごとの判定'}>
+      <p>
+        <strong>{s.label}</strong>（全 {s.loads.length} 条件）：
+        {modeKeys.map((m) => strengthModes[m] + ' ' + standings[s.verdicts[m]]).join('、')}。
+        {s.worst ? (
+          <>
+            最も厳しい条件は<strong>{loadLabel(s.worst)}</strong>
+            {s.close.length > 0 && (
+              <>（{s.close.map(loadLabel).join('・')}との差は、メッシュによるばらつきの範囲内）</>
+            )}
+          </>
+        ) : (
+          '最も厳しい条件は、強度と全条件の応力がそろうまで決められません'
+        )}
+        。
+      </p>
+      <div className="step-series-scroll">
+        <table className="simulation-levels" aria-label={s.label + 'の荷重条件'}>
+          <thead>
+            <tr>
+              <th scope="col">荷重条件</th>
+              <th scope="col">応力 / 強度</th>
+              {modeKeys.map((m) => (
+                <th scope="col" key={m}>
+                  {strengthModes[m]}
+                </th>
+              ))}
+              <th scope="col">保留の理由</th>
+            </tr>
+          </thead>
+          <tbody>
+            {s.loads.map((l) => (
+              <tr key={l.load} data-load={l.load} data-worst={l.load === s.worst || undefined}>
+                <th scope="row">
+                  <button
+                    type="button"
+                    aria-pressed={l.load === load}
+                    onClick={() => chooseLoad(l.load)}
+                  >
+                    {l.label}
+                  </button>
+                  {l.load === s.worst && <small>最も厳しい</small>}
+                </th>
+                <td>{l.use ? `${(l.use.value * 100).toFixed(2)}%` : '未評価'}</td>
+                {modeKeys.map((m) => {
+                  const { verdict, factor } = l.modes[m];
+                  return (
+                    <td key={m}>
+                      {/* The words of the mark are in the line above; a phone shows both columns. */}
+                      {factor === undefined
+                        ? standings[verdict]
+                        : factor.toFixed(3) + ' ' + standings[verdict][0]}
+                    </td>
+                  );
+                })}
+                <td>{l.holds.join(' / ') || '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/** Which shape and which load the tables, the graphs and the 3D view show. */
+export function LoadCaseView({
   result,
   chosen,
   choose,
+  load,
+  chooseLoad,
+  open,
+}: {
+  result: LoadCaseComparison;
+  chosen: StepVariant;
+  choose: (variant: StepVariant) => void;
+  load: LoadCaseId;
+  chooseLoad: (load: LoadCaseId) => void;
+  open?: () => void;
+}) {
+  const now = result.loads.find((l) => l.id === load);
+  if (!now) return null;
+  return (
+    <section className="step-series" aria-label="荷重条件ごとの判定">
+      <label>
+        比較する変更案
+        <select value={chosen} onChange={(e) => choose(e.target.value as StepVariant)}>
+          {Object.entries(stepSeriesVariants).map(([id, v]) => (
+            <option key={id} value={id}>
+              {v.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {([chosen, 'reference'] as const).map((shape) => (
+        <Loads key={shape} {...{ result, shape, load, chooseLoad }} />
+      ))}
+      <p>
+        応力 /
+        強度は、最細段の応力が強度の何%かを示し、荷重条件の順位だけに使います。安全率ではありません。右の2列は安全率で、✓は指定基準内、✕は指定基準未達です。「適用外」は、圧縮が引張より大きく、引張の強度では判定できない状態です。
+      </p>
+      <label>
+        詳しく見る荷重条件
+        <select value={load} onChange={(e) => chooseLoad(e.target.value as LoadCaseId)}>
+          {result.loads.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p>
+        {now.label}：合力 ({now.force.join(', ')}) N、荷重面の重心まわりのモーメント (
+        {now.moment.join(', ')}) N·mm
+      </p>
+      <StepSeriesView result={now.comparison} chosen={chosen} open={open} />
+      <a
+        download="load-case-step-series.json"
+        href={
+          'data:application/json;charset=utf-8,' +
+          encodeURIComponent(JSON.stringify(result, null, 2))
+        }
+      >
+        全荷重条件の比較をJSONで保存
+      </a>
+    </section>
+  );
+}
+
+export function StepSeriesView({
+  result,
+  chosen,
   open,
 }: {
   result: StepSeriesComparison;
   chosen: StepVariant;
-  choose: (variant: StepVariant) => void;
   open?: () => void;
 }) {
   const variant = result.variants.find((v) => v.variant === chosen) ?? result.variants[0];
@@ -203,16 +365,6 @@ export function StepSeriesView({
   };
   return (
     <section className="step-series" aria-label="3系列の比較">
-      <label>
-        比較する変更案
-        <select value={variant.variant} onChange={(e) => choose(e.target.value as StepVariant)}>
-          {result.variants.map((v) => (
-            <option key={v.variant} value={v.variant}>
-              {v.label}
-            </option>
-          ))}
-        </select>
-      </label>
       {open && (
         <button type="button" onClick={open}>
           最細段の応力・変位・変形を3Dで比較
@@ -313,6 +465,7 @@ export function StepSeriesView({
                     </th>
                   ))}
                   <th scope="col">ミーゼス最大の位置 mm</th>
+                  <th scope="col">その位置の要素寸法 mm</th>
                   <th scope="col">検査</th>
                 </tr>
               </thead>
@@ -326,6 +479,7 @@ export function StepSeriesView({
                       <td key={m}>{number(l[m])}</td>
                     ))}
                     <td>{place(l.vonMisesPoint)}</td>
+                    <td>{l.peakSizeMm.toFixed(2)}</td>
                     <td>
                       {l.checks
                         .filter((c) => !c.pass)
@@ -343,15 +497,6 @@ export function StepSeriesView({
         離散化の幅は最後の3段と最細段の差の最大で、観測した範囲です。真の誤差の上界ではありません。対応点の移動{' '}
         {variant.boundary.lowerMm.toPrecision(5)}〜{variant.boundary.upperMm.toPrecision(5)} mm。
       </p>
-      <a
-        download="independent-step-series.json"
-        href={
-          'data:application/json;charset=utf-8,' +
-          encodeURIComponent(JSON.stringify(result, null, 2))
-        }
-      >
-        3系列の比較をJSONで保存
-      </a>
     </section>
   );
 }
@@ -361,13 +506,20 @@ async function finestFrames(
   store: StepSeriesStore,
   doc: SimulationDocument,
   studyId: string,
-  data: StepSeriesData,
+  solved: StepSeriesAnswers,
   values: Allowables,
   variant: StepVariant,
 ) {
-  const base = data.reference.rows.at(-1);
+  // The skins kept so far are those of the first case.
+  const data = forLoadCase(solved, stepLoadCases[0]);
+  const solvedRow = (shape: SeriesShape) =>
+    (shape === 'reference'
+      ? solved.reference
+      : solved.variants.find((v) => v.variant === shape)?.series
+    )?.rows.at(-1);
+  const base = solvedRow('reference');
   const [moved] = trialsOf(base?.trials, variant);
-  const own = data.variants.find((v) => v.variant === variant)?.series.rows.at(-1);
+  const own = solvedRow(variant);
   const [reference, sensitivity, independent] = await Promise.all([
     store.skin('reference', 'own', base),
     store.skin('reference', variant, moved),
@@ -453,13 +605,14 @@ export function StepSeriesPanel({
   editor: ReturnType<typeof independentAssessment>;
   post: StepSeriesPost;
 }) {
-  const [data, save] = useState<StepSeriesData>();
+  const [data, save] = useState<StepSeriesAnswers>();
   const [status, tell] = useState('');
   const [busy, work] = useState(false);
   const [kept, keep] = useState<KeptStages & { bytes: number }>();
   const [unsaved, warn] = useState('');
   const [viewing, view] = useState(false);
   const [chosen, choose] = useState<StepVariant>('shrink30');
+  const [load, chooseLoad] = useState<LoadCaseId>('tension');
   const job = useRef<AbortController | undefined>(undefined);
   const [store] = useState(() => stepSeriesStore(doc, study.id));
 
@@ -559,10 +712,10 @@ export function StepSeriesPanel({
       tell(e instanceof Error ? e.message : '削除できません');
     }
   };
-  let result: StepSeriesComparison | undefined;
+  let result: LoadCaseComparison | undefined;
   let problem = '';
   try {
-    result = data && compareStepSeries(doc, study.id, data, values);
+    result = data && compareLoadCases(doc, study.id, data, values);
   } catch (e) {
     problem = e instanceof Error ? e.message : '応答を確認できません';
   }
@@ -572,8 +725,9 @@ export function StepSeriesPanel({
     <section className="step-series-run">
       <p>
         基準・横収縮0.3 mm・体積補償0.3 mm のSTEPを、それぞれ独立に{' '}
-        {stepSeriesGrid.map((g) => g.size).join(' / ')} mm
-        で切り直し、三次変位で解きます。収束と誤差が確認できた場合だけ安全率を出します。終わった段はこのブラウザに保存し、次は残りだけを解きます。
+        {stepSeriesGrid.map((g) => g.size).join(' / ')} mm で切り直し、
+        {stepLoadCases.map((c) => c.label).join('・')}の {stepLoadCases.length}{' '}
+        つの荷重条件を三次変位で解きます。収束と誤差が確認できた場合だけ安全率を出します。終わった段はこのブラウザに保存し、次は残りだけを解きます。
       </p>
       {busy ? (
         <button type="button" onClick={() => job.current?.abort()}>
@@ -620,11 +774,11 @@ export function StepSeriesPanel({
       {unsaved && <p>この結果の一部は保存していません：{unsaved}</p>}
       {problem && <p>判定保留：{problem}</p>}
       {result && (
-        <StepSeriesView
+        <LoadCaseView
           result={result}
-          chosen={chosen}
-          choose={choose}
-          open={busy ? undefined : () => view(true)}
+          {...{ chosen, choose, load, chooseLoad }}
+          // Only the first case has its finest skins so far (#417).
+          open={busy || load !== stepLoadCases[0].id ? undefined : () => view(true)}
         />
       )}
       {viewing && data && (

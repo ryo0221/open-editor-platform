@@ -13,6 +13,7 @@ from netgen.read_gmsh import ReadGmsh
 from step_placement import placement
 from load_cases import read_cases, traction as case_traction, usable_cpus
 from graded import check, digest
+from peak_edges import nearest, singular_edges
 from shell_clearance import shell_gap
 
 
@@ -61,6 +62,12 @@ class ContactError(ValueError):
             start=xyz[ids].tolist(),
             end=(xyz[ids] + shift[ids]).tolist(),
         )
+
+
+def trial_error(exc):
+    text = str(exc)
+    known = text.startswith(("境界接触", "殻の分離"))
+    return text if known else "境界面・要素品質・求解の検査に失敗"
 
 
 def fade_protected(xyz, boxes, width):
@@ -600,9 +607,11 @@ def run(request, root, audit=False):
         require(audit and joint is None and not request.get("compare"), "moved shape request")
         base = n.Integrate(1, n.Mesh(ReadGmsh(str(msh))), order=6)
         require(abs(base / volume - 1) < 0.001, "CAD volume mismatch")
-        return dict(
-            trial(moved["limit"], base, balance=balance), balanced=balance, shear=False
-        )
+        marks = dict(limit=moved["limit"], balanced=balance, shear=False)
+        try:
+            return {**trial(moved["limit"], base, balance=balance), **marks}
+        except (ValueError, RuntimeError, ArithmeticError) as exc:
+            return dict(marks, contact=getattr(exc, "patch", None), error=trial_error(exc))
     ref = trial(0)
     if audit:
         ref["cadSamples"] = samples
@@ -621,11 +630,7 @@ def run(request, root, audit=False):
                         limit=limit,
                         shear=shear,
                         contact=getattr(exc, "patch", None),
-                        error=(
-                            str(exc)
-                            if str(exc).startswith(("境界接触", "殻の分離"))
-                            else "境界面・要素品質・求解の検査に失敗"
-                        ),
+                        error=trial_error(exc),
                     )
                 )
         if audit:
@@ -734,6 +739,12 @@ def solve(
             abs(area / sum(faces[t][3] for t in ids) - 1) < 0.002, "surface mismatch"
         )
         mapping.append(dict(owner=a["id"], faces=ids, area=area))
+        if kind == "cases":
+            centre = [
+                n.Integrate(x, mesh, definedon=mesh.Boundaries(reg), order=8) / area
+                for x in (n.x, n.y, n.z)
+            ]
+            mapping[-1]["centroid"] = (rotation @ centre + origin).tolist()
         if kind == "fixed":
             continue
         require(not fixed.intersection(ids), "load on fixed face")
@@ -801,6 +812,9 @@ def solve(
     ):
         rigid.append(n.GridFunction(space))
         rigid[-1].Set(n.CF(motion))
+
+    corners = [pts.index(tuple(v)) for v in np.eye(4)[:, :3]]
+    singular = singular_edges(msh, xyz, cells, fixed) if cases else None
 
     def respond(F, display):
         """Solve one right-hand side, check it and read its peaks."""
@@ -939,7 +953,23 @@ def solve(
         peak = world[vm.argmax()]
         local = world.reshape(-1, len(pts), 3)[vm.argmax() // len(pts)]
         radius = np.linalg.norm(local - peak, axis=1).max()
+        located = {}
+        if cases:
+            # Which of the elements that share a peak answers first is chance. The mesh is finer
+            # there only when the coarsest of them is.
+            sharing = np.unique(
+                np.flatnonzero(np.linalg.norm(world - peak, axis=1) < 1e-7) // len(pts)
+            )
+            ends = coords.reshape(-1, len(pts), 3)[sharing][:, corners]
+            radius = np.linalg.norm(ends[:, :, None] - ends[:, None], axis=3).max()
+            located = dict(
+                edges=dict(
+                    mises=nearest(singular, coords[vm.argmax()]),
+                    principal=nearest(singular, coords[eig[:, 2].argmax()]),
+                )
+            )
         return dict(
+            **located,
             **presentation,
             **(dict(interfaceValues=interface_values) if seam_points is not None else {}),
             applied=applied.tolist(),
@@ -967,12 +997,12 @@ def solve(
         require(wanted in cases, "unknown display case")
         for form in cases.values():
             form.Assemble()
-        answers = dict(
-            cases=[
-                dict(id=key, **respond(form, shown and key == wanted))
-                for key, form in cases.items()
-            ]
-        )
+        rows = [
+            dict(id=key, **respond(form, shown and key == wanted)) for key, form in cases.items()
+        ]
+        # The Host pages the one skin of an answer, whichever case it shows.
+        skins = [row.pop("surface") for row in rows if "surface" in row]
+        answers = dict(cases=rows, **({"surface": skins[0]} if skins else {}))
     else:
         F.Assemble()
         answers = respond(F, shown)

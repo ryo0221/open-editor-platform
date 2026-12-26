@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { optimizationFixture } from '@editor-platform/simulation-core';
+import { stepLoadCases } from './load-cases';
 import { stepControlInput, type Allowables } from './independent';
 import { resultStore } from './result-archive';
 import { fakeCache } from './result-cache.fixture';
@@ -11,8 +12,9 @@ import {
   stepSeriesFrames,
   stepSeriesGrid,
   type SeriesShape,
-  type StepRow,
-  type StepSeriesData,
+  forLoadCase,
+  type StepAnswer,
+  type StepSeriesAnswers,
   type StepVariant,
 } from './step-series';
 import {
@@ -24,7 +26,8 @@ import {
 import { refine } from './surface-page';
 import { stepSurface } from './step-surface';
 
-const data = solved as unknown as StepSeriesData;
+const data = solved as unknown as StepSeriesAnswers;
+const tension = (all: StepSeriesAnswers) => forLoadCase(all, stepLoadCases[0]);
 const { doc } = optimizationFixture();
 const study = doc.studies[0]!;
 const strength: Allowables = {
@@ -92,7 +95,13 @@ function service(stopAfter = Infinity) {
   const job = new AbortController();
   const asked: string[] = [];
   const post = async (path: string, body: unknown) => {
-    const b = body as { variant: SeriesShape; hash: string; size: number; displaySurface?: true };
+    const b = body as {
+      variant: SeriesShape;
+      hash: string;
+      size: number;
+      moved?: { balanced: boolean };
+      displaySurface?: true;
+    };
     if (path === 'variant') {
       asked.push('STEP ' + b.variant);
       const v = data.variants.find((x) => x.variant === b.variant)?.boundary;
@@ -107,21 +116,20 @@ function service(stopAfter = Infinity) {
         },
       };
     }
-    if (asked.filter((a) => !a.startsWith('STEP')).length >= stopAfter) {
+    if (!b.moved && asked.filter((a) => !a.startsWith('STEP')).length >= stopAfter) {
       job.abort();
       job.signal.throwIfAborted();
     }
     const shape = (['reference', 'shrink30', 'balanced'] as const).find(
       (s) => series(s).hash === b.hash,
     )!;
-    asked.push(shape + ' ' + b.size);
-    const row = structuredClone(
+    const { trials, ...own } = structuredClone(
       series(shape).rows[stepSeriesGrid.findIndex((g) => g.size === b.size)]!,
     );
-    if (b.displaySurface) {
-      row.surface = skin(row.mesh);
-      row.trials?.forEach((t) => (t.surface = skin(t.mesh, 2)));
-    }
+    // A moved shape belongs to the stage of the reference, which was counted already.
+    if (!b.moved) asked.push(shape + ' ' + b.size);
+    const row = b.moved ? trials!.find((t) => t.balanced === b.moved!.balanced)! : own;
+    if (b.displaySurface) row.surface = skin(row.mesh, b.moved ? 2 : 1);
     return row;
   };
   return { job, asked, post };
@@ -154,13 +162,14 @@ test('kept stages give the same comparison again without a single request', asyn
   const restored = (await run(s, again)).result;
   expect(again.asked).toEqual([]);
   expect(restored).toEqual(result);
-  const judged = compareStepSeries(doc, study.id, restored, strength);
-  expect(judged).toEqual(compareStepSeries(doc, study.id, data, strength));
+  const judged = compareStepSeries(doc, study.id, tension(restored), strength);
+  expect(judged).toEqual(compareStepSeries(doc, study.id, tension(data), strength));
   // Rows are kept without their skins; the verdict is not kept at all.
   expect(JSON.stringify(restored)).not.toContain('surface');
   const cracked = { ...strength, cracked: true };
   expect(
-    compareStepSeries(doc, study.id, restored, cracked).variants[1]!.independent.yield.result,
+    compareStepSeries(doc, study.id, tension(restored), cracked).variants[1]!.independent.yield
+      .result,
   ).toBe('判定保留');
 });
 
@@ -244,12 +253,12 @@ test('the finest skins come back with their detail and the verdict of the tables
   const base = result.reference.rows.at(-1)!;
   const moved = base.trials!.find((t) => !t.balanced)!;
   const own = result.variants[0]!.series.rows.at(-1)!;
-  const read = async (shape: SeriesShape, name: 'own' | StepVariant, row: StepRow) =>
+  const read = async (shape: SeriesShape, name: 'own' | StepVariant, row: StepAnswer) =>
     (await s.skin(shape, name, row))!;
   const reference = await read('reference', 'own', base);
   const sensitivity = await read('reference', variant, moved);
   const independent = await read(variant, 'own', own);
-  const frames = stepSeriesFrames(doc, study.id, result, strength, variant, {
+  const frames = stepSeriesFrames(doc, study.id, tension(result), strength, variant, {
     reference: reference.source,
     sensitivity: sensitivity.source,
     independent: independent.source,
@@ -257,7 +266,7 @@ test('the finest skins come back with their detail and the verdict of the tables
   expect(frames.map((f) => f.mesh)).toEqual([base.mesh, moved.mesh, own.mesh]);
   expect(frames[2]!.hold).toEqual(['変位の境界誤差超過']);
   expect(frames[2]!.heldModes).toEqual(['降伏', '脆性引張']);
-  expect(frames[2]!.peaks['von-mises']!.value).toBe(own.vm);
+  expect(frames[2]!.peaks['von-mises']!.value).toBe(own.cases[0]!.vm);
   // Values are subtracted only on the reference's own mesh.
   expect(pairedDifference(frames[0]!.source, frames[1]!.source, 'von-mises')).toBeDefined();
   expect(pairedDifference(frames[0]!.source, frames[2]!.source, 'von-mises')).toBeUndefined();
@@ -281,7 +290,7 @@ test('a device without room still finishes, says so and shows this run', async (
   const s = store(fakeCache(60000));
   const { result, failed } = await run(s);
   expect(failed).toContain('端末の保存容量が不足しています');
-  expect(compareStepSeries(doc, study.id, result, strength).variants).toHaveLength(2);
+  expect(compareStepSeries(doc, study.id, tension(result), strength).variants).toHaveLength(2);
   const own = result.variants[1]!.series.rows.at(-1)!;
   expect((await s.skin('balanced', 'own', own))?.source.sampling?.frameId).toBe(own.mesh);
   await s.clear();
@@ -290,7 +299,7 @@ test('a device without room still finishes, says so and shows this run', async (
 });
 
 test('a run that cannot be kept still shows its finest skins', async () => {
-  const shown = async (s: ReturnType<typeof store>, result: StepSeriesData) => {
+  const shown = async (s: ReturnType<typeof store>, result: StepSeriesAnswers) => {
     const own = result.variants[0]!.series.rows.at(-1)!;
     const base = result.reference.rows.at(-1)!;
     const skins = [
@@ -339,9 +348,9 @@ test('skins another tab wrote for other inputs are never shown beside older rows
   const { result: later } = await run(other, {
     ...soft,
     post: async (path, body) => {
-      const row = (await soft.post(path, body)) as StepRow;
+      const row = (await soft.post(path, body)) as StepAnswer;
       if (path !== 'audit') return row;
-      const softer = (r: StepRow) => (r.disp *= 2);
+      const softer = (r: StepAnswer) => r.cases.forEach((c) => (c.disp *= 2));
       softer(row);
       row.trials?.forEach(softer);
       // Every solve has its own id for the detail.
