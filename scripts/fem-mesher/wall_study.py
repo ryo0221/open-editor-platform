@@ -9,7 +9,7 @@ import tempfile
 from fractions import Fraction as Q
 from pathlib import Path
 
-from wall_certificate import load_step, certify
+from wall_certificate import load_step, certify, UnsupportedFace
 
 
 def sample(solid, threshold, focus=()):
@@ -122,6 +122,11 @@ def study(path, request, budget=50000):
         or minimum <= 0
     ):
         raise ValueError("invalid wall allowance")
+    if "maxPairs" in request:
+        limit = request["maxPairs"]
+        if type(limit) is not int or not 1 <= limit <= 50000:
+            raise ValueError("invalid pair budget")
+        budget = min(limit, budget)
     oblique = request["oblique"]
     if type(oblique) is not bool:
         raise ValueError("invalid normal threshold")
@@ -133,6 +138,7 @@ def study(path, request, budget=50000):
     result = dict(
         stepHash="sha256:" + hashlib.sha256(path.read_bytes()).hexdigest(),
         minimumMm=minimum,
+        maxPairs=budget,
         perFaceMm=fields,
         conversionCheck=dict(mode="assumed", upperMm=None),
         requiredStepMm=threshold,
@@ -144,17 +150,22 @@ def study(path, request, budget=50000):
         unresolved=["whole solid"],
     )
     try:
-        patches = load_step(path)
+        verified_orders = {}
+        body = None
         if request.get("sourceStep") is not None:
             from wall_source import compare
+            from wall_transfer import traced_step
 
             result["conversionCheck"] = dict(mode="unresolved", upperMm=None)
+            body, target_reader = traced_step(path)
             with tempfile.TemporaryDirectory() as root:
                 reference = compare(
                     Path(root) / "reference.step",
-                    patches.solid,
+                    body.wrapped,
                     request["sourceStep"],
                     fields["conversionMm"],
+                    target_reader=target_reader,
+                    verified_orders=verified_orders,
                 )
             result["conversionCheck"] = reference
             if not reference["withinAllowance"]:
@@ -163,6 +174,15 @@ def study(path, request, budget=50000):
                     "whole solid",
                 ]
                 return result
+        patches = load_step(path, body=body, verified_orders=verified_orders)
+        if request.get("chordBoxes") is not None:
+            from wall_family import inspect, boxes, section_side
+
+            a, b = boxes(request["chordBoxes"])
+            check = inspect(patches, a, b)
+            if not check["proven"]:
+                check["side"] = section_side(patches, a, b)
+            result["chordCheck"] = check
         measures = sample(patches.solid, cosine)
         result["samples"] = measures
         best = measures["shortest"]
@@ -210,12 +230,83 @@ def study(path, request, budget=50000):
                             if hit["lengthMm"] < minimum
                             else "allowance-not-met"
                         )
+            if result["status"] == "unresolved" and proof.get("reason", "").startswith(
+                "unresolved faces"
+            ):
+                from wall_witness import (
+                    cylinder_counterexample,
+                    reentrant_rim_counterexample,
+                )
+
+                witness = cylinder_counterexample(
+                    patches, minimum
+                ) or reentrant_rim_counterexample(
+                    patches, minimum, proof.get("stoppedAt", [])
+                )
+                if witness:
+                    result.update(status="thin-sample", exactWitness=witness)
+                else:
+                    from wall_rim import (
+                        check_rims,
+                        boundary_conflict,
+                        enclose_trim_thickness,
+                    )
+
+                    rim = check_rims(patches, proof, threshold, budget, oblique)
+                    if rim:
+                        result["rimCheck"] = rim
+                        # Manufacturing allowance does not repair a STEP model.
+                        conflict = boundary_conflict(
+                            rim, Q(fields["numericalMm"]) + Q(fields["conversionMm"])
+                        )
+                        if conflict:
+                            from wall_witness import trim_trace_counterexample
+
+                            from wall_step_input import input_supports
+
+                            try:
+                                raw = input_supports(path, patches, rim, conflict)
+                            except (
+                                ValueError,
+                                ArithmeticError,
+                                RuntimeError,
+                                AttributeError,
+                                IndexError,
+                                TypeError,
+                                OSError,
+                            ):
+                                raw = None
+                            if raw:
+                                conflict["inputSupports"] = raw
+                            conflict["inputDecision"] = "infeasible-at-declared-error"
+                            result.update(
+                                status="geometry-conflict", boundaryConflict=conflict
+                            )
+                            # Independently test the original p-curves. A
+                            # discrepancy alone is not a short wall, and
+                            # a trace witness cannot validate the shell.
+                            trace = trim_trace_counterexample(patches, minimum, stopped)
+                            if trace:
+                                conflict["thicknessStatus"] = "trim-shortfall"
+                                result.update(
+                                    status="trim-shortfall", trimWitness=trace
+                                )
+                                remaining = (
+                                    budget - proof["pairs"] - rim.get("recheckPairs", 0)
+                                )
+                                enclosure = enclose_trim_thickness(
+                                    patches, rim, trace, remaining, oblique
+                                )
+                                if enclosure:
+                                    result["trimThickness"] = enclosure
             result["unresolved"] = [
                 proof.get("reason", "unknown"),
                 "remaining surface pairs",
             ]
     except (ValueError, ArithmeticError, RuntimeError) as exc:
         result.update(unresolved=[str(exc), "whole solid"])
+        if isinstance(exc, UnsupportedFace):
+            result["unsupportedFace"] = exc.region
     return result
 
 
@@ -233,6 +324,7 @@ if __name__ == "__main__":
         # Tessellate separately after the proof. No triangulation enters the certificate.
         try:
             import cadquery as cq
+
             shape = cq.Shape.cast(load_step(path).solid)
             v, t = shape.tessellate(0.025, 0.2)
             if 0 < len(t) <= 60000:
