@@ -1,0 +1,1912 @@
+{
+  "title": "素材 port の契約表",
+  "sections": [
+    {
+      "heading": "検証対象",
+      "target": "CAD・GIS・3D・大規模データ・映像などの Editor が利用できる OEP の汎用 Host 素材 port。短編映画での Host 側の利用者は PaoBub の H1c。E1 の対象は契約の設計であり、実装と能力登録は後続工程で扱う。",
+      "baseline": {
+        "revision": "pin/process/1",
+        "referenceManifest": {
+          "revision": "d1e766eca32e66662f541ad44c46f05574923609",
+          "file": "refs/README.md"
+        },
+        "inputs": [
+          "工程定義の「範囲貸出と権限」「Host 側との合意」",
+          "共通契約 0003 @ 3ea50dec の C1・C3・C4・C5・C7",
+          "PaoBub の Host 設計 @ f3de7b8f の H1c §4・§11 と出力記録 §8.2",
+          "短編映画制作の OEP 設計 §3 A・C・E、§4",
+          "進め方の判断記録「工程ごとの確認担当と受け入れ」"
+        ],
+        "scope": "設計の検査には、この表の要件対応・規則・型・見本を用いる。共通契約と H1c の該当節、工程と OEP 設計の根拠は、要件ごとに証拠欄からたどれる。"
+      },
+      "responsibilities": [
+        {
+          "owner": "OEP",
+          "contract": "公開する型は AssetPort とその要求・応答。Host が結び付けた呼出主体のもとで、実行 ID と固定参照を使い、必要な範囲だけを読む。貸出応答の実行 ID・AS・範囲を要求と照合し、以後の読取りに Host が発行した原本識別を渡す。読取り応答の範囲と受信 bytes 数を照合する。拒否後は処理を止め、当該実行の中間データを破棄する。 この port が扱う範囲はメディア種別によらず原本の bytes を基準とし、用途固有の座標は各 Editor の拡張で扱う。"
+        },
+        {
+          "owner": "Host（PaoBub H1c）",
+          "contract": "Host は原本の置き場、AS と manifest、権限、原本の識別、貸出・保持、容量・掃除、実行の予約・受入・公開・receipt を所有する。OEP には認可された bytes と貸出に必要な値だけを渡す。PaoBub H1c は PC ローカルの原本とショットごとの Git manifest を管理し、そこから Project の素材一覧を組み立てる。"
+        }
+      ],
+      "rules": [
+        {
+          "target": "C1・C3 | AS と固定参照",
+          "contract": "AS は Host が採番し、Project 内で一意で、原本の SHA-256 と独立する。Host は projectId と source の artifact・version で実在する固定版を解決し、source.hash をその固定版自身の内容ハッシュと照合してから、assetId と指定された element・field で AS 記録を特定する。素材 manifest を指すとき、asset.sha256・byteLength・mediaType は manifest 内の AS 記録および Host の検証済み原本記録と照合する。mediaType は有効な MIME type の記録値を完全一致で照合する。原本自体を固定参照し SHA-256 で特定する場合に限り、固定版のハッシュと原本の SHA-256 は一致し得る。その場合も Host は指定された AS と検証済み原本の対応を照合する。固定版または AS を照合できなければ拒否する。新しい版は人または人が許可した操作が版を指定して明示的に採用し、古い固定版を保持する。"
+        },
+        {
+          "target": "C3 | closure と座標系",
+          "contract": "依存を推移的にたどり、固定参照・素材・利用条件の一覧を実行前に固定する。同一原本でも、実行に固定した版や利用条件と異なる AS 記録は受け入れない。参照の欠落・循環・一覧外・権限失効・ハッシュ不一致・照合不能は拒否する。固定参照の範囲を指定する場合は用途の座標系を明示し、その定義に従って半開区間を照合する。ByteRange は原本先頭を 0 とする bytes の座標で、固定参照に付く範囲とは独立に認可する。"
+        },
+        {
+          "target": "C3 | 映像・音声の時間範囲拡張",
+          "contract": "映像・音声の固定参照の拡張では、原本 PTS または sample index の座標に start < end の半開区間を付ける。start と end は safe integer とし、timebase の分子・分母と sampleRate は正の safe integer で原本の時間基準に一致させる。負の PTS は負の presentationOrigin を持つ原本の有効区間で許す。用途側が時間範囲と利用条件を照合し、Host は要求された bytes の区間全体を別途認可する。時間指定や時刻から求めた候補の bytes だけで読取りを許可しない。"
+        },
+        {
+          "target": "H1c | manifest と共有入力",
+          "contract": "Host はショットの作業単位の範囲をショットごとのファイルパスで定める。Project 全体の素材一覧は manifest から読み出し時に組み立てる。共有入力の固定版は Host が shared に記録し、作業単位の着手前と受入直前に pin の一致を確認する。OEP は Host が確定した固定参照と実行に結び付いた貸出を使う。"
+        },
+        {
+          "target": "C4 | 入庫と原本識別",
+          "contract": "入庫は一時領域へストリームで書き、全体の SHA-256 と実長を照合してから内容アドレスの場所に移し、変更不可の原本として確定する。不一致なら一時データを破棄する。H1c は入庫時に SHA-256・実長とファイル実体の識別を記録する。inode と mtime も記録し、同じ inode への上書きや mtime の復元を考慮して、それらだけで不変性を判定しない。確定済み原本や格納先の差し替えを一般利用者・Editor・Runner から禁止し、Host も確定済み実体へ上書きしない。originalId は入庫時の識別に結び付く貸出内の不透明な値で、ファイルパスや他 Project と照合できる物理キーを返さない。"
+        },
+        {
+          "target": "C4 | 貸出の発行",
+          "contract": "openLease は予約済みの実行 ID と、closure 内の AS・固定版・原本を Host の認証済み呼出主体と照合する。実行者・Project・目的・宛先と要求した全範囲の利用が認可されている場合のみ貸す。閲覧・公開・AI 送信の許可はそれぞれ照合する。取得前と非同期の取得後、発行直前に認可・期限・固定版を再確認し、途中取消時は貸出を返さない。expiresAt は Host が発行する Unix epoch ミリ秒の正の safe integer で、実行や権限の有効期限と Host の貸出上限を越えない。leaseId と originalId だけで権限は得られない。貸出期限だけが切れた場合、旧貸出での読取りを止め、同じ実行が未確定で現在の認可・固定版・原本・要求範囲を改めて照合できるときだけ、openLease で別の貸出を発行できる。失効や不一致で未受入になった実行は再開しない。"
+        },
+        {
+          "target": "C4 | 読取りと失効",
+          "contract": "Host は毎回、取得前と非同期の取得後・返却直前に、呼出主体、実行 ID、Project、AS、目的・宛先の権限、期限、貸出と originalId、固定参照、要求範囲、開いた原本の識別を照合する。実行に固定した採用中の版も C7 に従い再確認する。Host 時計の Unix epoch ミリ秒が expiresAt 未満の間だけ有効。取得中に検知した失効や AbortSignal で中断し、その呼出しの bytes を返さない。通信異常で完全な結果を受け取れない場合は、OEP は部分応答を破棄し、成功として扱わない。Host は異常・取消を検知した時点でその呼出しの読取りと作業資源を解放する。OEP は権限失効後の処理を止め、先に受け取った bytes に基づく出力も確定しない。公開・受入の直前にも C7 の再照合を行う。"
+        },
+        {
+          "target": "C4 | 範囲の境界と streaming",
+          "contract": "byteLength は非負の safe integer。要求範囲は safe integer で 0 ≤ start < endExclusive ≤ byteLength。空の原本は読める区間を持たない。readRange は貸出範囲に含まれ、かつ 0 < endExclusive − start ≤ maxReadBytes（Host が返す正の safe integer）の場合のみ許す。範囲を切り詰めず、正確な長さの Uint8Array を返す。順次の小さな読みで大きな原本を処理し、Host と OEP は、並行する取得・転送・未消費の bytes を含む保持量にそれぞれ上限を設け、上限を守れるまで追加の取得を待たせるか拒否する。H1c が HTTP Range に変換する場合の最終位置は endExclusive − 1。"
+        },
+        {
+          "target": "C4 | ハッシュ、変更検知、拒否",
+          "contract": "範囲 bytes のハッシュを全体のハッシュとして扱わない。全体照合は入庫時・変更検知時・定期点検で行う。H1c は一回の範囲読取りを同じ開いたファイル実体から行い、取得前と取得後・返却直前に、その実体と格納先の対応が入庫記録と一致することを照合する。途中でパスを開き直した実体へ切り替えない。上書き、mtime の復元を伴う変更、開いた後の差し替えを検知した場合は対象を隔離し、その呼出しの bytes を捨て、影響する貸出を止める。不変性を保証できない場合も返さない。ハッシュ、長さ・種別、原本識別の不一致はそれぞれ hash-mismatch、metadata-mismatch、original-mismatch。固定版の取り違えは invalid-reference、固定版自体のハッシュ不一致は hash-mismatch とする。正しい原本や完全な範囲を確認できないときは unverifiable とし、proxy・キャッシュ・ローカルパスに切り替えない。"
+        },
+        {
+          "target": "C4 | 容量と Project の隔離",
+          "contract": "入庫の前に、組織の物理容量と Project の論理容量を別々に、同時入庫と競合しない形で予約する。H1c は実際の物理使用量を内部で重複排除して数える。入庫の可否は、他 Project の状態から独立した Project ごとの物理容量枠と論理上限で決める。物理容量枠は組織の利用可能な物理容量内で確保し、保持済みと予約中の bytes を重複排除の節約分を引かずに見積もる。入庫中の一時領域も見込む。論理量はその Project が参照する素材に従って計上する。取消・失敗・期限切れは予約を解放する。Project に見せる予約量・可否・エラー・使用量と残量・応答時間は他 Project の重複の有無で変えない。入庫時は重複の有無にかかわらず全量を受けて照合する。権限のない呼出しには access-denied を返し、失効や原本の詳細な理由は開示が許された呼出主体に限る。"
+        },
+        {
+          "target": "C4・C7 | 保持と掃除",
+          "contract": "固定版、受入待ち、共有を含む下書き、未採用 TK、履歴の pin、出力、実行中の貸出から参照される原本を保持する。予約した closure の保持用貸出は、公開と受入が確定するか失敗が確定するまで続き、範囲読取りの期限で解除しない。掃除は参照を照合できないときに止まる。削除直前の参照・受入待ち・保持予約・入庫予約の再確認と削除を、同じ原本に対する入庫・受入・保持の確定と競合させない。先に予約が成立した原本は削除せず、先に削除された原本は再照合で実体を確認するまで参照を確定しない。proxy・波形・縮小画像は再生成可能なキャッシュとして扱う。"
+        },
+        {
+          "target": "C7 | 予約・再確認・公開順",
+          "contract": "入力を検証してから、実行 ID に固定対象、closure、実行者、目的、宛先、recipe を結び付けて原本の保持を予約する。開始時、非同期取得の後、公開と受入の直前に認可と採用中の版を再確認する。不一致は未受入。公開の順は bytes の保存と照合 → Git の候補コミット → DB の参照確定 → 受入・公開。Host は既存の受入の入口で manifest と原本を照合し、closure の欠落も検査する。各段を実行 ID で記録し、再起動時に記録からやり直すか取り消す。途中の状態は未公開として扱う。"
+        },
+        {
+          "target": "C7 | 拒否と receipt の再送",
+          "contract": "予約前に拒否した入力では実行 ID・部分出力を含む出力・receipt・保持用貸出を作らず、原本と native を変えない。予約後の失敗・取消・権限失効は未受入の receipt に記録する。再送時に Host は認証済み呼出主体を記録された実行者または明示的に開示を許された主体と照合し、実行の存在を明かす前に現在の開示権限を確認する。開示可能な要求について実行 ID と予約時の全入力の一致を照合する。入力の照合結果を開示できる主体には不一致を run-input-mismatch で返し、その他の主体には access-denied を返す。実行中なら既存の実行の確定を待ち、待機後も返却直前に認可を確認する。全項目を現在開示できる主体への同一入力の再送には確定済みの同じ receipt を返す。権限失効等で実行 ID と確定状態だけを開示できる場合はその情報だけを返し、それも許されない場合は access-denied とする。保存済み receipt は書き換えず、失敗確定後の再送では実行も公開も再開しない。予約・再送・受入の型は Host の境界に属する。"
+        },
+        {
+          "target": "C5・C7 | 独立検証と受入",
+          "contract": "Host は出力を accepted にする前に、実行 ID、closure、目的・宛先・実行者、recipe、保存した実 bytes の SHA-256 と実長を、同じ出力に対する独立検証の receipt に結び付けて保存する。C5 を適用する出力では、制作側と独立した実装で実 bytes を調べ、必要な検証行の実装・版・設定と結果を記録する。検証 receipt の欠落・別出力との取り違え・受入条件を満たさない結果は未受入とし、公開しない。RunReceipt の受入応答が簡略でもこの結合は Host が保持する。"
+        }
+      ],
+      "types": [
+        "type Sha256 = string; // 小文字の16進64桁",
+        "// JSONの見本では Uint8Array を0〜255の整数の配列で表す。",
+        "type ByteRange = Readonly<{ start: number; endExclusive: number }>;",
+        "type SourceRange = Readonly<{ space: string; start: number; end: number }>;",
+        "type FixedRef = Readonly<{ artifact: string; version: string; hash: string; element?: string }>;",
+        "type AssetSourceRef = FixedRef & Readonly<{ hash: Sha256; field?: string; range?: SourceRange }>;",
+        "type AssetRef = Readonly<{",
+        "  projectId: string; assetId: string; sha256: Sha256; byteLength: number;",
+        "  mediaType: string; source: AssetSourceRef;",
+        "}>;",
+        "type LeaseRequest = Readonly<{ runId: string; asset: AssetRef; range: ByteRange }>;",
+        "type AssetLease = Readonly<{",
+        "  leaseId: string; runId: string; originalId: string; asset: AssetRef;",
+        "  range: ByteRange; expiresAt: number; maxReadBytes: number;",
+        "}>;",
+        "type RangeReadRequest = Readonly<{",
+        "  runId: string; leaseId: string; originalId: string; range: ByteRange;",
+        "}>;",
+        "type AssetPortError =",
+        "  | 'access-denied' | 'lease-expired' | 'authorization-revoked' | 'cancelled'",
+        "  | 'range-out-of-bounds' | 'invalid-reference' | 'hash-mismatch' | 'metadata-mismatch'",
+        "  | 'original-mismatch' | 'unverifiable';",
+        "type PortRejection = Readonly<{ status: 'rejected'; code: AssetPortError }>;",
+        "type LeaseResult = Readonly<{ status: 'granted'; lease: AssetLease }> | PortRejection;",
+        "type RangeReadResult = Readonly<{",
+        "  status: 'read'; range: ByteRange; bytes: Uint8Array;",
+        "}> | PortRejection;",
+        "interface AssetPort {",
+        "  openLease(request: LeaseRequest, signal: AbortSignal): Promise<LeaseResult>;",
+        "  readRange(request: RangeReadRequest, signal: AbortSignal): Promise<RangeReadResult>;",
+        "}",
+        "",
+        "type RunReservation = Readonly<{",
+        "  projectId: string; runId: string; target: FixedRef; closurePin: string;",
+        "  assets: readonly AssetRef[]; actorId: string; purpose: string; destinationId: string; recipePin: string;",
+        "}>;",
+        "type RunFailure = AssetPortError | 'version-changed' | 'publication-failed' | 'verification-failed';",
+        "type RunReceipt = Readonly<",
+        "  | { status: 'accepted'; runId: string; outputSha256: Sha256; outputByteLength: number }",
+        "  | { status: 'unaccepted'; runId: string; code: RunFailure }",
+        ">;",
+        "// 再送の呼出主体と inputPin は Host が認証済みの要求と全入力から確定する。",
+        "type ReceiptReplayRequest = Readonly<{ runId: string; inputPin: string }>;",
+        "type ReceiptReplayResult = Readonly<",
+        "  | RunReceipt",
+        "  | { status: 'status-only'; runId: string; runStatus: RunReceipt['status'] }",
+        "  | { status: 'rejected'; code: 'access-denied' | 'run-input-mismatch' }",
+        ">;",
+        "type AdmissionRejection = Readonly<{",
+        "  status: 'rejected-before-reservation'; code: 'invalid-reference' | 'range-out-of-bounds' | 'access-denied' | 'quota-exceeded';",
+        "}>;",
+        "",
+        "// 映像・音声の固定参照の拡張。AssetPort の引数と戻り値は共通型のまま。",
+        "type SourceMediaRange = Readonly<",
+        "  | { space: 'source-media'; unit: 'pts'; start: number; end: number;",
+        "      timebase: { numerator: number; denominator: number } }",
+        "  | { space: 'source-media'; unit: 'sample'; start: number; end: number; sampleRate: number }",
+        ">;",
+        "type FilmAssetSourceRef = AssetSourceRef & Readonly<{ range?: SourceMediaRange }>;",
+        "type FilmLeaseRequest = LeaseRequest & Readonly<{",
+        "  asset: AssetRef & Readonly<{ source: FilmAssetSourceRef }>;",
+        "}>;"
+      ]
+    },
+    {
+      "heading": "証拠と結果",
+      "requirements": [
+        {
+          "target": "0003 C1 | 素材の同一性",
+          "requirement": "Project の manifest が AS を管理する。同一の原本を指していても、由来や利用条件の異なる素材には別の AS を割り当てられる。AS の認可はそれぞれ独立する。",
+          "contractTargets": ["C1・C3 | AS と固定参照", "C4 | 容量と Project の隔離"],
+          "types": ["AssetRef"],
+          "cases": ["正常・貸出", "拒否・同じ bytes の別 AS"],
+          "localEvidence": ["0003 の AS", "H1c のストアと manifest", "工程の設計検査"]
+        },
+        {
+          "target": "0003 C3 | 固定版と依存",
+          "requirement": "参照には成果物、既存の固定版、内容のハッシュと、必要に応じて要素・欄・座標系つき半開区間を含める。採用版は明示して切り替える。推移的な依存一覧を実行に固定し、欠落・循環・一覧外・失効・ハッシュ不一致を拒否する。 manifest の版と内容を検証してから、そこに記録した AS の原本ハッシュ・実長・種別を照合する。",
+          "contractTargets": ["C1・C3 | AS と固定参照", "C3 | closure と座標系"],
+          "types": ["FixedRef", "AssetSourceRef", "SourceRange", "RunReservation"],
+          "cases": ["正常・貸出", "拒否・固定版を照合できない", "拒否・ハッシュが違う", "拒否・同じ原本を指す別の manifest 版", "拒否・固定版の内容ハッシュが違う"],
+          "localEvidence": ["0003 の固定版参照", "OEP の参照と範囲貸出"]
+        },
+        {
+          "target": "0003 C4 | 不変原本と少量の読取り",
+          "requirement": "Host が入庫をストリームで受けて全体を照合し、検証済みの不変原本を保管する。全体の照合は入庫・変更検知・定期点検で行う。OEP にはその原本の認可済み区間だけを貸す。原本照合に失敗した範囲のデータは渡さない。 H1c は同じ開いた実体で読み、取得の前後で入庫時の実体と照合し、書込みを制限し、変更を検知した原本を隔離する。",
+          "contractTargets": ["C4 | 入庫と原本識別", "C4 | 範囲の境界と streaming", "C4 | ハッシュ、変更検知、拒否"],
+          "types": ["AssetRef", "ByteRange", "AssetLease", "RangeReadRequest", "RangeReadResult"],
+          "cases": ["正常・大きい原本の末尾", "拒否・範囲外", "拒否・原本のすり替わり", "拒否・長さが違う", "拒否・短い取得を照合できない", "拒否・開いた後の差し替え", "拒否・mtime を戻した上書き"],
+          "localEvidence": ["0003 の素材保存", "H1c のストアと manifest", "工程の設計検査", "OEP の参照と範囲貸出"]
+        },
+        {
+          "target": "0003 C4 | 権限と Project の隔離",
+          "requirement": "Host は読み始めと渡す直前に、実行・貸出・原本・AS・目的と宛先・期限・範囲を検査する。閲覧、公開、AI 送信を個別に認可し、取得中の失効で停止する。権限外の Project の素材や、同じ原本の有無を知らせない。",
+          "contractTargets": ["C4 | 貸出の発行", "C4 | 読取りと失効", "C4 | 容量と Project の隔離"],
+          "types": ["LeaseRequest", "AssetLease", "RangeReadRequest", "PortRejection"],
+          "cases": ["正常・連続読み②", "拒否・権限のない主体の範囲読み", "拒否・実行をまたいだ貸出の再利用", "拒否・期限の境界", "拒否・取得途中の権限失効", "拒否・Project を越えた探索"],
+          "localEvidence": ["0003 の素材保存", "H1c の負例", "工程の設計検査", "OEP の参照と範囲貸出"]
+        },
+        {
+          "target": "0003 C4 | 容量と保持",
+          "requirement": "物理容量と論理容量を別に予約し、他 Project に同じ bytes があっても予約・拒否・表示は同じとする。保持中の原本は削除せず、削除直前に入庫・受入・保持予約と競合しても参照と予約を守る。",
+          "contractTargets": ["C4 | 容量と Project の隔離", "C4・C7 | 保持と掃除"],
+          "types": ["AdmissionRejection", "RunReservation"],
+          "cases": ["容量予約の拒否", "予約後の失効と再送", "拒否・他 Project の重複で容量上限をすり抜ける入庫"],
+          "localEvidence": ["0003 の素材保存", "H1c のストアと manifest", "H1c の受入・保持・依存"]
+        },
+        {
+          "target": "0003 C7 | 予約と再照合",
+          "requirement": "固定した対象・依存一覧・実行者・目的・宛先・recipe を実行に結び付け、最終結果が確定するまで素材を保持する。開始、非同期取得後、公開直前、受入直前のすべてで、認可と採用版の一致が必要。",
+          "contractTargets": ["C4 | 読取りと失効", "C4・C7 | 保持と掃除", "C7 | 予約・再確認・公開順"],
+          "types": ["RunReservation", "RunReceipt"],
+          "cases": ["拒否・取得途中の権限失効", "公開直前の固定版変更"],
+          "localEvidence": ["0003 の実行と公開", "H1c の受入・保持・依存", "OEP の参照と範囲貸出"]
+        },
+        {
+          "target": "0003 C7 | 受入順と再送",
+          "requirement": "原本または出力の bytes を照合して保存し、Git の候補を作り、DB の参照を確定してから受け入れ、公開する。途中で中断した場合は同じ実行から復旧または取消する。予約前の入力拒否は副作用を残さず、予約後の失敗は未受入の receipt を確定する。再送では呼出主体・現在の開示権限・全入力を照合する。保存済み receipt を書き換えず、許可された情報だけを返す。",
+          "contractTargets": ["C7 | 予約・再確認・公開順", "C7 | 拒否と receipt の再送"],
+          "types": ["RunReceipt", "AdmissionRejection", "ReceiptReplayRequest", "ReceiptReplayResult"],
+          "cases": ["予約前の拒否", "公開直前の固定版変更", "予約後の失効と再送", "公開の確定と再送", "拒否・別の主体による receipt の再送", "再送・権限失効後の状態だけの開示", "拒否・権限失効後の receipt の再送", "拒否・同じ実行 ID の異なる入力"],
+          "localEvidence": ["0003 の実行と公開", "H1c の受入・保持・依存", "OEP の拒否と再送"]
+        },
+        {
+          "target": "PaoBub H1c | 原本と manifest",
+          "requirement": "Host は PC 内で原本を保持し、入庫のときにハッシュ・実長と inode・mtime を記録する。同じ開いたファイル実体を取得の前後で記録と照合し、外部の書込みを制限して変更された原本を隔離する。ショットごとの Git manifest、そこからの一覧の組み立て、共有入力の pin は Host が管理する。OEP は固定参照・貸出・範囲の契約を通じて利用する。",
+          "contractTargets": ["C1・C3 | AS と固定参照", "H1c | manifest と共有入力", "C4 | 入庫と原本識別", "C4 | 貸出の発行", "C4 | 読取りと失効", "C4 | 範囲の境界と streaming", "C4 | ハッシュ、変更検知、拒否"],
+          "types": ["AssetRef", "AssetPort", "AssetLease", "RangeReadRequest"],
+          "cases": ["正常・貸出", "正常・連続読み①", "拒否・原本のすり替わり", "拒否・メタデータが違う", "拒否・開いた後の差し替え", "拒否・mtime を戻した上書き"],
+          "localEvidence": ["H1c のストアと manifest", "H1c の負例", "工程の設計検査", "OEP と H1c の境界"]
+        },
+        {
+          "target": "PaoBub H1c | 受入と実装の順",
+          "requirement": "Host が保持・掃除と受入の順序を管理し、既存の受入の入口で manifest と原本の一致、固定した依存の欠落を検査する。E1 の固定版を両担当が合意した後、PaoBub が H1c を実装する。",
+          "contractTargets": ["C4・C7 | 保持と掃除", "C7 | 予約・再確認・公開順", "C7 | 拒否と receipt の再送"],
+          "types": ["RunReservation", "RunReceipt"],
+          "cases": ["公開直前の固定版変更", "公開の確定と再送"],
+          "localEvidence": ["H1c の受入・保持・依存", "OEP と H1c の境界", "工程の Host 合意", "採用と登録の判断"]
+        },
+        {
+          "target": "0003 C3・C4 | 用途固有の範囲と bytes",
+          "requirement": "汎用の範囲貸出は bytes の座標を使う。映像・音声の時間範囲を許可しても bytes の区間は個別に認可する。",
+          "contractTargets": ["C3 | 映像・音声の時間範囲拡張", "C4 | 貸出の発行"],
+          "types": ["AssetPort", "ByteRange", "FilmAssetSourceRef", "FilmLeaseRequest"],
+          "cases": ["正常・大きい原本の貸出", "拒否・時間範囲は許可済みで bytes は権限外"],
+          "localEvidence": ["0003 の固定版参照", "0003 の素材保存", "OEP の参照と範囲貸出"]
+        },
+        {
+          "target": "0003 C5・C7 | 受入と独立検証の結合",
+          "requirement": "accepted は保存した実 bytes と一致する、実行に結び付いた独立検証の receipt を必要とする。",
+          "contractTargets": ["C5・C7 | 独立検証と受入", "C7 | 予約・再確認・公開順"],
+          "types": ["RunReservation", "RunReceipt"],
+          "cases": ["公開の確定と再送", "拒否・独立検証の receipt が別出力を指す"],
+          "localEvidence": ["0003 の出力と独立検証", "0003 の実行と公開", "PaoBub の出力記録"]
+        }
+      ],
+      "evidence": [
+        {
+          "id": "0003 の AS",
+          "revision": "d1e766eca32e66662f541ad44c46f05574923609",
+          "file": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "sections": "C1 安定ID",
+          "covers": "AS の Project 内での一意性、manifest の所有、同じ bytes を参照する AS の区別。",
+          "markers": ["bytes の同一性（SHA-256）と AS の同一性を分ける"]
+        },
+        {
+          "id": "0003 の固定版参照",
+          "revision": "d1e766eca32e66662f541ad44c46f05574923609",
+          "file": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "sections": "C3 固定版の参照",
+          "covers": "実在する固定版、ハッシュ、要素と欄、座標系つきの半開区間、依存の closure、明示の採用。",
+          "markers": ["{ artifact, version, hash, element?, field?, range?: { space, start, end } }", "依存の closure", "古い固定版は残す"]
+        },
+        {
+          "id": "0003 の素材保存",
+          "revision": "d1e766eca32e66662f541ad44c46f05574923609",
+          "file": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "sections": "C4 素材の保存",
+          "covers": "ストリーム入庫と不変原本、取得ごとの原本・AS・権限・範囲・期限の照合、Project 間の非開示、保持と掃除、独立した容量予約。",
+          "markers": ["各読み出しを「同じ原本（入庫時の識別）・AS・権限・範囲・期限つきの貸し出し」に結びつける", "権限が切れたら途中でも止める", "重複の検出を通じた漏えいを起こさない", "削除の直前にもう一度照合する", "物理量（組織の置き場）と論理量（Project の上限）を分けて数える"]
+        },
+        {
+          "id": "0003 の実行と公開",
+          "revision": "d1e766eca32e66662f541ad44c46f05574923609",
+          "file": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "sections": "C7 実行と公開の不変条件（競合と中断）",
+          "covers": "実行と依存の予約、保持用貸出、照合の時点と公開手順、再送、予約前拒否と予約後失敗の区別。",
+          "markers": ["保持の貸し出し", "開始時、非同期の取得の後、出力の公開と受入の直前", "bytes の保存と照合 → Git の候補の commit → DB の参照の確定 → 受入・公開", "同じ実行 ID の再送は同じ receipt", "実行 ID・出力・receipt を作らず"]
+        },
+        {
+          "id": "H1c のストアと manifest",
+          "revision": "d1e766eca32e66662f541ad44c46f05574923609",
+          "file": "refs/paobub@f3de7b8f__docs__design__film-production-host.md",
+          "sections": "4.1 bytes の置き場（ストリームと範囲読み）／4.2 Git の manifest（ショットごとの別ファイル）",
+          "covers": "PC ローカルの Host ストア、HTTP Range 相当の読取り、入庫時のファイル識別、容量と重複を漏らさない応答、ショットごとの manifest と共有入力の pin。",
+          "markers": ["置き場は手元の PaoBub のデータのフォルダー", "SHA-256・長さ・inode と mtime の記録", "入庫は常に全部を受け取り", "ショットごとに別のファイル", "ショットごとの manifest からの**射影**", "その固定版の pin が同じかを照合する"]
+        },
+        {
+          "id": "H1c の受入・保持・依存",
+          "revision": "d1e766eca32e66662f541ad44c46f05574923609",
+          "file": "refs/paobub@f3de7b8f__docs__design__film-production-host.md",
+          "sections": "4.3 保存から受入までの不変条件（0003 の C7）／4.4 保持と掃除／11. 開発単位と依存",
+          "covers": "既存の受入経路と復旧、参照と入庫予約を掃除直前に調べる責務、H1c の E1 への依存。",
+          "markers": ["既存の受入（`accept.ts`）の上で行う", "manifest の hash と置き場の照合、closure の欠落", "入庫の予約がある鍵は消さない", "H1c（OEP E1 の契約が決まった後）"]
+        },
+        {
+          "id": "H1c の負例",
+          "revision": "d1e766eca32e66662f541ad44c46f05574923609",
+          "file": "refs/paobub@f3de7b8f__docs__design__film-production-host.md",
+          "sections": "4.5 負例の試験",
+          "covers": "H1c の原本の変更、ハッシュ不一致、権限のない範囲読み、期限切れ、Project 間の重複探索に関する負例。",
+          "markers": ["宣言と違う hash", "変えないはずのファイルが外から変えられた", "権限の無い人の範囲読み", "期限切れの貸し出し", "別 Project の同じ bytes を探る入庫"]
+        },
+        {
+          "id": "工程の設計検査",
+          "revision": "pin/process/1",
+          "file": "definition/process-map.workflow.json",
+          "items": ["e1-contract.check-1"],
+          "covers": "範囲貸出と権限の検査。AS の識別子・SHA-256・byteLength・mediaType、入庫時の原本識別、範囲、実行 ID、期限、読取りごとの認可、途中失効と不一致時の拒否、公開 API と Host の置き場の責務分担。",
+          "contractTargets": ["C1・C3 | AS と固定参照", "C4 | 入庫と原本識別", "C4 | 貸出の発行", "C4 | 読取りと失効", "C4 | ハッシュ、変更検知、拒否", "C4 | 範囲の境界と streaming"],
+          "cases": ["正常・貸出", "拒否・同じ bytes の別 AS", "拒否・期限の境界", "拒否・取得途中の権限失効", "拒否・原本のすり替わり", "拒否・ハッシュが違う", "拒否・メタデータが違う", "拒否・長さが違う", "拒否・範囲外", "拒否・短い取得を照合できない"],
+          "markers": ["「範囲貸出と権限」", "入庫時の原本識別"]
+        },
+        {
+          "id": "OEP の参照と範囲貸出",
+          "revision": "pin/process/1",
+          "file": "product/docs/film-production/README.md",
+          "sections": "§3 C の C3 行と「C の試験」、§3 E の E1 行",
+          "covers": "固定した依存一覧の照合、権限失効と照合不能時の拒否、Host が所有する原本の範囲貸出、大きな原本の全量読取りの回避、同じ試験を使った二つの Host の検査。",
+          "contractTargets": ["C3 | closure と座標系", "C4 | 読取りと失効", "C4 | 範囲の境界と streaming", "C4 | ハッシュ、変更検知、拒否"],
+          "cases": ["正常・連続読み①", "正常・連続読み②", "正常・大きい原本の末尾", "拒否・範囲外", "拒否・固定版を照合できない", "拒否・短い取得を照合できない"],
+          "markers": ["### E：Host 契約", "Host が AS の SHA-256・byteLength・mediaType", "非同期の取得の後に版が変わっていたら止まる"]
+        },
+        {
+          "id": "OEP の拒否と再送",
+          "revision": "pin/process/1",
+          "file": "product/docs/film-production/README.md",
+          "sections": "§3 A「A2 の受入と Q2」の予約前拒否の段落と「A5 の受入」",
+          "covers": "予約前は実行 ID・partial を含む出力・receipt を作らず、原本と native を変更しない。予約後の失敗は未受入として記録し、同じ実行 ID の再送で同じ receipt を返す。",
+          "contractTargets": ["C7 | 拒否と receipt の再送"],
+          "cases": ["予約前の拒否", "予約後の失効と再送", "公開の確定と再送"],
+          "markers": ["予約の前の入力の検証", "同じ実行 ID の再送で同じ receipt"]
+        },
+        {
+          "id": "OEP と H1c の境界",
+          "revision": "pin/process/1",
+          "file": "product/docs/film-production/README.md",
+          "sections": "§2 の File-backed storage 行、§3 E の E1 行、§4",
+          "covers": "PaoBub が原本の置き場を持ち、OEP に素材の範囲を貸す。E1 契約は H1c の前提。",
+          "responsibilities": ["OEP", "Host（PaoBub H1c）"],
+          "markers": ["PaoBub が置き場を持つ", "E1 の契約は PaoBub の H1c の前提"]
+        },
+        {
+          "id": "工程の Host 合意",
+          "revision": "pin/process/1",
+          "file": "definition/process-map.workflow.json",
+          "items": ["e1-contract.check-2"],
+          "covers": "OEP と PaoBub の契約担当が固定版に合意し、受入後に PaoBub が H1c を実装する。",
+          "responsibilities": ["OEP", "Host（PaoBub H1c）"],
+          "markers": ["「Host 側との合意」", "H1c の実装は PaoBub が担う"]
+        },
+        {
+          "id": "採用と登録の判断",
+          "revision": "pin/process/1",
+          "file": "trace/decisions/process-1.md",
+          "sections": "工程ごとの確認担当と受け入れ",
+          "covers": "設計の検査と人による採用判断、E1 の固定版に合意する担当、実装受入と能力登録の条件。",
+          "markers": ["工程ごとの確認担当と受け入れ", "E1 素材 port の契約は OEP と PaoBub の契約担当が固定版に合意する"]
+        },
+        {
+          "id": "0003 の出力と独立検証",
+          "revision": "d1e766eca32e66662f541ad44c46f05574923609",
+          "file": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "sections": "C5 出力と検証",
+          "covers": "実行と実出力を独立検証の receipt に結び、検証行の実装・版・設定と結果を固定する。",
+          "markers": ["実 bytes の SHA-256・検証の receipt", "検証は出力の実 bytes だけを入力", "行ごとに実装・版・設定を pin し"]
+        },
+        {
+          "id": "PaoBub の出力記録",
+          "revision": "d1e766eca32e66662f541ad44c46f05574923609",
+          "file": "refs/paobub@f3de7b8f__docs__design__film-production-host.md",
+          "sections": "8.2 記録（EX）と結びつけ",
+          "covers": "出力の SHA-256 と独立検証の receipt を実行に結び付け、検証を通らない出力を受け入れない。",
+          "markers": ["出力の SHA-256・C5 の独立した検証の receipt", "検証が通らない出力は受入・応募に使えない"]
+        }
+      ],
+      "environment": "要件・固定版の根拠・型・見本データによる設計検査。つながりを指定した例を除き、各例の Host 状態は独立する。応答と状態遷移は契約上の期待値。 固定版の見本には manifest の記録を含め、その JSON を UTF-8 にした内容の SHA-256 を照合する。これは見本の内容表現であり、Host の manifest の保存形式は Host が定める。",
+      "results": [
+        {
+          "target": "要件への対応と固定版の根拠、公開 API と Host 境界の型、正常・拒否の見本データ（改定前）",
+          "result": "PASS",
+          "reason": "共通契約と H1c の写しが固定版の一覧の SHA-256 と一致し、引用した記述が指定の節にあった。要件から根拠・規則・型・見本をたどれた。厳密モードで正常・負例の入出力を照合し、原本識別の欠落、拒否応答への bytes、予約前拒否への実行 ID を拒否することを検査した。合成原本の SHA-256 と長さ、読取り範囲と bytes、範囲外とメタデータ不一致の見本の整合も検査した。",
+          "record": {
+            "status": "PASS",
+            "inputDigest": "afab091a8be9145d6d4797b02b7663ad5679c432ca0c73e78acf1681f68fb18d",
+            "node": "22.23.5",
+            "tsc": "6.0.2",
+            "requirements": 9,
+            "evidence": 13,
+            "typedExamples": 26,
+            "typeRejections": 3,
+            "revision": "ed298b50f2be290d4fe299944ec588b09fe04cb4"
+          }
+        },
+        {
+          "target": "改定後の固定版との照合、公開 API と Host 境界の型、正常・拒否の見本データ",
+          "result": "PASS",
+          "reason": "固定版の写しの SHA-256 と根拠の記述、要件から規則・型・見本への参照、厳密モードでの入出力の型を照合した。合成 manifest の内容ハッシュを原本の SHA-256 と別に計算し、同じ原本を指して利用条件だけが違う二つの版を区別できる見本であることを検査した。範囲と受信 bytes の整合、状態だけの再送応答に出力情報を含められないこと、読み取りに時間座標を渡せないことも検査した。",
+          "record": {
+            "status": "PASS",
+            "inputDigest": "e3c4c88498cabfd536bdee53f7e5326a3a6b62d59d1cf8330b41e774ad3a90a4",
+            "node": "22.23.5",
+            "tsc": "6.0.2",
+            "requirements": 11,
+            "evidence": 15,
+            "typedExamples": 37,
+            "typeRejections": 6
+          }
+        },
+        {
+          "target": "Playground の参照 Host と独立 Host の実動作",
+          "result": "未実施",
+          "reason": "権限失効・再送・GC・容量予約を含め、表の見本と後続の試験項目は期待結果を示す。OEP の E1 実装と PaoBub H1c で実動作を判定する。"
+        }
+      ],
+      "implementationTests": [
+        {
+          "target": "openLease と readRange の途中取消・通信異常",
+          "owners": ["OEP E1 実装", "PaoBub H1c"],
+          "status": "未実施",
+          "exercise": "貸出の取得中・応答前と、範囲 bytes の取得中・転送中に、それぞれ取消と通信切断を注入する。",
+          "expected": "OEP は貸出や部分 bytes を成功扱いしない。Host は検知後に処理と一時資源を解放し、送達できなかった貸出は再利用されず期限までに解放される。取消された実行を受入・公開しない。"
+        },
+        {
+          "target": "同時範囲読みの保持量",
+          "owners": ["OEP E1 実装", "PaoBub H1c"],
+          "status": "未実施",
+          "exercise": "原本全量が複数 GB のケースで複数の範囲読みを同時に出し、消費側を遅らせ、取消や通信異常でもバッファを観測する。",
+          "expected": "Host と OEP の取得・転送・未消費分のピークは、それぞれに設定した上限内に収まる。上限到達時は取得を待たせるか拒否し、原本全量を保持しない。"
+        },
+        {
+          "target": "長時間レンダリング中の期限切れと再発行",
+          "owners": ["OEP E1 実装", "PaoBub H1c"],
+          "status": "未実施",
+          "exercise": "取得の開始前と途中に期限へ達する。許可が続く実行と、権限・原本・固定版のいずれかが合わなくなった実行で openLease を再度呼ぶ。",
+          "expected": "期限を過ぎた旧貸出で bytes を渡さない。保持予約は実行確定まで継続する。一致する未確定の実行だけに別の貸出を発行し、不一致は未受入とする。"
+        },
+        {
+          "target": "原本の時間範囲と bytes の認可範囲",
+          "owners": ["OEP E1 実装", "PaoBub H1c"],
+          "status": "未実施",
+          "exercise": "PTS または sample index の許可区間と bytes の認可区間を独立に設定し、片方だけ範囲外となる要求をそれぞれ試す。",
+          "expected": "用途固有の時間制限は拡張で照合し、Host は時間の許可を理由に bytes の権限外を返さない。時間拡張を使わない Editor も同じ bytes API を利用できる。"
+        },
+        {
+          "target": "GC と入庫・受入・保持予約の競合",
+          "owners": ["PaoBub H1c"],
+          "status": "未実施",
+          "exercise": "GC の候補列挙後から削除直前までの間に、同一原本の入庫予約、受入待ちまたは参照確定、実行の保持予約をそれぞれ競合させる。中断と再起動も試す。",
+          "expected": "有効な参照・予約のある原本を消さず、照合できなければ GC を止める。削除が先に確定した場合は、入庫と実体の再照合を経るまで受入や参照を確定しない。"
+        },
+        {
+          "target": "固定版・原本・receipt・容量の境界",
+          "owners": ["OEP E1 実装", "PaoBub H1c"],
+          "status": "未実施",
+          "exercise": "固定版の取り違え、原本の差し替えと mtime を復元した上書き、開示権限変更と照合待ち中の失効、重複の有無だけが違う状態での上限付近の予約を実 Host で再現する。",
+          "expected": "版や原本を取り違えず、変化した原本を隔離する。再送で現在の権限を超える情報を開示せず、容量の予約・可否・表示から別 Project の重複が分からない。"
+        }
+      ],
+      "verification": {
+        "requirements": "作業場所の直下で Git・Node.js 22・TypeScript（tsc）を使用する。Bash の pipefail を有効にして実行する。再実行で出る inputDigest は設計・要件対応・根拠・検査手順・見本・後続の試験項目の内容を識別する。",
+        "command": "node -p 'require(\"./docs/asset-port-contract.json\").sections.find(section => section.verification).verification.script.join(\"\\n\")' | node",
+        "script": [
+          "const assert = require('node:assert/strict');",
+          "const { execFileSync } = require('node:child_process');",
+          "const { createHash } = require('node:crypto');",
+          "const { mkdtempSync, rmSync, writeFileSync } = require('node:fs');",
+          "const { tmpdir } = require('node:os');",
+          "const { join } = require('node:path');",
+          "const { sections } = require(join(process.cwd(), 'docs/asset-port-contract.json'));",
+          "const [design, report] = sections;",
+          "const { types, baseline, rules, responsibilities } = design;",
+          "const { requirements, evidence, verification, cases, manifestFixtures, implementationTests } = report;",
+          "",
+          "const caseIds = new Set(cases.map(({ id }) => id));",
+          "const ruleTargets = new Set(rules.map(({ target }) => target));",
+          "const owners = new Set(responsibilities.map(({ owner }) => owner));",
+          "const typeNames = new Set(types.flatMap(line => {",
+          "  const declaration = /^(?:type|interface) (\\w+)/.exec(line);",
+          "  return declaration ? [declaration[1]] : [];",
+          "}));",
+          "const evidenceIds = new Set(evidence.map(({ id }) => id));",
+          "assert.equal(caseIds.size, cases.length);",
+          "assert.equal(evidenceIds.size, evidence.length);",
+          "function assertLinks(names, targets, label) {",
+          "  for (const name of names) assert(targets.has(name), label + ': ' + name);",
+          "}",
+          "for (const row of requirements) {",
+          "  assertLinks(row.contractTargets, ruleTargets, row.target);",
+          "  assertLinks(row.types, typeNames, row.target);",
+          "  assertLinks(row.cases, caseIds, row.target);",
+          "  assertLinks(row.localEvidence, evidenceIds, row.target);",
+          "}",
+          "",
+          "function gitFile({ revision, file }) {",
+          "  return execFileSync('git', ['show', revision + ':' + file]);",
+          "}",
+          "const manifest = gitFile(baseline.referenceManifest).toString('utf8');",
+          "const referenceHashes = new Map(Array.from(",
+          "  manifest.matchAll(/^([a-f0-9]{64}) {2}(\\S+)$/gm),",
+          "  ([, hash, filename]) => ['refs/' + filename, hash],",
+          "));",
+          "",
+          "function markdownSections(text, titles) {",
+          "  const headings = [...text.matchAll(/^(#{1,6}) +(.+)$/gm)];",
+          "  return titles.split('／').map(title => {",
+          "    const index = headings.findIndex(heading => heading[2] === title);",
+          "    assert(index >= 0, title);",
+          "    const heading = headings[index];",
+          "    const next = headings.slice(index + 1).find(item => item[1].length <= heading[1].length);",
+          "    return text.slice(heading.index, next?.index);",
+          "  }).join('\\n');",
+          "}",
+          "",
+          "for (const source of evidence) {",
+          "  const isReference = source.file.startsWith('refs/');",
+          "  assert.equal(source.revision, isReference ? baseline.referenceManifest.revision : baseline.revision, source.id);",
+          "  const bytes = gitFile(source);",
+          "  const text = bytes.toString('utf8');",
+          "  let section = text;",
+          "  if (isReference) {",
+          "    assert.equal(createHash('sha256').update(bytes).digest('hex'), referenceHashes.get(source.file), source.file);",
+          "    section = markdownSections(text, source.sections);",
+          "  } else if (source.items) {",
+          "    section = source.items.map(id => {",
+          "      const item = JSON.parse(text).acceptance.find(entry => entry.id === id);",
+          "      assert(item, id);",
+          "      return item.text;",
+          "    }).join(' ');",
+          "  }",
+          "  for (const marker of source.markers) assert(section.includes(marker), source.id + ': ' + marker);",
+          "  assertLinks(source.contractTargets ?? [], ruleTargets, source.id);",
+          "  assertLinks(source.cases ?? [], caseIds, source.id);",
+          "  assertLinks(source.responsibilities ?? [], owners, source.id);",
+          "}",
+          "",
+          "const resultTypes = {",
+          "  LeaseRequest: 'LeaseResult',",
+          "  FilmLeaseRequest: 'LeaseResult',",
+          "  RangeReadRequest: 'RangeReadResult',",
+          "  ByteRange: 'AdmissionRejection',",
+          "  AssetRef: 'AdmissionRejection',",
+          "  RunReservation: 'RunReceipt',",
+          "  ReceiptReplayRequest: 'ReceiptReplayResult',",
+          "};",
+          "const fixtures = cases.flatMap(({ id, input, expected }, index) => {",
+          "  assert.equal(expected.type, resultTypes[input.type], id);",
+          "  let response = JSON.stringify(expected.value);",
+          "  if (expected.value.status === 'read') {",
+          "    const { bytes, ...result } = expected.value;",
+          "    assert(bytes.every(byte => Number.isInteger(byte) && byte >= 0 && byte <= 255), id);",
+          "    response = '{ ...' + JSON.stringify(result) + ', bytes: Uint8Array.from(' + JSON.stringify(bytes) + ') }';",
+          "  }",
+          "  return [",
+          "    '// ' + id,",
+          "    'const input' + index + ': ' + input.type + ' = ' + JSON.stringify(input.value) + ';',",
+          "    'const expected' + index + ': ' + expected.type + ' = ' + response + ';',",
+          "  ];",
+          "});",
+          "const invalidShapes = [",
+          "  '// @ts-expect-error 原本識別は必須',",
+          "  \"const missingOriginal: RangeReadRequest = { runId: 'run', leaseId: 'lease', range: { start: 0, endExclusive: 1 } };\",",
+          "  '// @ts-expect-error 拒否は bytes を返さない',",
+          "  \"const rejectedWithBytes: RangeReadResult = { status: 'rejected', code: 'authorization-revoked', bytes: new Uint8Array(1) };\",",
+          "  '// @ts-expect-error 予約前の拒否は実行 ID を返さない',",
+          "  \"const rejectedWithRun: AdmissionRejection = { status: 'rejected-before-reservation', code: 'range-out-of-bounds', runId: 'run' };\",",
+          "  '// @ts-expect-error 状態だけの開示は出力情報を返さない',",
+          "  \"const statusWithOutput: ReceiptReplayResult = { status: 'status-only', runId: 'run', runStatus: 'accepted', outputByteLength: 1 };\",",
+          "  '// @ts-expect-error 汎用の範囲読みには原本の時間座標を渡せない',",
+          "  \"const readByPts: RangeReadRequest = { runId: 'run', leaseId: 'lease', originalId: 'original', range: { space: 'source-media', start: 0, end: 1 } };\",",
+          "  '// @ts-expect-error 映像拡張の PTS には原本の timebase が必要',",
+          "  \"const missingTimebase: SourceMediaRange = { space: 'source-media', unit: 'pts', start: 0, end: 1 };\",",
+          "];",
+          "const temp = mkdtempSync(join(tmpdir(), 'asset-port-check-'));",
+          "try {",
+          "  const file = join(temp, 'contract.ts');",
+          "  writeFileSync(file, [...types, ...fixtures, ...invalidShapes].join('\\n') + '\\n');",
+          "  const config = join(temp, 'tsconfig.json');",
+          "  writeFileSync(config, JSON.stringify({",
+          "    compilerOptions: { strict: true, noEmit: true, lib: ['ES2022', 'DOM'], types: [] },",
+          "    files: ['contract.ts'],",
+          "  }));",
+          "  execFileSync('tsc', ['--project', config], { stdio: 'inherit' });",
+          "} finally {",
+          "  rmSync(temp, { recursive: true, force: true });",
+          "}",
+          "",
+          "const small = Buffer.from('abcdef');",
+          "const largeLength = 2 ** 32 + 8;",
+          "const zeroChunk = Buffer.alloc(1024 * 1024);",
+          "const largeHash = createHash('sha256');",
+          "for (let offset = 0; offset < largeLength; offset += zeroChunk.length) {",
+          "  largeHash.update(zeroChunk.subarray(0, Math.min(largeLength - offset, zeroChunk.length)));",
+          "}",
+          "const originals = {",
+          "  'AS-012': {",
+          "    length: small.length,",
+          "    hash: createHash('sha256').update(small).digest('hex'),",
+          "    slice: (start, end) => small.subarray(start, end),",
+          "  },",
+          "  'AS-014': {",
+          "    length: largeLength,",
+          "    hash: largeHash.digest('hex'),",
+          "    slice: (start, end) => Buffer.alloc(end - start),",
+          "  },",
+          "};",
+          "",
+          "function readIsInRange(range, lease) {",
+          "  const { start, endExclusive } = range;",
+          "  return Number.isSafeInteger(start) && Number.isSafeInteger(endExclusive)",
+          "    && lease.range.start <= start && endExclusive <= lease.range.endExclusive",
+          "    && 0 < endExclusive - start && endExclusive - start <= lease.maxReadBytes;",
+          "}",
+          "function contentHash(records) {",
+          "  return createHash('sha256').update(JSON.stringify(records), 'utf8').digest('hex');",
+          "}",
+          "",
+          "function resolveManifest(asset) {",
+          "  const { artifact, version } = asset.source;",
+          "  return manifestFixtures.find(entry =>",
+          "    entry.projectId === asset.projectId && entry.artifact === artifact && entry.version === version",
+          "  );",
+          "}",
+          "",
+          "function originalMetadata({ sha256, byteLength, mediaType }) {",
+          "  return { sha256, byteLength, mediaType };",
+          "}",
+          "",
+          "const caseById = new Map(cases.map(example => [example.id, example]));",
+          "const current = caseById.get('正常・貸出').input.value.asset;",
+          "const older = caseById.get('拒否・同じ原本を指す別の manifest 版').input.value.asset;",
+          "const substituted = caseById.get('拒否・固定版の内容ハッシュが違う').input.value.asset;",
+          "const currentRecords = resolveManifest(current).records;",
+          "const olderRecords = resolveManifest(older).records;",
+          "assert.notEqual(current.source.version, older.source.version);",
+          "assert.notEqual(current.source.hash, older.source.hash);",
+          "assert.equal(current.source.hash, contentHash(currentRecords));",
+          "assert.equal(older.source.hash, contentHash(olderRecords));",
+          "assert.deepEqual(originalMetadata(current), originalMetadata(older));",
+          "assert.deepEqual(originalMetadata(currentRecords[current.assetId]), originalMetadata(olderRecords[older.assetId]));",
+          "assert.notEqual(currentRecords[current.assetId].usage, olderRecords[older.assetId].usage);",
+          "assert.deepEqual({",
+          "  ...olderRecords,",
+          "  [older.assetId]: { ...olderRecords[older.assetId], usage: currentRecords[current.assetId].usage },",
+          "}, currentRecords);",
+          "assert.equal(substituted.source.version, current.source.version);",
+          "assert.equal(substituted.source.hash, older.source.hash);",
+          "assert.deepEqual(originalMetadata(substituted), originalMetadata(current));",
+          "const leases = new Map();",
+          "for (const { id, input: { type, value: request }, expected: { value: response } } of cases) {",
+          "  if (response.status === 'granted') {",
+          "    const { lease } = response;",
+          "    const original = originals[lease.asset.assetId];",
+          "    assert.equal(lease.runId, request.runId, id);",
+          "    assert.deepEqual(lease.asset, request.asset, id);",
+          "    assert.deepEqual(lease.range, request.range, id);",
+          "    assert.equal(lease.asset.byteLength, original.length, id);",
+          "    assert.equal(lease.asset.sha256, original.hash, id);",
+          "    const manifest = resolveManifest(lease.asset);",
+          "    assert(manifest, id);",
+          "    assert.equal(lease.asset.source.hash, contentHash(manifest.records), id);",
+          "    assert.deepEqual(originalMetadata(lease.asset), originalMetadata(manifest.records[lease.asset.assetId]), id);",
+          "    assert(Number.isSafeInteger(lease.expiresAt) && lease.expiresAt > 0, id);",
+          "    assert(Number.isSafeInteger(lease.maxReadBytes) && lease.maxReadBytes > 0, id);",
+          "    const { start, endExclusive } = lease.range;",
+          "    assert(Number.isSafeInteger(start) && Number.isSafeInteger(endExclusive), id);",
+          "    assert(0 <= start && start < endExclusive && endExclusive <= original.length, id);",
+          "    assert(!leases.has(lease.leaseId), id);",
+          "    leases.set(lease.leaseId, lease);",
+          "  }",
+          "  if (response.status === 'read') {",
+          "    const lease = leases.get(request.leaseId);",
+          "    assert(lease, id);",
+          "    assert.equal(request.runId, lease.runId, id);",
+          "    assert.equal(request.originalId, lease.originalId, id);",
+          "    assert.deepEqual(response.range, request.range, id);",
+          "    const { start, endExclusive } = response.range;",
+          "    assert(readIsInRange(response.range, lease), id);",
+          "    const original = originals[lease.asset.assetId];",
+          "    assert.deepEqual(response.bytes, [...original.slice(start, endExclusive)], id);",
+          "  }",
+          "  if (response.code === 'range-out-of-bounds' && type === 'RangeReadRequest') {",
+          "    const lease = leases.get(request.leaseId);",
+          "    assert(lease && !readIsInRange(request.range, lease), id);",
+          "  }",
+          "  if (response.code === 'metadata-mismatch') {",
+          "    const { asset } = request;",
+          "    const record = resolveManifest(asset).records[asset.assetId];",
+          "    assert.equal(asset.source.hash, contentHash(resolveManifest(asset).records), id);",
+          "    assert(asset.byteLength !== record.byteLength || asset.mediaType !== record.mediaType, id);",
+          "  }",
+          "  if ('runId' in response) assert.equal(response.runId, request.runId, id);",
+          "}",
+          "const inputDigest = createHash('sha256')",
+          "  .update(JSON.stringify([design, requirements, evidence, verification, cases, manifestFixtures, implementationTests]))",
+          "  .digest('hex');",
+          "const tsc = execFileSync('tsc', ['--version'], { encoding: 'utf8' }).trim().split(' ').at(-1);",
+          "console.log(JSON.stringify({",
+          "  status: 'PASS',",
+          "  inputDigest,",
+          "  node: process.versions.node,",
+          "  tsc,",
+          "  requirements: requirements.length,",
+          "  evidence: evidence.length,",
+          "  typedExamples: cases.length,",
+          "  typeRejections: invalidShapes.length / 2,",
+          "}));"
+        ]
+      },
+      "manifestFixtures": [
+        {
+          "projectId": "film-A",
+          "artifact": "shot-012-assets",
+          "version": "version-4",
+          "records": {
+            "AS-012": {
+              "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+              "byteLength": 6,
+              "mediaType": "application/octet-stream",
+              "usage": "preview-and-publication"
+            },
+            "AS-013": {
+              "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+              "byteLength": 6,
+              "mediaType": "application/octet-stream",
+              "usage": "private"
+            }
+          }
+        },
+        {
+          "projectId": "film-A",
+          "artifact": "shot-012-assets",
+          "version": "version-5",
+          "records": {
+            "AS-012": {
+              "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+              "byteLength": 6,
+              "mediaType": "application/octet-stream",
+              "usage": "preview-only"
+            },
+            "AS-013": {
+              "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+              "byteLength": 6,
+              "mediaType": "application/octet-stream",
+              "usage": "private"
+            }
+          }
+        },
+        {
+          "projectId": "gis-A",
+          "artifact": "survey-assets",
+          "version": "version-1",
+          "records": {
+            "AS-014": {
+              "sha256": "5521ceac294c5e831f90c7de21c6385912da4944ecfe7e840868f4d8f335c463",
+              "byteLength": 4294967304,
+              "mediaType": "application/octet-stream",
+              "usage": "read-only-analysis"
+            }
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "正常・貸出",
+          "target": "C1・C3・C4",
+          "given": "予約済み。version-5 の素材 manifest 自身のハッシュと、AS-012 が指す入庫原本の各項目がそれぞれ照合済み。呼出主体には実行の目的・宛先に応じた読取り権限がある。",
+          "input": {
+            "type": "LeaseRequest",
+            "value": {
+              "runId": "run-25",
+              "asset": {
+                "projectId": "film-A",
+                "assetId": "AS-012",
+                "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+                "byteLength": 6,
+                "mediaType": "application/octet-stream",
+                "source": {
+                  "artifact": "shot-012-assets",
+                  "version": "version-5",
+                  "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+                  "element": "AS-012"
+                }
+              },
+              "range": {
+                "start": 1,
+                "endExclusive": 6
+              }
+            }
+          },
+          "expected": {
+            "type": "LeaseResult",
+            "value": {
+              "status": "granted",
+              "lease": {
+                "leaseId": "lease-9",
+                "runId": "run-25",
+                "originalId": "original-in-lease-9",
+                "asset": {
+                  "projectId": "film-A",
+                  "assetId": "AS-012",
+                  "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+                  "byteLength": 6,
+                  "mediaType": "application/octet-stream",
+                  "source": {
+                    "artifact": "shot-012-assets",
+                    "version": "version-5",
+                    "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+                    "element": "AS-012"
+                  }
+                },
+                "range": {
+                  "start": 1,
+                  "endExclusive": 6
+                },
+                "expiresAt": 1796443260000,
+                "maxReadBytes": 3
+              }
+            }
+          },
+          "resultCriteria": "許可区間、入庫時の原本識別、実行 ID、Host が定めた期限と一回の上限を固定する。"
+        },
+        {
+          "id": "正常・連続読み①",
+          "target": "C4",
+          "given": "正常・貸出の後。原本は ASCII の abcdef。",
+          "input": {
+            "type": "RangeReadRequest",
+            "value": {
+              "runId": "run-25",
+              "leaseId": "lease-9",
+              "originalId": "original-in-lease-9",
+              "range": {
+                "start": 1,
+                "endExclusive": 4
+              }
+            }
+          },
+          "expected": {
+            "type": "RangeReadResult",
+            "value": {
+              "status": "read",
+              "range": {
+                "start": 1,
+                "endExclusive": 4
+              },
+              "bytes": [
+                98,
+                99,
+                100
+              ]
+            }
+          },
+          "resultCriteria": "原本のオフセット 1, 2, 3 の 3 bytes だけを返す。"
+        },
+        {
+          "id": "正常・連続読み②",
+          "target": "C4",
+          "given": "正常・連続読み①の直後。権限と原本をもう一度照合する。",
+          "input": {
+            "type": "RangeReadRequest",
+            "value": {
+              "runId": "run-25",
+              "leaseId": "lease-9",
+              "originalId": "original-in-lease-9",
+              "range": {
+                "start": 4,
+                "endExclusive": 6
+              }
+            }
+          },
+          "expected": {
+            "type": "RangeReadResult",
+            "value": {
+              "status": "read",
+              "range": {
+                "start": 4,
+                "endExclusive": 6
+              },
+              "bytes": [
+                101,
+                102
+              ]
+            }
+          },
+          "resultCriteria": "末尾と一致する終了境界を許す。二回で bcdef が得られる。"
+        },
+        {
+          "id": "正常・大きい原本の貸出",
+          "target": "C4",
+          "given": "GIS のデータセットを想定した 4 GiB 超の合成原本。全バイトがゼロで、入庫時に検証済み。run-26 の closure に固定済み。用途固有の範囲指定はない。",
+          "input": {
+            "type": "LeaseRequest",
+            "value": {
+              "runId": "run-26",
+              "asset": {
+                "projectId": "gis-A",
+                "assetId": "AS-014",
+                "sha256": "5521ceac294c5e831f90c7de21c6385912da4944ecfe7e840868f4d8f335c463",
+                "byteLength": 4294967304,
+                "mediaType": "application/octet-stream",
+                "source": {
+                  "artifact": "survey-assets",
+                  "version": "version-1",
+                  "hash": "90fcd06de59c7e302d869f565684b07aef7cfb78db3566cde802f2814be88de5",
+                  "element": "AS-014"
+                }
+              },
+              "range": {
+                "start": 0,
+                "endExclusive": 4294967304
+              }
+            }
+          },
+          "expected": {
+            "type": "LeaseResult",
+            "value": {
+              "status": "granted",
+              "lease": {
+                "leaseId": "lease-10",
+                "runId": "run-26",
+                "originalId": "original-in-lease-10",
+                "asset": {
+                  "projectId": "gis-A",
+                  "assetId": "AS-014",
+                  "sha256": "5521ceac294c5e831f90c7de21c6385912da4944ecfe7e840868f4d8f335c463",
+                  "byteLength": 4294967304,
+                  "mediaType": "application/octet-stream",
+                  "source": {
+                    "artifact": "survey-assets",
+                    "version": "version-1",
+                    "hash": "90fcd06de59c7e302d869f565684b07aef7cfb78db3566cde802f2814be88de5",
+                    "element": "AS-014"
+                  }
+                },
+                "range": {
+                  "start": 0,
+                  "endExclusive": 4294967304
+                },
+                "expiresAt": 1796443260000,
+                "maxReadBytes": 4096
+              }
+            }
+          },
+          "resultCriteria": "原本の全長を保持し、貸出で原本の全量を読まない。"
+        },
+        {
+          "id": "正常・大きい原本の末尾",
+          "target": "C4",
+          "given": "正常・大きい原本の貸出の後。変更検知も点検期限超過もない。",
+          "input": {
+            "type": "RangeReadRequest",
+            "value": {
+              "runId": "run-26",
+              "leaseId": "lease-10",
+              "originalId": "original-in-lease-10",
+              "range": {
+                "start": 4294967300,
+                "endExclusive": 4294967304
+              }
+            }
+          },
+          "expected": {
+            "type": "RangeReadResult",
+            "value": {
+              "status": "read",
+              "range": {
+                "start": 4294967300,
+                "endExclusive": 4294967304
+              },
+              "bytes": [
+                0,
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          "resultCriteria": "末尾の 4 bytes だけを読み、32 bit への切り詰めも全量読取りも起きない。"
+        },
+        {
+          "id": "拒否・固定版を照合できない",
+          "target": "C3・C4",
+          "given": "呼出主体に Project の権限がある。指定の固定版の照合が一時的にできない。",
+          "input": {
+            "type": "LeaseRequest",
+            "value": {
+              "runId": "run-25",
+              "asset": {
+                "projectId": "film-A",
+                "assetId": "AS-012",
+                "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+                "byteLength": 6,
+                "mediaType": "application/octet-stream",
+                "source": {
+                  "artifact": "shot-012-assets",
+                  "version": "version-5",
+                  "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+                  "element": "AS-012"
+                }
+              },
+              "range": {
+                "start": 1,
+                "endExclusive": 6
+              }
+            }
+          },
+          "expected": {
+            "type": "LeaseResult",
+            "value": {
+              "status": "rejected",
+              "code": "unverifiable"
+            }
+          },
+          "resultCriteria": "最新の版やキャッシュで補わず、貸出を発行しない。"
+        },
+        {
+          "id": "拒否・ハッシュが違う",
+          "target": "C3・C4",
+          "given": "呼出主体は認可済み。変更検知後の全体再照合で、同じ長さの異なる内容を検出した。",
+          "input": {
+            "type": "LeaseRequest",
+            "value": {
+              "runId": "run-25",
+              "asset": {
+                "projectId": "film-A",
+                "assetId": "AS-012",
+                "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+                "byteLength": 6,
+                "mediaType": "application/octet-stream",
+                "source": {
+                  "artifact": "shot-012-assets",
+                  "version": "version-5",
+                  "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+                  "element": "AS-012"
+                }
+              },
+              "range": {
+                "start": 1,
+                "endExclusive": 6
+              }
+            }
+          },
+          "expected": {
+            "type": "LeaseResult",
+            "value": {
+              "status": "rejected",
+              "code": "hash-mismatch"
+            }
+          },
+          "resultCriteria": "貸出を発行せず、対象を隔離する。"
+        },
+        {
+          "id": "拒否・メタデータが違う",
+          "target": "C4",
+          "given": "呼出主体は認可済み。manifest の mediaType は application/octet-stream。",
+          "input": {
+            "type": "LeaseRequest",
+            "value": {
+              "runId": "run-25",
+              "asset": {
+                "projectId": "film-A",
+                "assetId": "AS-012",
+                "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+                "byteLength": 6,
+                "mediaType": "video/mp4",
+                "source": {
+                  "artifact": "shot-012-assets",
+                  "version": "version-5",
+                  "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+                  "element": "AS-012"
+                }
+              },
+              "range": {
+                "start": 1,
+                "endExclusive": 6
+              }
+            }
+          },
+          "expected": {
+            "type": "LeaseResult",
+            "value": {
+              "status": "rejected",
+              "code": "metadata-mismatch"
+            }
+          },
+          "resultCriteria": "宣言の mediaType を優先して貸し出すことを拒否する。byteLength の不一致でも同じ拒否。"
+        },
+        {
+          "id": "拒否・長さが違う",
+          "target": "C4",
+          "given": "呼出主体は認可済み。manifest と入庫記録の byteLength は 6。",
+          "input": {
+            "type": "LeaseRequest",
+            "value": {
+              "runId": "run-25",
+              "asset": {
+                "projectId": "film-A",
+                "assetId": "AS-012",
+                "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+                "byteLength": 7,
+                "mediaType": "application/octet-stream",
+                "source": {
+                  "artifact": "shot-012-assets",
+                  "version": "version-5",
+                  "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+                  "element": "AS-012"
+                }
+              },
+              "range": {
+                "start": 1,
+                "endExclusive": 6
+              }
+            }
+          },
+          "expected": {
+            "type": "LeaseResult",
+            "value": {
+              "status": "rejected",
+              "code": "metadata-mismatch"
+            }
+          },
+          "resultCriteria": "申告長さが原本の長さと違うので貸出を発行しない。"
+        },
+        {
+          "id": "拒否・同じ bytes の別 AS",
+          "target": "C1・C4",
+          "given": "AS-013 は AS-012 と同じ bytes を持つ。呼出主体には AS-012 の閲覧権限だけがある。",
+          "input": {
+            "type": "LeaseRequest",
+            "value": {
+              "runId": "run-25",
+              "asset": {
+                "projectId": "film-A",
+                "assetId": "AS-013",
+                "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+                "byteLength": 6,
+                "mediaType": "application/octet-stream",
+                "source": {
+                  "artifact": "shot-012-assets",
+                  "version": "version-5",
+                  "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+                  "element": "AS-013"
+                }
+              },
+              "range": {
+                "start": 1,
+                "endExclusive": 6
+              }
+            }
+          },
+          "expected": {
+            "type": "LeaseResult",
+            "value": {
+              "status": "rejected",
+              "code": "access-denied"
+            }
+          },
+          "resultCriteria": "AS ごとの認可を適用し、ハッシュの一致で貸出を流用しない。"
+        },
+        {
+          "id": "拒否・Project を越えた探索",
+          "target": "C4",
+          "given": "呼出主体は film-B の AS に権限がない。film-B に同じ bytes がある場合と存在しない場合の両方で行う。",
+          "input": {
+            "type": "LeaseRequest",
+            "value": {
+              "runId": "run-25",
+              "asset": {
+                "projectId": "film-B",
+                "assetId": "AS-012",
+                "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+                "byteLength": 6,
+                "mediaType": "application/octet-stream",
+                "source": {
+                  "artifact": "shot-012-assets",
+                  "version": "version-5",
+                  "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+                  "element": "AS-012"
+                }
+              },
+              "range": {
+                "start": 1,
+                "endExclusive": 6
+              }
+            }
+          },
+          "expected": {
+            "type": "LeaseResult",
+            "value": {
+              "status": "rejected",
+              "code": "access-denied"
+            }
+          },
+          "resultCriteria": "両方で同じ公開結果になり、bytes・他 Project の所在・重複有無を返さない。"
+        },
+        {
+          "id": "拒否・権限のない主体の範囲読み",
+          "target": "C4・H1c",
+          "given": "正常・貸出の後。貸出を受けた主体とは別の、同じ Project 内の認証済み主体が、同じ実行 ID、貸出 ID、原本識別と有効範囲を指定する。その主体には AS の読取り権限がない。",
+          "input": {
+            "type": "RangeReadRequest",
+            "value": {
+              "runId": "run-25",
+              "leaseId": "lease-9",
+              "originalId": "original-in-lease-9",
+              "range": {
+                "start": 1,
+                "endExclusive": 4
+              }
+            }
+          },
+          "expected": {
+            "type": "RangeReadResult",
+            "value": {
+              "status": "rejected",
+              "code": "access-denied"
+            }
+          },
+          "resultCriteria": "原本を読み出さず、貸出の存在や原本の詳細、bytes を返さない。"
+        },
+        {
+          "id": "拒否・実行をまたいだ貸出の再利用",
+          "target": "C4",
+          "given": "同じ主体が run-26 も実行中。lease-9 は run-25 にだけ発行済み。",
+          "input": {
+            "type": "RangeReadRequest",
+            "value": {
+              "runId": "run-26",
+              "leaseId": "lease-9",
+              "originalId": "original-in-lease-9",
+              "range": {
+                "start": 1,
+                "endExclusive": 4
+              }
+            }
+          },
+          "expected": {
+            "type": "RangeReadResult",
+            "value": {
+              "status": "rejected",
+              "code": "access-denied"
+            }
+          },
+          "resultCriteria": "実行 ID の違う要求に bytes を渡さない。"
+        },
+        {
+          "id": "拒否・範囲外",
+          "target": "C4",
+          "given": "正常・貸出の後。原本は [0,6)、貸出は [1,6)。",
+          "input": {
+            "type": "RangeReadRequest",
+            "value": {
+              "runId": "run-25",
+              "leaseId": "lease-9",
+              "originalId": "original-in-lease-9",
+              "range": {
+                "start": 0,
+                "endExclusive": 3
+              }
+            }
+          },
+          "expected": {
+            "type": "RangeReadResult",
+            "value": {
+              "status": "rejected",
+              "code": "range-out-of-bounds"
+            }
+          },
+          "resultCriteria": "原本の範囲内でも貸出外なら拒否する。切り詰めて返さない。"
+        },
+        {
+          "id": "拒否・原本の末尾を越える",
+          "target": "C4",
+          "given": "正常・貸出の後。終了境界が原本の長さを超える。",
+          "input": {
+            "type": "RangeReadRequest",
+            "value": {
+              "runId": "run-25",
+              "leaseId": "lease-9",
+              "originalId": "original-in-lease-9",
+              "range": {
+                "start": 5,
+                "endExclusive": 7
+              }
+            }
+          },
+          "expected": {
+            "type": "RangeReadResult",
+            "value": {
+              "status": "rejected",
+              "code": "range-out-of-bounds"
+            }
+          },
+          "resultCriteria": "EOF までの短い成功に変えない。"
+        },
+        {
+          "id": "拒否・空範囲",
+          "target": "C4",
+          "given": "正常・貸出の後。開始と終了が同じ。",
+          "input": {
+            "type": "RangeReadRequest",
+            "value": {
+              "runId": "run-25",
+              "leaseId": "lease-9",
+              "originalId": "original-in-lease-9",
+              "range": {
+                "start": 4,
+                "endExclusive": 4
+              }
+            }
+          },
+          "expected": {
+            "type": "RangeReadResult",
+            "value": {
+              "status": "rejected",
+              "code": "range-out-of-bounds"
+            }
+          },
+          "resultCriteria": "空の読取りを成功として返さない。"
+        },
+        {
+          "id": "拒否・一回の上限超過",
+          "target": "C4",
+          "given": "正常・貸出の後。一回の上限は 3 bytes。",
+          "input": {
+            "type": "RangeReadRequest",
+            "value": {
+              "runId": "run-25",
+              "leaseId": "lease-9",
+              "originalId": "original-in-lease-9",
+              "range": {
+                "start": 1,
+                "endExclusive": 5
+              }
+            }
+          },
+          "expected": {
+            "type": "RangeReadResult",
+            "value": {
+              "status": "rejected",
+              "code": "range-out-of-bounds"
+            }
+          },
+          "resultCriteria": "貸出内でも上限を超える読取りを拒否する。"
+        },
+        {
+          "id": "拒否・期限の境界",
+          "target": "C4",
+          "given": "Host の時計が貸出の期限と等しい。",
+          "input": {
+            "type": "RangeReadRequest",
+            "value": {
+              "runId": "run-25",
+              "leaseId": "lease-9",
+              "originalId": "original-in-lease-9",
+              "range": {
+                "start": 1,
+                "endExclusive": 4
+              }
+            }
+          },
+          "expected": {
+            "type": "RangeReadResult",
+            "value": {
+              "status": "rejected",
+              "code": "lease-expired"
+            }
+          },
+          "resultCriteria": "ちょうど期限に達した時点から bytes を渡さない。読取り中に期限に達した場合も同じ。"
+        },
+        {
+          "id": "拒否・取得途中の権限失効",
+          "target": "C4・C7",
+          "given": "正常・連続読み①の後、二回目の読取り開始時には許可があった。Host の取得中に許可が取り消された。",
+          "input": {
+            "type": "RangeReadRequest",
+            "value": {
+              "runId": "run-25",
+              "leaseId": "lease-9",
+              "originalId": "original-in-lease-9",
+              "range": {
+                "start": 4,
+                "endExclusive": 6
+              }
+            }
+          },
+          "expected": {
+            "type": "RangeReadResult",
+            "value": {
+              "status": "rejected",
+              "code": "authorization-revoked"
+            }
+          },
+          "resultCriteria": "取得を中断し、二回目の bytes を返さない。OEP は一回目の bytes を使った処理も中止し、実行を未受入にする。"
+        },
+        {
+          "id": "拒否・原本のすり替わり",
+          "target": "C4",
+          "given": "貸出後に開いた原本のファイル識別子が入庫時と異なる。",
+          "input": {
+            "type": "RangeReadRequest",
+            "value": {
+              "runId": "run-25",
+              "leaseId": "lease-9",
+              "originalId": "original-in-lease-9",
+              "range": {
+                "start": 1,
+                "endExclusive": 4
+              }
+            }
+          },
+          "expected": {
+            "type": "RangeReadResult",
+            "value": {
+              "status": "rejected",
+              "code": "original-mismatch"
+            }
+          },
+          "resultCriteria": "同じパスや宣言ハッシュでも別の実体を渡さず、再照合まで隔離する。"
+        },
+        {
+          "id": "拒否・短い取得を照合できない",
+          "target": "C4",
+          "given": "3 bytes を要求したところ、Host は 2 bytes しか確保できず原因を確定できない。",
+          "input": {
+            "type": "RangeReadRequest",
+            "value": {
+              "runId": "run-25",
+              "leaseId": "lease-9",
+              "originalId": "original-in-lease-9",
+              "range": {
+                "start": 1,
+                "endExclusive": 4
+              }
+            }
+          },
+          "expected": {
+            "type": "RangeReadResult",
+            "value": {
+              "status": "rejected",
+              "code": "unverifiable"
+            }
+          },
+          "resultCriteria": "部分データを捨てて閉じる。"
+        },
+        {
+          "id": "予約前の拒否",
+          "target": "C7",
+          "given": "入力検査で空範囲を検出した。実行の予約はまだない。",
+          "input": {
+            "type": "ByteRange",
+            "value": {
+              "start": 4,
+              "endExclusive": 4
+            }
+          },
+          "expected": {
+            "type": "AdmissionRejection",
+            "value": {
+              "status": "rejected-before-reservation",
+              "code": "range-out-of-bounds"
+            }
+          },
+          "resultCriteria": "実行 ID の発行、保持の貸出、出力、receipt、原本や native の変更をいずれも行わない。"
+        },
+        {
+          "id": "容量予約の拒否",
+          "target": "C4・C7",
+          "given": "6 bytes の入庫を申し込む。組織の物理量の残りは十分だが Project の論理量の残りは 5 bytes。物理量だけ不足する場合も同様。",
+          "input": {
+            "type": "AssetRef",
+            "value": {
+              "projectId": "film-A",
+              "assetId": "AS-012",
+              "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+              "byteLength": 6,
+              "mediaType": "application/octet-stream",
+              "source": {
+                "artifact": "shot-012-assets",
+                "version": "version-5",
+                "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+                "element": "AS-012"
+              }
+            }
+          },
+          "expected": {
+            "type": "AdmissionRejection",
+            "value": {
+              "status": "rejected-before-reservation",
+              "code": "quota-exceeded"
+            }
+          },
+          "resultCriteria": "両方の容量を確保できる場合に限って入庫を開始し、拒否時はどちらの容量も計上しない。"
+        },
+        {
+          "id": "予約後の失効と再送",
+          "target": "C7",
+          "given": "予約後の読取り途中で権限が失効し、未受入の receipt が確定した。最初の実行者は未受入の receipt 全体の開示権限を現在も持ち、同じ入力で再送する。",
+          "input": {
+            "type": "ReceiptReplayRequest",
+            "value": {
+              "runId": "run-25",
+              "inputPin": "input-25"
+            }
+          },
+          "expected": {
+            "type": "ReceiptReplayResult",
+            "value": {
+              "status": "unaccepted",
+              "runId": "run-25",
+              "code": "authorization-revoked"
+            }
+          },
+          "resultCriteria": "最初に確定した未受入の receipt を返し、実行・公開を再開しない。"
+        },
+        {
+          "id": "公開直前の固定版変更",
+          "target": "C7",
+          "given": "bytes の照合と候補コミットの後、受入直前に採用中の版が変更された。",
+          "input": {
+            "type": "RunReservation",
+            "value": {
+              "projectId": "film-A",
+              "runId": "run-25",
+              "target": {
+                "artifact": "film-edit",
+                "version": "version-7",
+                "hash": "5555555555555555555555555555555555555555555555555555555555555555"
+              },
+              "closurePin": "closure-25",
+              "assets": [
+                {
+                  "projectId": "film-A",
+                  "assetId": "AS-012",
+                  "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+                  "byteLength": 6,
+                  "mediaType": "application/octet-stream",
+                  "source": {
+                    "artifact": "shot-012-assets",
+                    "version": "version-5",
+                    "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+                    "element": "AS-012"
+                  }
+                }
+              ],
+              "actorId": "member-5",
+              "purpose": "export",
+              "destinationId": "preview-review",
+              "recipePin": "recipe-3"
+            }
+          },
+          "expected": {
+            "type": "RunReceipt",
+            "value": {
+              "status": "unaccepted",
+              "runId": "run-25",
+              "code": "version-changed"
+            }
+          },
+          "resultCriteria": "候補の成果物を受入・公開せず、再起動後も未受入のまま扱う。"
+        },
+        {
+          "id": "公開の確定と再送",
+          "target": "C7",
+          "given": "C5 の独立検証が条件を満たし、Host が run-25 と保存した実 bytes に検証 receipt を結び付けた。保存・照合、候補コミット、DB の参照確定、受入・公開の後、最初の実行者が同じ入力で再送する。現在も全項目を開示できる。",
+          "input": {
+            "type": "ReceiptReplayRequest",
+            "value": {
+              "runId": "run-25",
+              "inputPin": "input-25"
+            }
+          },
+          "expected": {
+            "type": "ReceiptReplayResult",
+            "value": {
+              "status": "accepted",
+              "runId": "run-25",
+              "outputSha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+              "outputByteLength": 6
+            }
+          },
+          "resultCriteria": "同じ receipt を返す。二度目の公開や容量計上は発生しない。"
+        },
+        {
+          "id": "拒否・同じ原本を指す別の manifest 版",
+          "target": "C3・C4",
+          "given": "run-25 の closure は version-5 を採用済み。version-4 と version-5 の AS-012 は同じ SHA-256・byteLength・mediaType を持ち、利用条件だけが異なる。呼出主体には version-5 の利用権限がある。",
+          "input": {
+            "type": "LeaseRequest",
+            "value": {
+              "runId": "run-25",
+              "asset": {
+                "projectId": "film-A",
+                "assetId": "AS-012",
+                "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+                "byteLength": 6,
+                "mediaType": "application/octet-stream",
+                "source": {
+                  "artifact": "shot-012-assets",
+                  "version": "version-4",
+                  "hash": "0da8470bad3e8882f456da2d687b87ef6101ee66c11fd4d9455bf60e87b66559",
+                  "element": "AS-012"
+                }
+              },
+              "range": {
+                "start": 1,
+                "endExclusive": 6
+              }
+            }
+          },
+          "expected": {
+            "type": "LeaseResult",
+            "value": {
+              "status": "rejected",
+              "code": "invalid-reference"
+            }
+          },
+          "resultCriteria": "version-4 自身の内容ハッシュと原本の照合が成功する場合も、実行に固定した版ではないため貸さない。"
+        },
+        {
+          "id": "拒否・固定版の内容ハッシュが違う",
+          "target": "C3・C4",
+          "given": "version-5 を要求したが、その source.hash には同じ原本を指す version-4 の内容ハッシュを渡した。",
+          "input": {
+            "type": "LeaseRequest",
+            "value": {
+              "runId": "run-25",
+              "asset": {
+                "projectId": "film-A",
+                "assetId": "AS-012",
+                "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+                "byteLength": 6,
+                "mediaType": "application/octet-stream",
+                "source": {
+                  "artifact": "shot-012-assets",
+                  "version": "version-5",
+                  "hash": "0da8470bad3e8882f456da2d687b87ef6101ee66c11fd4d9455bf60e87b66559",
+                  "element": "AS-012"
+                }
+              },
+              "range": {
+                "start": 1,
+                "endExclusive": 6
+              }
+            }
+          },
+          "expected": {
+            "type": "LeaseResult",
+            "value": {
+              "status": "rejected",
+              "code": "hash-mismatch"
+            }
+          },
+          "resultCriteria": "解決した version-5 自身と source.hash が不一致なので、原本のメタデータが一致しても貸さない。"
+        },
+        {
+          "id": "拒否・開いた後の差し替え",
+          "target": "C4・H1c",
+          "given": "取得前の照合の後に格納先が同じ長さの別実体に差し替わり、取得後の照合で対応の不一致を検出した。",
+          "input": {
+            "type": "RangeReadRequest",
+            "value": {
+              "runId": "run-25",
+              "leaseId": "lease-9",
+              "originalId": "original-in-lease-9",
+              "range": {
+                "start": 1,
+                "endExclusive": 4
+              }
+            }
+          },
+          "expected": {
+            "type": "RangeReadResult",
+            "value": {
+              "status": "rejected",
+              "code": "original-mismatch"
+            }
+          },
+          "resultCriteria": "取得済みの部分も破棄して bytes を返さず、対象を隔離し、影響する貸出を止める。"
+        },
+        {
+          "id": "拒否・mtime を戻した上書き",
+          "target": "C4・H1c",
+          "given": "書込み制限を破った変更を検知した。inode、長さ、復元された mtime は同じだが、全体の再照合で原本の SHA-256 が異なると判明した。",
+          "input": {
+            "type": "RangeReadRequest",
+            "value": {
+              "runId": "run-25",
+              "leaseId": "lease-9",
+              "originalId": "original-in-lease-9",
+              "range": {
+                "start": 1,
+                "endExclusive": 4
+              }
+            }
+          },
+          "expected": {
+            "type": "RangeReadResult",
+            "value": {
+              "status": "rejected",
+              "code": "hash-mismatch"
+            }
+          },
+          "resultCriteria": "取得済みの部分も破棄して bytes を返さず、対象を隔離し、影響する貸出を止める。"
+        },
+        {
+          "id": "拒否・時間範囲は許可済みで bytes は権限外",
+          "target": "C3・C4",
+          "given": "映像拡張の合成例。原本 PTS の [0,6) の利用は許可済みだが、認可された bytes の区間は [1,6) だけ。",
+          "input": {
+            "type": "FilmLeaseRequest",
+            "value": {
+              "runId": "run-25",
+              "asset": {
+                "projectId": "film-A",
+                "assetId": "AS-012",
+                "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+                "byteLength": 6,
+                "mediaType": "application/octet-stream",
+                "source": {
+                  "artifact": "shot-012-assets",
+                  "version": "version-5",
+                  "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+                  "element": "AS-012",
+                  "range": {
+                    "space": "source-media",
+                    "unit": "pts",
+                    "start": 0,
+                    "end": 6,
+                    "timebase": {
+                      "numerator": 1,
+                      "denominator": 24
+                    }
+                  }
+                }
+              },
+              "range": {
+                "start": 0,
+                "endExclusive": 6
+              }
+            }
+          },
+          "expected": {
+            "type": "LeaseResult",
+            "value": {
+              "status": "rejected",
+              "code": "access-denied"
+            }
+          },
+          "resultCriteria": "見かけ上同じ数値区間でも PTS の許可を bytes の許可に流用せず、貸出を発行しない。"
+        },
+        {
+          "id": "拒否・他 Project の重複で容量上限をすり抜ける入庫",
+          "target": "C4・H1c",
+          "given": "film-A の物理容量枠の残りは 5 bytes、論理量の残りは 6 bytes 以上。film-B に同じ 6 bytes がある場合とない場合で、film-A の状態と申込は同一。",
+          "input": {
+            "type": "AssetRef",
+            "value": {
+              "projectId": "film-A",
+              "assetId": "AS-012",
+              "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+              "byteLength": 6,
+              "mediaType": "application/octet-stream",
+              "source": {
+                "artifact": "shot-012-assets",
+                "version": "version-5",
+                "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+                "element": "AS-012"
+              }
+            }
+          },
+          "expected": {
+            "type": "AdmissionRejection",
+            "value": {
+              "status": "rejected-before-reservation",
+              "code": "quota-exceeded"
+            }
+          },
+          "resultCriteria": "両方で同じ quota-exceeded を返す。予約も入庫も開始せず、拒否前後の表示上の残量と使用量も重複の有無で変わらない。枠に収まる対照試験でも予約額・表示・可否が一致する。"
+        },
+        {
+          "id": "拒否・別の主体による receipt の再送",
+          "target": "C7",
+          "given": "同じ Project の別の認証済み主体が同じ入力で再送する。その主体に receipt の開示権限はない。",
+          "input": {
+            "type": "ReceiptReplayRequest",
+            "value": {
+              "runId": "run-25",
+              "inputPin": "input-25"
+            }
+          },
+          "expected": {
+            "type": "ReceiptReplayResult",
+            "value": {
+              "status": "rejected",
+              "code": "access-denied"
+            }
+          },
+          "resultCriteria": "実行の存在や receipt の内容を明かさない。"
+        },
+        {
+          "id": "再送・権限失効後の状態だけの開示",
+          "target": "C7",
+          "given": "最初の実行者が同じ入力を再送する。出力の開示権限は失効したが、実行 ID と確定状態の開示は許可されている。",
+          "input": {
+            "type": "ReceiptReplayRequest",
+            "value": {
+              "runId": "run-25",
+              "inputPin": "input-25"
+            }
+          },
+          "expected": {
+            "type": "ReceiptReplayResult",
+            "value": {
+              "status": "status-only",
+              "runId": "run-25",
+              "runStatus": "accepted"
+            }
+          },
+          "resultCriteria": "保存した accepted の receipt を変更せず、出力の SHA-256・実長・検証記録は開示しない。"
+        },
+        {
+          "id": "拒否・権限失効後の receipt の再送",
+          "target": "C7",
+          "given": "最初の実行者が同じ入力を再送する。実行の存在・状態を含め開示権限がすべて失効している。",
+          "input": {
+            "type": "ReceiptReplayRequest",
+            "value": {
+              "runId": "run-25",
+              "inputPin": "input-25"
+            }
+          },
+          "expected": {
+            "type": "ReceiptReplayResult",
+            "value": {
+              "status": "rejected",
+              "code": "access-denied"
+            }
+          },
+          "resultCriteria": "保存済みの receipt を変更せず、実行の存在も明かさない。"
+        },
+        {
+          "id": "拒否・同じ実行 ID の異なる入力",
+          "target": "C7",
+          "given": "現在も receipt の全項目と入力の照合結果を開示できる実行者が、同じ実行 ID に異なる宛先を指定して再送する。",
+          "input": {
+            "type": "ReceiptReplayRequest",
+            "value": {
+              "runId": "run-25",
+              "inputPin": "input-25-different-destination"
+            }
+          },
+          "expected": {
+            "type": "ReceiptReplayResult",
+            "value": {
+              "status": "rejected",
+              "code": "run-input-mismatch"
+            }
+          },
+          "resultCriteria": "既存の receipt を返さず、実行・公開を再開せず、保存した入力や receipt も変更しない。"
+        },
+        {
+          "id": "拒否・独立検証の receipt が別出力を指す",
+          "target": "C5・C7",
+          "given": "保存した実 bytes の SHA-256 と、独立検証の receipt に結び付いた出力の SHA-256 が異なる。検証自体は別の出力を合格とした。",
+          "input": {
+            "type": "RunReservation",
+            "value": {
+              "projectId": "film-A",
+              "runId": "run-25",
+              "target": {
+                "artifact": "film-edit",
+                "version": "version-7",
+                "hash": "5555555555555555555555555555555555555555555555555555555555555555"
+              },
+              "closurePin": "closure-25",
+              "assets": [
+                {
+                  "projectId": "film-A",
+                  "assetId": "AS-012",
+                  "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+                  "byteLength": 6,
+                  "mediaType": "application/octet-stream",
+                  "source": {
+                    "artifact": "shot-012-assets",
+                    "version": "version-5",
+                    "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+                    "element": "AS-012"
+                  }
+                }
+              ],
+              "actorId": "member-5",
+              "purpose": "export",
+              "destinationId": "preview-review",
+              "recipePin": "recipe-3"
+            }
+          },
+          "expected": {
+            "type": "RunReceipt",
+            "value": {
+              "status": "unaccepted",
+              "runId": "run-25",
+              "code": "verification-failed"
+            }
+          },
+          "resultCriteria": "保存した bytes に対する有効な独立検証結果がないので受入・公開しない。検証 receipt が欠落した場合も未受入とする。"
+        }
+      ]
+    }
+  ]
+}

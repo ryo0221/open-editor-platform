@@ -1,0 +1,1198 @@
+{
+  "title": "Audio モデルと共有 PCM の試験表",
+  "comparisonBase": "4fcfa8df2e97d0b2c2300f609453951190f3385e",
+  "testedRevision": {
+    "basePlus": "比較元に下記 SHA-256 の作業差分を重ねた段 PR 候補",
+    "pathRoot": "product/packages/video-core/src/",
+    "sha256": {
+      "audio/commands.test.ts": "d89d5b909c2fb08e1f7544515380a73f29a9fa7727f40fd51ebb8f380e54eef4",
+      "audio/commands.ts": "3f52bbbdcafc6903343b960af56b3ccc82723d9d20c7570d1dc2a5bf351f40b5",
+      "audio/model.ts": "8bf5714b3488ae42f9c92f1cfed7ddbb33adaa99a84e6cc7d7d967ac4dc006d4",
+      "pcm/contract.ts": "64e65edffa276e6eee5c75fb6933ca5bb01548f3544f3b3357844c1d3069ce5d",
+      "pcm/prepare.ts": "1d5bf40e7725754c1190820a9f6419ab5d3dc4dab25208c6511e171cd89308c5",
+      "pcm/render.ts": "ae6c24a44b6fe5fecf306c0fcf423226788aa994dc0477308a3acbe311e4e228",
+      "pcm/source-port.ts": "8f15ad7a9ac7ffdba0d19d65e404d1109b1fc29331be2ca72d269221b56642c3",
+      "pcm/wav.ts": "794559a3cae0793c4b34a690d80d5544185762adf9c1880f481e4c19e5bdd8c6",
+      "pcm/wav.test.ts": "9738b2a6950db94aeae8c8b1180a69f8d0d3f1617ad4602b6613644d587e719c",
+      "pcm/wav.test-support.ts": "f8ea50016a22240ce9540be707acce400f6afb91c2cace5006e647fefea3942c"
+    }
+  },
+  "sources": [
+    {
+      "revision": "pin/process/2",
+      "commit": "d26b8cfb00ab71f00b8ed8f0506d7d0629392590",
+      "path": "product/docs/film-production/README.md",
+      "sections": ["§3 B", "§5 PCM の所有"],
+      "result": "比較元と固定版で設計文書の Git blob が一致。受入条件に記載された pin/process/1 は、この作業場所で解決できないため直接の照合は NOT RUN。"
+    },
+    {
+      "revision": "pin/process/2",
+      "path": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+      "sections": ["C2 時間表現と変換"],
+      "result": "収録済みの参照文書で、座標系、半開区間、厳密な変換と整数 sample 境界を照合。"
+    }
+  ],
+  "scope": {
+    "result": "PASS",
+    "allowed": [
+      "product/packages/video-core/src/audio/",
+      "product/packages/video-core/src/pcm/",
+      "docs/audio-model-evidence.json"
+    ],
+    "comparison": "実装・試験・証拠の比較元との差分は割り当て済み。C1 の公開入口、依存宣言と lock、能力登録と通常 build の設定に差分なし。"
+  },
+  "checks": {
+    "environment": "Linux x86_64、Node.js 22.23.5、npm 10.9.9",
+    "cwd": "product",
+    "results": [
+      {
+        "command": "npm ci --no-audit --no-fund && npm run fonts:fetch",
+        "result": "PASS",
+        "evidence": "既存 lock で依存を導入し、固定フォント 4 件の SHA-256 が一致。"
+      },
+      {
+        "command": "npm run typecheck",
+        "result": "PASS"
+      },
+      {
+        "command": "npx --no-install eslint packages/video-core/src/audio packages/video-core/src/pcm",
+        "result": "PASS"
+      },
+      {
+        "command": "npx --no-install eslint packages/video-core packages/video-metadata",
+        "result": "PASS"
+      },
+      {
+        "command": "npm test -- packages/video-core/src/audio packages/video-core/src/pcm",
+        "result": "PASS",
+        "files": 2,
+        "tests": 35
+      },
+      {
+        "command": "npm test -- packages/video-core packages/video-metadata",
+        "result": "PASS",
+        "files": 53,
+        "tests": 580
+      }
+    ]
+  },
+  "tests": [
+    {
+      "target": "WAV 取り込み",
+      "evidence": "product/packages/video-core/src/pcm/wav.test.ts",
+      "coverage": "16/24 bit、44.1/48 kHz、モノラルとステレオ、拡張 PCM、分離後の振幅、RIFF の奇数長パディング。fmt・data の欠落、長さ不一致、空または端数のフレーム、未対応形式を拒否。",
+      "result": "PASS"
+    },
+    {
+      "target": "Audio native model と command",
+      "evidence": "product/packages/video-core/src/audio/commands.test.ts",
+      "coverage": "WAV 取り込みと素材記録、clip の追加・移動・削除、trim・fade・gain/pan、stem の割り当てと削除保護、cue の更新・削除、元のモデルの保持。",
+      "result": "PASS"
+    },
+    {
+      "target": "C2 の編集境界",
+      "evidence": "product/packages/video-core/src/audio/commands.test.ts",
+      "coverage": "clip 配置・移動、trim の原本範囲、fade 長、cue 位置の非整数 sample を拒否。負の配置・空の範囲・安全整数の超過を拒否。44.1 kHz の最短 clip から厳密に導出した終端を保持。",
+      "result": "PASS"
+    },
+    {
+      "target": "Audio と Video の共有 PCM",
+      "evidence": "product/packages/video-core/src/audio/commands.test.ts",
+      "coverage": "Audio の素材 PCM と clip の写像を Video の WindowCollector・renderPcm・prepare に渡す。44.1 kHz のステレオ素材を 48 kHz の出力で 160 フレームとし、両チャンネルの全振幅と半開区間を照合。",
+      "result": "PASS"
+    },
+    {
+      "target": "既存の Video PCM の挙動",
+      "evidence": "product/packages/video-core/experiments/pcm-renderer/ と product/packages/video-core/experiments/pcm-wasm-r0/ の単体試験を含む Video 検査",
+      "coverage": "端点、分数位相、チャンク分割、数値比較、キャンセルと所有の回帰。",
+      "result": "PASS"
+    }
+  ],
+  "otherAcceptance": [
+    {
+      "target": "Surface と通常 build での能力登録、WAV 書き出しの独立検証",
+      "result": "NOT RUN",
+      "reason": "B2・B3 以降の受入項目。"
+    }
+  ],
+  "revisions": [
+    {
+      "version": 2,
+      "date": "2026-12-05",
+      "definition": {
+        "version": "3.0.1",
+        "revision": "pin/process/3",
+        "commit": "c8d0911e3fb9c18b27b71210e64bf2448c81e828"
+      },
+      "comparisonBase": {
+        "revision": "main",
+        "commit": "91cd512797df714be6abad7e910386104c2d7336"
+      },
+      "testedRevision": {
+        "revision": "work/b1",
+        "commit": "d5a2c35745ef11c477516657b9ed7de19971ec87",
+        "productTree": "2fb6d1758b45635a363f0983692bcf5e5559bb92",
+        "verification": "現行 main を取り込んだ段 PR 候補から product/ と workflow.json を展開して検査。実装と試験の SHA-256 は作業場所・検査対象・前回の記録で全件一致。"
+      },
+      "sources": [
+        {
+          "revision": "main",
+          "commit": "91cd512797df714be6abad7e910386104c2d7336",
+          "path": "product/docs/film-production/README.md",
+          "sections": [
+            "§3 B",
+            "§5 PCM の所有"
+          ],
+          "sha256": "da01110c764fce69c1745cf3ed070470f2f3ad539a676071ed28faf3bb463830",
+          "result": "PASS",
+          "evidence": "現行 main・固定版・候補版の内容が、固定版の refs/README.md に記載の原本 SHA-256 と一致。B1 に割り当てられた Audio の純粋モデルと共有 PCM の所有範囲を照合。"
+        },
+        {
+          "revision": "pin/process/3",
+          "commit": "c8d0911e3fb9c18b27b71210e64bf2448c81e828",
+          "path": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "sections": [
+            "C2 時間表現と変換"
+          ],
+          "sha256": "ec7fa8e6ff040eaff52ca13d59190a155b95118da4dd55c0eaca2fe53d558e1f",
+          "result": "PASS",
+          "evidence": "固定版・現行 main・候補版の写しが、それぞれの refs/README.md に記載の SHA-256 と一致。座標系、半開区間、厳密な変換、整数 sample 境界を照合。"
+        }
+      ],
+      "scope": {
+        "result": "PASS",
+        "allowed": [
+          "product/packages/video-core/src/audio/",
+          "product/packages/video-core/src/pcm/",
+          "docs/audio-model-evidence.json"
+        ],
+        "comparison": "現行 main との差分のうち成果物は割り当て済みの実装・試験・台帳の範囲内。C1 の公開入口、依存宣言、lock、能力登録と通常 build の設定に差分なし。",
+        "threadMetadata": "既存の判断案を記録する trace/decisions-proposed.md は Thread が管理するメタデータ。"
+      },
+      "checks": {
+        "environment": "Linux x86_64、Node.js 22.23.5、npm 10.9.9",
+        "cwd": "段 PR 候補を展開したリポジトリのルート",
+        "results": [
+          {
+            "name": "依存を入れる",
+            "command": "cd product && npm ci --no-audit --no-fund && npm run fonts:fetch",
+            "result": "PASS",
+            "evidence": "既存 lock で依存を導入し、固定フォント 4 件の SHA-256 が一致。"
+          },
+          {
+            "name": "型の検査",
+            "command": "cd product && npm run typecheck",
+            "result": "PASS"
+          },
+          {
+            "name": "lint（Video）",
+            "command": "cd product && npx eslint packages/video-core packages/video-metadata",
+            "result": "PASS"
+          },
+          {
+            "name": "単体の試験（Video）",
+            "command": "cd product && npm test -- packages/video-core packages/video-metadata",
+            "result": "PASS",
+            "files": 53,
+            "tests": 580
+          },
+          {
+            "name": "単位の範囲の lint（b1）",
+            "command": "cd product && npx --no-install eslint packages/video-core/src/audio packages/video-core/src/pcm",
+            "result": "PASS"
+          },
+          {
+            "name": "単位の範囲の単体試験（b1）",
+            "command": "cd product && npm test -- packages/video-core/src/audio packages/video-core/src/pcm",
+            "result": "PASS",
+            "files": 2,
+            "tests": 35
+          }
+        ]
+      },
+      "tests": [
+        {
+          "target": "WAV 取り込み",
+          "evidence": "product/packages/video-core/src/pcm/wav.test.ts",
+          "coverage": "16/24 bit、44.1/48 kHz、モノラルとステレオ、拡張 PCM、分離後の振幅、RIFF の奇数長パディング。破損・欠落・未対応形式を拒否。",
+          "result": "PASS"
+        },
+        {
+          "target": "Audio native model と command",
+          "evidence": "product/packages/video-core/src/audio/commands.test.ts",
+          "coverage": "素材記録と WAV 取り込みの原子性、clip の追加・移動・削除、trim・fade・gain/pan、stem の追加・改名・割り当て・削除保護、cue の更新・削除、変更前のモデルの保持。",
+          "result": "PASS"
+        },
+        {
+          "target": "C2 の整数 sample 境界",
+          "evidence": "product/packages/video-core/src/audio/commands.test.ts",
+          "coverage": "clip の配置・移動、trim の原本範囲、fade 長、cue の位置で非整数 sample を拒否。負の配置、空の範囲、安全整数の超過を拒否し、44.1 kHz の 1 sample から厳密に導出した終端を保持。",
+          "result": "PASS"
+        },
+        {
+          "target": "Audio と Video の共有 PCM",
+          "evidence": "product/packages/video-core/src/audio/commands.test.ts",
+          "coverage": "共通の PcmWindow と Mapping を介し、Audio で取り込んだ 44.1 kHz のステレオ素材を Video の WindowCollector・renderPcm・prepare に渡す。48 kHz の出力で 160 フレームの両チャンネルの振幅と半開区間を照合。",
+          "result": "PASS"
+        },
+        {
+          "target": "既存の Video PCM の挙動",
+          "evidence": "product/packages/video-core/experiments/pcm-renderer/、product/packages/video-core/experiments/pcm-wasm-r0/、product/packages/video-metadata/host-media/ を含む Video の単体試験",
+          "coverage": "端点、分数位相、チャンク分割、数値比較、キャンセルと所有の回帰。",
+          "result": "PASS"
+        }
+      ],
+      "acceptance": [
+        {
+          "condition": "b1.code-gates",
+          "result": "PASS",
+          "evidence": "現行 main と固定版の根拠、B1 の所有範囲、候補版の依存導入・型検査・差分 lint・差分単体試験を照合。Video 範囲の lint と単体試験も通過。"
+        },
+        {
+          "condition": "b1.check-1",
+          "result": "PASS",
+          "evidence": "WAV 取り込みと各編集 command、整数 sample 境界、Audio と Video の共有 PCM の試験が通過。"
+        },
+        {
+          "condition": "b1.review",
+          "result": "NOT RUN",
+          "reason": "段 PR の候補版と対象範囲は記録済み。レビュー担当者による PCM の所有範囲・共有契約・純粋モデルの受入範囲の確認を待つ。"
+        }
+      ]
+    },
+    {
+      "version": 3,
+      "date": "2026-12-05",
+      "definition": {
+        "version": "3.0.1",
+        "revision": "pin/process/3",
+        "commit": "c8d0911e3fb9c18b27b71210e64bf2448c81e828"
+      },
+      "comparisonBase": {
+        "revision": "main",
+        "commit": "91cd512797df714be6abad7e910386104c2d7336",
+        "mergeCommit": "d5a2c35745ef11c477516657b9ed7de19971ec87"
+      },
+      "testedRevision": {
+        "revision": "work/b1",
+        "commit": "0fb1576f7f9aabb6b10452c505a681c6688c632e",
+        "productTree": "2fb6d1758b45635a363f0983692bcf5e5559bb92",
+        "workflowBlob": "a50e7ba36663c52596808e354e8fe4e462974d51",
+        "verification": "候補版から product/ と workflow.json を新しいディレクトリに展開。実装・試験の SHA-256 は初版の全件と一致し、検査対象の product/ と workflow.json は main 取り込み直後の版と同一。"
+      },
+      "sources": [
+        {
+          "revision": "main",
+          "commit": "91cd512797df714be6abad7e910386104c2d7336",
+          "path": "product/docs/film-production/README.md",
+          "sections": ["§3 B", "§5 PCM の所有"],
+          "sha256": "da01110c764fce69c1745cf3ed070470f2f3ad539a676071ed28faf3bb463830",
+          "result": "PASS",
+          "evidence": "比較元・固定版・候補版で固定版の写しの一覧に記載された原本 SHA-256 と一致。Audio の純粋モデルと共有 PCM が B1 の所有範囲にあることを照合。"
+        },
+        {
+          "revision": "pin/process/3",
+          "commit": "c8d0911e3fb9c18b27b71210e64bf2448c81e828",
+          "path": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "sections": ["C2 時間表現と変換"],
+          "sha256": "ec7fa8e6ff040eaff52ca13d59190a155b95118da4dd55c0eaca2fe53d558e1f",
+          "result": "PASS",
+          "evidence": "比較元・固定版・候補版の写しが固定版の写しの一覧に記載された SHA-256 と一致。座標系、半開区間、厳密な変換、整数 sample 境界を照合。"
+        }
+      ],
+      "scope": {
+        "result": "FAIL",
+        "allowed": [
+          "product/packages/video-core/src/audio/",
+          "product/packages/video-core/src/pcm/",
+          "docs/audio-model-evidence.json"
+        ],
+        "comparison": "参照できる main との段 PR 全体の差分は、B1 の実装・試験・台帳と Host の判断案の記録。C1 の公開入口、依存宣言、lock、能力登録、通常 build の設定は比較元と一致。",
+        "threadMetadata": {
+          "path": "trace/decisions-proposed.md",
+          "result": "NOT RUN",
+          "reason": "段 PR の差分に含まれる。参照できる main の workflow.json の B1 証拠の範囲には記載がなく、記録を対象に加えた更新版での照合が残る。"
+        }
+      },
+      "checks": {
+        "environment": "Linux x86_64、Node.js 22.23.5、npm 10.9.9",
+        "cwd": "段 PR 候補の product/ と workflow.json を展開したディレクトリ",
+        "results": [
+          {
+            "name": "依存を入れる",
+            "command": "cd product && npm ci --no-audit --no-fund && npm run fonts:fetch",
+            "result": "PASS",
+            "evidence": "既存 lock で依存を導入し、固定フォント 4 件の SHA-256 が一致。"
+          },
+          {
+            "name": "型の検査",
+            "command": "cd product && npm run typecheck",
+            "result": "PASS"
+          },
+          {
+            "name": "lint（Video）",
+            "command": "cd product && npx eslint packages/video-core packages/video-metadata",
+            "result": "PASS"
+          },
+          {
+            "name": "単体の試験（Video）",
+            "command": "cd product && npm test -- packages/video-core packages/video-metadata",
+            "result": "PASS",
+            "files": 53,
+            "tests": 580
+          },
+          {
+            "name": "単位の範囲の lint（b1）",
+            "command": "cd product && npx --no-install eslint packages/video-core/src/audio packages/video-core/src/pcm",
+            "result": "PASS"
+          },
+          {
+            "name": "単位の範囲の単体試験（b1）",
+            "command": "cd product && npm test -- packages/video-core/src/audio packages/video-core/src/pcm",
+            "result": "PASS",
+            "files": 2,
+            "tests": 35
+          }
+        ]
+      },
+      "acceptance": [
+        {
+          "condition": "b1.code-gates",
+          "result": "FAIL",
+          "evidence": "設計と固定版の根拠を照合し、依存導入、型検査、B1 と Video の lint・単体試験が通過。参照できる比較元の設定では、Host の判断案の記録を含む段 PR 全体の書き込み範囲が一致しない。"
+        },
+        {
+          "condition": "b1.check-1",
+          "result": "PASS",
+          "evidence": "WAV 取り込み、clip・trim・fade・gain/pan・stem・cue の純粋モデル、整数 sample 境界の拒否、Audio と Video の共有 PCM の試験が通過。"
+        },
+        {
+          "condition": "b1.review",
+          "result": "NOT RUN",
+          "reason": "レビュー担当者による PCM の所有範囲・共有契約・純粋モデルの受入範囲の確認を待つ。"
+        }
+      ]
+    },
+    {
+      "version": 4,
+      "date": "2026-12-05",
+      "definition": {
+        "version": "3.0.1",
+        "revision": "pin/process/3",
+        "commit": "c8d0911e3fb9c18b27b71210e64bf2448c81e828"
+      },
+      "comparisonBase": {
+        "revision": "main",
+        "commit": "91cd512797df714be6abad7e910386104c2d7336",
+        "mergeCommit": "d5a2c35745ef11c477516657b9ed7de19971ec87"
+      },
+      "testedRevision": {
+        "revision": "work/b1",
+        "commit": "c9b04f839cd3ec1d5a1f81395fa7142f81e4ff79",
+        "productTree": "2fb6d1758b45635a363f0983692bcf5e5559bb92",
+        "workflowBlob": "a50e7ba36663c52596808e354e8fe4e462974d51",
+        "verification": "検査対象の段 PR 候補から product/ と workflow.json を新規ディレクトリへ展開し、依存導入から再実行。検査対象と main 取り込み直後の版で product/ と workflow.json が一致し、B1 の実装・試験の SHA-256 は初版の記録・検査対象・作業場所で全件一致。"
+      },
+      "comparisonBaseUpdate": {
+        "result": "NOT RUN",
+        "reason": "割当を追加した main の版をこの作業場所から参照できないため、その版との照合は未実施。",
+        "attempts": [
+          {
+            "command": "git fetch origin main",
+            "error": "Git の管理領域に FETCH_HEAD を作成できない（Read-only file system）。"
+          },
+          {
+            "command": "git fetch --no-write-fetch-head origin main",
+            "error": "'origin' does not appear to be a git repository"
+          }
+        ]
+      },
+      "sources": [
+        {
+          "revision": "main",
+          "commit": "91cd512797df714be6abad7e910386104c2d7336",
+          "path": "product/docs/film-production/README.md",
+          "sections": [
+            "§3 B",
+            "§5 PCM の所有"
+          ],
+          "sha256": "da01110c764fce69c1745cf3ed070470f2f3ad539a676071ed28faf3bb463830",
+          "result": "PASS",
+          "evidence": "比較元・固定版・候補版で固定版の写しの一覧に記載された原本 SHA-256 と一致。Audio の純粋モデルと共有 PCM が B1 の所有範囲にあることを照合。"
+        },
+        {
+          "revision": "pin/process/3",
+          "commit": "c8d0911e3fb9c18b27b71210e64bf2448c81e828",
+          "path": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "sections": [
+            "C2 時間表現と変換"
+          ],
+          "sha256": "ec7fa8e6ff040eaff52ca13d59190a155b95118da4dd55c0eaca2fe53d558e1f",
+          "result": "PASS",
+          "evidence": "比較元・固定版・候補版の写しが固定版の写しの一覧に記載された SHA-256 と一致。座標系、半開区間、厳密な変換、整数 sample 境界を照合。"
+        }
+      ],
+      "scope": {
+        "result": "FAIL",
+        "allowed": [
+          "product/packages/video-core/src/audio/",
+          "product/packages/video-core/src/pcm/",
+          "docs/audio-model-evidence.json"
+        ],
+        "comparison": "到達可能な main は段 PR 候補の祖先。main の定義と割当を基に差分を照合し、Audio と共有 PCM のコード・試験および台帳は B1 の範囲内。段 PR の範囲外は Host の判断案の記録 1 件。",
+        "threadMetadata": {
+          "path": "trace/decisions-proposed.md",
+          "result": "FAIL",
+          "reason": "Host の判断案の記録は候補版と作業場所の両方で段 PR の差分に含まれる。参照できる比較元と候補版の workflow.json は同一で、B1 の証拠成果物にこの記録の割当がない。更新された main の取得に失敗したため、記載の比較元での判定を示す。"
+        }
+      },
+      "checks": {
+        "environment": "Linux x86_64、Node.js 22.23.5、npm 10.9.9",
+        "cwd": "段 PR 候補の product/ と workflow.json を展開したディレクトリ",
+        "results": [
+          {
+            "name": "依存を入れる",
+            "command": "cd product && npm ci --no-audit --no-fund && npm run fonts:fetch",
+            "result": "PASS",
+            "evidence": "既存 lock で依存を導入し、固定フォント 4 件の SHA-256 が一致。"
+          },
+          {
+            "name": "型の検査",
+            "command": "cd product && npm run typecheck",
+            "result": "PASS"
+          },
+          {
+            "name": "lint（Video）",
+            "command": "cd product && npx eslint packages/video-core packages/video-metadata",
+            "result": "PASS"
+          },
+          {
+            "name": "単体の試験（Video）",
+            "command": "cd product && npm test -- packages/video-core packages/video-metadata",
+            "result": "PASS",
+            "files": 53,
+            "tests": 580
+          },
+          {
+            "name": "単位の範囲の lint（b1）",
+            "command": "cd product && npx --no-install eslint packages/video-core/src/audio packages/video-core/src/pcm",
+            "result": "PASS"
+          },
+          {
+            "name": "単位の範囲の単体試験（b1）",
+            "command": "cd product && npm test -- packages/video-core/src/audio packages/video-core/src/pcm",
+            "result": "PASS",
+            "files": 2,
+            "tests": 35
+          }
+        ]
+      },
+      "tests": [
+        {
+          "target": "WAV 取り込み",
+          "evidence": "product/packages/video-core/src/pcm/wav.test.ts",
+          "coverage": "PCM 16/24 bit、44.1/48 kHz、モノラル・ステレオ、拡張 PCM の読取りと、欠落・破損・未対応の WAV の拒否。",
+          "result": "PASS"
+        },
+        {
+          "target": "Audio native model と整数 sample 境界",
+          "evidence": "product/packages/video-core/src/audio/commands.test.ts",
+          "coverage": "WAV 取り込み、clip・trim・fade・gain/pan・stem・cue の各 command、元のモデルの保持、配置・移動・trim・fade・cue の非整数 sample の拒否。",
+          "result": "PASS"
+        },
+        {
+          "target": "Audio と Video の共有 PCM",
+          "evidence": "product/packages/video-core/src/audio/commands.test.ts",
+          "coverage": "共通の PcmWindow と Mapping を介して WAV の PCM を既存の Video 処理に渡し、48 kHz 出力の両チャンネルの振幅と半開区間を照合。44.1 kHz の 1 sample の終端を厳密な有理数で保持。",
+          "result": "PASS"
+        },
+        {
+          "target": "既存の Video PCM の挙動",
+          "evidence": "Video の単体試験。product/packages/video-core/experiments/pcm-renderer/ と product/packages/video-core/experiments/pcm-wasm-r0/ を含む。",
+          "coverage": "端点、分数位相、チャンク分割、数値比較、キャンセルと所有の回帰。",
+          "result": "PASS"
+        }
+      ],
+      "acceptance": [
+        {
+          "condition": "b1.code-gates",
+          "result": "FAIL",
+          "evidence": "工程定義 3.0.1 の根拠資料を照合し、依存導入、型検査、B1 と Video の lint・単体試験が通過。参照できる比較元の割当では、Host の判断案の記録を含む段 PR の範囲照合で不一致が残る。"
+        },
+        {
+          "condition": "b1.check-1",
+          "result": "PASS",
+          "evidence": "WAV 取り込み、各編集 command の純粋モデル、非整数 sample 境界の拒否、Audio と Video の共有 PCM の試験が通過。"
+        },
+        {
+          "condition": "b1.review",
+          "result": "NOT RUN",
+          "reason": "レビュー担当者による PCM の所有範囲・共有契約・純粋モデルの受入範囲の確認を待つ。"
+        }
+      ]
+    },
+    {
+      "version": 5,
+      "date": "2026-12-05",
+      "definition": {
+        "version": "3.0.1",
+        "revision": "pin/process/3",
+        "commit": "c8d0911e3fb9c18b27b71210e64bf2448c81e828"
+      },
+      "comparisonBase": {
+        "revision": "main",
+        "commit": "b849c8965565c4460e0fba4a0f9a90b89ec415f7",
+        "mergeCommit": "b8a0be2cf3daacad2b9ccf3272478726171a5abe"
+      },
+      "testedRevision": {
+        "revision": "work/b1",
+        "commit": "b8a0be2cf3daacad2b9ccf3272478726171a5abe",
+        "productTree": "2fb6d1758b45635a363f0983692bcf5e5559bb92",
+        "workflowBlob": "6678f41b36ac3bb76ce3a42b5c1fe7ad3e021ad1",
+        "verification": "main を取り込んだ候補版から product/ と workflow.json を展開して検査。B1 の実装・試験の SHA-256 は初版の記録・候補版・検査場所・作業場所で全件一致。今回の追記後に変わるのは台帳のみ。"
+      },
+      "comparisonBaseUpdate": {
+        "result": "PASS",
+        "evidence": "現行 main を候補版の第 2 親として確認。候補版と作業場所の workflow.json は比較元と一致。"
+      },
+      "sources": [
+        {
+          "revision": "main",
+          "commit": "b849c8965565c4460e0fba4a0f9a90b89ec415f7",
+          "path": "product/docs/film-production/README.md",
+          "sections": [
+            "§3 B",
+            "§5 PCM の所有"
+          ],
+          "sha256": "da01110c764fce69c1745cf3ed070470f2f3ad539a676071ed28faf3bb463830",
+          "result": "PASS",
+          "evidence": "比較元・固定版・候補版で固定版の写しの一覧に記載された原本 SHA-256 と一致。Audio の純粋モデルと共有 PCM が B1 の所有範囲にあることを照合。"
+        },
+        {
+          "revision": "pin/process/3",
+          "commit": "c8d0911e3fb9c18b27b71210e64bf2448c81e828",
+          "path": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "sections": [
+            "C2 時間表現と変換"
+          ],
+          "sha256": "ec7fa8e6ff040eaff52ca13d59190a155b95118da4dd55c0eaca2fe53d558e1f",
+          "result": "PASS",
+          "evidence": "比較元・固定版・候補版の写しが固定版の写しの一覧に記載された SHA-256 と一致。座標系、半開区間、厳密な変換、整数 sample 境界を照合。"
+        }
+      ],
+      "scope": {
+        "result": "PASS",
+        "allowed": [
+          "product/packages/video-core/src/audio/",
+          "product/packages/video-core/src/pcm/",
+          "docs/audio-model-evidence.json",
+          "trace/decisions-proposed.md"
+        ],
+        "changed": [
+          "docs/audio-model-evidence.json",
+          "product/packages/video-core/src/audio/commands.test.ts",
+          "product/packages/video-core/src/audio/commands.ts",
+          "product/packages/video-core/src/audio/model.ts",
+          "product/packages/video-core/src/pcm/contract.ts",
+          "product/packages/video-core/src/pcm/prepare.ts",
+          "product/packages/video-core/src/pcm/render.ts",
+          "product/packages/video-core/src/pcm/source-port.ts",
+          "product/packages/video-core/src/pcm/wav.test-support.ts",
+          "product/packages/video-core/src/pcm/wav.test.ts",
+          "product/packages/video-core/src/pcm/wav.ts",
+          "trace/decisions-proposed.md"
+        ],
+        "comparison": "現行 main の設計文書と、工程定義 3.0.1 の B1 が指定する三つの成果物について現行 main の割当を照合。段 PR 全体の差分 12 件は、Audio と共有 PCM の実装・試験 10 件、台帳 1 件、Host の判断案の記録 1 件。割当外の差分は 0 件。",
+        "threadMetadata": {
+          "path": "trace/decisions-proposed.md",
+          "result": "PASS",
+          "evidence": "現行 main の workflow.json の audio-model-evidence に割当済み。候補版と作業場所の段 PR 差分に含まれる。"
+        }
+      },
+      "checks": {
+        "environment": "Linux x86_64、Node.js 22.23.5、npm 10.9.9",
+        "cwd": "段 PR 候補の product/ と workflow.json を展開したディレクトリ",
+        "results": [
+          {
+            "name": "依存を入れる",
+            "command": "cd product && npm ci --no-audit --no-fund && npm run fonts:fetch",
+            "result": "PASS",
+            "evidence": "既存 lock で依存を導入し、固定フォント 4 件の SHA-256 が一致。"
+          },
+          {
+            "name": "型の検査",
+            "command": "cd product && npm run typecheck",
+            "result": "PASS"
+          },
+          {
+            "name": "lint（Video）",
+            "command": "cd product && npx eslint packages/video-core packages/video-metadata",
+            "result": "PASS"
+          },
+          {
+            "name": "単体の試験（Video）",
+            "command": "cd product && npm test -- packages/video-core packages/video-metadata",
+            "result": "PASS",
+            "files": 53,
+            "tests": 580
+          },
+          {
+            "name": "単位の範囲の lint（b1）",
+            "command": "cd product && npx --no-install eslint packages/video-core/src/audio packages/video-core/src/pcm",
+            "result": "PASS"
+          },
+          {
+            "name": "単位の範囲の単体試験（b1）",
+            "command": "cd product && npm test -- packages/video-core/src/audio packages/video-core/src/pcm",
+            "result": "PASS",
+            "files": 2,
+            "tests": 35
+          }
+        ]
+      },
+      "tests": [
+        {
+          "target": "WAV 取り込み",
+          "evidence": "product/packages/video-core/src/pcm/wav.test.ts",
+          "coverage": "PCM 16/24 bit、44.1/48 kHz、モノラル・ステレオ、拡張 PCM の読取りと、欠落・破損・未対応の WAV の拒否。",
+          "result": "PASS"
+        },
+        {
+          "target": "Audio native model と整数 sample 境界",
+          "evidence": "product/packages/video-core/src/audio/commands.test.ts",
+          "coverage": "WAV 取り込み、clip・trim・fade・gain/pan・stem・cue の各 command、元のモデルの保持、配置・移動・trim・fade・cue の非整数 sample の拒否。",
+          "result": "PASS"
+        },
+        {
+          "target": "Audio と Video の共有 PCM",
+          "evidence": "product/packages/video-core/src/audio/commands.test.ts",
+          "coverage": "共通の PcmWindow と Mapping を介して WAV の PCM を既存の Video 処理に渡し、48 kHz 出力の両チャンネルの振幅と半開区間を照合。44.1 kHz の 1 sample の終端を厳密な有理数で保持。",
+          "result": "PASS"
+        },
+        {
+          "target": "既存の Video PCM の挙動",
+          "evidence": "Video の単体試験。product/packages/video-core/experiments/pcm-renderer/ と product/packages/video-core/experiments/pcm-wasm-r0/ を含む。",
+          "coverage": "端点、分数位相、チャンク分割、数値比較、キャンセルと所有の回帰。",
+          "result": "PASS"
+        }
+      ],
+      "acceptance": [
+        {
+          "condition": "b1.code-gates",
+          "result": "PASS",
+          "evidence": "判断案の記録を含む段 PR 全体が現行 main の B1 の割当内。候補版で依存導入、型検査、B1 と Video の lint・単体試験が通過。"
+        },
+        {
+          "condition": "b1.check-1",
+          "result": "PASS",
+          "evidence": "WAV 取り込み、各編集 command の純粋モデル、非整数 sample 境界の拒否、Audio と Video の共有 PCM の試験が通過。"
+        },
+        {
+          "condition": "b1.review",
+          "result": "NOT RUN",
+          "reason": "レビュー担当者による PCM の所有範囲・共有契約・純粋モデルの受入範囲の確認を待つ。"
+        }
+      ]
+    },
+    {
+      "version": 6,
+      "date": "2026-12-05",
+      "definition": {
+        "version": "3.0.1",
+        "revision": "pin/process/3",
+        "commit": "c8d0911e3fb9c18b27b71210e64bf2448c81e828"
+      },
+      "comparisonBase": {
+        "revision": "main",
+        "commit": "7259ecc3a75d2adbc0068266233f443b25cf9c02",
+        "mergeCommit": "7396d3e0b71482a45ed7dd3208f9b79b73d2df7e"
+      },
+      "testedRevision": {
+        "revision": "work/b1",
+        "commit": "7396d3e0b71482a45ed7dd3208f9b79b73d2df7e",
+        "productTree": "a6578ce6b8446bfaadc30974babd9240492f52fa",
+        "workflowBlob": "b0d588304f495a1eb131b6fd04305f891b82541d",
+        "verification": "A2 受入後の main を取り込んだ段 PR 候補から product/ と workflow.json を展開して検査。B1 の実装・試験 10 件の SHA-256 は初版の記録、候補版、展開先、作業場所で一致。"
+      },
+      "comparisonBaseUpdate": {
+        "result": "PASS",
+        "evidence": "A2 受入後の現行 main は段 PR 候補の取り込み元で、候補版の祖先に当たる。候補版と作業場所の workflow.json は比較元と一致し、definition.json は固定版、比較元、候補版で一致。"
+      },
+      "sources": [
+        {
+          "revision": "main",
+          "commit": "7259ecc3a75d2adbc0068266233f443b25cf9c02",
+          "path": "product/docs/film-production/README.md",
+          "sections": [
+            "§3 B",
+            "§5 PCM の所有"
+          ],
+          "sha256": "da01110c764fce69c1745cf3ed070470f2f3ad539a676071ed28faf3bb463830",
+          "result": "PASS",
+          "evidence": "比較元・固定版・候補版で固定版の写しの一覧に記載された原本 SHA-256 と一致。Audio の純粋モデルと共有 PCM が B1 の所有範囲にあることを照合。"
+        },
+        {
+          "revision": "pin/process/3",
+          "commit": "c8d0911e3fb9c18b27b71210e64bf2448c81e828",
+          "path": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "sections": [
+            "C2 時間表現と変換"
+          ],
+          "sha256": "ec7fa8e6ff040eaff52ca13d59190a155b95118da4dd55c0eaca2fe53d558e1f",
+          "result": "PASS",
+          "evidence": "比較元・固定版・候補版の写しが固定版の写しの一覧に記載された SHA-256 と一致。座標系、半開区間、厳密な変換、整数 sample 境界を照合。"
+        }
+      ],
+      "scope": {
+        "result": "PASS",
+        "allowed": [
+          "product/packages/video-core/src/audio/",
+          "product/packages/video-core/src/pcm/",
+          "docs/audio-model-evidence.json",
+          "trace/decisions-proposed.md"
+        ],
+        "changed": [
+          "docs/audio-model-evidence.json",
+          "product/packages/video-core/src/audio/commands.test.ts",
+          "product/packages/video-core/src/audio/commands.ts",
+          "product/packages/video-core/src/audio/model.ts",
+          "product/packages/video-core/src/pcm/contract.ts",
+          "product/packages/video-core/src/pcm/prepare.ts",
+          "product/packages/video-core/src/pcm/render.ts",
+          "product/packages/video-core/src/pcm/source-port.ts",
+          "product/packages/video-core/src/pcm/wav.test-support.ts",
+          "product/packages/video-core/src/pcm/wav.test.ts",
+          "product/packages/video-core/src/pcm/wav.ts",
+          "trace/decisions-proposed.md"
+        ],
+        "comparison": "現行 main の設計文書と、工程定義 3.0.1 の B1 が指定する三つの成果物について現行 main の割当を照合。段 PR 全体の差分 12 件は、Audio と共有 PCM の実装・試験 10 件、台帳 1 件、Host の判断案の記録 1 件。割当外の差分は 0 件。",
+        "threadMetadata": {
+          "path": "trace/decisions-proposed.md",
+          "result": "PASS",
+          "evidence": "現行 main の workflow.json の audio-model-evidence に割当済み。候補版と作業場所の段 PR 差分に含まれる。"
+        }
+      },
+      "checks": {
+        "environment": "Linux x86_64、Node.js 22.23.5、npm 10.9.9",
+        "cwd": "段 PR 候補の product/ と workflow.json を展開したディレクトリ",
+        "results": [
+          {
+            "name": "依存を入れる",
+            "command": "cd product && npm ci --no-audit --no-fund && npm run fonts:fetch",
+            "result": "PASS",
+            "evidence": "既存 lock で依存を導入し、固定フォント 4 件の SHA-256 が一致。"
+          },
+          {
+            "name": "型の検査",
+            "command": "cd product && npm run typecheck",
+            "result": "PASS"
+          },
+          {
+            "name": "lint（Video）",
+            "command": "cd product && npx eslint packages/video-core packages/video-metadata",
+            "result": "PASS"
+          },
+          {
+            "name": "単体の試験（Video）",
+            "command": "cd product && npm test -- packages/video-core packages/video-metadata",
+            "result": "PASS",
+            "files": 55,
+            "tests": 602
+          },
+          {
+            "name": "単位の範囲の lint（b1）",
+            "command": "cd product && npx --no-install eslint packages/video-core/src/audio packages/video-core/src/pcm",
+            "result": "PASS"
+          },
+          {
+            "name": "単位の範囲の単体試験（b1）",
+            "command": "cd product && npm test -- packages/video-core/src/audio packages/video-core/src/pcm",
+            "result": "PASS",
+            "files": 2,
+            "tests": 35
+          }
+        ]
+      },
+      "tests": [
+        {
+          "target": "WAV 取り込み",
+          "evidence": "product/packages/video-core/src/pcm/wav.test.ts",
+          "coverage": "PCM 16/24 bit、44.1/48 kHz、モノラル・ステレオ、拡張 PCM の読取りと、欠落・破損・未対応の WAV の拒否。",
+          "result": "PASS"
+        },
+        {
+          "target": "Audio native model と整数 sample 境界",
+          "evidence": "product/packages/video-core/src/audio/commands.test.ts",
+          "coverage": "WAV 取り込み、clip・trim・fade・gain/pan・stem・cue の各 command、元のモデルの保持、配置・移動・trim・fade・cue の非整数 sample の拒否。",
+          "result": "PASS"
+        },
+        {
+          "target": "Audio と Video の共有 PCM",
+          "evidence": "product/packages/video-core/src/audio/commands.test.ts",
+          "coverage": "共通の PcmWindow と Mapping を介して WAV の PCM を既存の Video 処理に渡し、48 kHz 出力の両チャンネルの振幅と半開区間を照合。44.1 kHz の 1 sample の終端を厳密な有理数で保持。",
+          "result": "PASS"
+        },
+        {
+          "target": "既存の Video PCM の挙動",
+          "evidence": "Video の単体試験。product/packages/video-core/experiments/pcm-renderer/ と product/packages/video-core/experiments/pcm-wasm-r0/ を含む。",
+          "coverage": "端点、分数位相、チャンク分割、数値比較、キャンセルと所有の回帰。",
+          "result": "PASS"
+        }
+      ],
+      "acceptance": [
+        {
+          "condition": "b1.code-gates",
+          "result": "PASS",
+          "evidence": "判断案の記録を含む段 PR 全体が A2 受入後の現行 main の B1 の割当内。候補版で依存導入、型検査、B1 と Video の lint・単体試験が通過。"
+        },
+        {
+          "condition": "b1.check-1",
+          "result": "PASS",
+          "evidence": "WAV 取り込み、各編集 command の純粋モデル、非整数 sample 境界の拒否、Audio と Video の共有 PCM の試験が通過。"
+        },
+        {
+          "condition": "b1.review",
+          "result": "NOT RUN",
+          "reason": "レビュー担当者による PCM の所有範囲・共有契約・純粋モデルの受入範囲の確認を待つ。"
+        }
+      ]
+    },
+    {
+      "version": 7,
+      "date": "2026-12-05",
+      "definition": {
+        "version": "3.0.1",
+        "revision": "pin/process/3",
+        "commit": "c8d0911e3fb9c18b27b71210e64bf2448c81e828"
+      },
+      "comparisonBase": {
+        "revision": "main",
+        "commit": "2ed1fb2f48fa65cfd2a8cc7338d5a99c54bfed65",
+        "mergeCommit": "607f9c192e55ffba1d990de21d1f748a0f5a4310"
+      },
+      "testedRevision": {
+        "revision": "work/b1",
+        "commit": "607f9c192e55ffba1d990de21d1f748a0f5a4310",
+        "productTree": "1b57d9f7f44d6bfbb2a3a43197591ff09af2d173",
+        "workflowBlob": "27f7653fe8838486219c4de2e16dfee35eef5879",
+        "verification": "A1 受入後の main を取り込んだ段 PR 候補から product/ と workflow.json を展開して検査。B1 の実装・試験 10 件の SHA-256 は初版の記録、候補版、展開先、作業場所で一致。"
+      },
+      "comparisonBaseUpdate": {
+        "result": "PASS",
+        "evidence": "A1 受入後の現行 main は段 PR 候補の取り込み元で、候補版の祖先に当たる。候補版と作業場所の workflow.json は比較元と一致し、definition.json は固定版、比較元、候補版で一致。"
+      },
+      "sources": [
+        {
+          "revision": "main",
+          "commit": "2ed1fb2f48fa65cfd2a8cc7338d5a99c54bfed65",
+          "path": "product/docs/film-production/README.md",
+          "sections": [
+            "§3 B",
+            "§5 PCM の所有"
+          ],
+          "sha256": "da01110c764fce69c1745cf3ed070470f2f3ad539a676071ed28faf3bb463830",
+          "result": "PASS",
+          "evidence": "比較元・固定版・候補版で固定版の写しの一覧に記載された原本 SHA-256 と一致。Audio の純粋モデルと共有 PCM が B1 の所有範囲にあることを照合。"
+        },
+        {
+          "revision": "pin/process/3",
+          "commit": "c8d0911e3fb9c18b27b71210e64bf2448c81e828",
+          "path": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "sections": [
+            "C2 時間表現と変換"
+          ],
+          "sha256": "ec7fa8e6ff040eaff52ca13d59190a155b95118da4dd55c0eaca2fe53d558e1f",
+          "result": "PASS",
+          "evidence": "比較元・固定版・候補版の写しが固定版の写しの一覧に記載された SHA-256 と一致。座標系、半開区間、厳密な変換、整数 sample 境界を照合。"
+        }
+      ],
+      "scope": {
+        "result": "PASS",
+        "allowed": [
+          "product/packages/video-core/src/audio/",
+          "product/packages/video-core/src/pcm/",
+          "docs/audio-model-evidence.json",
+          "trace/decisions-proposed.md"
+        ],
+        "changed": [
+          "docs/audio-model-evidence.json",
+          "product/packages/video-core/src/audio/commands.test.ts",
+          "product/packages/video-core/src/audio/commands.ts",
+          "product/packages/video-core/src/audio/model.ts",
+          "product/packages/video-core/src/pcm/contract.ts",
+          "product/packages/video-core/src/pcm/prepare.ts",
+          "product/packages/video-core/src/pcm/render.ts",
+          "product/packages/video-core/src/pcm/source-port.ts",
+          "product/packages/video-core/src/pcm/wav.test-support.ts",
+          "product/packages/video-core/src/pcm/wav.test.ts",
+          "product/packages/video-core/src/pcm/wav.ts",
+          "trace/decisions-proposed.md"
+        ],
+        "comparison": "現行 main の設計文書と、工程定義 3.0.1 の B1 が指定する三つの成果物について現行 main の割当を照合。段 PR 全体の差分 12 件は、Audio と共有 PCM の実装・試験 10 件、台帳 1 件、Host の判断案の記録 1 件。割当外の差分は 0 件。",
+        "threadMetadata": {
+          "path": "trace/decisions-proposed.md",
+          "result": "PASS",
+          "evidence": "現行 main の workflow.json の audio-model-evidence に割当済み。候補版と作業場所の段 PR 差分に含まれる。"
+        }
+      },
+      "checks": {
+        "environment": "Linux x86_64、Node.js 22.23.5、npm 10.9.9",
+        "cwd": "段 PR 候補の product/ と workflow.json を展開したディレクトリ",
+        "results": [
+          {
+            "name": "依存を入れる",
+            "command": "cd product && npm ci --no-audit --no-fund && npm run fonts:fetch",
+            "result": "PASS",
+            "evidence": "既存 lock で依存を導入し、固定フォント 4 件の SHA-256 が一致。"
+          },
+          {
+            "name": "型の検査",
+            "command": "cd product && npm run typecheck",
+            "result": "PASS"
+          },
+          {
+            "name": "lint（Video）",
+            "command": "cd product && npx eslint packages/video-core packages/video-metadata",
+            "result": "PASS"
+          },
+          {
+            "name": "単体の試験（Video）",
+            "command": "cd product && npm test -- packages/video-core packages/video-metadata",
+            "result": "PASS",
+            "files": 55,
+            "tests": 604
+          },
+          {
+            "name": "単位の範囲の lint（b1）",
+            "command": "cd product && npx --no-install eslint packages/video-core/src/audio packages/video-core/src/pcm",
+            "result": "PASS"
+          },
+          {
+            "name": "単位の範囲の単体試験（b1）",
+            "command": "cd product && npm test -- packages/video-core/src/audio packages/video-core/src/pcm",
+            "result": "PASS",
+            "files": 2,
+            "tests": 35
+          },
+          {
+            "name": "依存に手を入れていない",
+            "result": "PASS",
+            "evidence": "現行 main の 2ed1fb2 と検査対象版 607f9c1 の段 PR 差分を照合。依存宣言、ロックファイル、vendor/、node_modules/、workflow.json に差分は 0 件。"
+          }
+        ]
+      },
+      "tests": [
+        {
+          "target": "WAV 取り込み",
+          "evidence": "product/packages/video-core/src/pcm/wav.test.ts",
+          "coverage": "PCM 16/24 bit、44.1/48 kHz、モノラル・ステレオ、拡張 PCM の読取りと、欠落・破損・未対応の WAV の拒否。",
+          "result": "PASS"
+        },
+        {
+          "target": "Audio native model と整数 sample 境界",
+          "evidence": "product/packages/video-core/src/audio/commands.test.ts",
+          "coverage": "WAV 取り込み、clip・trim・fade・gain/pan・stem・cue の各 command、元のモデルの保持、配置・移動・trim・fade・cue の非整数 sample の拒否。",
+          "result": "PASS"
+        },
+        {
+          "target": "Audio と Video の共有 PCM",
+          "evidence": "product/packages/video-core/src/audio/commands.test.ts",
+          "coverage": "共通の PcmWindow と Mapping を介して WAV の PCM を既存の Video 処理に渡し、48 kHz 出力の両チャンネルの振幅と半開区間を照合。44.1 kHz の 1 sample の終端を厳密な有理数で保持。",
+          "result": "PASS"
+        },
+        {
+          "target": "既存の Video PCM の挙動",
+          "evidence": "Video の単体試験。product/packages/video-core/experiments/pcm-renderer/ と product/packages/video-core/experiments/pcm-wasm-r0/ を含む。",
+          "coverage": "端点、分数位相、チャンク分割、数値比較、キャンセルと所有の回帰。",
+          "result": "PASS"
+        }
+      ],
+      "acceptance": [
+        {
+          "condition": "b1.code-gates",
+          "result": "PASS",
+          "evidence": "判断案の記録を含む段 PR 全体が A1 受入後の現行 main の B1 の割当内。候補版で依存導入、型検査、B1 と Video の lint・単体試験、依存に手を入れていないことの検査が通過。"
+        },
+        {
+          "condition": "b1.check-1",
+          "result": "PASS",
+          "evidence": "WAV 取り込み、各編集 command の純粋モデル、非整数 sample 境界の拒否、Audio と Video の共有 PCM の試験が通過。"
+        },
+        {
+          "condition": "b1.review",
+          "result": "NOT RUN",
+          "reason": "レビュー担当者による PCM の所有範囲・共有契約・純粋モデルの受入範囲の確認を待つ。"
+        }
+      ]
+    },
+    {
+      "version": 8,
+      "date": "2026-12-05",
+      "definition": {
+        "version": "3.0.1",
+        "revision": "pin/process/3",
+        "commit": "c8d0911e3fb9c18b27b71210e64bf2448c81e828"
+      },
+      "comparisonBase": {
+        "revision": "main",
+        "commit": "1731ffae0a2b3af4db00404194c78a7349b748b3",
+        "mergeCommit": "2636c1eafd68a8bcbe370001dc67da4184f3abe6"
+      },
+      "testedRevision": {
+        "revision": "work/b1",
+        "commit": "2636c1eafd68a8bcbe370001dc67da4184f3abe6",
+        "productTree": "3927f22534fd46df9cba25d873eb00fefcc9d313",
+        "workflowBlob": "11aec975b93ceef9551bcf3da7881ab8501fe3c7",
+        "verification": "E1 受入後の main を取り込み済みの段 PR 候補を一時ディレクトリに展開して検査。B1 の実装・試験 10 件の SHA-256 は初版の記録、候補版、展開先、作業場所で一致。"
+      },
+      "comparisonBaseUpdate": {
+        "result": "PASS",
+        "evidence": "E1 受入後の現行 main は段 PR 候補の取り込み元であり、作業開始時点で候補版の親として確認できた。候補版、展開先、作業場所の workflow.json は比較元と一致し、definition.json は固定版、比較元、候補版、作業場所で一致。"
+      },
+      "sources": [
+        {
+          "revision": "main",
+          "commit": "1731ffae0a2b3af4db00404194c78a7349b748b3",
+          "path": "product/docs/film-production/README.md",
+          "sections": [
+            "§3 B",
+            "§5 PCM の所有"
+          ],
+          "sha256": "da01110c764fce69c1745cf3ed070470f2f3ad539a676071ed28faf3bb463830",
+          "result": "PASS",
+          "evidence": "比較元・固定版・候補版で固定版の写しの一覧に記載された原本 SHA-256 と一致。Audio の純粋モデルと共有 PCM が B1 の所有範囲にあることを照合。"
+        },
+        {
+          "revision": "pin/process/3",
+          "commit": "c8d0911e3fb9c18b27b71210e64bf2448c81e828",
+          "path": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "sections": [
+            "C2 時間表現と変換"
+          ],
+          "sha256": "ec7fa8e6ff040eaff52ca13d59190a155b95118da4dd55c0eaca2fe53d558e1f",
+          "result": "PASS",
+          "evidence": "比較元・固定版・候補版の写しが固定版の写しの一覧に記載された SHA-256 と一致。座標系、半開区間、厳密な変換、整数 sample 境界を照合。"
+        }
+      ],
+      "scope": {
+        "result": "PASS",
+        "allowed": [
+          "product/packages/video-core/src/audio/",
+          "product/packages/video-core/src/pcm/",
+          "docs/audio-model-evidence.json",
+          "trace/decisions-proposed.md"
+        ],
+        "changed": [
+          "docs/audio-model-evidence.json",
+          "product/packages/video-core/src/audio/commands.test.ts",
+          "product/packages/video-core/src/audio/commands.ts",
+          "product/packages/video-core/src/audio/model.ts",
+          "product/packages/video-core/src/pcm/contract.ts",
+          "product/packages/video-core/src/pcm/prepare.ts",
+          "product/packages/video-core/src/pcm/render.ts",
+          "product/packages/video-core/src/pcm/source-port.ts",
+          "product/packages/video-core/src/pcm/wav.test-support.ts",
+          "product/packages/video-core/src/pcm/wav.test.ts",
+          "product/packages/video-core/src/pcm/wav.ts",
+          "trace/decisions-proposed.md"
+        ],
+        "comparison": "現行 main の設計文書 §3 B・§5 と工程定義 3.0.1 の B1 に基づき、現行 main の割当と段 PR 全体を照合。差分の内訳は Audio と共有 PCM の実装・試験 10 件、台帳 1 件、Host の判断案の記録 1 件。割当外の差分は 0 件。",
+        "threadMetadata": {
+          "path": "trace/decisions-proposed.md",
+          "result": "PASS",
+          "evidence": "現行 main の workflow.json の audio-model-evidence に割当済み。候補版と作業場所の段 PR 差分に含まれる。"
+        }
+      },
+      "checks": {
+        "environment": "Linux x86_64、Node.js 22.23.5、npm 10.9.9",
+        "cwd": "段 PR 候補を展開した一時ディレクトリ",
+        "results": [
+          {
+            "name": "依存を入れる",
+            "command": "cd product && npm ci --no-audit --no-fund && npm run fonts:fetch",
+            "result": "PASS",
+            "evidence": "既存 lock で依存を導入し、固定フォント 4 件の SHA-256 が一致。"
+          },
+          {
+            "name": "型の検査",
+            "command": "cd product && npm run typecheck",
+            "result": "PASS",
+            "evidence": "初回は一時ディレクトリに E1 の試験が参照する docs/asset-port-contract.json がなく型検査が失敗。候補版の残りを展開し、契約表が比較元と同一であることを照合したうえで、型検査を再実行して通過。"
+          },
+          {
+            "name": "lint（Video）",
+            "command": "cd product && npx eslint packages/video-core packages/video-metadata",
+            "result": "PASS"
+          },
+          {
+            "name": "単体の試験（Video）",
+            "command": "cd product && npm test -- packages/video-core packages/video-metadata",
+            "result": "PASS",
+            "files": 55,
+            "tests": 604
+          },
+          {
+            "name": "単位の範囲の lint（b1）",
+            "command": "cd product && npx --no-install eslint packages/video-core/src/audio packages/video-core/src/pcm",
+            "result": "PASS"
+          },
+          {
+            "name": "単位の範囲の単体試験（b1）",
+            "command": "cd product && npm test -- packages/video-core/src/audio packages/video-core/src/pcm",
+            "result": "PASS",
+            "files": 2,
+            "tests": 35
+          },
+          {
+            "name": "依存に手を入れていない",
+            "result": "PASS",
+            "evidence": "現行 main の 1731ffa と検査対象版 2636c1e の段 PR 差分を照合。依存宣言、ロックファイル、vendor/、node_modules/、workflow.json に差分は 0 件。"
+          }
+        ]
+      },
+      "tests": [
+        {
+          "target": "WAV 取り込み",
+          "evidence": "product/packages/video-core/src/pcm/wav.test.ts",
+          "coverage": "PCM 16/24 bit、44.1/48 kHz、モノラル・ステレオ、拡張 PCM の読取りと、欠落・破損・未対応の WAV の拒否。",
+          "result": "PASS"
+        },
+        {
+          "target": "Audio native model と整数 sample 境界",
+          "evidence": "product/packages/video-core/src/audio/commands.test.ts",
+          "coverage": "WAV 取り込み、clip・trim・fade・gain/pan・stem・cue の各 command、元のモデルの保持、配置・移動・trim・fade・cue の非整数 sample の拒否。",
+          "result": "PASS"
+        },
+        {
+          "target": "Audio と Video の共有 PCM",
+          "evidence": "product/packages/video-core/src/audio/commands.test.ts",
+          "coverage": "共通の PcmWindow と Mapping を介して WAV の PCM を既存の Video 処理に渡し、48 kHz 出力の両チャンネルの振幅と半開区間を照合。44.1 kHz の 1 sample の終端を厳密な有理数で保持。",
+          "result": "PASS"
+        },
+        {
+          "target": "既存の Video PCM の挙動",
+          "evidence": "Video の単体試験。product/packages/video-core/experiments/pcm-renderer/ と product/packages/video-core/experiments/pcm-wasm-r0/ を含む。",
+          "coverage": "端点、分数位相、チャンク分割、数値比較、キャンセルと所有の回帰。",
+          "result": "PASS"
+        }
+      ],
+      "acceptance": [
+        {
+          "condition": "b1.code-gates",
+          "result": "PASS",
+          "evidence": "判断案の記録を含む段 PR 全体が E1 受入後の現行 main の B1 の割当内。候補版で依存導入、型検査、B1 と Video の lint・単体試験、依存に手を入れていないことの検査が通過。"
+        },
+        {
+          "condition": "b1.check-1",
+          "result": "PASS",
+          "evidence": "WAV 取り込み、各編集 command の純粋モデル、非整数 sample 境界の拒否、Audio と Video の共有 PCM の試験が通過。"
+        },
+        {
+          "condition": "b1.review",
+          "result": "NOT RUN",
+          "reason": "レビュー担当者による PCM の所有範囲・共有契約・純粋モデルの受入範囲の確認を待つ。"
+        }
+      ]
+    }
+  ]
+}

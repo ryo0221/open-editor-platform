@@ -1,0 +1,152 @@
+{
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "secureContext": true,
+  "requested": {
+    "video": {
+      "codec": "avc1.42001f",
+      "width": 320,
+      "height": 180,
+      "framerate": 24,
+      "bitrate": 800000,
+      "hardwareAcceleration": "no-preference",
+      "latencyMode": "realtime",
+      "avc": {
+        "format": "avc"
+      }
+    },
+    "audio": {
+      "codec": "mp4a.40.2",
+      "sampleRate": 48000,
+      "numberOfChannels": 1,
+      "bitrate": 128000
+    }
+  },
+  "probe": {
+    "video": {
+      "config": {
+        "alpha": "discard",
+        "avc": {
+          "format": "avc"
+        },
+        "bitrate": 800000,
+        "bitrateMode": "variable",
+        "codec": "avc1.42001f",
+        "contentHint": "",
+        "framerate": 24,
+        "hardwareAcceleration": "no-preference",
+        "height": 180,
+        "latencyMode": "realtime",
+        "width": 320
+      },
+      "supported": true
+    },
+    "audio": {
+      "config": {
+        "bitrate": 128000,
+        "bitrateMode": "variable",
+        "codec": "mp4a.40.2",
+        "numberOfChannels": 1,
+        "sampleRate": 48000
+      },
+      "supported": true
+    }
+  },
+  "encode": {
+    "video": {
+      "status": "PASS",
+      "packets": 240,
+      "firstPtsUs": 0,
+      "lastPtsUs": 9958333,
+      "firstDurationUs": 41667,
+      "lastDurationUs": 41667,
+      "decoderConfigBytes": 25
+    },
+    "audio": {
+      "status": "PASS",
+      "packets": 473,
+      "firstPtsUs": 0,
+      "lastPtsUs": 10069333,
+      "firstDurationUs": 21333,
+      "lastDurationUs": 21333,
+      "decoderConfigBytes": 2
+    }
+  },
+  "output": {
+    "fixture.mp4": {
+      "status": "PASS",
+      "bytes": 175272,
+      "audioEdit": {
+        "primingSamples": 0,
+        "paddingSamples": 4352,
+        "sourceSamples": 480000,
+        "decodedSamples": 484352,
+        "correlation": 0.9999824786955894
+      },
+      "player": {
+        "status": "PASS",
+        "duration": 10,
+        "seekTime": 5,
+        "advancedTo": 5.274712,
+        "presentedFrames": 11,
+        "muted": true
+      },
+      "audioDecode": {
+        "status": "PASS",
+        "sampleRate": 48000,
+        "channels": 1,
+        "decodedSamples": 480000,
+        "beepPeaks": [
+          0.5699814558029175,
+          0.5568175315856934,
+          0.5509241223335266
+        ]
+      }
+    }
+  },
+  "browser": {
+    "brands": [
+      {
+        "brand": "Chromium",
+        "version": "158"
+      },
+      {
+        "brand": "Not.A/Brand",
+        "version": "24"
+      },
+      {
+        "brand": "Google Chrome",
+        "version": "158"
+      }
+    ],
+    "fullVersionList": [
+      {
+        "brand": "Chromium",
+        "version": "158.0.8127.89"
+      },
+      {
+        "brand": "Not.A/Brand",
+        "version": "24.0.0.0"
+      },
+      {
+        "brand": "Google Chrome",
+        "version": "158.0.8127.89"
+      }
+    ],
+    "mobile": false,
+    "platform": "Windows",
+    "platformVersion": "19.0.0"
+  },
+  "runId": "9bd98e20-7005-4e51-9493-8a8ac36b2918",
+  "host": {
+    "platform": "Windows-11-10.0.26200-SP0",
+    "architecture": "AMD64",
+    "osRelease": "Windows-11-10.0.26200-SP0",
+    "python": "3.12.10",
+    "browserFlags": [
+      "--disable-dev-shm-usage",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--headless"
+    ]
+  }
+}

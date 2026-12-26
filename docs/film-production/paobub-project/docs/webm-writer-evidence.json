@@ -1,0 +1,4376 @@
+{
+  "title": "WebM 書き手の検証台帳",
+  "検証対象": {
+    "sources": {
+      "contract": {
+        "revision": "d1e766eca32e66662f541ad44c46f05574923609",
+        "path": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+        "section": "Q2 の採用条件（2026-12-05、案B）・Q3・Q4・C5・C7"
+      },
+      "design": {
+        "revision": "d1e766eca32e66662f541ad44c46f05574923609",
+        "path": "product/docs/film-production/README.md",
+        "section": "3. ストリームと開発単位 / A：Video / A2 の受入と Q2"
+      },
+      "baseline": {
+        "revision": "d1e766eca32e66662f541ad44c46f05574923609",
+        "path": "product/docs/verification/issue-156/README.md",
+        "section": "結果・16 行の実測・ゲート別の台帳・16 ケースの外で未実施のもの"
+      }
+    },
+    "candidate": {
+      "id": "A2-WRITER",
+      "status": "BLOCKED",
+      "reason": "参照できる版に自前の WebM/Opus 書き手と予約前検証の実行対象がない。",
+      "implementation": "video-core の依存のない新規 module で CodecDelay・SeekPreRoll・DiscardPadding・Cues を書き出す。既存の製品の出力経路と能力登録への接続は対象外。"
+    },
+    "q2": {
+      "scope": "WebM/Opus の出力全体の長さ。44.1 kHz 等の入力は 48 kHz 変換後の実際のサンプル数で判定する。",
+      "sampleRateHz": 48000,
+      "minimumOutputSamples": 960,
+      "minimumOutputMs": 20,
+      "rationale": "20 ms は初期製品の出力の下限として選んだ値。Opus のフレームは 2.5 ms など 20 ms より短い長さも取れる。",
+      "unaffected": [
+        "長い出力に含む短い clip",
+        "WAV",
+        "MP4"
+      ]
+    },
+    "environments": {
+      "historicalB0": {
+        "os": "Ubuntu 24.04.5 LTS x86_64",
+        "browser": "Google Chrome for Testing 158.0.8127.88",
+        "ffmpegAndFfprobe": "6.1.1-3ubuntu5",
+        "node": "22.23.5",
+        "writerCandidate": "Mediabunny 1.61.3"
+      },
+      "pcmControl": {
+        "os": "Ubuntu 24.04.5 LTS x86_64",
+        "node": "22.23.5"
+      }
+    },
+    "implementationCandidate": {
+      "id": "A2-WRITER-V1",
+      "sources": {
+        "contract": {
+          "tag": "pin/process/2",
+          "revision": "d26b8cfb00ab71f00b8ed8f0506d7d0629392590",
+          "path": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "blob": "a5c6a2a01929601865994d407747e95ae0ba080e",
+          "section": "Q2 の採用条件（2026-12-05、案B）・Q4・C5・C7",
+          "sha256": "ec7fa8e6ff040eaff52ca13d59190a155b95118da4dd55c0eaca2fe53d558e1f"
+        },
+        "design": {
+          "revision": "d26b8cfb00ab71f00b8ed8f0506d7d0629392590",
+          "path": "product/docs/film-production/README.md",
+          "section": "§3 A「A2 の受入と Q2」・§5「WebM の書き手（新しい module）」",
+          "sha256": "da01110c764fce69c1745cf3ed070470f2f3ad539a676071ed28faf3bb463830"
+        },
+        "baseline": {
+          "revision": "d26b8cfb00ab71f00b8ed8f0506d7d0629392590",
+          "path": "product/docs/verification/issue-156/README.md",
+          "section": "Issue #156 の 16 行、品質の条件、再試験の対応",
+          "sha256": "3dd0c347c843f40514568d2ef219dd033f28b398008d856e2725fd46d9802dbe"
+        }
+      },
+      "profile": "48 kHz の全体ミックスから長さを判定し、mono/stereo の Opus と任意の VP8 の符号化済み packet を WebM に多重化する。100 µs 刻みの時刻、80 ms の seek pre-roll、VP8 のキーフレームまたは音声 Cluster の Cues を使用する。",
+      "minimumRationale": "20 ms は初期製品の出力の下限として選んだ値。Opus の 2.5 ms などのフレーム長とは別の条件で、長い出力に含む短いクリップには適用しない。",
+      "integrationScope": "A2 専用の予約・符号化・確定・未受入のポート。通常 Host への接続と製品の受入は後続の工程。"
+    }
+  },
+  "証拠と結果": {
+    "historicalB0": {
+      "source": "baseline",
+      "baselineStatus": "FAIL",
+      "baselineFailCount": 16,
+      "productStatus": [
+        "FAIL",
+        "BLOCKED"
+      ],
+      "stages": [
+        {
+          "stage": "旧EP の基準 / B0 の基準",
+          "status": "FAIL",
+          "failCount": 16
+        },
+        {
+          "stage": "B0 の resample48 のみ",
+          "status": "FAIL",
+          "failCount": 16,
+          "finding": "44.1 kHz ケースの decode は 48648 サンプル。必要な metadata が欠けていた。"
+        },
+        {
+          "stage": "旧EP / B0 の metadata 修復・DiscardPadding の適用・48 kHz 変換",
+          "status": "FAIL",
+          "passCount": 12,
+          "failCount": 4,
+          "finding": "実験結果。修復で Cues を外すため、製品の seek と受入は BLOCKED。"
+        },
+        {
+          "stage": "旧EP の隔離パッチ付き FFmpeg 7.1.5",
+          "status": "FAIL",
+          "passCount": 14,
+          "failCount": 2
+        },
+        {
+          "stage": "B0 の隔離パッチ付き FFmpeg 7.1.5",
+          "status": "NOT RUN"
+        },
+        {
+          "stage": "旧EP / B0 の video-gate-check",
+          "status": "PASS"
+        }
+      ],
+      "knownCompatibilityFailure": "B0 の FFmpeg 6.1.1 は 1 packet の pre-skip を上書きし、G01・G02 で 313、G03・G04 で 329 サンプルを decode した。",
+      "notRun": [
+        "Cues を持つファイルでの seek 後の波形の一致",
+        "固定 20 ms stereo の外での全体の長さと末尾時刻の網羅",
+        "取消と finalize の失敗の注入",
+        "画素とサンプルでの flash / beep の同期",
+        "通常 Host での採用、別のブラウザ・OS・実機、性能"
+      ],
+      "rows": [
+        {
+          "id": "G01",
+          "case": "n1-r48000-o0",
+          "inputRateHz": 48000,
+          "inputSamples": 1,
+          "originSeconds": 0.0,
+          "media": "Opus",
+          "expectedSamples48k": 1,
+          "baseline": {
+            "status": "FAIL",
+            "decodedSamplesBrowserFfmpeg": [
+              648,
+              648
+            ],
+            "countDelayVideo": "F/F/T"
+          },
+          "repairExperiment": {
+            "status": "FAIL",
+            "decodedSamplesBrowserFfmpeg": [
+              1,
+              313
+            ],
+            "snrDbBrowserLR": [
+              "14.98",
+              "15.36"
+            ],
+            "snrDbFfmpegLR": [
+              "0.00",
+              "0.00"
+            ],
+            "positionErrorMsFfmpegLR": [
+              "-7",
+              "-7"
+            ]
+          },
+          "note": "範囲外（Q2 で人が判断）"
+        },
+        {
+          "id": "G02",
+          "case": "n1-r48000-o0.125",
+          "inputRateHz": 48000,
+          "inputSamples": 1,
+          "originSeconds": 0.125,
+          "media": "Opus",
+          "expectedSamples48k": 1,
+          "baseline": {
+            "status": "FAIL",
+            "decodedSamplesBrowserFfmpeg": [
+              648,
+              648
+            ],
+            "countDelayVideo": "F/F/T"
+          },
+          "repairExperiment": {
+            "status": "FAIL",
+            "decodedSamplesBrowserFfmpeg": [
+              1,
+              313
+            ],
+            "snrDbBrowserLR": [
+              "14.98",
+              "15.36"
+            ],
+            "snrDbFfmpegLR": [
+              "0.00",
+              "0.00"
+            ],
+            "positionErrorMsFfmpegLR": [
+              "-7",
+              "-7"
+            ]
+          },
+          "note": "範囲外（Q2 で人が判断）"
+        },
+        {
+          "id": "G03",
+          "case": "n17-r48000-o0",
+          "inputRateHz": 48000,
+          "inputSamples": 17,
+          "originSeconds": 0.0,
+          "media": "Opus",
+          "expectedSamples48k": 17,
+          "baseline": {
+            "status": "FAIL",
+            "decodedSamplesBrowserFfmpeg": [
+              648,
+              648
+            ],
+            "countDelayVideo": "F/F/T"
+          },
+          "repairExperiment": {
+            "status": "FAIL",
+            "decodedSamplesBrowserFfmpeg": [
+              17,
+              329
+            ],
+            "snrDbBrowserLR": [
+              "31.67",
+              "25.11"
+            ],
+            "snrDbFfmpegLR": [
+              "0.00",
+              "-0.00"
+            ],
+            "positionErrorMsFfmpegLR": [
+              "-6.70833",
+              "-6.29167"
+            ]
+          },
+          "note": "範囲外（Q2 で人が判断）"
+        },
+        {
+          "id": "G04",
+          "case": "n17-r48000-o0.125",
+          "inputRateHz": 48000,
+          "inputSamples": 17,
+          "originSeconds": 0.125,
+          "media": "Opus",
+          "expectedSamples48k": 17,
+          "baseline": {
+            "status": "FAIL",
+            "decodedSamplesBrowserFfmpeg": [
+              648,
+              648
+            ],
+            "countDelayVideo": "F/F/T"
+          },
+          "repairExperiment": {
+            "status": "FAIL",
+            "decodedSamplesBrowserFfmpeg": [
+              17,
+              329
+            ],
+            "snrDbBrowserLR": [
+              "31.67",
+              "25.11"
+            ],
+            "snrDbFfmpegLR": [
+              "0.00",
+              "-0.00"
+            ],
+            "positionErrorMsFfmpegLR": [
+              "-6.70833",
+              "-6.29167"
+            ]
+          },
+          "note": "範囲外（Q2 で人が判断）"
+        },
+        {
+          "id": "G05",
+          "case": "n648-r48000-o0",
+          "inputRateHz": 48000,
+          "inputSamples": 648,
+          "originSeconds": 0.0,
+          "media": "Opus",
+          "expectedSamples48k": 648,
+          "baseline": {
+            "status": "FAIL",
+            "decodedSamplesBrowserFfmpeg": [
+              648,
+              648
+            ],
+            "countDelayVideo": "T/F/T"
+          },
+          "repairExperiment": {
+            "status": "PASS",
+            "decodedSamplesBrowserFfmpeg": [
+              648,
+              648
+            ],
+            "snrDbBrowserLR": [
+              "27.91",
+              "25.90"
+            ],
+            "snrDbFfmpegLR": [
+              "27.91",
+              "25.90"
+            ],
+            "positionErrorMsFfmpegLR": [
+              "0",
+              "0"
+            ]
+          },
+          "note": "範囲外（Q2 で人が判断）"
+        },
+        {
+          "id": "G06",
+          "case": "n648-r48000-o0.125",
+          "inputRateHz": 48000,
+          "inputSamples": 648,
+          "originSeconds": 0.125,
+          "media": "Opus",
+          "expectedSamples48k": 648,
+          "baseline": {
+            "status": "FAIL",
+            "decodedSamplesBrowserFfmpeg": [
+              648,
+              648
+            ],
+            "countDelayVideo": "T/F/T"
+          },
+          "repairExperiment": {
+            "status": "PASS",
+            "decodedSamplesBrowserFfmpeg": [
+              648,
+              648
+            ],
+            "snrDbBrowserLR": [
+              "27.91",
+              "25.90"
+            ],
+            "snrDbFfmpegLR": [
+              "27.91",
+              "25.90"
+            ],
+            "positionErrorMsFfmpegLR": [
+              "0",
+              "0"
+            ]
+          },
+          "note": "範囲外（Q2 で人が判断）"
+        },
+        {
+          "id": "G07",
+          "case": "n960-r48000-o0",
+          "inputRateHz": 48000,
+          "inputSamples": 960,
+          "originSeconds": 0.0,
+          "media": "Opus",
+          "expectedSamples48k": 960,
+          "baseline": {
+            "status": "FAIL",
+            "decodedSamplesBrowserFfmpeg": [
+              1608,
+              1608
+            ],
+            "countDelayVideo": "F/F/T"
+          },
+          "repairExperiment": {
+            "status": "PASS",
+            "decodedSamplesBrowserFfmpeg": [
+              960,
+              960
+            ],
+            "snrDbBrowserLR": [
+              "31.92",
+              "27.58"
+            ],
+            "snrDbFfmpegLR": [
+              "31.92",
+              "27.58"
+            ],
+            "positionErrorMsFfmpegLR": [
+              "0",
+              "0"
+            ]
+          }
+        },
+        {
+          "id": "G08",
+          "case": "n960-r48000-o0.125",
+          "inputRateHz": 48000,
+          "inputSamples": 960,
+          "originSeconds": 0.125,
+          "media": "Opus",
+          "expectedSamples48k": 960,
+          "baseline": {
+            "status": "FAIL",
+            "decodedSamplesBrowserFfmpeg": [
+              1608,
+              1608
+            ],
+            "countDelayVideo": "F/F/T"
+          },
+          "repairExperiment": {
+            "status": "PASS",
+            "decodedSamplesBrowserFfmpeg": [
+              960,
+              960
+            ],
+            "snrDbBrowserLR": [
+              "31.92",
+              "27.58"
+            ],
+            "snrDbFfmpegLR": [
+              "31.92",
+              "27.58"
+            ],
+            "positionErrorMsFfmpegLR": [
+              "0",
+              "0"
+            ]
+          }
+        },
+        {
+          "id": "G09",
+          "case": "n961-r48000-o0",
+          "inputRateHz": 48000,
+          "inputSamples": 961,
+          "originSeconds": 0.0,
+          "media": "Opus",
+          "expectedSamples48k": 961,
+          "baseline": {
+            "status": "FAIL",
+            "decodedSamplesBrowserFfmpeg": [
+              1608,
+              1608
+            ],
+            "countDelayVideo": "F/F/T"
+          },
+          "repairExperiment": {
+            "status": "PASS",
+            "decodedSamplesBrowserFfmpeg": [
+              961,
+              961
+            ],
+            "snrDbBrowserLR": [
+              "31.81",
+              "27.56"
+            ],
+            "snrDbFfmpegLR": [
+              "31.81",
+              "27.56"
+            ],
+            "positionErrorMsFfmpegLR": [
+              "0",
+              "0"
+            ]
+          }
+        },
+        {
+          "id": "G10",
+          "case": "n961-r48000-o0.125",
+          "inputRateHz": 48000,
+          "inputSamples": 961,
+          "originSeconds": 0.125,
+          "media": "Opus",
+          "expectedSamples48k": 961,
+          "baseline": {
+            "status": "FAIL",
+            "decodedSamplesBrowserFfmpeg": [
+              1608,
+              1608
+            ],
+            "countDelayVideo": "F/F/T"
+          },
+          "repairExperiment": {
+            "status": "PASS",
+            "decodedSamplesBrowserFfmpeg": [
+              961,
+              961
+            ],
+            "snrDbBrowserLR": [
+              "31.81",
+              "27.56"
+            ],
+            "snrDbFfmpegLR": [
+              "31.81",
+              "27.56"
+            ],
+            "positionErrorMsFfmpegLR": [
+              "0",
+              "0"
+            ]
+          }
+        },
+        {
+          "id": "G11",
+          "case": "n48000-r48000-o0",
+          "inputRateHz": 48000,
+          "inputSamples": 48000,
+          "originSeconds": 0.0,
+          "media": "VP8 + Opus",
+          "expectedSamples48k": 48000,
+          "baseline": {
+            "status": "FAIL",
+            "decodedSamplesBrowserFfmpeg": [
+              48648,
+              48648
+            ],
+            "countDelayVideo": "F/F/T"
+          },
+          "repairExperiment": {
+            "status": "PASS",
+            "decodedSamplesBrowserFfmpeg": [
+              48000,
+              48000
+            ],
+            "snrDbBrowserLR": [
+              "32.27",
+              "30.91"
+            ],
+            "snrDbFfmpegLR": [
+              "32.27",
+              "30.91"
+            ],
+            "positionErrorMsFfmpegLR": [
+              "0",
+              "0"
+            ]
+          }
+        },
+        {
+          "id": "G12",
+          "case": "n48000-r48000-o0.125",
+          "inputRateHz": 48000,
+          "inputSamples": 48000,
+          "originSeconds": 0.125,
+          "media": "VP8 + Opus",
+          "expectedSamples48k": 48000,
+          "baseline": {
+            "status": "FAIL",
+            "decodedSamplesBrowserFfmpeg": [
+              48648,
+              48648
+            ],
+            "countDelayVideo": "F/F/T"
+          },
+          "repairExperiment": {
+            "status": "PASS",
+            "decodedSamplesBrowserFfmpeg": [
+              48000,
+              48000
+            ],
+            "snrDbBrowserLR": [
+              "32.27",
+              "30.91"
+            ],
+            "snrDbFfmpegLR": [
+              "32.27",
+              "30.91"
+            ],
+            "positionErrorMsFfmpegLR": [
+              "0",
+              "0"
+            ]
+          }
+        },
+        {
+          "id": "G13",
+          "case": "n48123-r48000-o0",
+          "inputRateHz": 48000,
+          "inputSamples": 48123,
+          "originSeconds": 0.0,
+          "media": "Opus",
+          "expectedSamples48k": 48123,
+          "baseline": {
+            "status": "FAIL",
+            "decodedSamplesBrowserFfmpeg": [
+              48648,
+              48648
+            ],
+            "countDelayVideo": "F/F/T"
+          },
+          "repairExperiment": {
+            "status": "PASS",
+            "decodedSamplesBrowserFfmpeg": [
+              48123,
+              48123
+            ],
+            "snrDbBrowserLR": [
+              "32.28",
+              "30.88"
+            ],
+            "snrDbFfmpegLR": [
+              "32.28",
+              "30.88"
+            ],
+            "positionErrorMsFfmpegLR": [
+              "0",
+              "0"
+            ]
+          }
+        },
+        {
+          "id": "G14",
+          "case": "n48123-r48000-o0.125",
+          "inputRateHz": 48000,
+          "inputSamples": 48123,
+          "originSeconds": 0.125,
+          "media": "Opus",
+          "expectedSamples48k": 48123,
+          "baseline": {
+            "status": "FAIL",
+            "decodedSamplesBrowserFfmpeg": [
+              48648,
+              48648
+            ],
+            "countDelayVideo": "F/F/T"
+          },
+          "repairExperiment": {
+            "status": "PASS",
+            "decodedSamplesBrowserFfmpeg": [
+              48123,
+              48123
+            ],
+            "snrDbBrowserLR": [
+              "32.28",
+              "30.88"
+            ],
+            "snrDbFfmpegLR": [
+              "32.28",
+              "30.88"
+            ],
+            "positionErrorMsFfmpegLR": [
+              "0",
+              "0"
+            ]
+          }
+        },
+        {
+          "id": "G15",
+          "case": "n44100-r44100-o0",
+          "inputRateHz": 44100,
+          "inputSamples": 44100,
+          "originSeconds": 0.0,
+          "media": "Opus",
+          "expectedSamples48k": 48000,
+          "baseline": {
+            "status": "FAIL",
+            "decodedSamplesBrowserFfmpeg": [
+              47688,
+              47688
+            ],
+            "countDelayVideo": "F/F/T"
+          },
+          "repairExperiment": {
+            "status": "PASS",
+            "decodedSamplesBrowserFfmpeg": [
+              48000,
+              48000
+            ],
+            "snrDbBrowserLR": [
+              "33.68",
+              "29.92"
+            ],
+            "snrDbFfmpegLR": [
+              "33.68",
+              "29.92"
+            ],
+            "positionErrorMsFfmpegLR": [
+              "0",
+              "0"
+            ]
+          }
+        },
+        {
+          "id": "G16",
+          "case": "n44100-r44100-o0.125",
+          "inputRateHz": 44100,
+          "inputSamples": 44100,
+          "originSeconds": 0.125,
+          "media": "Opus",
+          "expectedSamples48k": 48000,
+          "baseline": {
+            "status": "FAIL",
+            "decodedSamplesBrowserFfmpeg": [
+              47688,
+              47688
+            ],
+            "countDelayVideo": "F/F/T"
+          },
+          "repairExperiment": {
+            "status": "PASS",
+            "decodedSamplesBrowserFfmpeg": [
+              48000,
+              48000
+            ],
+            "snrDbBrowserLR": [
+              "33.68",
+              "29.92"
+            ],
+            "snrDbFfmpegLR": [
+              "33.68",
+              "29.92"
+            ],
+            "positionErrorMsFfmpegLR": [
+              "0",
+              "0"
+            ]
+          }
+        }
+      ]
+    },
+    "checks": {
+      "PRE-RESERVATION": {
+        "expectedVerdict": "予約前に長さの診断で拒否",
+        "observations": [
+          "予約関数の呼び出しは 0 回。実行 ID の払い出し・永続化は 0 件。",
+          "出力先に新しい出力ファイルと partial が 0 件。receipt は 0 件。",
+          "前後の原本と native の内容・版が一致する。"
+        ]
+      },
+      "OUTPUT-AUDIO": {
+        "expectedVerdict": "Q2 の入力検証を通過し、新しい書き手で実 bytes を出力",
+        "observations": [
+          "独立 parser で container を読み、独立 decode した 48 kHz PCM の長さ、開始位置、末尾および波形を照合する。",
+          "基準ケースの再試験は同じ入力、origin、品質条件で行う。libopus 直結と FFmpeg 互換性の判定は別々に残す。"
+        ]
+      },
+      "OUTPUT-AV": {
+        "includes": "OUTPUT-AUDIO",
+        "observations": [
+          "Issue #156 と同じ 25 フレームと、origin から 40 ms 刻みの映像 PTS を照合する。",
+          "独立 decode した映像と音声を共通の提示時刻に載せて同期を検査する。"
+        ]
+      },
+      "FORMAT-SCOPE": {
+        "expectedVerdict": "WAV・MP4 の経路で WebM/Opus 固有の下限による拒否が起きない。"
+      }
+    },
+    "q2Rejections": [
+      {
+        "id": "REJECT-G01",
+        "baselineCase": "G01",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER",
+        "expectedCheck": "PRE-RESERVATION"
+      },
+      {
+        "id": "REJECT-G02",
+        "baselineCase": "G02",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER",
+        "expectedCheck": "PRE-RESERVATION"
+      },
+      {
+        "id": "REJECT-G03",
+        "baselineCase": "G03",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER",
+        "expectedCheck": "PRE-RESERVATION"
+      },
+      {
+        "id": "REJECT-G04",
+        "baselineCase": "G04",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER",
+        "expectedCheck": "PRE-RESERVATION"
+      },
+      {
+        "id": "REJECT-G05",
+        "baselineCase": "G05",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER",
+        "expectedCheck": "PRE-RESERVATION"
+      },
+      {
+        "id": "REJECT-G06",
+        "baselineCase": "G06",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER",
+        "expectedCheck": "PRE-RESERVATION"
+      }
+    ],
+    "newWriterRetests": [
+      {
+        "id": "OUTPUT-G07",
+        "baselineCase": "G07",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER",
+        "expectedCheck": "OUTPUT-AUDIO"
+      },
+      {
+        "id": "OUTPUT-G08",
+        "baselineCase": "G08",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER",
+        "expectedCheck": "OUTPUT-AUDIO"
+      },
+      {
+        "id": "OUTPUT-G09",
+        "baselineCase": "G09",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER",
+        "expectedCheck": "OUTPUT-AUDIO"
+      },
+      {
+        "id": "OUTPUT-G10",
+        "baselineCase": "G10",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER",
+        "expectedCheck": "OUTPUT-AUDIO"
+      },
+      {
+        "id": "OUTPUT-G11",
+        "baselineCase": "G11",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER",
+        "expectedCheck": "OUTPUT-AV"
+      },
+      {
+        "id": "OUTPUT-G12",
+        "baselineCase": "G12",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER",
+        "expectedCheck": "OUTPUT-AV"
+      },
+      {
+        "id": "OUTPUT-G13",
+        "baselineCase": "G13",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER",
+        "expectedCheck": "OUTPUT-AUDIO"
+      },
+      {
+        "id": "OUTPUT-G14",
+        "baselineCase": "G14",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER",
+        "expectedCheck": "OUTPUT-AUDIO"
+      },
+      {
+        "id": "OUTPUT-G15",
+        "baselineCase": "G15",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER",
+        "expectedCheck": "OUTPUT-AUDIO"
+      },
+      {
+        "id": "OUTPUT-G16",
+        "baselineCase": "G16",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER",
+        "expectedCheck": "OUTPUT-AUDIO"
+      }
+    ],
+    "q2Boundaries": [
+      {
+        "id": "Q2-48000-959",
+        "container": "WebM/Opus",
+        "inputRateHz": 48000,
+        "inputSamples": 959,
+        "expectedSamples48k": 959,
+        "expectedCheck": "PRE-RESERVATION",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER"
+      },
+      {
+        "id": "Q2-48000-960",
+        "container": "WebM/Opus",
+        "inputRateHz": 48000,
+        "inputSamples": 960,
+        "expectedSamples48k": 960,
+        "expectedCheck": "OUTPUT-AUDIO",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER",
+        "alsoCoveredBy": [
+          "OUTPUT-G07",
+          "OUTPUT-G08"
+        ]
+      },
+      {
+        "id": "Q2-48000-961",
+        "container": "WebM/Opus",
+        "inputRateHz": 48000,
+        "inputSamples": 961,
+        "expectedSamples48k": 961,
+        "expectedCheck": "OUTPUT-AUDIO",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER",
+        "alsoCoveredBy": [
+          "OUTPUT-G09",
+          "OUTPUT-G10"
+        ]
+      },
+      {
+        "id": "Q2-44100-881",
+        "container": "WebM/Opus",
+        "inputRateHz": 44100,
+        "inputSamples": 881,
+        "expectedSamples48k": 959,
+        "expectedCheck": "PRE-RESERVATION",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER"
+      },
+      {
+        "id": "Q2-44100-882",
+        "container": "WebM/Opus",
+        "inputRateHz": 44100,
+        "inputSamples": 882,
+        "expectedSamples48k": 960,
+        "expectedCheck": "OUTPUT-AUDIO",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER"
+      },
+      {
+        "id": "Q2-44100-883",
+        "container": "WebM/Opus",
+        "inputRateHz": 44100,
+        "inputSamples": 883,
+        "expectedSamples48k": 962,
+        "expectedCheck": "OUTPUT-AUDIO",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER"
+      },
+      {
+        "id": "Q2-SHORT-CLIP",
+        "container": "WebM/Opus",
+        "inputRateHz": 48000,
+        "clipSamples": 17,
+        "sequenceSeconds": 10,
+        "expectedSamples48k": 480000,
+        "expectedCheck": "OUTPUT-AUDIO",
+        "expectedClip": "短い clip を含む出力全体が通り、PCM との照合で clip の位置・音および末尾までの長さを確認する。",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER"
+      },
+      {
+        "id": "Q2-WAV",
+        "container": "WAV/PCM",
+        "equivalentSamples48k": 959,
+        "expectedCheck": "FORMAT-SCOPE",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER"
+      },
+      {
+        "id": "Q2-MP4",
+        "container": "MP4/H.264 + AAC",
+        "equivalentSamples48k": 959,
+        "expectedCheck": "FORMAT-SCOPE",
+        "status": "NOT RUN",
+        "blockedBy": "A2-WRITER"
+      }
+    ],
+    "pcmBoundaryControl": {
+      "status": "PASS",
+      "sources": [
+        {
+          "revision": "d1e766eca32e66662f541ad44c46f05574923609",
+          "path": "product/packages/video-core/src/pcm/render.ts",
+          "section": "sampleSpan・renderPcm"
+        },
+        {
+          "revision": "d1e766eca32e66662f541ad44c46f05574923609",
+          "path": "product/packages/video-core/src/time.ts",
+          "section": "time・multiply"
+        }
+      ],
+      "inputRateHz": 44100,
+      "outputRateHz": 48000,
+      "setup": "原点 0、速度 1 の半開区間で、左右の定数 PCM（0.125、-0.125）を valid-taps-v0 で描画した。各チャンネルの配列の実長と振幅を検査した。",
+      "scope": "境界に使う PCM 入力の確認。予約・mux・実 bytes の試験は q2Boundaries の対応行で判定する。",
+      "rows": [
+        {
+          "case": "Q2-44100-881",
+          "inputSamples": 881,
+          "renderedSamplesPerChannel": [
+            959,
+            959
+          ]
+        },
+        {
+          "case": "Q2-44100-882",
+          "inputSamples": 882,
+          "renderedSamplesPerChannel": [
+            960,
+            960
+          ]
+        },
+        {
+          "case": "Q2-44100-883",
+          "inputSamples": 883,
+          "renderedSamplesPerChannel": [
+            962,
+            962
+          ]
+        }
+      ]
+    },
+    "independentVerificationC5": {
+      "status": "BLOCKED",
+      "reason": "独立 parser と decoder に渡せる A2 の出力がない。",
+      "method": "検査へのメディア入力は出力の実 bytes のみとし、制作側の writer・metadata 解釈・末尾処理を使わない。各列の実装・版・設定と bytes の SHA-256 を記録する。",
+      "rows": [
+        {
+          "id": "EBML",
+          "oracle": "Matroska の独立 parser（mkvinfo など）",
+          "expected": "実 bytes の Opus TrackEntry の CodecDelay・SeekPreRoll、末尾のトリムを要する出力の BlockGroup の DiscardPadding、Cues の時刻・トラックと参照先の Cluster／キーフレームを照合する。",
+          "status": "NOT RUN",
+          "blockedBy": "A2-WRITER"
+        },
+        {
+          "id": "PACKETS",
+          "oracle": "ffprobe",
+          "expected": "独立 parser の結果と照らし、codec・トラック・packet PTS・フレーム数・末尾の skip side data を記録する。",
+          "status": "NOT RUN",
+          "blockedBy": "A2-WRITER"
+        },
+        {
+          "id": "VIDEO-LIBVPX",
+          "oracle": "FFmpeg の libvpx",
+          "expected": "VP8 の全フレームを読み、元のフレーム数・PTS・画素の検査結果を記録する。",
+          "status": "NOT RUN",
+          "blockedBy": "A2-WRITER"
+        },
+        {
+          "id": "VIDEO-BROWSER",
+          "oracle": "ブラウザ",
+          "expected": "実 bytes から VP8 を読み、フレーム数・PTS・画素の判定を libvpx の列と別に記録する。",
+          "status": "NOT RUN",
+          "blockedBy": "A2-WRITER"
+        },
+        {
+          "id": "AUDIO-LIBOPUS",
+          "oracle": "libopus 直結",
+          "expected": "実 packet と container の pre-skip・DiscardPadding に従って 48 kHz PCM を得て、サンプル数・位置・波形を入力 PCM と照合する。",
+          "status": "NOT RUN",
+          "blockedBy": "A2-WRITER"
+        },
+        {
+          "id": "AUDIO-FFMPEG",
+          "oracle": "FFmpeg（互換性）",
+          "expected": "標準の FFmpeg で実 bytes を直接 decode し、サンプル数・位置・波形を個別に判定する。既知の pre-skip 上書きが出た場合も互換性の FAIL を記録する。",
+          "status": "NOT RUN",
+          "blockedBy": "A2-WRITER"
+        },
+        {
+          "id": "CUES-SEEK",
+          "oracle": "独立 parser、libopus 直結、libvpx",
+          "expected": "先頭から全体を decode した基準を作る。複数の Cues を持つ出力で、非ゼロ位置を Cues で引き、キーフレームと SeekPreRoll を考慮して再 decode する。同じ時刻範囲の映像フレームと音声 PCM を基準の対応範囲と照合し、最初の位置、末尾、画素とサンプルの差を記録する。",
+          "status": "NOT RUN",
+          "blockedBy": "A2-WRITER"
+        },
+        {
+          "id": "FLASH-BEEP",
+          "oracle": "独立映像・音声 decoder",
+          "expected": "同時刻に置いた flash と beep を通常 decode と Cues 経由の再 decode の両方で画素と PCM サンプルから検出し、各 PTS と同期のずれを記録する。",
+          "status": "NOT RUN",
+          "blockedBy": "A2-WRITER"
+        },
+        {
+          "id": "PLAYBACK",
+          "oracle": "Chrome と Firefox",
+          "expected": "各プレイヤーの版・OS と、再生・seek の結果を記録する。",
+          "status": "NOT RUN",
+          "blockedBy": "A2-WRITER"
+        }
+      ]
+    },
+    "postReservationC7": {
+      "expected": "予約済みの同じ実行 ID に未受入の記録を残し、成功の receipt や公開済みの出力が生じない。",
+      "rows": [
+        {
+          "id": "FAIL-AFTER-RESERVATION",
+          "scenario": "予約後に書き出しまたは finalize の失敗を注入する。",
+          "status": "NOT RUN",
+          "blockedBy": "A2-WRITER"
+        },
+        {
+          "id": "CANCEL-AFTER-RESERVATION",
+          "scenario": "予約後に出力を取消する。",
+          "status": "NOT RUN",
+          "blockedBy": "A2-WRITER"
+        }
+      ]
+    },
+    "writerVerificationVersions": [
+      {
+        "id": "A2-WRITER-V1",
+        "date": "2026-12-05",
+        "revisions": {
+          "worktreeParent": "58ee93956c0a838a773949f215737c4da89c13b4",
+          "comparisonBase": "4fcfa8df2e97d0b2c2300f609453951190f3385e",
+          "fixedInput": "pin/process/2",
+          "testedContents": "段 PR の対象は worktreeParent に下記の SHA-256 のファイルを重ねた作業ツリー。",
+          "filesSha256": {
+            "product/packages/video-core/src/webm/ebml.ts": "064ba399fffa1bfd3ad74756736518c3307b559f8de610d7aa4885e55b566d00",
+            "product/packages/video-core/src/webm/export.test.ts": "9ec4dc7311e2d0330260d0c8015d8651d74af7991ab3c33d064e80eb987db59b",
+            "product/packages/video-core/src/webm/export.ts": "084470649351f17865d5fdf45de19ba954280d700088bfc5dd08b78d1c99883f",
+            "product/packages/video-core/src/webm/opus.ts": "69ec34b0727c9e32e63bea1d2707c8517a38b8825c19aab4c732021250676581",
+            "product/packages/video-core/src/webm/verification/browser.ts": "335b1626cb6c02bbc4448e403f31e336f8f04a7e90eabe770a58fad4b17aa97c",
+            "product/packages/video-core/src/webm/verification/fixtures.ts": "61bbe159309f1f0889a34cae819edde5689d6c2fc401afd75c5fdc083a6c2400",
+            "product/packages/video-core/src/webm/verification/pcm.ts": "08768bdf09d505b54ed40aa1a12d8973d134e223c5ae97035e0ca23b2c73cc45",
+            "product/packages/video-core/src/webm/verification/verify.py": "c18fb1e22fdbdb79d2c93e786f72ba52107a3d17eb5b9c61a0da0f6d460aa022",
+            "product/packages/video-core/src/webm/writer.test.ts": "90e8b0dd09e221f1542103af762a75fc4f09f1b234b48d922656c678ba92eb8b",
+            "product/packages/video-core/src/webm/writer.ts": "9777d00a85d59b7a5095c18ecd40efde4e358abc91d1aa21a3fdd044fbf3f847"
+          },
+          "lockSha256": "5c1932b859110333928eacf04d88d77f673869b7f876553908ed592f5ffa86e4",
+          "previousEvidence": {
+            "revision": "4ee3c00809eefea90819856cc55dd240752142f6",
+            "path": "docs/webm-writer-evidence.json",
+            "blob": "816d65b078e8193d449be55c3b9f424db33f1679",
+            "reconstructedSha256": "22256fd94c40bfe103ecf03d565de6e8a549d3cf7a21c450a7e65096da2e5341",
+            "role": "主枝取り込み時の台帳から実装候補と書き手の検証版だけを除いた旧台帳。復元手順は V5 に記載。基準 16 件の FAIL、修復実験とその他の判定は従前の欄に保持。"
+          }
+        },
+        "scopeChecks": [
+          {
+            "id": "A2-SCOPE-FIXED-INPUT",
+            "status": "PASS",
+            "result": "pin/process/2 の設計 §3 A・§5 と照合。A2 は新しい依存を持たない module。段 PR の成果物差分は A2 のコード・試験と検証台帳の範囲内。依存宣言・lock・公開口・既存の出力経路と能力登録の差分は 0。"
+          },
+          {
+            "id": "A2-SCOPE-EARLIER-PIN",
+            "status": "NOT RUN",
+            "result": "受入条件の pin/process/1 はこの checkout の Git で解決できない。設計の照合には提供された pin/process/2 を使用し、HEAD の設計と一致した。"
+          }
+        ],
+        "environment": {
+          "os": "Ubuntu 24.04.5 LTS x86_64",
+          "node": "22.23.5",
+          "npm": "10.9.9",
+          "vitest": "4.1.12",
+          "esbuild": "0.25.12",
+          "playwright": "1.63.0",
+          "libvpx": "1.14.0-1ubuntu2.3",
+          "python": "Python 3.13.18",
+          "ffmpeg": "ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers",
+          "ffprobe": "ffprobe version 6.1.1-3ubuntu5 Copyright (c) 2007-2023 the FFmpeg developers",
+          "mkvinfo": "mkvinfo v82.0 ('I'm The President') 64-bit",
+          "opus": "libopus 1.4"
+        },
+        "oepChecks": [
+          {
+            "id": "A2-OEP-DEPS",
+            "status": "PASS",
+            "command": "npm ci --no-audit --no-fund --cache \"$scratch/npm-cache\" && npm run fonts:fetch",
+            "result": "同じ lock の隔離コピーに 497 packages を導入し、固定 Office フォント 4 件の SHA-256 が一致。"
+          },
+          {
+            "id": "A2-OEP-TYPE",
+            "status": "PASS",
+            "command": "npm run typecheck",
+            "result": "終了コード 0。"
+          },
+          {
+            "id": "A2-OEP-LINT",
+            "status": "PASS",
+            "command": "npx --no-install eslint packages/video-core/src/webm",
+            "result": "差分 lint の終了コード 0。"
+          },
+          {
+            "id": "A2-OEP-UNIT",
+            "status": "PASS",
+            "command": "npm test -- packages/video-core/src/webm",
+            "result": "変更に関わる単体試験 2 ファイル、22 件が合格。"
+          },
+          {
+            "id": "A2-OEP-FILES",
+            "status": "PASS",
+            "command": "npm run check:files",
+            "result": "作業ツリーのファイルサイズ検査に合格。"
+          }
+        ],
+        "preReservation": {
+          "evidence": "実際の一時ディレクトリの先頭と末尾を比較。予約・符号化・確定への呼び出しを検査。",
+          "expectedAndObservedOnRejection": {
+            "reservations": 0,
+            "executionIds": 0,
+            "outputFiles": 0,
+            "partialFiles": 0,
+            "receipts": 0,
+            "originalBytesEqual": true,
+            "nativeVersionAndBytesEqual": true
+          },
+          "rows": [
+            {
+              "id": "A2-REJECT-G01",
+              "priorRow": "REJECT-G01",
+              "status": "PASS",
+              "convertedSamples48k": 1,
+              "originSeconds": 0.0,
+              "baselineCase": "G01"
+            },
+            {
+              "id": "A2-REJECT-G02",
+              "priorRow": "REJECT-G02",
+              "status": "PASS",
+              "convertedSamples48k": 1,
+              "originSeconds": 0.125,
+              "baselineCase": "G02"
+            },
+            {
+              "id": "A2-REJECT-G03",
+              "priorRow": "REJECT-G03",
+              "status": "PASS",
+              "convertedSamples48k": 17,
+              "originSeconds": 0.0,
+              "baselineCase": "G03"
+            },
+            {
+              "id": "A2-REJECT-G04",
+              "priorRow": "REJECT-G04",
+              "status": "PASS",
+              "convertedSamples48k": 17,
+              "originSeconds": 0.125,
+              "baselineCase": "G04"
+            },
+            {
+              "id": "A2-REJECT-G05",
+              "priorRow": "REJECT-G05",
+              "status": "PASS",
+              "convertedSamples48k": 648,
+              "originSeconds": 0.0,
+              "baselineCase": "G05"
+            },
+            {
+              "id": "A2-REJECT-G06",
+              "priorRow": "REJECT-G06",
+              "status": "PASS",
+              "convertedSamples48k": 648,
+              "originSeconds": 0.125,
+              "baselineCase": "G06"
+            }
+          ]
+        },
+        "outputRetests": [
+          {
+            "id": "A2-OUTPUT-G07",
+            "priorRow": "OUTPUT-G07",
+            "baselineCase": "G07",
+            "inputRateHz": 48000,
+            "inputSamples": 960,
+            "originSeconds": 0.0,
+            "expectedSamples48k": 960,
+            "status": "PASS",
+            "sha256": "12303edf3e4a34e018628b6d1f7c0d1d66371ec5940aae40e59e4d1695ce29f8",
+            "container": {
+              "codecDelayNs": 6500000,
+              "seekPreRollNs": 80000000,
+              "discardPaddingNs": 13500000,
+              "cues": [
+                {
+                  "seconds": 0.0,
+                  "track": 1,
+                  "segmentOffset": 181
+                }
+              ]
+            },
+            "packets": 2,
+            "decodedSamples48k": {
+              "libopus": 960,
+              "ffmpeg": 960
+            },
+            "ffmpegAudioFirstPtsSeconds": 0.0,
+            "ffmpegAudioEndSeconds": 0.02,
+            "libopus": [
+              {
+                "snrDb": 38.501852,
+                "correlation": 0.99993,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.997093,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 36.219557,
+                "correlation": 0.999882,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.001297,
+                "status": "PASS"
+              }
+            ],
+            "ffmpeg": [
+              {
+                "snrDb": 38.501849,
+                "correlation": 0.99993,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.997093,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 36.219565,
+                "correlation": 0.999882,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.001297,
+                "status": "PASS"
+              }
+            ]
+          },
+          {
+            "id": "A2-OUTPUT-G08",
+            "priorRow": "OUTPUT-G08",
+            "baselineCase": "G08",
+            "inputRateHz": 48000,
+            "inputSamples": 960,
+            "originSeconds": 0.125,
+            "expectedSamples48k": 960,
+            "status": "PASS",
+            "sha256": "9940d0ff82b7a76db496158820d1f5b83235088d1fb2a98dec768d9b3dc71610",
+            "container": {
+              "codecDelayNs": 6500000,
+              "seekPreRollNs": 80000000,
+              "discardPaddingNs": 13500000,
+              "cues": [
+                {
+                  "seconds": 0.125,
+                  "track": 1,
+                  "segmentOffset": 181
+                }
+              ]
+            },
+            "packets": 2,
+            "decodedSamples48k": {
+              "libopus": 960,
+              "ffmpeg": 960
+            },
+            "ffmpegAudioFirstPtsSeconds": 0.125,
+            "ffmpegAudioEndSeconds": 0.145,
+            "libopus": [
+              {
+                "snrDb": 38.501852,
+                "correlation": 0.99993,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.997093,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 36.219557,
+                "correlation": 0.999882,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.001297,
+                "status": "PASS"
+              }
+            ],
+            "ffmpeg": [
+              {
+                "snrDb": 38.501849,
+                "correlation": 0.99993,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.997093,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 36.219565,
+                "correlation": 0.999882,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.001297,
+                "status": "PASS"
+              }
+            ]
+          },
+          {
+            "id": "A2-OUTPUT-G09",
+            "priorRow": "OUTPUT-G09",
+            "baselineCase": "G09",
+            "inputRateHz": 48000,
+            "inputSamples": 961,
+            "originSeconds": 0.0,
+            "expectedSamples48k": 961,
+            "status": "PASS",
+            "sha256": "145ab08807fee8b68883cb79736c7080dfaceb7811ee8cbbf7ee173b90759cb5",
+            "container": {
+              "codecDelayNs": 6500000,
+              "seekPreRollNs": 80000000,
+              "discardPaddingNs": 13479167,
+              "cues": [
+                {
+                  "seconds": 0.0,
+                  "track": 1,
+                  "segmentOffset": 181
+                }
+              ]
+            },
+            "packets": 2,
+            "decodedSamples48k": {
+              "libopus": 961,
+              "ffmpeg": 961
+            },
+            "ffmpegAudioFirstPtsSeconds": 0.0,
+            "ffmpegAudioEndSeconds": 0.020020833,
+            "libopus": [
+              {
+                "snrDb": 38.162198,
+                "correlation": 0.999926,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.007677,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 36.444992,
+                "correlation": 0.999889,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.005021,
+                "status": "PASS"
+              }
+            ],
+            "ffmpeg": [
+              {
+                "snrDb": 38.162195,
+                "correlation": 0.999926,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.007677,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 36.445,
+                "correlation": 0.999889,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.005021,
+                "status": "PASS"
+              }
+            ]
+          },
+          {
+            "id": "A2-OUTPUT-G10",
+            "priorRow": "OUTPUT-G10",
+            "baselineCase": "G10",
+            "inputRateHz": 48000,
+            "inputSamples": 961,
+            "originSeconds": 0.125,
+            "expectedSamples48k": 961,
+            "status": "PASS",
+            "sha256": "208a1eeb42273b80309524b48a2294f27557d4254699f7327609d7f56a939649",
+            "container": {
+              "codecDelayNs": 6500000,
+              "seekPreRollNs": 80000000,
+              "discardPaddingNs": 13479167,
+              "cues": [
+                {
+                  "seconds": 0.125,
+                  "track": 1,
+                  "segmentOffset": 181
+                }
+              ]
+            },
+            "packets": 2,
+            "decodedSamples48k": {
+              "libopus": 961,
+              "ffmpeg": 961
+            },
+            "ffmpegAudioFirstPtsSeconds": 0.125,
+            "ffmpegAudioEndSeconds": 0.145020833,
+            "libopus": [
+              {
+                "snrDb": 38.162198,
+                "correlation": 0.999926,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.007677,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 36.444992,
+                "correlation": 0.999889,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.005021,
+                "status": "PASS"
+              }
+            ],
+            "ffmpeg": [
+              {
+                "snrDb": 38.162195,
+                "correlation": 0.999926,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.007677,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 36.445,
+                "correlation": 0.999889,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.005021,
+                "status": "PASS"
+              }
+            ]
+          },
+          {
+            "id": "A2-OUTPUT-G11",
+            "priorRow": "OUTPUT-G11",
+            "baselineCase": "G11",
+            "inputRateHz": 48000,
+            "inputSamples": 48000,
+            "originSeconds": 0.0,
+            "expectedSamples48k": 48000,
+            "status": "PASS",
+            "sha256": "ff1dcf533c36880fab088b4bb8b6d568c5d1ae765afa1d53e87e02146d380e9a",
+            "container": {
+              "codecDelayNs": 6500000,
+              "seekPreRollNs": 80000000,
+              "discardPaddingNs": 13500000,
+              "cues": [
+                {
+                  "seconds": 0.0,
+                  "track": 1,
+                  "segmentOffset": 219
+                }
+              ]
+            },
+            "packets": 51,
+            "decodedSamples48k": {
+              "libopus": 48000,
+              "ffmpeg": 48000
+            },
+            "ffmpegAudioFirstPtsSeconds": 0.0,
+            "ffmpegAudioEndSeconds": 1.0,
+            "libopus": [
+              {
+                "snrDb": 44.55228,
+                "correlation": 0.999983,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.996958,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 40.943437,
+                "correlation": 0.99996,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.002039,
+                "status": "PASS"
+              }
+            ],
+            "ffmpeg": [
+              {
+                "snrDb": 44.552275,
+                "correlation": 0.999983,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.996959,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 40.943438,
+                "correlation": 0.99996,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.002039,
+                "status": "PASS"
+              }
+            ],
+            "video": {
+              "frames": 25,
+              "maxPixelError": 0,
+              "flashFrames": [
+                0,
+                12,
+                24
+              ],
+              "firstPtsSeconds": 0,
+              "lastPtsSeconds": 0.96
+            }
+          },
+          {
+            "id": "A2-OUTPUT-G12",
+            "priorRow": "OUTPUT-G12",
+            "baselineCase": "G12",
+            "inputRateHz": 48000,
+            "inputSamples": 48000,
+            "originSeconds": 0.125,
+            "expectedSamples48k": 48000,
+            "status": "PASS",
+            "sha256": "cba59064e264a122a6512883b1daf02fb4b0f1c3c1994c941b6547ac140166d2",
+            "container": {
+              "codecDelayNs": 6500000,
+              "seekPreRollNs": 80000000,
+              "discardPaddingNs": 13500000,
+              "cues": [
+                {
+                  "seconds": 0.125,
+                  "track": 1,
+                  "segmentOffset": 219
+                }
+              ]
+            },
+            "packets": 51,
+            "decodedSamples48k": {
+              "libopus": 48000,
+              "ffmpeg": 48000
+            },
+            "ffmpegAudioFirstPtsSeconds": 0.125,
+            "ffmpegAudioEndSeconds": 1.125,
+            "libopus": [
+              {
+                "snrDb": 44.55228,
+                "correlation": 0.999983,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.996958,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 40.943437,
+                "correlation": 0.99996,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.002039,
+                "status": "PASS"
+              }
+            ],
+            "ffmpeg": [
+              {
+                "snrDb": 44.552275,
+                "correlation": 0.999983,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.996959,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 40.943438,
+                "correlation": 0.99996,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.002039,
+                "status": "PASS"
+              }
+            ],
+            "video": {
+              "frames": 25,
+              "maxPixelError": 0,
+              "flashFrames": [
+                0,
+                12,
+                24
+              ],
+              "firstPtsSeconds": 0.125,
+              "lastPtsSeconds": 1.085
+            }
+          },
+          {
+            "id": "A2-OUTPUT-G13",
+            "priorRow": "OUTPUT-G13",
+            "baselineCase": "G13",
+            "inputRateHz": 48000,
+            "inputSamples": 48123,
+            "originSeconds": 0.0,
+            "expectedSamples48k": 48123,
+            "status": "PASS",
+            "sha256": "2bbad531f7bd644d97fdd71f6b883d135e311952d805fc938244c2b391e2e193",
+            "container": {
+              "codecDelayNs": 6500000,
+              "seekPreRollNs": 80000000,
+              "discardPaddingNs": 10937500,
+              "cues": [
+                {
+                  "seconds": 0.0,
+                  "track": 1,
+                  "segmentOffset": 181
+                }
+              ]
+            },
+            "packets": 51,
+            "decodedSamples48k": {
+              "libopus": 48123,
+              "ffmpeg": 48123
+            },
+            "ffmpegAudioFirstPtsSeconds": 0.0,
+            "ffmpegAudioEndSeconds": 1.0025625,
+            "libopus": [
+              {
+                "snrDb": 44.588202,
+                "correlation": 0.999983,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.997724,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 40.998487,
+                "correlation": 0.99996,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.998413,
+                "status": "PASS"
+              }
+            ],
+            "ffmpeg": [
+              {
+                "snrDb": 44.588197,
+                "correlation": 0.999983,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.997724,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 40.998481,
+                "correlation": 0.99996,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.998414,
+                "status": "PASS"
+              }
+            ]
+          },
+          {
+            "id": "A2-OUTPUT-G14",
+            "priorRow": "OUTPUT-G14",
+            "baselineCase": "G14",
+            "inputRateHz": 48000,
+            "inputSamples": 48123,
+            "originSeconds": 0.125,
+            "expectedSamples48k": 48123,
+            "status": "PASS",
+            "sha256": "0635cebb003cbf705ca773ebaee29b5292aa05ea54c694bf01f0529f82aab57c",
+            "container": {
+              "codecDelayNs": 6500000,
+              "seekPreRollNs": 80000000,
+              "discardPaddingNs": 10937500,
+              "cues": [
+                {
+                  "seconds": 0.125,
+                  "track": 1,
+                  "segmentOffset": 181
+                }
+              ]
+            },
+            "packets": 51,
+            "decodedSamples48k": {
+              "libopus": 48123,
+              "ffmpeg": 48123
+            },
+            "ffmpegAudioFirstPtsSeconds": 0.125,
+            "ffmpegAudioEndSeconds": 1.1275625,
+            "libopus": [
+              {
+                "snrDb": 44.588202,
+                "correlation": 0.999983,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.997724,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 40.998487,
+                "correlation": 0.99996,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.998413,
+                "status": "PASS"
+              }
+            ],
+            "ffmpeg": [
+              {
+                "snrDb": 44.588197,
+                "correlation": 0.999983,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.997724,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 40.998481,
+                "correlation": 0.99996,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.998414,
+                "status": "PASS"
+              }
+            ]
+          },
+          {
+            "id": "A2-OUTPUT-G15",
+            "priorRow": "OUTPUT-G15",
+            "baselineCase": "G15",
+            "inputRateHz": 44100,
+            "inputSamples": 44100,
+            "originSeconds": 0.0,
+            "expectedSamples48k": 48000,
+            "status": "PASS",
+            "sha256": "55dde468f563f7112e626f864e25aefd27b9f00d1792be48316a776775702a69",
+            "container": {
+              "codecDelayNs": 6500000,
+              "seekPreRollNs": 80000000,
+              "discardPaddingNs": 13500000,
+              "cues": [
+                {
+                  "seconds": 0.0,
+                  "track": 1,
+                  "segmentOffset": 181
+                }
+              ]
+            },
+            "packets": 51,
+            "decodedSamples48k": {
+              "libopus": 48000,
+              "ffmpeg": 48000
+            },
+            "ffmpegAudioFirstPtsSeconds": 0.0,
+            "ffmpegAudioEndSeconds": 1.0,
+            "libopus": [
+              {
+                "snrDb": 44.406791,
+                "correlation": 0.999982,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.99661,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 40.956836,
+                "correlation": 0.99996,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.002524,
+                "status": "PASS"
+              }
+            ],
+            "ffmpeg": [
+              {
+                "snrDb": 44.406789,
+                "correlation": 0.999982,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.99661,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 40.956835,
+                "correlation": 0.99996,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.002524,
+                "status": "PASS"
+              }
+            ]
+          },
+          {
+            "id": "A2-OUTPUT-G16",
+            "priorRow": "OUTPUT-G16",
+            "baselineCase": "G16",
+            "inputRateHz": 44100,
+            "inputSamples": 44100,
+            "originSeconds": 0.125,
+            "expectedSamples48k": 48000,
+            "status": "PASS",
+            "sha256": "e39cc202bd3240b2602a13d74f3601787927b6cb5313fae3d5ea53d66e1a0ded",
+            "container": {
+              "codecDelayNs": 6500000,
+              "seekPreRollNs": 80000000,
+              "discardPaddingNs": 13500000,
+              "cues": [
+                {
+                  "seconds": 0.125,
+                  "track": 1,
+                  "segmentOffset": 181
+                }
+              ]
+            },
+            "packets": 51,
+            "decodedSamples48k": {
+              "libopus": 48000,
+              "ffmpeg": 48000
+            },
+            "ffmpegAudioFirstPtsSeconds": 0.125,
+            "ffmpegAudioEndSeconds": 1.125,
+            "libopus": [
+              {
+                "snrDb": 44.406791,
+                "correlation": 0.999982,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.99661,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 40.956836,
+                "correlation": 0.99996,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.002524,
+                "status": "PASS"
+              }
+            ],
+            "ffmpeg": [
+              {
+                "snrDb": 44.406789,
+                "correlation": 0.999982,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.99661,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 40.956835,
+                "correlation": 0.99996,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.002524,
+                "status": "PASS"
+              }
+            ]
+          }
+        ],
+        "q2Boundaries": [
+          {
+            "id": "A2-Q2-48000-959",
+            "priorRow": "Q2-48000-959",
+            "status": "PASS",
+            "convertedSamples48k": 959,
+            "originSeconds": 0,
+            "inputSamples": 959,
+            "inputRateHz": 48000
+          },
+          {
+            "id": "A2-Q2-48000-960",
+            "priorRow": "Q2-48000-960",
+            "status": "PASS",
+            "inputRateHz": 48000,
+            "inputSamples": 960,
+            "convertedSamples48k": 960,
+            "mediaRows": [
+              "A2-OUTPUT-G07",
+              "A2-OUTPUT-G08"
+            ]
+          },
+          {
+            "id": "A2-Q2-48000-961",
+            "priorRow": "Q2-48000-961",
+            "status": "PASS",
+            "inputRateHz": 48000,
+            "inputSamples": 961,
+            "convertedSamples48k": 961,
+            "mediaRows": [
+              "A2-OUTPUT-G09",
+              "A2-OUTPUT-G10"
+            ]
+          },
+          {
+            "id": "A2-Q2-44100-881",
+            "priorRow": "Q2-44100-881",
+            "status": "PASS",
+            "convertedSamples48k": 959,
+            "originSeconds": 0,
+            "inputSamples": 881,
+            "inputRateHz": 44100
+          },
+          {
+            "id": "A2-Q2-44100-882",
+            "priorRow": "Q2-44100-882",
+            "inputRateHz": 44100,
+            "inputSamples": 882,
+            "convertedSamples48k": 960,
+            "status": "PASS",
+            "sha256": "ad84b5453b83120161553bf32b7853034ad72d0ac433b6636d7822a714a9621a",
+            "container": {
+              "codecDelayNs": 6500000,
+              "seekPreRollNs": 80000000,
+              "discardPaddingNs": 13500000,
+              "cues": [
+                {
+                  "seconds": 0.0,
+                  "track": 1,
+                  "segmentOffset": 181
+                }
+              ]
+            },
+            "packets": 2,
+            "decodedSamples48k": {
+              "libopus": 960,
+              "ffmpeg": 960
+            },
+            "ffmpegAudioFirstPtsSeconds": 0.0,
+            "ffmpegAudioEndSeconds": 0.02,
+            "libopus": [
+              {
+                "snrDb": 37.950668,
+                "correlation": 0.99992,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.996953,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 35.889248,
+                "correlation": 0.999873,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.001155,
+                "status": "PASS"
+              }
+            ],
+            "ffmpeg": [
+              {
+                "snrDb": 37.950667,
+                "correlation": 0.99992,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 0.996953,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 35.889254,
+                "correlation": 0.999873,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.001155,
+                "status": "PASS"
+              }
+            ]
+          },
+          {
+            "id": "A2-Q2-44100-883",
+            "priorRow": "Q2-44100-883",
+            "inputRateHz": 44100,
+            "inputSamples": 883,
+            "convertedSamples48k": 962,
+            "status": "PASS",
+            "sha256": "a85fda3b1f620f4545fe2b2908afddf721e3e5e062e69906bba5056a26bcb3d2",
+            "container": {
+              "codecDelayNs": 6500000,
+              "seekPreRollNs": 80000000,
+              "discardPaddingNs": 13458333,
+              "cues": [
+                {
+                  "seconds": 0.0,
+                  "track": 1,
+                  "segmentOffset": 181
+                }
+              ]
+            },
+            "packets": 2,
+            "decodedSamples48k": {
+              "libopus": 962,
+              "ffmpeg": 962
+            },
+            "ffmpegAudioFirstPtsSeconds": 0.0,
+            "ffmpegAudioEndSeconds": 0.020041667,
+            "libopus": [
+              {
+                "snrDb": 37.680889,
+                "correlation": 0.999915,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.001484,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 36.316505,
+                "correlation": 0.999885,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.000014,
+                "status": "PASS"
+              }
+            ],
+            "ffmpeg": [
+              {
+                "snrDb": 37.680891,
+                "correlation": 0.999915,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.001484,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 36.316514,
+                "correlation": 0.999885,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": 1.000014,
+                "status": "PASS"
+              }
+            ]
+          },
+          {
+            "id": "A2-Q2-SHORT-CLIP",
+            "priorRow": "Q2-SHORT-CLIP",
+            "clipSamples": 17,
+            "clipStartSample48k": 48000,
+            "sequenceSeconds": 10,
+            "status": "PASS",
+            "sha256": "07c66c45ee4f0180ec045203dc08be651e587a629b21891f4f19ede65d996735",
+            "container": {
+              "codecDelayNs": 6500000,
+              "seekPreRollNs": 80000000,
+              "discardPaddingNs": 13500000,
+              "cues": [
+                {
+                  "seconds": 0.0,
+                  "track": 1,
+                  "segmentOffset": 181
+                },
+                {
+                  "seconds": 1.02,
+                  "track": 1,
+                  "segmentOffset": 1566
+                },
+                {
+                  "seconds": 2.04,
+                  "track": 1,
+                  "segmentOffset": 24657
+                },
+                {
+                  "seconds": 3.06,
+                  "track": 1,
+                  "segmentOffset": 25126
+                },
+                {
+                  "seconds": 4.08,
+                  "track": 1,
+                  "segmentOffset": 25595
+                },
+                {
+                  "seconds": 5.1,
+                  "track": 1,
+                  "segmentOffset": 26064
+                },
+                {
+                  "seconds": 6.12,
+                  "track": 1,
+                  "segmentOffset": 26533
+                },
+                {
+                  "seconds": 7.14,
+                  "track": 1,
+                  "segmentOffset": 27002
+                },
+                {
+                  "seconds": 8.16,
+                  "track": 1,
+                  "segmentOffset": 27472
+                },
+                {
+                  "seconds": 9.18,
+                  "track": 1,
+                  "segmentOffset": 27942
+                }
+              ]
+            },
+            "packets": 501,
+            "decodedSamples48k": {
+              "libopus": 480000,
+              "ffmpeg": 480000
+            },
+            "ffmpegAudioFirstPtsSeconds": 0.0,
+            "ffmpegAudioEndSeconds": 10.0,
+            "libopus": [
+              {
+                "snrDb": 23.801276,
+                "correlation": 0.997915,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": null,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 21.372864,
+                "correlation": 0.996349,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": null,
+                "status": "PASS"
+              }
+            ],
+            "ffmpeg": [
+              {
+                "snrDb": 23.801276,
+                "correlation": 0.997915,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": null,
+                "status": "PASS"
+              },
+              {
+                "snrDb": 21.372864,
+                "correlation": 0.996349,
+                "positionErrorMs": 0.0,
+                "tailEnergyRatio": null,
+                "status": "PASS"
+              }
+            ]
+          },
+          {
+            "id": "A2-Q2-WAV",
+            "priorRow": "Q2-WAV",
+            "status": "N/A",
+            "reason": "下限は A2 の WebM/Opus 専用入口にあり、WAV の出力経路から参照されない。範囲の照合のみ。"
+          },
+          {
+            "id": "A2-Q2-MP4",
+            "priorRow": "Q2-MP4",
+            "status": "N/A",
+            "reason": "下限は A2 の WebM/Opus 専用入口にあり、MP4 の出力経路から参照されない。範囲の照合のみ。"
+          }
+        ],
+        "postReservationC7": [
+          {
+            "id": "A2-FAIL-AFTER-RESERVATION",
+            "priorRow": "FAIL-AFTER-RESERVATION",
+            "status": "PASS",
+            "injection": "予約・mux 後、partial を書いた確定処理で失敗。",
+            "result": "予約した同じ実行に failed の未受入記録が 1 件。partial・公開出力・成功 receipt は 0 件。原本と native は前後で一致。"
+          },
+          {
+            "id": "A2-CANCEL-AFTER-RESERVATION",
+            "priorRow": "CANCEL-AFTER-RESERVATION",
+            "status": "PASS",
+            "injection": "予約後の符号化中に取消。",
+            "result": "予約した同じ実行に cancelled の未受入記録が 1 件。確定の呼び出し・partial・公開出力・成功 receipt は 0 件。原本と native は前後で一致。"
+          }
+        ],
+        "independentVerificationC5": {
+          "mediaInput": "独立検証に渡す制作出力は WebM の実 bytes。参照入力 PCM/YUV は長さ・位置・画素・波形の照合に使用。",
+          "fixtureProfile": "Issue #156 の左右の信号、入力の長さ・sample rate・origin・品質条件を使用。44.1 kHz は既存の valid-taps-v0 で 48 kHz に変換。試験用 packet は FFmpeg 6.1.1 の libopus（stereo、192 kb/s、20 ms）と libvpx（VP8、128×72、25 fps、固定 25 フレーム GOP）から取得し、WebM は A2 で生成。",
+          "methods": [
+            "mkvinfo --all --positions で SeekHead の位置、CodecDelay・SeekPreRoll・末尾の DiscardPadding、Cues のトラック・時刻と Cluster 内キーフレームを照合。",
+            "ffprobe で OpusHead、音声 packet の PTS と末尾 skip side data、復号フレームの PTS/サンプル数、VP8 のフレーム PTS を取得。",
+            "libopus 直結では実 packet を float PCM に復号し、実 bytes の pre-skip と DiscardPadding で先頭と末尾を処理。FFmpeg の互換性検査は WebM から直接復号した float PCM で別途判定。",
+            "基準の音声品質条件は左右とも SNR 20 dB 以上、相関 0.98 以上、位置の絶対誤差 1 ms 以下、末尾 240 サンプル以内のエネルギー比が 0.1 超とサンプル数一致。17 サンプルのクリップは配置箇所で照合し、出力末尾は復号サンプル数と終了 PTS を照合。",
+            "seek は ffprobe が着地した実 packet の位置を調べ、FFmpeg の入力 seek と全体の復号から同じ範囲を取り出す。YUV と 16-bit PCM のバイト一致、float PCM の最大絶対差、flash と beep の位置を記録。libopus 直結でも Cues の位置から pre-roll を取って再復号。"
+          ],
+          "rows": [
+            {
+              "id": "A2-EBML",
+              "priorRow": "EBML",
+              "status": "PASS",
+              "fixtures": 14
+            },
+            {
+              "id": "A2-PACKETS",
+              "priorRow": "PACKETS",
+              "status": "PASS",
+              "fixtures": 14
+            },
+            {
+              "id": "A2-VIDEO-LIBVPX",
+              "priorRow": "VIDEO-LIBVPX",
+              "status": "PASS",
+              "fixtures": [
+                "G11",
+                "G12",
+                "FLASH-BEEP"
+              ]
+            },
+            {
+              "id": "A2-VIDEO-BROWSER",
+              "priorRow": "VIDEO-BROWSER",
+              "status": "PASS",
+              "browser": "158.0.8127.88",
+              "fixtures": [
+                "G11",
+                "G12",
+                "FLASH-BEEP"
+              ]
+            },
+            {
+              "id": "A2-AUDIO-LIBOPUS",
+              "priorRow": "AUDIO-LIBOPUS",
+              "status": "PASS",
+              "fixtures": 14
+            },
+            {
+              "id": "A2-AUDIO-FFMPEG",
+              "priorRow": "AUDIO-FFMPEG",
+              "status": "PASS",
+              "fixtures": 14
+            },
+            {
+              "id": "A2-CUES-SEEK",
+              "priorRow": "CUES-SEEK",
+              "status": "PASS",
+              "fixture": "FLASH-BEEP"
+            },
+            {
+              "id": "A2-FLASH-BEEP",
+              "priorRow": "FLASH-BEEP",
+              "status": "PASS",
+              "fixture": "FLASH-BEEP"
+            },
+            {
+              "id": "A2-PLAYBACK-CHROME",
+              "priorRow": "PLAYBACK",
+              "status": "PASS",
+              "browser": "Google Chrome for Testing",
+              "version": "158.0.8127.88",
+              "results": [
+                {
+                  "id": "G11",
+                  "frames": 25,
+                  "duration": 1,
+                  "width": 128,
+                  "height": 72,
+                  "flashes": [
+                    0,
+                    12,
+                    24
+                  ],
+                  "ended": false
+                },
+                {
+                  "id": "G12",
+                  "frames": 25,
+                  "duration": 1.125,
+                  "width": 128,
+                  "height": 72,
+                  "flashes": [
+                    0,
+                    12,
+                    24
+                  ],
+                  "ended": false
+                },
+                {
+                  "id": "FLASH-BEEP",
+                  "frames": 125,
+                  "duration": 5,
+                  "width": 128,
+                  "height": 72,
+                  "flashes": [
+                    12,
+                    37,
+                    87
+                  ],
+                  "ended": true
+                }
+              ]
+            },
+            {
+              "id": "A2-PLAYBACK-FIREFOX",
+              "priorRow": "PLAYBACK",
+              "status": "NOT RUN",
+              "reason": "実行環境に Firefox が無く、Playwright 配布元への取得要求が 403。"
+            }
+          ],
+          "flashBeepAndSeek": {
+            "sha256": "6b5d18ddecae8fcb349e38bc95f8c833d3ff5b8e2a40f4d01b7b563fba016f4c",
+            "container": {
+              "codecDelayNs": 6500000,
+              "seekPreRollNs": 80000000,
+              "discardPaddingNs": 13500000,
+              "cues": [
+                {
+                  "seconds": 0.0,
+                  "track": 1,
+                  "segmentOffset": 219
+                },
+                {
+                  "seconds": 1.0,
+                  "track": 1,
+                  "segmentOffset": 22394
+                },
+                {
+                  "seconds": 2.0,
+                  "track": 1,
+                  "segmentOffset": 44570
+                },
+                {
+                  "seconds": 3.0,
+                  "track": 1,
+                  "segmentOffset": 45684
+                },
+                {
+                  "seconds": 4.0,
+                  "track": 1,
+                  "segmentOffset": 67860
+                }
+              ]
+            },
+            "packets": 251,
+            "decodedSamples48k": {
+              "libopus": 240000,
+              "ffmpeg": 240000
+            },
+            "ffmpegAudioFirstPtsSeconds": 0.0,
+            "ffmpegAudioEndSeconds": 5.0,
+            "video": {
+              "frames": 125,
+              "maxPixelError": 0,
+              "flashFrames": [
+                12,
+                37,
+                87
+              ],
+              "firstPtsSeconds": 0,
+              "lastPtsSeconds": 4.96
+            },
+            "linearSync": [
+              {
+                "flashPtsSeconds": 0.48,
+                "beepSample": 23040,
+                "offsetSamples": 0
+              },
+              {
+                "flashPtsSeconds": 1.48,
+                "beepSample": 71040,
+                "offsetSamples": 0
+              },
+              {
+                "flashPtsSeconds": 3.48,
+                "beepSample": 167040,
+                "offsetSamples": 0
+              }
+            ],
+            "seek": [
+              {
+                "requestSeconds": 1.02,
+                "cueSeconds": 1,
+                "firstPacketPosition": 22450,
+                "comparisonStartSeconds": 1.08,
+                "endSeconds": 5,
+                "videoFrames": 98,
+                "videoBitExact": true,
+                "audioSamples48k": 188160,
+                "audioS16BitExact": true,
+                "ffmpegAudioF32MaxAbsError": 1.401298464324817e-45,
+                "libopusAudioF32MaxAbsError": 1.8367099231598242e-40,
+                "libopusPrerollSamples": 4152,
+                "sync": [
+                  {
+                    "flashPtsSeconds": 1.48,
+                    "beepSample": 71040,
+                    "offsetSamples": 0
+                  },
+                  {
+                    "flashPtsSeconds": 3.48,
+                    "beepSample": 167040,
+                    "offsetSamples": 0
+                  }
+                ]
+              },
+              {
+                "requestSeconds": 3.02,
+                "cueSeconds": 3,
+                "firstPacketPosition": 45740,
+                "comparisonStartSeconds": 3.08,
+                "endSeconds": 5,
+                "videoFrames": 48,
+                "videoBitExact": true,
+                "audioSamples48k": 92160,
+                "audioS16BitExact": true,
+                "ffmpegAudioF32MaxAbsError": 1.401298464324817e-45,
+                "libopusAudioF32MaxAbsError": 1.8367099231598242e-40,
+                "libopusPrerollSamples": 4152,
+                "sync": [
+                  {
+                    "flashPtsSeconds": 3.48,
+                    "beepSample": 167040,
+                    "offsetSamples": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "reproduceFromProduct": [
+            "node_modules/.bin/esbuild packages/video-core/src/webm/verification/fixtures.ts --bundle --platform=node --format=cjs --outfile=\"$scratch/fixtures.cjs\"",
+            "node \"$scratch/fixtures.cjs\" \"$scratch/media\"",
+            "python packages/video-core/src/webm/verification/verify.py \"$scratch/media\" > \"$scratch/c5.json\"",
+            "node_modules/.bin/esbuild packages/video-core/src/webm/verification/browser.ts --bundle --external:playwright --platform=node --format=cjs --outfile=\"$scratch/browser.cjs\"",
+            "NODE_PATH=\"$PWD/node_modules\" node \"$scratch/browser.cjs\" \"$scratch/media\" chrome /usr/bin/google-chrome > \"$scratch/browser.json\""
+          ],
+          "reproductionSettings": "scratch には空の一時ディレクトリを指定。mkvinfo が PATH に無いときは MKVINFO に実行ファイルの場所を指定。libopus.so.0 は libopus 1.4、FFmpeg・ffprobe は 6.1.1、Chrome は記録した版を使用。",
+          "reportsSha256": {
+            "c5.json": "643ca28c79d9107278f7af75857eacc53d728966f540aee2724f8e1bbc9848db",
+            "browser.json": "8f4891a5d952dc5bcd07ede0625da8f83ee5f79822c471f92eccfb3d4d8c9ad2"
+          }
+        }
+      },
+      {
+        "id": "A2-WRITER-V2",
+        "date": "2026-12-05",
+        "rechecks": "A2-WRITER-V1",
+        "revisions": {
+          "testedProductRevision": "856035412046610ce0f04eeb2296404418845467",
+          "productTree": "f5f89473f0a1df7de1dded30930de033ad4fefd6",
+          "writerTree": "1fdc1263c98dfdd986da016bde4bb026cb99a88f",
+          "comparisonBase": "4fcfa8df2e97d0b2c2300f609453951190f3385e",
+          "worktreeStart": "58ee93956c0a838a773949f215737c4da89c13b4",
+          "previousLedgerBlob": "b39ae9b49a037ace52ca813796b127e7dbb06099",
+          "lockSha256": "5c1932b859110333928eacf04d88d77f673869b7f876553908ed592f5ffa86e4",
+          "testedContents": "段 PR の対象版の product/ を一時ディレクトリに展開して検査した。今回の台帳追記後も product/ のツリーは同一。"
+        },
+        "designEvidence": {
+          "tag": "pin/process/2",
+          "revision": "d26b8cfb00ab71f00b8ed8f0506d7d0629392590",
+          "path": "product/docs/film-production/README.md",
+          "blob": "902ff86a131ca7501009bd2590516aae8feab212",
+          "sha256": "da01110c764fce69c1745cf3ed070470f2f3ad539a676071ed28faf3bb463830",
+          "section3A": "A2 の変更範囲は「video-core に新しい module、依存なし」。",
+          "section5": "「WebM の書き手（新しい module）」の所有単位は A2。",
+          "comparison": "現行の固定版・主枝・作業の起点・検査対象版で設計文書の blob は一致。主枝の workflow.json で A2 の実装と検証台帳の割り当てを照合した。"
+        },
+        "scopeChecks": [
+          {
+            "id": "A2-RECHECK-DESIGN",
+            "status": "PASS",
+            "result": "現行の固定版の §3 A と §5 で A2 の依存のない新規 module と所有を照合した。"
+          },
+          {
+            "id": "A2-RECHECK-PRODUCT-SCOPE",
+            "status": "PASS",
+            "productDiff": "product/packages/video-core/src/webm/",
+            "evidenceDiff": "docs/webm-writer-evidence.json",
+            "result": "主枝との製品差分は新規 WebM module 内の 10 ファイル。公開口、既存の書き出し経路、能力登録、依存宣言、lock の差分は 0。"
+          },
+          {
+            "id": "A2-RECHECK-STAGE-SCOPE",
+            "status": "FAIL",
+            "outsideScope": [
+              {
+                "path": "trace/decisions-proposed.md",
+                "relativeToComparisonBase": "追加",
+                "relativeToWorktreeStart": "変更"
+              }
+            ],
+            "result": "主枝との段 PR 全体の差分には、割り当て済みの WebM module と台帳に加え、判断案の記録が 1 ファイル含まれる。今回の台帳追記の差分は台帳の 1 ファイル。"
+          },
+          {
+            "id": "A2-RECHECK-LEGACY-PIN",
+            "status": "NOT RUN",
+            "result": "達成条件が指す旧固定版は Git で解決できない。設計の照合は現行の固定版と主枝で実施した。"
+          }
+        ],
+        "environment": {
+          "os": "Ubuntu 24.04.5 LTS x86_64",
+          "node": "22.23.5",
+          "npm": "10.9.9",
+          "vitest": "4.1.12"
+        },
+        "oepChecks": [
+          {
+            "id": "A2-RECHECK-OEP-DEPS",
+            "status": "PASS",
+            "command": "npm ci --no-audit --no-fund --cache \"$scratch/npm-cache\" && npm run fonts:fetch",
+            "result": "497 packages を lock から導入し、固定 Office フォント 4 件の SHA-256 が一致。"
+          },
+          {
+            "id": "A2-RECHECK-OEP-TYPE",
+            "status": "PASS",
+            "command": "npm run typecheck",
+            "result": "終了コード 0。"
+          },
+          {
+            "id": "A2-RECHECK-OEP-LINT",
+            "status": "PASS",
+            "command": "npx --no-install eslint packages/video-core/src/webm",
+            "result": "差分 lint の終了コード 0。"
+          },
+          {
+            "id": "A2-RECHECK-OEP-UNIT",
+            "status": "PASS",
+            "command": "npm test -- packages/video-core/src/webm",
+            "result": "変更に関わる単体試験 2 ファイル、22 件が合格。"
+          }
+        ],
+        "independentDecode": {
+          "status": "PASS",
+          "method": "同じ product/ から実 bytes を再生成し、V1 の手順で FFmpeg・ffprobe 6.1.1、mkvinfo 82.0、libopus 1.4 を実行。",
+          "rows": 14,
+          "reportSha256": "643ca28c79d9107278f7af75857eacc53d728966f540aee2724f8e1bbc9848db",
+          "result": "G07〜G16、境界と短い clip の出力、flash/beep と seek を含む報告全体の SHA-256 が V1 と一致。"
+        }
+      },
+      {
+        "id": "A2-WRITER-V3",
+        "date": "2026-12-05",
+        "rechecks": "A2-WRITER-V2",
+        "previousReview": "一部。製品の検査は通過し、段 PR 全体の差分には A2 の成果物の範囲外に判断案の履歴が含まれていた。",
+        "revisions": {
+          "testedProductRevision": "3c9ee4ddc1b170dad590c0c8beb11e38f3970adf",
+          "productTree": "f5f89473f0a1df7de1dded30930de033ad4fefd6",
+          "writerTree": "1fdc1263c98dfdd986da016bde4bb026cb99a88f",
+          "comparisonBase": "4fcfa8df2e97d0b2c2300f609453951190f3385e",
+          "worktreeStart": "58ee93956c0a838a773949f215737c4da89c13b4",
+          "previousLedgerBlob": "75580e915ce77287a2ba8d0b71cca7620f42abf0",
+          "lockSha256": "5c1932b859110333928eacf04d88d77f673869b7f876553908ed592f5ffa86e4",
+          "testedContents": "段 PR の検査対象の product/ を一時ディレクトリに展開した。今回の追記を含む作業ツリーの product/ は検査対象と一致する。"
+        },
+        "designEvidence": {
+          "tag": "pin/process/2",
+          "revision": "d26b8cfb00ab71f00b8ed8f0506d7d0629392590",
+          "path": "product/docs/film-production/README.md",
+          "blob": "902ff86a131ca7501009bd2590516aae8feab212",
+          "sha256": "da01110c764fce69c1745cf3ed070470f2f3ad539a676071ed28faf3bb463830",
+          "section3A": "A2 の変更範囲は video-core に新しい module、依存なし。",
+          "section5": "WebM の書き手の新規 module は A2 の所有。",
+          "comparison": "設計文書の blob は現行の固定版・主枝・作業の起点・検査対象版で一致。現行の固定版の §3 A と §5 を設計の根拠にし、主枝の工程定義と設定から割り当てを照合した。",
+          "assignment": {
+            "paths": [
+              "product/packages/video-core/src/webm/",
+              "docs/webm-writer-evidence.json"
+            ],
+            "definitionPath": "definition.json",
+            "workflowPath": "workflow.json",
+            "workflowBlob": "dfc0976160193c26d7611a8c47f1b0075c60e399"
+          }
+        },
+        "scopeChecks": [
+          {
+            "id": "A2-V3-PRODUCT-SCOPE",
+            "status": "PASS",
+            "command": "git diff --name-status 4fcfa8d -- product/",
+            "result": "製品差分の 10 ファイルはすべて新規 WebM module 内。リポジトリ全体で依存宣言と lock の差分は 0。公開口、既存の書き出し経路、能力登録にも差分はない。"
+          },
+          {
+            "id": "A2-V3-STAGE-SCOPE",
+            "status": "FAIL",
+            "commands": [
+              "git diff --name-status 4fcfa8d",
+              "git diff --name-status 58ee939"
+            ],
+            "result": "比較をパスで絞らず、主枝および作業の起点からの全差分を A2 の割り当てと照合。どちらの比較にも WebM module と検証台帳に加え、下記の判断案の履歴が含まれる。",
+            "outsideScope": [
+              {
+                "path": "trace/decisions-proposed.md",
+                "relativeToComparisonBase": "追加",
+                "relativeToWorktreeStart": "変更"
+              }
+            ]
+          },
+          {
+            "id": "A2-V3-UPDATE-SCOPE",
+            "status": "PASS",
+            "command": "git diff --name-status 3c9ee4d",
+            "result": "今回の修正差分は割り当て済みの検証台帳の追記のみ。旧 16 行、修復実験、従前の FAIL・BLOCKED・NOT RUN と書き手の検証結果を保持。"
+          }
+        ],
+        "environment": {
+          "os": "Ubuntu 24.04.5 LTS x86_64",
+          "node": "22.23.5",
+          "npm": "10.9.9",
+          "vitest": "4.1.12"
+        },
+        "oepChecks": [
+          {
+            "id": "A2-V3-OEP-DEPS",
+            "status": "PASS",
+            "command": "npm ci --no-audit --no-fund --cache \"$scratch/npm-cache\" && npm run fonts:fetch",
+            "result": "lock から 497 packages を導入し、固定 Office フォント 4 件の SHA-256 が一致。"
+          },
+          {
+            "id": "A2-V3-OEP-TYPE",
+            "status": "PASS",
+            "command": "npm run typecheck",
+            "result": "終了コード 0。"
+          },
+          {
+            "id": "A2-V3-OEP-LINT",
+            "status": "PASS",
+            "command": "npx --no-install eslint packages/video-core/src/webm",
+            "result": "差分 lint の終了コード 0。"
+          },
+          {
+            "id": "A2-V3-OEP-UNIT",
+            "status": "PASS",
+            "command": "npm test -- packages/video-core/src/webm",
+            "result": "変更に関わる 2 ファイルの 22 件が合格。Q2 の予約前拒否、境界と短いクリップ、予約後の失敗と取消を含む。"
+          }
+        ],
+        "independentDecode": {
+          "status": "PASS",
+          "method": "V1 の手順で検査対象から実 bytes を再生成し、FFmpeg・ffprobe 6.1.1、mkvinfo 82.0、libopus 1.4 で検証。",
+          "rows": 14,
+          "reportSha256": "643ca28c79d9107278f7af75857eacc53d728966f540aee2724f8e1bbc9848db",
+          "result": "G07〜G16、境界と短いクリップ、flash/beep と seek の報告は V1・V2 と同じ SHA-256。2 箇所の seek で映像と 16-bit PCM が先頭からの復号の対応範囲と一致し、flash と beep のずれは 0 サンプル。"
+        },
+        "playback": [
+          {
+            "browser": "Google Chrome for Testing 158.0.8127.88",
+            "status": "PASS",
+            "reportSha256": "8f4891a5d952dc5bcd07ede0625da8f83ee5f79822c471f92eccfb3d4d8c9ad2",
+            "result": "3 ケースの長さ・映像寸法・seek 時の flash と、同期用出力の最後までの再生を確認。報告の SHA-256 は V1 と一致。"
+          },
+          {
+            "browser": "Firefox",
+            "status": "NOT RUN",
+            "reason": "実行環境に Firefox がなく、Playwright の取得先への要求が 403 で拒否された。"
+          }
+        ]
+      },
+      {
+        "id": "A2-WRITER-V4",
+        "date": "2026-12-05",
+        "rechecks": "A2-WRITER-V3",
+        "revisions": {
+          "worktreeStart": "4ee3c00809eefea90819856cc55dd240752142f6",
+          "comparisonBase": "a6d536564c5a81211173644c31f316cda1d72959",
+          "workflowBlob": "76f93fda7a13c7ccb8c96d6b7c42ca9561590116",
+          "previousLedgerBlob": "816d65b078e8193d449be55c3b9f424db33f1679",
+          "baseProductTree": "f5f89473f0a1df7de1dded30930de033ad4fefd6",
+          "testedProductOverrides": {
+            "product/packages/video-core/src/webm/verification/fixtures.ts": "ad2ad9083028cfc20cb7517352782659120ef9d4",
+            "product/packages/video-core/src/webm/verification/verify.py": "1a20ee38c75ad2c18826342137e0e86225a15d2d",
+            "product/packages/video-core/src/webm/verification/browser.ts": "75ebc70b0dfe4c533bbb7b72d51ba16c38bd1186"
+          },
+          "lockSha256": "5c1932b859110333928eacf04d88d77f673869b7f876553908ed592f5ffa86e4"
+        },
+        "designEvidence": {
+          "tag": "pin/process/2",
+          "revision": "d26b8cfb00ab71f00b8ed8f0506d7d0629392590",
+          "path": "product/docs/film-production/README.md",
+          "blob": "902ff86a131ca7501009bd2590516aae8feab212",
+          "sections": "§3 A・§5"
+        },
+        "scopeChecks": [
+          {
+            "id": "A2-V4-PRODUCT-SCOPE",
+            "status": "PASS",
+            "result": "主枝との製品差分は A2 の WebM モジュール内。依存宣言・lock・公開口に差分はない。"
+          },
+          {
+            "id": "A2-V4-STAGE-SCOPE",
+            "status": "PASS",
+            "result": "主枝との差分は A2 の検証台帳、WebM モジュール、Host の判断案の履歴。起点からの編集は A2 の独立検証と台帳追記に限られ、Host の履歴は起点と同一。"
+          }
+        ],
+        "fixtureReproduction": "独立検証の 2 ゲートで別々に生成した実 WebM 14 件は、ケースごとの SHA-256 が一致。",
+        "environment": {
+          "os": "Ubuntu 24.04.5 LTS x86_64",
+          "node": "22.23.5",
+          "npm": "10.9.9",
+          "vitest": "4.1.12",
+          "playwright": "1.63.0",
+          "decoders": {
+            "ffmpeg": "ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers",
+            "ffprobe": "ffprobe version 6.1.1-3ubuntu5 Copyright (c) 2007-2023 the FFmpeg developers",
+            "mkvinfo": "mkvinfo v82.0 ('I'm The President') 64-bit",
+            "opus": "libopus 1.4"
+          }
+        },
+        "oepChecks": [
+          {
+            "id": "A2-V4-OEP-DEPS",
+            "status": "PASS",
+            "command": "npm ci --no-audit --no-fund && npm run fonts:fetch",
+            "result": "一時ディレクトリに lock の 497 packages を導入し、固定 Office フォント 4 件の SHA-256 が一致。"
+          },
+          {
+            "id": "A2-V4-OEP-TYPE",
+            "status": "PASS",
+            "command": "npm run typecheck",
+            "result": "終了コード 0。"
+          },
+          {
+            "id": "A2-V4-OEP-LINT",
+            "status": "PASS",
+            "command": "npx eslint packages/video-core packages/video-metadata",
+            "result": "変更対象を含む Video の lint が終了コード 0。"
+          },
+          {
+            "id": "A2-V4-OEP-UNIT",
+            "status": "PASS",
+            "command": "npm test -- packages/video-core/src/webm",
+            "result": "変更に関わる 2 ファイル・22 件が合格。Q2 の予約前拒否、境界、短いクリップ、予約後の失敗と取消を含む。"
+          }
+        ],
+        "independentDecode": {
+          "gate": "A2 の独立検証（実 WebM・ffmpeg/mkvinfo/libopus）",
+          "status": "PASS",
+          "reportSha256": "87232b69c0930c263c24b8844763ae8eca4c5413ae124d3d332c9a3ab00b7d2a",
+          "result": "mkvinfo と ffprobe で実 WebM の CodecDelay・SeekPreRoll・DiscardPadding・Cues を照合。同期用の 10 ms Opus パケットは Cue の絶対 Cluster 位置を起点にファイルから再取得して libopus で復号した。FFmpeg の demux が最初に返したパケットの位置は、同じ Cluster 内のキーフレームの Block ペイロード位置と一致した。",
+          "cases": [
+            {
+              "id": "G07",
+              "status": "PASS",
+              "webmSha256": "12303edf3e4a34e018628b6d1f7c0d1d66371ec5940aae40e59e4d1695ce29f8",
+              "decodedSamples48k": {
+                "libopus": 960,
+                "ffmpeg": 960
+              },
+              "firstPtsSeconds": 0.0,
+              "endSeconds": 0.02
+            },
+            {
+              "id": "G08",
+              "status": "PASS",
+              "webmSha256": "9940d0ff82b7a76db496158820d1f5b83235088d1fb2a98dec768d9b3dc71610",
+              "decodedSamples48k": {
+                "libopus": 960,
+                "ffmpeg": 960
+              },
+              "firstPtsSeconds": 0.125,
+              "endSeconds": 0.145
+            },
+            {
+              "id": "G09",
+              "status": "PASS",
+              "webmSha256": "145ab08807fee8b68883cb79736c7080dfaceb7811ee8cbbf7ee173b90759cb5",
+              "decodedSamples48k": {
+                "libopus": 961,
+                "ffmpeg": 961
+              },
+              "firstPtsSeconds": 0.0,
+              "endSeconds": 0.020020833
+            },
+            {
+              "id": "G10",
+              "status": "PASS",
+              "webmSha256": "208a1eeb42273b80309524b48a2294f27557d4254699f7327609d7f56a939649",
+              "decodedSamples48k": {
+                "libopus": 961,
+                "ffmpeg": 961
+              },
+              "firstPtsSeconds": 0.125,
+              "endSeconds": 0.145020833
+            },
+            {
+              "id": "G11",
+              "status": "PASS",
+              "webmSha256": "ff1dcf533c36880fab088b4bb8b6d568c5d1ae765afa1d53e87e02146d380e9a",
+              "decodedSamples48k": {
+                "libopus": 48000,
+                "ffmpeg": 48000
+              },
+              "firstPtsSeconds": 0.0,
+              "endSeconds": 1.0
+            },
+            {
+              "id": "G12",
+              "status": "PASS",
+              "webmSha256": "cba59064e264a122a6512883b1daf02fb4b0f1c3c1994c941b6547ac140166d2",
+              "decodedSamples48k": {
+                "libopus": 48000,
+                "ffmpeg": 48000
+              },
+              "firstPtsSeconds": 0.125,
+              "endSeconds": 1.125
+            },
+            {
+              "id": "G13",
+              "status": "PASS",
+              "webmSha256": "2bbad531f7bd644d97fdd71f6b883d135e311952d805fc938244c2b391e2e193",
+              "decodedSamples48k": {
+                "libopus": 48123,
+                "ffmpeg": 48123
+              },
+              "firstPtsSeconds": 0.0,
+              "endSeconds": 1.0025625
+            },
+            {
+              "id": "G14",
+              "status": "PASS",
+              "webmSha256": "0635cebb003cbf705ca773ebaee29b5292aa05ea54c694bf01f0529f82aab57c",
+              "decodedSamples48k": {
+                "libopus": 48123,
+                "ffmpeg": 48123
+              },
+              "firstPtsSeconds": 0.125,
+              "endSeconds": 1.1275625
+            },
+            {
+              "id": "G15",
+              "status": "PASS",
+              "webmSha256": "55dde468f563f7112e626f864e25aefd27b9f00d1792be48316a776775702a69",
+              "decodedSamples48k": {
+                "libopus": 48000,
+                "ffmpeg": 48000
+              },
+              "firstPtsSeconds": 0.0,
+              "endSeconds": 1.0
+            },
+            {
+              "id": "G16",
+              "status": "PASS",
+              "webmSha256": "e39cc202bd3240b2602a13d74f3601787927b6cb5313fae3d5ea53d66e1a0ded",
+              "decodedSamples48k": {
+                "libopus": 48000,
+                "ffmpeg": 48000
+              },
+              "firstPtsSeconds": 0.125,
+              "endSeconds": 1.125
+            },
+            {
+              "id": "Q2-44100-882",
+              "status": "PASS",
+              "webmSha256": "ad84b5453b83120161553bf32b7853034ad72d0ac433b6636d7822a714a9621a",
+              "decodedSamples48k": {
+                "libopus": 960,
+                "ffmpeg": 960
+              },
+              "firstPtsSeconds": 0.0,
+              "endSeconds": 0.02
+            },
+            {
+              "id": "Q2-44100-883",
+              "status": "PASS",
+              "webmSha256": "a85fda3b1f620f4545fe2b2908afddf721e3e5e062e69906bba5056a26bcb3d2",
+              "decodedSamples48k": {
+                "libopus": 962,
+                "ffmpeg": 962
+              },
+              "firstPtsSeconds": 0.0,
+              "endSeconds": 0.020041667
+            },
+            {
+              "id": "Q2-SHORT-CLIP",
+              "status": "PASS",
+              "webmSha256": "07c66c45ee4f0180ec045203dc08be651e587a629b21891f4f19ede65d996735",
+              "decodedSamples48k": {
+                "libopus": 480000,
+                "ffmpeg": 480000
+              },
+              "firstPtsSeconds": 0.0,
+              "endSeconds": 10.0
+            }
+          ],
+          "flashBeep": {
+            "webmSha256": "22bf4c83d9ad96c7682b36c90829b117930cc21a99b354a7b099c651414ea72c",
+            "container": {
+              "codecDelayNs": 6500000,
+              "seekPreRollNs": 80000000,
+              "discardPaddingNs": 3500000,
+              "cues": [
+                {
+                  "seconds": 0.0,
+                  "track": 1,
+                  "segmentOffset": 219,
+                  "clusterPosition": 262
+                },
+                {
+                  "seconds": 1.0,
+                  "track": 1,
+                  "segmentOffset": 20365,
+                  "clusterPosition": 20408
+                },
+                {
+                  "seconds": 2.0,
+                  "track": 1,
+                  "segmentOffset": 40510,
+                  "clusterPosition": 40553
+                },
+                {
+                  "seconds": 3.0,
+                  "track": 1,
+                  "segmentOffset": 42074,
+                  "clusterPosition": 42117
+                },
+                {
+                  "seconds": 4.0,
+                  "track": 1,
+                  "segmentOffset": 62219,
+                  "clusterPosition": 62262
+                }
+              ]
+            },
+            "opusPacketSamples48k": [
+              480
+            ],
+            "packets": 501,
+            "decodedSamples48k": {
+              "libopus": 240000,
+              "ffmpeg": 240000
+            },
+            "linearSync": [
+              {
+                "flashPtsSeconds": 0.48,
+                "beepSample": 23040,
+                "offsetSamples": 0
+              },
+              {
+                "flashPtsSeconds": 1.48,
+                "beepSample": 71040,
+                "offsetSamples": 0
+              },
+              {
+                "flashPtsSeconds": 3.48,
+                "beepSample": 167040,
+                "offsetSamples": 0
+              }
+            ],
+            "seek": [
+              {
+                "requestSeconds": 1.02,
+                "cueSeconds": 1,
+                "cueClusterPosition": 20408,
+                "cueClusterEndPosition": 40553,
+                "ffmpegVideoPacketPosition": 20421,
+                "mkvinfoVideoBlockPayloadPosition": 20421,
+                "libopusFirstPacketPosition": 20479,
+                "libopusFirstBlockTimestampSeconds": 1.0,
+                "comparisonStartSeconds": 1.08,
+                "endSeconds": 5,
+                "videoFrames": 98,
+                "videoBitExact": true,
+                "audioSamples48k": 188160,
+                "audioS16BitExact": true,
+                "ffmpegAudioF32MaxAbsError": 1.401298464324817e-45,
+                "libopusAudioF32MaxAbsError": 1.8367099231598242e-40,
+                "libopusPrerollSamples": 4152,
+                "sync": [
+                  {
+                    "flashPtsSeconds": 1.48,
+                    "beepSample": 71040,
+                    "offsetSamples": 0
+                  },
+                  {
+                    "flashPtsSeconds": 3.48,
+                    "beepSample": 167040,
+                    "offsetSamples": 0
+                  }
+                ]
+              },
+              {
+                "requestSeconds": 3.02,
+                "cueSeconds": 3,
+                "cueClusterPosition": 42117,
+                "cueClusterEndPosition": 62262,
+                "ffmpegVideoPacketPosition": 42130,
+                "mkvinfoVideoBlockPayloadPosition": 42130,
+                "libopusFirstPacketPosition": 42188,
+                "libopusFirstBlockTimestampSeconds": 3.0,
+                "comparisonStartSeconds": 3.08,
+                "endSeconds": 5,
+                "videoFrames": 48,
+                "videoBitExact": true,
+                "audioSamples48k": 92160,
+                "audioS16BitExact": true,
+                "ffmpegAudioF32MaxAbsError": 1.401298464324817e-45,
+                "libopusAudioF32MaxAbsError": 1.8367099231598242e-40,
+                "libopusPrerollSamples": 4152,
+                "sync": [
+                  {
+                    "flashPtsSeconds": 3.48,
+                    "beepSample": 167040,
+                    "offsetSamples": 0
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "playback": [
+          {
+            "gate": "A2 の独立検証（Chrome での再生と seek）",
+            "browser": "Google Chrome for Testing 158.0.8127.88",
+            "status": "PASS",
+            "reportSha256": "4d0c9701a58b7c7717c1c257efd552da6cc75f9f64552e3ebbfa6456cd45c8b1",
+            "result": "映像を 0.5 倍速で最後まで再生し、Chrome の総フレーム数と描画コールバックで観測した全 PTS の件数が一致した。欠落は 0。シーク後も描画コールバックの PTS と画素を検査した。",
+            "cases": [
+              {
+                "id": "G11",
+                "duration": 1,
+                "width": 128,
+                "height": 72,
+                "playbackRate": 0.5,
+                "frames": 25,
+                "totalVideoFrames": 25,
+                "droppedVideoFrames": 0,
+                "framePtsSeconds": [
+                  0,
+                  0.04,
+                  0.08,
+                  0.12,
+                  0.16,
+                  0.2,
+                  0.24,
+                  0.28,
+                  0.32,
+                  0.36,
+                  0.4,
+                  0.44,
+                  0.48,
+                  0.52,
+                  0.56,
+                  0.6,
+                  0.64,
+                  0.68,
+                  0.72,
+                  0.76,
+                  0.8,
+                  0.84,
+                  0.88,
+                  0.92,
+                  0.96
+                ],
+                "flashPtsSeconds": [
+                  0,
+                  0.48,
+                  0.96
+                ],
+                "seeks": [
+                  {
+                    "requestSeconds": 0.5,
+                    "ptsSeconds": 0.48,
+                    "flash": true
+                  },
+                  {
+                    "requestSeconds": 0.46,
+                    "ptsSeconds": 0.44,
+                    "flash": false
+                  },
+                  {
+                    "requestSeconds": 0.98,
+                    "ptsSeconds": 0.96,
+                    "flash": true
+                  },
+                  {
+                    "requestSeconds": 0.02,
+                    "ptsSeconds": 0,
+                    "flash": true
+                  }
+                ],
+                "ended": true
+              },
+              {
+                "id": "G12",
+                "duration": 1.125,
+                "width": 128,
+                "height": 72,
+                "playbackRate": 0.5,
+                "frames": 25,
+                "totalVideoFrames": 25,
+                "droppedVideoFrames": 0,
+                "framePtsSeconds": [
+                  0.125,
+                  0.165,
+                  0.205,
+                  0.245,
+                  0.285,
+                  0.325,
+                  0.365,
+                  0.405,
+                  0.445,
+                  0.485,
+                  0.525,
+                  0.565,
+                  0.605,
+                  0.645,
+                  0.685,
+                  0.725,
+                  0.765,
+                  0.805,
+                  0.845,
+                  0.885,
+                  0.925,
+                  0.965,
+                  1.005,
+                  1.045,
+                  1.085
+                ],
+                "flashPtsSeconds": [
+                  0.125,
+                  0.605,
+                  1.085
+                ],
+                "seeks": [
+                  {
+                    "requestSeconds": 0.625,
+                    "ptsSeconds": 0.605,
+                    "flash": true
+                  },
+                  {
+                    "requestSeconds": 0.585,
+                    "ptsSeconds": 0.565,
+                    "flash": false
+                  },
+                  {
+                    "requestSeconds": 1.105,
+                    "ptsSeconds": 1.085,
+                    "flash": true
+                  },
+                  {
+                    "requestSeconds": 0.145,
+                    "ptsSeconds": 0.125,
+                    "flash": true
+                  }
+                ],
+                "ended": true
+              },
+              {
+                "id": "FLASH-BEEP",
+                "duration": 5,
+                "width": 128,
+                "height": 72,
+                "playbackRate": 0.5,
+                "frames": 125,
+                "totalVideoFrames": 125,
+                "droppedVideoFrames": 0,
+                "framePtsSeconds": [
+                  0,
+                  0.04,
+                  0.08,
+                  0.12,
+                  0.16,
+                  0.2,
+                  0.24,
+                  0.28,
+                  0.32,
+                  0.36,
+                  0.4,
+                  0.44,
+                  0.48,
+                  0.52,
+                  0.56,
+                  0.6,
+                  0.64,
+                  0.68,
+                  0.72,
+                  0.76,
+                  0.8,
+                  0.84,
+                  0.88,
+                  0.92,
+                  0.96,
+                  1,
+                  1.04,
+                  1.08,
+                  1.12,
+                  1.16,
+                  1.2,
+                  1.24,
+                  1.28,
+                  1.32,
+                  1.36,
+                  1.4,
+                  1.44,
+                  1.48,
+                  1.52,
+                  1.56,
+                  1.6,
+                  1.64,
+                  1.68,
+                  1.72,
+                  1.76,
+                  1.8,
+                  1.84,
+                  1.88,
+                  1.92,
+                  1.96,
+                  2,
+                  2.04,
+                  2.08,
+                  2.12,
+                  2.16,
+                  2.2,
+                  2.24,
+                  2.28,
+                  2.32,
+                  2.36,
+                  2.4,
+                  2.44,
+                  2.48,
+                  2.52,
+                  2.56,
+                  2.6,
+                  2.64,
+                  2.68,
+                  2.72,
+                  2.76,
+                  2.8,
+                  2.84,
+                  2.88,
+                  2.92,
+                  2.96,
+                  3,
+                  3.04,
+                  3.08,
+                  3.12,
+                  3.16,
+                  3.2,
+                  3.24,
+                  3.28,
+                  3.32,
+                  3.36,
+                  3.4,
+                  3.44,
+                  3.48,
+                  3.52,
+                  3.56,
+                  3.6,
+                  3.64,
+                  3.68,
+                  3.72,
+                  3.76,
+                  3.8,
+                  3.84,
+                  3.88,
+                  3.92,
+                  3.96,
+                  4,
+                  4.04,
+                  4.08,
+                  4.12,
+                  4.16,
+                  4.2,
+                  4.24,
+                  4.28,
+                  4.32,
+                  4.36,
+                  4.4,
+                  4.44,
+                  4.48,
+                  4.52,
+                  4.56,
+                  4.6,
+                  4.64,
+                  4.68,
+                  4.72,
+                  4.76,
+                  4.8,
+                  4.84,
+                  4.88,
+                  4.92,
+                  4.96
+                ],
+                "flashPtsSeconds": [
+                  0.48,
+                  1.48,
+                  3.48
+                ],
+                "seeks": [
+                  {
+                    "requestSeconds": 1.5,
+                    "ptsSeconds": 1.48,
+                    "flash": true
+                  },
+                  {
+                    "requestSeconds": 1.46,
+                    "ptsSeconds": 1.44,
+                    "flash": false
+                  },
+                  {
+                    "requestSeconds": 3.5,
+                    "ptsSeconds": 3.48,
+                    "flash": true
+                  },
+                  {
+                    "requestSeconds": 3.46,
+                    "ptsSeconds": 3.44,
+                    "flash": false
+                  },
+                  {
+                    "requestSeconds": 0.5,
+                    "ptsSeconds": 0.48,
+                    "flash": true
+                  }
+                ],
+                "ended": true
+              }
+            ]
+          },
+          {
+            "browser": "Firefox",
+            "status": "NOT RUN",
+            "reason": "Runner に Playwright が指定する Firefox の実行ファイルが存在しない。"
+          }
+        ]
+      },
+      {
+        "id": "A2-WRITER-V5",
+        "date": "2026-12-05",
+        "rechecks": "A2-WRITER-V4",
+        "sources": {
+          "contract": {
+            "tag": "pin/process/2",
+            "revision": "d26b8cfb00ab71f00b8ed8f0506d7d0629392590",
+            "path": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+            "blob": "a5c6a2a01929601865994d407747e95ae0ba080e",
+            "section": "Q2 の採用条件（2026-12-05、案B）・Q4・C5・C7",
+            "sha256": "ec7fa8e6ff040eaff52ca13d59190a155b95118da4dd55c0eaca2fe53d558e1f"
+          },
+          "design": {
+            "tag": "pin/process/2",
+            "revision": "d26b8cfb00ab71f00b8ed8f0506d7d0629392590",
+            "path": "product/docs/film-production/README.md",
+            "blob": "902ff86a131ca7501009bd2590516aae8feab212",
+            "section": "§3 A「A2 の受入と Q2」・§5「WebM の書き手（新しい module）」",
+            "sha256": "da01110c764fce69c1745cf3ed070470f2f3ad539a676071ed28faf3bb463830"
+          },
+          "baseline": {
+            "tag": "pin/process/2",
+            "revision": "d26b8cfb00ab71f00b8ed8f0506d7d0629392590",
+            "path": "product/docs/verification/issue-156/README.md",
+            "blob": "ff5b6ad5a69afce22c354fd0899ea7b83ef07117",
+            "section": "結果・16 行の実測・ゲート別の台帳・16 ケースの外で未実施のもの",
+            "sha256": "3dd0c347c843f40514568d2ef219dd033f28b398008d856e2725fd46d9802dbe"
+          }
+        },
+        "legacyLedgerEvidence": {
+          "revision": "4ee3c00809eefea90819856cc55dd240752142f6",
+          "path": "docs/webm-writer-evidence.json",
+          "blob": "816d65b078e8193d449be55c3b9f424db33f1679",
+          "reconstruction": [
+            "この作業ブランチの版から台帳を取得し、JSON として読む。",
+            "「検証対象」から implementationCandidate、「証拠と結果」から writerVerificationVersions を取り除く。残る項目とその順序を保持する。",
+            "Python の json.dumps に ensure_ascii=False と indent=2 を指定して直列化し、末尾に LF を 1 つ加えて UTF-8 の SHA-256 を求める。"
+          ],
+          "reconstructedSha256": "22256fd94c40bfe103ecf03d565de6e8a549d3cf7a21c450a7e65096da2e5341",
+          "ledgerBeforeAppendSha256": "417dfe0813d05142ea4f32e9b9bfee110ba4a3740a98b3b65abc3c6d9054b96f",
+          "result": "復元した台帳は V1 に記録された前回台帳の SHA-256 と一致する。今回の台帳からも同じ手順で同じ内容を復元できる。V5 だけを除くと、V1〜V4 の行と判定を含む今回の追記前の台帳と全バイトが一致する。"
+        },
+        "historyChecks": [
+          {
+            "id": "A2-V5-LEGACY-ROWS",
+            "status": "PASS",
+            "result": "固定版の Issue #156 の実測表と、G01〜G16 の基準・修復の実測値と判定を全件照合。基準 16/16 FAIL、修復 12 PASS・4 FAIL（G05・G06 は修復 PASS）、G01〜G06 の「範囲外（Q2 で人が判断）」を保持。旧台帳のその他の FAIL・BLOCKED・NOT RUN を含む全項目は復元した台帳と一致。"
+          },
+          {
+            "id": "A2-V5-Q2-ROWS",
+            "status": "PASS",
+            "result": "G01〜G06 の予約前拒否は V1 の拒否試験、G07〜G16 の新しい書き手による実出力は V4 の独立検証にそれぞれ別行で記録。全体の 48 kHz 換算で 960 サンプル（20 ms）を下限とし、48 kHz の 959・960・961、44.1 kHz 変換後の 959・960・962、長い出力中の短いクリップを再試験した。同期用出力には 10 ms の Opus パケットを使用。WAV・MP4 は下限の適用範囲外。"
+          }
+        ],
+        "revisions": {
+          "comparisonBase": "a6d536564c5a81211173644c31f316cda1d72959",
+          "workflowBlob": "76f93fda7a13c7ccb8c96d6b7c42ca9561590116",
+          "baseProductTree": "f5f89473f0a1df7de1dded30930de033ad4fefd6",
+          "testedProductTree": "d40829039bd1383ee79a5d6ec14c3ae0a9e773b2",
+          "testedProductOverrides": {
+            "product/packages/video-core/src/webm/verification/fixtures.ts": "ad2ad9083028cfc20cb7517352782659120ef9d4",
+            "product/packages/video-core/src/webm/verification/verify.py": "1a20ee38c75ad2c18826342137e0e86225a15d2d",
+            "product/packages/video-core/src/webm/verification/browser.ts": "75ebc70b0dfe4c533bbb7b72d51ba16c38bd1186"
+          },
+          "lockSha256": "5c1932b859110333928eacf04d88d77f673869b7f876553908ed592f5ffa86e4",
+          "result": "作業ブランチの製品ツリーに V4 と同じ独立検証用の 3 ファイルを重ねた版を隔離して検査した。主枝との製品差分は WebM モジュール内。依存宣言・lock・公開口に差分はない。"
+        },
+        "oepChecks": [
+          {
+            "id": "A2-V5-OEP-DEPS",
+            "status": "PASS",
+            "result": "固定 lock で 497 packages を一時ディレクトリに導入し、固定 Office フォント 4 件の SHA-256 が一致。"
+          },
+          {
+            "id": "A2-V5-OEP-TYPE",
+            "status": "PASS",
+            "result": "型検査の終了コード 0。"
+          },
+          {
+            "id": "A2-V5-OEP-LINT",
+            "status": "PASS",
+            "result": "変更対象の WebM モジュールの lint が終了コード 0。"
+          },
+          {
+            "id": "A2-V5-OEP-UNIT",
+            "status": "PASS",
+            "result": "WebM の関連単体試験 2 ファイル・22 件が合格。G01〜G06 は予約・実行 ID・出力・partial・receipt が生じず、原本と native は同一。予約後の失敗と取消では未受入の記録を確認。"
+          }
+        ],
+        "independentChecks": {
+          "fixtureCount": 14,
+          "fixtureResult": "両方のゲートで別々に生成した全 WebM の SHA-256 がケースごとに一致し、V4 の実 bytes の記録とも一致した。",
+          "decode": {
+            "status": "PASS",
+            "reportSha256": "87232b69c0930c263c24b8844763ae8eca4c5413ae124d3d332c9a3ab00b7d2a",
+            "result": "報告は V4 と同一。Cue の Cluster 位置から取り出したパケットを libopus で再復号し、FFmpeg の seek が返したパケット位置も同じ Cluster 内のキーフレームと一致した。2 箇所の seek で先頭からの復号と映像・16-bit PCM が一致し、flash と beep の差は 0 サンプル。"
+          },
+          "chrome": {
+            "status": "PASS",
+            "reportSha256": "4d0c9701a58b7c7717c1c257efd552da6cc75f9f64552e3ebbfa6456cd45c8b1",
+            "result": "報告は V4 と同一。実測のフレーム数は 25・25・125 で、全 PTS と seek 後の画素の記録が一致した。"
+          },
+          "firefox": {
+            "browser": "Firefox",
+            "status": "NOT RUN",
+            "reason": "Runner に Playwright が指定する Firefox の実行ファイルが存在しない。"
+          }
+        }
+      },
+      {
+        "id": "A2-WRITER-V6",
+        "date": "2026-12-05",
+        "rechecks": "A2-WRITER-V5",
+        "previousReview": "一部。旧 16 行と拒否・再試験の結果は照合済み。契約原本と実装前の台帳を指したコミットは、この作業場所の Git で解決できなかった。",
+        "revisions": {
+          "comparisonBase": "a6d536564c5a81211173644c31f316cda1d72959",
+          "worktreeStart": "4ee3c00809eefea90819856cc55dd240752142f6",
+          "fixedInput": "pin/process/2",
+          "workflowBlob": "76f93fda7a13c7ccb8c96d6b7c42ca9561590116",
+          "testedProductTree": "d40829039bd1383ee79a5d6ec14c3ae0a9e773b2",
+          "lockSha256": "5c1932b859110333928eacf04d88d77f673869b7f876553908ed592f5ffa86e4",
+          "result": "作業ツリーと主枝の工程設定は同じ。主枝との製品差分は A2 の WebM モジュール内。今回の差分は検証台帳に限られ、Host の判断案の履歴は主枝取り込み時と同じ。"
+        },
+        "historyChecks": [
+          {
+            "id": "A2-V6-CONTRACT",
+            "status": "PASS",
+            "result": "Q2 の採用条件・Q4・C5・C7 は実装候補と V5 に記載した固定版同梱の契約の写しで照合。固定版、主枝、主枝取り込み時の作業ブランチで写しの blob は一致し、SHA-256 は固定版の refs/README.md の記載と一致した。設計 §3 A・§5 と Issue #156 も同じ固定版から照合した。"
+          },
+          {
+            "id": "A2-V6-LEGACY-ROWS",
+            "status": "PASS",
+            "result": "V1 の参照先である主枝取り込み時の台帳と現行台帳に V5 の復元手順を適用すると、旧台帳の全バイトが一致し、SHA-256 は V1 の復元値と一致した。旧 16 行の基準・修復の実測値と判定を、固定版の Issue #156 の実測表とも直接照合した。基準は 16/16 FAIL、修復は 12 PASS・4 FAIL で、修復で PASS の G05・G06 を含む G01〜G06 の範囲外注記も保持。"
+          },
+          {
+            "id": "A2-V6-PREVIOUS-RESULTS",
+            "status": "PASS",
+            "beforeReferenceUpdateSha256": "b3557b70ba5c79c7c71938ad6f15d2dede58e921e513efcc8dcb718089532945",
+            "result": "V6 を除き、参照欄 2 つを主枝取り込み時の台帳の値に戻すと、V1〜V5 を含む追記前の台帳の SHA-256 と一致する。旧台帳の FAIL・BLOCKED・NOT RUN、修復実験の判定、G01〜G06 の予約前拒否と G07〜G16 の実出力の別行も保持。"
+          }
+        ],
+        "oepChecks": [
+          {
+            "id": "A2-V6-OEP-DEPS",
+            "status": "PASS",
+            "result": "検査対象の製品ツリーを一時ディレクトリに展開し、固定 lock で 497 packages を導入。固定 Office フォント 4 件の SHA-256 が一致した。"
+          },
+          {
+            "id": "A2-V6-OEP-TYPE",
+            "status": "PASS",
+            "result": "型検査の終了コード 0。"
+          },
+          {
+            "id": "A2-V6-OEP-LINT",
+            "status": "PASS",
+            "result": "WebM モジュールを含む Video の lint が終了コード 0。"
+          },
+          {
+            "id": "A2-V6-OEP-UNIT",
+            "status": "PASS",
+            "result": "WebM の関連単体試験 2 ファイル・22 件が合格。予約前の副作用なし、48 kHz の 959・960・961、44.1 kHz 変換後の 959・960・962、長い出力中の短いクリップ、予約後の失敗と取消を再検査した。"
+          }
+        ],
+        "independentChecks": {
+          "fixtureCount": 14,
+          "fixtureResult": "二つのゲートで生成した実 WebM は全件でケースごとの SHA-256 が一致し、V4 の記録とも一致した。",
+          "decode": {
+            "status": "PASS",
+            "reportSha256": "87232b69c0930c263c24b8844763ae8eca4c5413ae124d3d332c9a3ab00b7d2a",
+            "result": "2 箇所の seek で Cue が指す Cluster のバイト位置から libopus のパケットを取り出し、FFmpeg が最初に返した映像パケットも同じ Cluster 内のキーフレームの位置と一致した。照合区間の映像と 16-bit PCM は先頭からの復号と一致し、flash と beep の差は 0 サンプル。"
+          },
+          "chrome": {
+            "status": "PASS",
+            "reportSha256": "4d0c9701a58b7c7717c1c257efd552da6cc75f9f64552e3ebbfa6456cd45c8b1",
+            "result": "Chrome で復号した 25・25・125 フレームの全 PTS と seek 後に表示された画素の記録が V4 と一致した。"
+          },
+          "firefox": {
+            "browser": "Firefox",
+            "status": "NOT RUN",
+            "reason": "Runner に Playwright が指定する Firefox の実行ファイルが存在しない。"
+          }
+        }
+      },
+      {
+        "id": "A2-WRITER-V7",
+        "date": "2026-12-05",
+        "rechecks": "A2-WRITER-V6",
+        "previousReview": "一部。旧 16 行と拒否・再試験の結果は照合済み。契約原本と実装前の台帳を指したコミットは、この作業場所の Git で解決できなかった。",
+        "revisions": {
+          "definitionVersion": "3.0.1",
+          "fixedInput": "pin/process/3",
+          "fixedInputRevision": "c8d0911e3fb9c18b27b71210e64bf2448c81e828",
+          "comparisonBase": "b849c8965565c4460e0fba4a0f9a90b89ec415f7",
+          "worktreeStart": "458b0b5839eb2fc93a31246eafcf9639bb93b966",
+          "testedProductTree": "d40829039bd1383ee79a5d6ec14c3ae0a9e773b2",
+          "testedWriterTree": "a36e701e57aaf91dfa071a645bee6da36646a932",
+          "definitionBlob": "1fe7111899188bafc97e2a53a3aa4b86ef671719",
+          "workflowBlob": "6678f41b36ac3bb76ce3a42b5c1fe7ad3e021ad1",
+          "lockSha256": "5c1932b859110333928eacf04d88d77f673869b7f876553908ed592f5ffa86e4",
+          "previousLedger": {
+            "revision": "458b0b5839eb2fc93a31246eafcf9639bb93b966",
+            "path": "docs/webm-writer-evidence.json",
+            "blob": "f9c9875036b6f20cbba06348b5bdc04eb40d90da",
+            "sha256": "4d82acfbfd4558ca7c1d244421a9ff8f2bec3fda932ba80e4ed74f3d55485b6a"
+          }
+        },
+        "sources": {
+          "contract": {
+            "revision": "c8d0911e3fb9c18b27b71210e64bf2448c81e828",
+            "path": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+            "blob": "a5c6a2a01929601865994d407747e95ae0ba080e",
+            "sha256": "ec7fa8e6ff040eaff52ca13d59190a155b95118da4dd55c0eaca2fe53d558e1f",
+            "sections": "Q2 の採用条件（2026-12-05、案B）・Q4・C5・C7 の 5"
+          },
+          "design": {
+            "revision": "c8d0911e3fb9c18b27b71210e64bf2448c81e828",
+            "path": "product/docs/film-production/README.md",
+            "blob": "902ff86a131ca7501009bd2590516aae8feab212",
+            "sha256": "da01110c764fce69c1745cf3ed070470f2f3ad539a676071ed28faf3bb463830",
+            "sections": "§3 A・§5"
+          },
+          "baseline": {
+            "revision": "c8d0911e3fb9c18b27b71210e64bf2448c81e828",
+            "path": "product/docs/verification/issue-156/README.md",
+            "blob": "ff5b6ad5a69afce22c354fd0899ea7b83ef07117",
+            "sha256": "3dd0c347c843f40514568d2ef219dd033f28b398008d856e2725fd46d9802dbe",
+            "sections": "結果・16 行の実測・ゲート別の台帳・16 ケースの外で未実施のもの"
+          },
+          "hashManifest": {
+            "revision": "c8d0911e3fb9c18b27b71210e64bf2448c81e828",
+            "path": "refs/README.md",
+            "blob": "02db70b91db0f48cf9afa246449b40531a06fb74"
+          }
+        },
+        "scopeChecks": [
+          {
+            "status": "PASS",
+            "result": "現行 main の §3 A・§5 と段 PR の差分を照合した。製品差分は依存なしの WebM モジュールとその試験に収まり、依存宣言・lock・公開口・既存の出力経路・能力登録に差分はない。製品外の差分は A2 の検証台帳と、工程設定で認められた Host の判断案の履歴。"
+          },
+          {
+            "status": "PASS",
+            "result": "作業版の第 2 親は比較元の main。作業版の工程設定は main と一致し、工程定義は固定版とも一致する。今回の編集はこの版の台帳追記のみ。"
+          }
+        ],
+        "historyChecks": [
+          {
+            "status": "PASS",
+            "result": "契約の写し・設計・Issue #156 の SHA-256 は固定版の照合表の記載値と一致し、main と作業版でも同じ。契約の Q2 は案B。20 ms は初期製品の出力の下限で、Opus の規格は 2.5 ms などの短いフレームも定める。"
+          },
+          {
+            "status": "PASS",
+            "result": "固定版の Issue #156 の実測表と旧台帳を全 16 行照合した。基準 16/16 FAIL、修復実験 12 PASS・4 FAIL、各行のサンプル数・判定・実測値が一致。G01〜G06 は G05・G06 の修復 PASS を含めて旧基準 FAIL と範囲外注記を保持し、再検証の拒否行・出力行を追記した。"
+          },
+          {
+            "status": "PASS",
+            "legacyReconstructedSha256": "22256fd94c40bfe103ecf03d565de6e8a549d3cf7a21c450a7e65096da2e5341",
+            "result": "V5 記載の復元手順で旧台帳の SHA-256 が一致した。今回の版を取り除くと、主枝取り込み直後の台帳を全バイト復元できる。過去の FAIL・BLOCKED・NOT RUN、修復実験、V1〜V6 の判定も保持した。"
+          }
+        ],
+        "environment": {
+          "os": "Ubuntu 24.04.5 LTS x86_64",
+          "node": "22.23.5",
+          "npm": "10.9.9",
+          "python": "3.13.18",
+          "eslint": "10.14.0",
+          "vitest": "4.1.12",
+          "esbuild": "0.25.12",
+          "playwright": "1.63.0",
+          "decoders": {
+            "ffmpeg": "ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers",
+            "ffprobe": "ffprobe version 6.1.1-3ubuntu5 Copyright (c) 2007-2023 the FFmpeg developers",
+            "mkvinfo": "mkvinfo v82.0 ('I'm The President') 64-bit",
+            "opus": "libopus 1.4"
+          },
+          "chrome": "158.0.8127.88"
+        },
+        "oepChecks": [
+          {
+            "gate": "依存を入れる",
+            "command": "cd product && npm ci --no-audit --no-fund && npm run fonts:fetch",
+            "status": "PASS",
+            "exitCode": 0,
+            "result": "固定 lock で 497 パッケージを導入し、固定 Office フォント 4 件の SHA-256 が一致した。"
+          },
+          {
+            "gate": "型の検査",
+            "command": "cd product && npm run typecheck",
+            "status": "PASS",
+            "exitCode": 0,
+            "result": "型検査は終了コード 0。"
+          },
+          {
+            "gate": "lint（Video）",
+            "command": "cd product && npx eslint packages/video-core packages/video-metadata",
+            "status": "PASS",
+            "exitCode": 0,
+            "result": "Video の lint は終了コード 0。"
+          },
+          {
+            "gate": "単位の範囲の lint（a2）",
+            "command": "cd product && npx --no-install eslint packages/video-core/src/webm",
+            "status": "PASS",
+            "exitCode": 0,
+            "result": "A2 の WebM モジュールの lint は終了コード 0。"
+          },
+          {
+            "gate": "単位の範囲の単体試験（a2）",
+            "command": "cd product && npm test -- packages/video-core/src/webm",
+            "status": "PASS",
+            "exitCode": 0,
+            "result": "A2 の単体試験は 2 ファイル・22 件が合格。"
+          }
+        ],
+        "testScope": {
+          "a2UnitTests": "PASS",
+          "videoPackageUnitTests": "NOT RUN",
+          "reason": "手元の単体試験は依頼どおり A2 の変更に関わる範囲に絞った。"
+        },
+        "preReservation": {
+          "result": "A2 の単体試験用ポートと一時ディレクトリで検査した。拒否時は予約・符号化・確定・未受入記録への呼び出しがなく、原本と native のバイトは同一。",
+          "observed": {
+            "reservations": 0,
+            "executionIds": 0,
+            "outputFiles": 0,
+            "partialFiles": 0,
+            "receipts": 0,
+            "originalBytesEqual": true,
+            "nativeVersionAndBytesEqual": true
+          },
+          "rows": [
+            {
+              "baselineCase": "G01",
+              "priorRow": "REJECT-G01",
+              "status": "PASS",
+              "convertedSamples48k": 1,
+              "originSeconds": 0.0
+            },
+            {
+              "baselineCase": "G02",
+              "priorRow": "REJECT-G02",
+              "status": "PASS",
+              "convertedSamples48k": 1,
+              "originSeconds": 0.125
+            },
+            {
+              "baselineCase": "G03",
+              "priorRow": "REJECT-G03",
+              "status": "PASS",
+              "convertedSamples48k": 17,
+              "originSeconds": 0.0
+            },
+            {
+              "baselineCase": "G04",
+              "priorRow": "REJECT-G04",
+              "status": "PASS",
+              "convertedSamples48k": 17,
+              "originSeconds": 0.125
+            },
+            {
+              "baselineCase": "G05",
+              "priorRow": "REJECT-G05",
+              "status": "PASS",
+              "convertedSamples48k": 648,
+              "originSeconds": 0.0
+            },
+            {
+              "baselineCase": "G06",
+              "priorRow": "REJECT-G06",
+              "status": "PASS",
+              "convertedSamples48k": 648,
+              "originSeconds": 0.125
+            }
+          ]
+        },
+        "outputRetests": [
+          {
+            "baselineCase": "G07",
+            "priorRow": "OUTPUT-G07",
+            "status": "PASS",
+            "webmSha256": "12303edf3e4a34e018628b6d1f7c0d1d66371ec5940aae40e59e4d1695ce29f8",
+            "decodedSamples48k": {
+              "libopus": 960,
+              "ffmpeg": 960
+            },
+            "firstPtsSeconds": 0.0,
+            "endSeconds": 0.02
+          },
+          {
+            "baselineCase": "G08",
+            "priorRow": "OUTPUT-G08",
+            "status": "PASS",
+            "webmSha256": "9940d0ff82b7a76db496158820d1f5b83235088d1fb2a98dec768d9b3dc71610",
+            "decodedSamples48k": {
+              "libopus": 960,
+              "ffmpeg": 960
+            },
+            "firstPtsSeconds": 0.125,
+            "endSeconds": 0.145
+          },
+          {
+            "baselineCase": "G09",
+            "priorRow": "OUTPUT-G09",
+            "status": "PASS",
+            "webmSha256": "145ab08807fee8b68883cb79736c7080dfaceb7811ee8cbbf7ee173b90759cb5",
+            "decodedSamples48k": {
+              "libopus": 961,
+              "ffmpeg": 961
+            },
+            "firstPtsSeconds": 0.0,
+            "endSeconds": 0.020020833
+          },
+          {
+            "baselineCase": "G10",
+            "priorRow": "OUTPUT-G10",
+            "status": "PASS",
+            "webmSha256": "208a1eeb42273b80309524b48a2294f27557d4254699f7327609d7f56a939649",
+            "decodedSamples48k": {
+              "libopus": 961,
+              "ffmpeg": 961
+            },
+            "firstPtsSeconds": 0.125,
+            "endSeconds": 0.145020833
+          },
+          {
+            "baselineCase": "G11",
+            "priorRow": "OUTPUT-G11",
+            "status": "PASS",
+            "webmSha256": "ff1dcf533c36880fab088b4bb8b6d568c5d1ae765afa1d53e87e02146d380e9a",
+            "decodedSamples48k": {
+              "libopus": 48000,
+              "ffmpeg": 48000
+            },
+            "firstPtsSeconds": 0.0,
+            "endSeconds": 1.0,
+            "video": {
+              "frames": 25,
+              "maxPixelError": 0,
+              "flashFrames": [
+                0,
+                12,
+                24
+              ],
+              "firstPtsSeconds": 0,
+              "lastPtsSeconds": 0.96
+            }
+          },
+          {
+            "baselineCase": "G12",
+            "priorRow": "OUTPUT-G12",
+            "status": "PASS",
+            "webmSha256": "cba59064e264a122a6512883b1daf02fb4b0f1c3c1994c941b6547ac140166d2",
+            "decodedSamples48k": {
+              "libopus": 48000,
+              "ffmpeg": 48000
+            },
+            "firstPtsSeconds": 0.125,
+            "endSeconds": 1.125,
+            "video": {
+              "frames": 25,
+              "maxPixelError": 0,
+              "flashFrames": [
+                0,
+                12,
+                24
+              ],
+              "firstPtsSeconds": 0.125,
+              "lastPtsSeconds": 1.085
+            }
+          },
+          {
+            "baselineCase": "G13",
+            "priorRow": "OUTPUT-G13",
+            "status": "PASS",
+            "webmSha256": "2bbad531f7bd644d97fdd71f6b883d135e311952d805fc938244c2b391e2e193",
+            "decodedSamples48k": {
+              "libopus": 48123,
+              "ffmpeg": 48123
+            },
+            "firstPtsSeconds": 0.0,
+            "endSeconds": 1.0025625
+          },
+          {
+            "baselineCase": "G14",
+            "priorRow": "OUTPUT-G14",
+            "status": "PASS",
+            "webmSha256": "0635cebb003cbf705ca773ebaee29b5292aa05ea54c694bf01f0529f82aab57c",
+            "decodedSamples48k": {
+              "libopus": 48123,
+              "ffmpeg": 48123
+            },
+            "firstPtsSeconds": 0.125,
+            "endSeconds": 1.1275625
+          },
+          {
+            "baselineCase": "G15",
+            "priorRow": "OUTPUT-G15",
+            "status": "PASS",
+            "webmSha256": "55dde468f563f7112e626f864e25aefd27b9f00d1792be48316a776775702a69",
+            "decodedSamples48k": {
+              "libopus": 48000,
+              "ffmpeg": 48000
+            },
+            "firstPtsSeconds": 0.0,
+            "endSeconds": 1.0
+          },
+          {
+            "baselineCase": "G16",
+            "priorRow": "OUTPUT-G16",
+            "status": "PASS",
+            "webmSha256": "e39cc202bd3240b2602a13d74f3601787927b6cb5313fae3d5ea53d66e1a0ded",
+            "decodedSamples48k": {
+              "libopus": 48000,
+              "ffmpeg": 48000
+            },
+            "firstPtsSeconds": 0.125,
+            "endSeconds": 1.125
+          }
+        ],
+        "q2Boundaries": [
+          {
+            "inputRateHz": 48000,
+            "inputSamples": 959,
+            "convertedSamples48k": 959,
+            "status": "PASS",
+            "result": "予約前に拒否し、副作用は前記の拒否試験と同じ。"
+          },
+          {
+            "inputRateHz": 48000,
+            "inputSamples": 960,
+            "convertedSamples48k": 960,
+            "status": "PASS",
+            "realWebmCases": [
+              "G07",
+              "G08"
+            ]
+          },
+          {
+            "inputRateHz": 48000,
+            "inputSamples": 961,
+            "convertedSamples48k": 961,
+            "status": "PASS",
+            "realWebmCases": [
+              "G09",
+              "G10"
+            ]
+          },
+          {
+            "inputRateHz": 44100,
+            "inputSamples": 881,
+            "convertedSamples48k": 959,
+            "status": "PASS",
+            "result": "48 kHz に変換後、予約前に拒否。原本と native のバイトは同一。"
+          },
+          {
+            "inputRateHz": 44100,
+            "inputSamples": 882,
+            "convertedSamples48k": 960,
+            "status": "PASS",
+            "webmSha256": "ad84b5453b83120161553bf32b7853034ad72d0ac433b6636d7822a714a9621a",
+            "decodedSamples48k": {
+              "libopus": 960,
+              "ffmpeg": 960
+            }
+          },
+          {
+            "inputRateHz": 44100,
+            "inputSamples": 883,
+            "convertedSamples48k": 962,
+            "status": "PASS",
+            "webmSha256": "a85fda3b1f620f4545fe2b2908afddf721e3e5e062e69906bba5056a26bcb3d2",
+            "decodedSamples48k": {
+              "libopus": 962,
+              "ffmpeg": 962
+            }
+          },
+          {
+            "clipSamples": 17,
+            "sequenceSeconds": 10,
+            "status": "PASS",
+            "webmSha256": "07c66c45ee4f0180ec045203dc08be651e587a629b21891f4f19ede65d996735",
+            "decodedSamples48k": {
+              "libopus": 480000,
+              "ffmpeg": 480000
+            }
+          },
+          {
+            "format": "WAV",
+            "status": "N/A",
+            "reason": "下限の検査は A2 の WebM/Opus 専用モジュールに閉じており、WAV の出力経路への差分や参照はない。"
+          },
+          {
+            "format": "MP4",
+            "status": "N/A",
+            "reason": "下限の検査は A2 の WebM/Opus 専用モジュールに閉じており、MP4 の出力経路への差分や参照はない。"
+          }
+        ],
+        "postReservationC7": [
+          {
+            "priorRow": "FAIL-AFTER-RESERVATION",
+            "status": "PASS",
+            "injection": "予約・mux 後、partial を書いた確定処理で失敗。",
+            "result": "予約した同じ実行に failed の未受入記録が 1 件。partial・公開出力・成功 receipt は 0 件。原本と native は前後で一致。"
+          },
+          {
+            "priorRow": "CANCEL-AFTER-RESERVATION",
+            "status": "PASS",
+            "injection": "予約後の符号化中に取消。",
+            "result": "予約した同じ実行に cancelled の未受入記録が 1 件。確定の呼び出し・partial・公開出力・成功 receipt は 0 件。原本と native は前後で一致。"
+          }
+        ],
+        "independentChecks": {
+          "fixtureCount": 14,
+          "fixtureResult": "二つのゲートで別々に生成した 14 件の実 WebM はケースごとの SHA-256 が一致し、V4 の記録とも一致した。",
+          "decode": {
+            "gate": "A2 の独立検証（実 WebM・ffmpeg/mkvinfo/libopus）",
+            "status": "PASS",
+            "exitCode": 0,
+            "reportSha256": "87232b69c0930c263c24b8844763ae8eca4c5413ae124d3d332c9a3ab00b7d2a",
+            "result": "mkvinfo と ffprobe で実 WebM の CodecDelay・SeekPreRoll・DiscardPadding・Cues を確認。libopus の再復号用パケットは Cue が指す Cluster のバイト位置から読み直した。FFmpeg の着地位置は同じ Cluster 内の映像キーフレームの Block ペイロードと一致。シーク後の照合区間で映像と 16-bit PCM が先頭からの復号と一致し、flash と beep の差は全測定点で 0 サンプル。",
+            "flashBeep": {
+              "webmSha256": "22bf4c83d9ad96c7682b36c90829b117930cc21a99b354a7b099c651414ea72c",
+              "container": {
+                "codecDelayNs": 6500000,
+                "seekPreRollNs": 80000000,
+                "discardPaddingNs": 3500000,
+                "cues": [
+                  {
+                    "seconds": 0.0,
+                    "track": 1,
+                    "segmentOffset": 219,
+                    "clusterPosition": 262
+                  },
+                  {
+                    "seconds": 1.0,
+                    "track": 1,
+                    "segmentOffset": 20365,
+                    "clusterPosition": 20408
+                  },
+                  {
+                    "seconds": 2.0,
+                    "track": 1,
+                    "segmentOffset": 40510,
+                    "clusterPosition": 40553
+                  },
+                  {
+                    "seconds": 3.0,
+                    "track": 1,
+                    "segmentOffset": 42074,
+                    "clusterPosition": 42117
+                  },
+                  {
+                    "seconds": 4.0,
+                    "track": 1,
+                    "segmentOffset": 62219,
+                    "clusterPosition": 62262
+                  }
+                ]
+              },
+              "linearSync": [
+                {
+                  "flashPtsSeconds": 0.48,
+                  "beepSample": 23040,
+                  "offsetSamples": 0
+                },
+                {
+                  "flashPtsSeconds": 1.48,
+                  "beepSample": 71040,
+                  "offsetSamples": 0
+                },
+                {
+                  "flashPtsSeconds": 3.48,
+                  "beepSample": 167040,
+                  "offsetSamples": 0
+                }
+              ],
+              "seek": [
+                {
+                  "requestSeconds": 1.02,
+                  "cueSeconds": 1,
+                  "cueClusterPosition": 20408,
+                  "cueClusterEndPosition": 40553,
+                  "ffmpegVideoPacketPosition": 20421,
+                  "mkvinfoVideoBlockPayloadPosition": 20421,
+                  "libopusFirstPacketPosition": 20479,
+                  "libopusFirstBlockTimestampSeconds": 1.0,
+                  "comparisonStartSeconds": 1.08,
+                  "endSeconds": 5,
+                  "videoFrames": 98,
+                  "videoBitExact": true,
+                  "audioSamples48k": 188160,
+                  "audioS16BitExact": true,
+                  "ffmpegAudioF32MaxAbsError": 1.401298464324817e-45,
+                  "libopusAudioF32MaxAbsError": 1.8367099231598242e-40,
+                  "libopusPrerollSamples": 4152,
+                  "sync": [
+                    {
+                      "flashPtsSeconds": 1.48,
+                      "beepSample": 71040,
+                      "offsetSamples": 0
+                    },
+                    {
+                      "flashPtsSeconds": 3.48,
+                      "beepSample": 167040,
+                      "offsetSamples": 0
+                    }
+                  ]
+                },
+                {
+                  "requestSeconds": 3.02,
+                  "cueSeconds": 3,
+                  "cueClusterPosition": 42117,
+                  "cueClusterEndPosition": 62262,
+                  "ffmpegVideoPacketPosition": 42130,
+                  "mkvinfoVideoBlockPayloadPosition": 42130,
+                  "libopusFirstPacketPosition": 42188,
+                  "libopusFirstBlockTimestampSeconds": 3.0,
+                  "comparisonStartSeconds": 3.08,
+                  "endSeconds": 5,
+                  "videoFrames": 48,
+                  "videoBitExact": true,
+                  "audioSamples48k": 92160,
+                  "audioS16BitExact": true,
+                  "ffmpegAudioF32MaxAbsError": 1.401298464324817e-45,
+                  "libopusAudioF32MaxAbsError": 1.8367099231598242e-40,
+                  "libopusPrerollSamples": 4152,
+                  "sync": [
+                    {
+                      "flashPtsSeconds": 3.48,
+                      "beepSample": 167040,
+                      "offsetSamples": 0
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "chrome": {
+            "gate": "A2 の独立検証（Chrome での再生と seek）",
+            "status": "PASS",
+            "exitCode": 0,
+            "reportSha256": "4d0c9701a58b7c7717c1c257efd552da6cc75f9f64552e3ebbfa6456cd45c8b1",
+            "result": "実際に復号して表示したフレームは計 175 枚で、取りこぼしは 0。全フレームの PTS とシーク後の表示画素は V4 と一致した。",
+            "cases": [
+              {
+                "id": "G11",
+                "duration": 1,
+                "width": 128,
+                "height": 72,
+                "playbackRate": 0.5,
+                "frames": 25,
+                "totalVideoFrames": 25,
+                "droppedVideoFrames": 0,
+                "framePtsSeconds": [
+                  0,
+                  0.04,
+                  0.08,
+                  0.12,
+                  0.16,
+                  0.2,
+                  0.24,
+                  0.28,
+                  0.32,
+                  0.36,
+                  0.4,
+                  0.44,
+                  0.48,
+                  0.52,
+                  0.56,
+                  0.6,
+                  0.64,
+                  0.68,
+                  0.72,
+                  0.76,
+                  0.8,
+                  0.84,
+                  0.88,
+                  0.92,
+                  0.96
+                ],
+                "flashPtsSeconds": [
+                  0,
+                  0.48,
+                  0.96
+                ],
+                "seeks": [
+                  {
+                    "requestSeconds": 0.5,
+                    "ptsSeconds": 0.48,
+                    "flash": true
+                  },
+                  {
+                    "requestSeconds": 0.46,
+                    "ptsSeconds": 0.44,
+                    "flash": false
+                  },
+                  {
+                    "requestSeconds": 0.98,
+                    "ptsSeconds": 0.96,
+                    "flash": true
+                  },
+                  {
+                    "requestSeconds": 0.02,
+                    "ptsSeconds": 0,
+                    "flash": true
+                  }
+                ],
+                "ended": true
+              },
+              {
+                "id": "G12",
+                "duration": 1.125,
+                "width": 128,
+                "height": 72,
+                "playbackRate": 0.5,
+                "frames": 25,
+                "totalVideoFrames": 25,
+                "droppedVideoFrames": 0,
+                "framePtsSeconds": [
+                  0.125,
+                  0.165,
+                  0.205,
+                  0.245,
+                  0.285,
+                  0.325,
+                  0.365,
+                  0.405,
+                  0.445,
+                  0.485,
+                  0.525,
+                  0.565,
+                  0.605,
+                  0.645,
+                  0.685,
+                  0.725,
+                  0.765,
+                  0.805,
+                  0.845,
+                  0.885,
+                  0.925,
+                  0.965,
+                  1.005,
+                  1.045,
+                  1.085
+                ],
+                "flashPtsSeconds": [
+                  0.125,
+                  0.605,
+                  1.085
+                ],
+                "seeks": [
+                  {
+                    "requestSeconds": 0.625,
+                    "ptsSeconds": 0.605,
+                    "flash": true
+                  },
+                  {
+                    "requestSeconds": 0.585,
+                    "ptsSeconds": 0.565,
+                    "flash": false
+                  },
+                  {
+                    "requestSeconds": 1.105,
+                    "ptsSeconds": 1.085,
+                    "flash": true
+                  },
+                  {
+                    "requestSeconds": 0.145,
+                    "ptsSeconds": 0.125,
+                    "flash": true
+                  }
+                ],
+                "ended": true
+              },
+              {
+                "id": "FLASH-BEEP",
+                "duration": 5,
+                "width": 128,
+                "height": 72,
+                "playbackRate": 0.5,
+                "frames": 125,
+                "totalVideoFrames": 125,
+                "droppedVideoFrames": 0,
+                "framePtsSeconds": [
+                  0,
+                  0.04,
+                  0.08,
+                  0.12,
+                  0.16,
+                  0.2,
+                  0.24,
+                  0.28,
+                  0.32,
+                  0.36,
+                  0.4,
+                  0.44,
+                  0.48,
+                  0.52,
+                  0.56,
+                  0.6,
+                  0.64,
+                  0.68,
+                  0.72,
+                  0.76,
+                  0.8,
+                  0.84,
+                  0.88,
+                  0.92,
+                  0.96,
+                  1,
+                  1.04,
+                  1.08,
+                  1.12,
+                  1.16,
+                  1.2,
+                  1.24,
+                  1.28,
+                  1.32,
+                  1.36,
+                  1.4,
+                  1.44,
+                  1.48,
+                  1.52,
+                  1.56,
+                  1.6,
+                  1.64,
+                  1.68,
+                  1.72,
+                  1.76,
+                  1.8,
+                  1.84,
+                  1.88,
+                  1.92,
+                  1.96,
+                  2,
+                  2.04,
+                  2.08,
+                  2.12,
+                  2.16,
+                  2.2,
+                  2.24,
+                  2.28,
+                  2.32,
+                  2.36,
+                  2.4,
+                  2.44,
+                  2.48,
+                  2.52,
+                  2.56,
+                  2.6,
+                  2.64,
+                  2.68,
+                  2.72,
+                  2.76,
+                  2.8,
+                  2.84,
+                  2.88,
+                  2.92,
+                  2.96,
+                  3,
+                  3.04,
+                  3.08,
+                  3.12,
+                  3.16,
+                  3.2,
+                  3.24,
+                  3.28,
+                  3.32,
+                  3.36,
+                  3.4,
+                  3.44,
+                  3.48,
+                  3.52,
+                  3.56,
+                  3.6,
+                  3.64,
+                  3.68,
+                  3.72,
+                  3.76,
+                  3.8,
+                  3.84,
+                  3.88,
+                  3.92,
+                  3.96,
+                  4,
+                  4.04,
+                  4.08,
+                  4.12,
+                  4.16,
+                  4.2,
+                  4.24,
+                  4.28,
+                  4.32,
+                  4.36,
+                  4.4,
+                  4.44,
+                  4.48,
+                  4.52,
+                  4.56,
+                  4.6,
+                  4.64,
+                  4.68,
+                  4.72,
+                  4.76,
+                  4.8,
+                  4.84,
+                  4.88,
+                  4.92,
+                  4.96
+                ],
+                "flashPtsSeconds": [
+                  0.48,
+                  1.48,
+                  3.48
+                ],
+                "seeks": [
+                  {
+                    "requestSeconds": 1.5,
+                    "ptsSeconds": 1.48,
+                    "flash": true
+                  },
+                  {
+                    "requestSeconds": 1.46,
+                    "ptsSeconds": 1.44,
+                    "flash": false
+                  },
+                  {
+                    "requestSeconds": 3.5,
+                    "ptsSeconds": 3.48,
+                    "flash": true
+                  },
+                  {
+                    "requestSeconds": 3.46,
+                    "ptsSeconds": 3.44,
+                    "flash": false
+                  },
+                  {
+                    "requestSeconds": 0.5,
+                    "ptsSeconds": 0.48,
+                    "flash": true
+                  }
+                ],
+                "ended": true
+              }
+            ]
+          },
+          "firefox": {
+            "browser": "Firefox",
+            "status": "NOT RUN",
+            "reason": "Runner に Playwright が指定する Firefox の実行ファイルが存在しない。"
+          }
+        },
+        "review": {
+          "status": "NOT RUN",
+          "reason": "旧台帳・新しい実測・取り込み候補版のレビューは人が行う。正式な実装の受入は検証工程で判断する。"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,781 @@
+{
+  "title": "素材 port の Host 間試験表",
+  "sections": [
+    {
+      "heading": "検証対象",
+      "scope": {
+        "unit": "E1 素材 port の実装",
+        "definitionVersion": "3.0.1",
+        "definitionPin": "pin/process/3",
+        "comparisonBase": "2ed1fb2f48fa65cfd2a8cc7338d5a99c54bfed65",
+        "comparisonBranch": "main",
+        "design": {
+          "file": "product/docs/film-production/README.md",
+          "revision": "2ed1fb2f48fa65cfd2a8cc7338d5a99c54bfed65",
+          "sections": [
+            "§3 E「素材の port」",
+            "§4 依存の順（E1）"
+          ],
+          "sha256": "da01110c764fce69c1745cf3ed070470f2f3ad539a676071ed28faf3bb463830"
+        },
+        "contract": {
+          "file": "docs/asset-port-contract.json",
+          "revision": "pin/e1-contract/1",
+          "sha256": "c9fcde65c84032a2f952e613dcbdb042b87940c788fbfea90889a8daf52e500d",
+          "acceptedCopy": {
+            "file": "refs/project@bb3a6c8__docs__asset-port-contract.json",
+            "revision": "2ed1fb2f48fa65cfd2a8cc7338d5a99c54bfed65",
+            "sha256": "edf240b426c7fe986b2d39c45a1aa0d97603a80ff9572c90a97b925c3af63996",
+            "sha256Source": "refs/README.md"
+          }
+        },
+        "entryPoints": [
+          "@editor-platform/editor-host",
+          "@editor-platform/editor-host/asset-port",
+          "@editor-platform/editor-host/asset-port/film",
+          "@editor-platform/editor-host/asset-port/reference"
+        ],
+        "testedSource": {
+          "baseCommit": "2ed1fb2f48fa65cfd2a8cc7338d5a99c54bfed65",
+          "checkoutCommit": "65decce4e47b9a254839c3a689d52d7d9cccdd2a",
+          "branch": "work/e1-implementation",
+          "identity": "A1 受入後の main を取り込んだ作業ブランチに、Playground の原本再照合と両 Host の共通試験を載せた段 PR 候補。検査対象の実装・試験は下記の SHA-256 で同定する。",
+          "sha256": "d07ae08f1c837583133bbf5616cb23afff4f945453add1d071279f1a8381b0f4",
+          "encoding": "各行は小文字の SHA-256 + 半角空白2個 + Project 相対パス + LF。パス順に連結して UTF-8 の SHA-256 を計算する。",
+          "files": {
+            "product/apps/playground/src/film-asset-port/host.test.ts": "05a2c20e5abe6ed97b7864cda6ea292c405c6e9a9051d05d877c9146f8db8ccf",
+            "product/apps/playground/src/film-asset-port/index.ts": "54b0a4c13a22bd49ef71cbe1d8e31a2ce115e2c4ee9d54ce9faca024831f792a",
+            "product/apps/playground/src/film-asset-port/originals.ts": "ed212745c3945bdc34bc4649763e58cda02305013df2bc50d92cef7babafc684",
+            "product/apps/playground/src/film-asset-port/publication.test.ts": "b53f0b7d1321466da69e9a81ad641328e3a8373512568bde850e0b512dee8af6",
+            "product/packages/editor-host/package.json": "c60063927cc39dc75de68d74087df383c67df57aced7c648afe2d3de542e7025",
+            "product/packages/editor-host/src/asset-port/catalog.ts": "5f6a6fdf544d3a6a7ffd00a2f187e983f15bf9798312226dd94164b860f32c38",
+            "product/packages/editor-host/src/asset-port/conformance.test.fixture.ts": "651129b8ea2f15e35450ca71aee2ea5b7f730db72cf6ca28ff8583743c692038",
+            "product/packages/editor-host/src/asset-port/file-host.test.ts": "1ec38d78f2540e3ff5bf60e2d2c659bc884cfd56f79e7e3c5001e5a60545d8bf",
+            "product/packages/editor-host/src/asset-port/file-originals.fixture.ts": "9236ec7a0d3f84b24fa8ce62424e7770dd69a5e382dd786d59b874e7779d5741",
+            "product/packages/editor-host/src/asset-port/file-port.fixture.ts": "9308d124a2a130cb06c153ba1a69550da20c8d86afb09680171a584f6f389bc7",
+            "product/packages/editor-host/src/asset-port/film.test.ts": "498861ea006781a7ff4f2354f4c9cb6e7f4648fbc6caaca66c8e2a6d5ed8f13b",
+            "product/packages/editor-host/src/asset-port/film.ts": "5f121c85718645caaf8aaacc7047464a4da54ba91f284d8c07fcb25a08012f80",
+            "product/packages/editor-host/src/asset-port/index.ts": "87fbd036cd269324449114ef94841615a4eccba9fce05112312b54fdc46af1c7",
+            "product/packages/editor-host/src/asset-port/lease-host.ts": "ba2748f23db369fd740df725abb9a9f816f7d3b22aa29ebbbd790b3b364bf196",
+            "product/packages/editor-host/src/asset-port/operation.ts": "a92c25c133d48b0437f15675f62d6a7c241f02a827a6566aadf65301ff87a330",
+            "product/packages/editor-host/src/asset-port/reader.ts": "0a8fe988dc7647fe6749addd992df30ee61a980b2aa313d4710894ba2e975e80",
+            "product/packages/editor-host/src/asset-port/reference.ts": "25ebd0e27e32909bd32f5d75af546d8fc816ede488e93d59dc68c9251329418c",
+            "product/packages/editor-host/src/asset-port/runs.ts": "0f95cf76f212387ba9b30bc3d4ff4f801b73cd2965d569362f0f03a975797685",
+            "product/packages/editor-host/src/asset-port/values.ts": "8dcfef69aac878b37394e8b3799b297cd4ea5a38aa53d87325fd65bba253dbaa",
+            "product/packages/editor-host/src/index.ts": "47963ab1fa373fee333242ca939ceb7624338d3f21a94092edf959a3b9aa2102"
+          }
+        }
+      },
+      "hosts": [
+        {
+          "name": "Playground Blob Host",
+          "implementation": "product/apps/playground/src/film-asset-port/index.ts",
+          "storage": "入庫時にストリームで SHA-256・実長を照合し、Project 内の不変 Blob 断片と入庫時の原本識別を保持する。貸出時、範囲読みの前後と送達後に保存側の断片を照合し、変化を検出した原本を隔離して分割で全体の SHA-256 を再計算する。変化がない場合に読むのは要求範囲のみ。"
+        },
+        {
+          "name": "independent file Host",
+          "implementation": "product/packages/editor-host/src/asset-port/file-port.fixture.ts",
+          "storage": "独立した範囲貸出処理。入庫を検証したローカルファイルを同じ開いた実体で読み、取得の前後と送達の直後に、開いた実体および格納先を入庫時の識別と照合する。"
+        }
+      ]
+    },
+    {
+      "heading": "証拠と結果",
+      "environment": {
+        "platform": "Linux x86_64",
+        "node": "22.23.5",
+        "npm": "10.9.9",
+        "typescript": "5.9.2",
+        "testRunner": "Vitest 4.1.12"
+      },
+      "gates": [
+        {
+          "name": "依存を入れる",
+          "command": "cd product && npm ci --no-audit --no-fund && npm run fonts:fetch",
+          "revisionSha256": "d07ae08f1c837583133bbf5616cb23afff4f945453add1d071279f1a8381b0f4",
+          "result": "PASS",
+          "exitCode": 0,
+          "observation": "依存導入後、固定フォント4件のハッシュが一致。npm のキャッシュは一時領域を使用。"
+        },
+        {
+          "name": "型の検査",
+          "command": "cd product && npm run typecheck",
+          "revisionSha256": "d07ae08f1c837583133bbf5616cb23afff4f945453add1d071279f1a8381b0f4",
+          "result": "PASS",
+          "exitCode": 0
+        },
+        {
+          "name": "lint（素材 port）",
+          "command": "cd product && npx eslint packages/editor-host apps/playground/src/film-asset-port",
+          "revisionSha256": "d07ae08f1c837583133bbf5616cb23afff4f945453add1d071279f1a8381b0f4",
+          "result": "PASS",
+          "exitCode": 0
+        },
+        {
+          "name": "単体の試験（素材 port）",
+          "command": "cd product && npm test -- packages/editor-host apps/playground/src/film-asset-port",
+          "revisionSha256": "d07ae08f1c837583133bbf5616cb23afff4f945453add1d071279f1a8381b0f4",
+          "result": "PASS",
+          "exitCode": 0,
+          "testFiles": 12,
+          "tests": 190,
+          "passed": 190,
+          "skipped": 0,
+          "observation": "両 Host で原本の SHA-256 不一致による貸出と範囲読みの拒否を、取得前と送達中にそれぞれ検査した。"
+        }
+      ],
+      "additionalChecks": [
+        {
+          "target": "固定版の設計検査の再実行",
+          "command": "set -o pipefail; export PATH=\"$PWD/product/node_modules/.bin:$PATH\"; node -p 'require(\"./docs/asset-port-contract.json\").sections.find(section => section.verification).verification.script.join(\"\\n\")' | node",
+          "result": "PASS",
+          "exitCode": 0,
+          "inputDigest": "0bdf90005ad467ddec8c08b3ec2f0367aab144a31494d02db2db64d53d6b9035",
+          "requirements": 11,
+          "evidence": 15,
+          "typedExamples": 37,
+          "typeRejections": 6
+        },
+        {
+          "target": "ファイルサイズと差分の範囲",
+          "command": "git diff --check 2ed1fb2f48fa65cfd2a8cc7338d5a99c54bfed65 && cd product && npm run check:files",
+          "result": "PASS",
+          "exitCode": 0,
+          "observation": "ファイル方針の指摘は 0 件。比較元の §3 E と §4 の E1 に照らし、段 PR 差分を素材 port の公開入口・実装・試験・検証台帳・判断案の割当範囲と照合した。"
+        },
+        {
+          "target": "全体の開発ツール試験",
+          "command": "cd product && npm run test:tooling",
+          "result": "FAIL",
+          "exitCode": 1,
+          "tests": 216,
+          "passed": 214,
+          "baselineCheck": "比較元の product/ を展開し、失敗した 2 ファイルを同じ Node で再実行した。3 件中 2 件が同じ診断で失敗した。",
+          "failures": [
+            "CAD kernel の配布試験で、リンク保護付き tar の展開後に source/SHA256SUMS が見つからず、期待した診断と異なる。比較元でも同じ失敗。",
+            "依存宣言の試験で、Slide の extension-contract と Video Core の WebM 検証用 playwright の宣言が見つからない。比較元でも同じ失敗。"
+          ]
+        },
+        {
+          "target": "OEP のビルド",
+          "command": "cd product && npm run build",
+          "result": "PASS",
+          "exitCode": 0,
+          "observation": "Playground・React UI・Artifact Host・Animation Host をビルドした。一部の出力チャンクのサイズについて警告が出た。"
+        },
+        {
+          "target": "Chrome の独立ページでの Playground Blob Host",
+          "browser": "Chrome 158.0.8127.88",
+          "method": "Playground の実装をブラウザー用に束ね、Playwright の独立ページで固定契約の正常貸出の入力を使用した。共通適合試験と同じ長さ・同じ変更位置で保存側の Blob を差し替えた。",
+          "result": "PASS",
+          "exitCode": 0,
+          "observation": "FileReader で正常な3バイトを読み出せた。取得前と送達中の貸出・範囲読みはすべて hash-mismatch で拒否され、原本は隔離されて実行の保持とバッファーが解放された。"
+        }
+      ],
+      "testSources": {
+        "shared": {
+          "definition": "product/packages/editor-host/src/asset-port/conformance.test.fixture.ts",
+          "suites": [
+            {
+              "file": "product/apps/playground/src/film-asset-port/host.test.ts",
+              "host": "Playground Blob Host"
+            },
+            {
+              "file": "product/packages/editor-host/src/asset-port/file-host.test.ts",
+              "host": "independent file Host"
+            }
+          ]
+        },
+        "file": {
+          "file": "product/packages/editor-host/src/asset-port/file-host.test.ts",
+          "host": "independent file Host"
+        },
+        "intake": {
+          "file": "product/apps/playground/src/film-asset-port/host.test.ts",
+          "host": "Playground Blob Host"
+        },
+        "publication": {
+          "file": "product/apps/playground/src/film-asset-port/publication.test.ts",
+          "host": "Playground Blob Host"
+        },
+        "extension": {
+          "file": "product/packages/editor-host/src/asset-port/film.test.ts",
+          "host": "Video 用途拡張"
+        }
+      },
+      "implementationTests": [
+        {
+          "contractItemId": "openLease と readRange の途中取消・通信異常",
+          "contractStatus": "NOT RUN",
+          "result": "PASS",
+          "tests": {
+            "shared": [
+              "stops %s on %s during acquisition",
+              "discards an incomplete %s response on %s during delivery",
+              "revokes an in-flight range, releases its resources, and discards earlier intermediate data",
+              "activates a transported lease only after complete delivery",
+              "drops an undelivered grant at expiry while preserving the run hold",
+              "rejects %s if the authorization deadline becomes invalid during delivery"
+            ],
+            "file": [
+              "rejects $mode after a real file $change during delivery"
+            ]
+          },
+          "observation": "貸出と範囲読みの取得中・送達中に取消と切断を注入した。部分 bytes を受信側の一時バッファに置いた状態で止め、消費されずに破棄されること、両端の保持量が 0 に戻ること、実行が未受入になることを検査した。送達待ちと送達失敗後の貸出は使用できず、貸出期限だけに達した場合は未送達の貸出だけを破棄する。送達中に認可の期限が不正な値に変わった場合も、両 Host で貸出と範囲読みを拒否し、保持量を解放した。独立 Host では同じファイルを開いたまま送達を待ち、格納先の差し替えや mtime を復元した上書きの後は貸出も bytes も返さず、原本を隔離してファイルを閉じた。"
+        },
+        {
+          "contractItemId": "同時範囲読みの保持量",
+          "contractStatus": "NOT RUN",
+          "result": "PASS",
+          "tests": {
+            "shared": [
+              "reads the tail of a verified 4 GiB original and bounds producer and consumer buffers"
+            ]
+          },
+          "observation": "4 GiB + 8 bytes の原本を両 Host で入庫時に照合した。末尾の範囲を読み、並行要求、遅い消費側、取得途中の取消、2048 bytes を転送した時点での切断を再現した。Host と OEP のそれぞれの保持上限は 4096 bytes で、切断後に部分 bytes と両端の保留量が 0 に戻ることを検査した。"
+        },
+        {
+          "contractItemId": "長時間レンダリング中の期限切れと再発行",
+          "contractStatus": "NOT RUN",
+          "result": "PASS",
+          "tests": {
+            "shared": [
+              "interrupts a stalled %s at the %s deadline",
+              "drops an undelivered grant at expiry while preserving the run hold",
+              "does not reissue an expired lease after authorization is revoked",
+              "rejects an invalid authorization deadline (%s) before opening a lease or reading",
+              "does not activate a staged lease beyond a shortened authorization deadline"
+            ],
+            "file": [
+              "quarantines a real file when 拒否・ハッシュが違う",
+              "closes an open original file when authorization expires during a read"
+            ]
+          },
+          "observation": "貸出の照合中と範囲の取得中を停止したまま時計だけを進め、貸出・認可・実行の各期限ちょうどで中断し、処理とバッファを解放することを両 Host で検査した。独立 Host では読み取り済み bytes が渡らず、開いていたファイルも閉じることを検査した。貸出期限だけに達した場合は実行の保持を維持して新しい貸出を発行し、権限・採用版・原本を再照合する。両 Host で、非有限、ゼロ、負数、安全な整数の上限超過、小数の認可期限を貸出の検証と範囲読取りの開始前に拒否した。送達中に認可期限が短縮されたときも、その期限を越える貸出は有効にならなかった。"
+        },
+        {
+          "contractItemId": "原本の時間範囲と bytes の認可範囲",
+          "contractStatus": "NOT RUN",
+          "result": "PASS",
+          "tests": {
+            "shared": [
+              "checks PTS and byte permission independently, including valid negative PTS",
+              "reads the tail of a verified 4 GiB original and bounds producer and consumer buffers"
+            ],
+            "extension": [
+              "checks the original PTS timebase and distinguishes sample indexes"
+            ]
+          },
+          "observation": "PTS と bytes の認可を独立に適用し、時間指定の無い GIS 原本に同じ API を使用する。"
+        },
+        {
+          "contractItemId": "GC と入庫・受入・保持予約の競合",
+          "contractStatus": "NOT RUN",
+          "result": "NOT RUN",
+          "tests": {
+            "intake": [
+              "rechecks intake reservations and newly retained references at deletion, and rejects a missing original"
+            ],
+            "shared": [
+              "interrupts a stalled %s at the %s deadline"
+            ]
+          },
+          "observation": "原本の削除直前の再照合と実行中の保持は参照 Host の試験で PASS。対象の PaoBub H1c における永続化、競合、中断・再起動は NOT RUN。"
+        },
+        {
+          "contractItemId": "固定版・原本・receipt・容量の境界",
+          "contractStatus": "NOT RUN",
+          "result": "PASS",
+          "tests": {
+            "shared": [
+              "rejects fixed-manifest example 拒否・同じ原本を指す別の manifest 版",
+              "rejects fixed-manifest example 拒否・固定版の内容ハッシュが違う",
+              "allows a raw SHA-256 only for an explicitly retained original reference",
+              "rejects %s when stored original bytes no longer match the intake SHA-256 (%s)"
+            ],
+            "file": [
+              "quarantines a real file when 拒否・開いた後の差し替え",
+              "quarantines a real file when 拒否・mtime を戻した上書き",
+              "rejects $mode after a real file $change during delivery"
+            ],
+            "intake": [
+              "uses identical quota, results, and input reads with or without a duplicate in another Project (%i physical, %i logical)",
+              "keeps a Blob original immutable after the intake buffer changes"
+            ],
+            "publication": [
+              "binds accepted bytes to an independent receipt and replays only currently disclosable data",
+              "rechecks disclosure after waiting for an existing run without repeating publication",
+              "leaves the output private when the independent verification is wrong or incomplete (%o)"
+            ]
+          },
+          "observation": "同一原本の別 manifest 版、同一 inode・復元した mtime での改変、再送待機後の開示権限、別出力の検証 receipt、他 Project の重複の有無だけが異なる容量・入庫を検査した。送達中に同じ bytes の別ファイルへ置き換えた場合は original-mismatch、同じファイルを同じ長さで上書きして mtime を戻した場合は hash-mismatch で拒否した。両 Host で入庫済みの原本の範囲外の1バイトを変え、取得前と送達中の貸出・範囲読みを拒否し、対象を隔離した。変更がない Blob は、貸出の照合で bytes を読まず、範囲読みで要求した3バイトだけを取り出すことを検査した。"
+        }
+      ],
+      "contractCases": [
+        {
+          "id": "正常・貸出",
+          "suite": "shared",
+          "test": "matches the fixed manifest, loan, and consecutive byte reads",
+          "result": "PASS"
+        },
+        {
+          "id": "正常・連続読み①",
+          "suite": "shared",
+          "test": "matches the fixed manifest, loan, and consecutive byte reads",
+          "result": "PASS"
+        },
+        {
+          "id": "正常・連続読み②",
+          "suite": "shared",
+          "test": "matches the fixed manifest, loan, and consecutive byte reads",
+          "result": "PASS"
+        },
+        {
+          "id": "正常・大きい原本の貸出",
+          "suite": "shared",
+          "test": "reads the tail of a verified 4 GiB original and bounds producer and consumer buffers",
+          "result": "PASS"
+        },
+        {
+          "id": "正常・大きい原本の末尾",
+          "suite": "shared",
+          "test": "reads the tail of a verified 4 GiB original and bounds producer and consumer buffers",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・固定版を照合できない",
+          "suite": "shared",
+          "test": "rejects fixed-manifest example 拒否・固定版を照合できない",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・ハッシュが違う",
+          "suite": "shared",
+          "test": "rejects %s when stored original bytes no longer match the intake SHA-256 (%s)",
+          "result": "PASS",
+          "hostResults": [
+            {
+              "host": "independent file Host",
+              "openLease": "PASS",
+              "readRange": "PASS",
+              "duringDelivery": {
+                "openLease": "PASS",
+                "readRange": "PASS"
+              },
+              "observation": "同じ原本を指すファイルを同じ長さで上書きし、取得前と送達中の両方で hash-mismatch による拒否を観測した。"
+            },
+            {
+              "host": "Playground Blob Host",
+              "openLease": "PASS",
+              "readRange": "PASS",
+              "duringDelivery": {
+                "openLease": "PASS",
+                "readRange": "PASS"
+              },
+              "observation": "試験用の保存境界で入庫時の原本識別を保ち、保存側だけを同じ長さの別内容の Blob に置き換えた。取得前と送達中の両方で Host の SHA-256 再計算による hash-mismatch を観測した。"
+            }
+          ],
+          "observation": "要求範囲外の1バイトだけを変えた。両 Host とも成功した貸出や範囲 bytes を返さず、原本を隔離して実行と保持を解放した。"
+        },
+        {
+          "id": "拒否・メタデータが違う",
+          "suite": "shared",
+          "test": "rejects fixed-manifest example 拒否・メタデータが違う",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・長さが違う",
+          "suite": "shared",
+          "test": "rejects fixed-manifest example 拒否・長さが違う",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・同じ bytes の別 AS",
+          "suite": "shared",
+          "test": "keeps AS, actor, Project, run, and original identity separate",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・Project を越えた探索",
+          "suite": "shared",
+          "test": "does not disclose a Project original whether or not the same bytes exist there",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・権限のない主体の範囲読み",
+          "suite": "shared",
+          "test": "keeps AS, actor, Project, run, and original identity separate",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・実行をまたいだ貸出の再利用",
+          "suite": "shared",
+          "test": "keeps AS, actor, Project, run, and original identity separate",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・範囲外",
+          "suite": "shared",
+          "test": "does not truncate 拒否・範囲外",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・原本の末尾を越える",
+          "suite": "shared",
+          "test": "does not truncate 拒否・原本の末尾を越える",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・空範囲",
+          "suite": "shared",
+          "test": "does not truncate 拒否・空範囲",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・一回の上限超過",
+          "suite": "shared",
+          "test": "does not truncate 拒否・一回の上限超過",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・期限の境界",
+          "suite": "shared",
+          "test": "interrupts a stalled read at the lease deadline",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・取得途中の権限失効",
+          "suite": "shared",
+          "test": "revokes an in-flight range, releases its resources, and discards earlier intermediate data",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・原本のすり替わり",
+          "suite": "file",
+          "test": "quarantines a real file when 拒否・原本のすり替わり",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・短い取得を照合できない",
+          "suite": "shared",
+          "test": "rejects a short original read without returning partial bytes",
+          "result": "PASS"
+        },
+        {
+          "id": "予約前の拒否",
+          "suite": "publication",
+          "test": "rejects an invalid request before reserving or creating a receipt",
+          "result": "PASS"
+        },
+        {
+          "id": "容量予約の拒否",
+          "suite": "intake",
+          "test": "uses identical quota, results, and input reads with or without a duplicate in another Project (%i physical, %i logical)",
+          "result": "PASS"
+        },
+        {
+          "id": "予約後の失効と再送",
+          "suite": "publication",
+          "test": "records revocation after reservation and does not resume or publish a failed run on retry",
+          "result": "PASS"
+        },
+        {
+          "id": "公開直前の固定版変更",
+          "suite": "publication",
+          "test": "rolls back candidate publication if the adopted version changes before acceptance",
+          "result": "PASS"
+        },
+        {
+          "id": "公開の確定と再送",
+          "suite": "publication",
+          "test": "binds accepted bytes to an independent receipt and replays only currently disclosable data",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・同じ原本を指す別の manifest 版",
+          "suite": "shared",
+          "test": "rejects fixed-manifest example 拒否・同じ原本を指す別の manifest 版",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・固定版の内容ハッシュが違う",
+          "suite": "shared",
+          "test": "rejects fixed-manifest example 拒否・固定版の内容ハッシュが違う",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・開いた後の差し替え",
+          "suite": "file",
+          "test": "quarantines a real file when 拒否・開いた後の差し替え",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・mtime を戻した上書き",
+          "suite": "file",
+          "test": "quarantines a real file when 拒否・mtime を戻した上書き",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・時間範囲は許可済みで bytes は権限外",
+          "suite": "shared",
+          "test": "checks PTS and byte permission independently, including valid negative PTS",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・他 Project の重複で容量上限をすり抜ける入庫",
+          "suite": "intake",
+          "test": "uses identical quota, results, and input reads with or without a duplicate in another Project (%i physical, %i logical)",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・別の主体による receipt の再送",
+          "suite": "publication",
+          "test": "binds accepted bytes to an independent receipt and replays only currently disclosable data",
+          "result": "PASS"
+        },
+        {
+          "id": "再送・権限失効後の状態だけの開示",
+          "suite": "publication",
+          "test": "binds accepted bytes to an independent receipt and replays only currently disclosable data",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・権限失効後の receipt の再送",
+          "suite": "publication",
+          "test": "binds accepted bytes to an independent receipt and replays only currently disclosable data",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・同じ実行 ID の異なる入力",
+          "suite": "publication",
+          "test": "rejects verification without a required row and binds the replay pin to all inputs",
+          "result": "PASS"
+        },
+        {
+          "id": "拒否・独立検証の receipt が別出力を指す",
+          "suite": "publication",
+          "test": "leaves the output private when the independent verification is wrong or incomplete (%o)",
+          "result": "PASS"
+        }
+      ],
+      "contractDifferences": [],
+      "exampleSetup": [
+        "貸出・原本識別は毎回 Host が生成する。期限は例の Host 時計と貸出上限から計算する。",
+        "固定版を照合できない例は、存在しない版に対して同じ拒否を観測する。",
+        "C5 の独立検証は合成出力を別の SHA-256 実装で読み、実行情報と保存 bytes への結合を検査する。"
+      ],
+      "remaining": [
+        {
+          "target": "PaoBub H1c の永続化、再起動後の復旧、原本の定期点検と掃除の競合",
+          "result": "NOT RUN",
+          "reason": "E1 では参照 Host のプロセス内の保持と掃除、および独立 Host のファイル変更検知を対象にした。"
+        },
+        {
+          "target": "実媒体の C5 検証行列と外部プレイヤー",
+          "result": "NOT RUN",
+          "reason": "E1 の実行では保存済みの合成出力を用い、実媒体の形式別検証は A5・A6b の対象。"
+        },
+        {
+          "target": "ブラウザ画面と実ネットワーク転送",
+          "result": "NOT RUN",
+          "reason": "Chrome の独立ページで Blob の範囲読取りと不一致による拒否を検査した。Playground の画面操作と実ネットワーク転送は未実施。転送の切断は部分 bytes を保持する試験用の通信境界で再現した。"
+        }
+      ]
+    }
+  ],
+  "previousRuns": [
+    {
+      "recordedAtRevision": "65decce4e47b9a254839c3a689d52d7d9cccdd2a",
+      "recordSha256": "f1377410201223b541b9a70a24a6b7fc3407eb14be299f7c9ddba327187554ea",
+      "comparisonBase": "2ed1fb2f48fa65cfd2a8cc7338d5a99c54bfed65",
+      "testedSourceSha256": "6ed386768e7ac0a0afb7db3ad1f045394975467217c4e90b1af251bc5b6c0d38",
+      "gates": [
+        {
+          "name": "依存を入れる",
+          "command": "cd product && npm ci --no-audit --no-fund && npm run fonts:fetch",
+          "revisionSha256": "6ed386768e7ac0a0afb7db3ad1f045394975467217c4e90b1af251bc5b6c0d38",
+          "result": "PASS",
+          "exitCode": 0,
+          "observation": "依存導入後、固定フォント4件のハッシュが一致。npm のキャッシュは一時領域を使用。"
+        },
+        {
+          "name": "型の検査",
+          "command": "cd product && npm run typecheck",
+          "revisionSha256": "6ed386768e7ac0a0afb7db3ad1f045394975467217c4e90b1af251bc5b6c0d38",
+          "result": "PASS",
+          "exitCode": 0
+        },
+        {
+          "name": "lint（素材 port）",
+          "command": "cd product && npx eslint packages/editor-host apps/playground/src/film-asset-port",
+          "revisionSha256": "6ed386768e7ac0a0afb7db3ad1f045394975467217c4e90b1af251bc5b6c0d38",
+          "result": "PASS",
+          "exitCode": 0
+        },
+        {
+          "name": "単体の試験（素材 port）",
+          "command": "cd product && npm test -- packages/editor-host apps/playground/src/film-asset-port",
+          "revisionSha256": "6ed386768e7ac0a0afb7db3ad1f045394975467217c4e90b1af251bc5b6c0d38",
+          "result": "PASS",
+          "exitCode": 0,
+          "testFiles": 12,
+          "tests": 186,
+          "passed": 184,
+          "skipped": 2,
+          "observation": "入庫後の原本の SHA-256 不一致は独立 Host で貸出・範囲読みとも通過し、Playground の該当する 2 件はスキップされた。"
+        }
+      ],
+      "additionalChecks": [
+        {
+          "target": "固定版の設計検査の再実行",
+          "command": "set -o pipefail; export PATH=\"$PWD/product/node_modules/.bin:$PATH\"; node -p 'require(\"./docs/asset-port-contract.json\").sections.find(section => section.verification).verification.script.join(\"\\n\")' | node",
+          "result": "PASS",
+          "exitCode": 0,
+          "inputDigest": "0bdf90005ad467ddec8c08b3ec2f0367aab144a31494d02db2db64d53d6b9035",
+          "requirements": 11,
+          "evidence": 15,
+          "typedExamples": 37,
+          "typeRejections": 6
+        },
+        {
+          "target": "ファイルサイズと差分の範囲",
+          "command": "git diff --check 2ed1fb2f48fa65cfd2a8cc7338d5a99c54bfed65 && cd product && npm run check:files",
+          "result": "PASS",
+          "exitCode": 0,
+          "observation": "ファイル方針の指摘は 0 件。比較元の §3 E と §4 の E1 に照らし、段 PR 差分を素材 port の公開入口・実装・試験・検証台帳・判断案の割当範囲と照合した。"
+        },
+        {
+          "target": "全体の開発ツール試験",
+          "command": "cd product && npm run test:tooling",
+          "result": "FAIL",
+          "exitCode": 1,
+          "tests": 216,
+          "passed": 214,
+          "baselineCheck": "比較元の product/ を展開し、失敗した 2 ファイルを同じ Node と依存で再実行した。3 件中 2 件が同じ診断で失敗した。",
+          "failures": [
+            "CAD kernel の配布試験で、リンク保護付き tar の展開後に source/SHA256SUMS が見つからず、期待した診断と異なる。比較元でも同じ失敗。",
+            "依存宣言の試験で、Slide の extension-contract と Video Core の WebM 検証用 playwright の宣言が見つからない。比較元でも同じ失敗。"
+          ]
+        },
+        {
+          "target": "OEP のビルド",
+          "command": "cd product && npm run build",
+          "result": "PASS",
+          "exitCode": 0,
+          "observation": "Playground・React UI・Artifact Host・Animation Host をビルドした。"
+        }
+      ],
+      "contractCases": [
+        {
+          "id": "拒否・ハッシュが違う",
+          "suite": "shared",
+          "test": "rejects %s when stored original bytes no longer match the intake SHA-256",
+          "result": "NOT RUN",
+          "hostResults": [
+            {
+              "host": "independent file Host",
+              "openLease": "PASS",
+              "readRange": "PASS",
+              "observation": "入庫済みのファイルを同じ長さで上書きした。貸出と既存貸出での範囲読みを別々の実行で試し、どちらも hash-mismatch を返した。貸出・bytes は送達されず、原本は隔離され、実行と保持は解放された。"
+            },
+            {
+              "host": "Playground Blob Host",
+              "openLease": "NOT RUN",
+              "readRange": "NOT RUN",
+              "reason": "入庫で SHA-256 を照合した原本は不変の Blob 断片として保存される。元の入力バッファを変更しても格納済みの bytes は変わらず、入庫時の原本識別を保ったまま内容だけを書き換える経路がない。"
+            }
+          ]
+        }
+      ],
+      "observation": "前回の貸出・範囲読みの試験では、独立 Host の SHA-256 不一致による両拒否が PASS、Playground の両拒否が NOT RUN。この版の台帳全体と個別判定は記録版の同じファイルに残る。"
+    },
+    {
+      "recordedAtRevision": "8cf17cc4f5367a66bab968728a758b0eb2872949",
+      "recordSha256": "4f195a6ea4d9ad95d90b3b30df4d2a8044dcf312c0320bd1ba415a1940640540",
+      "comparisonBase": "b849c8965565c4460e0fba4a0f9a90b89ec415f7",
+      "testedSourceSha256": "10edfa4b790c20a2309c51e30fe7ec1be0578a4bf138f1bc4d954343ea95536e",
+      "gates": [
+        {
+          "name": "依存を入れる",
+          "command": "cd product && npm ci --no-audit --no-fund && npm run fonts:fetch",
+          "revisionSha256": "10edfa4b790c20a2309c51e30fe7ec1be0578a4bf138f1bc4d954343ea95536e",
+          "result": "PASS",
+          "exitCode": 0,
+          "observation": "依存導入後、固定フォント4件のハッシュが一致。npm のキャッシュは一時領域を使用。"
+        },
+        {
+          "name": "型の検査",
+          "command": "cd product && npm run typecheck",
+          "revisionSha256": "10edfa4b790c20a2309c51e30fe7ec1be0578a4bf138f1bc4d954343ea95536e",
+          "result": "PASS",
+          "exitCode": 0
+        },
+        {
+          "name": "lint（素材 port）",
+          "command": "cd product && npx eslint packages/editor-host apps/playground/src/film-asset-port",
+          "revisionSha256": "10edfa4b790c20a2309c51e30fe7ec1be0578a4bf138f1bc4d954343ea95536e",
+          "result": "PASS",
+          "exitCode": 0
+        },
+        {
+          "name": "単体の試験（素材 port）",
+          "command": "cd product && npm test -- packages/editor-host apps/playground/src/film-asset-port",
+          "revisionSha256": "10edfa4b790c20a2309c51e30fe7ec1be0578a4bf138f1bc4d954343ea95536e",
+          "result": "PASS",
+          "exitCode": 0,
+          "testFiles": 12,
+          "tests": 182
+        }
+      ],
+      "additionalChecks": [
+        {
+          "target": "固定版の設計検査の再実行",
+          "command": "set -o pipefail; export PATH=\"$PWD/product/node_modules/.bin:$PATH\"; node -p 'require(\"./docs/asset-port-contract.json\").sections.find(section => section.verification).verification.script.join(\"\\n\")' | node",
+          "result": "PASS",
+          "exitCode": 0,
+          "inputDigest": "0bdf90005ad467ddec8c08b3ec2f0367aab144a31494d02db2db64d53d6b9035",
+          "requirements": 11,
+          "evidence": 15,
+          "typedExamples": 37,
+          "typeRejections": 6
+        },
+        {
+          "target": "ファイルサイズと差分の範囲",
+          "command": "cd product && npm run check:files",
+          "result": "PASS",
+          "exitCode": 0,
+          "observation": "追跡済みと追加ファイルはサイズ上限内。比較元の §3 E と §4 の E1 に照らし、差分は素材 port の公開入口・実装・共通試験・検証台帳・判断案の割当範囲内。"
+        },
+        {
+          "target": "全体の開発ツール試験",
+          "command": "cd product && npm run test:tooling",
+          "result": "FAIL",
+          "exitCode": 1,
+          "tests": 216,
+          "passed": 214,
+          "baselineCheck": "比較元の product/ を展開し、失敗した2ファイルを同じ環境で再実行した。3件中2件が同じ診断で失敗した。",
+          "failures": [
+            "CAD kernel の配布試験は、リンク保護付き tar がアーカイブを処理した後の診断が期待値と異なる。比較元でも同じ失敗。",
+            "Slide の依存宣言の試験は、参照している extension-contract の宣言が無いために失敗する。比較元でも同じ失敗。"
+          ]
+        },
+        {
+          "target": "OEP のビルド",
+          "command": "cd product && npm run build",
+          "result": "PASS",
+          "exitCode": 0,
+          "observation": "Playground・React UI・Artifact Host・Animation Host をビルドした。"
+        }
+      ],
+      "contractCases": [
+        {
+          "id": "拒否・ハッシュが違う",
+          "suite": "file",
+          "test": "quarantines a real file when 拒否・ハッシュが違う",
+          "result": "PASS"
+        }
+      ],
+      "observation": "この版の台帳全体と個別判定は記録版の同じファイルに残る。"
+    }
+  ]
+}

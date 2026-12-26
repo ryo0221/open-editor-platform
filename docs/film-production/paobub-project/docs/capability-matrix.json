@@ -1,0 +1,4170 @@
+{
+  "title": "能力の表",
+  "heading": "能力",
+  "version": 7,
+  "scope": "「対応する」は今回の設計・受入対象。単位の技術受入、通常ビルドでの能力登録、PaoBub 製品統合、人の受入・公開を区別する。各能力の段階は実装・利用の区切りであり、後続の着手や製品登録の承認は含まない。後続候補の再利用区分は実現経路を示す。既存能力を利用する候補も、追加の操作や製品化は今回の対象外。",
+  "stages": [
+    {
+      "stage": 1,
+      "name": "制作コアの成立"
+    },
+    {
+      "stage": 2,
+      "name": "映像編集 Editor の成立"
+    },
+    {
+      "stage": 3,
+      "name": "映像制作工程の成立",
+      "scope": "B2・B3・D1〜D4 と PaoBub の工程統合。後続の出力・mix の拡張で、フル HD 程度の高解像度、ステレオ、台詞・音楽・効果音の複数音源を扱う範囲と受入条件を定める。"
+    },
+    {
+      "stage": 4,
+      "name": "作品制作・応募の成立",
+      "scope": "A6b と確定した応募規定に従い、後続で受け入れた画質・音声設定を実作品で検証する。"
+    }
+  ],
+  "traceability": {
+    "citations": "trace/citations.json",
+    "operationsAndUsers": "docs/purpose-note.md",
+    "direction": [
+      "capability → operation",
+      "operation → user",
+      "capability → registration → caseIds → verificationCases",
+      "capability → registration → requires → registrationPolicy.rules → caseIds → verificationCases",
+      "capability → registration → relatedCaseIds → verificationCases",
+      "verificationCases → category → acceptanceUnit・requiresAcceptedUnits"
+    ],
+    "localUnitPhases": {
+      "A1": [
+        "a1"
+      ],
+      "A2": [
+        "a2"
+      ],
+      "A4": [
+        "a4"
+      ],
+      "A5": [
+        "a5"
+      ],
+      "A6a": [
+        "a6a"
+      ],
+      "B1": [
+        "b1"
+      ],
+      "C1": [
+        "c1"
+      ],
+      "C2": [
+        "c2"
+      ],
+      "C3": [
+        "c3"
+      ],
+      "E1": [
+        "e1-contract",
+        "e1-implementation"
+      ],
+      "commands": [
+        "commands"
+      ]
+    },
+    "acceptanceDefinition": {
+      "revision": "pin/process/3",
+      "file": "definition/process-map.workflow.json"
+    },
+    "evidenceRevision": "04a33f061f9a98cf3830f271303a1be1bcb5ce36",
+    "evidenceFiles": {
+      "media": "docs/media-reader-evidence.json",
+      "audio": "docs/audio-model-evidence.json",
+      "webm": "docs/webm-writer-evidence.json",
+      "assetPort": "docs/asset-port-evidence.json",
+      "windowsMp4": "evidence/a6a/windows-chrome-20261205/verify-ffmpeg6.1/c5.json"
+    },
+    "casePolicy": "verification.caseIds は能力行の検証の索引。各ケースの category と requiresAcceptedUnits で判定時点を区別する。単位の技術受入は、その単位を acceptanceUnit とする unitAcceptance のケースを対象にする。use が reference の補足・履歴ケースは必須条件から外す。入口の requires や他の種類のケースを単位の技術受入に逆適用しない。recorded の判定と範囲は evidence が指す台帳の個別行から読み、planned は検証予定とする。priorCases、testSources、relatedCaseIds、relatedAcceptanceCriteria は参照情報。requiresRegisteredRules は登録検証の前に登録されているべき能力を示す。製品登録では入口の必須ケースを種類ごとに確認し、対象版・環境・範囲の結果を使う。",
+    "caseCategories": {
+      "unitAcceptance": "単位の技術受入。その単位の完成時に、必要な先行単位の受入を前提として実施する。画面・API の登録は前提に含めない。",
+      "integration": "複数単位の統合検証。requiresAcceptedUnits にある単位の受入後に実施する。先行単位の受入判定は各単位のケースで読む。",
+      "productRegistration": "製品への登録検証。必要な単位と統合の検証後に、宣言した画面・API・出力の入口の開閉を確認する。"
+    }
+  },
+  "registrationPolicy": {
+    "basis": [
+      "product/docs/film-production/README.md",
+      "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+      "product/docs/editor-acceptance.md"
+    ],
+    "current": "対象版・環境・宣言した範囲の必須条件と能力別検証を満たし、人が登録を承認した範囲を有効にする。該当する FAIL・BLOCKED・NOT RUN、または必要な証拠の欠落があれば、その入口を閉じる。実験用 runtime に迂回しない。",
+    "historical": "履歴の判定は保持する。修復後の版または条件変更後は対応する新しい行に結果を記録し、現行の登録は現行条件の結果で判断する。互換性の FAIL を別環境の PASS で置き換えない。",
+    "rules": {
+      "mediaReader": {
+        "units": [
+          "A1"
+        ],
+        "requires": [],
+        "condition": "A1 の probe・decode・seek の技術受入。対応する原本の検証と破損・切断・未対応形式の拒否を対象版で照合し、A3 の同期再生から独立に判定する。",
+        "caseIds": [
+          "a1.vp8-opus",
+          "a1.avc-aac",
+          "a1.short-nonzero-pts",
+          "a1.input-44100",
+          "a1.bad-vp8",
+          "a1.bad-mp4-offset",
+          "a1.truncated-webm",
+          "a1.truncated-mp4",
+          "a1.foreign-container",
+          "a1.wrong-webm-codec",
+          "a1.wrong-mp4-codec",
+          "a1.bad-aac"
+        ]
+      },
+      "mediaPlayback": {
+        "units": [
+          "A1",
+          "A3",
+          "A4",
+          "E1"
+        ],
+        "requires": [
+          "mediaReader",
+          "assetPort",
+          "takeUse"
+        ],
+        "condition": "O2 の読み・再生。A1 の技術受入に加え、A3 の flash／beep 同期・取消・中断を対象版で受け入れる。Host が管理する原本には E1 を適用する。ST・TK・AS を使う再生では、再読込や履歴から復元した編集も含め、画面・API の両方で現在の工程別の利用条件、対応、固定参照、認可を評価前に照合する。照合できなければ素材の読取りと映像・音の提示を止める。",
+        "caseIds": [
+          "a3.clock-sync",
+          "a3.playback-entry"
+        ]
+      },
+      "editing": {
+        "units": [
+          "A4"
+        ],
+        "requires": [
+          "exactTime",
+          "mediaReader",
+          "audioModel"
+        ],
+        "condition": "O2 の編集。A1 の読取りの技術受入と共有 PCM を含む B1 の受入を前提にし、宣言した配置・編集・履歴と mix の上限を対象版で照合する。保存や実メディアの表示・再生を使う操作にはそれぞれの入口の条件も適用する。内部 command と PCM の技術検証は E1 の実行環境から独立させる。",
+        "caseIds": [
+          "a4.edit-history",
+          "a4.pcm-mix-limits",
+          "a4.pcm-mix"
+        ]
+      },
+      "animationClip": {
+        "units": [
+          "C1",
+          "C2",
+          "C3"
+        ],
+        "requires": [
+          "exactTime",
+          "assetPort",
+          "fixedAssetReferences"
+        ],
+        "condition": "O2 の Animation clip。固定参照・時刻・評価と旧 v3 互換を受け入れる。E1 の認可と固定依存の検証を通す。",
+        "caseIds": [
+          "c1.migration-model",
+          "c1.explicit-migration",
+          "c3.animation-pixels",
+          "c3.animation-deny"
+        ]
+      },
+      "assetPort": {
+        "units": [
+          "E1"
+        ],
+        "requires": [],
+        "condition": "E1 の契約適合を参照 Host と独立 Host で照合する。PaoBub の製品統合は別の受入。",
+        "caseIds": [
+          "e1.lease",
+          "e1.read-range",
+          "e1.large-original",
+          "e1.fixed-ref",
+          "e1.hash-mismatch",
+          "e1.distinct-assets",
+          "e1.out-of-range",
+          "e1.lease-deadline",
+          "e1.revoke-read"
+        ]
+      },
+      "webmOutput": {
+        "units": [
+          "A5"
+        ],
+        "requires": [
+          "webmWriter",
+          "editing",
+          "animationClip",
+          "assetPort",
+          "takeUse",
+          "existingText"
+        ],
+        "condition": "A2・A4・C3・E1 と、A4 の前提である A1 の技術受入・B1 の共有 PCM を必須とする。初期の固定 recipe について A5 の実 bytes、C5、C7・E1 の照合と確定、失敗・再送を受け入れる。ST・TK・AS を使う出力では、配置の有無にかかわらず現在の利用条件と認可を出力入口から照合する。固定フォントを使う出力には既存テキストの出力条件も適用する。",
+        "recipeIds": [
+          "a5-initial-webm"
+        ],
+        "caseIds": [
+          "a4.pcm-mix",
+          "a5.recipe-allow",
+          "a5.recipe-deny",
+          "a5.c5",
+          "a5.quality",
+          "a5.fixed-run",
+          "a5.pcm-mix-reject",
+          "a5.encode-failure",
+          "a5.mux-failure",
+          "a5.fail-replay",
+          "a5.human-acceptance",
+          "a5.take-output",
+          "a5.text-output"
+        ]
+      },
+      "existingText": {
+        "units": [
+          "C1",
+          "C3",
+          "A4",
+          "E1"
+        ],
+        "requires": [
+          "assetPort",
+          "fixedAssetReferences"
+        ],
+        "condition": "既存の字幕・タイトルの保存互換、トラック順、固定フォントを v4 で照合する。固定フォントの依存と現在の認可を E1 の規則に従って検証する。",
+        "caseIds": [
+          "c1.text-roundtrip",
+          "c3.text-render"
+        ]
+      },
+      "existingEffects": {
+        "units": [
+          "A4",
+          "C1",
+          "C3"
+        ],
+        "requires": [
+          "editing"
+        ],
+        "condition": "再利用する既存動作を宣言し、対象 v4 の評価・保存の回帰を受け入れる。",
+        "caseIds": [
+          "a4.reuse-effects"
+        ]
+      },
+      "audioEditor": {
+        "units": [
+          "B1",
+          "B2",
+          "B3",
+          "E1"
+        ],
+        "requires": [
+          "audioModel",
+          "assetPort"
+        ],
+        "condition": "実 WAV の読みと破損拒否、保存と再読込、E1 の認可、波形、宣言した mix の数値、C5 の WAV 独立検証を受け入れる。",
+        "caseIds": [
+          "audio.editor-acceptance"
+        ]
+      },
+      "storyboard": {
+        "units": [
+          "D1",
+          "D2"
+        ],
+        "requires": [],
+        "condition": "OWD の ID 契約と D1 の正本を受け入れ、D2 からの引用と負例を受け入れる。",
+        "caseIds": [
+          "storyboard.shot-identity"
+        ]
+      },
+      "animatic": {
+        "units": [
+          "A3",
+          "A4",
+          "C1",
+          "E1",
+          "D1",
+          "D3"
+        ],
+        "requires": [
+          "mediaPlayback",
+          "editing",
+          "assetPort",
+          "takePlacement"
+        ],
+        "condition": "固定参照、仮素材からテイクへの差し替え、時刻と ST の保持を受け入れる。",
+        "caseIds": [
+          "animatic.take-replace"
+        ]
+      },
+      "review": {
+        "units": [
+          "A3",
+          "D4"
+        ],
+        "requires": [
+          "mediaPlayback"
+        ],
+        "condition": "同期プレビューと版・時刻・画面位置の指摘、宣言した字幕操作を受け入れる。",
+        "caseIds": [
+          "review.position"
+        ]
+      },
+      "collaboration": {
+        "units": [
+          "E1",
+          "B1",
+          "D1",
+          "D2",
+          "D3",
+          "A4",
+          "E2"
+        ],
+        "requires": [],
+        "condition": "採用した共同編集の対応表で宣言した command と競合・再送・権限を受け入れる。",
+        "caseIds": [
+          "collaboration.declared-commands"
+        ]
+      },
+      "submissionOutput": {
+        "units": [
+          "A6b"
+        ],
+        "requires": [
+          "webmOutput"
+        ],
+        "condition": "Ryo による A6a の経路採用後、A6b の実機出力と C5 の独立検証、確定した応募規定を受け入れる。",
+        "caseIds": [
+          "a6b.submission"
+        ]
+      },
+      "internal": {
+        "units": [],
+        "requires": [],
+        "condition": "単位の技術能力として受け入れる。通常ビルドの単独の製品入口は設けない。",
+        "caseIds": []
+      },
+      "deferred": {
+        "units": [],
+        "requires": [],
+        "condition": "後続の対応範囲と受入を定義するまで通常ビルドの画面・呼出し・出力の入口を無効にする。",
+        "caseIds": []
+      },
+      "nativeSave": {
+        "units": [
+          "C1",
+          "A4",
+          "E1"
+        ],
+        "requires": [
+          "editing",
+          "assetPort",
+          "fixedAssetReferences",
+          "takeRestore"
+        ],
+        "condition": "OEP の native 保存・再読込の互換性と拒否条件を受け入れる。素材参照を伴う場合は固定参照と現在の認可を、ST・TK・AS がある場合は工程・目的別の利用条件も照合する。",
+        "caseIds": [
+          "c1.native-open",
+          "a4.native-save",
+          "c1.text-roundtrip"
+        ]
+      },
+      "paobubPersistence": {
+        "units": [
+          "H1c"
+        ],
+        "requires": [
+          "assetPort"
+        ],
+        "condition": "PaoBub の原本と参照の永続化、競合、再起動復旧を受け入れる。",
+        "caseIds": [
+          "h1c.save-recovery"
+        ]
+      },
+      "paobubOutput": {
+        "units": [
+          "H3"
+        ],
+        "requires": [
+          "webmOutput",
+          "paobubPersistence"
+        ],
+        "condition": "PaoBub の実出力を bytes の永続化・再照合から確定まで検証し、実行 ID による再起動復旧を受け入れる。",
+        "caseIds": [
+          "h3.output-recovery"
+        ]
+      },
+      "staticAnimationFrame": {
+        "units": [
+          "C1",
+          "C2",
+          "C3"
+        ],
+        "requires": [
+          "animationClip"
+        ],
+        "condition": "固定版 Animation の指定時刻の画素を照合し、原本メディアの reader を呼ばずに表示する。",
+        "caseIds": [
+          "c3.animation-static-entry"
+        ]
+      },
+      "staticMediaFrame": {
+        "units": [
+          "A1",
+          "A4",
+          "E1"
+        ],
+        "requires": [
+          "mediaPlayback",
+          "editing",
+          "assetPort",
+          "fixedAssetReferences",
+          "takeUse"
+        ],
+        "condition": "実メディアの読取り、編集したシーク・トリム境界、重なりと空白、指定時刻の PCM を照合する。Host 素材を読む場合は素材認可と固定参照を、ST・TK・AS を使う場合は工程別の利用条件も評価前に照合する。",
+        "caseIds": [
+          "a4.static-media",
+          "a4.static-media-entry",
+          "a4.pcm-mix",
+          "a4.take-evaluate"
+        ]
+      },
+      "staticMixedFrame": {
+        "units": [
+          "A1",
+          "C3",
+          "A4"
+        ],
+        "requires": [
+          "staticAnimationFrame",
+          "staticMediaFrame"
+        ],
+        "condition": "実メディアと固定版 Animation が同時に現れるフレームで両方の条件を適用する。",
+        "caseIds": [
+          "a4.static-mixed"
+        ]
+      },
+      "exactTime": {
+        "units": [
+          "C2"
+        ],
+        "requires": [],
+        "condition": "共通契約 C2 の整数境界、座標系、表現可能な範囲を照合する。",
+        "caseIds": [
+          "c2.exact-time"
+        ]
+      },
+      "takePlacement": {
+        "units": [
+          "A4",
+          "E1"
+        ],
+        "requires": [
+          "editing",
+          "assetPort",
+          "takeUse"
+        ],
+        "condition": "参照 Host と独立 Host が渡す工程別の利用条件と、ST・TK・AS の対応を照合する。",
+        "caseIds": []
+      },
+      "videoProposal": {
+        "units": [
+          "commands",
+          "A4"
+        ],
+        "requires": [
+          "editing",
+          "takeRestore"
+        ],
+        "condition": "既存 command の検証を通し、版・認可・Undo／Redo を照合する。採用した提案を Undo／Redo して ST・TK・AS を戻すときは、現在の工程別の利用条件、対応、固定参照、認可を照合し直す。照合できなければデータと履歴を保持し、素材の利用と依存する描画・再生・出力を止める。",
+        "caseIds": [
+          "commands.video-proposal"
+        ]
+      },
+      "audioModel": {
+        "units": [
+          "B1"
+        ],
+        "requires": [],
+        "condition": "共有 PCM と Audio の純粋モデル・既存 command の単位試験を受け入れる。",
+        "caseIds": [
+          "b1.wav-input",
+          "b1.commands",
+          "b1.exact-sample",
+          "b1.shared-pcm"
+        ]
+      },
+      "webmWriter": {
+        "units": [
+          "A2"
+        ],
+        "requires": [],
+        "condition": "A2 の受入範囲で、出力長の境界、Cues と seek、独立復号・同期、予約後の失敗・取消を照合する。書き手の fixture と A5 の固定 recipe は別々に記録する。",
+        "caseIds": [
+          "a2.48k-959",
+          "a2.48k-960",
+          "a2.48k-961",
+          "a2.44k-881",
+          "a2.44k-882",
+          "a2.44k-883",
+          "a2.short-clip",
+          "a2.cues-seek",
+          "a2.chrome",
+          "a2.post-mux-commit-failure",
+          "a2.cancel"
+        ]
+      },
+      "fixedAssetReferences": {
+        "units": [
+          "E1"
+        ],
+        "requires": [
+          "assetPort"
+        ],
+        "condition": "Host が渡す固定版・manifest・原本の対応と現在の認可を照合する。固定版自身の hash と、各 AS の SHA-256・実長・種別は既存の E1 契約に従って照合する。",
+        "caseIds": []
+      },
+      "takeUse": {
+        "units": [
+          "A4",
+          "E1"
+        ],
+        "requires": [
+          "fixedAssetReferences"
+        ],
+        "condition": "配置・差し替え、保存・再読込、Undo／Redo、評価、同期再生、出力で ST → TK → AS の対応、現在の工程・目的で使えるテイクと固定参照を照合する。参照 Host と独立 Host が許可する条件を使う。D1 の台帳の実装は後続とする。",
+        "caseIds": [
+          "a4.take-policy"
+        ]
+      },
+      "takeRestore": {
+        "units": [
+          "A4",
+          "E1"
+        ],
+        "requires": [
+          "takeUse"
+        ],
+        "condition": "保存済みデータや履歴から復元した参照の利用条件を判定し直す。条件を満たせなければ編集データと履歴を保ち、素材の利用と描画・再生・出力、不整合な保存の確定を止める。",
+        "caseIds": [
+          "a4.take-recheck"
+        ]
+      }
+    },
+    "entryPolicy": "能力と使う入口を指定し、入口自身の caseIds と、requires を再帰的にたどって得た各規則の caseIds の和集合を必須とする。共通の画面・呼出しで複数の能力を使うときは、使う入口すべての条件を適用する。when のすべての値が一致する入口だけを選び、判別できなければ閉じる。関連ケースや同じ能力の別入口のケースは個別の必須条件として引き継がない。Host 素材や固定参照を扱うと宣言する製品入口は該当する認可規則も必須とし、実行時は入力にある参照について現在の認可・利用条件を照合する。素材の種類や利用条件を判別できなければ利用を止める。",
+    "entryModes": {
+      "product": "入口と参照規則の必須ケースが対象版・環境・宣言範囲で PASS し、各単位の受入と人による登録承認がそろえば有効にする。",
+      "technical": "単位の技術受入、または受入済みの単位を使った評価の検証に使う。検証の種類は各ケースの category で区別する。この入口で製品の登録は行わない。",
+      "disabled": "必須ケースは画面・操作・出力の入口を閉じる動作の検証に使う。判定にかかわらず入口は閉じる。"
+    }
+  },
+  "history": {
+    "previousVersion": {
+      "revision": "72cd84e2caa1d1a2e56ddecfbda9fa29421dbd8a",
+      "files": [
+        "docs/capability-matrix.json",
+        "docs/purpose-note.md",
+        "trace/citations.json"
+      ]
+    },
+    "verificationRecords": [
+      {
+        "source": "product/docs/verification/issue-156/README.md",
+        "scope": "旧16件の基準",
+        "results": {
+          "FAIL": 16
+        }
+      },
+      {
+        "source": "product/docs/verification/issue-156/README.md",
+        "scope": "旧16件の修復実験",
+        "results": {
+          "PASS": 12,
+          "FAIL": 4
+        }
+      },
+      {
+        "source": "docs/webm-writer-evidence.json",
+        "scope": "旧行と現行の書き手の行の対応。G01〜G06 は旧基準 FAIL のまま、Q2 で範囲外。G05・G06 の旧実験 PASS も保持。拒否・出力の再検証は別行。"
+      },
+      {
+        "source": "evidence/a6a/windows-chrome-20261205/README.md",
+        "scope": "A6a の初回 Windows 記録",
+        "results": {
+          "独立検証": "FAIL",
+          "標準プレーヤー再生": "NOT RUN",
+          "試聴": "NOT RUN"
+        }
+      },
+      {
+        "source": "evidence/a6a/windows-chrome-20261205/verify-ffmpeg6.1/c5.json",
+        "scope": "同じ bytes の ffmpeg 6.1.1 再検証",
+        "results": {
+          "primingPadding": "FAIL"
+        }
+      },
+      {
+        "source": "evidence/a6a/windows-chrome-20261205/player-listening.md",
+        "scope": "同じ出力の後日の人による確認",
+        "results": {
+          "標準プレーヤー再生": "PASS",
+          "試聴": "PASS"
+        }
+      },
+      {
+        "source": "trace/decisions/e1-implementation-1.md",
+        "scope": "E1 実装受入時点の後続の確認",
+        "results": {
+          "H1c の永続化・再起動復旧・掃除競合": "NOT RUN",
+          "実媒体 C5": "NOT RUN",
+          "画面操作": "NOT RUN"
+        }
+      }
+    ],
+    "earlierVersions": [
+      {
+        "revision": "3436a93878d3048710d2916ad496095cee32ee26",
+        "files": [
+          "docs/capability-matrix.json",
+          "docs/purpose-note.md",
+          "trace/citations.json"
+        ]
+      },
+      {
+        "revision": "199e294d1f1c7e159734ca3c8a6b18deb74595a7",
+        "files": [
+          "docs/capability-matrix.json",
+          "docs/purpose-note.md",
+          "trace/citations.json"
+        ]
+      },
+      {
+        "revision": "ae73582b679fa8b007503159547b1f6b0c86afb1",
+        "files": [
+          "docs/capability-matrix.json",
+          "docs/purpose-note.md",
+          "trace/citations.json"
+        ]
+      },
+      {
+        "revision": "beea3bbf0008268799d0a563d9fe77e88f2f82cb",
+        "files": [
+          "docs/capability-matrix.json",
+          "docs/purpose-note.md",
+          "trace/citations.json"
+        ]
+      },
+      {
+        "revision": "7920f4f1097d066b79e8357b1cfcbb96f06bab59",
+        "files": [
+          "docs/capability-matrix.json",
+          "docs/purpose-note.md",
+          "trace/citations.json"
+        ]
+      }
+    ]
+  },
+  "capability": [
+    {
+      "id": "CA-01",
+      "name": "実メディアの probe・decode・seek",
+      "対応": "対応する",
+      "範囲・上限": "A1。WebM（VP8／Opus）と MP4（AVC／AAC）の probe・decode・seek。原本の PTS と時刻の原点を保持し、24 fps／48 kHz の基準と、非ゼロ PTS・44.1 kHz・短尺の対象例を照合する。静止フレームの評価は CA-24、同期再生は CA-13。",
+      "しない理由・止め方": "破損・切断・未対応のコンテナやコーデックを読取り時に診断して拒否する。通常ビルドの素材読取りは OEP #157 §4 の A1・A3 の登録条件に従う。Host 素材の製品読取りには E1 の認可を適用する。",
+      "stage": 1,
+      "units": [
+        "A1"
+      ],
+      "verification": {
+        "caseIds": [
+          "a1.vp8-opus",
+          "a1.avc-aac",
+          "a1.short-nonzero-pts",
+          "a1.input-44100",
+          "a1.bad-vp8",
+          "a1.bad-mp4-offset",
+          "a1.truncated-webm",
+          "a1.truncated-mp4",
+          "a1.foreign-container",
+          "a1.wrong-webm-codec",
+          "a1.wrong-mp4-codec",
+          "a1.bad-aac",
+          "a1.webm-ffmpeg",
+          "a1.short-webm-ffmpeg",
+          "a1.short-webm-html-seek",
+          "a1.short-mp4-html-seek",
+          "a3.playback-entry"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md",
+          "docs/media-reader-evidence.json"
+        ]
+      },
+      "registration": {
+        "unitVerification": {
+          "mode": "technical",
+          "requires": [
+            "mediaReader"
+          ],
+          "caseIds": []
+        },
+        "mediaPlayback": {
+          "mode": "product",
+          "requires": [
+            "mediaPlayback"
+          ],
+          "caseIds": [],
+          "relatedCaseIds": [
+            "a1.webm-ffmpeg",
+            "a1.short-webm-ffmpeg",
+            "a1.short-webm-html-seek",
+            "a1.short-mp4-html-seek"
+          ],
+          "relatedCaseReason": "FFmpeg 単独の互換性照合と短尺の HTMLVideoElement の結果は、OEP reader の負例・短尺照合とは試験経路が異なる。FFmpeg の FAIL は A5 の C5 で実出力を使って再検証する。"
+        }
+      }
+    },
+    {
+      "id": "CA-02",
+      "name": "Video の複数トラック編集と PCM mix",
+      "対応": "対応する",
+      "範囲・上限": "A4。配置・移動・分割・削除・trim・非交差の ripple と共有 PCM の mix。A1・B1・C1 を使う。既存の v3 トラック順を下から上に適用し、映像の空白は出力設定の背景。音は出力 sample 時刻における各寄与を gain・既存 fade の適用後に安定したトラック・clip 順で加算し、空白は無音。既存モノラル mix の中央 pan と上限を引き継ぐ。各 clip の線形 gain は有限な 0〜1（両端を含む）、同一出力 sample で同時に加算する音源は最大 2 つ、1 ブロックは最大 4096 出力点。ST・TK・AS の検証は CA-25。",
+      "しない理由・止め方": "A4 の編集 command は範囲外の変更を拒否し、範囲外の gain を履歴に反映しない。指定時刻評価と A5 の出力で共用する mix の入力検証で、読込みを経た編集版も含めて gain を照合する。共通の mix ブロック要求の入口は 4096 点超の要求、同一出力 sample に 3 つ以上の音源が重なる要求を PCM の取得・加算前に拒否する。長い出力は上限内のブロックに分ける。部分和は切らず、最終の和が非有限または [-1, 1] 外なら当該ブロックを返さない。自動クリップや正規化、左右配分が要る pan の製品入口は設けない。A4 は失敗した評価結果を使わず、A5 は出力や成功の受領記録を確定しない。",
+      "stage": 1,
+      "units": [
+        "A4"
+      ],
+      "verification": {
+        "caseIds": [
+          "a4.edit-history",
+          "a4.pcm-mix",
+          "a4.pcm-mix-limits",
+          "a4.static-media",
+          "a4.take-policy",
+          "a4.take-evaluate"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md",
+          "product/packages/video-metadata/host-animation/product-codec-v3.mjs",
+          "product/packages/video-metadata/host-media/m2/AUDIO-V2-CONTRACT.md",
+          "product/packages/video-core/src/v3/validation.ts"
+        ]
+      },
+      "registration": {
+        "editing": {
+          "mode": "product",
+          "requires": [
+            "editing",
+            "takePlacement"
+          ],
+          "caseIds": [
+            "a4.pcm-mix"
+          ]
+        },
+        "realMediaFrame": {
+          "mode": "product",
+          "requires": [
+            "staticMediaFrame"
+          ],
+          "caseIds": []
+        },
+        "oepTakePlacement": {
+          "mode": "product",
+          "requires": [
+            "takePlacement"
+          ],
+          "caseIds": []
+        },
+        "unitVerification": {
+          "mode": "technical",
+          "requires": [
+            "editing"
+          ],
+          "caseIds": []
+        }
+      }
+    },
+    {
+      "id": "CA-03",
+      "name": "Undo／Redo",
+      "対応": "対応する",
+      "範囲・上限": "A4 の編集、C1 の明示移行、採用した操作提案を既存 EditorSession の一つの履歴で Undo／Redo する。移行の Undo は旧参照に戻し、利用時に旧参照の依存と権限を照合し直す。",
+      "しない理由・止め方": "拒否された変更は履歴に積まない。Undo／Redo で参照を戻せても、現在の権限を照合できない依存の描画・再生・出力は止める。採用した提案の Undo／Redo も含め、Host の ST・TK・AS を戻すときは現在の工程別の利用条件と固定参照も照合する。",
+      "stage": 1,
+      "units": [
+        "A4",
+        "C1",
+        "commands"
+      ],
+      "verification": {
+        "caseIds": [
+          "a4.edit-history",
+          "c1.explicit-migration",
+          "commands.video-proposal",
+          "a4.take-recheck"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md",
+          "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "product/docs/editor-acceptance.md"
+        ]
+      },
+      "registration": {
+        "editing": {
+          "mode": "product",
+          "requires": [
+            "editing",
+            "takeRestore"
+          ],
+          "caseIds": []
+        },
+        "animationClip": {
+          "mode": "product",
+          "requires": [
+            "animationClip"
+          ],
+          "caseIds": []
+        },
+        "videoProposal": {
+          "mode": "product",
+          "requires": [
+            "videoProposal"
+          ],
+          "caseIds": []
+        }
+      }
+    },
+    {
+      "id": "CA-04",
+      "name": "native 編集の保存と再読込",
+      "対応": "対応する",
+      "範囲・上限": "C1・A4 と Host の保存境界。native JSON・素材 manifest を照合し、版を明示して保存・再読込する。正常な旧 v3 は snapshot の bytes と hash を保持する。v4 移行で字幕・タイトルの項目と描画順を保つ。Host が確定版と原本を管理する。",
+      "しない理由・止め方": "不正な native JSON や manifest の不整合は現行編集を置き換えない。保存競合では確定せず、既存の確定版と下書きを保持する。固定参照の消失時は正常な編集データと参照を保持し、不整合な版の確定・依存する描画と出力を止める。素材参照を伴う保存・再読込は E1 の認可と固定参照を照合し、ST・TK・AS があれば現在の工程別の利用条件も適用する。",
+      "stage": 1,
+      "units": [
+        "C1",
+        "A4",
+        "E1",
+        "H1c"
+      ],
+      "verification": {
+        "caseIds": [
+          "c1.native-open",
+          "a4.native-save",
+          "c1.text-roundtrip",
+          "h1c.save-recovery",
+          "a4.take-recheck"
+        ],
+        "sources": [
+          "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "refs/project@bb3a6c8__docs__asset-port-contract.json",
+          "refs/paobub@f3de7b8f__docs__design__film-production-host.md"
+        ]
+      },
+      "registration": {
+        "oepNativeSave": {
+          "mode": "product",
+          "requires": [
+            "nativeSave"
+          ],
+          "caseIds": []
+        },
+        "paobubNativeSave": {
+          "mode": "product",
+          "requires": [
+            "nativeSave",
+            "paobubPersistence"
+          ],
+          "caseIds": []
+        }
+      }
+    },
+    {
+      "id": "CA-05",
+      "name": "時刻の変換と編集境界",
+      "対応": "対応する",
+      "範囲・上限": "C2。タイムラインは約分済みの有理数秒で 0 以上。原本は PTS／sample、Animation は毎秒 240000 tick、cue 内は cue を原点とする有理数秒。区間は終端を含まない半開区間で長さは正。負の PTS は負の原本 origin の有効区間だけ。trim・rate・origin の往復は厳密に計算し、floor は Animation のフレーム評価に限る。音は sample 格子で扱う。",
+      "しない理由・止め方": "編集境界が整数 tick／sample に乗らない場合と安全な整数範囲を超える場合は、変換・編集の入口で拒否する。",
+      "stage": 1,
+      "units": [
+        "C2"
+      ],
+      "verification": {
+        "caseIds": [
+          "c2.exact-time"
+        ],
+        "sources": [
+          "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "product/docs/film-production/README.md"
+        ]
+      },
+      "registration": {
+        "editing": {
+          "mode": "product",
+          "requires": [
+            "editing"
+          ],
+          "caseIds": []
+        },
+        "animationClip": {
+          "mode": "product",
+          "requires": [
+            "animationClip"
+          ],
+          "caseIds": []
+        },
+        "webmOutput": {
+          "mode": "product",
+          "requires": [
+            "webmOutput"
+          ],
+          "caseIds": []
+        }
+      }
+    },
+    {
+      "id": "CA-06",
+      "name": "Animation の固定版参照と旧 v3 からの移行",
+      "対応": "対応する",
+      "範囲・上限": "C1 と共通契約 C3・C4。v4 で成果物・版・内容 hash・composition を固定する。旧 v3 は正常な snapshot の bytes と hash を保持して読む。明示移行には同一 hash の固定版の認可付き証明と、入れ子・画像・フォント等、描画に効く依存の同一性の照合が要る。移行前後で同じ時刻・描画条件の画素を照合し、Undo は旧参照に戻す。",
+      "しない理由・止め方": "証明・依存・権限を照合できなければ移行を拒否する。旧 v3 や Undo／Redo で復元したデータは保持し、現在の依存と権限を照合できなければ描画・出力を止める。自動で版を生成・更新する入口を設けない。",
+      "stage": 1,
+      "units": [
+        "C1",
+        "C3",
+        "E1"
+      ],
+      "verification": {
+        "caseIds": [
+          "c1.explicit-migration",
+          "c3.animation-deny",
+          "c1.migration-model"
+        ],
+        "sources": [
+          "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "product/docs/film-production/README.md",
+          "refs/project@bb3a6c8__docs__asset-port-contract.json"
+        ]
+      },
+      "registration": {
+        "animationClip": {
+          "mode": "product",
+          "requires": [
+            "animationClip"
+          ],
+          "caseIds": []
+        }
+      }
+    },
+    {
+      "id": "CA-07",
+      "name": "固定版 Animation の指定フレームの直接評価",
+      "対応": "対応する",
+      "範囲・上限": "C3。C1・C2・E1 を使い、入れ子・画像・フォントを含む固定依存を照合し、Animation と同じ evaluator で指定 tick のフレームを評価する。指定時刻表示と出力の画素一致を照合する。実メディアを含むタイムライン表示は CA-24。",
+      "しない理由・止め方": "依存の欠落・一覧外・循環・失効・hash 不一致、非同期取得後の採用版不一致で評価を止める。焼き込んだ動画は固定版連携として受け入れない。",
+      "stage": 1,
+      "units": [
+        "C3"
+      ],
+      "verification": {
+        "caseIds": [
+          "c3.animation-pixels",
+          "c3.animation-deny"
+        ],
+        "sources": [
+          "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "product/docs/film-production/README.md",
+          "refs/project@bb3a6c8__docs__asset-port-contract.json"
+        ]
+      },
+      "registration": {
+        "animationClip": {
+          "mode": "product",
+          "requires": [
+            "animationClip"
+          ],
+          "caseIds": []
+        }
+      }
+    },
+    {
+      "id": "CA-08",
+      "name": "Audio の純粋モデルと共有 PCM",
+      "対応": "対応する",
+      "範囲・上限": "B1 の純粋な Audio native model と command。WAV 取込みは PCM 16/24 bit・44.1/48 kHz・モノラル／ステレオ。共有 PCM と整数 sample の境界、trim・fade・stem・cue、有限で 0 以上の線形 gain、[-1, 1] の pan の検証・保存を扱う。Video の mix 適用は CA-02。",
+      "しない理由・止め方": "整数 sample に乗らない編集境界や無効な gain・pan は command が拒否する。単体 Audio の画面と出力は CA-14 の登録条件に従う。",
+      "stage": 1,
+      "units": [
+        "B1"
+      ],
+      "verification": {
+        "caseIds": [
+          "b1.wav-input",
+          "b1.commands",
+          "b1.exact-sample",
+          "b1.shared-pcm"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md",
+          "docs/audio-model-evidence.json"
+        ]
+      },
+      "registration": {
+        "unitVerification": {
+          "mode": "technical",
+          "requires": [
+            "internal",
+            "audioModel"
+          ],
+          "caseIds": []
+        },
+        "audioEditor": {
+          "mode": "product",
+          "requires": [
+            "audioEditor"
+          ],
+          "caseIds": []
+        }
+      }
+    },
+    {
+      "id": "CA-09",
+      "name": "E1 素材貸出と認可付き範囲読み",
+      "対応": "対応する",
+      "範囲・上限": "E1 の公開 API と参照 Host・独立 Host での適合。固定版自身の hash と、AS の SHA-256・実長・種別・入庫時の原本識別を照合する。要求は実行・期限・貸出範囲に従い、原本の bytes を基準とする非空の半開区間で、Host が示す一回の読取り上限以内。取得前後と返却直前に照合する。",
+      "しない理由・止め方": "認可・期限・原本・範囲を照合できない要求や取得中の失効・取消は拒否し、当該呼出しの部分応答を破棄する。",
+      "stage": 1,
+      "units": [
+        "E1"
+      ],
+      "verification": {
+        "caseIds": [
+          "e1.lease",
+          "e1.read-range",
+          "e1.large-original",
+          "e1.fixed-ref",
+          "e1.hash-mismatch",
+          "e1.distinct-assets",
+          "e1.out-of-range",
+          "e1.lease-deadline",
+          "e1.revoke-read",
+          "a4.take-policy"
+        ],
+        "sources": [
+          "refs/project@bb3a6c8__docs__asset-port-contract.json",
+          "docs/asset-port-evidence.json",
+          "trace/decisions/e1-implementation-1.md"
+        ]
+      },
+      "registration": {
+        "assetPort": {
+          "mode": "product",
+          "requires": [
+            "assetPort"
+          ],
+          "caseIds": []
+        },
+        "oepTakePlacement": {
+          "mode": "product",
+          "requires": [
+            "takePlacement"
+          ],
+          "caseIds": []
+        }
+      }
+    },
+    {
+      "id": "CA-10",
+      "name": "WebM/Opus 書き出し",
+      "対応": "対応する",
+      "範囲・上限": "A2・A5。evaluate → mix → encode → mux。A2 の WebM 書き手は 48 kHz のモノラル／ステレオ Opus、映像付きは VP8、CodecDelay・SeekPreRoll・DiscardPadding・Cues を扱う。出力全体の sample 数は ceil(end × 48000) − ceil(start × 48000)。44.1 kHz の 881・882・883 sample を時刻 0 から等速で変換すると 959・960・962。48 kHz の 960・961 は長さ条件内。C2 の初期 fixture は 24 fps・48 kHz・SDR。A2 の 128×72（16:9）・25 fps は独立した書き手の試験素材。A5 の初期技術実証は 128×72（16:9）、24 fps、SDR、VP8／Opus・WebM、モノラル 48 kHz、同時 mix 最大 2 音源。10 秒は検証用 fixture の長さ。製品の出力尺は固定したタイムライン範囲から求める。段階 3 でフル HD 程度の高解像度、ステレオ、台詞・音楽・効果音の複数音源 mix の受入範囲を定め、段階 4 の実作品・応募で確かめる。",
+      "しない理由・止め方": "設定が固定 recipe と一致しない場合（ステレオ、25 fps など）、または全体 PCM が 959 sample 以下なら予約前に拒否し、原本・native・既存出力を保つ。個々の短い clip や WAV・MP4 に下限を適用しない。初期 recipe の現行版での独立検証と人の登録承認まで製品入口を閉じる。ST・TK・AS を参照する場合、再読込後の直接出力でも利用条件を満たさなければ出力を拒否する。",
+      "stage": 1,
+      "units": [
+        "A2",
+        "A5"
+      ],
+      "verification": {
+        "caseIds": [
+          "a2.48k-959",
+          "a2.48k-960",
+          "a2.48k-961",
+          "a2.44k-881",
+          "a2.44k-882",
+          "a2.44k-883",
+          "a2.short-clip",
+          "a2.cues-seek",
+          "a2.chrome",
+          "a2.firefox",
+          "a2.post-mux-commit-failure",
+          "a2.cancel",
+          "a5.recipe-allow",
+          "a5.recipe-deny",
+          "a5.c5",
+          "a5.quality",
+          "a5.pcm-mix-reject",
+          "a5.encode-failure",
+          "a5.mux-failure",
+          "a5.take-output"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md",
+          "docs/webm-writer-evidence.json",
+          "product/packages/video-core/src/pcm/render.ts"
+        ]
+      },
+      "registration": {
+        "oepWebmOutput": {
+          "mode": "product",
+          "requires": [
+            "webmOutput"
+          ],
+          "caseIds": [],
+          "relatedCaseIds": [
+            "a2.firefox"
+          ],
+          "relatedCaseReason": "A2 の Firefox 補足試験は未実施のまま記録する。製品出力の一般プレーヤー再生は A5 の C5 で実 bytes を使って照合する。"
+        },
+        "paobubWebmOutput": {
+          "mode": "product",
+          "requires": [
+            "paobubOutput"
+          ],
+          "caseIds": [],
+          "relatedCaseIds": [
+            "a2.firefox"
+          ],
+          "relatedCaseReason": "A2 の Firefox 補足試験は未実施のまま記録する。製品出力の一般プレーヤー再生は A5 の C5 で実 bytes を使って照合する。"
+        }
+      },
+      "outputRecipeIds": [
+        "a5-initial-webm"
+      ]
+    },
+    {
+      "id": "CA-11",
+      "name": "実出力の独立検証と受領記録",
+      "対応": "対応する",
+      "範囲・上限": "A5・共通契約 C5〜C7・E1。固定入力、実 bytes と SHA-256、独立検証の receipt を実行 ID・recipe と結び付け、Host が保存した bytes の hash と照合して確定する。人が受入と公開を判断する。INV-01〜06 の全条件を検証する。",
+      "しない理由・止め方": "予約後の失敗・取消・失効、必須検証の欠落・不一致・不合格は未受入にする。同じ実行の再送で出力や receipt を追加確定せず、現在の開示権限に応じた応答を返す。",
+      "stage": 1,
+      "units": [
+        "A5",
+        "E1",
+        "H3"
+      ],
+      "verification": {
+        "caseIds": [
+          "a5.fixed-run",
+          "a5.c5",
+          "a5.fail-replay",
+          "a5.human-acceptance",
+          "h3.output-recovery",
+          "a5.pcm-mix-reject",
+          "a5.encode-failure",
+          "a5.mux-failure",
+          "a5.take-output"
+        ],
+        "sources": [
+          "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "product/docs/film-production/README.md",
+          "refs/project@bb3a6c8__docs__asset-port-contract.json",
+          "refs/paobub@f3de7b8f__docs__design__film-production-host.md"
+        ]
+      },
+      "registration": {
+        "oepWebmOutput": {
+          "mode": "product",
+          "requires": [
+            "webmOutput"
+          ],
+          "caseIds": []
+        },
+        "paobubWebmOutput": {
+          "mode": "product",
+          "requires": [
+            "paobubOutput"
+          ],
+          "caseIds": []
+        }
+      },
+      "invariants": [
+        "INV-01",
+        "INV-02",
+        "INV-03",
+        "INV-04",
+        "INV-05",
+        "INV-06"
+      ]
+    },
+    {
+      "id": "CA-12",
+      "name": "Host を通す編集操作の提案",
+      "対応": "対応する",
+      "範囲・上限": "工程「操作と履歴」と OEP の受入条件 C03 の範囲。宣言した編集 command についてのみ提案を提示し、人が明示採用する。画面と同じ command の検証を通し、採用時に版と権限を再検証する。AI の実行は Host の責務。",
+      "しない理由・止め方": "版の変化、権限の不足、未宣言の操作を適用の入口で拒否する。提案で人の受入・公開を実行できる入口は設けない。",
+      "stage": 1,
+      "units": [
+        "commands",
+        "A4"
+      ],
+      "verification": {
+        "caseIds": [
+          "commands.video-proposal"
+        ],
+        "sources": [
+          "product/docs/editor-acceptance.md",
+          "product/docs/film-production/README.md"
+        ]
+      },
+      "registration": {
+        "videoProposal": {
+          "mode": "product",
+          "requires": [
+            "videoProposal",
+            "takePlacement"
+          ],
+          "caseIds": []
+        }
+      }
+    },
+    {
+      "id": "CA-13",
+      "name": "音声クロックによる同期プレビュー",
+      "対応": "対応しない",
+      "範囲・上限": "A3。A1 の受入後の音声クロックを基準にした映像提示、flash／beep の同期、取消・中断。",
+      "しない理由・止め方": "A1・A3 の受入と登録まで通常ビルドの読み・再生の入口を閉じ、同期再生の操作と呼出しを無効にする。Host の ST・TK・AS を使う場合は、工程別の利用条件と素材認可・固定参照を照合できなければ再生しない。",
+      "stage": 2,
+      "units": [
+        "A3"
+      ],
+      "verification": {
+        "caseIds": [
+          "a3.clock-sync",
+          "a3.playback-entry"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md"
+        ]
+      },
+      "registration": {
+        "mediaPlayback": {
+          "mode": "product",
+          "requires": [
+            "mediaPlayback"
+          ],
+          "caseIds": []
+        }
+      }
+    },
+    {
+      "id": "CA-14",
+      "name": "単体 Audio の画面・WAV／stem 出力・登録",
+      "対応": "対応しない",
+      "範囲・上限": "B2 の波形・選択・cue 編集には B1 と E1 実装、B3 の WAV／stem 出力には B1 と A4 が要る。登録には両単位の受入に加え、実 WAV の読みと破損拒否、保存と再読込、E1 の素材権限、波形表示、mix の数値照合が要る。",
+      "しない理由・止め方": "後続単位の受入まで単体 Audio の編集を登録せず、波形編集の操作と WAV／stem の書き出しを提供しない。",
+      "stage": 3,
+      "units": [
+        "B2",
+        "B3"
+      ],
+      "verification": {
+        "caseIds": [
+          "audio.editor-acceptance"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md",
+          "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md"
+        ]
+      },
+      "registration": {
+        "audioEditor": {
+          "mode": "product",
+          "requires": [
+            "audioEditor"
+          ],
+          "caseIds": []
+        }
+      }
+    },
+    {
+      "id": "CA-15",
+      "name": "Shot-list・Storyboard",
+      "対応": "対応しない",
+      "範囲・上限": "D1 は OWD の ST・SC・DL の ID 契約の受入後。D2 は ST の ID・順番・目標尺の正本を持つ D1 の受入後。",
+      "しない理由・止め方": "D1・D2 の登録と編集の入口を設けず、Video から shot-list の項目を採番・変更できる操作も出さない。",
+      "stage": 3,
+      "units": [
+        "D1",
+        "D2"
+      ],
+      "verification": {
+        "caseIds": [
+          "storyboard.shot-identity"
+        ],
+        "sources": [
+          "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "product/docs/film-production/README.md"
+        ]
+      },
+      "registration": {
+        "storyboard": {
+          "mode": "product",
+          "requires": [
+            "storyboard"
+          ],
+          "caseIds": []
+        }
+      }
+    },
+    {
+      "id": "CA-16",
+      "name": "Animatic",
+      "対応": "対応しない",
+      "範囲・上限": "D3。仮素材を native Video のタイムラインで扱い本編のテイクに差し替える制作の流れは、A3・A4・C1・E1 実装・D1 の受入後。",
+      "しない理由・止め方": "前提の受入まで Animatic の作成と本編への差し替えの入口を提供しない。",
+      "stage": 3,
+      "units": [
+        "D3"
+      ],
+      "verification": {
+        "caseIds": [
+          "animatic.take-replace"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md"
+        ]
+      },
+      "registration": {
+        "animatic": {
+          "mode": "product",
+          "requires": [
+            "animatic"
+          ],
+          "caseIds": []
+        }
+      }
+    },
+    {
+      "id": "CA-17",
+      "name": "時間・画面位置付きレビューと字幕の製品化",
+      "対応": "対応しない",
+      "範囲・上限": "D4。A3 を前提とし、レビューの指摘を対象版・時刻・画面位置に結び付ける。同期プレビューを使う字幕機能の製品化も D4 で扱う。既存の字幕の配置・保存・固定フォント描画は CA-22 の範囲で再利用する。",
+      "しない理由・止め方": "D4 の受入まで、レビューの作成・編集と同期プレビュー上の字幕操作を、通常ビルドの画面と操作の呼出しに登録しない。試作の SRT／WebVTT の読み込み・書き出しは製品の取り込み・出力の入口につながない。",
+      "stage": 3,
+      "units": [
+        "D4"
+      ],
+      "verification": {
+        "caseIds": [
+          "review.position"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md"
+        ]
+      },
+      "registration": {
+        "review": {
+          "mode": "product",
+          "requires": [
+            "review"
+          ],
+          "caseIds": []
+        }
+      }
+    },
+    {
+      "id": "CA-18",
+      "name": "共同編集の拡張",
+      "対応": "対応しない",
+      "範囲・上限": "E2 の Audio・Storyboard・Animatic 等の共同編集。E1 実装と B1・D1・D2・D3・A4 の command 契約を前提に、対応表で宣言した操作を扱う。",
+      "しない理由・止め方": "E2 の受入まで、今回の能力を共同編集として登録せず、共有セッションの入口や未宣言の共有操作を有効にしない。",
+      "stage": 3,
+      "units": [
+        "E2"
+      ],
+      "verification": {
+        "caseIds": [
+          "collaboration.declared-commands"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md",
+          "product/docs/editor-collaboration-coverage.md"
+        ]
+      },
+      "registration": {
+        "collaboration": {
+          "mode": "product",
+          "requires": [
+            "collaboration"
+          ],
+          "caseIds": []
+        }
+      }
+    },
+    {
+      "id": "CA-19",
+      "name": "応募用 MP4 の正式出力",
+      "対応": "対応しない",
+      "範囲・上限": "A6b。H.264／AAC の出力は A6a の結果に基づく Ryo の経路採用と A5 の受入が前提。A6b 自体は実機の出力、C5 の独立検証、確定した応募規定で受け入れる。",
+      "しない理由・止め方": "応募 MP4 を書き出しの選択肢や通常の出力呼出しに登録しない。A6a の検証用 harness を製品入口につながない。",
+      "stage": 4,
+      "units": [
+        "A6a",
+        "A6b"
+      ],
+      "verification": {
+        "caseIds": [
+          "a6a.windows-priming",
+          "a6b.submission"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md",
+          "evidence/a6a/windows-chrome-20261205/README.md",
+          "evidence/a6a/windows-chrome-20261205/verify-ffmpeg6.1/c5.json",
+          "evidence/a6a/windows-chrome-20261205/player-listening.md"
+        ]
+      },
+      "registration": {
+        "submissionOutput": {
+          "mode": "product",
+          "requires": [
+            "submissionOutput"
+          ],
+          "caseIds": [],
+          "relatedCaseIds": [
+            "a6a.windows-priming"
+          ],
+          "relatedCaseReason": "A6a は実機での可否判断に使う。A6b の受入には、採用した経路での実機出力と C5 の独立検証の結果が要る。"
+        }
+      }
+    },
+    {
+      "id": "CA-20",
+      "name": "PaoBub の原本保管・出力記録と製品統合",
+      "対応": "対応しない",
+      "範囲・上限": "PaoBub の H1c・H3。原本入庫・容量・永続化・保持・掃除・再起動復旧と、bytes・候補版・DB の照合と確定、認可・受入・公開を扱う。E1 は OEP の参照 Host・独立 Host による適合まで。",
+      "しない理由・止め方": "OEP 側に原本の置き場や直接読取りの経路を設けない。Host から認可と貸出を得られなければ素材処理を止める。PaoBub の統合検証と受入まで、E1 の適合結果で製品利用を有効にしない。",
+      "stage": 3,
+      "units": [
+        "H1c",
+        "H3"
+      ],
+      "verification": {
+        "caseIds": [
+          "e1.h1c-deferred",
+          "h1c.save-recovery",
+          "h3.output-recovery"
+        ],
+        "sources": [
+          "refs/paobub@f3de7b8f__docs__design__film-production-host.md",
+          "refs/project@bb3a6c8__docs__asset-port-contract.json",
+          "trace/decisions/e1-implementation-1.md"
+        ]
+      },
+      "registration": {
+        "paobubNativeSave": {
+          "mode": "product",
+          "requires": [
+            "nativeSave",
+            "paobubPersistence"
+          ],
+          "caseIds": [],
+          "relatedCaseIds": [
+            "e1.h1c-deferred"
+          ],
+          "relatedCaseReason": "E1 受入時点の未実施記録。H1c は製品統合の対象版で永続化・再起動復旧を照合する。"
+        },
+        "paobubWebmOutput": {
+          "mode": "product",
+          "requires": [
+            "paobubOutput"
+          ],
+          "caseIds": [],
+          "relatedCaseIds": [
+            "e1.h1c-deferred"
+          ],
+          "relatedCaseReason": "E1 受入時点の未実施記録。H1c は製品統合の対象版で永続化・再起動復旧を照合する。"
+        }
+      }
+    },
+    {
+      "id": "CA-21",
+      "name": "保留の制作形式と外部制作 backend",
+      "対応": "対応しない",
+      "範囲・上限": "MIDI・ピアノロール・楽譜、脚本モード、HDR・VFR の出力、クラウド共有素材・CDN は保留。FFmpeg 等の外部ツールは独立検証用。",
+      "しない理由・止め方": "保留の機能を Editor の登録・操作・出力の入口に載せず、制作の decode・encode・mux を外部 FFmpeg へ渡す経路を設けない。",
+      "stage": 4,
+      "units": [],
+      "verification": {
+        "caseIds": [
+          "scope.deferred-formats"
+        ],
+        "sources": [
+          "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "product/docs/film-production/README.md"
+        ]
+      },
+      "registration": {
+        "disabled": {
+          "mode": "disabled",
+          "requires": [
+            "deferred"
+          ],
+          "caseIds": [
+            "scope.deferred-formats"
+          ]
+        }
+      }
+    },
+    {
+      "id": "CA-22",
+      "name": "既存の字幕の配置と描画",
+      "対応": "対応する",
+      "範囲・上限": "既存 v3 の字幕項目と Host-visual を再利用する。v4 への移行・保存・再読込で、種別・本文・半開区間・表示枠・スタイル・固定フォント参照・トラック所属と順序を保持する。映像用 CL を割り当てず、ほかの映像要素と native のトラック順で合成する。固定フォントは Noto CJK JP。同期プレビュー上の字幕操作は CA-17。",
+      "しない理由・止め方": "不正な区間や枠を入力時に拒否する。フォントの欠落・失効・hash 不一致、未対応の字形では項目を保持し、描画・出力を止める。代替フォントに切り替える入口を設けない。",
+      "stage": 1,
+      "units": [
+        "C1",
+        "C3",
+        "A4",
+        "A5"
+      ],
+      "verification": {
+        "caseIds": [
+          "c1.text-roundtrip",
+          "c3.text-render",
+          "a5.text-output"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md",
+          "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "product/packages/video-core/src/v3/model.ts",
+          "product/packages/video-metadata/host-visual/title-frames.mjs",
+          "product/packages/video-metadata/host-animation/product-codec-v3.mjs"
+        ]
+      },
+      "registration": {
+        "existingText": {
+          "mode": "product",
+          "requires": [
+            "existingText"
+          ],
+          "caseIds": []
+        },
+        "oepWebmOutput": {
+          "mode": "product",
+          "requires": [
+            "existingText",
+            "webmOutput"
+          ],
+          "caseIds": []
+        },
+        "paobubWebmOutput": {
+          "mode": "product",
+          "requires": [
+            "existingText",
+            "paobubOutput"
+          ],
+          "caseIds": []
+        }
+      },
+      "reuseCategory": "既存能力で足りる"
+    },
+    {
+      "id": "CA-23",
+      "name": "既存のタイトルの配置と描画",
+      "対応": "対応する",
+      "範囲・上限": "既存 v3 のタイトル項目と Host-visual を再利用する。v4 への移行・保存・再読込で、種別・本文・半開区間・表示枠・スタイル・固定フォント参照・トラック所属と順序を保持する。映像用 CL を割り当てず、ほかの映像要素と native のトラック順で合成する。固定フォントは Noto CJK JP。同期プレビュー上の字幕操作は CA-17。",
+      "しない理由・止め方": "不正な区間や枠を入力時に拒否する。フォントの欠落・失効・hash 不一致、未対応の字形では項目を保持し、描画・出力を止める。代替フォントに切り替える入口を設けない。",
+      "stage": 1,
+      "units": [
+        "C1",
+        "C3",
+        "A4",
+        "A5"
+      ],
+      "verification": {
+        "caseIds": [
+          "c1.text-roundtrip",
+          "c3.text-render",
+          "a5.text-output"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md",
+          "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "product/packages/video-core/src/v3/model.ts",
+          "product/packages/video-metadata/host-visual/title-frames.mjs",
+          "product/packages/video-metadata/host-animation/product-codec-v3.mjs"
+        ]
+      },
+      "registration": {
+        "existingText": {
+          "mode": "product",
+          "requires": [
+            "existingText"
+          ],
+          "caseIds": []
+        },
+        "oepWebmOutput": {
+          "mode": "product",
+          "requires": [
+            "existingText",
+            "webmOutput"
+          ],
+          "caseIds": []
+        },
+        "paobubWebmOutput": {
+          "mode": "product",
+          "requires": [
+            "existingText",
+            "paobubOutput"
+          ],
+          "caseIds": []
+        }
+      },
+      "reuseCategory": "既存能力で足りる"
+    },
+    {
+      "id": "CA-24",
+      "name": "指定時刻の静止フレームと音の評価・表示",
+      "対応": "対応する",
+      "範囲・上限": "A1・C3・A4。シーク先、トリム位置、Animation の指定フレーム、音の編集結果を指定時刻の静止フレーム・PCM sample で照合する。映像の重なり順と空白も検証する。音声クロックによる同期再生は CA-13。",
+      "しない理由・止め方": "Animation 単独、実メディア単独、混在の入口ごとに登録条件を適用し、満たすまで画面と呼出しの両方を閉じる。A3 の登録は実メディアを読む入口に適用する。Host 素材には認可・固定参照を、ST・TK・AS がある場合は現在の利用条件も照合し、照合できなければ評価を止める。",
+      "stage": 1,
+      "units": [
+        "A1",
+        "C3",
+        "A4"
+      ],
+      "verification": {
+        "caseIds": [
+          "c3.animation-pixels",
+          "c3.animation-deny",
+          "c3.animation-static-entry",
+          "a4.static-media",
+          "a4.static-media-entry",
+          "a4.static-mixed",
+          "a4.pcm-mix",
+          "a4.take-evaluate"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md",
+          "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "docs/media-reader-evidence.json"
+        ]
+      },
+      "registration": {
+        "animationOnly": {
+          "mode": "product",
+          "requires": [
+            "staticAnimationFrame"
+          ],
+          "caseIds": [],
+          "when": {
+            "readsRealMedia": false,
+            "evaluatesAnimationClip": true
+          }
+        },
+        "realMediaOnly": {
+          "mode": "product",
+          "requires": [
+            "staticMediaFrame"
+          ],
+          "caseIds": [],
+          "when": {
+            "readsRealMedia": true,
+            "evaluatesAnimationClip": false
+          }
+        },
+        "mixed": {
+          "mode": "product",
+          "requires": [
+            "staticMixedFrame"
+          ],
+          "caseIds": [],
+          "when": {
+            "readsRealMedia": true,
+            "evaluatesAnimationClip": true
+          }
+        },
+        "realMediaVerification": {
+          "mode": "technical",
+          "requires": [
+            "editing"
+          ],
+          "caseIds": [
+            "a4.static-media"
+          ]
+        },
+        "animationVerification": {
+          "mode": "technical",
+          "requires": [],
+          "caseIds": [
+            "c3.animation-pixels",
+            "c3.animation-deny"
+          ]
+        }
+      },
+      "technicalAcceptance": {
+        "units": [
+          "A1",
+          "C3",
+          "A4"
+        ],
+        "requiresA3": false
+      },
+      "unmatchedEntry": "disabled"
+    },
+    {
+      "id": "CA-25",
+      "name": "Host が許可したショット・テイク・素材の照合",
+      "対応": "対応する",
+      "範囲・上限": "A4 が配置 CL の ST → TK → AS の対応と固定参照を検証し、E1 の素材貸出に接続する。Host は採用済みに限定する工程や候補比較を許す工程の利用条件を渡す。ST・TK の採否の正本は Host が解決し、AS の同一性は原本 hash と区別する。D1 の正本・台帳の実装は CA-15。この照合は配置・差し替え、保存・再読込、Undo／Redo、評価、出力に適用する。",
+      "しない理由・止め方": "別 ST の TK、工程上使えない TK、対応の不正な AS、期限切れ・失効・不整合の参照を拒否する。配置・差し替えを拒否した場合は CL と履歴を更新しない。保存済みの native や履歴から復元したデータを保ち、認可できない素材の利用、描画・出力、不整合な保存の確定を止める。",
+      "stage": 1,
+      "units": [
+        "A4",
+        "E1"
+      ],
+      "verification": {
+        "caseIds": [
+          "e1.distinct-assets",
+          "a4.take-policy",
+          "a4.take-recheck",
+          "a4.take-evaluate",
+          "a5.take-output"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md",
+          "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "refs/project@bb3a6c8__docs__asset-port-contract.json"
+        ]
+      },
+      "registration": {
+        "oepTakePlacement": {
+          "mode": "product",
+          "requires": [
+            "takePlacement"
+          ],
+          "caseIds": []
+        },
+        "oepNativeSave": {
+          "mode": "product",
+          "requires": [
+            "nativeSave"
+          ],
+          "caseIds": []
+        },
+        "undoRedo": {
+          "mode": "product",
+          "requires": [
+            "editing",
+            "takeRestore"
+          ],
+          "caseIds": []
+        },
+        "oepStaticEvaluation": {
+          "mode": "product",
+          "requires": [
+            "staticMediaFrame"
+          ],
+          "caseIds": []
+        },
+        "oepWebmOutput": {
+          "mode": "product",
+          "requires": [
+            "webmOutput"
+          ],
+          "caseIds": []
+        }
+      }
+    },
+    {
+      "id": "CA-26",
+      "name": "既存のタイムライン操作の再利用",
+      "対応": "対応しない",
+      "範囲・上限": "タイムライン改善のうち、トラック lock の編集拒否・トラック有効状態・表示のズーム・指定位置への移動には既存実装がある。lock と有効状態は既存の編集・評価で適用する。今回の静止位置の評価は CA-24。ズームなどの追加開発は対象外。",
+      "しない理由・止め方": "ロックされた変更は既存 command が拒否する。統合した画面での未登録の操作は画面と呼出しに載せない。同期再生中のシークは CA-29。",
+      "stage": 2,
+      "units": [
+        "A4"
+      ],
+      "verification": {
+        "caseIds": [
+          "a4.existing-timeline"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md",
+          "product/packages/video-metadata/src/visual-timeline.ts",
+          "product/packages/video-core/src/v3/visual-track.test.ts"
+        ]
+      },
+      "registration": {
+        "timelineEditing": {
+          "mode": "product",
+          "requires": [
+            "editing"
+          ],
+          "caseIds": [
+            "a4.existing-timeline"
+          ]
+        }
+      },
+      "reuseCategory": "既存能力で足りる"
+    },
+    {
+      "id": "CA-27",
+      "name": "既存の演出・合成と文字配置の再利用",
+      "対応": "対応しない",
+      "範囲・上限": "既存 v3 のクロスディゾルブ・フェード・トラック順による映像要素の重なりと固定フォントの字幕・タイトル配置を再利用できる。今回の合成・音の基本規則と文字配置は CA-02・CA-22・CA-23。v4 での追加の演出操作は、再利用する既存動作の範囲を宣言して対象版で照合するまで対象外。",
+      "しない理由・止め方": "既存の試作の入口を製品に接続しない。未照合の v4 の効果や、Video 内の自由な位置・拡大率・不透明度編集とクロップは CA-30 に従う。",
+      "stage": 2,
+      "units": [
+        "A4",
+        "C1",
+        "C3",
+        "A5"
+      ],
+      "verification": {
+        "caseIds": [
+          "a4.reuse-effects"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md",
+          "product/packages/video-metadata/host-animation/product-codec-v3.mjs",
+          "product/packages/video-metadata/host-media/m2/AUDIO-V2-CONTRACT.md"
+        ]
+      },
+      "registration": {
+        "existingEffects": {
+          "mode": "product",
+          "requires": [
+            "existingEffects",
+            "existingText",
+            "takeUse"
+          ],
+          "caseIds": []
+        },
+        "oepWebmOutput": {
+          "mode": "product",
+          "requires": [
+            "existingEffects",
+            "webmOutput"
+          ],
+          "caseIds": []
+        },
+        "paobubWebmOutput": {
+          "mode": "product",
+          "requires": [
+            "existingEffects",
+            "paobubOutput"
+          ],
+          "caseIds": []
+        }
+      },
+      "reuseCategory": "既存能力で足りる"
+    },
+    {
+      "id": "CA-28",
+      "name": "固定版 Animation で作る演出・仕上げ",
+      "対応": "対応しない",
+      "範囲・上限": "対応する 2D の位置・拡大率・不透明度、フェード、マスクを使った画面内合成、オープニング・エンドクレジット・タイトル演出は、Animation で作成した固定 composition を CA-06・CA-07 の仕組みで実現できる。個別の演出・作品制作は今回の対象外。",
+      "しない理由・止め方": "Animation の evaluator の宣言範囲外の描画や依存を拒否する。Video 原本の任意のクロップや Video の設定操作を Animation 連携の入口に足さない。",
+      "stage": 3,
+      "units": [
+        "C1",
+        "C2",
+        "C3"
+      ],
+      "verification": {
+        "caseIds": [
+          "c3.animation-effects"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md",
+          "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "product/docs/animation/production-2d-design.md"
+        ]
+      },
+      "registration": {
+        "animationClip": {
+          "mode": "product",
+          "requires": [
+            "animationClip"
+          ],
+          "caseIds": [
+            "c3.animation-effects"
+          ]
+        }
+      },
+      "reuseCategory": "Animation との連携で実現する"
+    },
+    {
+      "id": "CA-29",
+      "name": "タイムライン編集性の追加",
+      "対応": "対応しない",
+      "範囲・上限": "スナップ、複数選択、専用の mute／solo 操作、同期再生中の再生位置移動は Video の後続開発。既存の lock・トラック有効状態・ズーム・静止位置移動は CA-26。",
+      "しない理由・止め方": "受入まで新しい操作をタイムラインの画面・単独の操作呼出しに登録しない。同期シークには A3 の受入も要る。",
+      "stage": 2,
+      "units": [],
+      "verification": {
+        "caseIds": [
+          "scope.timeline"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md"
+        ]
+      },
+      "registration": {
+        "disabled": {
+          "mode": "disabled",
+          "requires": [
+            "deferred"
+          ],
+          "caseIds": [
+            "scope.timeline"
+          ]
+        }
+      },
+      "reuseCategory": "Video の後続開発が要る"
+    },
+    {
+      "id": "CA-30",
+      "name": "Video 上での演出・合成の追加",
+      "対応": "対応しない",
+      "範囲・上限": "元素材を配置する位置・拡大率・不透明度の自由な編集、クロップ、画面内で複数の Video 原本を個別に変形する合成、既存範囲外のディゾルブ・フェード。",
+      "しない理由・止め方": "効果・変形の control と command を登録せず、宣言範囲外の設定は入力時に拒否する。",
+      "stage": 3,
+      "units": [],
+      "verification": {
+        "caseIds": [
+          "scope.effects"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md"
+        ]
+      },
+      "registration": {
+        "disabled": {
+          "mode": "disabled",
+          "requires": [
+            "deferred"
+          ],
+          "caseIds": [
+            "scope.effects"
+          ]
+        }
+      },
+      "reuseCategory": "Video の後続開発が要る"
+    },
+    {
+      "id": "CA-31",
+      "name": "音の演出・監視の追加",
+      "対応": "対応しない",
+      "範囲・上限": "音量の時間変化の編集、音のクロスフェード、メーター、Video の波形表示。既存の固定 gain と線形 fade は CA-02・CA-08 の範囲。単体 Audio の波形は B2。",
+      "しない理由・止め方": "時間変化を編集する画面、監視表示・波形を呼ぶ製品入口と追加 command を有効にしない。",
+      "stage": 3,
+      "units": [],
+      "verification": {
+        "caseIds": [
+          "scope.audio-effects"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md"
+        ]
+      },
+      "registration": {
+        "disabled": {
+          "mode": "disabled",
+          "requires": [
+            "deferred"
+          ],
+          "caseIds": [
+            "scope.audio-effects"
+          ]
+        }
+      },
+      "reuseCategory": "Video の後続開発が要る",
+      "relatedUnits": [
+        "B2",
+        "B3"
+      ]
+    },
+    {
+      "id": "CA-32",
+      "name": "Video 上での作品の仕上げ操作の追加",
+      "対応": "対応しない",
+      "範囲・上限": "同期プレビューを使う字幕スタイルの編集、Video 内のオープニング・エンドクレジット生成やタイトル演出、セーフエリア、出力プリセット。",
+      "しない理由・止め方": "仕上げ操作の画面・command・出力の選択肢に載せない。固定版 Animation を使う場合は CA-28、字幕機能の製品化は D4 の受入に従う。",
+      "stage": 4,
+      "units": [],
+      "verification": {
+        "caseIds": [
+          "scope.finishing"
+        ],
+        "sources": [
+          "product/docs/film-production/README.md"
+        ]
+      },
+      "registration": {
+        "disabled": {
+          "mode": "disabled",
+          "requires": [
+            "deferred"
+          ],
+          "caseIds": [
+            "scope.finishing"
+          ]
+        }
+      },
+      "reuseCategory": "Video の後続開発が要る",
+      "relatedUnits": [
+        "D4"
+      ]
+    },
+    {
+      "id": "CA-33",
+      "name": "実作品と応募規定による制作・提出の確認",
+      "対応": "対応しない",
+      "範囲・上限": "PaoBub H4 の実制作と、A6b の出力を使った応募規定・提出の照合。出力設定、尺、字幕、AI 利用の申告、公開時期を確定した応募規定と照合する。実作品では後続で受け入れた高解像度・ステレオ・複数音源 mix の設定を使う。",
+      "しない理由・止め方": "実作品での工程通過、実機出力と応募規定、人による作品の採否・公開の確認がそろうまで、応募用の公開・提出の入口を有効にしない。",
+      "stage": 4,
+      "units": [
+        "H4",
+        "A6b"
+      ],
+      "verification": {
+        "caseIds": [
+          "h4.real-production"
+        ],
+        "sources": [
+          "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "refs/paobub@f3de7b8f__docs__design__film-production-host.md",
+          "product/docs/film-production/README.md"
+        ]
+      },
+      "registration": {
+        "paobubSubmission": {
+          "mode": "product",
+          "requires": [
+            "submissionOutput",
+            "paobubOutput"
+          ],
+          "caseIds": [
+            "h4.real-production"
+          ]
+        }
+      }
+    }
+  ],
+  "outputRecipes": {
+    "a5-initial-webm": {
+      "unit": "A5",
+      "container": "webm",
+      "video": {
+        "codec": "VP8",
+        "widthPx": 128,
+        "heightPx": 72,
+        "displayAspectRatio": [
+          16,
+          9
+        ],
+        "fps": [
+          24,
+          1
+        ],
+        "dynamicRange": "SDR"
+      },
+      "audio": {
+        "codec": "Opus",
+        "channels": 1,
+        "sampleRateHz": 48000,
+        "mixLimits": {
+          "capabilityId": "CA-02",
+          "maxSimultaneousSources": 2,
+          "maxOutputSamplesPerBlock": 4096
+        }
+      },
+      "acceptanceFixtureSeconds": 10,
+      "minimumOutputSamplesPerChannel": 960,
+      "purpose": "制作コアの初期技術実証",
+      "outputDuration": "固定したタイムライン範囲から決め、Q2 の下限を適用する。acceptanceFixtureSeconds は検証用 fixture の長さ。",
+      "expansionStage": 3
+    }
+  },
+  "verificationCases": {
+    "a1.vp8-opus": {
+      "kind": "recorded",
+      "units": [
+        "A1"
+      ],
+      "expectation": "原本の probe・decode・seek",
+      "evidence": [
+        {
+          "fileKey": "media",
+          "pointer": "/acceptanceAddenda/2/fixtures/0"
+        },
+        {
+          "fileKey": "media",
+          "pointer": "/fixtures/0"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a1.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A1"
+    },
+    "a1.avc-aac": {
+      "kind": "recorded",
+      "units": [
+        "A1"
+      ],
+      "expectation": "原本の probe・decode・seek",
+      "evidence": [
+        {
+          "fileKey": "media",
+          "pointer": "/acceptanceAddenda/2/fixtures/1"
+        },
+        {
+          "fileKey": "media",
+          "pointer": "/fixtures/1"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a1.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A1"
+    },
+    "a1.short-nonzero-pts": {
+      "kind": "recorded",
+      "units": [
+        "A1"
+      ],
+      "expectation": "原本の probe・decode・seek",
+      "evidence": [
+        {
+          "fileKey": "media",
+          "pointer": "/acceptanceAddenda/2/fixtures/2"
+        },
+        {
+          "fileKey": "media",
+          "pointer": "/fixtures/2"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a1.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A1"
+    },
+    "a1.input-44100": {
+      "kind": "recorded",
+      "units": [
+        "A1"
+      ],
+      "expectation": "原本の probe・decode・seek",
+      "evidence": [
+        {
+          "fileKey": "media",
+          "pointer": "/acceptanceAddenda/2/fixtures/3"
+        },
+        {
+          "fileKey": "media",
+          "pointer": "/fixtures/3"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a1.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A1"
+    },
+    "a1.bad-vp8": {
+      "kind": "recorded",
+      "units": [
+        "A1"
+      ],
+      "expectation": "取り込みの拒否と診断",
+      "evidence": [
+        {
+          "fileKey": "media",
+          "pointer": "/acceptanceAddenda/2/negativeInputs/0"
+        },
+        {
+          "fileKey": "media",
+          "pointer": "/negativeInputs/0"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a1.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A1"
+    },
+    "a1.bad-mp4-offset": {
+      "kind": "recorded",
+      "units": [
+        "A1"
+      ],
+      "expectation": "取り込みの拒否と診断",
+      "evidence": [
+        {
+          "fileKey": "media",
+          "pointer": "/acceptanceAddenda/2/negativeInputs/1"
+        },
+        {
+          "fileKey": "media",
+          "pointer": "/negativeInputs/1"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a1.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A1"
+    },
+    "a1.truncated-webm": {
+      "kind": "recorded",
+      "units": [
+        "A1"
+      ],
+      "expectation": "取り込みの拒否と診断",
+      "evidence": [
+        {
+          "fileKey": "media",
+          "pointer": "/acceptanceAddenda/2/negativeInputs/2"
+        },
+        {
+          "fileKey": "media",
+          "pointer": "/negativeInputs/2"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a1.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A1"
+    },
+    "a1.truncated-mp4": {
+      "kind": "recorded",
+      "units": [
+        "A1"
+      ],
+      "expectation": "取り込みの拒否と診断",
+      "evidence": [
+        {
+          "fileKey": "media",
+          "pointer": "/acceptanceAddenda/2/negativeInputs/3"
+        },
+        {
+          "fileKey": "media",
+          "pointer": "/negativeInputs/3"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a1.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A1"
+    },
+    "a1.foreign-container": {
+      "kind": "recorded",
+      "units": [
+        "A1"
+      ],
+      "expectation": "取り込みの拒否と診断",
+      "evidence": [
+        {
+          "fileKey": "media",
+          "pointer": "/acceptanceAddenda/2/negativeInputs/4"
+        },
+        {
+          "fileKey": "media",
+          "pointer": "/negativeInputs/4"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a1.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A1"
+    },
+    "a1.wrong-webm-codec": {
+      "kind": "recorded",
+      "units": [
+        "A1"
+      ],
+      "expectation": "取り込みの拒否と診断",
+      "evidence": [
+        {
+          "fileKey": "media",
+          "pointer": "/acceptanceAddenda/2/negativeInputs/5"
+        },
+        {
+          "fileKey": "media",
+          "pointer": "/negativeInputs/5"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a1.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A1"
+    },
+    "a1.wrong-mp4-codec": {
+      "kind": "recorded",
+      "units": [
+        "A1"
+      ],
+      "expectation": "取り込みの拒否と診断",
+      "evidence": [
+        {
+          "fileKey": "media",
+          "pointer": "/acceptanceAddenda/2/negativeInputs/6"
+        },
+        {
+          "fileKey": "media",
+          "pointer": "/negativeInputs/6"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a1.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A1"
+    },
+    "a1.bad-aac": {
+      "kind": "recorded",
+      "units": [
+        "A1"
+      ],
+      "expectation": "取り込みの拒否と診断",
+      "evidence": [
+        {
+          "fileKey": "media",
+          "pointer": "/acceptanceAddenda/2/negativeInputs/7"
+        },
+        {
+          "fileKey": "media",
+          "pointer": "/negativeInputs/7"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a1.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A1"
+    },
+    "b1.wav-input": {
+      "kind": "recorded",
+      "units": [
+        "B1"
+      ],
+      "expectation": "WAV の形式と負例",
+      "evidence": [
+        {
+          "fileKey": "audio",
+          "pointer": "/tests/0"
+        }
+      ],
+      "acceptanceCriteria": [
+        "b1.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "B1"
+    },
+    "b1.commands": {
+      "kind": "recorded",
+      "units": [
+        "B1"
+      ],
+      "expectation": "Audio native model と command",
+      "evidence": [
+        {
+          "fileKey": "audio",
+          "pointer": "/tests/1"
+        }
+      ],
+      "acceptanceCriteria": [
+        "b1.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "B1"
+    },
+    "b1.exact-sample": {
+      "kind": "recorded",
+      "units": [
+        "B1"
+      ],
+      "expectation": "整数 sample 境界と負例",
+      "evidence": [
+        {
+          "fileKey": "audio",
+          "pointer": "/tests/2"
+        }
+      ],
+      "acceptanceCriteria": [
+        "b1.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "B1"
+    },
+    "b1.shared-pcm": {
+      "kind": "recorded",
+      "units": [
+        "B1"
+      ],
+      "expectation": "Audio と Video で共有する PCM",
+      "evidence": [
+        {
+          "fileKey": "audio",
+          "pointer": "/tests/3"
+        }
+      ],
+      "acceptanceCriteria": [
+        "b1.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "B1"
+    },
+    "a2.48k-959": {
+      "kind": "recorded",
+      "units": [
+        "A2"
+      ],
+      "expectation": "48 kHz、959 sample を予約前に拒否",
+      "evidence": [
+        {
+          "fileKey": "webm",
+          "pointer": "/証拠と結果/writerVerificationVersions/6/q2Boundaries/0"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a2.check-2"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A2"
+    },
+    "a2.48k-960": {
+      "kind": "recorded",
+      "units": [
+        "A2"
+      ],
+      "expectation": "48 kHz、960 sample を出力",
+      "evidence": [
+        {
+          "fileKey": "webm",
+          "pointer": "/証拠と結果/writerVerificationVersions/6/q2Boundaries/1"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a2.check-2"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A2"
+    },
+    "a2.48k-961": {
+      "kind": "recorded",
+      "units": [
+        "A2"
+      ],
+      "expectation": "48 kHz、961 sample を出力",
+      "evidence": [
+        {
+          "fileKey": "webm",
+          "pointer": "/証拠と結果/writerVerificationVersions/6/q2Boundaries/2"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a2.check-2"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A2"
+    },
+    "a2.44k-881": {
+      "kind": "recorded",
+      "units": [
+        "A2"
+      ],
+      "expectation": "44.1 kHz、変換後の 959 sample を拒否",
+      "evidence": [
+        {
+          "fileKey": "webm",
+          "pointer": "/証拠と結果/writerVerificationVersions/6/q2Boundaries/3"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a2.check-2"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A2"
+    },
+    "a2.44k-882": {
+      "kind": "recorded",
+      "units": [
+        "A2"
+      ],
+      "expectation": "44.1 kHz、変換後の 960 sample を出力",
+      "evidence": [
+        {
+          "fileKey": "webm",
+          "pointer": "/証拠と結果/writerVerificationVersions/6/q2Boundaries/4"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a2.check-2"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A2"
+    },
+    "a2.44k-883": {
+      "kind": "recorded",
+      "units": [
+        "A2"
+      ],
+      "expectation": "44.1 kHz、変換後の 962 sample を出力",
+      "evidence": [
+        {
+          "fileKey": "webm",
+          "pointer": "/証拠と結果/writerVerificationVersions/6/q2Boundaries/5"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a2.check-2"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A2"
+    },
+    "a2.short-clip": {
+      "kind": "recorded",
+      "units": [
+        "A2"
+      ],
+      "expectation": "10 秒に含む 17 sample の clip を出力",
+      "evidence": [
+        {
+          "fileKey": "webm",
+          "pointer": "/証拠と結果/writerVerificationVersions/6/q2Boundaries/6"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a2.check-2"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A2"
+    },
+    "a2.cues-seek": {
+      "kind": "recorded",
+      "units": [
+        "A2"
+      ],
+      "expectation": "独立 parser と decoder による Cues・再 decode・flash／beep",
+      "evidence": [
+        {
+          "fileKey": "webm",
+          "pointer": "/証拠と結果/writerVerificationVersions/6/independentChecks/decode"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a2.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A2"
+    },
+    "a2.chrome": {
+      "kind": "recorded",
+      "units": [
+        "A2"
+      ],
+      "expectation": "Chrome の実 WebM の再生と seek",
+      "evidence": [
+        {
+          "fileKey": "webm",
+          "pointer": "/証拠と結果/writerVerificationVersions/6/independentChecks/chrome"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a2.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A2"
+    },
+    "a2.firefox": {
+      "kind": "recorded",
+      "units": [
+        "A2"
+      ],
+      "expectation": "Firefox の実 WebM の再生と seek",
+      "evidence": [
+        {
+          "fileKey": "webm",
+          "pointer": "/証拠と結果/writerVerificationVersions/6/independentChecks/firefox"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a2.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A2",
+      "use": "reference"
+    },
+    "a2.post-mux-commit-failure": {
+      "kind": "recorded",
+      "units": [
+        "A2"
+      ],
+      "expectation": "予約後、mux が完了して partial を書いた確定処理で故障を注入する。同じ実行に未受入の failed を 1 件残し、partial・公開出力・成功 receipt は残さず、原本と native を保持する。",
+      "evidence": [
+        {
+          "fileKey": "webm",
+          "pointer": "/証拠と結果/writerVerificationVersions/6/postReservationC7/0"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a2.check-3"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A2"
+    },
+    "a2.cancel": {
+      "kind": "recorded",
+      "units": [
+        "A2"
+      ],
+      "expectation": "予約後の取消",
+      "evidence": [
+        {
+          "fileKey": "webm",
+          "pointer": "/証拠と結果/writerVerificationVersions/6/postReservationC7/1"
+        }
+      ],
+      "acceptanceCriteria": [
+        "a2.check-3"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A2"
+    },
+    "e1.lease": {
+      "kind": "recorded",
+      "units": [
+        "E1"
+      ],
+      "expectation": "固定 manifest と原本の貸出",
+      "evidence": [
+        {
+          "fileKey": "assetPort",
+          "pointer": "/sections/1/contractCases/0"
+        }
+      ],
+      "acceptanceCriteria": [
+        "e1-implementation.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "E1"
+    },
+    "e1.read-range": {
+      "kind": "recorded",
+      "units": [
+        "E1"
+      ],
+      "expectation": "連続した範囲読み",
+      "evidence": [
+        {
+          "fileKey": "assetPort",
+          "pointer": "/sections/1/contractCases/2"
+        }
+      ],
+      "acceptanceCriteria": [
+        "e1-implementation.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "E1"
+    },
+    "e1.large-original": {
+      "kind": "recorded",
+      "units": [
+        "E1"
+      ],
+      "expectation": "大きな原本の末尾を上限内で読む",
+      "evidence": [
+        {
+          "fileKey": "assetPort",
+          "pointer": "/sections/1/contractCases/4"
+        }
+      ],
+      "acceptanceCriteria": [
+        "e1-implementation.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "E1"
+    },
+    "e1.fixed-ref": {
+      "kind": "recorded",
+      "units": [
+        "E1"
+      ],
+      "expectation": "固定版を照合できない貸出の拒否",
+      "evidence": [
+        {
+          "fileKey": "assetPort",
+          "pointer": "/sections/1/contractCases/5"
+        }
+      ],
+      "acceptanceCriteria": [
+        "e1-implementation.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "E1"
+    },
+    "e1.hash-mismatch": {
+      "kind": "recorded",
+      "units": [
+        "E1"
+      ],
+      "expectation": "両 Host で SHA-256 不一致を拒否",
+      "evidence": [
+        {
+          "fileKey": "assetPort",
+          "pointer": "/sections/1/contractCases/6"
+        }
+      ],
+      "acceptanceCriteria": [
+        "e1-implementation.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "E1"
+    },
+    "e1.distinct-assets": {
+      "kind": "recorded",
+      "units": [
+        "E1"
+      ],
+      "expectation": "同じ bytes の別 AS を拒否",
+      "evidence": [
+        {
+          "fileKey": "assetPort",
+          "pointer": "/sections/1/contractCases/9"
+        }
+      ],
+      "acceptanceCriteria": [
+        "e1-implementation.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "E1"
+    },
+    "e1.out-of-range": {
+      "kind": "recorded",
+      "units": [
+        "E1"
+      ],
+      "expectation": "範囲外の読取りを拒否",
+      "evidence": [
+        {
+          "fileKey": "assetPort",
+          "pointer": "/sections/1/contractCases/13"
+        }
+      ],
+      "acceptanceCriteria": [
+        "e1-implementation.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "E1"
+    },
+    "e1.lease-deadline": {
+      "kind": "recorded",
+      "units": [
+        "E1"
+      ],
+      "expectation": "期限境界で読取りを中断",
+      "evidence": [
+        {
+          "fileKey": "assetPort",
+          "pointer": "/sections/1/contractCases/17"
+        }
+      ],
+      "acceptanceCriteria": [
+        "e1-implementation.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "E1"
+    },
+    "e1.revoke-read": {
+      "kind": "recorded",
+      "units": [
+        "E1"
+      ],
+      "expectation": "取得途中の失効で部分応答を破棄",
+      "evidence": [
+        {
+          "fileKey": "assetPort",
+          "pointer": "/sections/1/contractCases/18"
+        }
+      ],
+      "acceptanceCriteria": [
+        "e1-implementation.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "E1"
+    },
+    "e1.before-reservation": {
+      "kind": "recorded",
+      "units": [
+        "E1"
+      ],
+      "expectation": "不正入力の予約前拒否",
+      "evidence": [
+        {
+          "fileKey": "assetPort",
+          "pointer": "/sections/1/contractCases/21"
+        }
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "E1"
+    },
+    "e1.revoke-run": {
+      "kind": "recorded",
+      "units": [
+        "E1"
+      ],
+      "expectation": "予約後の失効と再送",
+      "evidence": [
+        {
+          "fileKey": "assetPort",
+          "pointer": "/sections/1/contractCases/23"
+        }
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "E1"
+    },
+    "e1.adopted-version-change": {
+      "kind": "recorded",
+      "units": [
+        "E1"
+      ],
+      "expectation": "公開直前の固定版変更",
+      "evidence": [
+        {
+          "fileKey": "assetPort",
+          "pointer": "/sections/1/contractCases/24"
+        }
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "E1"
+    },
+    "e1.replay": {
+      "kind": "recorded",
+      "units": [
+        "E1"
+      ],
+      "expectation": "確定と同じ実行の再送",
+      "evidence": [
+        {
+          "fileKey": "assetPort",
+          "pointer": "/sections/1/contractCases/25"
+        }
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "E1"
+    },
+    "e1.replay-different-input": {
+      "kind": "recorded",
+      "units": [
+        "E1"
+      ],
+      "expectation": "同じ実行 ID に異なる入力を拒否",
+      "evidence": [
+        {
+          "fileKey": "assetPort",
+          "pointer": "/sections/1/contractCases/35"
+        }
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "E1"
+    },
+    "e1.receipt-other-output": {
+      "kind": "recorded",
+      "units": [
+        "E1"
+      ],
+      "expectation": "別出力の独立検証 receipt を拒否",
+      "evidence": [
+        {
+          "fileKey": "assetPort",
+          "pointer": "/sections/1/contractCases/36"
+        }
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "E1"
+    },
+    "e1.h1c-deferred": {
+      "kind": "recorded",
+      "units": [
+        "E1"
+      ],
+      "expectation": "E1 受入時点での H1c の永続化・再起動・掃除競合",
+      "evidence": [
+        {
+          "fileKey": "assetPort",
+          "pointer": "/sections/1/remaining/0"
+        }
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "E1",
+        "H1c"
+      ],
+      "use": "reference"
+    },
+    "e1.real-c5-deferred": {
+      "kind": "recorded",
+      "units": [
+        "E1"
+      ],
+      "expectation": "E1 受入時点での実媒体の C5 検証",
+      "evidence": [
+        {
+          "fileKey": "assetPort",
+          "pointer": "/sections/1/remaining/1"
+        }
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "E1",
+        "A5"
+      ],
+      "use": "reference"
+    },
+    "a6a.windows-priming": {
+      "kind": "recorded",
+      "units": [
+        "A6a"
+      ],
+      "expectation": "Windows Chrome の実 MP4 を FFmpeg 6.1.1 で検証した priming／padding",
+      "evidence": [
+        {
+          "fileKey": "windowsMp4",
+          "pointer": "/targets/fixture.mp4/checks/primingPadding"
+        }
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A6a"
+    },
+    "c2.exact-time": {
+      "kind": "planned",
+      "units": [
+        "C2"
+      ],
+      "expectation": "trim・rate・origin の厳密変換、半開区間、整数格子外と overflow の拒否。",
+      "acceptanceCriteria": [
+        "c2.check-1"
+      ],
+      "priorCases": [
+        "b1.exact-sample"
+      ],
+      "testSources": [
+        {
+          "file": "product/packages/video-core/src/core.test.ts",
+          "case": "canonicalizes rational time and handles products beyond safe Number intermediates"
+        },
+        {
+          "file": "product/packages/video-core/src/core.test.ts",
+          "case": "evaluates half-open ranges and negative PTS independently of seek order"
+        }
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "C2"
+    },
+    "c1.native-open": {
+      "kind": "planned",
+      "units": [
+        "C1"
+      ],
+      "expectation": "正常な v3 の保持と v4 の roundtrip。不正な native JSON または manifest の不整合で現行編集を保つ。",
+      "acceptanceCriteria": [
+        "c1.check-1"
+      ],
+      "testSources": [
+        {
+          "file": "product/packages/video-core/src/v3/commands.test.ts",
+          "case": "preserves native JSON snapshots and keeps old readers closed"
+        }
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [
+        "C2"
+      ],
+      "acceptanceUnit": "C1"
+    },
+    "a4.native-save": {
+      "kind": "planned",
+      "units": [
+        "A4",
+        "E1"
+      ],
+      "expectation": "保存済み版との競合なら確定せず下書きを保つ。固定参照が消失した場合は既存データを読めるまま依存描画・出力と不整合な確定を拒否する。素材参照を伴う正常保存と再読込では現在の E1 認可と固定参照の一致を確認し、照合不能な版は確定しない。",
+      "priorCases": [
+        "e1.fixed-ref"
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "C1",
+        "A4",
+        "E1"
+      ],
+      "relatedAcceptanceCriteria": [
+        "a4.check-1"
+      ]
+    },
+    "c1.explicit-migration": {
+      "kind": "planned",
+      "units": [
+        "C1",
+        "C3",
+        "E1"
+      ],
+      "expectation": "旧 snapshot の bytes／hash を保ち、認可と描画依存まで同一のときだけ明示移行する。前後の画素と Undo／Redo の再認可を照合する。",
+      "priorCases": [
+        "e1.fixed-ref",
+        "e1.hash-mismatch"
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "C1",
+        "C3",
+        "E1"
+      ],
+      "relatedAcceptanceCriteria": [
+        "c1.check-1",
+        "c3.check-1"
+      ]
+    },
+    "c3.animation-pixels": {
+      "kind": "planned",
+      "units": [
+        "C3"
+      ],
+      "expectation": "固定版の text・image を含む Animation を指定 tick で描き、C3 の同じ evaluator を使う preview 用と出力用の評価結果の画素を照合する。A5 の書き出し入口や A3 の再生登録は使わない。",
+      "acceptanceCriteria": [
+        "c3.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [
+        "C1",
+        "C2",
+        "E1"
+      ],
+      "acceptanceUnit": "C3"
+    },
+    "c3.animation-deny": {
+      "kind": "planned",
+      "units": [
+        "C3",
+        "E1"
+      ],
+      "expectation": "欠落、一覧外、循環、失効、hash 不一致、採用版変更で描画・出力を拒否する。",
+      "acceptanceCriteria": [
+        "c3.check-1"
+      ],
+      "priorCases": [
+        "e1.revoke-read",
+        "e1.hash-mismatch",
+        "e1.adopted-version-change"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [
+        "C1",
+        "C2",
+        "E1"
+      ],
+      "acceptanceUnit": "C3"
+    },
+    "c3.animation-static-entry": {
+      "kind": "planned",
+      "units": [
+        "C3",
+        "E1"
+      ],
+      "expectation": "A3 未登録時も Animation 単独の登録条件を満たす場合は表示できる。固定版・認可・C3 のいずれかが欠ける場合は画面と呼出しの両方で拒否する。",
+      "priorCases": [
+        "c3.animation-pixels",
+        "c3.animation-deny"
+      ],
+      "category": "productRegistration",
+      "requiresAcceptedUnits": [
+        "C1",
+        "C2",
+        "C3",
+        "E1"
+      ],
+      "relatedAcceptanceCriteria": [
+        "c3.check-1"
+      ]
+    },
+    "a4.edit-history": {
+      "kind": "planned",
+      "units": [
+        "A4"
+      ],
+      "expectation": "複数トラックで配置・移動・trim・分割・削除と非交差 ripple を行い、Undo／Redo を照合する。同一映像トラックでの重複配置を拒否する。",
+      "acceptanceCriteria": [
+        "a4.check-1"
+      ],
+      "testSources": [
+        {
+          "file": "product/packages/video-core/src/core.test.ts",
+          "case": "moves linked clips and integrates with existing local Undo/Redo"
+        },
+        {
+          "file": "product/packages/video-core/src/v3/visual-track.test.ts",
+          "case": "refuses duplicate IDs, locked neighbors, invalid assignment and overlapping same-track clips atomically"
+        }
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [
+        "A1",
+        "B1",
+        "C1",
+        "C2"
+      ],
+      "acceptanceUnit": "A4"
+    },
+    "a4.pcm-mix": {
+      "kind": "planned",
+      "units": [
+        "A4",
+        "B1"
+      ],
+      "expectation": "指定 sample の gain・fade、無音、総和と範囲外の拒否を独立した数値で照合する。",
+      "acceptanceCriteria": [
+        "a4.check-1"
+      ],
+      "priorCases": [
+        "b1.shared-pcm"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [
+        "A1",
+        "B1",
+        "C1",
+        "C2"
+      ],
+      "acceptanceUnit": "A4"
+    },
+    "a4.pcm-mix-limits": {
+      "kind": "planned",
+      "units": [
+        "A4"
+      ],
+      "expectation": "gain 0・1、同一出力 sample の 2 音源、4096 点の正常なブロックを受け入れる。同一ブロックに 3 音源が順に現れても、同時に重なる音源が最大 2 つなら受け入れる。負・1 超・非有限の gain は編集 command と mix の入力検証で拒否し、同一 sample の 3 音源と 4097 点のブロック要求は PCM の取得前に拒否する。編集 command の拒否時は履歴を保ち、指定時刻評価では拒否されたブロックを使わないことを照合する。",
+      "acceptanceCriteria": [
+        "a4.check-1"
+      ],
+      "priorCases": [
+        "a4.pcm-mix"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [
+        "A1",
+        "B1",
+        "C1",
+        "C2"
+      ],
+      "acceptanceUnit": "A4"
+    },
+    "a4.take-policy": {
+      "kind": "planned",
+      "units": [
+        "A4",
+        "E1"
+      ],
+      "expectation": "両 Host で採用済み限定と候補比較の許可例、別 ST の TK・工程上利用不可の TK・不正な AS 対応の拒否を照合する。拒否時は CL と履歴を保つ。受入済みの E1 の結果を前提とする A4 と E1 の統合検証として行う。",
+      "priorCases": [
+        "e1.fixed-ref",
+        "e1.distinct-assets",
+        "e1.revoke-read",
+        "e1.hash-mismatch"
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "A4",
+        "E1"
+      ],
+      "relatedAcceptanceCriteria": [
+        "e1-implementation.check-1"
+      ]
+    },
+    "a4.static-media": {
+      "kind": "planned",
+      "units": [
+        "A1",
+        "A4"
+      ],
+      "expectation": "編集上のシーク・トリム位置の画素、重なりと空白、同時刻の PCM を独立した期待値で照合する。A1 の読取りと A4 の編集・共有 PCM は試験用の原本で照合し、A3 や E1 の実行環境を使わない。",
+      "priorCases": [
+        "a1.vp8-opus",
+        "a1.avc-aac",
+        "a1.short-nonzero-pts",
+        "a1.input-44100",
+        "a4.pcm-mix"
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "A1",
+        "A4",
+        "B1"
+      ],
+      "relatedAcceptanceCriteria": [
+        "a1.check-1",
+        "a4.check-1"
+      ]
+    },
+    "a4.static-media-entry": {
+      "kind": "planned",
+      "units": [
+        "A1",
+        "A3",
+        "A4"
+      ],
+      "expectation": "A3 未登録時は実メディア表示を画面と呼出しの両方で拒否し、各登録条件と指定時刻の照合を満たした場合に開く。Host 素材の認可、固定参照、該当する ST・TK・AS の利用条件を欠く場合も両方の入口を閉じる。",
+      "priorCases": [
+        "a4.static-media",
+        "a4.take-evaluate"
+      ],
+      "category": "productRegistration",
+      "requiresAcceptedUnits": [
+        "A1",
+        "A3",
+        "A4",
+        "B1",
+        "E1"
+      ],
+      "relatedAcceptanceCriteria": [
+        "a4.check-1"
+      ],
+      "requiresRegisteredRules": [
+        "mediaPlayback"
+      ]
+    },
+    "a4.static-mixed": {
+      "kind": "planned",
+      "units": [
+        "A1",
+        "A3",
+        "C3",
+        "A4",
+        "E1"
+      ],
+      "expectation": "A3 と C3 の技術受入後、同じ時刻で実メディアと固定版 Animation を評価し、両方の画素、重なり順、空白、指定時刻の PCM を照合する。製品入口の個別の開閉はそれぞれの登録検証で判定する。",
+      "priorCases": [
+        "a4.static-media",
+        "a3.clock-sync",
+        "c3.animation-pixels",
+        "c3.animation-deny"
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "A1",
+        "A3",
+        "A4",
+        "C3",
+        "E1"
+      ],
+      "relatedAcceptanceCriteria": [
+        "c3.check-1",
+        "a4.check-1"
+      ]
+    },
+    "commands.video-proposal": {
+      "kind": "planned",
+      "units": [
+        "commands",
+        "A4"
+      ],
+      "expectation": "Video の提案が画面と同じ command を一つの Undo として使い、未宣言操作・失効・古い版を拒否する。",
+      "testSources": [
+        {
+          "file": "product/packages/editor-host/src/proposal.test.ts",
+          "case": "applies the whole fresh proposal as one Undo step, then saves and reloads it"
+        },
+        {
+          "file": "product/packages/editor-host/src/proposal.test.ts",
+          "case": "reports a changed target draft, a new target version and a lost permission"
+        }
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "A4",
+        "commands"
+      ],
+      "relatedAcceptanceCriteria": [
+        "commands.safe"
+      ]
+    },
+    "a5.recipe-allow": {
+      "kind": "planned",
+      "units": [
+        "A5"
+      ],
+      "expectation": "初期 recipe とすべての設定が一致する 10 秒 fixture を予約・評価・出力する。",
+      "acceptanceCriteria": [
+        "a5.check-2"
+      ],
+      "priorCases": [
+        "a2.cues-seek",
+        "a2.short-clip",
+        "b1.shared-pcm"
+      ],
+      "recipeId": "a5-initial-webm",
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [
+        "A2",
+        "A4",
+        "C3",
+        "E1"
+      ],
+      "acceptanceUnit": "A5"
+    },
+    "a5.recipe-deny": {
+      "kind": "planned",
+      "units": [
+        "A5"
+      ],
+      "expectation": "解像度、比率、fps、SDR、音のチャンネル数、sample rate を一つずつ変える負例を予約前に拒否する。予約・実行 ID・partial・receipt はすべて 0 件で既存データを保持する。",
+      "acceptanceCriteria": [
+        "purpose.capabilities",
+        "a5.check-3"
+      ],
+      "priorCases": [
+        "a2.48k-959",
+        "e1.before-reservation"
+      ],
+      "recipeId": "a5-initial-webm",
+      "variedSettings": [
+        "video.widthPx",
+        "video.heightPx",
+        "video.displayAspectRatio",
+        "video.fps",
+        "video.dynamicRange",
+        "audio.channels",
+        "audio.sampleRateHz"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [
+        "A2",
+        "A4",
+        "C3",
+        "E1"
+      ],
+      "acceptanceUnit": "A5"
+    },
+    "a5.c5": {
+      "kind": "planned",
+      "units": [
+        "A5"
+      ],
+      "expectation": "固定 recipe の実 WebM で共通契約 C5 の全列を検証器・版・設定ごとに記録する。OEP #157 の受入条件に従い、保存・再読込した bytes を SHA-256 と実長で照合する。",
+      "acceptanceCriteria": [
+        "a5.check-1",
+        "verify.film-ledger"
+      ],
+      "priorCases": [
+        "a2.cues-seek",
+        "a2.chrome",
+        "a2.firefox",
+        "e1.receipt-other-output",
+        "e1.real-c5-deferred",
+        "a1.webm-ffmpeg",
+        "a1.short-webm-ffmpeg"
+      ],
+      "recipeId": "a5-initial-webm",
+      "invariants": [
+        "INV-03"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [
+        "A2",
+        "A4",
+        "C3",
+        "E1"
+      ],
+      "acceptanceUnit": "A5"
+    },
+    "a5.quality": {
+      "kind": "planned",
+      "units": [
+        "A5"
+      ],
+      "expectation": "10 秒・240 フレームの PTS、SDR 色・既知画素、480000 sample の端と priming／padding、flash／beep の AV 同期を照合する。",
+      "acceptanceCriteria": [
+        "a5.check-2"
+      ],
+      "priorCases": [
+        "a2.cues-seek"
+      ],
+      "recipeId": "a5-initial-webm",
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [
+        "A2",
+        "A4",
+        "C3",
+        "E1"
+      ],
+      "acceptanceUnit": "A5"
+    },
+    "a5.fixed-run": {
+      "kind": "planned",
+      "units": [
+        "A5",
+        "E1"
+      ],
+      "expectation": "固定した native 版・依存・recipe に出力を帰属させる。編集中に新版ができても実行入力を変えず、採用版が不一致なら確定しない。",
+      "acceptanceCriteria": [
+        "a5.check-3"
+      ],
+      "priorCases": [
+        "e1.adopted-version-change",
+        "e1.replay-different-input"
+      ],
+      "invariants": [
+        "INV-01",
+        "INV-02"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [
+        "A2",
+        "A4",
+        "C3",
+        "E1"
+      ],
+      "acceptanceUnit": "A5"
+    },
+    "a5.pcm-mix-reject": {
+      "kind": "planned",
+      "units": [
+        "A5"
+      ],
+      "expectation": "A5 の WebM 出力で A4 と共通の入力検証とブロック上限を適用する。長い出力では各ブロックを 4096 点以下に分ける。範囲外の gain、同一出力 sample の 3 音源、4097 点の単一ブロック要求が共通の入口で拒否されたとき、WebM と成功の受領記録を確定しないことを照合する。",
+      "acceptanceCriteria": [
+        "a5.check-3"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [
+        "A2",
+        "A4",
+        "C3",
+        "E1"
+      ],
+      "acceptanceUnit": "A5"
+    },
+    "a5.encode-failure": {
+      "kind": "planned",
+      "units": [
+        "A5",
+        "E1"
+      ],
+      "expectation": "A5 の実出力経路で、予約後の encode の途中に故障を注入する。同じ実行に未受入の failed を 1 件だけ残し、partial・公開出力・成功 receipt を残さず、原本と native を保持する。",
+      "acceptanceCriteria": [
+        "a5.check-3"
+      ],
+      "invariants": [
+        "INV-04",
+        "INV-05"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [
+        "A2",
+        "A4",
+        "C3",
+        "E1"
+      ],
+      "acceptanceUnit": "A5"
+    },
+    "a5.mux-failure": {
+      "kind": "planned",
+      "units": [
+        "A5",
+        "E1"
+      ],
+      "expectation": "A5 の実出力経路で、予約後の mux の途中に故障を注入する。同じ実行に未受入の failed を 1 件だけ残し、partial・公開出力・成功 receipt を残さず、原本と native を保持する。",
+      "acceptanceCriteria": [
+        "a5.check-3"
+      ],
+      "invariants": [
+        "INV-04",
+        "INV-05"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [
+        "A2",
+        "A4",
+        "C3",
+        "E1"
+      ],
+      "acceptanceUnit": "A5"
+    },
+    "a5.fail-replay": {
+      "kind": "planned",
+      "units": [
+        "A5",
+        "E1"
+      ],
+      "expectation": "故障注入・取消・失効で確定と受入を止める。確定済み実行の同一入力の再送は現在の開示権限に従って扱い、別の出力や receipt を確定しない。",
+      "acceptanceCriteria": [
+        "a5.check-3"
+      ],
+      "priorCases": [
+        "a2.post-mux-commit-failure",
+        "a2.cancel",
+        "e1.revoke-run",
+        "e1.replay"
+      ],
+      "invariants": [
+        "INV-04",
+        "INV-05"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [
+        "A2",
+        "A4",
+        "C3",
+        "E1"
+      ],
+      "acceptanceUnit": "A5"
+    },
+    "a5.human-acceptance": {
+      "kind": "planned",
+      "units": [
+        "A5",
+        "E1"
+      ],
+      "expectation": "参照 Host の試験経路で、技術検証と Host による確定後も、人の判断を適用するまでは受入・公開にならないことを照合する。既存の承認境界の検証に使う。",
+      "acceptanceCriteria": [
+        "a5.check-3"
+      ],
+      "priorCases": [
+        "e1.replay"
+      ],
+      "invariants": [
+        "INV-06"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [
+        "A2",
+        "A4",
+        "C3",
+        "E1"
+      ],
+      "acceptanceUnit": "A5"
+    },
+    "h1c.save-recovery": {
+      "kind": "planned",
+      "units": [
+        "H1c"
+      ],
+      "expectation": "PaoBub で manifest と原本を永続化し、保存競合・固定参照の消失・掃除競合と再起動復旧後も既存データを保つ。",
+      "priorCases": [
+        "c1.native-open",
+        "a4.native-save",
+        "e1.h1c-deferred"
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "C1",
+        "A4",
+        "E1"
+      ]
+    },
+    "h3.output-recovery": {
+      "kind": "planned",
+      "units": [
+        "H3"
+      ],
+      "expectation": "PaoBub で実 bytes を再照合し、候補版・DB 確定・人の判断の順と実行 ID による再起動復旧を検証する。",
+      "priorCases": [
+        "h1c.save-recovery",
+        "a5.c5",
+        "a5.fail-replay",
+        "a5.human-acceptance"
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "A5",
+        "C3",
+        "E1",
+        "H1c"
+      ]
+    },
+    "c1.text-roundtrip": {
+      "kind": "planned",
+      "units": [
+        "C1"
+      ],
+      "expectation": "v3→v4 の保存・再読込で字幕・タイトルの項目・固定フォント・トラック順を保持する。",
+      "acceptanceCriteria": [
+        "c1.check-1"
+      ],
+      "testSources": [
+        {
+          "file": "product/packages/video-core/src/v3/title.test.ts",
+          "case": "keeps native title placement and split/Undo in the same timeline without embedded font bytes"
+        }
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [
+        "C2"
+      ],
+      "acceptanceUnit": "C1"
+    },
+    "c3.text-render": {
+      "kind": "planned",
+      "units": [
+        "C3",
+        "A4",
+        "E1"
+      ],
+      "expectation": "v4 の字幕とタイトルの重なり・半開区間端を画素照合する。現在の認可と固定フォントの依存を照合し、欠落・失効・hash 不一致・欠字では保存済み項目を保って描画を止める。",
+      "priorCases": [
+        "c1.text-roundtrip",
+        "e1.fixed-ref",
+        "e1.hash-mismatch",
+        "e1.revoke-read"
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "C1",
+        "C3",
+        "A4",
+        "E1"
+      ],
+      "relatedAcceptanceCriteria": [
+        "c3.check-1"
+      ]
+    },
+    "a4.existing-timeline": {
+      "kind": "planned",
+      "units": [
+        "A4"
+      ],
+      "expectation": "既存の lock・トラック有効状態・ズーム・静止位置指定を回帰確認する。",
+      "acceptanceCriteria": [
+        "a4.check-1"
+      ],
+      "testSources": [
+        {
+          "file": "product/packages/video-core/src/v3/visual-track.test.ts",
+          "case": "uses explicit native track order, assignment and the existing Undo history"
+        }
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [
+        "A1",
+        "B1",
+        "C1",
+        "C2"
+      ],
+      "acceptanceUnit": "A4"
+    },
+    "a4.reuse-effects": {
+      "kind": "planned",
+      "units": [
+        "A4",
+        "C1",
+        "C3",
+        "A5"
+      ],
+      "expectation": "宣言した既存動作の v4 での保存・画素と PCM を照合する。",
+      "testSources": [
+        {
+          "file": "product/packages/video-core/src/v3/dissolve.test.ts",
+          "case": "keeps the cut fixed, evaluates both sources around it and edits edge metadata in the same Undo"
+        },
+        {
+          "file": "product/packages/video-core/src/v3/visual-fade.test.ts",
+          "case": "keeps visual fade source functions through split, trim, move and Undo at rate two"
+        }
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "A4",
+        "C1",
+        "C3",
+        "A5"
+      ],
+      "relatedAcceptanceCriteria": [
+        "a4.check-1",
+        "c3.check-1"
+      ]
+    },
+    "c3.animation-effects": {
+      "kind": "planned",
+      "units": [
+        "C1",
+        "C2",
+        "C3"
+      ],
+      "expectation": "固定 composition の transform・opacity・mask・文字を含む宣言範囲の画素と依存を照合する。",
+      "priorCases": [
+        "c3.animation-pixels"
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "C1",
+        "C2",
+        "C3"
+      ],
+      "relatedAcceptanceCriteria": [
+        "c3.check-1"
+      ]
+    },
+    "a3.clock-sync": {
+      "kind": "planned",
+      "units": [
+        "A3"
+      ],
+      "expectation": "音声クロックに同期する flash／beep と取消・中断を A3 の試験経路で照合する。",
+      "priorCases": [
+        "a1.vp8-opus",
+        "a1.avc-aac",
+        "a1.short-nonzero-pts",
+        "a1.input-44100"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [
+        "A1"
+      ],
+      "acceptanceUnit": "A3"
+    },
+    "audio.editor-acceptance": {
+      "kind": "planned",
+      "units": [
+        "B2",
+        "B3"
+      ],
+      "expectation": "実 WAV の読みと破損拒否、保存・再読込、認可、波形、mix 数値と C5 の独立検証。",
+      "priorCases": [
+        "b1.wav-input",
+        "b1.commands",
+        "b1.shared-pcm",
+        "e1.lease"
+      ],
+      "category": "productRegistration",
+      "requiresAcceptedUnits": [
+        "B1",
+        "B2",
+        "B3",
+        "E1"
+      ]
+    },
+    "storyboard.shot-identity": {
+      "kind": "planned",
+      "units": [
+        "D1",
+        "D2"
+      ],
+      "expectation": "ST の正本、ID の安定と再利用禁止、D2 からの引用と採番拒否。",
+      "priorCases": [
+        "a4.take-policy"
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "D1",
+        "D2"
+      ]
+    },
+    "animatic.take-replace": {
+      "kind": "planned",
+      "units": [
+        "D3"
+      ],
+      "expectation": "仮素材を本編 TK に差し替えて時刻と ST を保ち、素材を E1 で読む。",
+      "priorCases": [
+        "a4.take-policy",
+        "e1.read-range"
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "A3",
+        "A4",
+        "C1",
+        "E1",
+        "D1",
+        "D3"
+      ]
+    },
+    "review.position": {
+      "kind": "planned",
+      "units": [
+        "D4"
+      ],
+      "expectation": "指摘の対象版・時刻・画面位置を保持し、未登録の字幕・レビュー入口を拒否する。",
+      "priorCases": [
+        "a3.clock-sync",
+        "c3.text-render"
+      ],
+      "category": "productRegistration",
+      "requiresAcceptedUnits": [
+        "A3",
+        "D4"
+      ]
+    },
+    "collaboration.declared-commands": {
+      "kind": "planned",
+      "units": [
+        "E2"
+      ],
+      "expectation": "宣言 command の競合・再送・権限と未宣言の共有操作の拒否。",
+      "priorCases": [
+        "a4.edit-history",
+        "commands.video-proposal"
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "E1",
+        "B1",
+        "D1",
+        "D2",
+        "D3",
+        "A4"
+      ]
+    },
+    "a6b.submission": {
+      "kind": "planned",
+      "units": [
+        "A6b"
+      ],
+      "expectation": "実機の H.264／AAC、C5、priming／padding と確定した応募規定を照合する。",
+      "priorCases": [
+        "a6a.windows-priming",
+        "a5.c5"
+      ],
+      "category": "productRegistration",
+      "requiresAcceptedUnits": [
+        "A5",
+        "A6b"
+      ]
+    },
+    "h4.real-production": {
+      "kind": "planned",
+      "units": [
+        "H4",
+        "A6b"
+      ],
+      "expectation": "PaoBub の採用設計 §9 に従い、接続試験（H4a）、並行制作（H4b）、本制作（H4c）を確認する。応募の入口は実作品の試写、監督の承認、応募規定、AI 利用・権利の確認と人の応募判断まで照合する。",
+      "priorCases": [
+        "h3.output-recovery",
+        "a6b.submission"
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "A6b",
+        "H3"
+      ]
+    },
+    "scope.deferred-formats": {
+      "kind": "planned",
+      "units": [],
+      "expectation": "保留の形式と外部の制作 backend を通常ビルドと出力入口で拒否する。",
+      "acceptanceCriteria": [
+        "purpose.capabilities"
+      ],
+      "category": "productRegistration",
+      "requiresAcceptedUnits": []
+    },
+    "scope.timeline": {
+      "kind": "planned",
+      "units": [],
+      "expectation": "未登録のスナップ、複数選択、mute／solo などを画面・操作 API で拒否する。",
+      "acceptanceCriteria": [
+        "purpose.capabilities"
+      ],
+      "category": "productRegistration",
+      "requiresAcceptedUnits": []
+    },
+    "scope.effects": {
+      "kind": "planned",
+      "units": [],
+      "expectation": "未宣言の効果・変形を画面・操作 API・評価入力で拒否する。",
+      "acceptanceCriteria": [
+        "purpose.capabilities"
+      ],
+      "category": "productRegistration",
+      "requiresAcceptedUnits": []
+    },
+    "scope.audio-effects": {
+      "kind": "planned",
+      "units": [],
+      "expectation": "Video で未登録の音量変化、クロスフェード、メーター、波形の入口を拒否する。",
+      "acceptanceCriteria": [
+        "purpose.capabilities"
+      ],
+      "category": "productRegistration",
+      "requiresAcceptedUnits": []
+    },
+    "scope.finishing": {
+      "kind": "planned",
+      "units": [],
+      "expectation": "未登録の仕上げとプリセットを画面・操作 API・出力設定で拒否する。",
+      "acceptanceCriteria": [
+        "purpose.capabilities"
+      ],
+      "category": "productRegistration",
+      "requiresAcceptedUnits": []
+    },
+    "a1.webm-ffmpeg": {
+      "kind": "recorded",
+      "units": [
+        "A1"
+      ],
+      "expectation": "標準 FFmpeg で WebM の Opus を復号する互換性試験",
+      "evidence": [
+        {
+          "fileKey": "media",
+          "pointer": "/acceptanceAddenda/2/ffmpegOpusCompatibility/cases/0"
+        },
+        {
+          "fileKey": "media",
+          "pointer": "/fixtures/0/ffmpegOpusCompatibility"
+        }
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A1",
+      "use": "reference"
+    },
+    "a1.short-webm-ffmpeg": {
+      "kind": "recorded",
+      "units": [
+        "A1"
+      ],
+      "expectation": "標準 FFmpeg で短尺 WebM の Opus を復号する互換性試験",
+      "evidence": [
+        {
+          "fileKey": "media",
+          "pointer": "/acceptanceAddenda/2/ffmpegOpusCompatibility/cases/1"
+        },
+        {
+          "fileKey": "media",
+          "pointer": "/fixtures/2/ffmpegOpusCompatibility"
+        }
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A1",
+      "use": "reference"
+    },
+    "a1.short-webm-html-seek": {
+      "kind": "recorded",
+      "units": [
+        "A1"
+      ],
+      "expectation": "HTMLVideoElement の短尺 WebM の seek",
+      "evidence": [
+        {
+          "fileKey": "media",
+          "pointer": "/acceptanceAddenda/2/fixtures/2/chromeHtmlVideoSeek"
+        },
+        {
+          "fileKey": "media",
+          "pointer": "/fixtures/2/chromeHtmlVideoSeek"
+        }
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A1",
+      "use": "reference"
+    },
+    "a1.short-mp4-html-seek": {
+      "kind": "recorded",
+      "units": [
+        "A1"
+      ],
+      "expectation": "HTMLVideoElement の短尺 MP4 の seek",
+      "evidence": [
+        {
+          "fileKey": "media",
+          "pointer": "/acceptanceAddenda/2/fixtures/3/chromeHtmlVideoSeek"
+        },
+        {
+          "fileKey": "media",
+          "pointer": "/fixtures/3/chromeHtmlVideoSeek"
+        }
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [],
+      "acceptanceUnit": "A1",
+      "use": "reference"
+    },
+    "c1.migration-model": {
+      "kind": "planned",
+      "units": [
+        "C1"
+      ],
+      "expectation": "試験用の固定参照と認可応答で、同一 hash・同じ描画依存が証明できる場合の明示移行、固定版なし・権限なし・自動採用の拒否、旧参照へ戻る Undo を確認する。同じ試験用の描画条件で前後の画素を比較する。実際の依存・認可を使う画素照合は C3 統合後に行う。",
+      "priorCases": [
+        "c1.native-open"
+      ],
+      "acceptanceCriteria": [
+        "c1.check-1"
+      ],
+      "category": "unitAcceptance",
+      "requiresAcceptedUnits": [
+        "C2"
+      ],
+      "acceptanceUnit": "C1"
+    },
+    "a3.playback-entry": {
+      "kind": "planned",
+      "units": [
+        "A1",
+        "A3",
+        "A4",
+        "E1"
+      ],
+      "expectation": "読み・再生の技術検証と Host 素材の認可がそろった範囲を画面・API で有効にし、登録条件を満たさない場合は両方を閉じる。ST・TK・AS を使う編集は再読込や Undo／Redo 後の再生も試し、両 Host で許可された組だけが再生できることを照合する。別 ST の TK、工程上利用不可の TK、不正な AS 対応、認可の失効、固定参照の不一致では、両入口で素材の読取りと映像・音の提示を止める。",
+      "priorCases": [
+        "a3.clock-sync",
+        "e1.lease",
+        "a4.take-policy"
+      ],
+      "category": "productRegistration",
+      "requiresAcceptedUnits": [
+        "A1",
+        "A3",
+        "A4",
+        "E1"
+      ]
+    },
+    "a4.take-recheck": {
+      "kind": "planned",
+      "units": [
+        "C1",
+        "A4",
+        "E1"
+      ],
+      "expectation": "配置を経由せず保存済みの native 編集を再読込する場合と、Undo／Redo で参照を戻す場合に、許可された組を復元できること、別 ST の TK・工程上利用不可の TK・不正な AS・失効・固定参照不一致ではデータと履歴を保ち、素材利用と依存する描画・再生・出力を止めることを両 Host で照合する。提案経由の入口を登録する場合は、採用した提案の Undo と Redo でも照合する。素材付きの不整合な保存も確定しない。",
+      "priorCases": [
+        "a4.take-policy",
+        "a4.native-save"
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "C1",
+        "A4",
+        "E1"
+      ]
+    },
+    "a4.take-evaluate": {
+      "kind": "planned",
+      "units": [
+        "A1",
+        "A4",
+        "E1"
+      ],
+      "expectation": "配置・差し替えを経由せず再読込または Undo／Redo した編集を評価する。両 Host で、許可された参照の画素と PCM が得られること、ST・TK・AS の対応や現在の工程の利用条件、認可・固定参照を照合できなければ描画と PCM の利用を止めることを確認する。",
+      "priorCases": [
+        "a4.static-media",
+        "a4.take-recheck"
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "A1",
+        "A4",
+        "E1"
+      ]
+    },
+    "a5.take-output": {
+      "kind": "planned",
+      "units": [
+        "A4",
+        "A5",
+        "E1"
+      ],
+      "expectation": "両 Host で、保存済みの native 編集を再読込して配置を経由せず直接出力する。現在も許可された組だけが出力でき、ST・TK・AS の対応、工程別の利用条件、素材認可、固定参照を照合できない要求は予約前に拒否する。実行中に照合が失敗した場合は INV-04 に従って成功の receipt と出力を確定しない。",
+      "priorCases": [
+        "a4.take-policy",
+        "a4.take-recheck",
+        "a5.fixed-run",
+        "e1.before-reservation"
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "A4",
+        "A5",
+        "E1"
+      ],
+      "invariants": [
+        "INV-04"
+      ]
+    },
+    "a5.text-output": {
+      "kind": "planned",
+      "units": [
+        "C3",
+        "A5",
+        "E1"
+      ],
+      "expectation": "固定フォントの依存と認可を照合した字幕・タイトルは宣言した重なり順で出力する。前提を欠く場合は native 項目を保持し、出力と成功の受領記録を確定しない。",
+      "priorCases": [
+        "c3.text-render",
+        "a5.c5"
+      ],
+      "category": "integration",
+      "requiresAcceptedUnits": [
+        "C3",
+        "A5",
+        "E1"
+      ]
+    }
+  }
+}

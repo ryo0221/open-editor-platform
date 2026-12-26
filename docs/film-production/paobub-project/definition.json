@@ -1,0 +1,2006 @@
+{
+  "format": 1,
+  "id": "editor-development",
+  "version": "3.0.1",
+  "title": "新しい Editor の開発",
+  "purpose": "Editor のテンプレートから（または Open Editor Platform に足して）、ひとつの題材を編集する Editor を作る。目的と範囲・データ形式・操作・画面を人が工程ごとに確かめて受け入れ、試験を対応させ、package として Host に取り込んで使えるところまで進める。",
+  "phases": [
+    {
+      "id": "process",
+      "name": "進め方",
+      "purpose": "この Editor づくりで通る工程、確かめる人、外へ出すもの（package・リポジトリ・取り込む Host）を決める。",
+      "after": [],
+      "deliverables": [
+        "process-map"
+      ],
+      "acceptance": [
+        "process.complete",
+        "process.film-sources",
+        "process.film-scope",
+        "process.film-integration-order",
+        "process.film-start-a",
+        "process.film-start-bc",
+        "process.film-start-e",
+        "process.later-audio",
+        "process.later-storyboard",
+        "process.later-animatic",
+        "process.later-collaboration",
+        "process.later-submission-mp4",
+        "process.approved",
+        "process.film-code-ownership"
+      ]
+    },
+    {
+      "id": "a6a",
+      "name": "A6a MP4 の実機確認",
+      "purpose": "応募形式の技術的な可否を早期に確かめる。",
+      "after": [
+        "process"
+      ],
+      "deliverables": [
+        "mp4-device-evidence"
+      ],
+      "acceptance": [
+        "a6a.check-1",
+        "a6a.check-2",
+        "a6a.check-3"
+      ]
+    },
+    {
+      "id": "e1-contract",
+      "name": "E1 素材 port の契約",
+      "purpose": "Host と OEP の間の素材 API を先に合意する。",
+      "after": [
+        "process"
+      ],
+      "deliverables": [
+        "asset-port-contract"
+      ],
+      "acceptance": [
+        "e1-contract.check-1",
+        "e1-contract.check-2"
+      ]
+    },
+    {
+      "id": "purpose",
+      "name": "目的と範囲",
+      "purpose": "誰が何のために使い、どの操作ができればよいかを決める。既存の Editor や表示の切り替えで足りない理由と、扱わないことも書く。",
+      "after": [
+        "process"
+      ],
+      "deliverables": [
+        "purpose-note",
+        "capability-matrix"
+      ],
+      "acceptance": [
+        "purpose.users",
+        "purpose.reason",
+        "purpose.capabilities",
+        "purpose.approved"
+      ]
+    },
+    {
+      "id": "format",
+      "name": "データ形式",
+      "purpose": "保存するデータの形（形式の名前と版・値・ID・上限・不変条件）を決め、見本のデータで検証できるようにする。",
+      "after": [
+        "purpose"
+      ],
+      "deliverables": [
+        "format-spec"
+      ],
+      "acceptance": [
+        "format.complete",
+        "format.validated",
+        "format.approved"
+      ]
+    },
+    {
+      "id": "commands",
+      "name": "操作と履歴",
+      "purpose": "データを変える操作を一件ずつ決める。人の操作と外からの提案が同じ操作を通り、Undo の単位と拒否の条件が決まっている。",
+      "after": [
+        "format"
+      ],
+      "deliverables": [
+        "command-table"
+      ],
+      "acceptance": [
+        "commands.trace",
+        "commands.safe",
+        "commands.ai",
+        "commands.approved"
+      ]
+    },
+    {
+      "id": "screen",
+      "name": "画面と入力",
+      "purpose": "画面・キーボード・狭い画面・読み取り専用のときの振る舞いを決める。",
+      "after": [
+        "commands"
+      ],
+      "deliverables": [
+        "screen-design"
+      ],
+      "acceptance": [
+        "screen.trace",
+        "screen.inputs",
+        "screen.approved"
+      ]
+    },
+    {
+      "id": "c2",
+      "name": "C2 時間表現と変換",
+      "purpose": "Video と Animation が共有する時刻の変換を統合する。",
+      "after": [
+        "format"
+      ],
+      "deliverables": [
+        "time-conversions",
+        "time-conversion-tests",
+        "time-conversion-evidence"
+      ],
+      "acceptance": [
+        "c2.code-gates",
+        "c2.check-1",
+        "c2.review"
+      ]
+    },
+    {
+      "id": "c1",
+      "name": "C1 Video v4 の固定版参照",
+      "purpose": "Animation clip の参照と旧 Video v3 の互換性を統合する。",
+      "after": [
+        "c2"
+      ],
+      "deliverables": [
+        "video-model",
+        "video-v3-compatibility",
+        "video-v4-model",
+        "video-core-entry",
+        "animation-source-ref-evidence"
+      ],
+      "acceptance": [
+        "c1.code-gates",
+        "c1.check-1",
+        "c1.review"
+      ]
+    },
+    {
+      "id": "b1",
+      "name": "B1 Audio の native model と PCM",
+      "purpose": "Audio と Video が共有する PCM の契約を統合する。",
+      "after": [
+        "process"
+      ],
+      "deliverables": [
+        "audio-native-model",
+        "shared-pcm",
+        "audio-model-evidence"
+      ],
+      "acceptance": [
+        "b1.code-gates",
+        "b1.check-1",
+        "b1.review"
+      ]
+    },
+    {
+      "id": "a1",
+      "name": "A1 実メディアの読み取り",
+      "purpose": "実メディアの probe・decode・seek を統合する。",
+      "after": [
+        "process"
+      ],
+      "deliverables": [
+        "video-media-reader",
+        "video-media-reader-tests",
+        "host-media-import",
+        "host-mp4-probe",
+        "host-media-probe",
+        "host-media-reader",
+        "media-reader-evidence"
+      ],
+      "acceptance": [
+        "a1.code-gates",
+        "a1.check-1",
+        "a1.review"
+      ]
+    },
+    {
+      "id": "a4",
+      "name": "A4 マルチトラック編集と mix",
+      "purpose": "Video の複数トラック編集と PCM mix を統合する。",
+      "after": [
+        "a1",
+        "b1",
+        "c1"
+      ],
+      "deliverables": [
+        "timeline-commands",
+        "video-edit-commands",
+        "timeline-mix",
+        "timeline-mix-evidence"
+      ],
+      "acceptance": [
+        "a4.code-gates",
+        "a4.check-1",
+        "a4.review"
+      ]
+    },
+    {
+      "id": "a2",
+      "name": "A2 WebM の書き手",
+      "purpose": "WebM/Opus の多重化と出力長の境界を統合する。",
+      "after": [
+        "process"
+      ],
+      "deliverables": [
+        "webm-writer",
+        "webm-writer-evidence"
+      ],
+      "acceptance": [
+        "a2.code-gates",
+        "a2.check-1",
+        "a2.check-2",
+        "a2.check-3",
+        "a2.review"
+      ]
+    },
+    {
+      "id": "e1-implementation",
+      "name": "E1 素材 port の実装",
+      "purpose": "合意した port を OEP の公開 API と参照 Host で実装する。",
+      "after": [
+        "e1-contract"
+      ],
+      "deliverables": [
+        "asset-port-api",
+        "asset-port-entry",
+        "asset-port-playground",
+        "asset-port-evidence"
+      ],
+      "acceptance": [
+        "e1-implementation.code-gates",
+        "e1-implementation.check-1",
+        "e1-implementation.review"
+      ]
+    },
+    {
+      "id": "c3",
+      "name": "C3 Animation の直接評価",
+      "purpose": "固定版と素材を照合し、同じ evaluator で Animation を出力する。",
+      "after": [
+        "e1-implementation",
+        "c1",
+        "c2"
+      ],
+      "deliverables": [
+        "video-animation-evaluator",
+        "animation-evaluation-evidence"
+      ],
+      "acceptance": [
+        "c3.code-gates",
+        "c3.check-1",
+        "c3.review"
+      ]
+    },
+    {
+      "id": "a5",
+      "name": "A5 出力と C5 の独立検証",
+      "purpose": "出力の処理と、独立した検証の受入を統合する。",
+      "after": [
+        "c3",
+        "a2",
+        "a4",
+        "e1-implementation"
+      ],
+      "deliverables": [
+        "film-output-port",
+        "film-output-checks",
+        "film-export-receipt"
+      ],
+      "acceptance": [
+        "a5.code-gates",
+        "a5.check-1",
+        "a5.check-2",
+        "a5.check-3",
+        "a5.review"
+      ]
+    },
+    {
+      "id": "build",
+      "name": "OEP 統合版の確認",
+      "purpose": "段 PR を取り込んだ OEP 統合版の取り込み履歴と機械検査の結果を確認する。",
+      "after": [
+        "a5",
+        "screen"
+      ],
+      "deliverables": [
+        "film-integration-record"
+      ],
+      "acceptance": [
+        "build.gates",
+        "build.film-integration",
+        "build.approved"
+      ]
+    },
+    {
+      "id": "verify",
+      "name": "検証",
+      "purpose": "代表操作・操作・不変条件・上限・能力ごとに試験を対応させ、結果を「通った・落ちた・未実施」で残す。",
+      "after": [
+        "build"
+      ],
+      "deliverables": [
+        "test-trace"
+      ],
+      "acceptance": [
+        "verify.trace",
+        "verify.results",
+        "verify.film-ledger",
+        "verify.approved"
+      ]
+    },
+    {
+      "id": "register",
+      "name": "製品への登録",
+      "purpose": "受入を終えた能力を製品に登録する範囲を決める。",
+      "after": [
+        "verify"
+      ],
+      "deliverables": [
+        "film-registration-record"
+      ],
+      "acceptance": [
+        "register.film-evidence",
+        "register.film-approved"
+      ]
+    },
+    {
+      "id": "package",
+      "name": "配布と取り込み",
+      "purpose": "package を作り、運用者が中身と版を確かめて Host に登録し、Host の成果物から開いて編集・保存・再読込できることを確かめる。",
+      "after": [
+        "register"
+      ],
+      "deliverables": [
+        "release-record"
+      ],
+      "acceptance": [
+        "package.trace",
+        "package.pin",
+        "package.film-host",
+        "package.approved",
+        "package.film-approval"
+      ]
+    },
+    {
+      "id": "learning",
+      "name": "学び",
+      "purpose": "作って使ってわかったこと、次の版や定義・テンプレートへの直しを残す。",
+      "after": [
+        "package"
+      ],
+      "deliverables": [
+        "learning-notes"
+      ],
+      "acceptance": [
+        "learning.complete",
+        "learning.approved"
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "id": "decide",
+      "name": "決める",
+      "icon": "target",
+      "phases": [
+        "process",
+        "a6a",
+        "e1-contract",
+        "purpose",
+        "format",
+        "commands",
+        "screen"
+      ]
+    },
+    {
+      "id": "make",
+      "name": "能力を統合して確かめる",
+      "icon": "hammer",
+      "phases": [
+        "c2",
+        "c1",
+        "b1",
+        "a1",
+        "a4",
+        "a2",
+        "e1-implementation",
+        "c3",
+        "a5",
+        "build",
+        "verify",
+        "register"
+      ]
+    },
+    {
+      "id": "deliver",
+      "name": "届ける",
+      "icon": "package",
+      "phases": [
+        "package",
+        "learning"
+      ]
+    }
+  ],
+  "deliverables": [
+    {
+      "id": "process-map",
+      "name": "工程の表",
+      "form": "図",
+      "outline": [
+        {
+          "heading": "工程",
+          "describe": "名前・目的・先に終える工程。省く工程は理由"
+        },
+        {
+          "heading": "確かめる人",
+          "describe": "工程ごとに、人が承認するか AI が検査するか"
+        },
+        {
+          "heading": "外へ出すもの",
+          "describe": "Editor のリポジトリ、配布する package、取り込む Host と、その確認の仕方"
+        }
+      ]
+    },
+    {
+      "id": "purpose-note",
+      "name": "目的と代表操作",
+      "form": "文書",
+      "outline": [
+        {
+          "heading": "利用者",
+          "describe": "使う人と、その人が達成したいこと",
+          "item": "user"
+        },
+        {
+          "heading": "代表操作",
+          "describe": "正常な操作と、拒否する操作。それぞれ一件ずつ、誰の操作か（利用者）と、結果がどうなるか",
+          "item": "operation"
+        },
+        {
+          "heading": "新しい Editor が要る理由",
+          "describe": "既存の Editor・既存の形式の別の見せ方では足りない理由"
+        },
+        {
+          "heading": "扱わないこと",
+          "describe": "この Editor では扱わず、Host や別の道具に残すもの",
+          "item": "exclude"
+        }
+      ]
+    },
+    {
+      "id": "capability-matrix",
+      "name": "能力の表",
+      "form": "表",
+      "outline": [
+        {
+          "heading": "能力",
+          "describe": "表示・編集・Undo・保存・取り込みと書き出し・操作提案・共同編集など、一件ずつ「対応する／しない」と範囲・上限。しないものは入口をどう止めるか",
+          "item": "capability"
+        }
+      ],
+      "view": {
+        "as": "table",
+        "items": "capability",
+        "columns": [
+          "対応",
+          "範囲・上限",
+          "しない理由・止め方"
+        ]
+      },
+      "uses": [
+        "purpose-note"
+      ]
+    },
+    {
+      "id": "format-spec",
+      "name": "データ形式の仕様",
+      "form": "表",
+      "outline": [
+        {
+          "heading": "形式の名前と版",
+          "describe": "ファイル自身から形式がわかる名前（artifactKind など）と schema の版。古い版・新しすぎる版の扱い"
+        },
+        {
+          "heading": "保存する値",
+          "describe": "値ごとに、型・単位・必須か・ID の作り方と再利用しない決まり",
+          "item": "field"
+        },
+        {
+          "heading": "上限",
+          "describe": "要素の数・文字数・深さ・バイト数など。超えたら全体を拒否する",
+          "item": "limit"
+        },
+        {
+          "heading": "不変条件",
+          "describe": "必ず守ること（参照の切れ・重複・循環の禁止など）と、破れた入力の扱い",
+          "item": "invariant"
+        },
+        {
+          "heading": "保存しないもの",
+          "describe": "選択・表示の位置・開いている panel など、版に入れない表示の状態"
+        },
+        {
+          "heading": "見本のデータ",
+          "describe": "検証を通る最小の見本と、拒否される見本"
+        }
+      ]
+    },
+    {
+      "id": "command-table",
+      "name": "操作の表",
+      "form": "表",
+      "outline": [
+        {
+          "heading": "編集の操作",
+          "describe": "操作ごとに、もとになる代表操作、変える値、1 回の Undo になる単位、拒否する条件と拒否したとき何も変えないこと、外からの提案に出すか",
+          "item": "command"
+        }
+      ],
+      "view": {
+        "as": "table",
+        "items": "command",
+        "columns": [
+          "変える値",
+          "Undo の単位",
+          "拒否の条件",
+          "提案に出すか"
+        ]
+      },
+      "uses": [
+        "purpose-note",
+        "format-spec"
+      ]
+    },
+    {
+      "id": "screen-design",
+      "name": "画面の設計",
+      "form": "画面",
+      "outline": [
+        {
+          "heading": "画面",
+          "describe": "画面や状態ごとに、何が見え、どの操作が呼べるか。キーボード・日本語入力（IME）・狭い画面・読み取り専用のときの振る舞い",
+          "item": "screen"
+        }
+      ],
+      "uses": [
+        "purpose-note",
+        "command-table"
+      ]
+    },
+    {
+      "id": "test-trace",
+      "name": "試験の対応表",
+      "form": "表",
+      "outline": [
+        {
+          "heading": "試験",
+          "describe": "試験ごとに、確かめる代表操作・操作・不変条件・上限・能力・画面、方法（単体・ブラウザ・手で）、結果（通った・落ちた・未実施）と環境。未実施は理由",
+          "item": "test"
+        }
+      ],
+      "view": {
+        "as": "table",
+        "items": "test",
+        "columns": [
+          "方法",
+          "結果",
+          "環境",
+          "未実施の理由"
+        ]
+      },
+      "uses": [
+        "capability-matrix",
+        "format-spec",
+        "command-table",
+        "screen-design"
+      ]
+    },
+    {
+      "id": "release-record",
+      "name": "配布と取り込みの記録",
+      "form": "表",
+      "outline": [
+        {
+          "heading": "配布版",
+          "describe": "Editor の ID・版・hash、もとにした commit、ライセンスと通知",
+          "item": "release"
+        },
+        {
+          "heading": "取り込みの確認",
+          "describe": "どの Host のどの成果物で、開く・編集・保存・再読込・読み取り専用を確かめたか。配布版の pin を運用者が自分で確かめたこと",
+          "item": "host-check"
+        }
+      ],
+      "uses": [
+        "film-integration-record",
+        "test-trace",
+        "film-registration-record"
+      ]
+    },
+    {
+      "id": "learning-notes",
+      "name": "学び",
+      "form": "表",
+      "outline": [
+        {
+          "heading": "学び",
+          "describe": "わかったことと、次にどこを直すか（Editor・テンプレート・Host・この定義）",
+          "item": "learning"
+        }
+      ],
+      "view": {
+        "as": "table",
+        "items": "learning",
+        "columns": [
+          "わかったこと",
+          "直す先",
+          "次の一手"
+        ]
+      },
+      "uses": [
+        "release-record"
+      ]
+    },
+    {
+      "id": "mp4-device-evidence",
+      "name": "MP4の実機結果表",
+      "form": "表",
+      "outline": [
+        {
+          "heading": "検証対象",
+          "describe": "対象の版・事例・環境"
+        },
+        {
+          "heading": "証拠と結果",
+          "describe": "固定版から参照できる証拠、判定と理由"
+        }
+      ]
+    },
+    {
+      "id": "asset-port-contract",
+      "name": "素材 port の契約表",
+      "form": "表",
+      "outline": [
+        {
+          "heading": "検証対象",
+          "describe": "対象の版・事例・環境"
+        },
+        {
+          "heading": "証拠と結果",
+          "describe": "固定版から参照できる証拠、判定と理由"
+        }
+      ]
+    },
+    {
+      "id": "time-conversion-evidence",
+      "name": "時刻変換の実装と試験表",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "変更と版",
+          "describe": "対象の版・事例・環境"
+        },
+        {
+          "heading": "証拠と結果",
+          "describe": "固定版から参照できる証拠、判定と理由"
+        }
+      ]
+    },
+    {
+      "id": "animation-source-ref-evidence",
+      "name": "固定版参照と移行の試験表",
+      "form": "表",
+      "outline": [
+        {
+          "heading": "検証対象",
+          "describe": "対象の版・事例・環境"
+        },
+        {
+          "heading": "証拠と結果",
+          "describe": "固定版から参照できる証拠、判定と理由"
+        }
+      ]
+    },
+    {
+      "id": "audio-model-evidence",
+      "name": "Audio モデルと PCM の試験表",
+      "form": "表",
+      "outline": [
+        {
+          "heading": "検証対象",
+          "describe": "対象の版・事例・環境"
+        },
+        {
+          "heading": "証拠と結果",
+          "describe": "固定版から参照できる証拠、判定と理由"
+        }
+      ]
+    },
+    {
+      "id": "media-reader-evidence",
+      "name": "読取りと seek の試験表",
+      "form": "表",
+      "outline": [
+        {
+          "heading": "検証対象",
+          "describe": "対象の版・事例・環境"
+        },
+        {
+          "heading": "証拠と結果",
+          "describe": "固定版から参照できる証拠、判定と理由"
+        }
+      ]
+    },
+    {
+      "id": "timeline-mix-evidence",
+      "name": "編集と mix の試験表",
+      "form": "表",
+      "outline": [
+        {
+          "heading": "検証対象",
+          "describe": "対象の版・事例・環境"
+        },
+        {
+          "heading": "証拠と結果",
+          "describe": "固定版から参照できる証拠、判定と理由"
+        }
+      ]
+    },
+    {
+      "id": "webm-writer-evidence",
+      "name": "WebM 書き手の検証台帳",
+      "form": "表",
+      "outline": [
+        {
+          "heading": "検証対象",
+          "describe": "対象の版・事例・環境"
+        },
+        {
+          "heading": "証拠と結果",
+          "describe": "固定版から参照できる証拠、判定と理由"
+        }
+      ]
+    },
+    {
+      "id": "asset-port-evidence",
+      "name": "素材 port の Host 間試験表",
+      "form": "表",
+      "outline": [
+        {
+          "heading": "検証対象",
+          "describe": "対象の版・事例・環境"
+        },
+        {
+          "heading": "証拠と結果",
+          "describe": "固定版から参照できる証拠、判定と理由"
+        }
+      ]
+    },
+    {
+      "id": "animation-evaluation-evidence",
+      "name": "Animation 評価と依存照合の試験表",
+      "form": "表",
+      "outline": [
+        {
+          "heading": "検証対象",
+          "describe": "対象の版・事例・環境"
+        },
+        {
+          "heading": "証拠と結果",
+          "describe": "固定版から参照できる証拠、判定と理由"
+        }
+      ]
+    },
+    {
+      "id": "film-export-receipt",
+      "name": "実出力と C5 の独立検証表",
+      "form": "表",
+      "outline": [
+        {
+          "heading": "検証対象",
+          "describe": "対象の版・事例・環境"
+        },
+        {
+          "heading": "証拠と結果",
+          "describe": "固定版から参照できる証拠、判定と理由"
+        }
+      ]
+    },
+    {
+      "id": "film-registration-record",
+      "name": "能力ごとの登録記録",
+      "form": "表",
+      "outline": [
+        {
+          "heading": "対象と証拠",
+          "describe": "能力の名前、受け入れた範囲と実装の版、必須条件・能力固有の条件、検証の証拠"
+        },
+        {
+          "heading": "登録の判断",
+          "describe": "登録・保留と理由、承認者、登録した版、通常ビルドでの有効範囲"
+        }
+      ],
+      "uses": [
+        "film-integration-record",
+        "test-trace"
+      ]
+    },
+    {
+      "id": "time-conversions",
+      "name": "時間変換",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "time-conversion-tests",
+      "name": "時間変換の単体試験",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "video-model",
+      "name": "Video モデル",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "video-v3-compatibility",
+      "name": "Video v3 の互換読取り",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "video-v4-model",
+      "name": "Video v4 のモデルと移行",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "video-core-entry",
+      "name": "Video Core の共通公開口",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "audio-native-model",
+      "name": "Audio の native model・command と試験",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "shared-pcm",
+      "name": "共有 PCM 契約と実装",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "video-media-reader",
+      "name": "Video の媒体読取り",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "video-media-reader-tests",
+      "name": "Video の媒体読取りの単体試験",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "host-media-import",
+      "name": "Host の読取り入口",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "host-mp4-probe",
+      "name": "Host の MP4 probe",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "host-media-probe",
+      "name": "Host の file-source probe",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "host-media-reader",
+      "name": "Host の新しい読取り・seek と fixture",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "timeline-commands",
+      "name": "Video のタイムライン編集コマンド",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "video-edit-commands",
+      "name": "Video の編集コマンド",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "timeline-mix",
+      "name": "共有 PCM を使う Video 編集・mix と試験",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "webm-writer",
+      "name": "WebM 書き手と単体試験",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "asset-port-api",
+      "name": "素材 port の公開 API と独立 Host の試験",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "asset-port-entry",
+      "name": "素材 port の公開口",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "asset-port-playground",
+      "name": "Playground の参照 Host と試験",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "video-animation-evaluator",
+      "name": "Video の Animation 評価と closure 照合",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "film-output-port",
+      "name": "Video の出力 port と単体試験",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "film-output-checks",
+      "name": "実出力を読む独立した C5 の検証",
+      "form": "コード",
+      "outline": [
+        {
+          "heading": "実装",
+          "describe": "対象のコードと取り込み候補の版"
+        }
+      ]
+    },
+    {
+      "id": "film-integration-record",
+      "name": "OEP 統合版の確認記録",
+      "form": "表",
+      "outline": [
+        {
+          "heading": "取り込み履歴",
+          "describe": "段 PR、取り込み順、統合版と比較元"
+        },
+        {
+          "heading": "検査結果",
+          "describe": "統合版の依存導入・型検査・lint・単体試験の結果と実施環境"
+        }
+      ],
+      "uses": [
+        "time-conversions",
+        "time-conversion-tests",
+        "video-model",
+        "video-v3-compatibility",
+        "video-v4-model",
+        "video-core-entry",
+        "audio-native-model",
+        "shared-pcm",
+        "video-media-reader",
+        "video-media-reader-tests",
+        "host-media-import",
+        "host-mp4-probe",
+        "host-media-probe",
+        "host-media-reader",
+        "timeline-commands",
+        "video-edit-commands",
+        "timeline-mix",
+        "webm-writer",
+        "asset-port-api",
+        "asset-port-entry",
+        "asset-port-playground",
+        "video-animation-evaluator",
+        "film-output-port",
+        "film-output-checks"
+      ]
+    }
+  ],
+  "items": [
+    {
+      "id": "user",
+      "name": "利用者",
+      "idForm": "UR-{nn}"
+    },
+    {
+      "id": "operation",
+      "name": "代表操作",
+      "idForm": "OP-{nn}"
+    },
+    {
+      "id": "exclude",
+      "name": "扱わないこと",
+      "idForm": "EX-{nn}"
+    },
+    {
+      "id": "capability",
+      "name": "能力",
+      "idForm": "CA-{nn}"
+    },
+    {
+      "id": "field",
+      "name": "保存する値",
+      "idForm": "FD-{nn}"
+    },
+    {
+      "id": "limit",
+      "name": "上限",
+      "idForm": "LM-{nn}"
+    },
+    {
+      "id": "invariant",
+      "name": "不変条件",
+      "idForm": "IV-{nn}"
+    },
+    {
+      "id": "command",
+      "name": "編集の操作",
+      "idForm": "CM-{nn}"
+    },
+    {
+      "id": "screen",
+      "name": "画面",
+      "idForm": "SC-{nn}"
+    },
+    {
+      "id": "test",
+      "name": "試験",
+      "idForm": "TS-{nnn}"
+    },
+    {
+      "id": "release",
+      "name": "配布版",
+      "idForm": "RL-{nn}"
+    },
+    {
+      "id": "host-check",
+      "name": "取り込みの確認",
+      "idForm": "HC-{nn}"
+    },
+    {
+      "id": "learning",
+      "name": "学び",
+      "idForm": "LE-{nn}"
+    }
+  ],
+  "rules": [
+    {
+      "id": "operation-cites-user",
+      "type": "cites",
+      "from": "operation",
+      "to": [
+        "user"
+      ],
+      "min": 1
+    },
+    {
+      "id": "capability-cites-operation",
+      "type": "cites",
+      "from": "capability",
+      "to": [
+        "operation"
+      ],
+      "min": 0
+    },
+    {
+      "id": "limit-cites-field",
+      "type": "cites",
+      "from": "limit",
+      "to": [
+        "field"
+      ],
+      "min": 1
+    },
+    {
+      "id": "invariant-cites-field",
+      "type": "cites",
+      "from": "invariant",
+      "to": [
+        "field"
+      ],
+      "min": 1
+    },
+    {
+      "id": "command-cites-operation",
+      "type": "cites",
+      "from": "command",
+      "to": [
+        "operation"
+      ],
+      "min": 1
+    },
+    {
+      "id": "command-cites-field",
+      "type": "cites",
+      "from": "command",
+      "to": [
+        "field",
+        "invariant"
+      ],
+      "min": 0
+    },
+    {
+      "id": "screen-cites-operation",
+      "type": "cites",
+      "from": "screen",
+      "to": [
+        "operation",
+        "command"
+      ],
+      "min": 1
+    },
+    {
+      "id": "test-cites-target",
+      "type": "cites",
+      "from": "test",
+      "to": [
+        "operation",
+        "command",
+        "invariant",
+        "limit",
+        "capability",
+        "screen"
+      ],
+      "min": 1
+    },
+    {
+      "id": "host-check-cites-release",
+      "type": "cites",
+      "from": "host-check",
+      "to": [
+        "release"
+      ],
+      "min": 1
+    },
+    {
+      "id": "host-check-cites-operation",
+      "type": "cites",
+      "from": "host-check",
+      "to": [
+        "operation"
+      ],
+      "min": 1
+    },
+    {
+      "id": "learning-cites",
+      "type": "cites",
+      "from": "learning",
+      "to": [
+        "operation",
+        "command",
+        "capability",
+        "test",
+        "host-check"
+      ],
+      "min": 0
+    },
+    {
+      "id": "operation-covered-by-command",
+      "type": "covered",
+      "of": "operation",
+      "by": [
+        "command"
+      ],
+      "exempt": true
+    },
+    {
+      "id": "operation-covered-by-test",
+      "type": "covered",
+      "of": "operation",
+      "by": [
+        "test"
+      ]
+    },
+    {
+      "id": "command-covered-by-test",
+      "type": "covered",
+      "of": "command",
+      "by": [
+        "test"
+      ]
+    },
+    {
+      "id": "invariant-covered-by-test",
+      "type": "covered",
+      "of": "invariant",
+      "by": [
+        "test"
+      ]
+    },
+    {
+      "id": "limit-covered-by-test",
+      "type": "covered",
+      "of": "limit",
+      "by": [
+        "test"
+      ],
+      "exempt": true
+    },
+    {
+      "id": "capability-covered-by-test",
+      "type": "covered",
+      "of": "capability",
+      "by": [
+        "test"
+      ],
+      "exempt": true
+    },
+    {
+      "id": "release-covered-by-host-check",
+      "type": "covered",
+      "of": "release",
+      "by": [
+        "host-check"
+      ],
+      "exempt": true
+    }
+  ],
+  "acceptance": [
+    {
+      "id": "process.complete",
+      "text": "【工程案の確認】どの工程にも、成果物と達成条件と確かめる人がある。",
+      "checkedBy": "AI",
+      "target": "process-map"
+    },
+    {
+      "id": "process.approved",
+      "text": "【工程案の承認】人が全体を読み、この進め方で始めると承認している。",
+      "checkedBy": "人",
+      "target": "process-map"
+    },
+    {
+      "id": "purpose.users",
+      "text": "【設計の採用に向けた検査】どの代表操作も利用者に結び付き、正常な操作と拒否する操作の両方がある。",
+      "checkedBy": "AI",
+      "target": "purpose-note",
+      "rules": [
+        "operation-cites-user"
+      ]
+    },
+    {
+      "id": "purpose.reason",
+      "text": "【設計の採用に向けた検査】既存の Editor で足りない理由と、扱わないことが具体的に書かれている。",
+      "checkedBy": "AI",
+      "target": "purpose-note"
+    },
+    {
+      "id": "purpose.capabilities",
+      "text": "【設計の採用に向けた検査】能力ごとに対応するかしないかと範囲が決まり、しない能力の入口の止め方がある。",
+      "checkedBy": "AI",
+      "target": "capability-matrix"
+    },
+    {
+      "id": "purpose.approved",
+      "text": "【設計の採用】人が目的・代表操作・能力の範囲を読み、この範囲で作ると承認している。",
+      "checkedBy": "人",
+      "target": "capability-matrix"
+    },
+    {
+      "id": "format.complete",
+      "text": "【設計の採用に向けた検査】上限と不変条件が、どれも保存する値に結び付いている。",
+      "checkedBy": "AI",
+      "target": "format-spec",
+      "rules": [
+        "limit-cites-field",
+        "invariant-cites-field"
+      ]
+    },
+    {
+      "id": "format.validated",
+      "text": "【設計の採用に向けた検査】見本のデータが検証を通り、拒否される見本が理由付きで拒否される。形式の名前と版をファイルが持つ。",
+      "checkedBy": "AI",
+      "target": "format-spec"
+    },
+    {
+      "id": "format.approved",
+      "text": "【設計の採用】人が形式と上限を読み、保存した後に変えにくいことを理解したうえで承認している。",
+      "checkedBy": "人",
+      "target": "format-spec"
+    },
+    {
+      "id": "commands.trace",
+      "text": "【設計の採用に向けた検査】どの操作も代表操作に結び付き、データを変える代表操作にはそれを実現する操作がある。",
+      "checkedBy": "AI",
+      "target": "command-table",
+      "rules": [
+        "command-cites-operation",
+        "operation-covered-by-command"
+      ]
+    },
+    {
+      "id": "commands.safe",
+      "text": "【設計の採用に向けた検査】どの操作も、拒否したときと取り消したときに内容と履歴を変えないことが書かれている。",
+      "checkedBy": "AI",
+      "target": "command-table"
+    },
+    {
+      "id": "commands.ai",
+      "text": "【設計の採用に向けた検査】AI が成果物を作り、直すのに要る編集（項目を足す・消す・値を変える・まとめて変える）が、Host に出す操作として操作の表にそろっている。入力の上限は成果物の大きさに足り、出さない編集には理由が書かれている。",
+      "checkedBy": "AI",
+      "target": "command-table"
+    },
+    {
+      "id": "commands.approved",
+      "text": "【設計の採用】人が操作の表を読み、Undo の単位と拒否の条件を承認している。",
+      "checkedBy": "人",
+      "target": "command-table"
+    },
+    {
+      "id": "screen.trace",
+      "text": "【設計の採用に向けた検査】どの画面も、呼べる代表操作か編集の操作に結び付いている。",
+      "checkedBy": "AI",
+      "target": "screen-design",
+      "rules": [
+        "screen-cites-operation"
+      ]
+    },
+    {
+      "id": "screen.inputs",
+      "text": "【設計の採用に向けた検査】日本語入力の確定前に操作を実行しないこと、読み取り専用で編集の入口が止まること、狭い画面での配置が書かれている。",
+      "checkedBy": "AI",
+      "target": "screen-design"
+    },
+    {
+      "id": "screen.approved",
+      "text": "【設計の採用】人が画面の絵か試作を見て、承認している。",
+      "checkedBy": "人",
+      "target": "screen-design"
+    },
+    {
+      "id": "build.gates",
+      "text": "【実装の受入に向けた検査】同じ OEP 統合版で依存導入、型検査、lint、単体試験が通り、比較元と実施環境が記録されている。差分の比較元には最初の段 PR の取り込み前の版を使い、今回の統合範囲をまとめて検査する。",
+      "checkedBy": "AI",
+      "target": "film-integration-record"
+    },
+    {
+      "id": "build.approved",
+      "text": "【実装の受入に向けた統合履歴の確認】人が段 PR の取り込み履歴、統合版の検査結果、課題を照合し、確認結果を記録する。正式な実装の受入は検証工程で判断する。",
+      "checkedBy": "人",
+      "target": "film-integration-record"
+    },
+    {
+      "id": "verify.trace",
+      "text": "【実装の受入に向けた検査】どの試験も確かめる対象に結び付き、代表操作・操作・不変条件のどれにも試験がある。",
+      "checkedBy": "AI",
+      "target": "test-trace",
+      "rules": [
+        "test-cites-target",
+        "operation-covered-by-test",
+        "command-covered-by-test",
+        "invariant-covered-by-test",
+        "limit-covered-by-test",
+        "capability-covered-by-test"
+      ]
+    },
+    {
+      "id": "verify.results",
+      "text": "【実装の受入に向けた検査】対応すると決めた範囲に「落ちた」も「未実施」も残っていない。残すなら、その範囲を対応済みと言わない。",
+      "checkedBy": "AI",
+      "target": "test-trace"
+    },
+    {
+      "id": "verify.approved",
+      "text": "【実装の受入】Ryo が能力ごとの正式受入 PR と対応する commit・必須条件・宣言した能力の条件・実測証拠・未実施の理由を読み、受け入れる実装の範囲と OEP main への取り込みを承認する。製品への登録と配布は、それぞれの承認記録を要する。",
+      "checkedBy": "人",
+      "target": "test-trace"
+    },
+    {
+      "id": "package.trace",
+      "text": "【配布の承認に向けた検査】どの取り込みの確認も配布版と代表操作に結び付き、どの配布版にも通った取り込みの確認がある。使わなかった版は、使わなかった理由を書いて除ける。",
+      "checkedBy": "AI",
+      "target": "release-record",
+      "rules": [
+        "host-check-cites-release",
+        "host-check-cites-operation",
+        "release-covered-by-host-check"
+      ]
+    },
+    {
+      "id": "package.pin",
+      "text": "【配布の承認に向けた確認】運用者が、受け取った package の版と hash を自分で確かめてから信頼に登録した。同梱の pin をそのまま信頼していない。",
+      "checkedBy": "人",
+      "target": "release-record"
+    },
+    {
+      "id": "package.approved",
+      "text": "【配布の承認に向けた取り込み確認】人が承認対象の候補版で、取り込み先 Host の成果物から Editor を開き、編集・保存・再読込できることを確かめる。",
+      "checkedBy": "人",
+      "target": "release-record"
+    },
+    {
+      "id": "learning.complete",
+      "text": "【振り返りの確認】学びごとに直す先と次の一手がある。",
+      "checkedBy": "AI",
+      "target": "learning-notes"
+    },
+    {
+      "id": "learning.approved",
+      "text": "【振り返りの確認】人が学びを読み、残すと承認している。",
+      "checkedBy": "人",
+      "target": "learning-notes"
+    },
+    {
+      "id": "a6a.check-1",
+      "text": "【実機の可否確認のみ】「事前通知と環境」重い実行の前に Ryo に知らせ、Ryo の Windows PC の Chrome で確認する。利用できる macOS の Chrome も対象とし、使えない環境は理由付きで NOT RUN とする。",
+      "checkedBy": "人",
+      "target": "mp4-device-evidence"
+    },
+    {
+      "id": "a6a.check-2",
+      "text": "【実機の可否確認のみ】「出力と判定」WebCodecs の H.264 と AAC を MP4 に多重化し、実 bytes で C5 の独立検証表を埋める。priming・padding・同期を測り、環境・設定・ハッシュ・PASS／FAIL／NOT RUN を記録する。",
+      "checkedBy": "AI",
+      "target": "mp4-device-evidence"
+    },
+    {
+      "id": "a6a.check-3",
+      "text": "【実機の可否確認のみ】「可否と配布条件」Ryo が実機の結果、ライセンスと配布条件を見て可否を判断する。結果にかかわらず製品コード・通常ビルド・能力登録は有効化せず、確認用 harness は製品に入れない。使えない場合は応募先か承認を経た native backend の判断に戻す。",
+      "checkedBy": "人",
+      "target": "mp4-device-evidence"
+    },
+    {
+      "id": "e1-contract.check-1",
+      "text": "【設計の採用に向けた検査】「範囲貸出と権限」共通契約 C4・C7 に従い、AS の識別子と SHA-256・byteLength・mediaType、入庫時の原本識別、範囲、実行 ID、期限、読取りごとの認可、途中失効と不一致時の拒否を型と正常・負例で定義する。OEP の公開 API と Host が所有する原本の置き場の責務を分ける。",
+      "checkedBy": "AI",
+      "target": "asset-port-contract"
+    },
+    {
+      "id": "e1-contract.check-2",
+      "text": "【設計の採用】「Host 側との合意」OEP と PaoBub の契約担当が固定版の契約を合意し、PaoBub 側の H1c はこの契約の受入後に開始する。H1c の実装は PaoBub が担う。",
+      "checkedBy": "人",
+      "target": "asset-port-contract"
+    },
+    {
+      "id": "c2.check-1",
+      "text": "【実装の受入に向けた検査】「座標系と境界」共通契約 C2 の座標系、原本 PTS と origin、半開区間、trim・rate の往復変換を試験する。有理数と 240000 tick の変換は厳密に行い、floor はフレーム評価だけに使う。格子外の編集境界と safe integer 超過を拒否し、24 fps／48 kHz、24000/1001 fps と 44.1 kHz の例で丸めや累積誤差がないことを示す。",
+      "checkedBy": "AI",
+      "target": "time-conversion-evidence"
+    },
+    {
+      "id": "c1.check-1",
+      "text": "【実装の受入に向けた検査】「参照と移行」Video v4 の SourceRef に artifact・version・contentHash・composition を保存し、旧 v3 の snapshot の bytes と hash を保って読める。認可された同一 hash の固定版があるときだけ明示移行し、固定版なし・権限なし・新しい版の自動採用を拒否する。移行の前後の画素一致と取消を試験する。",
+      "checkedBy": "AI",
+      "target": "animation-source-ref-evidence"
+    },
+    {
+      "id": "b1.check-1",
+      "text": "【実装の受入に向けた検査】「純粋 model と command」WAV の取込み、clip・trim・fade・gain/pan・stem・cue の各 command を純粋 model で試験し、整数 sample 境界以外の編集を拒否する。同じ PCM の契約を Audio と Video で使う。",
+      "checkedBy": "AI",
+      "target": "audio-model-evidence"
+    },
+    {
+      "id": "a1.check-1",
+      "text": "【実装の受入に向けた検査】「実ファイルと負例」WebM（VP8・Opus）と MP4（AVC・AAC）の実ファイルで probe・decode・seek を試験する。24 fps・48 kHz の fixture で全フレーム・全 sample を照合し、非ゼロ PTS・44.1 kHz・短尺を検証する。破損・切断・未対応入力を診断して拒否する。",
+      "checkedBy": "AI",
+      "target": "media-reader-evidence"
+    },
+    {
+      "id": "a4.check-1",
+      "text": "【実装の受入に向けた検査】「編集履歴と mix」既存 command の Undo/Redo と非交差 ripple を試験する。B1 と同じ PCM の契約で mix し、独立した数値の期待値と照合する。",
+      "checkedBy": "AI",
+      "target": "timeline-mix-evidence"
+    },
+    {
+      "id": "a2.check-1",
+      "text": "【実装の受入に向けた検査】「実 bytes と seek」自前の書き手で CodecDelay・SeekPreRoll・DiscardPadding・Cues を出力する。実 bytes を C5 の独立した parser・decoder で読み、seek からの再 decode が先頭からの decode と一致し、映像と音の同期が保たれることを確かめる。",
+      "checkedBy": "AI",
+      "target": "webm-writer-evidence"
+    },
+    {
+      "id": "a2.check-2",
+      "text": "【実装の受入に向けた検査】refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md の写しを refs/README.md に記載された SHA-256 と照合し、「Q2 の採用条件（2026-12-05、案B）」に従う。同節の「旧 16 行とその結果（基準 16/16 FAIL ほか）は保持し」を適用し、Issue #156 の旧 16 行の基準 FAIL をすべて保持する。G01〜G06（修復実験で PASS の G05・G06 を含む）は旧行を FAIL のまま「範囲外（Q2 で人が判断）」と注記し、各ケースの新しい拒否試験を別行に足す。G07〜G16 は新しい書き手で再試験し、結果を別行に記録する。WebM/Opus の出力全体を 48 kHz 換算で 960 サンプル以上とする。「20 ms は初期製品の出力の下限として選んだ値」で、Opus の最小フレーム長と区別する。959・960・961、44.1 kHz 入力を 48 kHz に変換した後の境界、長い出力に含む短い clip を試験する。WAV・MP4 はこの下限の適用範囲外とする。台帳にある他の FAIL・BLOCKED・NOT RUN と修復実験の判定は履歴として保持する。",
+      "checkedBy": "AI",
+      "target": "webm-writer-evidence"
+    },
+    {
+      "id": "a2.check-3",
+      "text": "【実装の受入に向けた検査】「予約前の拒否」範囲外の出力は予約前に断り、実行 ID・出力ファイル・partial・receipt を作らず、原本と native を変えない。予約後の失敗と取消は未受入の記録を残す。",
+      "checkedBy": "AI",
+      "target": "webm-writer-evidence"
+    },
+    {
+      "id": "e1-implementation.check-1",
+      "text": "【実装の受入に向けた検査】「範囲読みと失効」Playground の参照 Host と独立 Host で同じ試験を通す。大きな原本を全量で読まず、同じ原本・AS・権限・範囲・実行 ID・期限を照合する。照合不能、範囲外、hash 不一致、途中の権限失効では閉じる。",
+      "checkedBy": "AI",
+      "target": "asset-port-evidence"
+    },
+    {
+      "id": "c3.check-1",
+      "text": "【実装の受入に向けた検査】「依存の照合と画素一致」入れ子・素材・フォントを含む closure を固定し、欠落・一覧外・循環・権限失効・hash 不一致・非同期取得中の版変更を拒否する。text・image の対象で、Animation と同じ evaluator を使った preview と export の画素が一致する。",
+      "checkedBy": "AI",
+      "target": "animation-evaluation-evidence"
+    },
+    {
+      "id": "a5.check-1",
+      "text": "【実装の受入に向けた検査】「実 bytes と検証の独立性」検証の入力は実際に出力した bytes とし、書き出し側の writer・metadata 解釈・末尾処理の関数を使わず、期待値から末尾を作らない。C5 の形式別の行列で、独立した container parse・映像と音の decode・同期・seek 後の再 decode・一般プレイヤーを照合する。検証器ごとに実装・版・設定と結果を固定し、FFmpeg は検証だけに使い、既知の互換性 FAIL を他の列の PASS で消さない。",
+      "checkedBy": "AI",
+      "target": "film-export-receipt"
+    },
+    {
+      "id": "a5.check-2",
+      "text": "【実装の受入に向けた検査】「出力の品質」10 秒の fixture で全フレームの PTS・SDR の色と既知画素・音の priming/padding・先頭末尾の sample・flash/beep の AV 同期を照合し、開き直したときも同じ bytes を読める。",
+      "checkedBy": "AI",
+      "target": "film-export-receipt"
+    },
+    {
+      "id": "a5.check-3",
+      "text": "【実装の受入に向けた検査】「実行の記録と中断」実行 ID に入力 closure・目的・宛先・実行者・recipe・実 bytes の SHA-256・検証 receipt を結ぶ。encode／mux の故障注入、取消、権限失効、版変更、再開を試験し、失敗は未受入、同じ実行 ID の再送は同じ receipt になる。",
+      "checkedBy": "AI",
+      "target": "film-export-receipt"
+    },
+    {
+      "id": "process.film-sources",
+      "text": "【工程案の確認】共通契約の写し（refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md）、OEP 設計の写し（product/docs/film-production/README.md）、検証台帳の写し（product/docs/verification/issue-156/README.md）を、現行 main の refs/README.md に記録された各原本の SHA-256 と照合する。作業場所に main の枝名がない場合は、提示された main の版から記録と写しを読む。写しの SHA-256 が記録と一致することを原本との同一性の根拠とし、一致した資料で C1〜C7・Q1〜Q8、OEP の設計と検証台帳を確認する。product/ の変更は各単位の段 PR に限る。Q2 は採用済みの案 B として扱い、A2 の条件は共通契約の「Q2 の採用条件」節で照合する。",
+      "checkedBy": "AI",
+      "target": "process-map"
+    },
+    {
+      "id": "process.film-scope",
+      "text": "【工程案の確認】対象は経路 B の OEP 制作基盤。OWD の制作定義、PaoBub の Host 側の実装、本編制作と制作メーキングは別の担当に置く。作業単位・受入・承認には既存の Project の仕組みを使う。",
+      "checkedBy": "AI",
+      "target": "process-map"
+    },
+    {
+      "id": "build.film-integration",
+      "text": "【実装の受入に向けた検査】進め方の取り込み規則どおりに feat/film-production へ段 PR を取り込んだことを、取り込み履歴と対象 commit で照合する。作業単位ごとに変更範囲・試験結果・未実施の理由を対応付ける。",
+      "checkedBy": "AI",
+      "target": "film-integration-record"
+    },
+    {
+      "id": "verify.film-ledger",
+      "text": "【実装の受入に向けた検査】Issue #156 の旧条件の 16 件と元の判定を残す。既存の FAIL・BLOCKED・NOT RUN を根拠なしに PASS にせず、条件や環境を変えた場合は対応を付けて別の行にする。各証拠に commit・環境・対象・判定・理由を残し、旧 EP と現行 OEP の結果を混ぜず、映像と音の判定を個別に扱う。A5 の実 bytes の SHA-256 と独立した C5 の検証表を対応付ける。",
+      "checkedBy": "AI",
+      "target": "test-trace"
+    },
+    {
+      "id": "package.film-approval",
+      "text": "【配布の承認】運用者が配布候補の package の版、hash、公開 entrypoint、ライセンス・通知、O2 の登録記録との一致、取り込み先 PaoBub の pin と Host 確認結果を照合する。Ryo が OEP の配布対象・配布版・取り込み先を別途判断し、承認した版と範囲を記録する。",
+      "checkedBy": "人",
+      "target": "release-record"
+    },
+    {
+      "id": "package.film-host",
+      "text": "【配布の承認に向けた検査】Playground の参照 Host の試験と、固定版の package を取り込む PaoBub の試験を環境別に残す。PaoBub では E1 の素材と権限を通して、宣言した能力で開く・編集・保存・再読込し、出力を宣言した場合はその実 bytes と C5 の receipt を照合する。未実施の Host 確認は理由付きで記録する。",
+      "checkedBy": "AI",
+      "target": "release-record"
+    },
+    {
+      "id": "process.film-integration-order",
+      "text": "【取り込み規則】O1 に従い、feat/film-production への段 PR の取り込みは C2 → C1 → B1 → A1 → A4 → A2 → E1 実装 → C3 → A5 の順とする。作業着手は各工程の変更範囲・契約・入力に関する前提に従う。同じファイルの変更は所有単位にまとめるか、変更を直列にする。取り込み時に先行 PR を含む版で差分と試験を見直す。",
+      "checkedBy": "AI",
+      "target": "process-map"
+    },
+    {
+      "id": "process.film-start-a",
+      "text": "【着手の確認・Video】現行 main の product/docs/film-production/README.md §3 A・§5 を根拠にする。共通契約は refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md の写しを refs/README.md に記載された SHA-256 と照合する。A6a は「検証の harness だけ」を扱い、E1 契約とともに進め方の直後に並行で始める。A1 は「実メディアの probe・decode・seek」を担当し、video-core/src/media.ts と video-metadata/host-media の読み手、実メディアの fixture が対象。A2 は「新しい module、依存なし」の WebM 書き手が対象で、採用済みの 0003 Q2・Q4 に従う。A1 と A2 は変更範囲が異なり、進め方の受入後に互いを待たずに始められる。A4 は Video の timeline-commands.ts・commands.ts と mix を担当し、A1 の読取り、B1 の共有 PCM、C1 が統合した v4 を前提とする。A5 は新しい出力 port を担当し、A2 の書き手、A4 の mix、C3 の評価、E1 の素材貸出を入力とする。A1 の読み手は A4 を経由する着手条件に含まれる。",
+      "checkedBy": "AI",
+      "target": "process-map"
+    },
+    {
+      "id": "process.film-start-bc",
+      "text": "【着手の確認・Audio と Animation】現行 main の product/docs/film-production/README.md §3 B・C、§4・§5 を根拠にする。共通契約は refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md の写しを refs/README.md に記載された SHA-256 と照合する。B1 は「PCM の所有」に従って Audio の native model・command と video-core/src/pcm/* を担当し、0003 C2 の整数 sample 境界と既存 PCM 契約を入力に、進め方の受入後から始められる。C2 は video-core/src/time.ts への「変換の追加だけ」を担当し、目的と範囲から続くデータ形式と 0003 C2 の時間契約を入力とする。B1 と C2 は所有ファイルが異なる。C1 は「v4 の model と v3 からの移行」を video-core/src/model.ts・v3/・新規 v4/ で扱い、0003 C3 と C2 の時間変換を使う。C3 は「Animation と同じ evaluator を直接使う」ための Video 側の評価・closure 照合を担当し、C1 の固定版型、C2 の変換、E1 の素材取得を入力とする。",
+      "checkedBy": "AI",
+      "target": "process-map"
+    },
+    {
+      "id": "process.film-start-e",
+      "text": "【着手の確認・Host 契約】現行 main の product/docs/film-production/README.md §3 E・§4 を根拠にする。共通契約は refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md の写しを refs/README.md に記載された SHA-256 と照合する。E1 契約は「0003 C4・C7」を入力に AS の範囲貸出と権限の境界を定め、進め方の直後から始められる。E1 実装は採用した契約を入力に、OEP 側の素材 port 公開 API、Playground の参照 Host と独立 Host の試験を扱う。A2 の書き手や Video の読取り・編集と変更範囲が異なるため、取り込み順を待たずに始められる。PaoBub の H1c は E1 契約の採用を前提にする。",
+      "checkedBy": "AI",
+      "target": "process-map"
+    },
+    {
+      "id": "process.later-audio",
+      "text": "【範囲の確認・Audio】OEP 単体の Audio Editor の作り込み（B2 の波形編集、B3 の WAV・stem 出力と単体 Editor の登録）はこの Project では着手しない。B2 は B1 と E1 実装、B3 は B1 と A4 の受入が前提。B2・B3 の受入に加え、実 WAV の読取りと破損拒否、保存と再読込、E1 の素材権限、波形表示、宣言した mix の数値照合が単体 Editor の登録の前提。根拠は 現行 main の product/docs/film-production/README.md §3 B。",
+      "checkedBy": "AI",
+      "target": "process-map"
+    },
+    {
+      "id": "process.later-storyboard",
+      "text": "【範囲の確認・Storyboard】D1 の shot-list と D2 の Storyboard はこの Project では着手しない。D1 は OWD の ST・SC・DL の ID 契約の受入、D2 は ST の ID・順番・目標尺の正本である D1 の受入が前提。根拠は 現行 main の product/docs/film-production/README.md §3 D。",
+      "checkedBy": "AI",
+      "target": "process-map"
+    },
+    {
+      "id": "process.later-animatic",
+      "text": "【範囲の確認・Animatic】D3 はこの Project では着手しない。A3（A1 の受入後に別途進める AV clock のプレビュー）、A4、C1、E1 実装、D1 の受入を前提とする。根拠は 現行 main の product/docs/film-production/README.md §3 A・D。",
+      "checkedBy": "AI",
+      "target": "process-map"
+    },
+    {
+      "id": "process.later-collaboration",
+      "text": "【範囲の確認・共同編集】E2 はこの Project では着手しない。E1 実装と B1・D1・D2・D3・A4 の command 契約の受入を前提とし、宣言した操作だけを扱う。根拠は 現行 main の product/docs/film-production/README.md §3 E。",
+      "checkedBy": "AI",
+      "target": "process-map"
+    },
+    {
+      "id": "process.later-submission-mp4",
+      "text": "【範囲の確認・応募用 MP4 の正式出力】A6b はこの Project では着手しない。A6a の結果に基づく Ryo の可否判断で応募用の経路を採用し、A5 を受け入れた後に進める。A6b 自体の受入には実機での実出力、C5 の独立検証表と確定した応募規定に基づく検査が要る。根拠は 現行 main の product/docs/film-production/README.md §3 A。",
+      "checkedBy": "AI",
+      "target": "process-map"
+    },
+    {
+      "id": "register.film-evidence",
+      "text": "【製品への登録に向けた検査】O2 に従い、能力ごとに受入済み実装と必須条件・宣言した能力の条件を照合し、FAIL・BLOCKED・NOT RUN が残る範囲は無効のままとする。読み・再生は A1 と A3、編集は A4、Animation clip は C1〜C3、素材 port は E1 実装、WebM/Opus の出力は A5 の受入を対応付ける。A3 や今回着手しない単体 Audio、共同編集、応募用 MP4 に依存する範囲は別途の受入まで保留する。A6a の結果では能力を有効にしない。",
+      "checkedBy": "AI",
+      "target": "film-registration-record"
+    },
+    {
+      "id": "register.film-approved",
+      "text": "【製品への登録】Ryo が実装の受入記録と検査結果を確認し、通常ビルドで能力を有効化・登録する可否と範囲を一能力ずつ承認する。登録・保留の判断を版とともに記録し、承認した範囲だけを有効にする。",
+      "checkedBy": "人",
+      "target": "film-registration-record"
+    },
+    {
+      "id": "c2.review",
+      "text": "【実装の受入に向けた段 PR の確認】レビュー担当者が時間の正本と変換の責務を照合し、丸めを伴う境界処理がフレーム評価に限定されていることを確認し、取り込み候補の版と対象範囲を記録する。正式な実装の受入は検証工程で判断する。",
+      "checkedBy": "人",
+      "target": "time-conversion-evidence"
+    },
+    {
+      "id": "c1.review",
+      "text": "【実装の受入に向けた段 PR の確認】レビュー担当者が既存の v3 文書を保ったまま、認可された固定版への明示移行だけを許す範囲を確認し、取り込み候補の版と対象範囲を記録する。正式な実装の受入は検証工程で判断する。",
+      "checkedBy": "人",
+      "target": "animation-source-ref-evidence"
+    },
+    {
+      "id": "b1.review",
+      "text": "【実装の受入に向けた段 PR の確認】レビュー担当者がPCM の所有範囲と Video との共通契約、Audio の純粋 model として今回受け入れる範囲を確認し、取り込み候補の版と対象範囲を記録する。正式な実装の受入は検証工程で判断する。",
+      "checkedBy": "人",
+      "target": "audio-model-evidence"
+    },
+    {
+      "id": "a1.review",
+      "text": "【実装の受入に向けた段 PR の確認】レビュー担当者が宣言する読取りの形式と対象環境、破損・切断・未対応入力の扱いを確認し、取り込み候補の版と対象範囲を記録する。正式な実装の受入は検証工程で判断する。",
+      "checkedBy": "人",
+      "target": "media-reader-evidence"
+    },
+    {
+      "id": "a4.review",
+      "text": "【実装の受入に向けた段 PR の確認】レビュー担当者が編集コマンドの変更範囲と、既存の編集履歴および共有 PCM の扱いを確認し、取り込み候補の版と対象範囲を記録する。正式な実装の受入は検証工程で判断する。",
+      "checkedBy": "人",
+      "target": "timeline-mix-evidence"
+    },
+    {
+      "id": "a2.review",
+      "text": "【実装の受入に向けた段 PR の確認】レビュー担当者が旧台帳と新しい出力・拒否行の対照、実出力で確認した Cues・seek・AV 同期の証拠を確認し、取り込み候補の版と対象範囲を記録する。正式な実装の受入は検証工程で判断する。",
+      "checkedBy": "人",
+      "target": "webm-writer-evidence"
+    },
+    {
+      "id": "e1-implementation.review",
+      "text": "【実装の受入に向けた段 PR の確認】レビュー担当者が合意した API と両 Host の結果、途中失効を含む権限境界の扱いを確認し、取り込み候補の版と対象範囲を記録する。正式な実装の受入は検証工程で判断する。",
+      "checkedBy": "人",
+      "target": "asset-port-evidence"
+    },
+    {
+      "id": "c3.review",
+      "text": "【実装の受入に向けた段 PR の確認】レビュー担当者が固定版と依存の照合範囲、および preview と出力の画素一致を示した証拠を確認し、取り込み候補の版と対象範囲を記録する。正式な実装の受入は検証工程で判断する。",
+      "checkedBy": "人",
+      "target": "animation-evaluation-evidence"
+    },
+    {
+      "id": "a5.review",
+      "text": "【実装の受入に向けた段 PR の確認】レビュー担当者が実出力のハッシュと独立した C5 の検証表との対応、取消・失敗・再送の記録を確認し、取り込み候補の版と対象範囲を記録する。正式な実装の受入は検証工程で判断する。",
+      "checkedBy": "人",
+      "target": "film-export-receipt"
+    },
+    {
+      "id": "c2.code-gates",
+      "text": "【実装の受入に向けた検査】現行 main の product/docs/film-production/README.md §3 C・§5「変換の追加だけ」を根拠に、段 PR の変更が割り当て済みのコードと証拠の範囲内であることを照合する。OEP の依存導入、型検査、差分 lint、差分単体試験を段 PR の対象版で行い、版・比較元・結果を記録する。",
+      "checkedBy": "AI",
+      "target": "time-conversions"
+    },
+    {
+      "id": "c1.code-gates",
+      "text": "【実装の受入に向けた検査】現行 main の product/docs/film-production/README.md §3 C・§5「v4 の model と v3 からの移行」を根拠に、段 PR の変更が割り当て済みのコードと証拠の範囲内であることを照合する。OEP の依存導入、型検査、差分 lint、差分単体試験を段 PR の対象版で行い、版・比較元・結果を記録する。",
+      "checkedBy": "AI",
+      "target": "video-model"
+    },
+    {
+      "id": "b1.code-gates",
+      "text": "【実装の受入に向けた検査】現行 main の product/docs/film-production/README.md §3 B・§5「PCM の所有」を根拠に、段 PR の変更が割り当て済みのコードと証拠の範囲内であることを照合する。OEP の依存導入、型検査、差分 lint、差分単体試験を段 PR の対象版で行い、版・比較元・結果を記録する。",
+      "checkedBy": "AI",
+      "target": "audio-native-model"
+    },
+    {
+      "id": "a1.code-gates",
+      "text": "【実装の受入に向けた検査】現行 main の product/docs/film-production/README.md §3 A・§5「実メディアの probe・decode・seek」を根拠に、段 PR の変更が割り当て済みのコードと証拠の範囲内であることを照合する。OEP の依存導入、型検査、差分 lint、差分単体試験を段 PR の対象版で行い、版・比較元・結果を記録する。",
+      "checkedBy": "AI",
+      "target": "video-media-reader"
+    },
+    {
+      "id": "a4.code-gates",
+      "text": "【実装の受入に向けた検査】現行 main の product/docs/film-production/README.md §3 A・§5「multitrack 編集と mix」を根拠に、段 PR の変更が割り当て済みのコードと証拠の範囲内であることを照合する。OEP の依存導入、型検査、差分 lint、差分単体試験を段 PR の対象版で行い、版・比較元・結果を記録する。",
+      "checkedBy": "AI",
+      "target": "timeline-commands"
+    },
+    {
+      "id": "a2.code-gates",
+      "text": "【実装の受入に向けた検査】現行 main の product/docs/film-production/README.md §3 A・§5「新しい module、依存なし」を根拠に、段 PR の変更が割り当て済みのコードと証拠の範囲内であることを照合する。OEP の依存導入、型検査、差分 lint、差分単体試験を段 PR の対象版で行い、版・比較元・結果を記録する。",
+      "checkedBy": "AI",
+      "target": "webm-writer"
+    },
+    {
+      "id": "e1-implementation.code-gates",
+      "text": "【実装の受入に向けた検査】現行 main の product/docs/film-production/README.md §3 E・§4「素材の port」を根拠に、段 PR の変更が割り当て済みのコードと証拠の範囲内であることを照合する。OEP の依存導入、型検査、差分 lint、差分単体試験を段 PR の対象版で行い、版・比較元・結果を記録する。",
+      "checkedBy": "AI",
+      "target": "asset-port-api"
+    },
+    {
+      "id": "c3.code-gates",
+      "text": "【実装の受入に向けた検査】現行 main の product/docs/film-production/README.md §3 C「同じ evaluator を直接使う」を根拠に、段 PR の変更が割り当て済みのコードと証拠の範囲内であることを照合する。OEP の依存導入、型検査、差分 lint、差分単体試験を段 PR の対象版で行い、版・比較元・結果を記録する。",
+      "checkedBy": "AI",
+      "target": "video-animation-evaluator"
+    },
+    {
+      "id": "a5.code-gates",
+      "text": "【実装の受入に向けた検査】現行 main の product/docs/film-production/README.md §3 A・§5「出力の port（新しい module）」を根拠に、段 PR の変更が割り当て済みのコードと証拠の範囲内であることを照合する。OEP の依存導入、型検査、差分 lint、差分単体試験を段 PR の対象版で行い、版・比較元・結果を記録する。",
+      "checkedBy": "AI",
+      "target": "film-output-port"
+    },
+    {
+      "id": "process.film-code-ownership",
+      "text": "【工程案の確認・コード所有】現行 main の product/docs/film-production/README.md §3・§5 と照合する。C2・C1・B1・A1・A4・A2・E1 実装・C3・A5 の Thread ごとに、成果物の書き込み先がその単位のコード範囲に解決し、依存導入・型検査・lint・単体試験が自動で割り当てられていることを確認する。同じファイルに書き込める単位は一つとし、Video Core の commands.ts と timeline-commands.ts は A4、共有 pcm/ は B1、共通 index.ts は C1 とする。追加の共通変更は所有単位に依頼し、取り込みを直列にする。統合版の確認工程の書き込み先は統合の確認記録とし、製品コードの所有を重ねない。",
+      "checkedBy": "AI",
+      "target": "process-map"
+    }
+  ],
+  "gates": [
+    {
+      "name": "依存を入れる",
+      "run": "npm ci --no-audit --no-fund",
+      "limitSeconds": 600,
+      "phases": [
+        "format",
+        "build",
+        "verify",
+        "package"
+      ]
+    },
+    {
+      "name": "型の検査",
+      "run": "npm run check",
+      "limitSeconds": 300,
+      "phases": [
+        "build",
+        "verify",
+        "package"
+      ]
+    },
+    {
+      "name": "単体の試験",
+      "run": "npm test",
+      "limitSeconds": 600,
+      "phases": [
+        "format",
+        "build",
+        "verify",
+        "package"
+      ]
+    },
+    {
+      "name": "ビルド",
+      "run": "npm run build:extension",
+      "limitSeconds": 600,
+      "phases": [
+        "build",
+        "verify",
+        "package"
+      ]
+    },
+    {
+      "name": "package の検証",
+      "run": "npm run verify:package",
+      "limitSeconds": 300,
+      "phases": [
+        "build",
+        "verify",
+        "package"
+      ]
+    }
+  ],
+  "placements": [
+    {
+      "id": "template",
+      "name": "テンプレートから作る",
+      "text": "Editor のテンプレートから新しいリポジトリを作る。ゲートと置き場所は定義の既定のまま"
+    },
+    {
+      "id": "open-editor-platform",
+      "name": "Open Editor Platform に足す",
+      "text": "Open Editor Platform のリポジトリに、新しい Editor か機能を足す。ゲートは変わったところで絞った lint と単体の試験（scripts/gates/affected.mjs）と型の検査。コードは packages/ の下",
+      "gates": [
+        {
+          "name": "依存を入れる",
+          "run": "npm ci --no-audit --no-fund && npm run fonts:fetch",
+          "limitSeconds": 900,
+          "phases": [
+            "format",
+            "build",
+            "verify",
+            "package"
+          ]
+        },
+        {
+          "name": "型の検査",
+          "run": "npm run typecheck",
+          "limitSeconds": 600,
+          "phases": [
+            "build",
+            "verify",
+            "package"
+          ]
+        },
+        {
+          "name": "lint",
+          "run": "node scripts/gates/affected.mjs lint",
+          "limitSeconds": 300,
+          "phases": [
+            "build",
+            "verify",
+            "package"
+          ]
+        },
+        {
+          "name": "単体の試験",
+          "run": "node scripts/gates/affected.mjs unit",
+          "limitSeconds": 1800,
+          "phases": [
+            "format",
+            "build",
+            "verify",
+            "package"
+          ]
+        }
+      ],
+      "paths": {}
+    }
+  ]
+}

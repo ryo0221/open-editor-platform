@@ -1,0 +1,644 @@
+{
+  "format": "paobub-definition-draft-ops/1",
+  "note": "サーバーの直しの記録（definition_draft_ops）の写し。照合には使いません",
+  "segments": [
+    {
+      "segment": 1,
+      "origin": "sha256:d82c23a92fc326bd4d2f7d8d254c9a3239939bddc23dd055d74001c85d98343e",
+      "closedBy": "op_966411c16d7e4587b41e1874d155d56c",
+      "ops": [
+        {
+          "seq": 3,
+          "kind": "take",
+          "before": "sha256:d82c23a92fc326bd4d2f7d8d254c9a3239939bddc23dd055d74001c85d98343e",
+          "after": "sha256:34c4ad79cb5e2147482fc7e0d840711b02a27760bf464a50f4c4a84ae59735d1",
+          "by": "P-94a76a4f1d4f16d7",
+          "at": "2026-12-05T03:22:33.799Z",
+          "state": "done",
+          "proposal": "msg_0704f4e496f84cf3",
+          "mapping": [
+            {
+              "id": "mp4-device-evidence",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "a6a.check-1",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "a6a.check-2",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "a6a.check-3",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "a6a",
+              "kind": "phase",
+              "op": "add"
+            },
+            {
+              "id": "asset-port-contract",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "e1-contract.check-1",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "e1-contract.check-2",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "e1-contract",
+              "kind": "phase",
+              "op": "add"
+            },
+            {
+              "id": "time-conversion-evidence",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "c2.check-1",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "c2",
+              "kind": "phase",
+              "op": "add"
+            },
+            {
+              "id": "animation-source-ref-evidence",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "c1.check-1",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "c1",
+              "kind": "phase",
+              "op": "add"
+            },
+            {
+              "id": "audio-model-evidence",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "b1.check-1",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "b1",
+              "kind": "phase",
+              "op": "add"
+            },
+            {
+              "id": "media-reader-evidence",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "a1.check-1",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "a1",
+              "kind": "phase",
+              "op": "add"
+            },
+            {
+              "id": "timeline-mix-evidence",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "a4.check-1",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "a4",
+              "kind": "phase",
+              "op": "add"
+            },
+            {
+              "id": "webm-writer-evidence",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "a2.check-1",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "a2.check-2",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "a2.check-3",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "a2",
+              "kind": "phase",
+              "op": "add"
+            },
+            {
+              "id": "asset-port-evidence",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "e1-implementation.check-1",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "e1-implementation",
+              "kind": "phase",
+              "op": "add"
+            },
+            {
+              "id": "animation-evaluation-evidence",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "c3.check-1",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "c3",
+              "kind": "phase",
+              "op": "add"
+            },
+            {
+              "id": "film-export-receipt",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "a5.check-1",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "a5.check-2",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "a5.check-3",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "a5",
+              "kind": "phase",
+              "op": "add"
+            },
+            {
+              "id": "process.film-sources",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "process.film-scope",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "build.film-integration",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "verify.film-ledger",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "verify.film-registration",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "package.film-approval",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "package.film-host",
+              "kind": "acceptance",
+              "op": "add"
+            }
+          ]
+        },
+        {
+          "seq": 6,
+          "kind": "take",
+          "before": "sha256:34c4ad79cb5e2147482fc7e0d840711b02a27760bf464a50f4c4a84ae59735d1",
+          "after": "sha256:04f71c0ebf75871bc29c1a1fcc4aa668a4da4e2468a88f5969b08d979d760435",
+          "by": "P-94a76a4f1d4f16d7",
+          "at": "2026-12-05T03:24:22.896Z",
+          "state": "done",
+          "proposal": "msg_6d778bf503f84e9d"
+        },
+        {
+          "seq": 9,
+          "kind": "take",
+          "before": "sha256:04f71c0ebf75871bc29c1a1fcc4aa668a4da4e2468a88f5969b08d979d760435",
+          "after": "sha256:bcd1bd36d0681a95f520870126b690c56094cdada415ba2e3d69beefb55a7ae9",
+          "by": "P-94a76a4f1d4f16d7",
+          "at": "2026-12-05T03:25:23.779Z",
+          "state": "done",
+          "proposal": "msg_7828c10ff1654c8d"
+        },
+        {
+          "seq": 14,
+          "kind": "take",
+          "before": "sha256:bcd1bd36d0681a95f520870126b690c56094cdada415ba2e3d69beefb55a7ae9",
+          "after": "sha256:8aed9ac2a5be8bec4ac8908034c09a67186cfa820dacdb1eea6f93218cf813b4",
+          "by": "P-94a76a4f1d4f16d7",
+          "at": "2026-12-05T03:46:56.316Z",
+          "state": "done",
+          "proposal": "msg_eb0060282cbe4498",
+          "mapping": [
+            {
+              "id": "process.film-integration-order",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "process.film-start-a",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "process.film-start-bc",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "process.film-start-e",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "process.later-audio",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "process.later-storyboard",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "process.later-animatic",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "process.later-collaboration",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "process.later-submission-mp4",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "verify.film-registration",
+              "kind": "acceptance",
+              "op": "delete"
+            },
+            {
+              "id": "film-registration-record",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "register.film-evidence",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "register.film-approved",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "register",
+              "kind": "phase",
+              "op": "add"
+            },
+            {
+              "id": "c2.review",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "c1.review",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "b1.review",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "a1.review",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "a4.review",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "a2.review",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "e1-implementation.review",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "c3.review",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "a5.review",
+              "kind": "acceptance",
+              "op": "add"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "segment": 2,
+      "origin": "sha256:cc4cf8398874c49e153701aee51d61cf3d9ab34d79489fbf032d0fe8f9186956",
+      "closedBy": "op_13964e38e0e84f3f997f561cc0113155",
+      "ops": [
+        {
+          "seq": 21,
+          "kind": "take",
+          "before": "sha256:cc4cf8398874c49e153701aee51d61cf3d9ab34d79489fbf032d0fe8f9186956",
+          "after": "sha256:362fa25f327cbaf16cd8eec985a6bd7874ba9b42ea0ed9a4bb3ee23f7a843b2c",
+          "by": "P-94a76a4f1d4f16d7",
+          "at": "2026-12-05T05:43:36.574Z",
+          "state": "done",
+          "proposal": "msg_ca38ff87d13d46ef",
+          "mapping": [
+            {
+              "id": "time-conversions",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "time-conversion-tests",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "c2.code-gates",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "video-model",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "video-v3-compatibility",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "video-v4-model",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "video-core-entry",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "c1.code-gates",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "audio-native-model",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "shared-pcm",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "b1.code-gates",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "video-media-reader",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "video-media-reader-tests",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "host-media-import",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "host-mp4-probe",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "host-media-probe",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "host-media-reader",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "a1.code-gates",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "timeline-commands",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "video-edit-commands",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "timeline-mix",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "a4.code-gates",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "webm-writer",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "a2.code-gates",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "asset-port-api",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "asset-port-entry",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "asset-port-playground",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "e1-implementation.code-gates",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "video-animation-evaluator",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "c3.code-gates",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "film-output-port",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "film-output-checks",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "a5.code-gates",
+              "kind": "acceptance",
+              "op": "add"
+            },
+            {
+              "id": "film-integration-record",
+              "kind": "deliverable",
+              "op": "add"
+            },
+            {
+              "id": "build.declared",
+              "kind": "acceptance",
+              "op": "delete"
+            },
+            {
+              "id": "code",
+              "kind": "deliverable",
+              "op": "delete"
+            },
+            {
+              "id": "process.film-code-ownership",
+              "kind": "acceptance",
+              "op": "add"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "segment": 3,
+      "origin": "sha256:037ff3b4f6e4708202fbdc6abee2311b94f14308c67111603ae964112fcb2935",
+      "closedBy": "op_200b71b0e547492ca6f7fe4019bf6d3a",
+      "ops": [
+        {
+          "seq": 28,
+          "kind": "take",
+          "before": "sha256:037ff3b4f6e4708202fbdc6abee2311b94f14308c67111603ae964112fcb2935",
+          "after": "sha256:f1af3406ce0e0973502c36da89530dbe8e7a38bcadeb156aec59f0c48bc6b73c",
+          "by": "P-94a76a4f1d4f16d7",
+          "at": "2026-12-05T08:08:33.462Z",
+          "state": "done",
+          "proposal": "msg_4c6775e5b01f4016"
+        },
+        {
+          "seq": 31,
+          "kind": "take",
+          "before": "sha256:f1af3406ce0e0973502c36da89530dbe8e7a38bcadeb156aec59f0c48bc6b73c",
+          "after": "sha256:df9b51ce52f8de2dfcc7f55ed0301474a34d21396631a1e76091ffbff905901e",
+          "by": "P-94a76a4f1d4f16d7",
+          "at": "2026-12-05T08:19:03.266Z",
+          "state": "done",
+          "proposal": "msg_510949ecec884e15"
+        }
+      ]
+    },
+    {
+      "segment": 4,
+      "origin": "sha256:029f4c91c5268972159698435cb7282f984ac376bead4c157036fae9f1ae835d",
+      "closedBy": null,
+      "ops": []
+    }
+  ]
+}

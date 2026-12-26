@@ -1,0 +1,748 @@
+{
+ "format": 1,
+ "name": "短編映画の制作基盤（OEP）",
+ "definition": {
+  "id": "editor-development",
+  "version": "3.0.1"
+ },
+ "placement": "open-editor-platform",
+ "citations": "trace/citations.json",
+ "deliverables": {
+  "process-map": [
+   {
+    "path": "definition/process-map.workflow.json",
+    "as": "plain"
+   }
+  ],
+  "purpose-note": [
+   {
+    "path": "docs/purpose-note.md",
+    "as": "markdown",
+    "rules": [
+     {
+      "kind": "user",
+      "match": "^### (UR-\\d+)\\b"
+     },
+     {
+      "kind": "operation",
+      "match": "^### (OP-\\d+)\\b"
+     },
+     {
+      "kind": "exclude",
+      "match": "^### (EX-\\d+)\\b"
+     }
+    ]
+   }
+  ],
+  "capability-matrix": [
+   {
+    "path": "docs/capability-matrix.json",
+    "as": "json",
+    "kind": "capability",
+    "at": "capability"
+   }
+  ],
+  "format-spec": [
+   {
+    "path": "docs/format-spec.json",
+    "as": "json",
+    "kind": "field",
+    "at": "field"
+   },
+   {
+    "path": "docs/format-spec.json",
+    "as": "json",
+    "kind": "limit",
+    "at": "limit"
+   },
+   {
+    "path": "docs/format-spec.json",
+    "as": "json",
+    "kind": "invariant",
+    "at": "invariant"
+   }
+  ],
+  "command-table": [
+   {
+    "path": "docs/command-table.json",
+    "as": "json",
+    "kind": "command",
+    "at": "command"
+   }
+  ],
+  "screen-design": [
+   {
+    "path": "design/screen-design.json",
+    "as": "plain"
+   },
+   {
+    "path": "design/screen-design.items.json",
+    "as": "json",
+    "kind": "screen",
+    "at": "screen"
+   }
+  ],
+  "test-trace": [
+   {
+    "path": "docs/test-trace.json",
+    "as": "json",
+    "kind": "test",
+    "at": "test"
+   }
+  ],
+  "release-record": [
+   {
+    "path": "docs/release-record.json",
+    "as": "json",
+    "kind": "release",
+    "at": "release"
+   },
+   {
+    "path": "docs/release-record.json",
+    "as": "json",
+    "kind": "host-check",
+    "at": "host-check"
+   }
+  ],
+  "learning-notes": [
+   {
+    "path": "docs/learning-notes.json",
+    "as": "json",
+    "kind": "learning",
+    "at": "learning"
+   }
+  ],
+  "mp4-device-evidence": [
+   {
+    "path": "docs/mp4-device-evidence.json",
+    "as": "plain"
+   }
+  ],
+  "asset-port-contract": [
+   {
+    "path": "docs/asset-port-contract.json",
+    "as": "plain"
+   }
+  ],
+  "time-conversion-evidence": [
+   {
+    "path": "docs/time-conversion-evidence.json",
+    "as": "plain"
+   },
+   {
+    "path": "trace/decisions-proposed.md",
+    "as": "plain"
+   }
+  ],
+  "animation-source-ref-evidence": [
+   {
+    "path": "docs/animation-source-ref-evidence.json",
+    "as": "plain"
+   },
+   {
+    "path": "trace/decisions-proposed.md",
+    "as": "plain"
+   }
+  ],
+  "audio-model-evidence": [
+   {
+    "path": "docs/audio-model-evidence.json",
+    "as": "plain"
+   },
+   {
+    "path": "trace/decisions-proposed.md",
+    "as": "plain"
+   }
+  ],
+  "media-reader-evidence": [
+   {
+    "path": "docs/media-reader-evidence.json",
+    "as": "plain"
+   },
+   {
+    "path": "trace/decisions-proposed.md",
+    "as": "plain"
+   }
+  ],
+  "timeline-mix-evidence": [
+   {
+    "path": "docs/timeline-mix-evidence.json",
+    "as": "plain"
+   },
+   {
+    "path": "trace/decisions-proposed.md",
+    "as": "plain"
+   }
+  ],
+  "webm-writer-evidence": [
+   {
+    "path": "docs/webm-writer-evidence.json",
+    "as": "plain"
+   },
+   {
+    "path": "trace/decisions-proposed.md",
+    "as": "plain"
+   }
+  ],
+  "asset-port-evidence": [
+   {
+    "path": "docs/asset-port-evidence.json",
+    "as": "plain"
+   },
+   {
+    "path": "trace/decisions-proposed.md",
+    "as": "plain"
+   }
+  ],
+  "animation-evaluation-evidence": [
+   {
+    "path": "docs/animation-evaluation-evidence.json",
+    "as": "plain"
+   },
+   {
+    "path": "trace/decisions-proposed.md",
+    "as": "plain"
+   }
+  ],
+  "film-export-receipt": [
+   {
+    "path": "docs/film-export-receipt.json",
+    "as": "plain"
+   },
+   {
+    "path": "trace/decisions-proposed.md",
+    "as": "plain"
+   }
+  ],
+  "film-registration-record": [
+   {
+    "path": "docs/film-registration-record.json",
+    "as": "plain"
+   }
+  ],
+  "time-conversions": [
+   {
+    "path": "product/packages/video-core/src/time.ts",
+    "as": "plain"
+   }
+  ],
+  "time-conversion-tests": [
+   {
+    "path": "product/packages/video-core/src/time.test.ts",
+    "as": "plain"
+   }
+  ],
+  "video-model": [
+   {
+    "path": "product/packages/video-core/src/model.ts",
+    "as": "plain"
+   }
+  ],
+  "video-v3-compatibility": [
+   {
+    "path": "product/packages/video-core/src/v3/",
+    "as": "plain"
+   }
+  ],
+  "video-v4-model": [
+   {
+    "path": "product/packages/video-core/src/v4/",
+    "as": "plain"
+   }
+  ],
+  "video-core-entry": [
+   {
+    "path": "product/packages/video-core/src/index.ts",
+    "as": "plain"
+   },
+   {
+    "path": "product/packages/video-core/package.json",
+    "as": "plain"
+   }
+  ],
+  "audio-native-model": [
+   {
+    "path": "product/packages/video-core/src/audio/",
+    "as": "plain"
+   }
+  ],
+  "shared-pcm": [
+   {
+    "path": "product/packages/video-core/src/pcm/",
+    "as": "plain"
+   }
+  ],
+  "video-media-reader": [
+   {
+    "path": "product/packages/video-core/src/media.ts",
+    "as": "plain"
+   }
+  ],
+  "video-media-reader-tests": [
+   {
+    "path": "product/packages/video-core/src/media.test.ts",
+    "as": "plain"
+   }
+  ],
+  "host-media-import": [
+   {
+    "path": "product/packages/video-metadata/host-media/import.ts",
+    "as": "plain"
+   }
+  ],
+  "host-mp4-probe": [
+   {
+    "path": "product/packages/video-metadata/host-media/mp4-probe.ts",
+    "as": "plain"
+   }
+  ],
+  "host-media-probe": [
+   {
+    "path": "product/packages/video-metadata/host-media/file-source/probe-v1.ts",
+    "as": "plain"
+   }
+  ],
+  "host-media-reader": [
+   {
+    "path": "product/packages/video-metadata/host-media/film-reader/",
+    "as": "plain"
+   }
+  ],
+  "timeline-commands": [
+   {
+    "path": "product/packages/video-core/src/timeline-commands.ts",
+    "as": "plain"
+   }
+  ],
+  "video-edit-commands": [
+   {
+    "path": "product/packages/video-core/src/commands.ts",
+    "as": "plain"
+   },
+   {
+    "path": "product/packages/video-core/src/core.test.ts",
+    "as": "plain"
+   }
+  ],
+  "timeline-mix": [
+   {
+    "path": "product/packages/video-core/src/timeline-mix/",
+    "as": "plain"
+   }
+  ],
+  "webm-writer": [
+   {
+    "path": "product/packages/video-core/src/webm/",
+    "as": "plain"
+   }
+  ],
+  "asset-port-api": [
+   {
+    "path": "product/packages/editor-host/src/asset-port/",
+    "as": "plain"
+   }
+  ],
+  "asset-port-entry": [
+   {
+    "path": "product/packages/editor-host/src/index.ts",
+    "as": "plain"
+   },
+   {
+    "path": "product/packages/editor-host/package.json",
+    "as": "plain"
+   }
+  ],
+  "asset-port-playground": [
+   {
+    "path": "product/apps/playground/src/film-asset-port/",
+    "as": "plain"
+   }
+  ],
+  "video-animation-evaluator": [
+   {
+    "path": "product/packages/video-core/src/animation-evaluation/",
+    "as": "plain"
+   }
+  ],
+  "film-output-port": [
+   {
+    "path": "product/packages/video-core/src/film-output/",
+    "as": "plain"
+   }
+  ],
+  "film-output-checks": [
+   {
+    "path": "product/packages/video-core/tests/film-output/",
+    "as": "plain"
+   }
+  ],
+  "film-integration-record": [
+   {
+    "path": "docs/film-integration-record.json",
+    "as": "plain"
+   }
+  ]
+ },
+ "phases": {
+  "process": {
+   "state": "受け入れ済み",
+   "acceptedAt": "2026-12-05T08:29:54.724Z",
+   "acceptedBy": "Claude Code（外側の操作役）（P-94a76a4f1d4f16d7）",
+   "acceptedOrg": "org_f4dbb084e22e4746"
+  },
+  "a6a": {
+   "state": "未着手"
+  },
+  "e1-contract": {
+   "state": "受け入れ済み",
+   "acceptedAt": "2026-12-05T08:45:20.360Z",
+   "acceptedBy": "Claude Code（外側の操作役）（P-94a76a4f1d4f16d7）",
+   "acceptedOrg": "org_f4dbb084e22e4746"
+  },
+  "purpose": {
+   "state": "受け入れ済み",
+   "acceptedAt": "2026-12-05T14:53:34.577Z",
+   "acceptedBy": "Claude Code（外側の操作役）（P-94a76a4f1d4f16d7）",
+   "acceptedOrg": "org_f4dbb084e22e4746"
+  },
+  "format": {
+   "state": "未着手"
+  },
+  "commands": {
+   "state": "未着手"
+  },
+  "screen": {
+   "state": "未着手"
+  },
+  "c2": {
+   "state": "未着手"
+  },
+  "c1": {
+   "state": "未着手"
+  },
+  "b1": {
+   "state": "受け入れ済み",
+   "acceptedAt": "2026-12-05T13:26:16.137Z",
+   "acceptedBy": "Claude Code（外側の操作役）（P-94a76a4f1d4f16d7）",
+   "acceptedOrg": "org_f4dbb084e22e4746"
+  },
+  "a1": {
+   "state": "受け入れ済み",
+   "acceptedAt": "2026-12-05T11:50:37.461Z",
+   "acceptedBy": "Claude Code（外側の操作役）（P-94a76a4f1d4f16d7）",
+   "acceptedOrg": "org_f4dbb084e22e4746"
+  },
+  "a4": {
+   "state": "未着手"
+  },
+  "a2": {
+   "state": "受け入れ済み",
+   "acceptedAt": "2026-12-05T10:12:37.055Z",
+   "acceptedBy": "Claude Code（外側の操作役）（P-94a76a4f1d4f16d7）",
+   "acceptedOrg": "org_f4dbb084e22e4746"
+  },
+  "e1-implementation": {
+   "state": "受け入れ済み",
+   "acceptedAt": "2026-12-05T12:30:59.549Z",
+   "acceptedBy": "Claude Code（外側の操作役）（P-94a76a4f1d4f16d7）",
+   "acceptedOrg": "org_f4dbb084e22e4746"
+  },
+  "c3": {
+   "state": "未着手"
+  },
+  "a5": {
+   "state": "未着手"
+  },
+  "build": {
+   "state": "未着手"
+  },
+  "verify": {
+   "state": "未着手"
+  },
+  "register": {
+   "state": "未着手"
+  },
+  "package": {
+   "state": "未着手"
+  },
+  "learning": {
+   "state": "未着手"
+  }
+ },
+ "editorBindings": {
+  "process-map": {
+   "editor": "workflow-definition"
+  }
+ },
+ "gates": [
+  {
+   "name": "依存を入れる",
+   "run": "cd product && npm ci --no-audit --no-fund && npm run fonts:fetch",
+   "limitSeconds": 1800,
+   "phases": [
+    "c2",
+    "c1",
+    "b1",
+    "a1",
+    "a4",
+    "a2",
+    "e1-implementation",
+    "c3",
+    "a5",
+    "build",
+    "verify",
+    "package"
+   ]
+  },
+  {
+   "name": "型の検査",
+   "run": "cd product && npm run typecheck",
+   "limitSeconds": 1200,
+   "phases": [
+    "c2",
+    "c1",
+    "b1",
+    "a1",
+    "a4",
+    "a2",
+    "e1-implementation",
+    "c3",
+    "a5",
+    "build",
+    "verify",
+    "package"
+   ]
+  },
+  {
+   "name": "lint（Video）",
+   "run": "cd product && npx eslint packages/video-core packages/video-metadata",
+   "limitSeconds": 600,
+   "phases": [
+    "c2",
+    "c1",
+    "b1",
+    "a1",
+    "a4",
+    "a2",
+    "c3",
+    "a5",
+    "build",
+    "verify",
+    "package"
+   ]
+  },
+  {
+   "name": "lint（素材 port）",
+   "run": "cd product && npx eslint packages/editor-host apps/playground/src/film-asset-port",
+   "limitSeconds": 600,
+   "phases": [
+    "e1-implementation",
+    "build",
+    "verify",
+    "package"
+   ]
+  },
+  {
+   "name": "単体の試験（Video）",
+   "run": "cd product && npm test -- packages/video-core packages/video-metadata",
+   "limitSeconds": 1800,
+   "phases": [
+    "c2",
+    "c1",
+    "b1",
+    "a1",
+    "a4",
+    "a2",
+    "c3",
+    "a5",
+    "build",
+    "verify",
+    "package"
+   ]
+  },
+  {
+   "name": "単体の試験（素材 port）",
+   "run": "cd product && npm test -- packages/editor-host apps/playground/src/film-asset-port",
+   "limitSeconds": 1800,
+   "phases": [
+    "e1-implementation",
+    "build",
+    "verify",
+    "package"
+   ]
+  },
+  {
+   "name": "A2 の独立検証（実 WebM・ffmpeg/mkvinfo/libopus）",
+   "run": "cd product && S=$(mktemp -d) && node_modules/.bin/esbuild packages/video-core/src/webm/verification/fixtures.ts --bundle --platform=node --format=cjs --outfile=$S/fixtures.cjs && node $S/fixtures.cjs $S/media && python3 packages/video-core/src/webm/verification/verify.py $S/media",
+   "limitSeconds": 1200,
+   "phases": [
+    "a2",
+    "build",
+    "verify",
+    "package"
+   ]
+  },
+  {
+   "name": "A2 の独立検証（Chrome での再生と seek）",
+   "run": "cd product && S=$(mktemp -d) && node_modules/.bin/esbuild packages/video-core/src/webm/verification/fixtures.ts --bundle --platform=node --format=cjs --outfile=$S/fixtures.cjs && node $S/fixtures.cjs $S/media && node_modules/.bin/esbuild packages/video-core/src/webm/verification/browser.ts --bundle --platform=node --format=cjs --external:playwright --outfile=$S/browser.cjs && NODE_PATH=$PWD/node_modules node $S/browser.cjs $S/media chrome",
+   "limitSeconds": 1200,
+   "phases": [
+    "a2",
+    "build",
+    "verify",
+    "package"
+   ]
+  },
+  {
+   "name": "A1 の実ファイル照合（WebM・MP4 の probe・decode・seek）",
+   "run": "S=$(mktemp -d) && python3 product/packages/video-metadata/host-media/film-reader/fixtures.py \"$S\" && cd product && node --disable-warning=ExperimentalWarning packages/video-metadata/host-media/film-reader/verify.mts \"$S\"",
+   "limitSeconds": 1200,
+   "phases": [
+    "a1",
+    "build",
+    "verify",
+    "package"
+   ]
+  },
+  {
+   "name": "単位の範囲の lint（c2）",
+   "run": "cd product && npx --no-install eslint packages/video-core/src/time.ts packages/video-core/src/time.test.ts",
+   "limitSeconds": 600,
+   "phases": [
+    "c2"
+   ]
+  },
+  {
+   "name": "単位の範囲の単体試験（c2）",
+   "run": "cd product && npm test -- packages/video-core/src/time.test.ts packages/video-core/src/time",
+   "limitSeconds": 1800,
+   "phases": [
+    "c2"
+   ]
+  },
+  {
+   "name": "単位の範囲の lint（c1）",
+   "run": "cd product && npx --no-install eslint packages/video-core/src/model.ts packages/video-core/src/v3 packages/video-core/src/v4 packages/video-core/src/index.ts",
+   "limitSeconds": 600,
+   "phases": [
+    "c1"
+   ]
+  },
+  {
+   "name": "単位の範囲の単体試験（c1）",
+   "run": "cd product && npm test -- packages/video-core/src/v3 packages/video-core/src/v4 packages/video-core/src/model packages/video-core/src/index",
+   "limitSeconds": 1800,
+   "phases": [
+    "c1"
+   ]
+  },
+  {
+   "name": "単位の範囲の lint（b1）",
+   "run": "cd product && npx --no-install eslint packages/video-core/src/audio packages/video-core/src/pcm",
+   "limitSeconds": 600,
+   "phases": [
+    "b1"
+   ]
+  },
+  {
+   "name": "単位の範囲の単体試験（b1）",
+   "run": "cd product && npm test -- packages/video-core/src/audio packages/video-core/src/pcm",
+   "limitSeconds": 1800,
+   "phases": [
+    "b1"
+   ]
+  },
+  {
+   "name": "単位の範囲の lint（a1）",
+   "run": "cd product && npx --no-install eslint packages/video-core/src/media.ts packages/video-core/src/media.test.ts packages/video-metadata/host-media",
+   "limitSeconds": 600,
+   "phases": [
+    "a1"
+   ]
+  },
+  {
+   "name": "単位の範囲の単体試験（a1）",
+   "run": "cd product && npm test -- packages/video-core/src/media.test.ts packages/video-metadata/host-media packages/video-core/src/media",
+   "limitSeconds": 1800,
+   "phases": [
+    "a1"
+   ]
+  },
+  {
+   "name": "単位の範囲の lint（a4）",
+   "run": "cd product && npx --no-install eslint packages/video-core/src/timeline-commands.ts packages/video-core/src/commands.ts packages/video-core/src/core.test.ts packages/video-core/src/timeline-mix",
+   "limitSeconds": 600,
+   "phases": [
+    "a4"
+   ]
+  },
+  {
+   "name": "単位の範囲の単体試験（a4）",
+   "run": "cd product && npm test -- packages/video-core/src/core.test.ts packages/video-core/src/timeline-mix packages/video-core/src/timeline-commands packages/video-core/src/commands",
+   "limitSeconds": 1800,
+   "phases": [
+    "a4"
+   ]
+  },
+  {
+   "name": "単位の範囲の lint（a2）",
+   "run": "cd product && npx --no-install eslint packages/video-core/src/webm",
+   "limitSeconds": 600,
+   "phases": [
+    "a2"
+   ]
+  },
+  {
+   "name": "単位の範囲の単体試験（a2）",
+   "run": "cd product && npm test -- packages/video-core/src/webm",
+   "limitSeconds": 1800,
+   "phases": [
+    "a2"
+   ]
+  },
+  {
+   "name": "単位の範囲の lint（c3）",
+   "run": "cd product && npx --no-install eslint packages/video-core/src/animation-evaluation",
+   "limitSeconds": 600,
+   "phases": [
+    "c3"
+   ]
+  },
+  {
+   "name": "単位の範囲の単体試験（c3）",
+   "run": "cd product && npm test -- packages/video-core/src/animation-evaluation",
+   "limitSeconds": 1800,
+   "phases": [
+    "c3"
+   ]
+  },
+  {
+   "name": "単位の範囲の lint（a5）",
+   "run": "cd product && npx --no-install eslint packages/video-core/src/film-output packages/video-core/tests/film-output",
+   "limitSeconds": 600,
+   "phases": [
+    "a5"
+   ]
+  },
+  {
+   "name": "単位の範囲の単体試験（a5）",
+   "run": "cd product && npm test -- packages/video-core/src/film-output packages/video-core/tests/film-output",
+   "limitSeconds": 1800,
+   "phases": [
+    "a5"
+   ]
+  },
+  {
+   "name": "データ形式の見本の検証",
+   "run": "node -p 'require(\"./docs/format-spec.json\")[\"見本のデータ\"].verification.script.join(\"\\n\")' | node",
+   "limitSeconds": 600,
+   "phases": [
+    "format"
+   ]
+  }
+ ],
+ "definitionSource": {
+  "phase": "process",
+  "deliverable": "process-map"
+ }
+}

@@ -1,0 +1,1619 @@
+{
+  "format": 1,
+  "phase": "A1",
+  "definitionVersion": "3.0.0",
+  "verificationDateUtc": "2026-12-05",
+  "basis": [
+    {
+      "revision": "pin/process/2",
+      "commit": "d26b8cfb00ab71f00b8ed8f0506d7d0629392590",
+      "file": "product/docs/film-production/README.md",
+      "sections": [
+        "§3 A・A1",
+        "§5",
+        "§7"
+      ],
+      "status": "PASS",
+      "note": "§3 A の A1 行で実メディアの形式と試験条件、§5 で media.ts の所有を照合した。Host の読取り実装、単体試験、台帳の書き込み先は Project 定義 3.0.0 の A1 の割り当てと照合した。固定版と比較元で該当文書と refs の差分はない。"
+    },
+    {
+      "revision": "pin/process/2",
+      "file": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+      "sourceRevision": "3ea50dec6c31c667ebea356e3a4d2070369a9434",
+      "sections": [
+        "C2 時間表現と変換",
+        "C5 出力と検証"
+      ],
+      "status": "PASS"
+    }
+  ],
+  "acceptanceReference": {
+    "status": "BLOCKED",
+    "note": "読取りの要件と変更範囲は、参照可能な Project の固定版の §3 A・§5 と工程定義 3.0.0 の A1 の割り当てに照合した。工程定義の達成条件に残る旧固定版の指定は、作業場所の Git で照合できない。"
+  },
+  "revision": {
+    "comparisonBase": "37dead0d24bdaf1b3bdc0154c5631b0ae35bfd2d",
+    "comparisonProductTree": "911b366ab03a0366bb1f2c0328029ecb7efd7901",
+    "testedRevision": "5282b0ad9031b43a80639bab0c48200f854cf91f",
+    "testedProductTree": "8618ff7f823824e489da3864840a31cdebde8e67",
+    "target": "比較元は作業枝と主枝の分岐点。検査した段 PR の作業ツリーは、主枝を取り込んだ対象版の product ツリーと一致する。実装と検証コードは下記の SHA-256 で識別する。",
+    "rerun": "段 PR の作業ツリーで、主枝の A1 用ゲートに従って依存導入、型検査、対象の lint と単体試験、実ファイル照合を再実行した。",
+    "sourceFileSha256": {
+      "product/packages/video-core/src/media.test.ts": "b940e95ec8109e6d2a4ea8067b1412d009b6856236f8efdaaac920326efdd563",
+      "product/packages/video-core/src/media.ts": "24e969bb070de9faffffd272b7bfc1392c67690d9180f3a48d71b087c2db6607",
+      "product/packages/video-metadata/host-media/file-source/probe-v1.ts": "503e50f25f17aad6db5cbd9002d0fc69c9ac861d1d9b769eb0bd1af4bc813e33",
+      "product/packages/video-metadata/host-media/film-reader/browser-check.ts": "0fccaedd89c1564a1cf13113f5e03e29adae6a519df5185038076c19655e8e20",
+      "product/packages/video-metadata/host-media/film-reader/decode.ts": "7972dd635f8a2d7d0938b75b4642f01ad3c8d882cb3b54eb758ebec62ba503ff",
+      "product/packages/video-metadata/host-media/film-reader/fixtures.py": "a2ef0213679b6798ebbab5276ab8f9118935f8ca8871ffb1441bbb50b40e2f2b",
+      "product/packages/video-metadata/host-media/film-reader/mp4.ts": "961b9ce38c3e6d8de954daa485db4c9876c3f7b9063fe5d12c29e9f75f04846c",
+      "product/packages/video-metadata/host-media/film-reader/reader.ts": "677f8f337399ca22874354865753e9c53d9cc8f657a309a7d1b871431a81c608",
+      "product/packages/video-metadata/host-media/film-reader/tracks.ts": "2922cf87c8c2ecb7bfedad15dddbbcd36e10f166e952900e17c2a59bcc4b87a9",
+      "product/packages/video-metadata/host-media/film-reader/verify.mts": "f031ce33f439ffc8d8e56ae55b714f4ed8dbcc1f9e532c212a16c310234dab5c",
+      "product/packages/video-metadata/host-media/film-reader/webm-elements.ts": "1f7c6e1207f8242ad775ab04b8173303b41fa53d9139d7df7ca0d0f08767be9b",
+      "product/packages/video-metadata/host-media/film-reader/webm.ts": "3bedf44434b9fdd282b1cb16ccbc9a06679b7e80ce447f44d445b13328766b7b",
+      "product/packages/video-metadata/host-media/import.ts": "2c009eef87151bb1521f607c7d67b95f92dd4b99c6b597701316c4684f413195",
+      "product/packages/video-metadata/host-media/mp4-probe.ts": "6aeee296905d77d212f07b0dd7dc877375376a8fa03d254f8f5129325f29c211"
+    },
+    "allowedDiff": "PASS",
+    "allowedDiffMethod": "比較元との差分と未追跡の非無視ファイルを列挙し、下記の台帳と上記の SHA-256 一覧にある A1 の実装・検証コードだけが変更されていることを照合した。依存宣言、ロックファイル、生成メディアおよび判断の案の記録に差分はない。",
+    "evidenceFile": "docs/media-reader-evidence.json"
+  },
+  "environment": {
+    "os": "Linux x86_64",
+    "node": "22.23.5",
+    "npm": "10.9.9",
+    "python": "3.13.18",
+    "headlessGoogleChromeForTesting": "158.0.8127.88",
+    "tools": {
+      "ffmpeg": "ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers",
+      "ffprobe": "ffprobe version 6.1.1-3ubuntu5 Copyright (c) 2007-2023 the FFmpeg developers",
+      "mkvinfo": "mkvinfo v82.0 ('I'm The President') 64-bit",
+      "mkvmerge": "mkvmerge v82.0 ('I'm The President') 64-bit"
+    },
+    "libopus": "libopus 1.4"
+  },
+  "checks": [
+    {
+      "name": "依存導入と固定フォント",
+      "status": "PASS",
+      "command": "cd product && npm ci --no-audit --no-fund && npm run fonts:fetch",
+      "npmPackages": 497,
+      "fontHashes": 4
+    },
+    {
+      "name": "型検査",
+      "status": "PASS",
+      "command": "cd product && npm run typecheck"
+    },
+    {
+      "name": "差分を含む Video 2 パッケージの lint",
+      "status": "PASS",
+      "command": "cd product && npx eslint packages/video-core packages/video-metadata"
+    },
+    {
+      "name": "差分を含む Video 2 パッケージの単体試験",
+      "status": "PASS",
+      "command": "cd product && npm test -- packages/video-core packages/video-metadata",
+      "testFiles": 51,
+      "tests": 547
+    },
+    {
+      "name": "変更した TypeScript の書式",
+      "status": "PASS",
+      "note": "A1 の変更対象に Prettier --check を実行。"
+    },
+    {
+      "name": "ファイル容量",
+      "status": "PASS",
+      "command": "cd product && npm run check:files"
+    },
+    {
+      "name": "配布用ビルド",
+      "status": "PASS",
+      "command": "cd product && npm run build"
+    },
+    {
+      "name": "OEP tooling",
+      "status": "FAIL",
+      "command": "cd product && npm run test:tooling",
+      "tests": 216,
+      "passed": 214,
+      "failed": 2,
+      "baselineReproduced": [
+        "CAD kernel fetch のリンク負例は作業環境の tar でリンクが通常ファイルになり、期待した診断とは異なる SHA256SUMS 欠落で停止する。",
+        "Slide の引用実装に workspace 依存の宣言漏れがある。"
+      ]
+    },
+    {
+      "name": "原本と参照データの再生成",
+      "status": "PASS",
+      "command": "python3 product/packages/video-metadata/host-media/film-reader/fixtures.py \"$scratch\"",
+      "note": "別々の一時ディレクトリに生成した原本・参照 PCM・負例・参照表がバイト一致。生成したファイルはすべて一時領域に置く。"
+    },
+    {
+      "name": "Chrome WebCodecs 実ファイル照合",
+      "status": "PASS",
+      "command": "cd product && node --disable-warning=ExperimentalWarning packages/video-metadata/host-media/film-reader/verify.mts \"$scratch\"",
+      "note": "各素材で Host の二つの取り込み計画、原本 PTS、半開範囲、すべての画素と PCM、途中取消と再試行を照合。"
+    },
+    {
+      "name": "他のブラウザーと OS 標準プレイヤー",
+      "status": "NOT RUN",
+      "note": "実行したプレイヤーは Linux の Chrome。"
+    },
+    {
+      "name": "実機での A/V 同期測定",
+      "status": "N/A",
+      "note": "A1 では原本座標と配置を照合。flash/beep による同期測定は A3 の範囲。"
+    },
+    {
+      "name": "A1 の実ファイル照合（WebM・MP4 の probe・decode・seek）",
+      "status": "PASS",
+      "workflowRevision": "37dead0d24bdaf1b3bdc0154c5631b0ae35bfd2d",
+      "testedRevision": "5282b0ad9031b43a80639bab0c48200f854cf91f",
+      "command": "S=$(mktemp -d) && python3 product/packages/video-metadata/host-media/film-reader/fixtures.py \"$S\" && cd product && node --disable-warning=ExperimentalWarning packages/video-metadata/host-media/film-reader/verify.mts \"$S\"",
+      "exitCode": 0,
+      "fixturesPassed": 4,
+      "negativeInputsPassed": 8,
+      "note": "主枝の設定から取得したコマンドで原本と参照データを生成し、同じ一時ディレクトリを使って Chrome で照合した。原本 4 件と負例 8 件の結果は下記の各行と一致した。FFmpeg の Opus 互換性 2 件は FAIL、短尺 2 件の HTMLVideoElement の seek は NOT RUN。短尺 2 件も読取り実装の seek は照合を通過した。"
+    }
+  ],
+  "readerProfile": {
+    "originalBytesMaximum": 8388608,
+    "video": "WebM VP8 または明示 BT.709 の非分割 MP4 AVC。閉じた GOP を VP8 キーフレーム又は AVC IDR から再デコードする。",
+    "audio": "Opus 又は AAC-LC の mono/stereo。native sample index の半開区間を受け、デコーダーの状態を保つため先頭から要求範囲の末尾まで読む。",
+    "time": "原本 PTS と配置の原点を保持する。WebCodecs のマイクロ秒はデコードに限り、seek と PCM の境界は原本の時計で求める。"
+  },
+  "fixtures": [
+    {
+      "status": "PASS",
+      "file": "vp8-opus.webm",
+      "sha256": "8ec40210747dacc1db9619c622714ff5d6c63336384081cfeae5efd248ba4083",
+      "bytes": 30548,
+      "video": {
+        "dimensions": [
+          96,
+          64
+        ],
+        "nominalFramesPerSecond": 24,
+        "framesCompared": 24,
+        "framesSoughtInReverseOrder": 24,
+        "rawFirstPts": {
+          "value": 0,
+          "timescale": 1
+        },
+        "presentationStart": {
+          "value": 0,
+          "timescale": 1
+        },
+        "rawPtsReference": "ffprobe",
+        "i420ReferenceDecoder": "FFmpeg libvpx",
+        "i420Comparison": "bit-exact I420 vs independent decoder"
+      },
+      "audio": {
+        "rateHz": 48000,
+        "channels": 2,
+        "rawFirstSample": 312,
+        "presentationStart": {
+          "value": 0,
+          "timescale": 1
+        },
+        "samplesComparedPerChannel": 48000,
+        "sampleRangesSoughtInReverseOrder": 12,
+        "rangesCoverAllSelectedSamples": true,
+        "referenceDecoder": "libopus 1.4",
+        "referenceInterleavedF32LESha256": "bc68dd789b60b648bc099f43ad95d50aff1af6e8ba628f9d51407e09102810f8",
+        "absoluteTolerance": 1e-05,
+        "maxAbsoluteError": 0,
+        "seekComparison": "bit-exact vs full WebCodecs decode"
+      },
+      "independentContainerReaders": {
+        "ffprobe": "PASS",
+        "mkvmerge": "PASS",
+        "mkvinfo": "PASS"
+      },
+      "chromeHtmlVideoSeek": "PASS",
+      "ffmpegOpusCompatibility": {
+        "status": "FAIL",
+        "samplesPerChannel": 48000,
+        "maxPcmError": 4.2557716369628906e-05,
+        "tolerance": 1e-05,
+        "sha256": "4c8749b81969bc59e86761e5dd6f1fbb3c28e2706d2dd70b3280c4c77214fd37"
+      }
+    },
+    {
+      "status": "PASS",
+      "file": "avc-aac.mp4",
+      "sha256": "bfd0a0634860da8f058ed407557699b1ae6bd2153abb4e9eb3d7b51041edbeaa",
+      "bytes": 30634,
+      "video": {
+        "dimensions": [
+          96,
+          64
+        ],
+        "nominalFramesPerSecond": 24,
+        "framesCompared": 24,
+        "framesSoughtInReverseOrder": 24,
+        "rawFirstPts": {
+          "value": 1,
+          "timescale": 12
+        },
+        "presentationStart": {
+          "value": 0,
+          "timescale": 1
+        },
+        "rawPtsReference": "ffprobe",
+        "i420ReferenceDecoder": "FFmpeg H.264",
+        "i420Comparison": "bit-exact I420 vs independent decoder"
+      },
+      "audio": {
+        "rateHz": 48000,
+        "channels": 2,
+        "rawFirstSample": 1024,
+        "presentationStart": {
+          "value": 0,
+          "timescale": 1
+        },
+        "samplesComparedPerChannel": 48000,
+        "sampleRangesSoughtInReverseOrder": 12,
+        "rangesCoverAllSelectedSamples": true,
+        "referenceDecoder": "FFmpeg AAC",
+        "referenceInterleavedF32LESha256": "083513273c6d0dabebda0673b6d35dc8bd8c6818b57895072b17df895b9d682c",
+        "absoluteTolerance": 1e-05,
+        "maxAbsoluteError": 0,
+        "seekComparison": "bit-exact vs full WebCodecs decode"
+      },
+      "independentContainerReaders": {
+        "ffprobe": "PASS",
+        "mkvmerge": "PASS"
+      },
+      "chromeHtmlVideoSeek": "PASS"
+    },
+    {
+      "status": "PASS",
+      "file": "offset-short.webm",
+      "sha256": "7cddb6b9e3d97d23068d2aac1b27f8ae5609816cd1688bb8bf99def4cf512342",
+      "bytes": 3413,
+      "video": {
+        "dimensions": [
+          96,
+          64
+        ],
+        "nominalFramesPerSecond": 24,
+        "framesCompared": 1,
+        "framesSoughtInReverseOrder": 1,
+        "rawFirstPts": {
+          "value": 1,
+          "timescale": 4
+        },
+        "presentationStart": {
+          "value": 1,
+          "timescale": 4
+        },
+        "rawPtsReference": "ffprobe",
+        "i420ReferenceDecoder": "FFmpeg libvpx",
+        "i420Comparison": "bit-exact I420 vs independent decoder"
+      },
+      "audio": {
+        "rateHz": 48000,
+        "channels": 2,
+        "rawFirstSample": 312,
+        "presentationStart": {
+          "value": 1,
+          "timescale": 4
+        },
+        "samplesComparedPerChannel": 241,
+        "sampleRangesSoughtInReverseOrder": 1,
+        "rangesCoverAllSelectedSamples": true,
+        "referenceDecoder": "libopus 1.4",
+        "referenceInterleavedF32LESha256": "4408f984299161a5935d1681d3e1a1fc8ebd696a867ac4230680a4bcc655d7ac",
+        "absoluteTolerance": 1e-05,
+        "maxAbsoluteError": 0,
+        "seekComparison": "bit-exact vs full WebCodecs decode"
+      },
+      "independentContainerReaders": {
+        "ffprobe": "PASS",
+        "mkvmerge": "PASS",
+        "mkvinfo": "PASS"
+      },
+      "chromeHtmlVideoSeek": "NOT RUN",
+      "ffmpegOpusCompatibility": {
+        "status": "FAIL",
+        "samplesPerChannel": 553,
+        "maxPcmError": null,
+        "tolerance": 1e-05,
+        "sha256": "37f10758f8aff594a740d5649eccafea83d548f6a93aa0768f1ffeb13f06ff37"
+      }
+    },
+    {
+      "status": "PASS",
+      "file": "offset-44100.mp4",
+      "sha256": "c87df8446e4f551d8149b1d3cc1567b4c922b4a8d4345d91468cdd133cd7f3ae",
+      "bytes": 8785,
+      "video": {
+        "dimensions": [
+          96,
+          64
+        ],
+        "nominalFramesPerSecond": 24,
+        "framesCompared": 6,
+        "framesSoughtInReverseOrder": 6,
+        "rawFirstPts": {
+          "value": 1,
+          "timescale": 12
+        },
+        "presentationStart": {
+          "value": 1,
+          "timescale": 4
+        },
+        "rawPtsReference": "ffprobe",
+        "i420ReferenceDecoder": "FFmpeg H.264",
+        "i420Comparison": "bit-exact I420 vs independent decoder"
+      },
+      "audio": {
+        "rateHz": 44100,
+        "channels": 2,
+        "rawFirstSample": 1024,
+        "presentationStart": {
+          "value": 0,
+          "timescale": 1
+        },
+        "samplesComparedPerChannel": 11025,
+        "sampleRangesSoughtInReverseOrder": 3,
+        "rangesCoverAllSelectedSamples": true,
+        "referenceDecoder": "FFmpeg AAC",
+        "referenceInterleavedF32LESha256": "f9fcab0b3973f83cfe3efbae343fbe986934149a5fc5d4ab7738493fcaac3bf8",
+        "absoluteTolerance": 1e-05,
+        "maxAbsoluteError": 0,
+        "seekComparison": "bit-exact vs full WebCodecs decode"
+      },
+      "independentContainerReaders": {
+        "ffprobe": "PASS",
+        "mkvmerge": "PASS"
+      },
+      "chromeHtmlVideoSeek": "NOT RUN"
+    }
+  ],
+  "negativeInputs": [
+    {
+      "name": "broken-key.webm",
+      "message": "WebM film probe rejected input. Invalid VP8 keyframe signature or dimensions",
+      "status": "PASS",
+      "sha256": "162c475027ebc149f88c688ab9eeb767b22fd2e26d5d861bf2574c8143039fc7"
+    },
+    {
+      "name": "broken-offset.mp4",
+      "message": "MP4 film probe rejected input. MP4 packet outside disjoint mdat coverage",
+      "status": "PASS",
+      "sha256": "07fd7132f2b58fcc1d2ec1c0b81febfc3b8eebd0b39230a662e6960faa4e0cbc"
+    },
+    {
+      "name": "truncated.webm",
+      "message": "WebM film probe rejected input. Truncated WebM element",
+      "status": "PASS",
+      "sha256": "96270862fcf8c73b6676e3339bbcd12cb39547a771c184998268aa2f67dcc1dd"
+    },
+    {
+      "name": "truncated.mp4",
+      "message": "MP4 film probe rejected input. MP4 large/zero/truncated box outside profile",
+      "status": "PASS",
+      "sha256": "3008028661c3cf91df41eadf93fdc141f4ab12909a7548e8db14cb4916e54981"
+    },
+    {
+      "name": "foreign.bin",
+      "message": "Unsupported film container; expected WebM or MP4",
+      "status": "PASS",
+      "sha256": "ac94622a06b236e6d8d2c295c7fecdc035b0eeaaef53b5dc7c674cceea7f6f94"
+    },
+    {
+      "name": "wrong-codec.webm",
+      "message": "WebM film probe rejected input. Only WebM VP8 and Opus tracks are supported",
+      "status": "PASS",
+      "sha256": "b149c3ff4a84a7ea39981da933d0cf3ffcc8744058572b2a118c9a1c3378c456"
+    },
+    {
+      "name": "wrong-codec.mp4",
+      "message": "MP4 film probe rejected input. MP4 requires one avc1",
+      "status": "PASS",
+      "sha256": "fdab703bbefb982dd21c942b6b3869be6f00d8acae0c40d3a7f7acd55da0f30d"
+    },
+    {
+      "name": "broken-aac.mp4",
+      "message": "Audio decode failed. Decoding error.",
+      "status": "PASS",
+      "sha256": "1e6f2bd1ca168acbeed1328a65b4dccae12503218011c01e24befe5db06a7d41"
+    }
+  ],
+  "rechecks": [
+    {
+      "definitionVersion": "3.0.1",
+      "verificationDateUtc": "2026-12-05",
+      "definition": {
+        "revision": "pin/process/3",
+        "commit": "c8d0911e3fb9c18b27b71210e64bf2448c81e828",
+        "sha256": "3e5adc9d106d047104ee19f4d56cf9955290cc5c3260a6f8b60eb06be35314df",
+        "status": "PASS"
+      },
+      "basis": [
+        {
+          "file": "product/docs/film-production/README.md",
+          "sections": [
+            "§3 A・A1",
+            "§5"
+          ],
+          "comparisonBase": "b849c8965565c4460e0fba4a0f9a90b89ec415f7",
+          "fixedRevision": "pin/process/3",
+          "sha256Index": "refs/README.md",
+          "sha256": "da01110c764fce69c1745cf3ed070470f2f3ad539a676071ed28faf3bb463830",
+          "status": "PASS",
+          "note": "§3 A の A1 行で対象形式と試験条件を確認し、§5 の Video の所有範囲と照合した。工程定義の割り当てを Host の読取り、単体試験、検証台帳にも適用した。"
+        },
+        {
+          "file": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "sections": [
+            "C2 時間表現と変換",
+            "C5 出力と検証"
+          ],
+          "comparisonBase": "b849c8965565c4460e0fba4a0f9a90b89ec415f7",
+          "fixedRevision": "pin/process/3",
+          "sha256Index": "refs/README.md",
+          "sha256": "ec7fa8e6ff040eaff52ca13d59190a155b95118da4dd55c0eaca2fe53d558e1f",
+          "status": "PASS",
+          "note": "C2 の原本 PTS・sample index・半開区間を読取りで照合し、C5 の独立した検証に従って比較器を分け、既知の Opus 互換性の失敗も記録した。"
+        }
+      ],
+      "acceptanceReference": {
+        "status": "PASS",
+        "note": "現行 main と固定版から該当の写しを読み、その SHA-256 が現行 main の記録と一致することを照合した。"
+      },
+      "revision": {
+        "workflowRevision": "b849c8965565c4460e0fba4a0f9a90b89ec415f7",
+        "comparisonBase": "b849c8965565c4460e0fba4a0f9a90b89ec415f7",
+        "comparisonProductTree": "911b366ab03a0366bb1f2c0328029ecb7efd7901",
+        "testedRevision": "752c37780d038156537b8f66bfbe1a6a1763c230",
+        "testedProductTree": "8618ff7f823824e489da3864840a31cdebde8e67",
+        "allowedDiff": "PASS",
+        "allowedDiffMethod": "main と検査対象の分岐点との差分を A1 の割り当てに照合した。対象は読取り実装、単体・実ファイル試験と台帳。検査後の差分は台帳の追記のみ。",
+        "sourceFileSha256": {
+          "product/packages/video-core/src/media.test.ts": "b940e95ec8109e6d2a4ea8067b1412d009b6856236f8efdaaac920326efdd563",
+          "product/packages/video-core/src/media.ts": "24e969bb070de9faffffd272b7bfc1392c67690d9180f3a48d71b087c2db6607",
+          "product/packages/video-metadata/host-media/file-source/probe-v1.ts": "503e50f25f17aad6db5cbd9002d0fc69c9ac861d1d9b769eb0bd1af4bc813e33",
+          "product/packages/video-metadata/host-media/film-reader/browser-check.ts": "0fccaedd89c1564a1cf13113f5e03e29adae6a519df5185038076c19655e8e20",
+          "product/packages/video-metadata/host-media/film-reader/decode.ts": "7972dd635f8a2d7d0938b75b4642f01ad3c8d882cb3b54eb758ebec62ba503ff",
+          "product/packages/video-metadata/host-media/film-reader/fixtures.py": "a2ef0213679b6798ebbab5276ab8f9118935f8ca8871ffb1441bbb50b40e2f2b",
+          "product/packages/video-metadata/host-media/film-reader/mp4.ts": "961b9ce38c3e6d8de954daa485db4c9876c3f7b9063fe5d12c29e9f75f04846c",
+          "product/packages/video-metadata/host-media/film-reader/reader.ts": "677f8f337399ca22874354865753e9c53d9cc8f657a309a7d1b871431a81c608",
+          "product/packages/video-metadata/host-media/film-reader/tracks.ts": "2922cf87c8c2ecb7bfedad15dddbbcd36e10f166e952900e17c2a59bcc4b87a9",
+          "product/packages/video-metadata/host-media/film-reader/verify.mts": "f031ce33f439ffc8d8e56ae55b714f4ed8dbcc1f9e532c212a16c310234dab5c",
+          "product/packages/video-metadata/host-media/film-reader/webm-elements.ts": "1f7c6e1207f8242ad775ab04b8173303b41fa53d9139d7df7ca0d0f08767be9b",
+          "product/packages/video-metadata/host-media/film-reader/webm.ts": "3bedf44434b9fdd282b1cb16ccbc9a06679b7e80ce447f44d445b13328766b7b",
+          "product/packages/video-metadata/host-media/import.ts": "2c009eef87151bb1521f607c7d67b95f92dd4b99c6b597701316c4684f413195",
+          "product/packages/video-metadata/host-media/mp4-probe.ts": "6aeee296905d77d212f07b0dd7dc877375376a8fa03d254f8f5129325f29c211"
+        }
+      },
+      "environment": {
+        "os": "Linux x86_64",
+        "node": "22.23.5",
+        "npm": "10.9.9",
+        "python": "3.13.18",
+        "headlessGoogleChromeForTesting": "158.0.8127.88",
+        "tools": {
+          "ffmpeg": "ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers",
+          "ffprobe": "ffprobe version 6.1.1-3ubuntu5 Copyright (c) 2007-2023 the FFmpeg developers",
+          "mkvinfo": "mkvinfo v82.0 ('I'm The President') 64-bit",
+          "mkvmerge": "mkvmerge v82.0 ('I'm The President') 64-bit"
+        },
+        "libopus": "libopus 1.4"
+      },
+      "acceptance": [
+        {
+          "id": "a1.code-gates",
+          "status": "PASS",
+          "note": "設計書と共通契約の写し、対象範囲を照合し、main の設定から取得した依存導入・型検査・Video 全体と A1 単位の lint・単体試験を実行した。"
+        },
+        {
+          "id": "a1.check-1",
+          "status": "PASS",
+          "note": "WebM と MP4 の実ファイル 4 件で原本の probe、読み取りと seek を照合した。24 fps・48 kHz の 2 件を全フレーム・全サンプルで照合し、非ゼロ PTS、44.1 kHz、短尺を含めて同じ照合を行った。破損・切断・未対応の 8 件を診断して拒否した。"
+        },
+        {
+          "id": "a1.review",
+          "status": "NOT RUN",
+          "checkedBy": "人",
+          "note": "段 PR のレビュー担当者が、宣言する読取り形式、対象環境、負例の扱い、取り込み候補の版と対象範囲を確認する。正式な実装の受入は検証工程で判断する。"
+        }
+      ],
+      "checks": [
+        {
+          "name": "依存を入れる",
+          "command": "cd product && npm ci --no-audit --no-fund && npm run fonts:fetch",
+          "status": "PASS",
+          "exitCode": 0,
+          "npmPackages": 497,
+          "fontHashes": 4
+        },
+        {
+          "name": "型の検査",
+          "command": "cd product && npm run typecheck",
+          "status": "PASS",
+          "exitCode": 0
+        },
+        {
+          "name": "lint（Video）",
+          "command": "cd product && npx eslint packages/video-core packages/video-metadata",
+          "status": "PASS",
+          "exitCode": 0
+        },
+        {
+          "name": "単体の試験（Video）",
+          "command": "cd product && npm test -- packages/video-core packages/video-metadata",
+          "status": "PASS",
+          "exitCode": 0,
+          "testFiles": 51,
+          "tests": 547
+        },
+        {
+          "name": "A1 の実ファイル照合（WebM・MP4 の probe・decode・seek）",
+          "command": "S=$(mktemp -d) && python3 product/packages/video-metadata/host-media/film-reader/fixtures.py \"$S\" && cd product && node --disable-warning=ExperimentalWarning packages/video-metadata/host-media/film-reader/verify.mts \"$S\"",
+          "status": "PASS",
+          "exitCode": 0,
+          "fixturesPassed": 4,
+          "negativeInputsPassed": 8,
+          "referenceSha256": "a0a44b92d5b6477acf4dd95add4721ccfbaa1c35bbe16405f549af57f0f7dd11"
+        },
+        {
+          "name": "単位の範囲の lint（a1）",
+          "command": "cd product && npx --no-install eslint packages/video-core/src/media.ts packages/video-core/src/media.test.ts packages/video-metadata/host-media",
+          "status": "PASS",
+          "exitCode": 0
+        },
+        {
+          "name": "単位の範囲の単体試験（a1）",
+          "command": "cd product && npm test -- packages/video-core/src/media.test.ts packages/video-metadata/host-media packages/video-core/src/media",
+          "status": "PASS",
+          "exitCode": 0,
+          "testFiles": 10,
+          "tests": 90
+        }
+      ],
+      "supplementalChecks": [
+        {
+          "name": "原本と参照データの再生成",
+          "status": "PASS",
+          "filesCompared": 17,
+          "note": "別々の一時領域で生成した原本・参照 PCM・負例・参照表がバイト一致した。"
+        },
+        {
+          "name": "変更した TypeScript の書式",
+          "status": "PASS",
+          "exitCode": 0,
+          "command": "cd product && npx --no-install prettier --check packages/video-core/src/media.test.ts packages/video-core/src/media.ts packages/video-metadata/host-media/file-source/probe-v1.ts packages/video-metadata/host-media/film-reader/browser-check.ts packages/video-metadata/host-media/film-reader/decode.ts packages/video-metadata/host-media/film-reader/mp4.ts packages/video-metadata/host-media/film-reader/reader.ts packages/video-metadata/host-media/film-reader/tracks.ts packages/video-metadata/host-media/film-reader/verify.mts packages/video-metadata/host-media/film-reader/webm-elements.ts packages/video-metadata/host-media/film-reader/webm.ts packages/video-metadata/host-media/import.ts packages/video-metadata/host-media/mp4-probe.ts"
+        },
+        {
+          "name": "ファイル容量",
+          "status": "PASS",
+          "exitCode": 0,
+          "command": "cd product && npm run check:files"
+        },
+        {
+          "name": "配布用ビルド",
+          "status": "PASS",
+          "exitCode": 0,
+          "command": "cd product && npm run build"
+        },
+        {
+          "name": "OEP tooling",
+          "status": "FAIL",
+          "command": "cd product && npm run test:tooling",
+          "exitCode": 1,
+          "tests": 216,
+          "passed": 214,
+          "failed": 2,
+          "baselineRevision": "b849c8965565c4460e0fba4a0f9a90b89ec415f7",
+          "baselineReproduced": [
+            "CAD kernel fetch: writes a release only when every file matches build.mjs and SHA256SUMS",
+            "every workspace declares the packages its source imports"
+          ],
+          "diagnostics": [
+            "CAD kernel fetch のリンク負例が、期待したリンクの拒否診断の代わりに SHA256SUMS 欠落を返した。",
+            "Slide の引用実装が使う @editor-platform/extension-contract が Slide の workspace に宣言されていない。"
+          ],
+          "note": "現行 main の product の写しに同じロックファイルから依存を導入し、同じ補足試験を実行した。差分側と同じ失敗が再現した。"
+        },
+        {
+          "name": "他のブラウザーと OS 標準プレイヤー",
+          "status": "NOT RUN",
+          "note": "実ファイルの照合環境は Linux の Chrome。短尺 2 件の Chrome 標準プレイヤーの seek は未実施。両方とも読取り実装の seek は全数照合に合格した。"
+        },
+        {
+          "name": "実機での A/V 同期測定",
+          "status": "N/A",
+          "note": "A1 では原本座標と配置を照合した。flash/beep による同期測定は A3 の範囲。"
+        }
+      ],
+      "fixtures": [
+        {
+          "status": "PASS",
+          "file": "vp8-opus.webm",
+          "sha256": "8ec40210747dacc1db9619c622714ff5d6c63336384081cfeae5efd248ba4083",
+          "bytes": 30548,
+          "dimensions": [
+            96,
+            64
+          ],
+          "nominalFramesPerSecond": 24,
+          "video": {
+            "framesCompared": 24,
+            "framesSoughtInReverseOrder": 24,
+            "rawFirstPts": {
+              "value": 0,
+              "timescale": 1
+            },
+            "presentationStart": {
+              "value": 0,
+              "timescale": 1
+            },
+            "rawPtsReference": "ffprobe",
+            "i420ReferenceDecoder": "FFmpeg libvpx",
+            "i420Comparison": "bit-exact I420 vs independent decoder"
+          },
+          "audio": {
+            "rateHz": 48000,
+            "channels": 2,
+            "rawFirstSample": 312,
+            "presentationStart": {
+              "value": 0,
+              "timescale": 1
+            },
+            "samplesComparedPerChannel": 48000,
+            "sampleRangesSoughtInReverseOrder": 12,
+            "rangesCoverAllSelectedSamples": true,
+            "referenceDecoder": "libopus 1.4",
+            "referenceInterleavedF32LESha256": "bc68dd789b60b648bc099f43ad95d50aff1af6e8ba628f9d51407e09102810f8",
+            "absoluteTolerance": 1e-05,
+            "maxAbsoluteError": 0,
+            "seekComparison": "bit-exact vs full WebCodecs decode"
+          },
+          "independentContainerReaders": {
+            "ffprobe": "PASS",
+            "mkvmerge": "PASS",
+            "mkvinfo": "PASS"
+          },
+          "chromeHtmlVideoSeek": "PASS",
+          "ffmpegOpusCompatibility": {
+            "status": "FAIL",
+            "samplesPerChannel": 48000,
+            "maxPcmError": 4.2557716369628906e-05,
+            "tolerance": 1e-05,
+            "sha256": "4c8749b81969bc59e86761e5dd6f1fbb3c28e2706d2dd70b3280c4c77214fd37"
+          }
+        },
+        {
+          "status": "PASS",
+          "file": "avc-aac.mp4",
+          "sha256": "bfd0a0634860da8f058ed407557699b1ae6bd2153abb4e9eb3d7b51041edbeaa",
+          "bytes": 30634,
+          "dimensions": [
+            96,
+            64
+          ],
+          "nominalFramesPerSecond": 24,
+          "video": {
+            "framesCompared": 24,
+            "framesSoughtInReverseOrder": 24,
+            "rawFirstPts": {
+              "value": 1,
+              "timescale": 12
+            },
+            "presentationStart": {
+              "value": 0,
+              "timescale": 1
+            },
+            "rawPtsReference": "ffprobe",
+            "i420ReferenceDecoder": "FFmpeg H.264",
+            "i420Comparison": "bit-exact I420 vs independent decoder"
+          },
+          "audio": {
+            "rateHz": 48000,
+            "channels": 2,
+            "rawFirstSample": 1024,
+            "presentationStart": {
+              "value": 0,
+              "timescale": 1
+            },
+            "samplesComparedPerChannel": 48000,
+            "sampleRangesSoughtInReverseOrder": 12,
+            "rangesCoverAllSelectedSamples": true,
+            "referenceDecoder": "FFmpeg AAC",
+            "referenceInterleavedF32LESha256": "083513273c6d0dabebda0673b6d35dc8bd8c6818b57895072b17df895b9d682c",
+            "absoluteTolerance": 1e-05,
+            "maxAbsoluteError": 0,
+            "seekComparison": "bit-exact vs full WebCodecs decode"
+          },
+          "independentContainerReaders": {
+            "ffprobe": "PASS",
+            "mkvmerge": "PASS"
+          },
+          "chromeHtmlVideoSeek": "PASS"
+        },
+        {
+          "status": "PASS",
+          "file": "offset-short.webm",
+          "sha256": "7cddb6b9e3d97d23068d2aac1b27f8ae5609816cd1688bb8bf99def4cf512342",
+          "bytes": 3413,
+          "dimensions": [
+            96,
+            64
+          ],
+          "nominalFramesPerSecond": 24,
+          "video": {
+            "framesCompared": 1,
+            "framesSoughtInReverseOrder": 1,
+            "rawFirstPts": {
+              "value": 1,
+              "timescale": 4
+            },
+            "presentationStart": {
+              "value": 1,
+              "timescale": 4
+            },
+            "rawPtsReference": "ffprobe",
+            "i420ReferenceDecoder": "FFmpeg libvpx",
+            "i420Comparison": "bit-exact I420 vs independent decoder"
+          },
+          "audio": {
+            "rateHz": 48000,
+            "channels": 2,
+            "rawFirstSample": 312,
+            "presentationStart": {
+              "value": 1,
+              "timescale": 4
+            },
+            "samplesComparedPerChannel": 241,
+            "sampleRangesSoughtInReverseOrder": 1,
+            "rangesCoverAllSelectedSamples": true,
+            "referenceDecoder": "libopus 1.4",
+            "referenceInterleavedF32LESha256": "4408f984299161a5935d1681d3e1a1fc8ebd696a867ac4230680a4bcc655d7ac",
+            "absoluteTolerance": 1e-05,
+            "maxAbsoluteError": 0,
+            "seekComparison": "bit-exact vs full WebCodecs decode"
+          },
+          "independentContainerReaders": {
+            "ffprobe": "PASS",
+            "mkvmerge": "PASS",
+            "mkvinfo": "PASS"
+          },
+          "chromeHtmlVideoSeek": "NOT RUN",
+          "ffmpegOpusCompatibility": {
+            "status": "FAIL",
+            "samplesPerChannel": 553,
+            "maxPcmError": null,
+            "tolerance": 1e-05,
+            "sha256": "37f10758f8aff594a740d5649eccafea83d548f6a93aa0768f1ffeb13f06ff37"
+          }
+        },
+        {
+          "status": "PASS",
+          "file": "offset-44100.mp4",
+          "sha256": "c87df8446e4f551d8149b1d3cc1567b4c922b4a8d4345d91468cdd133cd7f3ae",
+          "bytes": 8785,
+          "dimensions": [
+            96,
+            64
+          ],
+          "nominalFramesPerSecond": 24,
+          "video": {
+            "framesCompared": 6,
+            "framesSoughtInReverseOrder": 6,
+            "rawFirstPts": {
+              "value": 1,
+              "timescale": 12
+            },
+            "presentationStart": {
+              "value": 1,
+              "timescale": 4
+            },
+            "rawPtsReference": "ffprobe",
+            "i420ReferenceDecoder": "FFmpeg H.264",
+            "i420Comparison": "bit-exact I420 vs independent decoder"
+          },
+          "audio": {
+            "rateHz": 44100,
+            "channels": 2,
+            "rawFirstSample": 1024,
+            "presentationStart": {
+              "value": 0,
+              "timescale": 1
+            },
+            "samplesComparedPerChannel": 11025,
+            "sampleRangesSoughtInReverseOrder": 3,
+            "rangesCoverAllSelectedSamples": true,
+            "referenceDecoder": "FFmpeg AAC",
+            "referenceInterleavedF32LESha256": "f9fcab0b3973f83cfe3efbae343fbe986934149a5fc5d4ab7738493fcaac3bf8",
+            "absoluteTolerance": 1e-05,
+            "maxAbsoluteError": 0,
+            "seekComparison": "bit-exact vs full WebCodecs decode"
+          },
+          "independentContainerReaders": {
+            "ffprobe": "PASS",
+            "mkvmerge": "PASS"
+          },
+          "chromeHtmlVideoSeek": "NOT RUN"
+        }
+      ],
+      "negativeInputs": [
+        {
+          "name": "broken-key.webm",
+          "message": "WebM film probe rejected input. Invalid VP8 keyframe signature or dimensions",
+          "status": "PASS",
+          "sha256": "162c475027ebc149f88c688ab9eeb767b22fd2e26d5d861bf2574c8143039fc7"
+        },
+        {
+          "name": "broken-offset.mp4",
+          "message": "MP4 film probe rejected input. MP4 packet outside disjoint mdat coverage",
+          "status": "PASS",
+          "sha256": "07fd7132f2b58fcc1d2ec1c0b81febfc3b8eebd0b39230a662e6960faa4e0cbc"
+        },
+        {
+          "name": "truncated.webm",
+          "message": "WebM film probe rejected input. Truncated WebM element",
+          "status": "PASS",
+          "sha256": "96270862fcf8c73b6676e3339bbcd12cb39547a771c184998268aa2f67dcc1dd"
+        },
+        {
+          "name": "truncated.mp4",
+          "message": "MP4 film probe rejected input. MP4 large/zero/truncated box outside profile",
+          "status": "PASS",
+          "sha256": "3008028661c3cf91df41eadf93fdc141f4ab12909a7548e8db14cb4916e54981"
+        },
+        {
+          "name": "foreign.bin",
+          "message": "Unsupported film container; expected WebM or MP4",
+          "status": "PASS",
+          "sha256": "ac94622a06b236e6d8d2c295c7fecdc035b0eeaaef53b5dc7c674cceea7f6f94"
+        },
+        {
+          "name": "wrong-codec.webm",
+          "message": "WebM film probe rejected input. Only WebM VP8 and Opus tracks are supported",
+          "status": "PASS",
+          "sha256": "b149c3ff4a84a7ea39981da933d0cf3ffcc8744058572b2a118c9a1c3378c456"
+        },
+        {
+          "name": "wrong-codec.mp4",
+          "message": "MP4 film probe rejected input. MP4 requires one avc1",
+          "status": "PASS",
+          "sha256": "fdab703bbefb982dd21c942b6b3869be6f00d8acae0c40d3a7f7acd55da0f30d"
+        },
+        {
+          "name": "broken-aac.mp4",
+          "message": "Audio decode failed. Decoding error.",
+          "status": "PASS",
+          "sha256": "1e6f2bd1ca168acbeed1328a65b4dccae12503218011c01e24befe5db06a7d41"
+        }
+      ]
+    }
+  ],
+  "acceptanceAddenda": [
+    {
+      "evidenceVersion": "A1-ACCEPTANCE-ADDENDUM-1",
+      "definitionVersion": "3.0.1",
+      "dateUtc": "2026-12-05",
+      "reviewedRevision": "827e1116f78543037b3b9dd238804b4c0aa25ff8",
+      "ffmpegOpusCompatibility": {
+        "status": "FAIL",
+        "cases": [
+          {
+            "file": "vp8-opus.webm",
+            "status": "FAIL",
+            "maxPcmError": 4.2557716369628906e-05,
+            "tolerance": 1e-05,
+            "note": "FFmpeg の復号結果と libopus 1.4 の基準 PCM の最大絶対誤差は約 4.3e-5 で、許容値 1e-5 を超えた。"
+          },
+          {
+            "file": "offset-short.webm",
+            "status": "FAIL",
+            "ffmpegSamplesPerChannel": 553,
+            "referenceSamplesPerChannel": 241,
+            "note": "FFmpeg と基準 PCM のチャンネル当たりのサンプル数が異なり、最大絶対誤差は算出していない。"
+          }
+        ],
+        "a1Acceptance": "A1 の単位の受入条件は実メディアの probe・decode・seek の一致。工程定義 3.0.1 での再検査では、両素材で読取り実装の全サンプルが libopus 1.4 の基準 PCM と一致し、シーク結果も全体復号と一致した。FFmpeg の互換性照合は FFmpeg の復号結果と基準 PCM を直接比較しており、読取り実装を通らない。この差は読取り実装の欠陥を示さず、A1 の単位の受入を妨げない。",
+        "followUp": "2 件の FAIL は、今回の A1 の受入と切り分け、A5 の製品受入で 0003 の C5 に定める独立した検証の一部として改めて扱う。"
+      },
+      "slideDependencyDeclaration": {
+        "status": "FAIL",
+        "check": "every workspace declares the packages its source imports",
+        "baselineRevision": "7259ecc3a75d2adbc0068266233f443b25cf9c02",
+        "diagnostic": "Slide の引用実装が取り込む @editor-platform/extension-contract が Slide の workspace に宣言されていない。",
+        "a1Acceptance": "前回の OEP tooling の失敗 2 件のうち 1 件がこの宣言漏れで、もう 1 件は CAD kernel fetch の失敗。依存宣言の検査を現行 main の写しと作業ブランチで個別に実行し、同じ Slide の診断が再現した。今回の変更による退行ではなく、既存の不具合として扱う。",
+        "followUp": "Slide の依存宣言漏れは A1 の受入と切り分け、別 Issue で管理する。"
+      }
+    },
+    {
+      "evidenceVersion": "A1-ACCEPTANCE-ADDENDUM-2",
+      "definitionVersion": "3.0.1",
+      "dateUtc": "2026-12-05",
+      "revision": {
+        "workflowRevision": "7259ecc3a75d2adbc0068266233f443b25cf9c02",
+        "comparisonBase": "7259ecc3a75d2adbc0068266233f443b25cf9c02",
+        "comparisonProductTree": "d40829039bd1383ee79a5d6ec14c3ae0a9e773b2",
+        "testedRevision": "8208c7f04ba6b092ed2b89bf5eb9595af4833eec",
+        "testedProductTree": "55ddad1ba4b14e8dccdf5b501a3696718bd67188",
+        "allowedDiff": "PASS",
+        "allowedDiffMethod": "A2 受入後の現行 main を分岐点兼比較元に、段 PR の差分を設計書と工程定義の A1 の割り当てに照合した。差分は読取り実装、単体試験、実ファイル照合、台帳だけで、依存宣言・ロックファイル・生成メディアの変更はない。検査対象版への追記は台帳に限る。"
+      },
+      "basis": [
+        {
+          "file": "definition.json",
+          "fixedRevision": "pin/process/3",
+          "fixedCommit": "c8d0911e3fb9c18b27b71210e64bf2448c81e828",
+          "sha256": "3e5adc9d106d047104ee19f4d56cf9955290cc5c3260a6f8b60eb06be35314df"
+        },
+        {
+          "file": "product/docs/film-production/README.md",
+          "sections": [
+            "§3 A・A1",
+            "§5",
+            "§3 A・A5 の受入"
+          ],
+          "fixedRevision": "pin/process/3",
+          "sha256": "da01110c764fce69c1745cf3ed070470f2f3ad539a676071ed28faf3bb463830"
+        },
+        {
+          "file": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "sections": [
+            "C2 時間表現と変換",
+            "C5 出力と検証"
+          ],
+          "fixedRevision": "pin/process/3",
+          "sha256": "ec7fa8e6ff040eaff52ca13d59190a155b95118da4dd55c0eaca2fe53d558e1f"
+        }
+      ],
+      "environment": {
+        "os": "Linux x86_64",
+        "node": "22.23.5",
+        "npm": "10.9.9",
+        "python": "3.13.18",
+        "headlessGoogleChromeForTesting": "158.0.8127.88",
+        "tools": {
+          "ffmpeg": "ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers",
+          "ffprobe": "ffprobe version 6.1.1-3ubuntu5 Copyright (c) 2007-2023 the FFmpeg developers",
+          "mkvinfo": "mkvinfo v82.0 ('I'm The President') 64-bit",
+          "mkvmerge": "mkvmerge v82.0 ('I'm The President') 64-bit"
+        },
+        "libopus": "libopus 1.4"
+      },
+      "acceptance": [
+        {
+          "id": "a1.code-gates",
+          "status": "PASS",
+          "note": "現行 main の設計書 §3 A の A1 行・§5 と固定した工程定義に、段 PR の変更範囲が一致した。根拠はこの版の比較元・検査対象版・対象範囲の照合と、同じ対象版での依存導入、型検査、Video 全体および A1 単位の lint・単体試験の PASS 行。"
+        },
+        {
+          "id": "a1.check-1",
+          "status": "PASS",
+          "note": "根拠はこの版の実ファイル照合の PASS 行、実ファイル 4 件と診断・拒否した負例 8 件。24 fps・48 kHz の WebM（VP8・Opus）と MP4（AVC・AAC）はそれぞれ 24 フレームとチャンネル当たり 48,000 サンプルを全数照合し、seek も照合した。非ゼロ PTS・短尺の WebM と非ゼロ映像 PTS・44.1 kHz の短尺 MP4 も照合した。破損・切断・未対応コンテナ／コーデックを診断して拒否した。短尺 2 件で未実施なのは Chrome 標準プレイヤーの seek で、OEP 読取り実装の seek は両件とも PASS。"
+        },
+        {
+          "id": "a1.review",
+          "status": "NOT RUN",
+          "checkedBy": "人",
+          "note": "段 PR のレビューは担当者が行う。ここでの PASS は実装の受入に向けた検査結果。"
+        }
+      ],
+      "checks": [
+        {
+          "name": "依存を入れる",
+          "command": "cd product && npm ci --no-audit --no-fund && npm run fonts:fetch",
+          "status": "PASS",
+          "exitCode": 0,
+          "npmPackages": 497,
+          "fontHashes": 4
+        },
+        {
+          "name": "型の検査",
+          "command": "cd product && npm run typecheck",
+          "status": "PASS",
+          "exitCode": 0
+        },
+        {
+          "name": "lint（Video）",
+          "command": "cd product && npx eslint packages/video-core packages/video-metadata",
+          "status": "PASS",
+          "exitCode": 0
+        },
+        {
+          "name": "単体の試験（Video）",
+          "command": "cd product && npm test -- packages/video-core packages/video-metadata",
+          "status": "PASS",
+          "exitCode": 0,
+          "testFiles": 53,
+          "tests": 569
+        },
+        {
+          "name": "A1 の実ファイル照合（WebM・MP4 の probe・decode・seek）",
+          "command": "S=$(mktemp -d) && python3 product/packages/video-metadata/host-media/film-reader/fixtures.py \"$S\" && cd product && node --disable-warning=ExperimentalWarning packages/video-metadata/host-media/film-reader/verify.mts \"$S\"",
+          "status": "PASS",
+          "exitCode": 0,
+          "fixturesPassed": 4,
+          "negativeInputsPassed": 8,
+          "referenceSha256": "a0a44b92d5b6477acf4dd95add4721ccfbaa1c35bbe16405f549af57f0f7dd11"
+        },
+        {
+          "name": "単位の範囲の lint（a1）",
+          "command": "cd product && npx --no-install eslint packages/video-core/src/media.ts packages/video-core/src/media.test.ts packages/video-metadata/host-media",
+          "status": "PASS",
+          "exitCode": 0
+        },
+        {
+          "name": "単位の範囲の単体試験（a1）",
+          "command": "cd product && npm test -- packages/video-core/src/media.test.ts packages/video-metadata/host-media packages/video-core/src/media",
+          "status": "PASS",
+          "exitCode": 0,
+          "testFiles": 10,
+          "tests": 90
+        }
+      ],
+      "fixtures": [
+        {
+          "file": "vp8-opus.webm",
+          "status": "PASS",
+          "sha256": "8ec40210747dacc1db9619c622714ff5d6c63336384081cfeae5efd248ba4083",
+          "nominalFramesPerSecond": 24,
+          "framesCompared": 24,
+          "framesSoughtInReverseOrder": 24,
+          "videoComparison": "bit-exact I420 vs independent decoder",
+          "rawFirstVideoPts": {
+            "value": 0,
+            "timescale": 1
+          },
+          "videoPresentationStart": {
+            "value": 0,
+            "timescale": 1
+          },
+          "audioRateHz": 48000,
+          "samplesComparedPerChannel": 48000,
+          "sampleRangesSoughtInReverseOrder": 12,
+          "audioReferenceDecoder": "libopus 1.4",
+          "maxAbsolutePcmError": 0,
+          "audioSeekComparison": "bit-exact vs full WebCodecs decode",
+          "chromeHtmlVideoSeek": "PASS"
+        },
+        {
+          "file": "avc-aac.mp4",
+          "status": "PASS",
+          "sha256": "bfd0a0634860da8f058ed407557699b1ae6bd2153abb4e9eb3d7b51041edbeaa",
+          "nominalFramesPerSecond": 24,
+          "framesCompared": 24,
+          "framesSoughtInReverseOrder": 24,
+          "videoComparison": "bit-exact I420 vs independent decoder",
+          "rawFirstVideoPts": {
+            "value": 1,
+            "timescale": 12
+          },
+          "videoPresentationStart": {
+            "value": 0,
+            "timescale": 1
+          },
+          "audioRateHz": 48000,
+          "samplesComparedPerChannel": 48000,
+          "sampleRangesSoughtInReverseOrder": 12,
+          "audioReferenceDecoder": "FFmpeg AAC",
+          "maxAbsolutePcmError": 0,
+          "audioSeekComparison": "bit-exact vs full WebCodecs decode",
+          "chromeHtmlVideoSeek": "PASS"
+        },
+        {
+          "file": "offset-short.webm",
+          "status": "PASS",
+          "sha256": "7cddb6b9e3d97d23068d2aac1b27f8ae5609816cd1688bb8bf99def4cf512342",
+          "nominalFramesPerSecond": 24,
+          "framesCompared": 1,
+          "framesSoughtInReverseOrder": 1,
+          "videoComparison": "bit-exact I420 vs independent decoder",
+          "rawFirstVideoPts": {
+            "value": 1,
+            "timescale": 4
+          },
+          "videoPresentationStart": {
+            "value": 1,
+            "timescale": 4
+          },
+          "audioRateHz": 48000,
+          "samplesComparedPerChannel": 241,
+          "sampleRangesSoughtInReverseOrder": 1,
+          "audioReferenceDecoder": "libopus 1.4",
+          "maxAbsolutePcmError": 0,
+          "audioSeekComparison": "bit-exact vs full WebCodecs decode",
+          "chromeHtmlVideoSeek": "NOT RUN"
+        },
+        {
+          "file": "offset-44100.mp4",
+          "status": "PASS",
+          "sha256": "c87df8446e4f551d8149b1d3cc1567b4c922b4a8d4345d91468cdd133cd7f3ae",
+          "nominalFramesPerSecond": 24,
+          "framesCompared": 6,
+          "framesSoughtInReverseOrder": 6,
+          "videoComparison": "bit-exact I420 vs independent decoder",
+          "rawFirstVideoPts": {
+            "value": 1,
+            "timescale": 12
+          },
+          "videoPresentationStart": {
+            "value": 1,
+            "timescale": 4
+          },
+          "audioRateHz": 44100,
+          "samplesComparedPerChannel": 11025,
+          "sampleRangesSoughtInReverseOrder": 3,
+          "audioReferenceDecoder": "FFmpeg AAC",
+          "maxAbsolutePcmError": 0,
+          "audioSeekComparison": "bit-exact vs full WebCodecs decode",
+          "chromeHtmlVideoSeek": "NOT RUN"
+        }
+      ],
+      "negativeInputs": [
+        {
+          "name": "broken-key.webm",
+          "message": "WebM film probe rejected input. Invalid VP8 keyframe signature or dimensions",
+          "status": "PASS",
+          "sha256": "162c475027ebc149f88c688ab9eeb767b22fd2e26d5d861bf2574c8143039fc7"
+        },
+        {
+          "name": "broken-offset.mp4",
+          "message": "MP4 film probe rejected input. MP4 packet outside disjoint mdat coverage",
+          "status": "PASS",
+          "sha256": "07fd7132f2b58fcc1d2ec1c0b81febfc3b8eebd0b39230a662e6960faa4e0cbc"
+        },
+        {
+          "name": "truncated.webm",
+          "message": "WebM film probe rejected input. Truncated WebM element",
+          "status": "PASS",
+          "sha256": "96270862fcf8c73b6676e3339bbcd12cb39547a771c184998268aa2f67dcc1dd"
+        },
+        {
+          "name": "truncated.mp4",
+          "message": "MP4 film probe rejected input. MP4 large/zero/truncated box outside profile",
+          "status": "PASS",
+          "sha256": "3008028661c3cf91df41eadf93fdc141f4ab12909a7548e8db14cb4916e54981"
+        },
+        {
+          "name": "foreign.bin",
+          "message": "Unsupported film container; expected WebM or MP4",
+          "status": "PASS",
+          "sha256": "ac94622a06b236e6d8d2c295c7fecdc035b0eeaaef53b5dc7c674cceea7f6f94"
+        },
+        {
+          "name": "wrong-codec.webm",
+          "message": "WebM film probe rejected input. Only WebM VP8 and Opus tracks are supported",
+          "status": "PASS",
+          "sha256": "b149c3ff4a84a7ea39981da933d0cf3ffcc8744058572b2a118c9a1c3378c456"
+        },
+        {
+          "name": "wrong-codec.mp4",
+          "message": "MP4 film probe rejected input. MP4 requires one avc1",
+          "status": "PASS",
+          "sha256": "fdab703bbefb982dd21c942b6b3869be6f00d8acae0c40d3a7f7acd55da0f30d"
+        },
+        {
+          "name": "broken-aac.mp4",
+          "message": "Audio decode failed. Decoding error.",
+          "status": "PASS",
+          "sha256": "1e6f2bd1ca168acbeed1328a65b4dccae12503218011c01e24befe5db06a7d41"
+        }
+      ],
+      "ffmpegOpusCompatibility": {
+        "status": "FAIL",
+        "referenceDecoder": "libopus 1.4",
+        "cases": [
+          {
+            "file": "vp8-opus.webm",
+            "status": "FAIL",
+            "samplesPerChannel": 48000,
+            "maxPcmError": 4.2557716369628906e-05,
+            "tolerance": 1e-05,
+            "sha256": "4c8749b81969bc59e86761e5dd6f1fbb3c28e2706d2dd70b3280c4c77214fd37",
+            "libopusSamplesPerChannel": 48000
+          },
+          {
+            "file": "offset-short.webm",
+            "status": "FAIL",
+            "samplesPerChannel": 553,
+            "maxPcmError": null,
+            "tolerance": 1e-05,
+            "sha256": "37f10758f8aff594a740d5649eccafea83d548f6a93aa0768f1ffeb13f06ff37",
+            "libopusSamplesPerChannel": 241
+          }
+        ],
+        "observations": "vp8-opus.webm は最大絶対誤差が約 4.3e-5 で許容値 1e-5 を超えた。offset-short.webm は FFmpeg の 553 サンプルに対して基準が 241 サンプル（いずれもチャンネル当たり）で、誤差を算出していない。",
+        "a1Acceptance": "互換性照合は OEP の読取り実装を通さず、FFmpeg の Opus 復号結果を libopus 1.4 の基準 PCM と直接比較した。A1 の読取り照合では WebM 2 件の全サンプルが同じ基準 PCM と一致し（最大絶対誤差 0）、読取り実装の seek 後の PCM も全体復号の対応範囲と一致した。互換性の差は FFmpeg の復号経路に固有で、OEP 読取り実装の欠陥を示さないため、A1 の単位の受入を妨げない。",
+        "followUp": "互換性 2 件の FAIL を保持し、A5 の製品受入で 0003 C5 の独立した検証の WebM 音声復号行として改めて扱う。"
+      },
+      "supplementalChecks": [
+        {
+          "name": "OEP tooling",
+          "command": "cd product && npm run test:tooling",
+          "status": "FAIL",
+          "candidate": {
+            "revision": "8208c7f04ba6b092ed2b89bf5eb9595af4833eec",
+            "status": "FAIL",
+            "exitCode": 1,
+            "tests": 216,
+            "passed": 214,
+            "failed": 2
+          },
+          "baselineReproduced": [
+            "CAD kernel fetch: writes a release only when every file matches build.mjs and SHA256SUMS",
+            "every workspace declares the packages its source imports"
+          ],
+          "baseline": {
+            "revision": "7259ecc3a75d2adbc0068266233f443b25cf9c02",
+            "status": "FAIL",
+            "exitCode": 1,
+            "tests": 216,
+            "passed": 214,
+            "failed": 2
+          },
+          "diagnostics": [
+            "CAD kernel fetch のリンク負例で、期待したリンクの拒否診断に代わって source/SHA256SUMS の欠落が報告された。",
+            "workspace の依存宣言検査で、Slide の @editor-platform/extension-contract と、A2 WebM のブラウザー検証が使う playwright の宣言漏れが同じ試験から報告された。"
+          ],
+          "note": "A2 受入後の現行 main と A1 検査対象版を別々に展開し、同一のロックファイルから依存を導入して実行した。補足試験の失敗 2 件と、依存宣言の両診断が両方の写しで再現した。"
+        }
+      ],
+      "slideDependencyDeclaration": {
+        "status": "FAIL",
+        "check": "every workspace declares the packages its source imports",
+        "baselineRevision": "7259ecc3a75d2adbc0068266233f443b25cf9c02",
+        "diagnostic": "Slide の引用実装が import する @editor-platform/extension-contract が Slide の workspace に宣言されていない。",
+        "a1Acceptance": "この診断は補足の OEP tooling で落ちた 2 試験のうち、依存宣言検査に該当する。A2 受入後の現行 main の写しと A1 検査対象版で同じ診断を再現し、Slide のコードと依存宣言に両版の差分がないため、今回の変更による退行ではなく既存の不具合と判断した。",
+        "followUp": "Slide の宣言漏れは OEP #158 で管理する。",
+        "issue": "https://github.com/ryo0221/open-editor-platform/issues/158"
+      }
+    },
+    {
+      "evidenceVersion": "A1-ACCEPTANCE-ADDENDUM-3",
+      "definitionVersion": "3.0.1",
+      "dateUtc": "2026-12-05",
+      "revision": {
+        "workflowRevision": "7259ecc3a75d2adbc0068266233f443b25cf9c02",
+        "comparisonBase": "7259ecc3a75d2adbc0068266233f443b25cf9c02",
+        "comparisonProductTree": "d40829039bd1383ee79a5d6ec14c3ae0a9e773b2",
+        "testedRevision": "340bbdab18e5e83a79d14ced0f311cf8ada1a783",
+        "testedProductTree": "55ddad1ba4b14e8dccdf5b501a3696718bd67188",
+        "productTreeContinuity": "検査対象の product ツリーは前版の記録と同一。検査には作業ブランチから参照できる上記の検査対象版を使用した。",
+        "allowedDiff": "PASS",
+        "allowedDiffMethod": "A2 受入後の現行 main を分岐点兼比較元に、段 PR の差分を設計書と工程定義の A1 の割り当てに照合した。差分は読取り実装、単体試験、実ファイル照合、台帳に収まる。依存宣言・ロックファイル・生成メディアも差分の照合対象に含めた。"
+      },
+      "basis": [
+        {
+          "file": "definition.json",
+          "fixedRevision": "pin/process/3",
+          "fixedCommit": "c8d0911e3fb9c18b27b71210e64bf2448c81e828",
+          "sha256": "3e5adc9d106d047104ee19f4d56cf9955290cc5c3260a6f8b60eb06be35314df"
+        },
+        {
+          "file": "product/docs/film-production/README.md",
+          "sections": [
+            "§3 A・A1",
+            "§5",
+            "§3 A・A5 の受入"
+          ],
+          "revision": "7259ecc3a75d2adbc0068266233f443b25cf9c02",
+          "fixedRevision": "pin/process/3",
+          "sha256": "da01110c764fce69c1745cf3ed070470f2f3ad539a676071ed28faf3bb463830"
+        },
+        {
+          "file": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "sections": [
+            "C2 時間表現と変換",
+            "C5 出力と検証"
+          ],
+          "fixedRevision": "pin/process/3",
+          "sha256": "ec7fa8e6ff040eaff52ca13d59190a155b95118da4dd55c0eaca2fe53d558e1f"
+        }
+      ],
+      "environment": {
+        "os": "Linux x86_64",
+        "node": "22.23.5",
+        "npm": "10.9.9",
+        "python": "3.13.18",
+        "headlessGoogleChromeForTesting": "158.0.8127.88",
+        "tools": {
+          "ffmpeg": "ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers",
+          "ffprobe": "ffprobe version 6.1.1-3ubuntu5 Copyright (c) 2007-2023 the FFmpeg developers",
+          "mkvinfo": "mkvinfo v82.0 ('I'm The President') 64-bit",
+          "mkvmerge": "mkvmerge v82.0 ('I'm The President') 64-bit"
+        },
+        "libopus": "libopus 1.4"
+      },
+      "acceptance": [
+        {
+          "id": "a1.code-gates",
+          "status": "PASS",
+          "note": "現行 main の設計書 §3 A の A1 行・§5 と固定した工程定義に、段 PR の変更範囲が一致した。根拠はこの版の比較元・検査対象版・対象範囲の照合と、同じ対象版での依存導入、型検査、Video 全体および A1 単位の lint・単体試験の PASS 行。"
+        },
+        {
+          "id": "a1.check-1",
+          "status": "PASS",
+          "note": "根拠はこの版の実ファイル照合の PASS 行、実ファイル 4 件と診断・拒否した負例 8 件。probe では Host の両入口と読取り実装の結果を照合し、トラック情報と PTS を独立した基準と照合した。24 fps・48 kHz の WebM（VP8・Opus）と MP4（AVC・AAC）はそれぞれ 24 フレームとチャンネル当たり 48,000 サンプルを全数照合し、seek も照合した。非ゼロ PTS・短尺の WebM と非ゼロ映像 PTS・44.1 kHz の短尺 MP4 も照合した。破損・切断・未対応コンテナ／コーデックを診断して拒否した。OEP 読取り実装は短尺 2 件でも seek に合格した。同じ 2 件の Chrome 標準プレイヤーの seek は NOT RUN。"
+        },
+        {
+          "id": "a1.review",
+          "status": "NOT RUN",
+          "checkedBy": "人",
+          "note": "段 PR のレビューは担当者が行う。ここでの PASS は実装の受入に向けた検査結果。"
+        }
+      ],
+      "checks": [
+        {
+          "name": "依存を入れる",
+          "command": "cd product && npm ci --no-audit --no-fund && npm run fonts:fetch",
+          "status": "PASS",
+          "exitCode": 0,
+          "npmPackages": 497,
+          "fontHashes": 4
+        },
+        {
+          "name": "型の検査",
+          "command": "cd product && npm run typecheck",
+          "status": "PASS",
+          "exitCode": 0
+        },
+        {
+          "name": "lint（Video）",
+          "command": "cd product && npx eslint packages/video-core packages/video-metadata",
+          "status": "PASS",
+          "exitCode": 0
+        },
+        {
+          "name": "単体の試験（Video）",
+          "command": "cd product && npm test -- packages/video-core packages/video-metadata",
+          "status": "PASS",
+          "exitCode": 0,
+          "testFiles": 53,
+          "tests": 569
+        },
+        {
+          "name": "A1 の実ファイル照合（WebM・MP4 の probe・decode・seek）",
+          "command": "S=$(mktemp -d) && python3 product/packages/video-metadata/host-media/film-reader/fixtures.py \"$S\" && cd product && node --disable-warning=ExperimentalWarning packages/video-metadata/host-media/film-reader/verify.mts \"$S\"",
+          "status": "PASS",
+          "exitCode": 0,
+          "fixturesPassed": 4,
+          "negativeInputsPassed": 8,
+          "referenceSha256": "a0a44b92d5b6477acf4dd95add4721ccfbaa1c35bbe16405f549af57f0f7dd11"
+        },
+        {
+          "name": "単位の範囲の lint（a1）",
+          "command": "cd product && npx --no-install eslint packages/video-core/src/media.ts packages/video-core/src/media.test.ts packages/video-metadata/host-media",
+          "status": "PASS",
+          "exitCode": 0
+        },
+        {
+          "name": "単位の範囲の単体試験（a1）",
+          "command": "cd product && npm test -- packages/video-core/src/media.test.ts packages/video-metadata/host-media packages/video-core/src/media",
+          "status": "PASS",
+          "exitCode": 0,
+          "testFiles": 10,
+          "tests": 90
+        }
+      ],
+      "fixtures": [
+        {
+          "file": "vp8-opus.webm",
+          "status": "PASS",
+          "sha256": "8ec40210747dacc1db9619c622714ff5d6c63336384081cfeae5efd248ba4083",
+          "nominalFramesPerSecond": 24,
+          "framesCompared": 24,
+          "framesSoughtInReverseOrder": 24,
+          "videoComparison": "bit-exact I420 vs independent decoder",
+          "rawFirstVideoPts": {
+            "value": 0,
+            "timescale": 1
+          },
+          "videoPresentationStart": {
+            "value": 0,
+            "timescale": 1
+          },
+          "audioRateHz": 48000,
+          "samplesComparedPerChannel": 48000,
+          "sampleRangesSoughtInReverseOrder": 12,
+          "audioReferenceDecoder": "libopus 1.4",
+          "maxAbsolutePcmError": 0,
+          "audioSeekComparison": "bit-exact vs full WebCodecs decode",
+          "chromeHtmlVideoSeek": "PASS"
+        },
+        {
+          "file": "avc-aac.mp4",
+          "status": "PASS",
+          "sha256": "bfd0a0634860da8f058ed407557699b1ae6bd2153abb4e9eb3d7b51041edbeaa",
+          "nominalFramesPerSecond": 24,
+          "framesCompared": 24,
+          "framesSoughtInReverseOrder": 24,
+          "videoComparison": "bit-exact I420 vs independent decoder",
+          "rawFirstVideoPts": {
+            "value": 1,
+            "timescale": 12
+          },
+          "videoPresentationStart": {
+            "value": 0,
+            "timescale": 1
+          },
+          "audioRateHz": 48000,
+          "samplesComparedPerChannel": 48000,
+          "sampleRangesSoughtInReverseOrder": 12,
+          "audioReferenceDecoder": "FFmpeg AAC",
+          "maxAbsolutePcmError": 0,
+          "audioSeekComparison": "bit-exact vs full WebCodecs decode",
+          "chromeHtmlVideoSeek": "PASS"
+        },
+        {
+          "file": "offset-short.webm",
+          "status": "PASS",
+          "sha256": "7cddb6b9e3d97d23068d2aac1b27f8ae5609816cd1688bb8bf99def4cf512342",
+          "nominalFramesPerSecond": 24,
+          "framesCompared": 1,
+          "framesSoughtInReverseOrder": 1,
+          "videoComparison": "bit-exact I420 vs independent decoder",
+          "rawFirstVideoPts": {
+            "value": 1,
+            "timescale": 4
+          },
+          "videoPresentationStart": {
+            "value": 1,
+            "timescale": 4
+          },
+          "audioRateHz": 48000,
+          "samplesComparedPerChannel": 241,
+          "sampleRangesSoughtInReverseOrder": 1,
+          "audioReferenceDecoder": "libopus 1.4",
+          "maxAbsolutePcmError": 0,
+          "audioSeekComparison": "bit-exact vs full WebCodecs decode",
+          "chromeHtmlVideoSeek": "NOT RUN"
+        },
+        {
+          "file": "offset-44100.mp4",
+          "status": "PASS",
+          "sha256": "c87df8446e4f551d8149b1d3cc1567b4c922b4a8d4345d91468cdd133cd7f3ae",
+          "nominalFramesPerSecond": 24,
+          "framesCompared": 6,
+          "framesSoughtInReverseOrder": 6,
+          "videoComparison": "bit-exact I420 vs independent decoder",
+          "rawFirstVideoPts": {
+            "value": 1,
+            "timescale": 12
+          },
+          "videoPresentationStart": {
+            "value": 1,
+            "timescale": 4
+          },
+          "audioRateHz": 44100,
+          "samplesComparedPerChannel": 11025,
+          "sampleRangesSoughtInReverseOrder": 3,
+          "audioReferenceDecoder": "FFmpeg AAC",
+          "maxAbsolutePcmError": 0,
+          "audioSeekComparison": "bit-exact vs full WebCodecs decode",
+          "chromeHtmlVideoSeek": "NOT RUN"
+        }
+      ],
+      "negativeInputs": [
+        {
+          "name": "broken-key.webm",
+          "message": "WebM film probe rejected input. Invalid VP8 keyframe signature or dimensions",
+          "status": "PASS",
+          "sha256": "162c475027ebc149f88c688ab9eeb767b22fd2e26d5d861bf2574c8143039fc7"
+        },
+        {
+          "name": "broken-offset.mp4",
+          "message": "MP4 film probe rejected input. MP4 packet outside disjoint mdat coverage",
+          "status": "PASS",
+          "sha256": "07fd7132f2b58fcc1d2ec1c0b81febfc3b8eebd0b39230a662e6960faa4e0cbc"
+        },
+        {
+          "name": "truncated.webm",
+          "message": "WebM film probe rejected input. Truncated WebM element",
+          "status": "PASS",
+          "sha256": "96270862fcf8c73b6676e3339bbcd12cb39547a771c184998268aa2f67dcc1dd"
+        },
+        {
+          "name": "truncated.mp4",
+          "message": "MP4 film probe rejected input. MP4 large/zero/truncated box outside profile",
+          "status": "PASS",
+          "sha256": "3008028661c3cf91df41eadf93fdc141f4ab12909a7548e8db14cb4916e54981"
+        },
+        {
+          "name": "foreign.bin",
+          "message": "Unsupported film container; expected WebM or MP4",
+          "status": "PASS",
+          "sha256": "ac94622a06b236e6d8d2c295c7fecdc035b0eeaaef53b5dc7c674cceea7f6f94"
+        },
+        {
+          "name": "wrong-codec.webm",
+          "message": "WebM film probe rejected input. Only WebM VP8 and Opus tracks are supported",
+          "status": "PASS",
+          "sha256": "b149c3ff4a84a7ea39981da933d0cf3ffcc8744058572b2a118c9a1c3378c456"
+        },
+        {
+          "name": "wrong-codec.mp4",
+          "message": "MP4 film probe rejected input. MP4 requires one avc1",
+          "status": "PASS",
+          "sha256": "fdab703bbefb982dd21c942b6b3869be6f00d8acae0c40d3a7f7acd55da0f30d"
+        },
+        {
+          "name": "broken-aac.mp4",
+          "message": "Audio decode failed. Decoding error.",
+          "status": "PASS",
+          "sha256": "1e6f2bd1ca168acbeed1328a65b4dccae12503218011c01e24befe5db06a7d41"
+        }
+      ],
+      "ffmpegOpusCompatibility": {
+        "status": "FAIL",
+        "referenceDecoder": "libopus 1.4",
+        "cases": [
+          {
+            "file": "vp8-opus.webm",
+            "status": "FAIL",
+            "samplesPerChannel": 48000,
+            "maxPcmError": 4.2557716369628906e-05,
+            "tolerance": 1e-05,
+            "sha256": "4c8749b81969bc59e86761e5dd6f1fbb3c28e2706d2dd70b3280c4c77214fd37",
+            "libopusSamplesPerChannel": 48000
+          },
+          {
+            "file": "offset-short.webm",
+            "status": "FAIL",
+            "samplesPerChannel": 553,
+            "maxPcmError": null,
+            "tolerance": 1e-05,
+            "sha256": "37f10758f8aff594a740d5649eccafea83d548f6a93aa0768f1ffeb13f06ff37",
+            "libopusSamplesPerChannel": 241
+          }
+        ],
+        "observations": "vp8-opus.webm は最大絶対誤差が約 4.3e-5 で許容値 1e-5 を超えた。offset-short.webm は FFmpeg の 553 サンプルに対して基準が 241 サンプル（いずれもチャンネル当たり）で、誤差を算出していない。",
+        "a1Acceptance": "互換性照合は OEP の読取り実装を通さず、FFmpeg の Opus 復号結果を libopus 1.4 の基準 PCM と直接比較した。A1 の読取り照合では WebM 2 件の全サンプルが同じ基準 PCM と一致し（最大絶対誤差 0）、読取り実装の seek 後の PCM も全体復号の対応範囲と一致した。この差は FFmpeg の復号経路に固有。OEP 読取り実装では両素材の PCM 照合と seek が PASS のため、この互換性 FAIL は A1 の単位の受入を妨げない。",
+        "followUp": "互換性 2 件は FAIL のまま記録する。A5 の製品受入では、0003 C5 の独立した検証で A5 の実出力を入力にして WebM 音声復号の互換性を改めて照合する。"
+      },
+      "supplementalChecks": [
+        {
+          "name": "OEP tooling",
+          "command": "cd product && npm run test:tooling",
+          "status": "FAIL",
+          "candidate": {
+            "revision": "340bbdab18e5e83a79d14ced0f311cf8ada1a783",
+            "status": "FAIL",
+            "exitCode": 1,
+            "tests": 216,
+            "passed": 214,
+            "failed": 2
+          },
+          "baselineReproduced": [
+            "CAD kernel fetch: writes a release only when every file matches build.mjs and SHA256SUMS",
+            "every workspace declares the packages its source imports"
+          ],
+          "baseline": {
+            "revision": "7259ecc3a75d2adbc0068266233f443b25cf9c02",
+            "status": "FAIL",
+            "exitCode": 1,
+            "tests": 216,
+            "passed": 214,
+            "failed": 2
+          },
+          "diagnostics": [
+            "CAD kernel fetch のリンク負例で、期待したリンクの拒否診断に代わって source/SHA256SUMS の欠落が報告された。",
+            "workspace の依存宣言検査で、Slide の @editor-platform/extension-contract と、A2 WebM のブラウザー検証が使う playwright の宣言漏れが同じ試験から報告された。"
+          ],
+          "note": "A2 受入後の現行 main と A1 検査対象版を別々に展開し、同一のロックファイルから依存を導入して実行した。補足試験の失敗 2 件と、依存宣言の両診断が両方の写しで再現した。"
+        }
+      ],
+      "slideDependencyDeclaration": {
+        "status": "FAIL",
+        "check": "every workspace declares the packages its source imports",
+        "baselineRevision": "7259ecc3a75d2adbc0068266233f443b25cf9c02",
+        "diagnostic": "Slide の引用実装が import する @editor-platform/extension-contract が Slide の workspace に宣言されていない。",
+        "a1Acceptance": "この診断は補足の OEP tooling で落ちた 2 試験のうち、依存宣言検査に該当する。A2 受入後の現行 main の写しと A1 検査対象版で同じ診断を再現し、Slide のコードと依存宣言に両版の差分がないため、A1 の変更以前からある不具合として扱う。",
+        "followUp": "Slide の宣言漏れは OEP #158 で管理する。",
+        "issue": "https://github.com/ryo0221/open-editor-platform/issues/158"
+      }
+    }
+  ]
+}
