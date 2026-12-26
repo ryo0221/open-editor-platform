@@ -62,7 +62,8 @@ const changed = [
   ]),
 ].sort();
 // Lint and format settings change no test result.
-const lintOnly = /^(eslint\.config\.[cm]?js|\.prettierrc(\.json)?|\.prettierignore)$/;
+const lintOnly =
+  /^(eslint\.config\.[cm]?js|eslint-suppressions\.json|knip\.json|\.(knip-suppressions|jscpd)\.json|\.prettierrc(\.json)?|\.prettierignore)$/;
 const code = (path) =>
   /\.(m?[jt]sx?|cjs|json)$/.test(path) &&
   !/^(docs|design|trace)\//.test(path) &&

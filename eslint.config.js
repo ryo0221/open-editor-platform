@@ -1,5 +1,6 @@
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
+import { qualityRules } from './scripts/quality/rules.mjs';
 export default tseslint.config(
   {
     ignores: [
@@ -56,6 +57,10 @@ export default tseslint.config(
         setTimeout: 'readonly',
       },
     },
+  },
+  {
+    files: ['examples/remote-host/canvas/**/*.jsx'],
+    languageOptions: { globals: { document: 'readonly' } },
   },
   {
     files: ['**/*.ts', '**/*.tsx'],
@@ -181,4 +186,5 @@ export default tseslint.config(
       ],
     },
   },
+  ...qualityRules,
 );
