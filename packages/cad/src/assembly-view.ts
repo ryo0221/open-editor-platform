@@ -5,7 +5,7 @@
  * frame (`userData.frames`).
  */
 import type { CadMesh } from '@editor-platform/cad-kernel-occt';
-import type { ViewInstance, ViewSolid } from '@editor-platform/geometry-view';
+import type { ViewSolid } from '@editor-platform/geometry-view';
 
 export {
   disposeInstances as disposeParts,
@@ -18,7 +18,5 @@ export {
   type ViewLevel,
 } from '@editor-platform/geometry-view';
 
-/** An instance's path is its component IDs from the assembly down. */
-export type ViewportPartInstance = ViewInstance;
 /** A version's body meshes, drawn at each instance's matrix of the part's origin. */
 export type ViewportPart = ViewSolid<CadMesh>;

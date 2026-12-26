@@ -227,9 +227,6 @@
 .sb-canvas > .ep-layout {
   height: 100%;
 }
-.sb-canvas .ep-canvas-stage {
-  background: transparent;
-}
 .sb-svg-panel [role='button'] {
   cursor: pointer;
 }

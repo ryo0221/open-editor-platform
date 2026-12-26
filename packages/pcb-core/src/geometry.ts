@@ -13,14 +13,6 @@ export const distance = (a: Vec2, b: Vec2) => length(sub(a, b));
 export const left = (a: Vec2): Vec2 => [-a[1], a[0]];
 export const unit = (a: Vec2): Vec2 => scale(a, 1 / length(a));
 
-/** Intersection of two infinite lines `p + t·d`, or undefined when parallel. */
-export function lineIntersection(p: Vec2, d: Vec2, q: Vec2, e: Vec2): Vec2 | undefined {
-  const den = cross(d, e);
-  if (Math.abs(den) < 1e-12 * length(d) * length(e)) return undefined;
-  const t = cross(sub(q, p), e) / den;
-  return add(p, scale(d, t));
-}
-
 /** Circular arc from `p` to `q` with bulge `b` (tan of a quarter of the signed sweep). */
 export function arcOf(p: Vec2, q: Vec2, b: number) {
   const sweep = 4 * Math.atan(b);
@@ -105,28 +97,6 @@ export function segmentsTouch(a: Vec2, b: Vec2, c: Vec2, d: Vec2, eps = 1e-9): b
   return on(a, b, c, o1) || on(a, b, d, o2) || on(c, d, a, o3) || on(c, d, b, o4);
 }
 
-/** A polygon (no repeated closing vertex) whose non-adjacent sides never touch. */
-export function polygonSimple(poly: Vec2[]): boolean {
-  const n = poly.length;
-  if (n < 3) return false;
-  for (let i = 0; i < n; i++) {
-    const a = poly[i];
-    const b = poly[(i + 1) % n];
-    if (distance(a, b) <= 1e-9) return false;
-    for (let j = i + 2; j < n; j++) {
-      if (i === 0 && j === n - 1) continue;
-      if (segmentsTouch(a, b, poly[j], poly[(j + 1) % n])) return false;
-    }
-  }
-  return true;
-}
-/** Whether two polygons' sides touch or cross anywhere. */
-export function polygonsTouch(a: Vec2[], b: Vec2[]): boolean {
-  for (let i = 0; i < a.length; i++)
-    for (let j = 0; j < b.length; j++)
-      if (segmentsTouch(a[i], a[(i + 1) % a.length], b[j], b[(j + 1) % b.length])) return true;
-  return false;
-}
 /** Point strictly inside a polygon (even-odd). Points on a side count as outside. */
 export function pointInPolygon(p: Vec2, poly: Vec2[]): boolean {
   let inside = false;
@@ -139,10 +109,6 @@ export function pointInPolygon(p: Vec2, poly: Vec2[]): boolean {
     }
   }
   return inside;
-}
-/** Polygon `inner` lies inside `outer` without touching it. */
-export function polygonInside(inner: Vec2[], outer: Vec2[]): boolean {
-  return !polygonsTouch(inner, outer) && pointInPolygon(inner[0], outer);
 }
 
 type Arc = ReturnType<typeof arcOf>;
@@ -305,10 +271,6 @@ function probe(a: LoopEdge[], b: LoopEdge[]): Vec2 {
 }
 /** Whether loops that do not touch nest: `a` inside `b`. */
 export const loopWithin = (a: LoopEdge[], b: LoopEdge[]) => pointInLoop(probe(a, b), b);
-/** Loop `inner` lies inside `outer` without touching it. */
-export function loopInside(inner: LoopEdge[], outer: LoopEdge[]): boolean {
-  return !loopsTouch(inner, outer) && loopWithin(inner, outer);
-}
 
 /** Distance from `x` to a loop side (exact along arcs). */
 export function edgeDistance(x: Vec2, e: LoopEdge): number {

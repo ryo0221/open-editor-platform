@@ -109,10 +109,6 @@ function frameDrawings(content: DesignContent, frameId: string) {
     .filter((e) => included.has(e.id))
     .flatMap((owner) => project(owner).map((drawing) => ({ owner, drawing })));
 }
-/** Same effective Instance/visibility projection as the SVG; unattributed images count too. */
-export function creativeFrameHasImages(content: DesignContent, frameId: string) {
-  return frameDrawings(content, frameId).some(({ drawing }) => drawing.kind === 'image');
-}
 function referenceImages(content: DesignContent, frameId: string) {
   return frameDrawings(content, frameId).flatMap(({ owner, drawing }) => {
     const provenance = 'provenance' in drawing ? drawing.provenance : undefined;
