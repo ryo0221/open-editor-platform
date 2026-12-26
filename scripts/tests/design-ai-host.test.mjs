@@ -355,5 +355,7 @@ test('tells the model why a generation is held or has no result, and nothing els
   assert.equal('verdict' in g0 || 'measures' in g0, false);
   assert.match(held.system, /peak-moved/);
   assert.match(held.system, /mesh-too-large/);
+  // #447: a hold for the analysis method is told apart, with no further proposal for it.
+  assert.match(held.system, /judgement-unsupported/);
   assert.match(held.system, /held generation has no verdict/);
 });

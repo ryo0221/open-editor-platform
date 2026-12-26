@@ -6,6 +6,7 @@
  */
 import type {
   ConvergenceJudgement,
+  UnsupportedJudgement,
   DesignEvaluation,
   DesignGeneration,
   DesignRecordFileMisfit,
@@ -76,6 +77,8 @@ export const stopLabels: Record<StopReason, string> = {
   'no-improvement': '検証済みの結果で、2世代続けて改善がありませんでした。',
   'not-verified':
     '結果を確かめられない案が3世代続きました（メッシュの段で値が合わない、または解析できない）。',
+  'analysis-unsupported':
+    'この解析方式（板のシェル、または結合した複数の物体）は、版2の検証にまだ対応していません。寸法を変えても同じ理由で保留になるため、探索を止めました。応力が未収束という意味ではありません。',
   cancelled: '中止しました。',
   'proposer-unavailable':
     '提案器が使えないか、提案がありませんでした。ほかの提案器には切り替えていません。',
@@ -86,6 +89,8 @@ const resultReasons: Record<string, string> = {
   'not-converged': '2段のメッシュで結果が収束していません',
   convergence: '2段のメッシュで結果が収束していません',
   // #395: how far the stress can be relied on. Kept beside a verified result too.
+  'judgement-unsupported':
+    '解析方式が未対応です。板のシェルと、結合した複数の物体の解析は、版2の検証（応力の山の細分の確認）にまだ対応していません。応力が未収束という意味ではありません',
   'peak-unknown':
     '応力の山の位置と要素寸法が分からないため、山の周りが細分されたか確かめられません',
   'mesh-too-large': '節点数または要素数の上限を超えたため、次の段を解けませんでした',
@@ -111,6 +116,13 @@ const resultReasons: Record<string, string> = {
 export const judgementWords: Record<ConvergenceJudgement, string> = {
   1: '判定 版1（旧判定）: メッシュの最後の2段の値が許容差に収まるかだけを見ます。応力の山の周りが細分されたかは確かめていません。鋭い入隅のある形状では、検証済みと出た応力と安全率もメッシュに依存します。この記録の合否、推薦、採用は版1によるもので、版2（新判定）で検証済みの結果ではありません。',
   2: '判定 版2: 応力の山の周りを段ごとに細分し、同じ場所で細かくなったメッシュどうしを比べます。細分されなかった結果、山の位置が変わった結果、節点数の上限で段を解けなかった結果は保留になります。',
+};
+/** #447: said before a run that judgement 2 cannot verify, by the way it will be solved. */
+export const unsupportedJudgementWords: Record<UnsupportedJudgement, string> = {
+  shell:
+    'この解析は板のシェルとして解くため、版2の検証（応力の山の細分の確認）にまだ対応していません。実行すると結果は「解析方式が未対応」の理由で保留になります。版1（旧判定）へ自動では切り替えません。',
+  bonded:
+    'この解析は結合した複数の物体として解くため、版2の検証（応力の山の細分の確認）にまだ対応していません。実行すると結果は「解析方式が未対応」の理由で保留になります。版1（旧判定）へ自動では切り替えません。',
 };
 /** The version as a short label beside a status. */
 export const judgementLabels: Record<ConvergenceJudgement, string> = {

@@ -6,6 +6,7 @@ import type {
   StopReason,
 } from './design-record';
 import { evaluationsUsed } from './design-record';
+import { isUnsupportedJudgementReason } from './status';
 import {
   evaluationHistory,
   isDesignGenerationOutOfRange,
@@ -370,6 +371,14 @@ export function designStopReason(
   resolved: ResolvedDesignInputs,
 ): Exclude<StopReason, 'cancelled' | 'proposer-unavailable'> | undefined {
   const { limits } = record.requirement;
+  // #447: a hold for the analysis method comes back for every dimension: no further proposal.
+  if (
+    record.generations.some((g) => {
+      const last = g.evaluations.at(-1);
+      return last?.status === 'held' && last.reasons.some(isUnsupportedJudgementReason);
+    })
+  )
+    return 'analysis-unsupported';
   if (record.generations.length >= limits.generations) return 'generation-limit';
   if (evaluationsUsed(record) >= limits.evaluations) return 'evaluation-limit';
   if (rejectedProposalStreak(record) >= designStopLimits.rejected) return 'duplicate';
