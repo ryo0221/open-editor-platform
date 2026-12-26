@@ -211,7 +211,8 @@ function transfer(
                 .map((q) => q.name)
                 .join(','),
             );
-            return row;
+            const { trials: _trials, ...fields } = row;
+            return { ...fields, asked };
           });
         },
       };

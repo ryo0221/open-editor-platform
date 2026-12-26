@@ -263,6 +263,7 @@ with tempfile.TemporaryDirectory() as folder:
             material,
             bytes: bytes[side === 'before' ? 0 : 1],
           };
+          expect(rows.map((row) => row.asked)).toEqual(loads.map(() => true));
           const r = rows[0]!;
           expect(new Set(answer.mapping.flatMap((m) => m.faces)).size).toBe(
             name === 'prism' && side === 'after' ? 4 : 2,
