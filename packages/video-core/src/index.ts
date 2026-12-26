@@ -26,3 +26,4 @@ export * from './v3/commands';
 export { visualOpacityV3 } from './v3/visual-fade';
 
 export { evaluateVisualV3, dissolveWindow } from './v3/dissolve';
+export { readFilmJson, type FilmContent, type FilmReadResult } from './film-json';

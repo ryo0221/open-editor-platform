@@ -322,7 +322,10 @@ describe('absolute frame to PCM coverage', () => {
       for (const frame of [0, 1, 2, last - 1, last]) {
         const { first, end } = frameSampleRange(frame, fps, rate);
         expect(end).toBe(frameSampleRange(frame + 1, fps, rate).first);
-        for (const [index, sample] of [[frame, first], [frame + 1, end]]) {
+        for (const [index, sample] of [
+          [frame, first],
+          [frame + 1, end],
+        ]) {
           const delta = sample * numerator - index * denominator * rate;
           expect(delta).toBeGreaterThanOrEqual(0);
           expect(delta).toBeLessThan(numerator);

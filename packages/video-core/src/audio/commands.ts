@@ -1,4 +1,5 @@
-import { PCM_MIX_RATE, type PcmWindow } from '../pcm/contract';
+import { fields, integer, list, requireValue } from '../validation-core';
+import { PCM_MAX_CHANNELS, PCM_MIX_RATE, type PcmWindow } from '../pcm/contract';
 import { decodeWav } from '../pcm/wav';
 import { sampleIndex } from '../time';
 import {
@@ -31,7 +32,7 @@ export type AudioCommand =
   | { type: 'cue.set'; id: string; label: string; at: AudioTimelinePoint }
   | { type: 'cue.remove'; id: string };
 
-function requireText(value: string, label: string) {
+function requireText(value: unknown, label: string): asserts value is string {
   if (typeof value !== 'string' || value.trim() === '') throw Error(`Invalid ${label}`);
 }
 
@@ -165,4 +166,43 @@ export function applyAudioCommand(document: AudioDocument, command: AudioCommand
     }
   }
   throw Error('Unknown audio command');
+}
+
+/** Validate B1 metadata. Media ownership and byte verification stay with the Host. */
+export function assertAudioDocument(value: unknown): asserts value is AudioDocument {
+  const root = fields(value, ['kind', 'schema', 'sources', 'stems', 'clips', 'cues']);
+  requireValue(root.kind === 'audio' && root.schema === 1, 'Unsupported audio schema');
+  function rows(input: unknown, keys: string[]) {
+    const ids = new Set<string>();
+    return list(input, 1000).map((raw) => {
+      const row = fields(raw, ['id', ...keys]);
+      requireText(row.id, 'audio ID');
+      requireValue(!ids.has(row.id), 'Duplicate audio ID');
+      ids.add(row.id);
+      return row;
+    });
+  }
+  for (const source of rows(root.sources, ['sampleRate', 'channels', 'bitDepth', 'frameCount'])) {
+    integer(source.channels, 1, PCM_MAX_CHANNELS);
+    integer(source.frameCount, 1);
+    requireValue(source.bitDepth === 16 || source.bitDepth === 24, 'Unsupported WAV depth');
+    requireValue(
+      source.sampleRate === 44100 || source.sampleRate === PCM_MIX_RATE,
+      'Unsupported WAV rate',
+    );
+  }
+  for (const stem of rows(root.stems, ['name'])) requireText(stem.name, 'stem name');
+  for (const cue of rows(root.cues, ['label', 'at'])) {
+    requireText(cue.label, 'cue label');
+    fields(cue.at, ['space', 'time']);
+    copyTimelinePoint(cue.at as AudioTimelinePoint);
+  }
+  const keys = ['sourceId', 'stemId', 'start', 'source', 'fade', 'gain', 'pan'];
+  for (const clip of rows(root.clips, keys)) {
+    fields(clip.start, ['space', 'time']);
+    fields(clip.source, ['space', 'start', 'end']);
+    fields(clip.fade, ['inFrames', 'outFrames']);
+    copyTimelinePoint(clip.start as AudioTimelinePoint);
+    checkClip(value as AudioDocument, clip as unknown as AudioClip);
+  }
 }
