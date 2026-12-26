@@ -14,6 +14,7 @@ import {
 import { stepLoadCases } from './load-cases';
 import {
   forLoadCase,
+  seriesShapes,
   solveStepSeries,
   stepSeriesFrames,
   stepSeriesGrid,
@@ -34,6 +35,8 @@ import {
   type StepSeriesStore,
 } from './step-series-store';
 import { storedStudy, type StudyEntry } from './study-archive';
+import { solveWorkBounds } from './work-bounds';
+import { WorkBoundsRun } from './work-bounds-panel';
 import { seriesChart, seriesChartSize, seriesKeys, type SeriesKey } from './step-series-chart';
 
 const names: Record<SeriesKey, string> = {
@@ -651,6 +654,7 @@ export function StepSeriesPanel({
   const [data, save] = useState<StepSeriesAnswers>();
   const [status, tell] = useState('');
   const [busy, work] = useState(false);
+  const [bounding, bound] = useState(false);
   const [kept, keep] = useState<KeptStages & { bytes: number }>();
   const [unsaved, warn] = useState('');
   const [viewing, view] = useState(false);
@@ -685,6 +689,13 @@ export function StepSeriesPanel({
     // The panel is mounted anew for every document it is given (`key` in independent-panel).
   }, []);
 
+  /** The kept stages for a run, with the base study kept beside them. */
+  const openStages = async (signal: AbortSignal, failed: (reason: string) => void) => {
+    const { input, versions, found } = await look(signal);
+    if (solved) await store.base.put(storedStudy(solved)).catch((e: Error) => failed(e.message));
+    return store.stages(input, versions, found, failed);
+  };
+
   const start = async (fresh: boolean) => {
     job.current?.abort();
     const mine = new AbortController();
@@ -700,14 +711,8 @@ export function StepSeriesPanel({
     try {
       if (fresh) await store.clear();
       try {
-        const { input, versions, found } = await look(mine.signal);
-        if (!mineStill()) return;
-        stages = store.stages(input, versions, found, (reason) => mineStill() && warn(reason));
+        stages = await openStages(mine.signal, (reason) => mineStill() && warn(reason));
         keeping = true;
-        if (solved)
-          await store.base
-            .put(storedStudy(solved))
-            .catch((e: Error) => mineStill() && warn(e.message));
       } catch (e) {
         mine.signal.throwIfAborted();
         // Without the versions a kept stage could not be checked later: solve, keep nothing.
@@ -743,6 +748,27 @@ export function StepSeriesPanel({
           keep(undefined);
         }
       }
+    }
+  };
+  /** Bounds of the mean displacement, on the STEPs and in the store of the series. */
+  const solveBounds = async (signal: AbortSignal, progress: (text: string) => void) => {
+    bound(true);
+    try {
+      let stages;
+      try {
+        stages = await openStages(signal, warn);
+      } catch (e) {
+        signal.throwIfAborted();
+        warn(e instanceof Error ? e.message : '保存先を開けません');
+      }
+      return await solveWorkBounds(post, editor, signal, progress, stages);
+    } finally {
+      bound(false);
+      // Also after a stop: what was finished until then is kept.
+      await look(new AbortController().signal).then(
+        ({ found }) => show(found),
+        () => keep(undefined),
+      );
     }
   };
   const discard = async () => {
@@ -782,7 +808,7 @@ export function StepSeriesPanel({
       ) : (
         <>
           {!(data && !rest) && (
-            <button type="button" onClick={() => void start(false)}>
+            <button type="button" disabled={bounding} onClick={() => void start(false)}>
               {!usable
                 ? '3系列を多段で再解析して安全率を評価'
                 : rest
@@ -791,12 +817,12 @@ export function StepSeriesPanel({
             </button>
           )}
           {usable > 0 && (
-            <button type="button" onClick={() => void start(true)}>
+            <button type="button" disabled={bounding} onClick={() => void start(true)}>
               最初から解析し直す
             </button>
           )}
           {!!kept?.bytes && (
-            <button type="button" onClick={() => void discard()}>
+            <button type="button" disabled={bounding} onClick={() => void discard()}>
               保存した段を削除
             </button>
           )}
@@ -805,7 +831,7 @@ export function StepSeriesPanel({
       {!busy && !!kept?.bytes && (
         <p className="step-series-kept">
           保存済み {usable} / {seriesStageCount} 段 · {mib(kept.bytes)}
-          {kept.changed.length > 0 && (
+          {kept.found > usable && kept.changed.length > 0 && (
             <>
               {' '}
               · {kept.changed.join('・')}が変わったため {kept.found - usable} 段は使いません
@@ -826,6 +852,11 @@ export function StepSeriesPanel({
           open={busy ? undefined : () => view(true)}
         />
       )}
+      <WorkBoundsRun
+        kept={kept?.bounds.size === seriesShapes.length}
+        blocked={busy}
+        solve={solveBounds}
+      />
       {viewing && data && (
         <FinestView
           key={JSON.stringify([chosen, values])}

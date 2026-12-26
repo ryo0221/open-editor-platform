@@ -31,6 +31,7 @@ import type { ResultSource } from './results';
 import type { RunLevel, StudyRun } from './run';
 import { studyFrame } from './study-frame';
 import type { StudyFrame } from './result-workspace';
+import type { WorkBoundsAnswer } from './work-bounds';
 
 type Moved<T> = T & { shear: boolean; balanced?: boolean; error?: string };
 /** Where stress may have no finite limit: a fold into the solid, or the rim of the clamped face. */
@@ -505,6 +506,25 @@ export interface SeriesStages {
     skins: Partial<Record<SkinName, unknown>>,
     signal: AbortSignal,
   ): Promise<void>;
+  bounds(shape: SeriesShape): WorkBoundsAnswer | undefined;
+  keepBounds(shape: SeriesShape, answer: WorkBoundsAnswer): Promise<void>;
+}
+
+/** The STEP of one shape: the one that is kept, or a new one from the CAD service. */
+export async function makeStep(
+  post: StepSeriesPost,
+  input: ReturnType<typeof stepControlInput>,
+  shape: SeriesShape,
+  signal: AbortSignal,
+  progress: (text: string) => void,
+  stages?: Pick<SeriesStages, 'step' | 'keepStep'>,
+): Promise<MadeStep> {
+  const kept = stages?.step(shape);
+  if (kept) return kept;
+  progress((shape === 'reference' ? '基準' : stepSeriesVariants[shape].label) + ' · STEP生成');
+  const made = (await post('variant', { editor: input, variant: shape }, signal)) as MadeStep;
+  await stages?.keepStep(shape, made);
+  return made;
 }
 
 /** What one stage asks of the solver, beside the STEP it is given. */
@@ -560,12 +580,7 @@ export async function solveStepSeries(
   const input = stepControlInput(editor);
   const solve = async (shape: SeriesShape) => {
     const label = shape === 'reference' ? '基準' : stepSeriesVariants[shape].label;
-    let made = stages?.step(shape);
-    if (!made) {
-      progress(label + ' · STEP生成');
-      made = (await post('variant', { editor: input, variant: shape }, signal)) as MadeStep;
-      await stages?.keepStep(shape, made);
-    }
+    const made = await makeStep(post, input, shape, signal, progress, stages);
     const rows: StepAnswer[] = [];
     for (const [i, grid] of stepSeriesGrid.entries()) {
       signal.throwIfAborted();

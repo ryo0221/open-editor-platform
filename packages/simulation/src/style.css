@@ -984,6 +984,24 @@
 .step-series-loads th small {
   display: block;
 }
+.work-bounds-table :is(th, td) {
+  white-space: nowrap;
+}
+.work-bounds-table small {
+  display: block;
+}
+.work-bounds-scope {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+}
+.work-bounds-scope dt {
+  font-weight: 600;
+}
+.work-bounds-scope dd {
+  margin: 0;
+}
 .step-series-loads [data-worst] > * {
   font-weight: 600;
 }

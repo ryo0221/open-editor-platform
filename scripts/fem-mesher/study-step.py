@@ -571,6 +571,27 @@ def run(request, root, audit=False):
     if has_cases(request):
         settle(msh)
     original = digest(msh)
+    if request.get("workBounds") is True:
+        require(joint is None and "collar" not in request and len(groups) == 2, "bounds request")
+        if "moved" in request:
+            moved = request["moved"]
+            contract(msh, moved["limit"], groups, balance=moved.get("balanced") is True)
+        from work_bounds import answer
+
+        with parallel(request):
+            bounds = answer(msh, groups, rotation, E, nu)
+        return dict(
+            workBounds=bounds,
+            hash=request["hash"],
+            mesh=digest(msh),
+            original=original,
+            cadVolume=volume,
+            size=h,
+            minSize=minimum,
+            solver=n.__version__,
+            mesher=g.__version__,
+        )
+
     def trial(limit, base_volume=None, shear=False, balance=False):
         path = root / f"trial-{limit}.msh"
         path.write_bytes(msh.read_bytes())
