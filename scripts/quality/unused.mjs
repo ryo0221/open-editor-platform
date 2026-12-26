@@ -63,7 +63,27 @@ const boundNames = (name) =>
     : name.elements.flatMap((element) => (element.name ? boundNames(element.name) : []));
 const has = (node, kind) => !!node.modifiers?.some((modifier) => modifier.kind === kind);
 
-/** A module's declarations, imports, exports and the statements that run when it loads. */
+const assigns = (node) =>
+  ts.isBinaryExpression(node) &&
+  node.operatorToken.kind >= S.FirstAssignment &&
+  node.operatorToken.kind <= S.LastAssignment;
+/**
+ * Whether loading the module runs something in this declaration, as `const stop = listen(handler)`
+ * does: it is in use then with all it names, even when nothing reads it.
+ */
+function runsOnLoad(node) {
+  if (ts.isFunctionLike(node)) return false;
+  if (ts.isPropertyDeclaration(node) && !has(node, S.StaticKeyword)) return false;
+  return (
+    ts.isCallExpression(node) ||
+    ts.isNewExpression(node) ||
+    ts.isTaggedTemplateExpression(node) ||
+    assigns(node) ||
+    !!ts.forEachChild(node, runsOnLoad)
+  );
+}
+
+/** A module's declarations, imports, exports and the code that runs when it loads. */
 function readModule(path, text) {
   const source = parse(path, text);
   const module = {
@@ -99,6 +119,7 @@ function readModule(path, text) {
   };
   const declare = (statement, name, node) => {
     module.declared.set(name, [...(module.declared.get(name) ?? []), node]);
+    if (runsOnLoad(node)) module.effects.push(node);
     if (has(statement, S.ExportKeyword))
       module.exported.set(has(statement, S.DefaultKeyword) ? 'default' : name, { name });
   };

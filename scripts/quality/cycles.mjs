@@ -66,6 +66,14 @@ export function cyclesOf(graph) {
   return groups;
 }
 
+/** Whether an import or export names types alone, on the whole or one by one (`{ type A }`). */
+function onlyTypes(node) {
+  const clause = ts.isImportDeclaration(node) ? node.importClause : node;
+  if (!clause || clause.isTypeOnly) return !!clause;
+  const { elements } = clause.namedBindings ?? clause.exportClause ?? {};
+  return !clause.name && !!elements?.length && elements.every((element) => element.isTypeOnly);
+}
+
 /**
  * The cycles between product files (imports of types only are left out: they are gone at run
  * time) and between the packages those files belong to (every import counts there).
@@ -92,10 +100,7 @@ export function findCycles(files, manifests) {
       if (!ts.isImportDeclaration(node) && !ts.isExportDeclaration(node)) continue;
       const target = node.moduleSpecifier && resolve(path, node.moduleSpecifier.text);
       if (!target) continue;
-      const typeOnly = ts.isImportDeclaration(node)
-        ? node.importClause?.isTypeOnly
-        : node.isTypeOnly;
-      if (!typeOnly) targets.add(target);
+      if (!onlyTypes(node)) targets.add(target);
       const to = owner(target);
       if (from && to && to !== from) packageGraph.get(from).add(to);
     }

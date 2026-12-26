@@ -25,6 +25,7 @@ const types = new Set([
 const shortCircuits = new Set([S.AmpersandAmpersandToken, S.BarBarToken, S.QuestionQuestionToken]);
 const skips =
   /^(test|it|describe)\.(skip|only|fixme|todo|fail)$|^(test|it)\.describe\.(skip|only|fixme)$|\.(skipIf|runIf)$/;
+const suppression = /(\/\/|\/\*+)\s*(@ts-(ignore|expect-error|nocheck)|eslint-disable)/;
 const emptyResult = /^(\{\s*\}|undefined|null|false|void 0)$/;
 
 export const parse = (path, text) =>
@@ -47,11 +48,13 @@ export const lineCount = (text) => text.split('\n').length - (text.endsWith('\n'
  */
 export function measureFile(path, text) {
   const result = { lines: lineCount(text), functions: [], types: 0, sites: {} };
+  text.split('\n').forEach((line, index) => {
+    if (suppression.test(line)) (result.sites.suppressions ??= []).push(index + 1);
+  });
   if (!isTypeScript(path)) return result;
   const source = parse(path, text);
   const test = isTest(path);
-  const site = (metric, node) =>
-    (result.sites[metric] ??= []).push(typeof node === 'number' ? node : lineOf(source, node));
+  const site = (metric, node) => (result.sites[metric] ??= []).push(lineOf(source, node));
 
   const visitCall = (node) => {
     const name = node.expression.getText(source);
@@ -98,8 +101,6 @@ export function measureFile(path, text) {
     ts.forEachChild(node, (child) => visit(child, current));
   };
   visit(source, undefined);
-  for (const found of text.matchAll(/@ts-(ignore|expect-error|nocheck)|eslint-disable/g))
-    site('suppressions', source.getLineAndCharacterOfPosition(found.index).line + 1);
   return result;
 }
 

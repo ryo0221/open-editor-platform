@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { changeReport } from '../quality/change-report.mjs';
 import { check } from '../quality/check.mjs';
-import { cyclesOf } from '../quality/cycles.mjs';
+import { cyclesOf, findCycles } from '../quality/cycles.mjs';
 import { findDuplicates } from '../quality/duplicates.mjs';
 import { measureFile, summarize } from '../quality/measure.mjs';
 import { unusedClasses, unusedDependencies } from '../quality/unused-parts.mjs';
@@ -53,13 +53,15 @@ function repository(t, files) {
 }
 const metrics = (list) => list.map((item) => item.metric);
 
+// Put together here, so that this file holds no such comment itself.
+const off = ['eslint', 'disable-next-line no-console'].join('-');
 test('measures functions, casts, silent failures, skips and waits, by product and test', () => {
   const product = measureFile(
     'packages/a/src/x.ts',
     `const f = (a?: number) => { if (a && a > 1) return a!; return 0; };
 const x = JSON.parse('1') as number; const y = x as unknown as string;
 new Worker('w'); load().catch(() => undefined); load().catch((e) => report(e));
-// eslint-disable-next-line no-console
+// ${off}
 `,
   );
   assert.deepEqual(
@@ -78,6 +80,8 @@ new Worker('w'); load().catch(() => undefined); load().catch((e) => report(e));
     silentCatches: [3],
     suppressions: [4],
   });
+  const tool = measureFile('scripts/x.mjs', `a();\n// ${off}\nb();\n`);
+  assert.deepEqual(tool.sites, { suppressions: [2] });
   const spec = measureFile(
     'tests/e2e/x.spec.ts',
     'test.skip(true);\nawait page.waitForTimeout(1);\n',
@@ -104,6 +108,25 @@ test('finds repeated code, functions copied between files and cycles', () => {
   assert.ok(found.percent > 90 && found.percent < 100);
   const graph = { a: ['b'], b: ['c'], c: ['a', 'd'], d: ['e'], e: [] };
   assert.deepEqual(cyclesOf(new Map(Object.entries(graph))), [['a', 'b', 'c']]);
+});
+
+test('an import of types alone closes no cycle between files', () => {
+  const cyclesWith = (statement) =>
+    findCycles(
+      new Map([
+        [
+          'packages/a/src/a.ts',
+          "import { b } from './b';\nexport interface A {}\nexport const a = b;\n",
+        ],
+        ['packages/a/src/b.ts', `${statement}\nexport const b = 1;\n`],
+      ]),
+      new Map(),
+    ).files.length;
+  assert.equal(cyclesWith("import { type A } from './a';"), 0);
+  assert.equal(cyclesWith("export { type A } from './a';"), 0);
+  assert.equal(cyclesWith("import type { A } from './a';"), 0);
+  assert.equal(cyclesWith("import { type A, a } from './a';"), 1);
+  assert.equal(cyclesWith("import './a';"), 1);
 });
 
 test('an unchanged tree passes, and a worse total fails', (t) => {
@@ -211,15 +234,26 @@ const onlyForgotten = () => onlyForgotten;
     'apps/web/package.json': '{"name":"web"}',
     'apps/web/index.html': '<script type="module" src="/src/main.ts"></script>',
     'apps/web/src/main.ts': `import { published } from '@x/a';
+import './listens';
 published();
 new Worker(new URL('./worker.ts', import.meta.url));
 `,
     'apps/web/src/worker.ts': 'const answer = 1;\npostMessage(answer);\n',
+    'apps/web/src/listens.ts': `const stop = listen(() => handler());
+const handler = () => 1;
+const later = () => listen(idle);
+const idle = () => 2;
+class Kept { static made = register(entry); own = register(other); }
+const entry = 3, other = 4;
+`,
     'apps/web/src/orphan.ts': 'const alone = 1;\nuse(alone);\n',
   };
   const names = (options) =>
     unusedDeclarations(new Map(Object.entries(files)), options).map((f) => f.name);
-  assert.deepEqual(names(), ['forgotten', 'onlyForgotten', 'Gone', 'Lost', 'alone']);
+  assert.deepEqual(names(), [
+    ...['forgotten', 'onlyForgotten', 'Gone', 'Lost'],
+    ...['later', 'idle', 'alone'],
+  ]);
   assert.ok(names({ tests: false }).includes('onlyTested'));
 
   const repo = repository(t, { 'packages/a/src/index.ts': 'export const a = 1;\n' });
