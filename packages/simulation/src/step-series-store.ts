@@ -65,7 +65,11 @@ export function stageContext(
   };
 }
 /** The parts that differ. The STEP of a shape serves every stage, whatever its mesh. */
-function changedParts(kept: Partial<StageContext> | undefined, now: StageContext, step: boolean) {
+export function changedParts(
+  kept: Partial<StageContext> | undefined,
+  now: StageContext,
+  step: boolean,
+) {
   return (Object.keys(parts) as Part[]).filter(
     (k) => !(step && k === 'mesh') && kept?.[k] !== now[k],
   );
@@ -107,7 +111,7 @@ function pairSkins(row: StepAnswer, skins: Parameters<SeriesStages['keepRow']>[3
   });
 }
 
-interface Kept<T> {
+export interface Kept<T> {
   version: 1;
   context: StageContext;
   value: T;

@@ -3,9 +3,13 @@ import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import { it, expect } from 'vitest';
 import { stepTransfer } from './step-transfer';
-import { stepStageSettings, stepSeriesGrid, type StepAnswer } from './step-series';
+import { stepStageSettings, stepSeriesGrid } from './step-series';
 import { writeFileSync } from 'node:fs';
 import type { LoadCase } from './load-cases';
+import { pairStage } from './pair-stage';
+import { resultStore } from './result-archive';
+import { fakeCache } from './result-cache.fixture';
+import { stepSeriesStoreOptions } from './step-series-store';
 const loads: LoadCase[] = [
   { id: 'axial', label: '引張', force: [480, 0, 0], moment: [0, 0, 0] },
   { id: 'bend', label: '曲げ', force: [0, 0, 0], moment: [0, 2400, 0] },
@@ -19,7 +23,20 @@ for (const [name, tip, before, after] of [
 ] as const) {
   it.runIf(process.env.CAD_CONTROL_PYTHON && process.env.FEM_STEP_SERVICE)(
     'independent meshes ' + name,
-    () => {
+    async () => {
+      const environment = JSON.parse(
+        execFileSync(
+          process.execPath,
+          [
+            '--input-type=module',
+            '-e',
+            "import {solverVersions} from '../dev/round-host.mjs';console.log(JSON.stringify(await solverVersions(undefined,false)))",
+          ],
+          { cwd, encoding: 'utf8' },
+        ),
+      );
+      const cache = fakeCache();
+      const storage = () => resultStore(stepSeriesStoreOptions, cache.open);
       const { report, bytes } = JSON.parse(
         execFileSync(
           process.env.CAD_CONTROL_PYTHON!,
@@ -66,21 +83,126 @@ with tempfile.TemporaryDirectory() as folder:
       for (const side of ['before', 'after'] as const) {
         const stage = plan.stage(side);
         for (const [i, mesh] of stepSeriesGrid.slice(0, 3).entries()) {
+          const material = {
+            model: 'linear-elastic-isotropic' as const,
+            youngsModulus: 210000,
+            poissonsRatio: 0,
+            density: 7.85e-9,
+          };
+          const signal = new AbortController().signal;
+          const { answer, rows, reused, context } = await pairStage(
+            plan,
+            side,
+            i,
+            material,
+            environment,
+            async (request) =>
+              JSON.parse(
+                execFileSync('python3', ['study-step.py'], {
+                  cwd,
+                  input: JSON.stringify({ ...request, bytes: bytes[side === 'before' ? 0 : 1] }),
+                  encoding: 'utf8',
+                }),
+              ),
+            signal,
+            storage(),
+          );
+          expect(reused).toBe(false);
+          const miss = async () => {
+            throw Error('cache miss');
+          };
+          expect(
+            (await pairStage(plan, side, i, material, environment, miss, signal, storage())).reused,
+          ).toBe(true);
+          if (i === 0) {
+            await expect(
+              pairStage(
+                plan,
+                side,
+                i,
+                { ...material, youngsModulus: 200000 },
+                environment,
+                miss,
+                signal,
+                storage(),
+              ),
+            ).rejects.toThrow('cache miss');
+            await expect(
+              pairStage(
+                plan,
+                side,
+                i,
+                material,
+                { ...environment, programs: 'changed' },
+                miss,
+                signal,
+                storage(),
+              ),
+            ).rejects.toThrow('cache miss');
+            // Recheck the new policy even if the mechanical fields can be reused.
+            const revised = stepTransfer(
+              report,
+              { ...policy, edits: [{ ...policy.edits[0]!, id: 'new-approval' }] },
+              fixed,
+              load,
+            );
+            expect(
+              (await pairStage(revised, side, i, material, environment, miss, signal, storage()))
+                .reused,
+            ).toBe(true);
+            expect(() => stepTransfer(report, { ...policy, edits: [] }, fixed, load)).toThrow();
+            const changedLoad = stepTransfer(report, policy, fixed, {
+              ...load,
+              cases: loads.slice(1),
+            });
+            const changedRoles = stepTransfer(
+              report,
+              policy,
+              { ...fixed, faces: [tip] },
+              { ...load, faces: [1] },
+            );
+            for (const changed of [changedLoad, changedRoles]) {
+              await expect(
+                pairStage(changed, side, i, material, environment, miss, signal, storage()),
+              ).rejects.toThrow('cache miss');
+            }
+            const interrupt = new AbortController();
+            const different = { ...material, youngsModulus: 190000 };
+            await expect(
+              pairStage(
+                plan,
+                side,
+                i,
+                different,
+                environment,
+                async () => {
+                  interrupt.abort();
+                  return answer;
+                },
+                interrupt.signal,
+                storage(),
+              ),
+            ).rejects.toThrow();
+            await expect(
+              pairStage(plan, side, i, different, environment, miss, signal, storage()),
+            ).rejects.toThrow('cache miss');
+            expect(
+              (await pairStage(plan, side, i, material, environment, miss, signal, storage()))
+                .reused,
+            ).toBe(true);
+            const stopped = new AbortController();
+            stopped.abort();
+            await expect(
+              pairStage(plan, side, i, material, environment, miss, stopped.signal, storage()),
+            ).rejects.toThrow();
+          }
           const request = {
             ...stepStageSettings(i),
             hash: stage.hash,
             actions: stage.actions,
+            material,
             bytes: bytes[side === 'before' ? 0 : 1],
-            material: { youngsModulus: 210000, poissonsRatio: 0, density: 7.85e-9 },
           };
-          const answer: StepAnswer = JSON.parse(
-            execFileSync('python3', ['study-step.py'], {
-              cwd,
-              input: JSON.stringify(request),
-              encoding: 'utf8',
-            }),
-          );
-          const rows = stage.check(answer, request.tolerance);
           const r = rows[0]!;
           expect(new Set(answer.mapping.flatMap((m) => m.faces)).size).toBe(
             name === 'prism' && side === 'after' ? 4 : 2,
@@ -88,7 +210,7 @@ with tempfile.TemporaryDirectory() as folder:
           if (process.env.STEP_PAIR_EVIDENCE)
             writeFileSync(
               process.env.STEP_PAIR_EVIDENCE + '/' + name + '-' + side + '-' + i + '.json',
-              JSON.stringify({ policy, report, request, answer }),
+              JSON.stringify({ policy, report, request, answer, context }),
             );
           const bad = structuredClone(answer);
           bad.cases[0]!.reactionMoment![0] = 10000;
