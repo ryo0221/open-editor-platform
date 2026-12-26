@@ -11,6 +11,7 @@ import {
   evaluationsUsed,
   finishDesignAttempt,
   nextDesignWork,
+  isUnrefinedPeakReason,
   parseDesignRecord,
   runCheckNames,
   simulationInputHash,
@@ -399,5 +400,59 @@ describe('the transitions of a design run (#306)', () => {
     expect(e.convergence[1]!.change).toBeCloseTo(0.0198, 12);
     // Held for another reason, with the stress converged: the safety factor is kept.
     expect(e.measures['yield-safety-factor'].value).toBeCloseTo(275 / 98.02, 9);
+  });
+
+  it('keeps the limit of a result beside it, and holds one whose peak was not refined (#395)', () => {
+    const note = 'peak-not-refined: element size at the stress peak 2.12 → 2.12 mm';
+    const edge = 'peak-at-sharp-edge: 0.00 mm from a 270° re-entrant edge (element size 1.08 mm)';
+    expect([note, 'peak-moved', edge, 'not-converged'].map(isUnrefinedPeakReason)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+    // The older judgement: verified, with the note kept as the result's limit.
+    const a = begin(started([4, 3, 2]), 'G0');
+    const plain = finishDesignAttempt(a.record, base, a.evaluationId, {
+      status: 'evaluated',
+      reasons: [note, edge],
+      run: run(a.record, 'G0', 0.3, 60),
+    });
+    valid(plain);
+    const kept = plain.generations[0]!.evaluations.at(-1)!;
+    expect([kept.status, kept.reasons, kept.verdict]).toEqual(['evaluated', [note, edge], 'pass']);
+    expect(kept.measures['yield-safety-factor'].value).toBeCloseTo(275 / 60, 9);
+    // Judgement 2: the run itself is a reference one for that reason, and no safety factor is
+    // read from a stress the levels agree on without having refined the mesh at its peak.
+    const b = begin(started([4, 3, 2]), 'G0');
+    const unrefined = {
+      ...run(b.record, 'G0', 0.3, 60),
+      status: 'reference' as const,
+      reasons: [note],
+    };
+    const held = finishDesignAttempt(b.record, base, b.evaluationId, {
+      status: 'held',
+      run: unrefined,
+    });
+    valid(held);
+    const row = held.generations[0]!.evaluations.at(-1)!;
+    expect([row.status, row.verdict, row.reasons]).toEqual(['held', 'hold', [note]]);
+    expect(row.measures['yield-safety-factor'].value).toBeNull();
+    expect(row.measures['max-von-mises'].value).toBe(60);
+    // Nor from a study missing a level it asked for, however well the solved ones agree.
+    const c = begin(started([4, 3, 2]), 'G0');
+    const short = finishDesignAttempt(c.record, base, c.evaluationId, {
+      status: 'held',
+      run: {
+        ...run(c.record, 'G0', 0.3, 60),
+        status: 'reference' as const,
+        reasons: ['mesh-too-large: level 3 has 40000 nodes, 20000 elements'],
+      },
+    });
+    valid(short);
+    const cut = short.generations[0]!.evaluations.at(-1)!;
+    expect([cut.status, cut.verdict]).toEqual(['held', 'hold']);
+    expect(cut.measures['yield-safety-factor'].value).toBeNull();
+    expect(cut.measures['max-von-mises'].value).toBe(60);
   });
 });

@@ -9,6 +9,7 @@ import {
   simulationInputHash,
   simulationLimits,
   studyStatus,
+  tracePeak,
   type SimulationDocument,
   type SimulationOperation,
   type SimulationRunRecord,
@@ -86,8 +87,13 @@ export const runRecordCurrent = (
 export function recordedStatus(doc: SimulationDocument, r: SimulationRunRecord) {
   const study = doc.studies.find((s) => s.id === r.studyId);
   if (!study || r.status !== 'verified') return r.status;
-  return studyStatus({ study, checks: r.checks, levels: r.levels.map((l) => l.metrics) }).status ===
-    'verified'
+  // #395: with the peaks the record kept, so judgement 2 reads the refinement again.
+  return studyStatus({
+    study,
+    checks: r.checks,
+    levels: r.levels.map((l) => l.metrics),
+    ...(r.levels.some((l) => l.trace) ? { peaks: r.levels.map((l) => tracePeak(l.trace)) } : {}),
+  }).status === 'verified'
     ? 'verified'
     : 'reference';
 }

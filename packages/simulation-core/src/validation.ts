@@ -343,9 +343,21 @@ export function validateSimulation(value: unknown): SimulationDiagnostic[] {
   } else if (!record(prep)) add('preparation', '$.preparation');
 
   const mesh = value.mesh;
-  if (record(mesh) && keys(mesh, '$.mesh', ['order', 'size', 'minSize', 'grading', 'local'], ['facetToleranceMm','refinePeak'])) {
-    if ('refinePeak' in mesh && typeof mesh.refinePeak !== 'boolean') add('value','$.mesh.refinePeak');
-    if ('facetToleranceMm' in mesh && (!finite(mesh.facetToleranceMm) || mesh.facetToleranceMm < 0 || mesh.facetToleranceMm > 0.3))
+  if (
+    record(mesh) &&
+    keys(
+      mesh,
+      '$.mesh',
+      ['order', 'size', 'minSize', 'grading', 'local'],
+      ['facetToleranceMm', 'refinePeak'],
+    )
+  ) {
+    if ('refinePeak' in mesh && typeof mesh.refinePeak !== 'boolean')
+      add('value', '$.mesh.refinePeak');
+    if (
+      'facetToleranceMm' in mesh &&
+      (!finite(mesh.facetToleranceMm) || mesh.facetToleranceMm < 0 || mesh.facetToleranceMm > 0.3)
+    )
       add('value', '$.mesh.facetToleranceMm');
     if (mesh.order !== 2) add('unsupported-mesh-order', '$.mesh.order');
     positive(mesh.size, '$.mesh.size', L.lengthMm);
@@ -1136,7 +1148,11 @@ export function validateSimulation(value: unknown): SimulationDiagnostic[] {
         add('value', `${p}.solver.maxIterations`);
     } else if (!record(sv)) add('solver', `${p}.solver`);
     const cv = s.convergence;
-    if (record(cv) && keys(cv, `${p}.convergence`, ['levels', 'metrics', 'tolerance'])) {
+    if (
+      record(cv) &&
+      keys(cv, `${p}.convergence`, ['levels', 'metrics', 'tolerance'], ['judgement'])
+    ) {
+      if ('judgement' in cv && cv.judgement !== 2) add('value', `${p}.convergence.judgement`);
       if (
         !Number.isSafeInteger(cv.levels) ||
         (cv.levels as number) < 1 ||
@@ -1327,8 +1343,16 @@ export function validateSimulation(value: unknown): SimulationDiagnostic[] {
       levels.forEach((l, k) => {
         const q = `${p}.levels[${k}]`;
         if (!record(l)) return add('run', q);
-        if (!keys(l, q, ['size', 'nodes', 'elements', 'metrics'],['trace'])) return;
-        if ('trace' in l && (!Array.isArray(l.trace)||l.trace.length<7||l.trace.length>39||(l.trace.length-7)%4||!l.trace.every(finite))) add('value',q+'.trace');
+        if (!keys(l, q, ['size', 'nodes', 'elements', 'metrics'], ['trace'])) return;
+        if (
+          'trace' in l &&
+          (!Array.isArray(l.trace) ||
+            l.trace.length < 7 ||
+            l.trace.length > 39 ||
+            (l.trace.length - 7) % 4 ||
+            !l.trace.every(finite))
+        )
+          add('value', q + '.trace');
         if (!within(l.size, L.lengthMm) || l.size <= 0) add('value', `${q}.size`);
         for (const n of ['nodes', 'elements'] as const)
           if (!Number.isSafeInteger(l[n]) || (l[n] as number) <= 0) add('value', `${q}.${n}`);

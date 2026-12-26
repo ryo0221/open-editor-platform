@@ -13,6 +13,7 @@ import {
   parseDesignRecord,
   proposedGeneration,
   proposerInput,
+  adoptableGeneration,
   recommendDesign,
   recordedDesignProposer,
   recordRejectedProposal,
@@ -49,12 +50,21 @@ const valid = (record: DesignRecord) =>
   expect(parseDesignRecord(JSON.parse(JSON.stringify(record))).issues).toEqual([]);
 let serial = 0;
 /** The record with this generation added (its shape made) and, unless told not to, evaluated. */
+const unsupported =
+  'judgement-unsupported: judgement 2 cannot check the stress peak of a shell analysis yet; this is not a stress that failed to converge';
 function grow(
   record: DesignRecord,
   input: Parameters<typeof addDesignGeneration>[2] extends infer I
     ? Omit<I & object, 'geometry' | 'id'>
     : never,
-  outcome: 'solve' | 'fail' | 'none' | 'hold' | 'hold-mapping' = 'solve',
+  outcome:
+    | 'solve'
+    | 'solve-noted'
+    | 'fail'
+    | 'none'
+    | 'hold'
+    | 'hold-mapping'
+    | 'hold-unsupported' = 'solve',
 ): DesignRecord {
   const id = `G${record.generations.length}`;
   const values = (input as { values: number[] }).values;
@@ -94,6 +104,8 @@ function grow(
       size,
       nodes: 1000 * (i + 1),
       elements: 4000 * (i + 1),
+      // The stress peak, refined in place from one level to the next (judgement 2 reads it).
+      trace: [1, 2, 3, size / 4, stress, -stress, displacement],
       // Held: the stress of the coarser level is 3% under the finer one's.
       metrics: {
         'max-displacement': displacement,
@@ -102,19 +114,23 @@ function grow(
       },
     })),
     checks: runCheckNames.map((name) => ({ name, pass: true, detail: 'made up' })),
-    status: outcome === 'solve' ? 'verified' : 'reference',
+    status: outcome === 'solve' || outcome === 'solve-noted' ? 'verified' : 'reference',
     reasons:
       outcome === 'hold'
         ? ['convergence: max-von-mises changed 3.00% (limit 2%)']
         : outcome === 'hold-mapping'
           ? ['mapping']
-          : [],
+          : outcome === 'hold-unsupported'
+            ? [unsupported]
+            : [],
   };
   return finishDesignAttempt(next, base, evaluationId, {
-    status: outcome === 'solve' ? 'evaluated' : 'held',
+    status: outcome === 'solve' || outcome === 'solve-noted' ? 'evaluated' : 'held',
     run,
+    ...(outcome === 'solve-noted' ? { reasons: [peakNote] } : {}),
   });
 }
+const peakNote = 'peak-not-refined: element size at the stress peak 2.12 → 2.12 mm';
 const start = () =>
   grow(confirmDesignRequirement(structuredClone(fixture.record), 'user', at), {
     parent: null,
@@ -295,6 +311,19 @@ describe('checking a proposal (#307)', () => {
     expect(other).toMatchObject({ state: 'held', hold: { reasons: ['mapping'] } });
     expect(Object.keys(other.hold!.reference).sort()).toEqual(measured);
     expect(JSON.stringify(input)).not.toContain('sourceText');
+    // #395: a verified result keeps the limit of its judgement beside its numbers.
+    const noted = grow(
+      record,
+      { parent: 'G0', origin: 'manual', values: [6, 3, 2] },
+      'solve-noted',
+    );
+    const told = proposerInput(noted, resolved).generations[1]!;
+    expect([told.state, told.notes, typeof told.measures!['yield-safety-factor']]).toEqual([
+      'evaluated',
+      [peakNote],
+      'number',
+    ]);
+    expect(proposerInput(noted, resolved).generations[0]).not.toHaveProperty('notes');
   });
 
   it('gives no numbers of a result the Host’s kernel has not measured the volume of', () => {
@@ -522,5 +551,96 @@ describe('the design loop (#307)', () => {
     expect(designStopReason(limited({ evaluations: 1 }), resolved)).toBe('evaluation-limit');
     expect(designStopReason(limited({}), resolved)).toBeUndefined();
     expect(evaluationHistory(limited({}), resolved, 'G0').current).toBeDefined();
+  });
+});
+
+// #395 (#419): the versions of the judgement in the design loop.
+describe('the design loop under the versions of the judgement (#395)', () => {
+  const initial = (outcome: 'solve' | 'hold') =>
+    grow(
+      confirmDesignRequirement(structuredClone(fixture.record), 'user', at),
+      { parent: null, origin: 'initial', values: [4, 3, 2] },
+      outcome,
+    );
+
+  it('keeps a result of one version out of the recommendation and the adoption of the other', () => {
+    // The fixture is of the current version; the same bracket under version 1 is another
+    // analysis, by its input hash.
+    const old = bracketDesignFixture('strict', 1).base;
+    expect(simulationInputHash(old.analysis)).not.toBe(simulationInputHash(base.analysis));
+    let record = initial('solve');
+    record = grow(record, { parent: 'G0', origin: 'manual', values: [8, 3, 2] });
+    expect(recommendDesign(record, resolved)).toMatchObject({ generationId: 'G1' });
+    expect(adoptableGeneration(record, resolved, 'G1')).toMatchObject({ ok: true });
+    // Read with the other version's analysis, the kept results are not current: nothing of them
+    // is recommended, adopted or told to a proposer as verified.
+    const other: ResolvedDesignInputs = { ...resolved, base: old };
+    expect(evaluationHistory(record, other, 'G1').current).toBeUndefined();
+    expect(recommendDesign(record, other)).toEqual({ generationId: null, reason: 'no-passing' });
+    expect(adoptableGeneration(record, other, 'G1')).toMatchObject({ ok: false });
+    expect(proposerInput(record, other).generations.map((g) => g.state)).not.toContain('evaluated');
+  });
+
+  it('explores from a held initial design without deciding whether it is safe', async () => {
+    const record = initial('hold');
+    const input = proposerInput(record, resolved);
+    expect(input.generations[0]).toMatchObject({ state: 'held' });
+    expect(input.generations[0]).not.toHaveProperty('verdict');
+    const raw = (await ruleDesignProposer()(input)) as {
+      parent: string;
+      changes: { parameterId: string; to: number }[];
+      unmet: string[];
+      predicted: object;
+    };
+    // One dimension alone, towards the stiffer end; no constraint is called unmet and nothing
+    // is predicted, because nothing of the parent is verified.
+    expect(raw.parent).toBe('G0');
+    expect(raw.changes).toHaveLength(1);
+    expect(raw.changes[0]!.to).toBeGreaterThan(4);
+    expect([raw.unmet, raw.predicted]).toEqual([[], {}]);
+    expect(validateProposal(record, resolved, raw)).toMatchObject({ ok: true });
+    // Held again and again, the loop stops for that, by its own limit; nothing is recommended.
+    let next = record;
+    for (let guard = 0; guard < 6 && !designStopReason(next, resolved); guard++) {
+      const step = await ruleDesignProposer()(proposerInput(next, resolved));
+      const check = validateProposal(next, resolved, step);
+      if (!check.ok) throw Error(check.reasons.join());
+      next = grow(
+        next,
+        proposedGeneration(check.proposal, { origin: 'rule-proposal', name: 'rule' }),
+        'hold',
+      );
+    }
+    expect(designStopReason(next, resolved)).toBe('not-verified');
+    expect(next.generations.length).toBe(3);
+    expect(recommendDesign(next, resolved)).toEqual({ generationId: null, reason: 'no-passing' });
+    // One that can be verified is gone on from as before.
+    const found = grow(record, { parent: 'G0', origin: 'manual', values: [8, 3, 2] });
+    const after = (await ruleDesignProposer()(proposerInput(found, resolved))) as {
+      parent: string;
+    };
+    expect(after.parent).toBe('G1');
+  });
+
+  it('stops at once when the analysis method cannot be verified, and says so (#447)', () => {
+    // Held for the way it is solved: every other dimension would be held for the same reason,
+    // so no proposer is asked again. The reason reaches the proposer's input as it is.
+    const record = grow(
+      confirmDesignRequirement(structuredClone(fixture.record), 'user', at),
+      { parent: null, origin: 'initial', values: [4, 3, 2] },
+      'hold-unsupported',
+    );
+    expect(designStopReason(record, resolved)).toBe('analysis-unsupported');
+    const told = proposerInput(record, resolved).generations[0] as {
+      state: string;
+      hold?: { reasons: string[]; reference?: object };
+    };
+    expect(told.state).toBe('held');
+    expect(told.hold?.reasons).toEqual([unsupported]);
+    expect(told.hold?.reference ?? {}).not.toHaveProperty('yield-safety-factor');
+    expect(told).not.toHaveProperty('verdict');
+    expect(recommendDesign(record, resolved)).toEqual({ generationId: null, reason: 'no-passing' });
+    // A stress that did not settle is another reason: that search goes on.
+    expect(designStopReason(initial('hold'), resolved)).toBeUndefined();
   });
 });

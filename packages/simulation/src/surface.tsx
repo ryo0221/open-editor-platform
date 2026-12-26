@@ -47,7 +47,10 @@ import {
   type SimulationShowerStudy,
   type SimulationStudy,
   type Vec3,
+  convergenceJudgement,
+  unsupportedJudgement,
 } from '@editor-platform/simulation-core';
+import { judgementWords, unsupportedJudgementWords } from './design-words';
 import {
   addConditionOps,
   defaultCrashStudy,
@@ -2633,11 +2636,11 @@ export function SimulationSurface({
                 <label>
                   <input
                     type="checkbox"
-                    disabled={readOnly}
-                    checked={!!doc.mesh.refinePeak}
+                    disabled={readOnly || convergenceJudgement(study) === 2}
+                    checked={!!doc.mesh.refinePeak || convergenceJudgement(study) === 2}
                     onChange={(e) => setMesh({ refinePeak: e.target.checked })}
                   />
-                  ピーク応力周辺を次段で細分化（3段以上推奨）
+                  ピーク応力周辺を次段で細分化（判定 版2では常に行います。版1では3段以上推奨）
                 </label>
               )}
               {doc.mesh.facetToleranceMm !== undefined && (
@@ -2988,6 +2991,52 @@ export function SimulationSurface({
                         }
                       />,
                     )}
+                  {study.kind === 'linear-static' &&
+                    field(
+                      '収束の判定',
+                      '版',
+                      <select
+                        aria-label="収束の判定の版"
+                        value={convergenceJudgement(study)}
+                        disabled={readOnly}
+                        onChange={(e) => {
+                          const { judgement: _old, ...kept } = study.convergence;
+                          return run({
+                            type: 'updateStudy',
+                            study: {
+                              ...study,
+                              convergence:
+                                e.target.value === '2' ? { ...kept, judgement: 2 } : kept,
+                            },
+                          });
+                        }}
+                      >
+                        <option value={2}>版2: 応力の山の細分を確かめる</option>
+                        <option value={1}>版1（旧判定）: 2段の値の差だけを見る</option>
+                      </select>,
+                    )}
+                  {/* Before a run: what the chosen version checks and where it stops (#395). */}
+                  {study.kind === 'linear-static' && (
+                    <p className="simulation-note" role="note" aria-label="選んだ判定の版の説明">
+                      {judgementWords[convergenceJudgement(study)]}
+                    </p>
+                  )}
+                  {/* #447: said before the run, and never switched to version 1 by itself. */}
+                  {(() => {
+                    const way = unsupportedJudgement(
+                      doc,
+                      study,
+                      study.kind === 'linear-static' &&
+                        (study.idealisation === 'shell' || !!ok?.sheet),
+                    );
+                    return (
+                      way && (
+                        <p className="simulation-note" role="note" aria-label="版2の検証に未対応">
+                          {unsupportedJudgementWords[way]}
+                        </p>
+                      )
+                    );
+                  })()}
                   {study.kind !== 'seal' &&
                     study.kind !== 'shower' &&
                     study.kind !== 'crash' &&

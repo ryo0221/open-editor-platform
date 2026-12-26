@@ -87,6 +87,31 @@ it('keeps mesh convergence independent of the boundary comparison', () => {
   expect(stable(trial, 0.02)).toBe(false);
 });
 
+it('keeps a converged displacement of a run held for its stress peak alone (#395)', () => {
+  const make = (reasons: string[]) =>
+    ({
+      levels: [4, 2].map((h, i) => ({
+        trace: [0, 0, 0, h, 0, 0, 0],
+        boundaryAudit: { deviation: 0 },
+        checks: [],
+        metrics: { 'max-von-mises': 100 + 30 * i, 'max-displacement': 0.1 },
+        settings: { facetToleranceMm: 0 },
+        nodes: i + 1,
+      })),
+      status: { status: 'reference', reasons },
+    }) as unknown as StudyRun;
+  const stress = 'convergence: max-von-mises changed 23.08% (limit 2%)';
+  const delta = (reasons: string[]) =>
+    compareBoundaries([make(reasons)], 0.02)[0].displacementDeltaMm;
+  expect(delta([stress, 'peak-moved: the stress peak moved 3.00 mm (element size 2.00 mm)'])).toBe(
+    0,
+  );
+  expect(delta(['peak-not-refined: element size at the stress peak 2.12 → 2.12 mm'])).toBe(0);
+  // A missing level, or a failed check, still withholds it.
+  expect(delta([stress, 'mesh-too-large: level 3 has 40000 nodes'])).toBeNull();
+  expect(delta(['mesh-quality'])).toBeNull();
+});
+
 it('withholds a stationary peak under stalled refinement and distinguishes migration', () => {
   const sample = (r: number, x: number) => ({
     trace: [x, 0, 0, r, 105, -10, 0],

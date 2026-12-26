@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applySimulationOperation,
   simulationFixture,
+  runCheckNames,
   studyStatus,
   validateSimulation,
 } from '@editor-platform/simulation-core';
@@ -62,5 +63,37 @@ describe('recording a run (R3e-5c)', () => {
     expect(recordedStatus(next, { ...r, status: 'verified', reasons: [] })).toBe('reference');
     expect(recordedStatus(next, r)).toBe('reference');
     expect(recordRunOp(doc, run('failed'))).toEqual({ reason: 'A failed run has no result.' });
+  });
+
+  it('reads a record of judgement 2 again with the peaks it kept (#395)', () => {
+    const study = {
+      ...doc.studies[0]!,
+      convergence: {
+        levels: 2,
+        metrics: ['max-von-mises' as const],
+        tolerance: 0.02,
+        judgement: 2 as const,
+      },
+    };
+    const strict = { ...doc, studies: [study as (typeof doc.studies)[number]] };
+    const level = (size: number, peak?: number) => ({
+      size,
+      nodes: 100,
+      elements: 250,
+      metrics: { 'max-von-mises': 30 },
+      ...(peak ? { trace: [1, 2, 3, peak, 30, 0, 0] } : {}),
+    });
+    const record = (peaks: (number | undefined)[]) =>
+      ({
+        studyId: study.id,
+        status: 'verified',
+        reasons: [],
+        checks: runCheckNames.map((name) => ({ name, pass: true, detail: '' })),
+        levels: peaks.map((p, i) => level(10 / (i + 1), p)),
+      }) as unknown as Parameters<typeof recordedStatus>[1];
+    expect(recordedStatus(strict, record([2, 1]))).toBe('verified');
+    // Not refined at the peak, or no peak kept: not verified under judgement 2.
+    expect(recordedStatus(strict, record([2, 2]))).toBe('reference');
+    expect(recordedStatus(strict, record([undefined, undefined]))).toBe('reference');
   });
 });

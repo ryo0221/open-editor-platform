@@ -7,6 +7,7 @@ import {
 } from '@editor-platform/cad-kernel-occt';
 import KernelWorker from '@editor-platform/cad-kernel-occt/worker?worker';
 import {
+  convergenceJudgement,
   designConditionsIssue,
   evaluationHistory,
   evaluationsUsed,
@@ -25,6 +26,7 @@ import {
   evaluationStatusLabels,
   measureLabels,
   generationSourceLabel,
+  judgementWords,
   resultReasonText,
   stopLabels,
   verdictMarks,
@@ -364,6 +366,9 @@ export function DesignRunPanel({
     });
 
   const resolved = stored ? resolvedDesignInputs(stored, base, volumes) : undefined;
+  // #395: the version of the judgement these results were made by.
+  const judged = base.analysis.studies.find((s) => s.id === stored?.base.studyId);
+  const judgement = judged ? convergenceJudgement(judged) : 1;
   const proposer = proposers.find((p) => p.id === proposerId);
   const typed = stored?.variables.map((v, i) => values[i] ?? '') ?? [];
   const manual = typed.map(Number);
@@ -443,6 +448,11 @@ export function DesignRunPanel({
           {message}
         </p>
       )}
+      {!!stored?.generations.length && (
+        <p className="simulation-note" role="note" aria-label="判定の適用範囲">
+          {judgementWords[judgement]}
+        </p>
+      )}
       {!!stored?.generations.length && resolved && (
         <div className="design-run-scroll">
           <table className="design-run-table" aria-label="世代と評価">
@@ -477,14 +487,16 @@ export function DesignRunPanel({
                             : g.geometry.status === 'ok'
                               ? '未評価'
                               : '形状不成立'}
-                      {(row?.reasons.length ? row.reasons : g.geometry.reasons).length > 0 && (
-                        <small>
-                          {' '}
-                          {(row?.reasons.length ? row.reasons : g.geometry.reasons)
-                            .map(resultReasonText)
-                            .join('、')}
-                        </small>
-                      )}
+                      {/* An evaluated result's notes are its limit, listed under the table (#395). */}
+                      {row?.status !== 'evaluated' &&
+                        (row?.reasons.length ? row.reasons : g.geometry.reasons).length > 0 && (
+                          <small>
+                            {' '}
+                            {(row?.reasons.length ? row.reasons : g.geometry.reasons)
+                              .map(resultReasonText)
+                              .join('、')}
+                          </small>
+                        )}
                     </td>
                     <td>{row?.verdict ? verdictMarks[row.verdict].label : '—'}</td>
                     <td>{displayMeasure('mass', row?.measures.mass.value).text}</td>
@@ -508,6 +520,24 @@ export function DesignRunPanel({
               })}
             </tbody>
           </table>
+          {(() => {
+            const limits = stored.generations.flatMap((g) => {
+              const history = evaluationHistory(stored, resolved, g.id);
+              const row = history.lastAttempt ?? history.current;
+              return row?.status === 'evaluated' && row.reasons.length
+                ? [{ id: g.id, reasons: row.reasons }]
+                : [];
+            });
+            return limits.length ? (
+              <ul className="simulation-reasons" aria-label="評価済みの結果の適用限界">
+                {limits.map((l) => (
+                  <li key={l.id}>
+                    {l.id}: {l.reasons.map(resultReasonText).join('、')}
+                  </li>
+                ))}
+              </ul>
+            ) : null;
+          })()}
         </div>
       )}
       {resolved &&
