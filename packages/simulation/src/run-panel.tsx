@@ -63,7 +63,7 @@ export interface SimulationRunner {
     actions: readonly StepFaceAction[];
   };
   cadControl?: (
-    path: 'pair' | 'deviation' | 'variant' | 'audit' | 'interface' | 'versions',
+    path: 'step' | 'pair' | 'deviation' | 'variant' | 'audit' | 'interface' | 'versions',
     data: unknown,
     signal: AbortSignal,
   ) => Promise<unknown>;

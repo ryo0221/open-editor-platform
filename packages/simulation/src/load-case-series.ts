@@ -22,8 +22,8 @@ export type StrengthMode = keyof typeof strengthModes;
 export type LoadVerdict = 'pass' | 'fail' | 'held' | 'outside';
 
 /** One load on one shape: the verdict of each strength, and how much of it the stress uses. */
-export interface LoadStanding {
-  load: LoadCaseId;
+export interface LoadStanding<I extends string = LoadCaseId> {
+  load: I;
   label: string;
   /** Why no factor is given for the solution as a whole. */
   holds: string[];
@@ -36,11 +36,11 @@ export interface LoadStanding {
   use: { value: number; mode: StrengthMode; range: [number, number] } | null;
 }
 
-function standing(
-  { id, label }: { id: LoadCaseId; label: string },
+export function standing<I extends string>(
+  { id, label }: { id: I; label: string },
   summary: SeriesSummary,
   values: Allowables,
-): LoadStanding {
+): LoadStanding<I> {
   const verdict = (r: SeriesSummary['yield']) => ({
     verdict: ('factor' in r && r.factor !== undefined
       ? r.result === '指定基準内'
@@ -81,7 +81,7 @@ function standing(
 }
 
 /** Every load on one shape, the hardest one, and what follows for the shape. */
-export function shapeStanding(loads: readonly LoadStanding[]) {
+export function shapeStanding<I extends string>(loads: readonly LoadStanding<I>[]) {
   const known = loads.flatMap(({ load, use }) => (use ? [{ load, ...use }] : []));
   known.sort((a, b) => b.value - a.value);
   // Without every load the hardest one cannot be named: the missing one might be it.
@@ -101,7 +101,7 @@ export function shapeStanding(loads: readonly LoadStanding[]) {
       : [],
   };
 }
-export type ShapeStanding = ReturnType<typeof shapeStanding>;
+export type ShapeStanding = ReturnType<typeof shapeStanding<LoadCaseId>>;
 
 /** The one form the screen and the saved file read. */
 export function compareLoadCases(

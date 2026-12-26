@@ -630,3 +630,21 @@ export async function solveStepSeries(
   }
   return { reference: { hash: reference.made.hash, rows: reference.rows }, variants };
 }
+
+/** Mechanical assessment of a single independently meshed shape. A distance
+ * between STEP sets does not certify a pointwise sensitivity experiment. */
+export function assessPairRows(
+  doc: SimulationDocument,
+  id: string,
+  hash: string,
+  rows: StepRow[],
+  values: Allowables,
+) {
+  const { copy, study } = seriesDocument(doc, id);
+  if (
+    rows.length !== stepSeriesGrid.length ||
+    new Set(rows.map((r) => r.mesh)).size !== rows.length
+  )
+    throw Error('独立メッシュ不足');
+  return summary(evaluate(copy, study, toRun(copy, study, hash, rows), values, undefined, {}));
+}

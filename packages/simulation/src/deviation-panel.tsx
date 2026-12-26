@@ -1,3 +1,5 @@
+import { solvePair } from './pair-analysis';
+import type { SimulationDocument } from '@editor-platform/simulation-core';
 import { solverVersions } from './step-series-store';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -162,9 +164,16 @@ function Evidence({ r, close }: { r: Report; close: () => void }) {
 }
 export function DeviationPanel({
   post,
+  doc,
+  studyId,
   conditions,
 }: {
-  conditions?: (before: string) => ReturnType<NonNullable<SimulationRunner['stepConditions']>> & {
+  doc: SimulationDocument;
+  studyId: string;
+  conditions?: (
+    before: string,
+    selected?: string,
+  ) => ReturnType<NonNullable<SimulationRunner['stepConditions']>> & {
     strength: import('./independent').Allowables;
   };
   post: NonNullable<SimulationRunner['cadControl']>;
@@ -175,7 +184,11 @@ export function DeviationPanel({
     accuracyMm: '0.01',
     budget: '300',
     ids: '',
+    before: '',
+    after: '',
   });
+  const [selected, select] = useState<string[]>([]);
+  const [analysis, finish] = useState<Awaited<ReturnType<typeof solvePair>>>();
   const [receipt, record] = useState<object>();
   const [report, show] = useState<Report>();
   const [open, toggle] = useState(false);
@@ -187,15 +200,18 @@ export function DeviationPanel({
     request.current = undefined;
     show(undefined);
     record(undefined);
+    finish(undefined);
     toggle(false);
     say('');
   };
-  const ids = fields.ids.trim()
-    ? fields.ids
-        .trim()
-        .split(/[ ,、]+/)
-        .map(Number)
-    : [];
+  const parse = (s: string) =>
+    s.trim()
+      ? s
+          .trim()
+          .split(/[ ,、]+/)
+          .map(Number)
+      : [];
+  const ids = parse(fields.ids);
   const valid =
     files[0] &&
     files[1] &&
@@ -208,8 +224,8 @@ export function DeviationPanel({
     Number(fields.accuracyMm) > 0 &&
     /^\d+$/.test(fields.budget) &&
     Number(fields.budget) <= 5000;
-  async function start(pair = false) {
-    if (!files[0] || !files[1] || (!pair && !valid) || request.current) return;
+  async function start(pair: boolean | 'solve' = false) {
+    if (!files[0] || !files[1] || (pair !== true && !valid) || request.current) return;
     clear();
     const controller = new AbortController();
     request.current = controller;
@@ -219,6 +235,13 @@ export function DeviationPanel({
       if (controller.signal.aborted) return;
       const inputs = { before: stepShapeHash(a.bytes), after: stepShapeHash(b.bytes) };
       const payload = { inputs, before: a.encoded, after: b.encoded };
+      const expected = {
+        inputs,
+        accuracyMm: fields.accuracyMm,
+        toleranceMm: fields.toleranceMm,
+        budgetPerDirection: Number(fields.budget),
+        requestedProtection: ids,
+      };
       if (pair && conditions) {
         let editor;
         try {
@@ -260,6 +283,42 @@ export function DeviationPanel({
           )
             throw Error();
         }
+        if (pair === 'solve') {
+          const response = await post('deviation', { ...expected, ...payload }, controller.signal);
+          controller.signal.throwIfAborted();
+          const r = readStepDeviation(response, expected) as Report;
+          show(r);
+          const before = parse(fields.before),
+            after = parse(fields.after);
+          const policy = {
+            ...expected,
+            edits: before.length || after.length ? [{ id: 'editor', before, after }] : [],
+          };
+          const result = await solvePair(
+            doc,
+            studyId,
+            editor,
+            selected.map((id) => ({ id, editor: conditions(inputs.before, id) })),
+            policy,
+            r,
+            versions,
+            payload,
+            post,
+            controller.signal,
+            say,
+          );
+          controller.signal.throwIfAborted();
+          finish(result);
+          const levels = result.stages.flatMap((s) => s.levels);
+          say(
+            '求解完了 · 再利用 ' +
+              levels.filter((l) => l.reused).length +
+              ' / ' +
+              levels.length +
+              (levels.some((l) => l.saveError) ? ' · 保存失敗' : ' · 保存済み'),
+          );
+          return;
+        }
         record({ ...data, versions, editor });
         say(
           '読込確認 · ' +
@@ -270,21 +329,19 @@ export function DeviationPanel({
         );
         return;
       }
-      const expected = {
-        inputs,
-        accuracyMm: fields.accuracyMm,
-        toleranceMm: fields.toleranceMm,
-        budgetPerDirection: Number(fields.budget),
-        requestedProtection: ids,
-      };
       const response = await post('deviation', { ...expected, ...payload }, controller.signal);
       if (controller.signal.aborted) return;
       const r = readStepDeviation(response, expected) as Report;
       show(r);
       say('');
-    } catch {
+    } catch (error) {
       if (!controller.signal.aborted)
-        say('判定保留 · STEP、計算環境または結果の整合性を確認してください');
+        say(
+          '判定保留 · ' +
+            (error instanceof Error
+              ? error.message
+              : 'STEP、計算環境または結果の整合性を確認してください'),
+        );
     } finally {
       if (request.current === controller) request.current = undefined;
     }
@@ -296,11 +353,13 @@ export function DeviationPanel({
       return;
     }
     const u = URL.createObjectURL(
-      new Blob([JSON.stringify(report ?? receipt)], { type: 'application/json' }),
+      new Blob([JSON.stringify(analysis ? { ...analysis, report } : (report ?? receipt))], {
+        type: 'application/json',
+      }),
     );
     link(u);
     return () => URL.revokeObjectURL(u);
-  }, [report, receipt]);
+  }, [report, receipt, analysis]);
   return (
     <details className="step-deviation">
       <summary>STEP面偏差の比較</summary>
@@ -354,7 +413,97 @@ export function DeviationPanel({
           現在の解析条件と2つのSTEPを送信して読込確認
         </button>
       )}
+      {conditions && (
+        <>
+          <p>
+            保護する面に荷重面と固定面を含め、変更を許可する面を両方のSTEPで指定してください。前後とも現在の配置を使用します。
+          </p>
+          {doc.studies
+            .filter((s) => s.kind === 'linear-static' && s.id !== studyId)
+            .map((s) => (
+              <label key={s.id}>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(s.id)}
+                  onChange={(e) => {
+                    clear();
+                    select(
+                      e.target.checked ? [...selected, s.id] : selected.filter((id) => id !== s.id),
+                    );
+                  }}
+                />
+                追加の荷重ケース · {s.name}
+              </label>
+            ))}
+          {(['before', 'after'] as const).map((k) => (
+            <label key={k}>
+              {k === 'before' ? '変更前' : '変更後'}の変更許可面
+              <input
+                value={fields[k]}
+                onChange={(e) => {
+                  clear();
+                  edit({ ...fields, [k]: e.target.value });
+                }}
+              />
+            </label>
+          ))}
+          <button
+            type="button"
+            disabled={!valid || !ids.length || !!request.current}
+            onClick={() => start('solve')}
+          >
+            条件を転送して求解・再開
+          </button>
+          {request.current && (
+            <button
+              type="button"
+              onClick={() => {
+                clear();
+                say('中断 · 保存済みの段から再開できます');
+              }}
+            >
+              中断
+            </button>
+          )}
+        </>
+      )}
       <div role="status">{message}</div>
+      {analysis && (
+        <section data-testid="pair-result">
+          {analysis.stages.map((s) => (
+            <div key={s.side}>
+              <strong>{s.side === 'before' ? '変更前' : '変更後'}</strong>
+              {s.cases.length > 1 && (
+                <div>
+                  強度比が最大のケース · {s.ranking.worst ?? '未確定'}{' '}
+                  {s.ranking.close.length > 0 && '（範囲重複あり）'}
+                </div>
+              )}
+              {s.cases.map((c) => {
+                const last = s.levels.at(-1)!.answer.cases.find((x) => x.id === c.id)!;
+                return (
+                  <div key={c.id}>
+                    {c.id} · 最大ミーゼス応力 {last.vm.toPrecision(5)} MPa · 変位{' '}
+                    {last.disp.toPrecision(5)} mm
+                    <div>
+                      降伏 {c.yield.result} {c.yield.factor?.toPrecision(4)} · 脆性引張{' '}
+                      {c.brittle.result} {c.brittle.factor?.toPrecision(4)}
+                    </div>
+                    {!analysis.editor.strength.applicable && (
+                      <div>材料強度の適用条件が未確認です</div>
+                    )}
+                    <div>{c.holds.join(' · ')}</div>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+          <p>各立体の評価です。設計変更の採用判定は保留です。</p>
+          <a href={url} download="step-results.json">
+            独立再解析の結果JSON
+          </a>
+        </section>
+      )}
       {receipt && (
         <a href={url} download="step-pair.json">
           独立再解析の入力JSON
@@ -399,7 +548,7 @@ export function DeviationPanel({
               偏差を3Dで確認
             </button>
           )}
-          {url && (
+          {url && !analysis && (
             <a href={url} download="step-deviation.json">
               偏差JSON
             </a>

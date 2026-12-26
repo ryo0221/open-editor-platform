@@ -356,7 +356,7 @@ export default function SimulationHost({
       : undefined,
     stepConditions:step&&!parts.length?(id,before)=>stepConditions(step,doc,id,before):undefined,
     cadControl:step?async(path,data,signal)=>{
-      const response=await fetch('/__cad-'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal});
+      const response=await fetch(path==='step'?'/__step-study':'/__cad-'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal});
       if(!response.ok)throw Error('CAD control unavailable')
       return response.json()
     }:undefined,
