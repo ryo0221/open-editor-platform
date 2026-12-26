@@ -60,7 +60,13 @@ def read(path):
     faces = shape.Faces()
     if not faces or not shape.isValid():
         raise ValueError("invalid face set")
-    return shape, [rectangle(f, i) for i, f in enumerate(faces, 1)]
+    rectangles = []
+    for i, face in enumerate(faces, 1):
+        try:
+            rectangles.append(rectangle(face, i))
+        except ValueError as exc:
+            raise ValueError(f"face {i}: {exc}") from exc
+    return shape, rectangles
 
 
 def assess(before, after, **options):

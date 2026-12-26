@@ -93,3 +93,45 @@ class Deviation(unittest.TestCase):
             budget=5,
         )
         self.assertEqual((r["status"], r["side"]), ("held", "after"))
+
+    def test_unsettled_tolerance(self):
+        r = assess(
+            self.folder / "flat",
+            self.folder / "skew",
+            accuracy_mm="0.31",
+            tolerance_mm="0.01",
+            budget=100,
+        )
+        self.assertEqual(r["status"], "held")
+        self.assertFalse(r["forward"]["unresolved"])
+        self.assertEqual(r["reason"], "tolerance inside interval")
+
+    def test_swapped_and_repeat_cut(self):
+        for name in ("hole", "boss"):
+            a, b = self.folder / "flat", self.folder / name
+            args = dict(accuracy_mm="0.001", tolerance_mm=0, budget=500)
+            x = assess(a, b, **args)
+            y = assess(b, a, **args)
+            self.assertEqual(x["forward"], y["reverse"])
+            self.assertEqual(x["reverse"], y["forward"])
+            self.assertEqual(assess(b, b, **args)["status"], "within")
+
+    def test_monotonic(self):
+        last = 10
+        for budget in (0, 1, 10, 50):
+            r = assess(
+                self.folder / "flat",
+                self.folder / "skew",
+                accuracy_mm="0.0001",
+                tolerance_mm=10,
+                budget=budget,
+            )
+            d = r["forward"]
+            self.assertEqual(d["lowerMm"], 0)
+            self.assertLessEqual(d["upperMm"], last)
+            last = d["upperMm"]
+            self.assertEqual(r["status"], "held")
+            self.assertEqual(
+                d["coveredCells"], len(d["resolved"]) + len(d["unresolved"])
+            )
+            self.assertEqual(d["coveredCells"], budget + 1)

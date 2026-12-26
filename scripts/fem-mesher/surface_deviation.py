@@ -37,6 +37,10 @@ class Rectangle:
     hole: tuple | None = None
 
     def __post_init__(self):
+        object.__setattr__(self, "box", tuple((Q(a), Q(b)) for a, b in self.box))
+        if self.hole is not None:
+            center, radius = self.hole
+            object.__setattr__(self, "hole", (tuple(map(Q, center)), Q(radius)))
         if len(self.box) != 3 or any(a > b for a, b in self.box) or len(self.axes) != 2:
             raise ValueError("expected nonempty axis-aligned rectangle")
         if self.hole:
@@ -125,7 +129,11 @@ def directed(source, target, accuracy, budget):
             if best is None or lower > best:
                 best = lower
                 witness = dict(face=face.face, pointExactMm=list(map(str, p)))
-        upper = min(t.upper2(box) for t in target)
+        # Identical cuts need no refinement along the removed disk.
+        upper = min(
+            Q(0) if face.box == t.box and face.hole == t.hole else t.upper2(box)
+            for t in target
+        )
         serial += 1
         heappush(heap, (-upper, serial, face, patch))
 
@@ -142,19 +150,24 @@ def directed(source, target, accuracy, budget):
         for child in patch.children:
             cover(face, child)
         splits += 1
-    pending = []
+    pending, covered = [], []
     for neg, _, face, patch in heap:
-        if sqrt_bounds(-neg)[1] > lo + accuracy:
-            pending.append(
-                dict(
-                    face=face.face, boxExactMm=[[str(a), str(b)] for a, b in patch.box]
-                )
+        cap = sqrt_bounds(-neg)[1]
+        group = pending if cap > lo + accuracy else covered
+        group.append(
+            dict(
+                face=face.face,
+                boxExactMm=[[str(a), str(b)] for a, b in patch.box],
+                upperMm=outward(cap, True),
             )
+        )
     return dict(
         lowerMm=outward(lo, False),
         upperMm=outward(hi, True),
         lowerWitness=witness,
         coveredCells=len(heap),
+        resolved=covered,
+        intervalExactMm=[str(lo), str(hi)],
         splits=splits,
         reason="split budget" if pending else None,
         unresolved=pending,
@@ -174,6 +187,11 @@ def compare(before, after, *, accuracy_mm, tolerance_mm, budget):
         elif max(f["lowerMm"], b["lowerMm"]) > tolerance:
             status = "exceeds"
     return dict(
+        reason=(
+            "split budget"
+            if f["unresolved"] or b["unresolved"]
+            else "tolerance inside interval" if status == "held" else None
+        ),
         status=status,
         forward=f,
         reverse=b,
