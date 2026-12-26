@@ -54,3 +54,20 @@ CAD_OCCT_DIST="$PWD/work/cad-kernel" E2E_SUITE=cad.playground npm run test:e2e -
 
 初回 desktop は #18 動画出力と比較・取消・維持・確認・採用・Undo/Redo・再読込が
 PASS。Playwright の出力先に configuration-review.png を記録する。機能検査のみ。
+
+### 単位と所見表示を含む再試験
+
+所見を既存の Motion time スライダーの目盛りに渡す。目盛りの描画は
+ブラウザー依存。時刻の一覧と部品ボタンで正確な時点へ移動できる。
+別の時点へ移ると、この検査で選択した部品の強調を解除する。
+
+- PASS 対象 TypeScript、ESLint、比較と分割処理を含む4ファイル39件。
+- FAIL 初回の mobile では閉じた Elements、次は非表示の Undo で待機。
+  モバイルの既存メニューを使うよう試験操作を修正した。上限の変更なし。
+- PASS Chromium 151 の desktop と mobile で CAD form comparison 各1件。
+  比較、取消、現行維持、明示確認、別姿勢追加、共通履歴、JSON 再出力、
+  再読込、5時点の検査、時刻欄との接続、分割変更時の結果破棄を確認。
+  両方の configuration-review.png で角度・継承・確認欄を確認した。
+  画面試験には既存の腕と翼の組立を使用。白羽のデータ照合は別の検査。
+- NOT RUN 白羽全体を画面で開いて各所見の3D強調を照合する試験、
+  実機タッチ、オフライン、権限失効。作者指定の変形順・時間は BLOCKED。

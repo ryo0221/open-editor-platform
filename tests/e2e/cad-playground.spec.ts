@@ -5857,48 +5857,83 @@ test('CAD form comparison only adds an explicitly confirmed copy', async ({ page
   await expect(page.getByLabel('Artifact name')).toHaveValue('Review fixture');
   await ready(page);
   const forms = page.getByTestId('cad-forms');
+  const openElements = async () => {
+    if (info.project.name === 'mobile') {
+      await page.getByRole('button', { name: 'Toggle Elements', exact: true }).click();
+    }
+    await expect(forms).toBeVisible();
+  };
+  await openElements();
   await forms.getByText('姿勢ファイルと比較').click();
   const upload = async () => {
-    await forms.getByLabel('姿勢ファイル',{exact:true}).setInputFiles({
-      name:'forms.json',mimeType:'application/json',
-      buffer:Buffer.from(JSON.stringify({
-       joints:arm.assembly.joints,
-       configurations:[{...arm.assembly.configurations![0],values:{'j-elbow':{angle:{literalRad:.2}}}}],
-      })),
+    await forms.getByLabel('姿勢ファイル', { exact: true }).setInputFiles({
+      name: 'forms.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          joints: arm.assembly.joints,
+          configurations: [
+            {
+              ...arm.assembly.configurations![0],
+              values: { 'j-elbow': { angle: { literalRad: 0.2 } } },
+            },
+          ],
+        }),
+      ),
     });
     await forms.getByLabel('照合する姿勢').selectOption('form-stand');
   };
-  for(const name of ['現行維持','取消']){
+  for (const name of ['現行維持', '取消']) {
     await upload();
-    await forms.getByRole('button',{name,exact:true}).click();
+    await forms.getByRole('button', { name, exact: true }).click();
     await expect(forms.getByTestId('cad-form')).toHaveCount(2);
   }
   await upload();
-  const adopt=forms.getByRole('button',{name:'別姿勢として採用'});
+  const adopt = forms.getByRole('button', { name: '別姿勢として採用' });
   await expect(adopt).toBeDisabled();
-  await forms.getByText('j-elbow',{exact:true}).click();
+  await forms.getByText('j-elbow', { exact: true }).click();
   await expect(forms.getByText(/候補 angle .*0.2 rad/)).toBeVisible();
   await forms.getByRole('checkbox').check();
-  await forms.screenshot({path:info.outputPath('configuration-review.png')});
+  await forms.screenshot({ path: info.outputPath('configuration-review.png') });
   await adopt.click();
   await expect(forms.getByTestId('cad-form')).toHaveCount(3);
-  await page.getByRole('button',{name:'Undo',exact:true}).click();
-  await expect(forms.getByTestId('cad-form')).toHaveCount(2);
-  await page.getByRole('button',{name:'Redo',exact:true}).click();
-  await expect(forms.getByTestId('cad-form')).toHaveCount(3);
-  const saved=(await nativeArtifact(page)).draft.content as CadDocument;
+  const historyAction = async (name: 'Undo' | 'Redo', count: number) => {
+    const mobile = info.project.name === 'mobile';
+    if (mobile) {
+      await page.getByRole('button', { name: 'Close Elements', exact: true }).click();
+      await page.getByRole('button', { name: 'More artifact actions', exact: true }).click();
+    }
+    await page.getByRole('button', { name, exact: true }).click();
+    if (mobile) {
+      await page.keyboard.press('Escape');
+      await openElements();
+    }
+    await expect(forms.getByTestId('cad-form')).toHaveCount(count);
+  };
+  await historyAction('Undo', 2);
+  await historyAction('Redo', 3);
+  if (info.project.name === 'mobile') {
+    await page.getByRole('button', { name: 'Close Elements', exact: true }).click();
+  }
+  const saved = (await nativeArtifact(page)).draft.content as CadDocument;
   expect(saved.joints).toEqual(arm.assembly.joints);
-  expect(saved.configurations!.slice(0,2)).toEqual(arm.assembly.configurations);
-  expect(saved.configurations![2].values['j-elbow'].angle).toEqual({literalRad:.2});
+  expect(saved.configurations!.slice(0, 2)).toEqual(arm.assembly.configurations);
+  expect(saved.configurations![2].values['j-elbow'].angle).toEqual({ literalRad: 0.2 });
   await page.reload();
   await ready(page);
+  await openElements();
   await expect(forms.getByTestId('cad-form')).toHaveCount(3);
   await expect(page.getByTestId('cad-parts-progress')).toHaveCount(0);
-  const motions=page.getByTestId('cad-motions');
-  await motions.getByRole('button',{name:'New motion'}).click();
+  const motions = page.getByTestId('cad-motions');
+  await motions.getByRole('button', { name: 'New motion' }).click();
   await motions.getByText('補間中の干渉').click();
-  await motions.getByRole('button',{name:'5 時点を検査'}).click();
+  await motions.getByRole('button', { name: '5 時点を検査' }).click();
   await expect(motions.getByText(/5 時点 ・ 所見/)).toBeVisible();
+  const timeline = motions.getByRole('slider', { name: 'Motion time', exact: true });
+  const markers = motions.locator('datalist');
+  await expect(markers).toHaveCount(1);
+  expect(await markers.getAttribute('id')).toBe(await timeline.getAttribute('list'));
   await motions.getByLabel('区間の分割数').selectOption('1');
+  await expect(markers).toHaveCount(0);
   await expect(motions.getByText(/5 時点 ・ 所見/)).toHaveCount(0);
 });

@@ -10,12 +10,16 @@ import type { CadAssembly } from './assembly';
 
 export function MotionInspection({
   assembly,
+  tickList,
+  timeMs,
   doc,
   draft,
   disabled,
   seek,
 }: {
   assembly: CadAssembly;
+  tickList: string;
+  timeMs: number;
   doc: CadDocument;
   draft: CadMotion;
   disabled: boolean;
@@ -28,6 +32,16 @@ export function MotionInspection({
   const [note, setNote] = useState('');
   const [running, setRunning] = useState(false);
   const active = useRef<AbortController | undefined>(undefined);
+  // Only clear the selection this panel made. A static inspection may have taken over.
+  const mark = useRef<{ tick: number; paths: string[][] } | undefined>(undefined);
+  function clearMark() {
+    if (mark.current && assembly.getSnapshot().highlighted === mark.current.paths)
+      assembly.highlightInterference(undefined);
+    mark.current = undefined;
+  }
+  useEffect(() => {
+    if (disabled || mark.current?.tick !== timeMs) clearMark();
+  }, [timeMs, disabled]);
   const samples = 1 + draft.steps.length * divisions;
   const saved = doc.motions?.some((m) => JSON.stringify(m) === JSON.stringify(draft));
   useEffect(() => {
@@ -37,7 +51,7 @@ export function MotionInspection({
     return () => {
       active.current?.abort();
       active.current = undefined;
-      assembly.highlightInterference(undefined);
+      clearMark();
     };
   }, [assembly, doc, draft, divisions]);
   async function run() {
@@ -47,7 +61,7 @@ export function MotionInspection({
     setRunning(true);
     setReport(undefined);
     setNote('');
-    assembly.highlightInterference(undefined);
+    clearMark();
     try {
       let start = 0;
       const times = [0];
@@ -135,6 +149,11 @@ export function MotionInspection({
             ・ 所見 {report.hits.length} 時点 ・ 未検査 {report.unchecked.length} 部品 ・
             無効な許容範囲 {report.stale.length} 件 ・ 持ち替えの跳び {report.jumps.length} 件
           </p>
+          <datalist id={tickList}>
+            {report.hits.map((hit) => (
+              <option key={hit.tick} value={hit.tick} label={hit.findings.length + ' 件'} />
+            ))}
+          </datalist>
           {report.hits.length > 0 && (
             <label>
               所見の時刻
@@ -144,7 +163,7 @@ export function MotionInspection({
                 onChange={(e) => {
                   const index = Number(e.target.value);
                   setHitIndex(index);
-                  assembly.highlightInterference(undefined);
+                  clearMark();
                   seek(report.hits[index]!.tick);
                 }}
               >
@@ -165,7 +184,8 @@ export function MotionInspection({
                   type="button"
                   onClick={() => {
                     seek(h.tick);
-                    assembly.highlightInterference([f.a, f.b]);
+                    mark.current = { tick: h.tick, paths: [f.a, f.b] };
+                    assembly.highlightInterference(mark.current.paths);
                   }}
                 >
                   {Number(h.tick.toFixed(3))} ms ・ {f.a.join('/') || '本体'} ↔{' '}
@@ -175,7 +195,7 @@ export function MotionInspection({
               ))}
             </div>
           ))}
-          <button type="button" onClick={() => assembly.highlightInterference(undefined)}>
+          <button type="button" onClick={clearMark}>
             強調を解除
           </button>
         </>

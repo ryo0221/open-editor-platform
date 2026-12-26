@@ -912,7 +912,11 @@
   overflow-wrap: anywhere;
   grid-template-columns: minmax(0, 1fr);
 }
-.cad-form-review :is(input,select,button) {
+.cad-form-review > label {
+  display: block;
+  margin-block: 6px;
+}
+.cad-form-review :is(input, select, button) {
   max-width: 100%;
 }
 .cad-form-review summary {
