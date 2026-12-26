@@ -21,27 +21,38 @@ def rectangle(face, index):
     outer = face.outerWire()
     edges = outer.Edges()
     points = [tuple(map(Q, v.toTuple())) for v in outer.Vertices()]
-    if len(edges) != 4 or len(points) != 4 or not outer.IsClosed():
+    if len(edges) < 4 or len(edges) != len(points) or not outer.IsClosed():
         raise ValueError("unsupported perimeter")
     box = tuple(bounds(points))
     rect = Rectangle(index, box)
     normal = face._geomAdaptor().Position().Axis().Direction().Coord()
     if any(normal[i] != 0 for i in rect.axes):
         raise ValueError("non axial plane")
-    corners = set(points)
-    if len(corners) != 4 or any(
-        x not in interval for p in points for x, interval in zip(p, box)
-    ):
-        raise ValueError("not four distinct rectangle corners")
+
+    # A neighbouring step can split a side without changing its support.
+    # Every edge must partition one of the four sides exactly once.
+    sides = {(i, t): [] for i, j in (rect.axes, rect.axes[::-1]) for t in box[j]}
     for e in edges:
         if e.geomType() != "LINE" or len(e.Vertices()) != 2:
             raise ValueError("unsupported edge")
-        a, b = (v.toTuple() for v in e.Vertices())
+        a, b = (tuple(map(Q, v.toTuple())) for v in e.Vertices())
+        axes = [k for k in rect.axes if a[k] != b[k]]
+        if len(axes) != 1:
+            raise ValueError("non axial edge")
+        i = axes[0]
+        j = next(k for k in rect.axes if k != i)
         direction = e._geomAdaptor().Line().Direction().Coord()
-        if sum(x != y for x, y in zip(a, b)) != 1 or any(
-            x == y and d != 0 for x, y, d in zip(a, b, direction)
-        ):
-            raise ValueError("non axial support")
+        if (i, a[j]) not in sides or any(direction[k] != 0 for k in range(3) if k != i):
+            raise ValueError("non rectangular perimeter")
+        sides[i, a[j]].append(sorted((a[i], b[i])))
+    for (i, _), spans in sides.items():
+        cursor, end = box[i]
+        for lo, hi in sorted(spans):
+            if lo != cursor:
+                raise ValueError("overlapping or missing edge")
+            cursor = hi
+        if cursor != end:
+            raise ValueError("incomplete perimeter")
     if len(face.Wires()) == 1:
         return rect
     holes = face.innerWires()
