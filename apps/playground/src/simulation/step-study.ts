@@ -106,22 +106,23 @@ export function stepActions(
       !(a.kind === 'force' || a.kind === 'pressure' || a.kind === 'gravity' || a.kind === 'fixed')
     )
       throw Error('面固定・面力・圧力・重力以外はブラウザ解析を使用してください');
-    return {
+    const common = {
       ...(source.parts?.length
         ? { owners: a.kind === 'gravity' ? [] : a.targets.map((t) => owner(doc, t)) }
         : {}),
       id: a.id,
-      kind: a.kind,
       faces: a.kind === 'gravity' ? [] : a.targets.map(face),
-      value:
-        a.kind === 'force'
-          ? a.force
-          : a.kind === 'pressure'
-            ? a.pressure
-            : a.kind === 'gravity'
-              ? a.acceleration
-              : null,
     };
+    switch (a.kind) {
+      case 'force':
+        return { ...common, kind: a.kind, value: a.force };
+      case 'pressure':
+        return { ...common, kind: a.kind, value: a.pressure };
+      case 'gravity':
+        return { ...common, kind: a.kind, value: a.acceleration };
+      case 'fixed':
+        return { ...common, kind: a.kind, value: null };
+    }
   });
 }
 
@@ -161,9 +162,12 @@ export function stepConditions(
   if (source.hash !== before || source.parts?.length)
     throw Error('変更前には現在の単一ボディのSTEPを指定してください');
   const { actions } = prepare(source, doc, id);
+  const supported = actions.filter((a) => a.kind !== 'gravity');
+  if (supported.length !== actions.length)
+    throw Error('STEP入力確認は面固定・面力・圧力のみ対応しています');
   const material = doc.materials.find((m) => m.id === doc.materialId);
   if (!material) throw Error('材料未設定');
-  return { placement: source.placement, material, actions };
+  return { placement: source.placement, material, actions: supported };
 }
 
 export async function solveStep(
