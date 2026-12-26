@@ -419,7 +419,7 @@ export function ruleDesignProposer(): DesignProposer {
     const evaluated = input.generations.filter(
       (g): g is Evaluated => g.state === 'evaluated' && !!g.measures,
     );
-    if (!evaluated.length) return null;
+    if (!evaluated.length) return unverifiedStep(input);
     const passing = evaluated.filter((g) => g.verdict === 'pass');
     const gap = (g: Evaluated) =>
       input.constraints.reduce((sum, c) => {
@@ -526,6 +526,53 @@ export function ruleDesignProposer(): DesignProposer {
           : '規則: 最も適合に近い世代から、未達の制約に効く向きへ寸法を増やす。',
       predicted: {},
     };
+  };
+}
+
+/**
+ * #395: nothing is verified yet (the initial design is held, say). Whether a held design is safe
+ * is not known, so no verdict is assumed and no number of it is steered by: from the latest held
+ * generation one dimension alone is moved towards the stiffer end of its range, a half range
+ * first and then a quarter, to look for a shape whose result can be verified. The loop's own
+ * limit on unverified generations in a row still stops it.
+ */
+function unverifiedStep(input: ProposerInput) {
+  const parent = input.generations.filter((g) => g.state === 'held').at(-1);
+  if (!parent) return null;
+  const tried = (values: number[]) =>
+    input.generations.some((g) =>
+      g.values.every((x, i) => Math.abs(x - values[i]!) <= sameDesignTolerance),
+    );
+  const alone = (i: number, share: number) =>
+    input.variables.map((v, j) =>
+      j === i
+        ? Math.min(v.max, Number((parent.values[j]! + share * (v.max - v.min)).toFixed(3)))
+        : parent.values[j]!,
+    );
+  const to = [0.5, 0.25]
+    .flatMap((share) => input.variables.map((_, i) => alone(i, share)))
+    .find((values) => !tried(values));
+  if (!to) return null;
+  const changes = input.variables.flatMap((v, i) =>
+    Math.abs(to[i]! - parent.values[i]!) <= sameDesignTolerance
+      ? []
+      : [
+          {
+            parameterId: v.parameterId,
+            to: to[i]!,
+            reason:
+              '結果を確かめられなかったので、安全かどうかは判断せず、この寸法だけを変えて確かめられる形を探す',
+          },
+        ],
+  );
+  if (!changes.length) return null;
+  return {
+    parent: parent.id,
+    changes,
+    unmet: [],
+    rationale:
+      '規則: 検証できた世代がまだ無い。保留の結果からは適合も未達も決めず、寸法を1つだけ変えて、結果を確かめられる形を探す。',
+    predicted: {},
   };
 }
 

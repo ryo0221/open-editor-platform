@@ -13,6 +13,7 @@ import {
   parseDesignRecord,
   proposedGeneration,
   proposerInput,
+  adoptableGeneration,
   recommendDesign,
   recordedDesignProposer,
   recordRejectedProposal,
@@ -508,5 +509,74 @@ describe('the design loop (#307)', () => {
     expect(designStopReason(limited({ evaluations: 1 }), resolved)).toBe('evaluation-limit');
     expect(designStopReason(limited({}), resolved)).toBeUndefined();
     expect(evaluationHistory(limited({}), resolved, 'G0').current).toBeDefined();
+  });
+});
+
+// #395 (#419): the versions of the judgement in the design loop.
+describe('the design loop under the versions of the judgement (#395)', () => {
+  const initial = (outcome: 'solve' | 'hold') =>
+    grow(
+      confirmDesignRequirement(structuredClone(fixture.record), 'user', at),
+      { parent: null, origin: 'initial', values: [4, 3, 2] },
+      outcome,
+    );
+
+  it('keeps a result of one version out of the recommendation and the adoption of the other', () => {
+    // The fixture is of the current version; the same bracket under version 1 is another
+    // analysis, by its input hash.
+    const old = bracketDesignFixture('strict', 1).base;
+    expect(simulationInputHash(old.analysis)).not.toBe(simulationInputHash(base.analysis));
+    let record = initial('solve');
+    record = grow(record, { parent: 'G0', origin: 'manual', values: [8, 3, 2] });
+    expect(recommendDesign(record, resolved)).toMatchObject({ generationId: 'G1' });
+    expect(adoptableGeneration(record, resolved, 'G1')).toMatchObject({ ok: true });
+    // Read with the other version's analysis, the kept results are not current: nothing of them
+    // is recommended, adopted or told to a proposer as verified.
+    const other: ResolvedDesignInputs = { ...resolved, base: old };
+    expect(evaluationHistory(record, other, 'G1').current).toBeUndefined();
+    expect(recommendDesign(record, other)).toEqual({ generationId: null, reason: 'no-passing' });
+    expect(adoptableGeneration(record, other, 'G1')).toMatchObject({ ok: false });
+    expect(proposerInput(record, other).generations.map((g) => g.state)).not.toContain('evaluated');
+  });
+
+  it('explores from a held initial design without deciding whether it is safe', async () => {
+    const record = initial('hold');
+    const input = proposerInput(record, resolved);
+    expect(input.generations[0]).toMatchObject({ state: 'held' });
+    expect(input.generations[0]).not.toHaveProperty('verdict');
+    const raw = (await ruleDesignProposer()(input)) as {
+      parent: string;
+      changes: { parameterId: string; to: number }[];
+      unmet: string[];
+      predicted: object;
+    };
+    // One dimension alone, towards the stiffer end; no constraint is called unmet and nothing
+    // is predicted, because nothing of the parent is verified.
+    expect(raw.parent).toBe('G0');
+    expect(raw.changes).toHaveLength(1);
+    expect(raw.changes[0]!.to).toBeGreaterThan(4);
+    expect([raw.unmet, raw.predicted]).toEqual([[], {}]);
+    expect(validateProposal(record, resolved, raw)).toMatchObject({ ok: true });
+    // Held again and again, the loop stops for that, by its own limit; nothing is recommended.
+    let next = record;
+    for (let guard = 0; guard < 6 && !designStopReason(next, resolved); guard++) {
+      const step = await ruleDesignProposer()(proposerInput(next, resolved));
+      const check = validateProposal(next, resolved, step);
+      if (!check.ok) throw Error(check.reasons.join());
+      next = grow(
+        next,
+        proposedGeneration(check.proposal, { origin: 'rule-proposal', name: 'rule' }),
+        'hold',
+      );
+    }
+    expect(designStopReason(next, resolved)).toBe('not-verified');
+    expect(next.generations.length).toBe(3);
+    expect(recommendDesign(next, resolved)).toEqual({ generationId: null, reason: 'no-passing' });
+    // One that can be verified is gone on from as before.
+    const found = grow(record, { parent: 'G0', origin: 'manual', values: [8, 3, 2] });
+    const after = (await ruleDesignProposer()(proposerInput(found, resolved))) as {
+      parent: string;
+    };
+    expect(after.parent).toBe('G1');
   });
 });
