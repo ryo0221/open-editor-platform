@@ -48,7 +48,8 @@ const cross = (a: readonly number[], b: readonly number[]) =>
 
 /**
  * Whether the solver really applied this case: its force, and its moment moved from the world
- * origin back to the centroid. Both within 1e-6 of the size of the load.
+ * origin back to the centroid. Each within 1e-6 of its own size, wherever the model stands. Where
+ * one of them is none, the other one is its size, at an arm of 1 mm.
  */
 export function appliedAsAsked(
   load: LoadCase,
@@ -60,10 +61,13 @@ export function appliedAsAsked(
     return false;
   const arm = cross(centroid, load.force);
   const force = Math.hypot(...load.force);
-  const scale = Math.max(Math.hypot(...load.moment), force * Math.hypot(...centroid), force);
+  const moment = Math.hypot(...load.moment);
+  // Far from the origin the arm is a difference of large numbers: allow what rounding leaves.
+  const rounding = 1e-12 * force * Math.hypot(...centroid);
   return (
-    Math.hypot(...load.force.map((v, i) => applied[i]! - v)) <= 1e-6 * scale &&
-    Math.hypot(...load.moment.map((v, i) => appliedMoment[i]! - arm[i]! - v)) <= 1e-6 * scale
+    Math.hypot(...load.force.map((v, i) => applied[i]! - v)) <= 1e-6 * (force || moment) &&
+    Math.hypot(...load.moment.map((v, i) => appliedMoment[i]! - arm[i]! - v)) <=
+      1e-6 * (moment || force) + rounding
   );
 }
 
