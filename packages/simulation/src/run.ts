@@ -109,6 +109,7 @@ import {
   type MappingRow,
   type RunCheck,
   convergenceJudgement,
+  unsupportedJudgement,
   type ConvergenceJudgement,
   type PeakSample,
   type SimulationAeroStudy,
@@ -736,6 +737,8 @@ export async function runStudy(
       study.kind !== 'transient-thermal' &&
       study.kind !== 'crash' &&
       (study.idealisation === 'shell' || sourceSheet));
+  // #447: these levels carry no stress peak, so judgement 2 holds the result under that name.
+  const unsupported = unsupportedJudgement(doc, study, shell);
   // VS13: fatigue is computed on solids; a sheet body is a shell without saying so (Codex on #1283).
   if (shell && study.kind === 'linear-static' && study.fatigue)
     return failed(
@@ -1696,6 +1699,7 @@ export async function runStudy(
         ? { peaks: levels.map(peakSample) }
         : {}),
       ...(unsolved ? { unsolved } : {}),
+      ...(unsupported ? { unsupported } : {}),
     }),
     levels,
     mapping,

@@ -1,6 +1,7 @@
 import {
   convergenceJudgement,
   simulationLimits,
+  type SimulationDocument,
   type SimulationMeshSettings,
   type SimulationMetric,
   type SimulationRunCheckName,
@@ -82,7 +83,37 @@ export interface StudyStatusInput {
   peaks?: (PeakSample | undefined)[];
   /** #395, judgement 2: why a further level was not solved (the size limit), in words. */
   unsolved?: string;
+  /**
+   * #447: the run was solved in a way whose levels carry no stress peak (a shell, or bonded
+   * bodies). Judgement 2 holds it under its own reason, apart from a stress that did not settle.
+   */
+  unsupported?: UnsupportedJudgement;
 }
+/** The ways of solving that judgement 2 cannot check yet (#447). */
+export type UnsupportedJudgement = 'shell' | 'bonded';
+/** The reason's code: the analysis method is not supported, which says nothing of the stress. */
+export const unsupportedJudgementCode = 'judgement-unsupported';
+export const isUnsupportedJudgementReason = (reason: string) =>
+  reason === unsupportedJudgementCode || reason.startsWith(`${unsupportedJudgementCode}: `);
+/**
+ * #447: the way a static study of judgement 2 will be solved, when that way cannot be checked by
+ * the judgement yet (its levels carry no stress peak). `shell`: whether it is solved as a shell.
+ */
+export function unsupportedJudgement(
+  doc: Pick<SimulationDocument, 'bodies' | 'bonds' | 'spotWelds'>,
+  study: Pick<SimulationStudy, 'convergence'> & { kind?: SimulationStudyKind },
+  shell: boolean,
+): UnsupportedJudgement | undefined {
+  if ((study.kind ?? 'linear-static') !== 'linear-static' || convergenceJudgement(study) !== 2)
+    return undefined;
+  if (doc.bodies?.length || doc.bonds?.length || doc.spotWelds?.length) return 'bonded';
+  return shell ? 'shell' : undefined;
+}
+
+const unsupportedWords: Record<UnsupportedJudgement, string> = {
+  shell: 'a shell analysis',
+  bonded: 'an analysis of bonded bodies',
+};
 
 /** #395: the highest stress of one level: where, the size of its element, and the nearest sharp edge. */
 export interface PeakSample {
@@ -206,13 +237,20 @@ export function studyStatus(input: StudyStatusInput): StudyStatus {
   // for a study whose convergence reads a stress. Judgement 1 keeps the notes beside the result.
   const strict = convergenceJudgement(input.study) === 2;
   const stress = metrics.some((m) => peakMetrics.includes(m));
-  const notes =
-    input.peaks && stress
+  const unsupported = strict && stress ? input.unsupported : undefined;
+  const notes = unsupported
+    ? []
+    : input.peaks && stress
       ? peakNotes(input.peaks)
       : strict && stress && input.levels.length >= 2
         ? peakNotes([undefined, undefined])
         : [];
   if (strict) {
+    // #447: said apart from an unsettled stress, and never judged by version 1 instead.
+    if (unsupported)
+      reasons.push(
+        `${unsupportedJudgementCode}: judgement 2 cannot check the stress peak of ${unsupportedWords[unsupported]} yet; this is not a stress that failed to converge`,
+      );
     if (input.unsolved) reasons.push(input.unsolved);
     reasons.push(...notes.filter(isUnrefinedPeakReason));
   }

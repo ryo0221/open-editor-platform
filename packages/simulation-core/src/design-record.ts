@@ -159,6 +159,8 @@ export type StopReason =
   | 'duplicate'
   | 'no-improvement'
   | 'not-verified'
+  /** #447: the analysis method cannot be verified by its judgement, whatever the dimensions. */
+  | 'analysis-unsupported'
   | 'cancelled'
   | 'proposer-unavailable';
 export interface DesignRecord {
@@ -684,6 +686,7 @@ const recordSpec = object(
         'duplicate',
         'no-improvement',
         'not-verified',
+        'analysis-unsupported',
         'cancelled',
         'proposer-unavailable',
       ),

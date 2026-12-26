@@ -1399,8 +1399,31 @@ test('solve the plate as a shell on its midsurface beside the solid (FE90, R3i-5
 
   await idealisation.selectOption('shell');
   await expect(surface.getByText(/^A shell is solved on the midsurface/)).toBeVisible();
+  // #447: a new study is of judgement 2, which cannot check a shell yet. Said before the run,
+  // with the version left as chosen; after it, held for that reason and not for the stress.
+  const version = surface.getByLabel('収束の判定の版', { exact: true }).first();
+  await expect(version).toHaveValue('2');
+  await expect(surface.getByLabel('版2の検証に未対応', { exact: true })).toContainText(
+    '板のシェルとして解くため、版2の検証',
+  );
+  await button('Run study').click();
+  await expect(state).toHaveText(/^Reference only/, { timeout: 480_000 });
+  await expect(version).toHaveValue('2');
+  await expect(surface.getByLabel('解析方式が未対応', { exact: true })).toContainText(
+    '応力が未収束という意味ではありません',
+  );
+  await expect(surface.getByLabel('Why the result is not verified', { exact: true })).toContainText(
+    'judgement-unsupported',
+  );
+  // Version 1, chosen by name: judged as before, with the old judgement's limits in words.
+  await version.selectOption('1');
+  await expect(surface.getByLabel('版2の検証に未対応', { exact: true })).toHaveCount(0);
+  await expect(surface.getByLabel('選んだ判定の版の説明', { exact: true })).toContainText(
+    '判定 版1（旧判定）',
+  );
   await button('Run study').click();
   await expect(state).toHaveText(/^(Verified|Reference only)/, { timeout: 480_000 });
+  await expect(surface.getByLabel('解析方式が未対応', { exact: true })).toHaveCount(0);
   await expect(surface.getByLabel('Shell midsurface', { exact: true })).toContainText(
     /^Solved as a shell on the midsurface: 5\.0+ mm thick, \d+ triangles\./,
   );

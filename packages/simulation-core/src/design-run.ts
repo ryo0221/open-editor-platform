@@ -17,7 +17,11 @@ import {
   type DesignRecord,
 } from './design-record';
 import type { SimulationRunRecord } from './model';
-import { isUnrefinedPeakReason, isUnsolvedLevelReason } from './status';
+import {
+  isUnrefinedPeakReason,
+  isUnsolvedLevelReason,
+  isUnsupportedJudgementReason,
+} from './status';
 import type { OptimizationBase } from './optimization';
 import { convergenceChange } from './status';
 
@@ -208,7 +212,10 @@ export function finishDesignAttempt(
         (!!converged('max-von-mises')?.pass &&
           // Nor from a study that is missing a level it asked for (Codex on #421).
           ![...(outcome.reasons ?? []), ...outcome.run.reasons].some(
-            (r) => isUnrefinedPeakReason(r) || isUnsolvedLevelReason(r),
+            (r) =>
+              isUnrefinedPeakReason(r) ||
+              isUnsolvedLevelReason(r) ||
+              isUnsupportedJudgementReason(r),
           )),
       convergence: (['max-displacement', 'max-von-mises'] as const).flatMap((metric) => {
         const c = converged(metric);

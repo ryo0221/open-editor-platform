@@ -48,7 +48,9 @@ import {
   type SimulationStudy,
   type Vec3,
   convergenceJudgement,
+  unsupportedJudgement,
 } from '@editor-platform/simulation-core';
+import { judgementWords, unsupportedJudgementWords } from './design-words';
 import {
   addConditionOps,
   defaultCrashStudy,
@@ -3013,6 +3015,28 @@ export function SimulationSurface({
                         <option value={1}>版1（旧判定）: 2段の値の差だけを見る</option>
                       </select>,
                     )}
+                  {/* Before a run: what the chosen version checks and where it stops (#395). */}
+                  {study.kind === 'linear-static' && (
+                    <p className="simulation-note" role="note" aria-label="選んだ判定の版の説明">
+                      {judgementWords[convergenceJudgement(study)]}
+                    </p>
+                  )}
+                  {/* #447: said before the run, and never switched to version 1 by itself. */}
+                  {(() => {
+                    const way = unsupportedJudgement(
+                      doc,
+                      study,
+                      study.kind === 'linear-static' &&
+                        (study.idealisation === 'shell' || !!ok?.sheet),
+                    );
+                    return (
+                      way && (
+                        <p className="simulation-note" role="note" aria-label="版2の検証に未対応">
+                          {unsupportedJudgementWords[way]}
+                        </p>
+                      )
+                    );
+                  })()}
                   {study.kind !== 'seal' &&
                     study.kind !== 'shower' &&
                     study.kind !== 'crash' &&

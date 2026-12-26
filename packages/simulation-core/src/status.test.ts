@@ -4,6 +4,8 @@ import { convergenceJudgement } from './model';
 import {
   convergenceLevelSettings,
   isUnrefinedPeakReason,
+  isUnsupportedJudgementReason,
+  unsupportedJudgement,
   peakNotes,
   peakStep,
   studyStatus,
@@ -183,5 +185,37 @@ describe('the convergence judgement and the stress peak (#395)', () => {
     expect(r.status).toBe('reference');
     expect(r.reasons).toContain(unsolved);
     expect(r.reasons).toContain('convergence: 1 of 2 levels solved');
+  });
+
+  it('holds version 2 for an analysis method it cannot check, apart from an unsettled stress (#447)', () => {
+    const way = (unsupported: 'shell' | 'bonded', s: typeof strict | typeof two = strict) =>
+      studyStatus({ study: s, checks: ok, levels: settled, unsupported });
+    for (const kind of ['shell', 'bonded'] as const) {
+      const r = way(kind);
+      expect(r.status).toBe('reference');
+      expect(r.reasons).toHaveLength(1);
+      expect(isUnsupportedJudgementReason(r.reasons[0]!)).toBe(true);
+      // Not the reasons of a stress whose refinement failed or is unknown.
+      expect(r.reasons.some(isUnrefinedPeakReason)).toBe(false);
+      expect(r.reasons.some((x) => x.startsWith('convergence:'))).toBe(false);
+    }
+    // A stress that really did not settle is said beside it, under its own reason.
+    const moving = studyStatus({
+      study: strict,
+      checks: ok,
+      levels: [{ 'max-von-mises': 100 }, { 'max-von-mises': 110 }],
+      unsupported: 'shell',
+    });
+    expect(moving.reasons.filter((x) => x.startsWith('convergence:'))).toHaveLength(1);
+    expect(moving.reasons.filter(isUnsupportedJudgementReason)).toHaveLength(1);
+    // Version 1, chosen by name, is judged as before: never switched to, never switched from.
+    expect(way('shell', two)).toMatchObject({ status: 'verified', reasons: [] });
+    // Which analyses these are.
+    const solid = {};
+    expect(unsupportedJudgement(solid, strict, false)).toBeUndefined();
+    expect(unsupportedJudgement(solid, strict, true)).toBe('shell');
+    expect(unsupportedJudgement({ bonds: [{}] as never }, strict, false)).toBe('bonded');
+    expect(unsupportedJudgement({ bonds: [{}] as never }, two, true)).toBeUndefined();
+    expect(unsupportedJudgement(solid, { ...strict, kind: 'modal' }, true)).toBeUndefined();
   });
 });

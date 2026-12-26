@@ -8,7 +8,11 @@ import { ResultViewControls, useResultView } from './result-view';
  * it was made on and shown as out of date once the content changes.
  */
 import { useMemo, useState } from 'react';
-import { convergenceJudgement, type SimulationStudy } from '@editor-platform/simulation-core';
+import {
+  convergenceJudgement,
+  isUnsupportedJudgementReason,
+  type SimulationStudy,
+} from '@editor-platform/simulation-core';
 import { judgementWords, resultReasonText } from './design-words';
 import { crashJobLimits } from '@editor-platform/geometry-fem';
 import type { RunProgress, StudyRun } from './run';
@@ -363,6 +367,12 @@ export function RunPanel({
             {judgementWords[convergenceJudgement(study)]}
           </p>
         )}
+      {/* #447: held for the way it was solved, which is not a stress that failed to converge. */}
+      {run && !run.failure && run.status.reasons.some(isUnsupportedJudgementReason) && (
+        <p className="simulation-note" role="note" aria-label="解析方式が未対応">
+          {resultReasonText(run.status.reasons.find(isUnsupportedJudgementReason)!)}
+        </p>
+      )}
       {run && !!run.status.notes?.length && run.status.status === 'verified' && (
         <ul className="simulation-reasons" aria-label="結果の適用限界">
           {run.status.notes.map((r) => (
