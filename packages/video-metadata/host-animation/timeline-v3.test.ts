@@ -1,3 +1,7 @@
+import { animationSceneSvg2 } from '@editor-platform/animation-player/v2';
+import { launchTestChromium } from '../test-host/browser';
+import { applyReviewedMigration } from './migration-v4';
+import { readFilmJson, resolveVideoV4 } from '@editor-platform/video-core';
 import { expect, it } from 'vitest';
 import {
   time,
@@ -83,3 +87,81 @@ it('split preserves native pose and disabled tracks produce no scene', () => {
 it('refuses fractional native ticks instead of approximating preview/export', () => {
   expect(() => prepareAnimationTimelineV3(fixture()).sample(time(8, 7))).toThrow('fractional tick');
 });
+
+it('retains authorized versions only during explicit migration and compares rendered pixels', async () => {
+  const original = fixture('v1', 200);
+  const clip = original.sequence.clips[0] as AnimationClipV3;
+  const controller = new AbortController();
+  let released = 0,
+    allowed = true;
+  const port = {
+    async list() {
+      return [];
+    },
+    async retain() {
+      return {
+        snapshot: clip.embed.snapshot,
+        assertAuthorized() {
+          if (!allowed) throw Error('revoked');
+        },
+        release() {
+          released++;
+        },
+      };
+    },
+  };
+  const signal = controller.signal;
+  const editable = () => signal.throwIfAborted();
+  await expect(
+    applyReviewedMigration(original, port, signal, editable, (command) => {
+      allowed = false;
+      command.apply(original);
+    }),
+  ).rejects.toThrow('revoked');
+  expect(released).toBe(1);
+  allowed = true;
+  const pairs: string[][] = [];
+  await applyReviewedMigration(original, port, signal, editable, (command) => {
+    const migrated = command.apply(original);
+    const resolve = () => {
+      if (released !== 1) throw Error('expired');
+      return clip.embed;
+    };
+    const result = readFilmJson(JSON.stringify(migrated), resolve);
+    if (!result.ok || result.content.schema !== 'video-core-prototype-v4')
+      throw Error('Missing pin');
+    const timelines = [original, resolveVideoV4(result.content, resolve)].map(
+      prepareAnimationTimelineV3,
+    );
+    for (const frame of [25, 50, 74])
+      pairs.push(timelines.map((t) => animationSceneSvg2(t.sample(time(frame, 25))[0].scene)));
+  });
+  expect(released).toBe(2);
+  const browser = await launchTestChromium();
+  try {
+    const page = await browser.newPage();
+    const checks = await page.evaluate(async (frames) => {
+      async function pixels(svg: string) {
+        const img = new Image();
+        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+        await img.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = 320;
+        canvas.height = 180;
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(img, 0, 0, 320, 180);
+        return ctx.getImageData(0, 0, 320, 180).data;
+      }
+      return Promise.all(
+        frames.map(async ([a, b]) => {
+          const before = await pixels(a),
+            after = await pixels(b);
+          return before.some((x) => x !== 0) && before.every((x, i) => x === after[i]);
+        }),
+      );
+    }, pairs);
+    expect(checks).toEqual([true, true, true]);
+  } finally {
+    await browser.close();
+  }
+}, 30000);
