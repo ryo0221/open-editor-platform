@@ -230,6 +230,11 @@
         "verdictMarks": {}
       }
     },
+    "packages/simulation/src/load-case-series.ts": {
+      "types": {
+        "ShapeStanding": {}
+      }
+    },
     "packages/simulation/src/run-transient.ts": {
       "cycles": {
         "packages/simulation/src/run-transient.ts → packages/simulation/src/run.ts": {}

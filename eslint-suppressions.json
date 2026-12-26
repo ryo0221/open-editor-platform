@@ -7748,6 +7748,11 @@
       "count": 1
     }
   },
+  "packages/simulation/src/step-series.ts": {
+    "quality/double-cast": {
+      "count": 1
+    }
+  },
   "packages/simulation/src/step-surface.ts": {
     "quality/complexity-20": {
       "count": 1
