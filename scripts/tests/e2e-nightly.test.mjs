@@ -12,6 +12,8 @@ import {
   femMesherProblem,
   nightlyGroups,
   packageSuites,
+  simulationDesign,
+  simulationDesignEarly,
   skippedSuites,
   suitePorts,
   summarizeReport,
@@ -88,6 +90,40 @@ test('cad-playground splits into the whole car and the rest by title', () => {
   for (const title of car) assert.match(title, /CR7[b-g]/);
   const rest = steps.find((step) => step.name === 'cad-playground-rest');
   assert.deepEqual(rest.args.slice(1), ['--grep-invert', cadCar]);
+});
+
+test('simulation-playground splits into its core and two halves of the design loop by title', () => {
+  const titles = [
+    ...readFileSync(
+      new URL('../../tests/e2e/simulation-playground.spec.ts', import.meta.url),
+      'utf8',
+    ).matchAll(/^\s*test\(\s*['`]((?:[^'`\\]|\\.)*)['`]/gm),
+  ].map((match) => match[1]);
+  const design = titles.filter((title) => new RegExp(simulationDesign).test(title));
+  const early = design.filter((title) => new RegExp(simulationDesignEarly).test(title));
+  assert(early.length >= 5, early.join('\n'));
+  assert(design.length - early.length >= 4, design.join('\n'));
+  // The core keeps the solver, crash, heat and SIMP tests.
+  assert(titles.length - design.length >= 30);
+  const args = (name) => steps.find((step) => step.name === name).args;
+  const file = 'tests/e2e/simulation-playground.spec.ts';
+  assert.deepEqual(args('simulation-drawing'), [
+    file,
+    'tests/e2e/drawing-sets.spec.ts',
+    '--grep-invert',
+    simulationDesign,
+  ]);
+  assert.deepEqual(args('simulation-design-1'), [file, '--grep', simulationDesignEarly]);
+  assert.deepEqual(args('simulation-design-2'), [
+    file,
+    '--grep',
+    simulationDesign,
+    '--grep-invert',
+    simulationDesignEarly,
+  ]);
+  // Every design test runs in exactly one of the two halves: the second half is the rest.
+  assert(groups[3].steps.some((step) => step.name === 'simulation-design-1'));
+  assert(groups[4].steps.some((step) => step.name === 'simulation-design-2'));
 });
 
 test('ports cover the development and Host servers', () => {
