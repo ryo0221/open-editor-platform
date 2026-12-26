@@ -1,4 +1,6 @@
+import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
+import { clearTimeout, setTimeout } from 'node:timers';
 
 // Local STEP Host only. Retain serialized pages, never the solver or a client path.
 export function surfacePages() {

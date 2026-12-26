@@ -522,7 +522,7 @@ exports[`a new Artifact of every kind (KR4 baseline) > business-process: name, c
         "lanes": [
           {
             "id": "as-is-accounting",
-            "title": "Accounting",
+            "title": "経理",
           },
         ],
         "nodes": [
@@ -530,7 +530,7 @@ exports[`a new Artifact of every kind (KR4 baseline) > business-process: name, c
             "id": "as-is-start",
             "kind": "start",
             "lineageId": "start",
-            "title": "Start",
+            "title": "開始",
           },
           {
             "activity": {
@@ -571,13 +571,13 @@ exports[`a new Artifact of every kind (KR4 baseline) > business-process: name, c
             "kind": "task",
             "laneId": "as-is-accounting",
             "lineageId": "receipt-check",
-            "title": "Check receipts",
+            "title": "領収書を確認する",
           },
           {
             "id": "as-is-end",
             "kind": "end",
             "lineageId": "end",
-            "title": "End",
+            "title": "終了",
           },
         ],
         "routes": [
@@ -615,7 +615,7 @@ exports[`a new Artifact of every kind (KR4 baseline) > business-process: name, c
         "lanes": [
           {
             "id": "to-be-accounting",
-            "title": "Accounting",
+            "title": "経理",
           },
         ],
         "nodes": [
@@ -623,7 +623,7 @@ exports[`a new Artifact of every kind (KR4 baseline) > business-process: name, c
             "id": "to-be-start",
             "kind": "start",
             "lineageId": "start",
-            "title": "Start",
+            "title": "開始",
           },
           {
             "activity": {
@@ -664,13 +664,13 @@ exports[`a new Artifact of every kind (KR4 baseline) > business-process: name, c
             "kind": "task",
             "laneId": "to-be-accounting",
             "lineageId": "receipt-check",
-            "title": "Check receipts",
+            "title": "領収書を確認する",
           },
           {
             "id": "to-be-end",
             "kind": "end",
             "lineageId": "end",
-            "title": "End",
+            "title": "終了",
           },
         ],
         "routes": [

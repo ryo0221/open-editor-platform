@@ -47,6 +47,7 @@ export function DesignHistoryPanel({
   shown,
   assets,
   fields,
+  restore,
   decisions,
 }: {
   record: DesignRecord;
@@ -62,6 +63,8 @@ export function DesignHistoryPanel({
   assets?(sha256: string): Uint8Array | undefined;
   /** The fields the Host kept from the runs it solved, by evaluation. */
   fields?: DesignFieldStore['get'];
+  /** #373: the stored fields of an evaluation, read back without solving. */
+  restore?: DesignFieldStore['restore'];
   /**
    * The Host's ports for re-evaluating, adopting and rejecting. Left out, a stored record is only
    * read, and the example answers by a stand-in kept in this view.
@@ -76,8 +79,8 @@ export function DesignHistoryPanel({
   // source per version of the record: a record read again gets a new one, and the view shows
   // nothing an older source answered.
   const source = useMemo(
-    () => designViewSource(record, resolved, { synthetic, assets, fields }),
-    [record, resolved, recordId, recordVersion, synthetic, assets, fields],
+    () => designViewSource(record, resolved, { synthetic, assets, fields, restore }),
+    [record, resolved, recordId, recordVersion, synthetic, assets, fields, restore],
   );
   useEffect(() => () => source.dispose(), [source]);
   const view3d = useMemo(

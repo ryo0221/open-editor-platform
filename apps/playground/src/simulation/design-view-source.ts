@@ -87,6 +87,11 @@ export function designViewSource(
     assets?(sha256: string): Uint8Array | undefined;
     /** The fields the Host kept from the runs it solved, by evaluation (`designFieldStore`). */
     fields?(evaluationId: string): { inputHash: string; fields: ResultSource } | undefined;
+    /** #373: the stored fields of exactly this evaluation and input, when the Host has them. */
+    restore?(
+      evaluationId: string,
+      inputHash: string,
+    ): Promise<{ inputHash: string; fields: ResultSource } | undefined>;
   } = {},
 ): GenerationViewSource & {
   keepFields(evaluationId: string, inputHash: string, fields: ResultSource): void;
@@ -218,7 +223,11 @@ export function designViewSource(
           ? { missing: 'no-fields' }
           : syntheticDesignFields(mesh, evaluation);
       }
-      const held = kept.get(evaluationId) ?? options.fields?.(evaluationId);
+      const held =
+        kept.get(evaluationId) ??
+        options.fields?.(evaluationId) ??
+        (await options.restore?.(evaluationId, evaluation.inputHash).catch(() => undefined));
+      if (disposed) return { missing: 'no-fields' };
       if (!held) return { missing: 'no-fields' };
       // Fields of another mesh or load never stand in for this evaluation's.
       return held.inputHash === evaluation.inputHash ? held.fields : { missing: 'input-changed' };
