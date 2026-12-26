@@ -10,7 +10,10 @@ import { assertVideoContentV2 } from './v2/validation';
 import type { VideoContentV3 } from './v3/model';
 import { assertVideoContentV3 } from './v3/validation';
 
+import { resolveVideoV4, type VideoContentV4, type ResolveAnimationVersion } from './v4/migration';
+
 export type FilmContent =
+  | VideoContentV4
   | VideoContent
   | VideoContentV1
   | VideoContentV2
@@ -25,7 +28,7 @@ export type FilmReadResult =
     };
 
 /** Read a native body without upgrading it or claiming Host authorization for any reference. */
-export function readFilmJson(json: string): FilmReadResult {
+export function readFilmJson(json: string, resolve?: ResolveAnimationVersion): FilmReadResult {
   if (typeof json !== 'string' || json.length > 8 * 1024 * 1024)
     return { ok: false, code: 'input-limit', message: 'Expected at most 8 Mi UTF-16 code units' };
   let value: unknown;
@@ -49,6 +52,11 @@ export function readFilmJson(json: string): FilmReadResult {
       case 'video-core-prototype-v3':
         assertVideoContentV3(value);
         break;
+      case 'video-core-prototype-v4': {
+        const body = value as VideoContentV4;
+        resolveVideoV4(body, resolve);
+        return { ok: true, content: body };
+      }
       case 1:
         if (root.kind !== 'audio')
           return { ok: false, code: 'unsupported-schema', message: 'Expected Audio kind' };

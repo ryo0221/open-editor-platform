@@ -2,7 +2,15 @@ import { EditorSession } from '@editor-platform/editor-core';
 import { describe, expect, it } from 'vitest';
 import { applyAudioCommand } from './audio/commands';
 import { createAudioDocument } from './audio/model';
-import { readFilmJson, time, videoCommandV3 } from './index';
+import {
+  migrateVideoV3,
+  resolveVideoV4,
+  type VideoContentV3,
+  type VideoContentV4,
+  readFilmJson,
+  time,
+  videoCommandV3,
+} from './index';
 import { fixture } from './v3/fixture.test-support';
 
 describe('native film JSON', () => {
@@ -78,7 +86,7 @@ describe('native film JSON', () => {
   it('rejects malformed, oversized, incompatible and broken inputs without upgrading', () => {
     expect(readFilmJson('{')).toMatchObject({ code: 'invalid-json' });
     expect(readFilmJson(' '.repeat(8 * 1024 * 1024 + 1))).toMatchObject({ code: 'input-limit' });
-    expect(readFilmJson('{"schema":"video-core-prototype-v4"}')).toMatchObject({
+    expect(readFilmJson('{"schema":"video-core-prototype-v5"}')).toMatchObject({
       code: 'unsupported-schema',
     });
     const body = fixture();
@@ -197,6 +205,28 @@ it('keeps nonzero presentation origins, rational frame rates and audio sample or
     },
   );
   expect(readFilmJson(JSON.stringify(body))).toEqual({ ok: true, content: body });
+  const clip = body.sequence.clips[0];
+  if (clip.kind !== 'animation') throw Error('Fixture');
+  const session = new EditorSession<VideoContentV3 | VideoContentV4>(body);
+  const resolve = () => clip.embed;
+  session.execute(migrateVideoV3(body, resolve));
+  const result = readFilmJson(JSON.stringify(session.content), resolve);
+  if (!result.ok || result.content.schema !== 'video-core-prototype-v4') throw Error('Reopen');
+  expect(result.content.sequence.clips[1]).toMatchObject({
+    sourceIn: time(1, 10),
+    sourceOut: time(11, 10),
+  });
+  expect(result.content.sequence.clips[2]).toMatchObject({
+    fade: { start: time(1, 10), end: time(11, 10) },
+  });
+  expect(resolveVideoV4(result.content, resolve)).toEqual(body);
+  const audio = result.content.sequence.clips[2];
+  if (audio.kind !== 'audio') throw Error('Fixture');
+  audio.fade.in = time(1, 96000);
+  expect(readFilmJson(JSON.stringify(result.content), resolve)).toMatchObject({
+    ok: false,
+    code: 'invalid-content',
+  });
   expect(readFilmJson(JSON.stringify({ ...body, sources: [] }))).toMatchObject({
     ok: false,
     code: 'invalid-content',
