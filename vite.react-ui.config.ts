@@ -17,8 +17,9 @@ export default defineConfig({
       ),
     },
   },
-  server: { host: '0.0.0.0', port: 5174, strictPort: true },
-  preview: { host: '0.0.0.0', port: 4174, strictPort: true },
+  // This machine only; expose on the LAN with --host 0.0.0.0 when asked.
+  server: { host: '127.0.0.1', port: 5174, strictPort: true },
+  preview: { host: '127.0.0.1', port: 4174, strictPort: true },
   build: {
     rollupOptions: {
       treeshake: false,

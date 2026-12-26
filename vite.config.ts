@@ -37,12 +37,14 @@ export default defineConfig({
       },
     ],
   },
+  // Listen on this machine only. Expose on the LAN only when asked: npm run dev -- --host 0.0.0.0
   server: {
+    host: '127.0.0.1',
     port: 5173,
     strictPort: true,
     proxy: { '/collaboration-api': 'http://127.0.0.1:4180' },
   },
-  preview: { proxy: { '/collaboration-api': 'http://127.0.0.1:4180' } },
+  preview: { host: '127.0.0.1', proxy: { '/collaboration-api': 'http://127.0.0.1:4180' } },
   // Prebundle lazy PDF/Office entries before the first import/export. Otherwise
   // a cold dev server can reload an already-open editor when discovering them.
   optimizeDeps: {
