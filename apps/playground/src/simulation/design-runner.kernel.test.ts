@@ -89,7 +89,8 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
     return { evaluation, topology: meshes.find((m) => m.bodyId === 'bracket')?.topology };
   };
   const shapes: DesignShapePort = { kernelBuild: build, shape: (cad) => shapeOf(cad) };
-  const { record: start, base } = bracketDesignFixture();
+  // #395: these are the regressions of judgement 1, the one their values were recorded under.
+  const { record: start, base } = bracketDesignFixture('strict', 1);
   const volumes = designVolumes();
 
   it('runs the generations, judges them and hands a passing one to the existing study', async () => {
@@ -320,7 +321,7 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
   // A generation whose mesh levels do not agree is held, not passed. The recommended shape is
   // written as STEP and read back: its volume and mounting dimensions are the record's.
   it('goes from the confirmed demo requirement to a recommended shape read back from STEP', async () => {
-    const demo = bracketDesignFixture('demo');
+    const demo = bracketDesignFixture('demo', 1);
     let record: DesignRecord = confirmDesignRequirement(
       demo.record,
       'user',
@@ -496,7 +497,7 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
   // #344: the requirement of #302 as written (a safety factor of 3), with the rule proposer on the
   // real kernel, Netgen and the solver: short, short, passing, then lighter and still passing.
   it('reaches a safety factor of 3 and then a lighter bracket that still passes (#344)', async () => {
-    const demo = bracketDesignFixture('safety3');
+    const demo = bracketDesignFixture('safety3', 1);
     let record: DesignRecord = confirmDesignRequirement(
       demo.record,
       'user',
@@ -631,7 +632,7 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
   // rule proposer, after two steps from one parent that could not be verified, changes another
   // dimension alone and reaches a verified pass.
   it('goes on after two held proposals and reaches a pass by another dimension (#345)', async () => {
-    const demo = bracketDesignFixture('safety3');
+    const demo = bracketDesignFixture('safety3', 1);
     let record: DesignRecord = confirmDesignRequirement(
       demo.record,
       'user',
@@ -835,4 +836,85 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
       old.evaluation.run!.inputs.simulationHash,
     );
   }, 1_200_000);
+
+  it('holds every bracket of the safety factor 3 example under judgement 2 and stops for it (#395)', async () => {
+    // A new run is judged by version 2 (the fixture's default).
+    const demo = bracketDesignFixture('safety3');
+    let record: DesignRecord = confirmDesignRequirement(
+      demo.record,
+      'user',
+      '2026-12-26T00:00:00Z',
+    );
+    const kept = designVolumes();
+    const resolvedNow = () => resolvedDesignInputs(record, demo.base, kept);
+    record = await addInspectedGeneration(
+      record,
+      resolvedNow(),
+      shapes,
+      { id: 'G0', parent: null, origin: 'initial', values: [4, 3, 2] },
+      kept,
+    );
+    let serial = 0;
+    const runs: StudyRun[] = [];
+    const ports = {
+      read: () => ({ record, resolved: resolvedNow() }),
+      save: async (next: DesignRecord) => {
+        expect(parseDesignRecord(structuredClone(next)).issues).toEqual([]);
+        record = next;
+        return true;
+      },
+      solve: async (
+        request: Parameters<DesignRunPorts['solve']>[0],
+        _signal: AbortSignal,
+        say: Parameters<DesignRunPorts['solve']>[2],
+      ) => {
+        const shape = await shapeOf(request.cad);
+        if (shape.evaluation.status !== 'ok' || !shape.topology) throw Error('candidate-geometry');
+        const run = (
+          await evaluateDesignCandidate(request, shape.topology, { ...env(), checkpoint: say })
+        ).run;
+        runs.push(run);
+        return run;
+      },
+      id: () => `V2-${++serial}`,
+      now: () => '2026-12-26T00:00:00Z',
+    } satisfies DesignRunPorts;
+    const end = await runDesignLoop(
+      { ...ports, shapes, volumes: kept },
+      { origin: 'rule-proposal', name: 'rule', propose: ruleDesignProposer() },
+      'V2-1',
+      new AbortController().signal,
+    );
+    const rows = record.generations.map((g) => {
+      const e = currentEvaluation(record, resolvedNow(), g.id);
+      return [g.id, g.values, e?.status, e?.verdict, e?.reasons];
+    });
+    process.stdout.write(
+      JSON.stringify({
+        end,
+        rows,
+        runs: runs.map((r) => ({
+          failure: r.failure,
+          nodes: r.levels.map((l) => l.nodes),
+          size: r.levels.map((l) => l.trace?.[3]),
+          stress: r.levels.map((l) => l.metrics['max-von-mises']),
+        })),
+      }) + '\n',
+    );
+    // The initial bracket is held: its second level refined the peak and the stress rose by
+    // more than 2%. The rule proposer has no verified result to go on from, and the run stops.
+    expect(end).toEqual({ status: 'finished', attempted: ['G0'], stop: 'proposer-unavailable' });
+    const g0 = currentEvaluation(record, resolvedNow(), 'G0')!;
+    expect(g0).toMatchObject({ status: 'held', verdict: 'hold' });
+    expect(g0.reasons[0]).toMatch(/^convergence: max-von-mises changed/);
+    expect(g0.reasons.some((r) => r.startsWith('peak-at-sharp-edge: '))).toBe(true);
+    expect(g0.measures['yield-safety-factor'].value).toBeNull();
+    const [coarse, fine] = runs[0]!.levels;
+    expect(fine!.trace![3]!).toBeLessThan(coarse!.trace![3]! * 0.7);
+    expect(fine!.nodes).toBeLessThan(30_000);
+    expect(recommendDesign(record, resolvedNow())).toEqual({
+      generationId: null,
+      reason: 'no-passing',
+    });
+  }, 2_400_000);
 });

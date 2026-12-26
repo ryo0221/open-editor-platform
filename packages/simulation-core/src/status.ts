@@ -91,6 +91,14 @@ export interface PeakSample {
   /** The nearest sharp re-entrant edge of the shape, when one was looked for and found. */
   edge?: { angleDeg: number; distanceMm: number };
 }
+/**
+ * The peak a kept level's `trace` holds (`[x, y, z, element size, …]`), for judging a run record
+ * again by the same rule as the run. Without a trace the peak is unknown.
+ */
+export const tracePeak = (trace: readonly number[] | undefined): PeakSample | undefined =>
+  trace && trace.length >= 4
+    ? { at: [trace[0]!, trace[1]!, trace[2]!], sizeMm: trace[3]! }
+    : undefined;
 export type PeakStep = 'refined' | 'stalled' | 'moved';
 /**
  * What a level did to the mesh at the peak of the one before: `moved` when the peak went further

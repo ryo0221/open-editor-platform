@@ -1,6 +1,11 @@
 import { cadContentHash, faceRef, type CadFaceName } from '@editor-platform/cad-core';
 import { lBracket, lBracketCad, lBracketFace } from './design-bracket-cad';
-import { emptySimulation, simulationMaterialPresets, type ConvergenceJudgement } from './model';
+import {
+  currentConvergenceJudgement,
+  emptySimulation,
+  simulationMaterialPresets,
+  type ConvergenceJudgement,
+} from './model';
 import { simulationContentHash } from './operations';
 import type { DesignRecord, ProtectedRef } from './design-record';
 import type { OptimizationBase } from './optimization';
@@ -41,11 +46,12 @@ const examples = { demo: bracketDemo, safety3: bracketSafety3 } as const;
 export function bracketDesignFixture(
   example: 'strict' | 'demo' | 'safety3' = 'strict',
   /**
-   * #395: the version of the convergence judgement. The examples and their recordings were made
-   * under version 1 and stay records of it; under version 2 this shape has no verified candidate
-   * (its stress peak sits at the sharp corner where the rib meets the wall).
+   * #395: the version of the convergence judgement, the current one unless named. Version 1 is
+   * what the examples' kept results and the recorded AI answers were judged by; under version 2
+   * this shape has no verified candidate (its stress peak sits at the sharp corner where the rib
+   * meets the wall).
    */
-  judgement: ConvergenceJudgement = 1,
+  judgement: ConvergenceJudgement = currentConvergenceJudgement,
 ): {
   record: DesignRecord;
   base: OptimizationBase;

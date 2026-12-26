@@ -5478,7 +5478,7 @@ test('read, complete and confirm the design requirement of the bracket (#304)', 
   page,
 }) => {
   test.setTimeout(600_000);
-  const { base, record } = bracketDesignFixture();
+  const { base, record } = bracketDesignFixture('strict', 1);
   const surface = await analysePlate(page, base.cad);
   await expect(surface.getByText('Click faces in the view to select them.')).toBeVisible({
     timeout: 90_000,
@@ -5689,8 +5689,14 @@ test('read, complete and confirm the design requirement of the bracket (#304)', 
 });
 
 /** The bracket analysis, saved, with the design side open: where #304, #306 and #309 start. */
-async function bracketAnalysis(page: Page, beside?: Parameters<typeof analysePlate>[2]) {
-  const { base, record } = bracketDesignFixture();
+// #395: the bracket's analysis under one version of the convergence judgement. The tests of the
+// kept results name version 1, the one their values were recorded under; a new run is version 2.
+async function bracketAnalysis(
+  page: Page,
+  beside?: Parameters<typeof analysePlate>[2],
+  judgement: 1 | 2 = 1,
+) {
+  const { base, record } = bracketDesignFixture('strict', judgement);
   const surface = await analysePlate(page, base.cad, beside);
   await expect(surface.getByText('Click faces in the view to select them.')).toBeVisible({
     timeout: 90_000,
@@ -5768,6 +5774,13 @@ test('run the design generations of the bracket and keep what happened (#306)', 
   const cells = async (i: number) => rows.nth(i).locator('th, td').allInnerTexts();
   const g0 = await cells(0);
   expect(g0.slice(0, 4)).toEqual(['G0', '4 / 3 / 2', '評価済み', '未達']);
+  // #395: a result of version 1 says so, with what its judgement did not check.
+  await expect(run.getByRole('note', { name: '判定の適用範囲' })).toContainText(
+    '判定 版1（旧判定）',
+  );
+  await expect(run.getByRole('list', { name: '評価済みの結果の適用限界' })).toContainText(
+    /G0: .*peak-at-sharp-edge/,
+  );
   expect(Number(g0[4])).toBeGreaterThan(40);
   expect(Number(g0[5])).toBeGreaterThan(0.3);
   expect(Number(g0[5])).toBeLessThan(0.35);
@@ -5884,7 +5897,7 @@ test('read the requirement and take proposals through the Host AI service (AI Ho
 }) => {
   test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
   test.setTimeout(2_400_000);
-  const demo = bracketDesignFixture('demo').record;
+  const demo = bracketDesignFixture('demo', 1).record;
   const asked: { task: string; input: Record<string, unknown> }[] = [];
   const service = { kind: 'recorded', provider: 'recorded', model: 'bracket-demo' };
   // The second reading waits here until the test lets it answer.
@@ -6105,7 +6118,7 @@ test('the bracket demo from the requirement to the adopted shape (#310)', async 
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   const { surface, sides } = await bracketAnalysis(page);
-  const demo = bracketDesignFixture('demo').record;
+  const demo = bracketDesignFixture('demo', 1).record;
   await confirmBracketRequirement(surface, demo);
   await expect(surface.locator('.design-requirement').getByLabel('降伏安全率 以上')).toHaveValue(
     '2',
@@ -6900,7 +6913,7 @@ async function lightenAtSafetyFactor3(page: Page, shot: 'desktop' | 'mobile') {
   const { surface } = await bracketAnalysis(page);
   const narrow = shot === 'mobile';
   if (narrow) await page.setViewportSize({ width: 390, height: 844 });
-  const { record: wanted } = bracketDesignFixture('safety3');
+  const { record: wanted } = bracketDesignFixture('safety3', 1);
   await confirmBracketRequirement(surface, wanted);
   const requirement = surface.locator('.design-requirement');
   await expect(requirement.getByLabel('要求文')).toHaveValue(/500 N.*0\.5 mm以下.*安全率は3以上/);
@@ -7009,6 +7022,58 @@ for (const shot of ['desktop', 'mobile'] as const)
     await lightenAtSafetyFactor3(page, shot);
   });
 
+// #395 (#419): a new run is judged by version 2. The same requirement as #344, on the same
+// bracket: the second mesh level refines the face under the stress peak, the stress there rises
+// by more than the 2% the judgement allows, and the initial bracket is held. No safety factor is
+// read from it, nothing is recommended, and the rule proposer has no verified result to go on
+// from. Holding is the right outcome for this shape (its peak is at a sharp inside corner).
+test('hold the bracket under judgement 2, where its stress peak is refined (#395)', async ({
+  page,
+}) => {
+  test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
+  test.setTimeout(1_200_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const { surface } = await bracketAnalysis(page, undefined, 2);
+  const { record: wanted } = bracketDesignFixture('safety3');
+  await confirmBracketRequirement(surface, wanted);
+  await surface.getByRole('tab', { name: '設計実行' }).click();
+  const run = surface.locator('.design-run');
+  await run.getByLabel('提案器').selectOption({ label: '規則（AIを使わない）' });
+  await run.getByRole('button', { name: '評価して提案を続ける' }).click();
+  const stop = run.getByRole('status', { name: '停止の理由' });
+  await expect(stop).toContainText('提案がありませんでした', { timeout: 900_000 });
+  const rows = run.getByRole('table', { name: '世代と評価' }).locator('tbody tr');
+  await expect(rows).toHaveCount(1);
+  const g0 = await rows.nth(0).locator('th, td').allInnerTexts();
+  expect([g0[0], g0[1], g0[3], g0[6]]).toEqual(['G0', '4 / 3 / 2', '保留', '—']);
+  // Why: the levels disagree once the peak is refined, and the peak is at a sharp edge.
+  expect(g0[2]).toContain('保留');
+  expect(g0[2]).toMatch(/convergence: max-von-mises changed \d+\.\d+% \(limit 2%\)/);
+  expect(g0[2]).toContain('peak-at-sharp-edge');
+  await expect(run.getByRole('note', { name: '判定の適用範囲' })).toContainText('判定 版2');
+
+  // The record: version 2 in the analysis it was judged by, a reference run of two levels whose
+  // second is finer at the peak, and no safety factor.
+  type Kept = { designRecord: { versions: { content: DesignRecord }[] } };
+  const kept = ((await nativeArtifact(page)) as unknown as Kept).designRecord.versions.at(
+    -1,
+  )!.content;
+  const evaluation = kept.generations[0]!.evaluations.at(-1)!;
+  expect([evaluation.status, evaluation.verdict, evaluation.run!.status]).toEqual([
+    'held',
+    'hold',
+    'reference',
+  ]);
+  expect(evaluation.measures['yield-safety-factor'].value).toBeNull();
+  const [coarse, fine] = evaluation.run!.levels;
+  expect(fine!.trace![3]!).toBeLessThan(coarse!.trace![3]! * 0.7);
+  expect(fine!.metrics['max-von-mises']!).toBeGreaterThan(coarse!.metrics['max-von-mises']! * 1.02);
+  const study = ((await nativeArtifact(page)).draft.content as SimulationDocument).studies[0]!;
+  expect(study.convergence.judgement).toBe(2);
+  expect(errors).toEqual([]);
+});
+
 // #345: the design loop of the bracket with the Host's AI service, from the requirement text to
 // the stop, at a safety factor of 3. The live run calls the model the Host is set to and is run
 // by hand only (it is billed); it writes what the service answered, and the generations those
@@ -7078,7 +7143,7 @@ async function designLoopWithAi(
   const source = recording ? '記録の再生' : 'AI の提案';
 
   // The requirement of #302 is read from its text by the service; the ranges are given by hand.
-  const { record: wanted } = bracketDesignFixture('safety3');
+  const { record: wanted } = bracketDesignFixture('safety3', 1);
   await confirmBracketRequirement(surface, wanted, undefined, label);
   await expect(surface.locator('.design-requirement').getByLabel('降伏安全率 以上')).toHaveValue(
     '3',

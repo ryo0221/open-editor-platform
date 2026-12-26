@@ -94,6 +94,8 @@ function grow(
       size,
       nodes: 1000 * (i + 1),
       elements: 4000 * (i + 1),
+      // The stress peak, refined in place from one level to the next (judgement 2 reads it).
+      trace: [1, 2, 3, size / 4, stress, -stress, displacement],
       // Held: the stress of the coarser level is 3% under the finer one's.
       metrics: {
         'max-displacement': displacement,
