@@ -43,6 +43,7 @@
     "@editor-platform/editor-ui": "*",
     "@editor-platform/estimate": "*",
     "@editor-platform/geometry-fem": "*",
+    "@editor-platform/geometry-view": "*",
     "@editor-platform/estimate-core": "*",
     "@editor-platform/estimate-engineering": "*",
     "@editor-platform/extension-contract": "*",
