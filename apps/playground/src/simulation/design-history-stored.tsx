@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { Artifact } from '@editor-platform/artifact-core';
 import type { DesignRecord, OptimizationBase } from '@editor-platform/simulation-core';
 import type { CadDocument } from '@editor-platform/cad-core';
@@ -8,7 +8,13 @@ import type { DesignFieldStore } from './design-fields';
 import { DesignHistoryPanel, designExample } from './design-history-panel';
 import { DesignRecordFile } from './design-record-file';
 import { parseStoredDesignRecord, storedDesignRecord } from './design-requirement';
-import { resolvedDesignInputs, type DesignRunPorts, type DesignVolumes } from './design-runner';
+import { designShapePort } from './design-run-panel';
+import {
+  reinspectDesignVolumes,
+  resolvedDesignInputs,
+  type DesignRunPorts,
+  type DesignVolumes,
+} from './design-runner';
 import type { StoredArtifact } from '../model';
 
 const noVersions: readonly never[] = [];
@@ -38,6 +44,9 @@ export function StoredDesignHistory({
   openCad,
   written,
   fields,
+  kernel,
+  shapeAssets,
+  onVolumes,
 }: {
   artifact: Artifact<DesignRecord> | undefined;
   base: OptimizationBase;
@@ -67,6 +76,12 @@ export function StoredDesignHistory({
   written(id: string): StoredArtifact | undefined;
   /** The fields the Host kept from the runs this page solved. */
   fields: DesignFieldStore;
+  /** #373: the kernel build the shapes are measured with; none while it cannot be used. */
+  kernel?: Parameters<typeof designShapePort>[0];
+  /** The bytes of the base version's imported shapes, as the design run is given them. */
+  shapeAssets?: Parameters<typeof designShapePort>[1];
+  /** Told when a volume was measured, so what is judged with it is drawn again. */
+  onVolumes?(): void;
 }) {
   const version = artifact?.versions.at(-1);
   const record = useMemo(
@@ -88,6 +103,35 @@ export function StoredDesignHistory({
   );
   const stored = useRef({ cad, volumes });
   stored.current = { cad, volumes };
+  // #373: after the analysis is opened again the Host holds no volume, and no generation can be
+  // adopted until its shape is measured again. The history asks for that itself while it is
+  // shown, by the shared `reinspectDesignVolumes` the run tab uses; what is already measured is
+  // not measured twice.
+  const shapes = record?.generations
+    .filter((g) => g.geometry.status === 'ok')
+    .map((g) => g.cadContentHash)
+    .join('\n');
+  const measuring = useRef({ shapeAssets, onVolumes });
+  measuring.current = { shapeAssets, onVolumes };
+  useEffect(() => {
+    const now = load();
+    if (!shown || !now || !kernel || !shapes || !measuring.current.shapeAssets) return;
+    const stop = new AbortController();
+    void reinspectDesignVolumes(
+      now,
+      latest.current,
+      designShapePort(kernel, measuring.current.shapeAssets, latest.current.analysis.source.bodyId),
+      volumes,
+      stop.signal,
+    ).then(
+      (measured) => {
+        if (measured && !stop.signal.aborted) measuring.current.onVolumes?.();
+      },
+      () => undefined,
+    );
+    return () => stop.abort();
+    // `load` is the Host's own and read when the work starts.
+  }, [shown, shapes, kernel, volumes]);
   const decisions = useDesignDecisions({
     read: () => {
       const now = load();
@@ -159,6 +203,7 @@ export function StoredDesignHistory({
         recordVersion={version.versionId}
         assets={assets}
         fields={fields.get}
+        restore={fields.restore}
         shown={shown}
         decisions={decisions}
       />
