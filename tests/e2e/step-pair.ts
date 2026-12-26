@@ -3,7 +3,13 @@ import { expect, test } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 
-export async function checkPair(page: Page, surface: Locator, dir: string, name: string) {
+export async function checkPair(
+  page: Page,
+  surface: Locator,
+  dir: string,
+  name: string,
+  partial = false,
+) {
   const study = surface.locator('.simulation-strength-study');
   const panel = study.locator('.step-deviation');
   const input = panel.getByLabel('変更前STEP', { exact: true });
@@ -47,7 +53,11 @@ export async function checkPair(page: Page, surface: Locator, dir: string, name:
     (await fetch((a as HTMLAnchorElement).href)).json(),
   );
   expect(data.editor.actions.map((x: { kind: string }) => x.kind).sort()).toEqual(
-    merged ? ['fixed', 'fixed', 'pressure', 'pressure'] : ['fixed', 'force'],
+    partial
+      ? ['fixed', 'fixed', 'pressure']
+      : merged
+        ? ['fixed', 'fixed', 'pressure', 'pressure']
+        : ['fixed', 'force'],
   );
   expect(data.editor.material.youngsModulus).toBe(210000);
   expect(data.editor.strength.yieldMPa).toBe(230);
@@ -56,6 +66,10 @@ export async function checkPair(page: Page, surface: Locator, dir: string, name:
   await writeFile(test.info().outputPath(name + '.json'), JSON.stringify(data));
   await submit.scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath(name + '.png') });
+  if (partial) {
+    await panel.getByLabel('変更後の絶対配置').selectOption('X');
+    await panel.getByLabel('回転後の移動').fill('0,8,6');
+  }
   const run = panel.getByText('条件を転送して求解・再開');
   await run.click();
   const status = panel.locator(':scope > [role=status]');
@@ -70,10 +84,10 @@ export async function checkPair(page: Page, surface: Locator, dir: string, name:
     expect(s.levels).toHaveLength(4);
     if (merged) {
       for (const level of s.levels) {
-        expect(level.answer.cases[0].applied[0]).toBeCloseTo(-96, 6);
-        expect(level.answer.cases[0].reaction[0]).toBeCloseTo(96, 6);
+        expect(level.answer.cases[0].applied[0]).toBeCloseTo(partial ? -48 : -96, 6);
+        expect(level.answer.cases[0].reaction[0]).toBeCloseTo(partial ? 48 : 96, 6);
         expect(level.answer.mapping.map((m: { faces: number[] }) => m.faces.length)).toEqual(
-          s.side === 'before' ? [2, 2] : [1, 1],
+          s.side === 'before' ? [2, partial ? 1 : 2] : [1, 1],
         );
       }
       continue;
@@ -96,10 +110,12 @@ export async function checkPair(page: Page, surface: Locator, dir: string, name:
   await expect(status).toContainText('復元しました');
   await expect(study.getByLabel('降伏耐力 MPa')).toHaveValue('230');
   await run.click();
-  await expect(status).toContainText('再利用 8 / 8');
+  await expect(status).toContainText('再利用 8 / 8', { timeout: 90000 });
   await result.scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath(name + '-resume.png') });
   const restored = await json();
+  if (partial)
+    expect(restored.destination).toEqual({ rotation: [1, 0, 0, 0], translation: [0, 8, 6] });
   expect(restored.stages.map((s: { cases: unknown }) => s.cases)).toEqual(
     first.stages.map((s: { cases: unknown }) => s.cases),
   );

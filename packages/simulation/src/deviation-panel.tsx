@@ -194,6 +194,8 @@ export function DeviationPanel({
     accuracyMm: '0.01',
     budget: '300',
     ids: '',
+    axis: '',
+    offset: '0,0,0',
     before: '',
     after: '',
   });
@@ -264,7 +266,9 @@ export function DeviationPanel({
           !Array.isArray(v.steps) ||
           v.steps.length !== 2 ||
           !Object.keys(fields).every(
-            (k) => typeof v.fields[k as keyof typeof fields] === 'string',
+            (k) =>
+              ((k === 'offset' || k === 'axis') && !(k in v.fields)) ||
+              typeof v.fields[k as keyof typeof fields] === 'string',
           ) ||
           !Array.isArray(v.selected) ||
           new Set(v.selected).size !== v.selected.length ||
@@ -286,7 +290,7 @@ export function DeviationPanel({
         previous.current = JSON.stringify(v.strength);
         restoreStrength(v.strength);
         filesSet(restored);
-        edit(v.fields);
+        edit({ ...v.fields, axis: v.fields.axis ?? '', offset: v.fields.offset ?? '0,0,0' });
         select(v.selected);
         say('入力を復元しました。求解・再開で再検証します');
       }
@@ -386,6 +390,15 @@ export function DeviationPanel({
             ...expected,
             edits: before.length || after.length ? [{ id: 'editor', before, after }] : [],
           };
+          const axis = ['X', 'Y', 'Z'].indexOf(fields.axis);
+          const parts = fields.offset.split(',').map((x) => x.trim());
+          if (
+            fields.axis &&
+            (axis < 0 ||
+              parts.length !== 3 ||
+              parts.some((x) => !/^-?\d+$/.test(x) || !Number.isSafeInteger(Number(x))))
+          )
+            throw Error('変更後の配置を確認してください');
           const result = await solvePair(
             doc,
             studyId,
@@ -398,6 +411,12 @@ export function DeviationPanel({
             post,
             controller.signal,
             say,
+            fields.axis
+              ? {
+                  rotation: [0, 1, 2, 3].map((i) => Number(i === axis)),
+                  translation: parts.map(Number),
+                }
+              : editor.placement,
           );
           controller.signal.throwIfAborted();
           finish(result);
@@ -542,6 +561,38 @@ export function DeviationPanel({
                 追加の荷重ケース · {s.name}
               </label>
             ))}
+          <label>
+            変更後の絶対配置
+            <select
+              value={fields.axis}
+              onChange={(e) => {
+                clear();
+                edit({ ...fields, axis: e.target.value });
+              }}
+            >
+              <option value="">変更前と同じ</option>
+              {['X', 'Y', 'Z'].map((axis) => (
+                <option key={axis} value={axis}>
+                  {axis}軸まわり180°
+                </option>
+              ))}
+            </select>
+          </label>
+          {fields.axis && (
+            <label>
+              回転後の移動 X,Y,Z (mm)
+              <input
+                value={fields.offset}
+                onChange={(e) => {
+                  clear();
+                  edit({ ...fields, offset: e.target.value });
+                }}
+              />
+            </label>
+          )}
+          <small>
+            保護面と変更許可領域が一致する配置のみ。部分圧力は変更前の作用位置を維持します。3D偏差はSTEP座標で表示します。
+          </small>
           {(['before', 'after'] as const).map((k) => (
             <label key={k}>
               {k === 'before' ? '変更前' : '変更後'}の変更許可面

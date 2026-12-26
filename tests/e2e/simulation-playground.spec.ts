@@ -3201,6 +3201,7 @@ async function setupEndStudy(
     readonly [number, number, number, number],
   ],
   secondCase = false,
+  partial = false,
 ) {
   const { cad } = await openRoundedStudy(page, dir!, name);
   const empty = await nativeArtifact(page);
@@ -3242,6 +3243,7 @@ async function setupEndStudy(
       pressure: 2,
       targets: [t],
     }));
+    if (partial) doc.loads.pop();
     study.loadIds = doc.loads.map((l) => l.id);
   } else if (secondCase) {
     doc.loads.push({
@@ -8489,9 +8491,19 @@ for (const row of [
   ['prism', 3, [0, 4, 3, 48], [32, 4, 3, 48]],
   ['shoulder', 3, [0, 6, 4, 96], [42, 6, 2.5, 60]],
 ] as const)
-  test('generic STEP pair ' + row[0], async ({ page }) => {
-    const dir = process.env.CAD_PAIR_DIR;
-    test.skip(!dir, 'generated STEP pairs required');
-    test.setTimeout(600000);
-    await checkPair(page, await setupEndStudy(page, dir!, row, true), dir!, row[0]);
-  });
+  for (const partial of row[0] === 'prismAfter' ? [true, false] : [false])
+    test(
+      'generic STEP pair ' + (partial ? 'rotated partial pressure' : row[0]),
+      async ({ page }) => {
+        const dir = process.env.CAD_PAIR_DIR;
+        test.skip(!dir, 'generated STEP pairs required');
+        test.setTimeout(600000);
+        await checkPair(
+          page,
+          await setupEndStudy(page, dir!, row, true, partial),
+          dir!,
+          row[0],
+          partial,
+        );
+      },
+    );
