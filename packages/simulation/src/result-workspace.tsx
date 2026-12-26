@@ -230,7 +230,7 @@ export function ResultWorkspace({
         <div>
           <small>
             NGSolve&#x3000;/&#x3000;静解析&#x3000;·&#x3000;
-            {frame.load ?? frame.force.toFixed(0) + ' N'}
+            {pairOf ? nameA + ' ／ ' + nameB : (frame.load ?? frame.force.toFixed(0) + ' N')}
           </small>
           <strong title={name}>{name}</strong>
         </div>
