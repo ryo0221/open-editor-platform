@@ -167,6 +167,30 @@ export function changedFaces(before: FaceMesh, after: FaceMesh): Map<string, Fac
   return changed;
 }
 
+/**
+ * What a picked face says of the dimensions a generation changed. `moved` holds, for each
+ * dimension compared, the faces it changed, or `undefined` where the comparison failed.
+ * `unknown` are the dimensions that could not be compared: they are never counted as having
+ * left the face alone, whatever else is found, so `none` holds only when all were compared.
+ */
+export function pickedDimensions(
+  parameterIds: readonly string[],
+  moved: (parameterId: string) => ReadonlyMap<string, FaceChange> | undefined,
+  faceKey: string | undefined,
+) {
+  const kind = (id: string) => (faceKey === undefined ? undefined : moved(id)?.get(faceKey));
+  // In the order the generation lists its changes; the one that moved the face itself comes
+  // first, before those that only moved its border.
+  const ids = parameterIds.filter((id) => kind(id));
+  const unknown = parameterIds.filter((id) => !moved(id));
+  return {
+    ids,
+    first: ids.find((id) => kind(id) === 'reshaped') ?? ids[0],
+    unknown,
+    none: !ids.length && !unknown.length,
+  };
+}
+
 export const changeColors: Record<FaceChange, string> = {
   reshaped: '#f97316',
   trimmed: '#fde68a',

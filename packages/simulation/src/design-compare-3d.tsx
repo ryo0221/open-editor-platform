@@ -13,7 +13,13 @@ import {
   type DesignRecord,
   type ResolvedDesignInputs,
 } from '@editor-platform/simulation-core';
-import { changedFaces, changeMarks, faceKeyAt, type FaceChange } from './design-change-faces';
+import {
+  changedFaces,
+  changeMarks,
+  faceKeyAt,
+  pickedDimensions,
+  type FaceChange,
+} from './design-change-faces';
 import { verdictMark } from './design-chart';
 import {
   compareModes,
@@ -211,11 +217,7 @@ export function DesignCompare3D({
     !!changeFaces && (focusing || mode.id === 'shape'),
   );
   const [pickedNone, setPickedNone] = useState(false);
-  const [pickedUnknown, setPickedUnknown] = useState<string[]>([]);
-  useEffect(() => {
-    setPickedNone(false);
-    setPickedUnknown([]);
-  }, [b, focus]);
+  useEffect(() => setPickedNone(false), [b, focus]);
   // A face is read back to its dimensions only once every changed dimension was compared: one
   // still on its way would read as one that did not move the face.
   const compared = !!moved && !!changed?.changes.every((c) => moved[c.parameterId] !== undefined);
@@ -253,25 +255,23 @@ export function DesignCompare3D({
   const focusName = focus !== undefined ? (names.get(focus) ?? focus) : '';
   const count = (kind: FaceChange) =>
     focusFaces ? [...focusFaces.values()].filter((k) => k === kind).length : 0;
+  const changedIds = useMemo(() => (changed?.changes ?? []).map((c) => c.parameterId), [changed]);
+  const facesOf = (parameterId: string) => {
+    const faces = moved?.[parameterId];
+    return faces && !isMissing(faces) ? faces : undefined;
+  };
+  // The dimensions whose comparison failed. This is read from the comparisons themselves, not
+  // kept with a picked face: it stays whatever is picked or chosen next, so that what is marked
+  // is never taken for the whole of what the generation's changes moved.
+  const unknown = compared ? changedIds.filter((id) => !facesOf(id)) : [];
   /** A face picked on a shape: the changed dimensions that moved it. */
   const pick = (i: number, face: number) => {
     const mesh = panes[i]?.shape;
     if (!changeFaces || !moved || !compared || !mesh || isMissing(mesh)) return;
     const key = faceKeyAt(mesh, face);
-    const kind = (parameterId: string) => {
-      const faces = moved[parameterId];
-      return key !== undefined && faces && !isMissing(faces) ? faces.get(key) : undefined;
-    };
-    // In the order the generation lists its changes; the one that moved the face itself is
-    // shown first, before those that only moved its border.
-    const ids = (changed?.changes ?? []).map((c) => c.parameterId).filter((id) => kind(id));
-    // A dimension whose comparison failed is not known to have left the face alone.
-    const unknown = (changed?.changes ?? [])
-      .map((c) => c.parameterId)
-      .filter((id) => isMissing(moved[id]!));
-    setPickedUnknown(unknown.map((id) => names.get(id) ?? id));
-    setPickedNone(!ids.length && !unknown.length);
-    changeFaces.picked(ids, ids.find((id) => kind(id) === 'reshaped') ?? ids[0]);
+    const found = pickedDimensions(changedIds, facesOf, key);
+    setPickedNone(found.none);
+    changeFaces.picked(found.ids, found.first);
   };
 
   // One camera for both panes. It is fitted once, to both shapes; other generations keep it.
@@ -385,15 +385,21 @@ export function DesignCompare3D({
           role="status"
           data-picked-none={pickedNone}
           data-compared={compared}
-          data-unknown={pickedUnknown.length || undefined}
         >
           {!compared
             ? changeFaceWords.pickWait
-            : pickedUnknown.length
-              ? changeFaceWords.pickedUnknown(pickedUnknown.join('、'))
-              : pickedNone
-                ? changeFaceWords.pickedNone
-                : changeFaceWords.pickHint}
+            : pickedNone
+              ? changeFaceWords.pickedNone
+              : changeFaceWords.pickHint}
+        </p>
+      )}
+      {changeFaces && unknown.length > 0 && (
+        <p
+          className="simulation-note design-change-faces"
+          role="alert"
+          data-change-unknown={unknown.join(' ')}
+        >
+          {changeFaceWords.unknown(unknown.map((id) => names.get(id) ?? id).join('、'))}
         </p>
       )}
       <div className="design-compare-modes" role="radiogroup" aria-label="表示">

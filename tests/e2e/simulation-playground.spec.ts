@@ -7708,6 +7708,8 @@ test('show the faces each changed dimension moves, and the dimensions of a picke
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
   ).toBe(true);
+  // Every dimension was compared here: nothing is reported as unknown.
+  await expect(view.locator('[data-change-unknown]')).toHaveCount(0);
   // Looking changed nothing: the record is the versions it was.
   expect(await stored()).toEqual(before);
   expect(errors).toEqual([]);

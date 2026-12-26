@@ -5,6 +5,7 @@ import {
   changeMarks,
   faceKeyAt,
   faceShapes,
+  pickedDimensions,
 } from './design-change-faces';
 
 type Point = [number, number, number];
@@ -161,6 +162,29 @@ describe('the faces a changed dimension moved (#374)', () => {
     expect(changedFaces(two, shape([half(0), half(10), half(20)])).get(key('top'))).toBe(
       'reshaped',
     );
+  });
+
+  it('keeps a dimension that could not be compared as unknown, whatever else moved the face', () => {
+    const t = new Map([['wall', 'reshaped' as const]]);
+    const r = new Map([['wall', 'trimmed' as const]]);
+    // The rib's comparison failed: it has no faces to read.
+    const moved = (id: string) => ({ t, r })[id as 't' | 'r'];
+    // Another dimension moved the face: it is found, and the failed one is still unknown.
+    expect(pickedDimensions(['r', 'rib', 't'], moved, 'wall')).toEqual({
+      ids: ['r', 't'],
+      first: 't',
+      unknown: ['rib'],
+      none: false,
+    });
+    // No compared dimension moved the face: with one unknown, it is not said to be unchanged.
+    expect(pickedDimensions(['r', 'rib', 't'], moved, 'floor')).toMatchObject({
+      ids: [],
+      unknown: ['rib'],
+      none: false,
+    });
+    // Only when every dimension was compared is a face said to be unchanged.
+    expect(pickedDimensions(['r', 't'], moved, 'floor')).toMatchObject({ unknown: [], none: true });
+    expect(pickedDimensions(['r', 't'], moved, undefined)).toMatchObject({ ids: [], none: true });
   });
 
   it('marks the changed names on a shape, and reads a picked face back to its name', () => {
