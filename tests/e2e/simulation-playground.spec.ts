@@ -8269,15 +8269,21 @@ test('a base CAD with an imported body is run and shown from the bytes the Host 
   for (const side of ['a', 'b'] as const)
     await expect(pane(side)).toHaveAttribute('data-shown', 'fields', { timeout: 120_000 });
 
-  // After a reload nothing is left in memory: each generation's shape is made again from the
-  // record and the stored bytes. A shape that could not be made would say so instead.
+  // After a reload nothing is left in memory. The solved fields are read back from the
+  // browser's saved results (#373), without solving again.
   await page.reload();
   await expect(sides).toBeVisible({ timeout: 300_000 });
   await sides.getByRole('tab', { name: '設計' }).click();
   await surface.getByRole('tab', { name: '設計履歴' }).click();
   for (const side of ['a', 'b'] as const) {
+    await expect(pane(side)).toHaveAttribute('data-shown', 'fields', { timeout: 180_000 });
+    await expect(pane(side)).not.toHaveAttribute('data-missing-fields');
+  }
+  // Each generation's shape is made again from the record and the stored bytes. A shape that
+  // could not be made would say so instead.
+  await view.getByRole('radio', { name: '形状' }).check();
+  for (const side of ['a', 'b'] as const) {
     await expect(pane(side)).toHaveAttribute('data-shown', 'shape', { timeout: 180_000 });
-    await expect(pane(side)).toHaveAttribute('data-missing-fields', 'no-fields');
     await expect(pane(side).locator('canvas')).toBeVisible();
   }
   await view.scrollIntoViewIfNeeded();

@@ -106,6 +106,46 @@ describe('the stored fields of design evaluations (#373)', () => {
     expect(await readDesignFields(cache, of('E1'))).toBeUndefined();
   });
 
+  it('never shows one evaluation the fields stored for another', async () => {
+    const { cache, held } = memoryCache();
+    await saveDesignFields(cache, { ...of('E1'), fields: fields(10) });
+    await saveDesignFields(cache, { ...of('E2'), fields: fields(20) });
+    // Each reads its own.
+    expect((await readDesignFields(cache, of('E1')))!.scalars[0].values[3]).toBe(10);
+    expect((await readDesignFields(cache, of('E2')))!.scalars[0].values[3]).toBe(20);
+    // E2's whole entry (bytes, size and digest all valid) put where E1's is: it says E2, so it
+    // is not E1's. E1 has nothing and the wrong entry is gone; E2 still reads its own.
+    const keys = [...held.keys()];
+    const e1 = keys.find((k) => k.endsWith('/E1'))!;
+    const e2 = keys.find((k) => k.endsWith('/E2'))!;
+    held.set(e1, held.get(e2)!.clone());
+    expect(await readDesignFields(cache, of('E1'))).toBeUndefined();
+    expect(held.has(e1)).toBe(false);
+    expect((await readDesignFields(cache, of('E2')))!.scalars[0].values[3]).toBe(20);
+  });
+
+  it('stores nothing when the device is full, and shows nothing in its place', async () => {
+    const held = new Map<string, Response>();
+    let full = false;
+    const cache = {
+      put: async (key, response) => {
+        if (full) throw Object.assign(new Error('full'), { name: 'QuotaExceededError' });
+        held.set(String(key), response);
+      },
+      match: async (key) => held.get(String(key))?.clone(),
+      delete: async (key) => held.delete(String(key)),
+      keys: async () => [...held.keys()].map((key) => ({ url: 'http://local' + key }) as Request),
+    } satisfies ResultCache;
+    const store = designFieldArchive(async () => cache);
+    await saveDesignFields(store, { ...of('E1'), fields: fields(10) });
+    full = true;
+    // The save is refused, and says so: the caller keeps showing from memory only.
+    await expect(saveDesignFields(store, { ...of('E2'), fields: fields(20) })).rejects.toThrow();
+    // Nothing half-written stands for E2, and no other evaluation's fields are given for it.
+    expect(await readDesignFields(store, of('E2'))).toBeUndefined();
+    expect([...held.keys()].some((k) => k.endsWith('/E2'))).toBe(false);
+  });
+
   it('does not store fields it cannot hold whole', async () => {
     const { cache, held } = memoryCache();
     const shell = { ...fields(), twoSided: new Uint8Array(4) };
