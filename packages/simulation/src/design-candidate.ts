@@ -1,8 +1,9 @@
 import type { CadTopologyTable } from '@editor-platform/cad-core';
-import type {
-  DesignOutcome,
-  OptimizationRequest,
-  SimulationDocument,
+import {
+  convergenceJudgement,
+  type DesignOutcome,
+  type OptimizationRequest,
+  type SimulationDocument,
 } from '@editor-platform/simulation-core';
 import { runStudy, type RunEnvironment, type StudyRun } from './run';
 import { recordRunOp } from './run-record';
@@ -12,6 +13,11 @@ import { recordRunOp } from './run-record';
  * §5.2). Unlike an optimization's reply, a reference run keeps its values (`held`), a failed
  * mesh or solve is told apart from it (`solve-failed`), and a Host failure stays one the Host
  * may try again (`host-failed`). `analysis` is the candidate's analysis, the one the run solved.
+ *
+ * A run is `held` unless its status is `verified`; under judgement 2 that includes a stress peak
+ * that was not refined in place and a level left unsolved for the size limit (#395, `studyStatus`).
+ * What the peaks of the last two levels say is kept beside the result under either judgement:
+ * under judgement 1 as the limit of a verified result.
  */
 export function designOutcome(analysis: SimulationDocument, run: StudyRun): DesignOutcome {
   const environment = {
@@ -31,7 +37,17 @@ export function designOutcome(analysis: SimulationDocument, run: StudyRun): Desi
   // The same record a run by hand would keep, so a copy into a Study passes the existing checks.
   const made = recordRunOp(analysis, run);
   if (!('op' in made) || made.op.type !== 'recordRun') return failed(['no-result']);
-  return { status: status === 'verified' ? 'evaluated' : 'held', run: made.op.run };
+  const kept = made.op.run.reasons;
+  const held = status !== 'verified';
+  // A held result of judgement 1 keeps the reasons it always had.
+  const study = analysis.studies.find((s) => s.id === run.studyId);
+  const noted = !held || (!!study && convergenceJudgement(study) === 2);
+  const notes = noted ? (run.status.notes ?? []).filter((note) => !kept.includes(note)) : [];
+  return {
+    status: held ? 'held' : 'evaluated',
+    run: made.op.run,
+    ...(notes.length ? { reasons: [...kept, ...notes] } : {}),
+  };
 }
 
 /**

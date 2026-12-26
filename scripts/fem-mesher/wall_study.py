@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+from rational_bounds import outward
 import math
 import sys
 import tempfile
@@ -131,9 +132,7 @@ def study(path, request, budget=50000):
     if type(oblique) is not bool:
         raise ValueError("invalid normal threshold")
     target = Q(minimum) + 2 * sum(map(Q, fields.values()))
-    threshold = float(target)
-    if threshold < target:
-        threshold = math.nextafter(threshold, math.inf)
+    threshold = outward(target, True)
     cosine = -0.25 if oblique else -0.5
     result = dict(
         stepHash="sha256:" + hashlib.sha256(path.read_bytes()).hexdigest(),
@@ -326,9 +325,9 @@ if __name__ == "__main__":
             import cadquery as cq
 
             shape = cq.Shape.cast(load_step(path).solid)
-            v, t = shape.tessellate(0.025, 0.2)
-            if 0 < len(t) <= 60000:
-                report["preview"] = dict(vertices=[p.toTuple() for p in v], triangles=t)
+            from step_preview import preview
+
+            report["preview"] = preview(shape)
         except Exception:
             report["preview"] = None
     print(json.dumps(report, allow_nan=False))

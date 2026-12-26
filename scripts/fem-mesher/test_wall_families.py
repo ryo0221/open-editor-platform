@@ -1217,7 +1217,8 @@ class Families(unittest.TestCase):
         )
 
     def test_reference_face_bijection(self):
-        from wall_source import identical_faces, translated_topology
+        from step_match import identical_faces
+        from wall_source import translated_topology
 
         base = Path(__file__).resolve().parents[2] / "tests/e2e/fixtures/trimmed-wall"
         from wall_transfer import traced_step, orders, bind_orders

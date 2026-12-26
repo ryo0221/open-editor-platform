@@ -11,6 +11,7 @@ import {
 } from '@editor-platform/cad-core';
 import {
   aeroStudy,
+  currentConvergenceJudgement,
   crashStudy,
   headImpactStudy,
   sealStudy,
@@ -238,7 +239,13 @@ export function defaultStudy(doc: SimulationDocument): SimulationStudy {
       .filter((c) => !held.has(c.id))
       .map((c) => c.id),
     solver: { tolerance: 1e-8, maxIterations: 10_000 },
-    convergence: { levels: 3, metrics: ['max-displacement', 'max-von-mises'], tolerance: 0.02 },
+    // #395: a new analysis is judged by the current version.
+    convergence: {
+      levels: 3,
+      metrics: ['max-displacement', 'max-von-mises'],
+      tolerance: 0.02,
+      judgement: currentConvergenceJudgement,
+    },
   };
 }
 

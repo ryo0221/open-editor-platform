@@ -315,4 +315,47 @@ test('tells the model why a generation is held or has no result, and nothing els
   // The system text names the fields it is given and has no dimensions of any example in it.
   assert.match(request.system, /hold\.convergence/);
   assert.match(request.system, /failure\.status/);
+  // #395: the limit of an evaluated result goes with it, as short texts only.
+  const note = 'peak-not-refined: element size at the stress peak 2.12 → 2.12 mm';
+  const noted = designAiRequest('propose', {
+    ...proposeInput,
+    generations: [{ ...proposeInput.generations[0], notes: [note, 7, 'x'.repeat(500)] }],
+  });
+  assert.deepEqual(JSON.parse(noted.user).generations[0].notes, [note]);
+  assert.equal('notes' in told[0], false);
+  assert.match(request.system, /peak-not-refined/);
+  assert.match(request.system, /peak-at-sharp-edge/);
+  // A hold of judgement 2 reaches the model with every reason of the run, as the record has them.
+  const reasons = [
+    'convergence: max-von-mises changed 21.10% (limit 2%)',
+    'peak-moved: the stress peak moved 3.05 mm (element size 2.23 mm)',
+    'peak-at-sharp-edge: 0.39 mm from a 270° re-entrant edge (element size 1.26 mm)',
+    'mesh-too-large: level 2 has 40000 nodes, 25000 elements (limit 30000 nodes, 20000 elements)',
+  ];
+  const held = designAiRequest('propose', {
+    ...proposeInput,
+    generations: [
+      {
+        id: 'G0',
+        parent: null,
+        values: [4],
+        state: 'held',
+        hold: {
+          reasons,
+          convergence: [{ metric: 'max-von-mises', change: 0.211, tolerance: 0.02 }],
+          reference: { 'max-von-mises': 339.2, 'yield-safety-factor': 0.8 },
+        },
+      },
+    ],
+  });
+  assert.equal(held.ok, true);
+  const g0 = JSON.parse(held.user).generations[0];
+  assert.deepEqual(g0.hold.reasons, reasons);
+  assert.deepEqual(g0.hold.reference, { 'max-von-mises': 339.2 });
+  assert.equal('verdict' in g0 || 'measures' in g0, false);
+  assert.match(held.system, /peak-moved/);
+  assert.match(held.system, /mesh-too-large/);
+  // #447: a hold for the analysis method is told apart, with no further proposal for it.
+  assert.match(held.system, /judgement-unsupported/);
+  assert.match(held.system, /held generation has no verdict/);
 });

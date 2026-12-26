@@ -1,3 +1,4 @@
+import { parseRatio } from '@editor-platform/simulation-core';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { viewportPixels } from './viewport-pixels';
@@ -327,7 +328,7 @@ export async function verifyWallAssessment(
         expect(bounds[1]).toBeLessThan(upper);
         await expect(view).toContainText('材料内の線分 [' + bounds.join(', ') + '] mm');
       } else {
-        const [n, d] = data.exactWitness.lengthMm.split('/').map(BigInt);
+        const { n, d } = parseRatio(data.exactWitness.lengthMm);
         expect(n * 8n).toBeLessThan(d * 5n);
       }
       expect(data.exactWitness.displayShortfallMm).toBeGreaterThan(0);
@@ -400,7 +401,7 @@ export async function verifyWallAssessment(
         expect(hit.factorIntervals).toHaveLength(2);
         await expect(view).toContainText('斜めのUV領域で両側の符号を確認');
         for (const i of [0, 1]) {
-          const [n, d] = hit.contactRange[i].split('/').map(BigInt);
+          const { n, d } = parseRatio(hit.contactRange[i]);
           const diff = BigInt(hit.displayRange[i].replace('.', '')) * d - n * 1000000n;
           const offset = i === 0 ? -diff : diff;
           expect(offset).toBeGreaterThanOrEqual(0n);

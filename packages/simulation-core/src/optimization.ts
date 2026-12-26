@@ -8,7 +8,7 @@ import {
 import type { SimulationDocument, SimulationRunRecord } from './model';
 import { simulationContentHash, simulationInputHash, applySimulationOperation } from './operations';
 import { createArtifact, commitVersion } from '@editor-platform/artifact-core';
-import { convergenceLevelSettings, studyStatus } from './status';
+import { convergenceLevelSettings, studyStatus, tracePeak } from './status';
 import { checkSimulationSource } from './source';
 import { validateSimulation } from './validation';
 
@@ -217,8 +217,15 @@ export function verifiedOptimizationRun(request: OptimizationRequest, run: Simul
     convergenceLevelSettings(request.analysis.mesh, study.convergence.levels).some(
       (level, i) => level.size !== run.levels[i].size,
     ) ||
-    studyStatus({ study, checks: run.checks, levels: run.levels.map((l) => l.metrics) }).status !==
-      'verified'
+    // #395: with the peaks the record kept, so judgement 2 reads the refinement again.
+    studyStatus({
+      study,
+      checks: run.checks,
+      levels: run.levels.map((l) => l.metrics),
+      ...(run.levels.some((l) => l.trace)
+        ? { peaks: run.levels.map((l) => tracePeak(l.trace)) }
+        : {}),
+    }).status !== 'verified'
   )
     return false;
   applySimulationOperation(request.analysis, { type: 'recordRun', run });

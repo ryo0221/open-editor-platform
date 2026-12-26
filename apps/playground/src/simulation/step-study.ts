@@ -15,7 +15,7 @@ import {
 } from '@editor-platform/simulation';
 import { encodeBytes } from '../cad/resources';
 
-import { stepChecks, stepSurface } from '@editor-platform/simulation';
+import { peakSample, stepChecks, stepSurface } from '@editor-platform/simulation';
 export { stepSurface };
 export function stepSource(cad: CadDocument, bodyId: string, assets: Map<string, Uint8Array>) {
   const body = cad.bodies.find((b) => b.id === bodyId);
@@ -389,6 +389,8 @@ export async function solveStep(
       study,
       checks: levels.flatMap((l) => l.checks),
       levels: levels.map((l) => l.metrics),
+      // #395: the peak of each level, so judgement 2 can confirm it was refined in place.
+      peaks: levels.map(peakSample),
     }),
   });
   const result = makeRun(series[0]!);

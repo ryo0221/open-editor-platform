@@ -108,6 +108,10 @@ import {
   validateSimulation,
   type MappingRow,
   type RunCheck,
+  convergenceJudgement,
+  unsupportedJudgement,
+  type ConvergenceJudgement,
+  type PeakSample,
   type SimulationAeroStudy,
   type SimulationDocument,
   type SimulationMeshSettings,
@@ -309,6 +313,12 @@ import { stressPeaks } from './assessment';
 export interface RunLevel {
   jointAudit?: { forces: number[][]; maxJump: number; bodies: string[] };
   trace?: number[];
+  /**
+   * #395: the sharp re-entrant edge of the analysed surface nearest to the von Mises peak (an
+   * edge folded in by more than 20°, so not a faceted fillet). Stress at such an edge has no
+   * finite limit under refinement; this says where the peak is and judges nothing.
+   */
+  peakEdge?: { angleDeg: number; distanceMm: number };
   boundaryAudit?: {
     joint?: {
       domains?: Record<'bulk' | 'seam', { vm: number; principal: number; minimum: number }>[];
@@ -466,6 +476,41 @@ export interface StudyRun {
   fields?: RunFields;
   failure?: RunFailure;
   builds: RunEnvironment['builds'];
+}
+
+/** The analysis surface as a faceted shell, for `nearestReentrant`. */
+/**
+ * The size asked of the face under the stress peak, whose elements were `h` on the level before.
+ * Judgement 1 bounds it by the level's smallest size, as it always did; where the peak is
+ * already finer than that, the face is meshed as before and nothing is refined. Judgement 2
+ * (#395) asks a size below the peak's own whatever the level's smallest size.
+ */
+export function peakFaceSize(
+  settings: { size: number; minSize: number },
+  h: number,
+  judgement: ConvergenceJudgement,
+): number {
+  const finer = Math.min(settings.size / 2, h * 0.65);
+  return judgement === 2 ? finer : Math.max(settings.minSize, finer);
+}
+/** A level's stress peak as the judgement reads it (`peakNotes`). */
+export function peakSample(level: Pick<RunLevel, 'trace' | 'peakEdge'>): PeakSample | undefined {
+  const t = level.trace;
+  if (!t) return undefined;
+  return {
+    at: [t[0]!, t[1]!, t[2]!],
+    sizeMm: t[3]!,
+    ...(level.peakEdge ? { edge: level.peakEdge } : {}),
+  };
+}
+function surfaceShell(surface: CadAnalysisSurface) {
+  const vertices: [number, number, number][] = [];
+  for (let i = 0; i < surface.points.length; i += 3)
+    vertices.push([surface.points[i]!, surface.points[i + 1]!, surface.points[i + 2]!]);
+  const triangles: [number, number, number][] = [];
+  for (let i = 0; i < surface.triangles.length; i += 3)
+    triangles.push([surface.triangles[i]!, surface.triangles[i + 1]!, surface.triangles[i + 2]!]);
+  return { vertices, triangles };
 }
 
 /** The kernel's chordal deflection for a level: well under the element size, within its range. */
@@ -692,6 +737,8 @@ export async function runStudy(
       study.kind !== 'transient-thermal' &&
       study.kind !== 'crash' &&
       (study.idealisation === 'shell' || sourceSheet));
+  // #447: these levels carry no stress peak, so judgement 2 holds the result under that name.
+  const unsupported = unsupportedJudgement(doc, study, shell);
   // VS13: fatigue is computed on solids; a sheet body is a shell without saying so (Codex on #1283).
   if (shell && study.kind === 'linear-static' && study.fatigue)
     return failed(
@@ -733,6 +780,10 @@ export async function runStudy(
 
   let peakFace = -1;
   let conditioned: ReturnType<typeof conditionFacets> | undefined;
+  // #395: judgement 2 refines the face under the stress peak on every next level.
+  const judgement = convergenceJudgement(study);
+  const refinePeak = !!doc.mesh.refinePeak || (judgement === 2 && study.kind === 'linear-static');
+  let unsolved: string | undefined;
   for (let level = 0; level < settingsList.length; level++) {
     const settings = settingsList[level]!;
     const step = (s: RunProgress['step']) =>
@@ -912,12 +963,12 @@ export async function runStudy(
       conditioned = undefined;
       seedImported = false;
     }
-    const focus = doc.mesh.refinePeak ? levels.at(-1)?.trace : undefined;
+    const focus = refinePeak ? levels.at(-1)?.trace : undefined;
     const faceSizes = levelFaceSizes(localFaces, settings);
     if (focus && !conditioned && peakFace >= 0 && !faceSizes.some((s) => s.face === peakFace))
       faceSizes.push({
         face: peakFace,
-        maxEdgeMm: Math.max(settings.minSize, Math.min(settings.size / 2, focus[3] * 0.65)),
+        maxEdgeMm: peakFaceSize(settings, focus[3]!, judgement),
       });
     const surfaceRequest = {
       bodyId: doc.source.bodyId,
@@ -939,8 +990,13 @@ export async function runStudy(
     // sizes and grading only refine, so this is a lower bound), so Netgen is not left to fill
     // the solid for minutes only to be refused afterwards.
     const estimate = Math.ceil(surfaceVolume(surface) / ((settings.size ** 3 * Math.SQRT2) / 12));
-    if (estimate > limits.elements)
+    if (estimate > limits.elements) {
+      if (judgement === 2 && level > 0 && study.kind === 'linear-static') {
+        unsolved = `mesh-too-large: level ${level + 1} would have at least ${estimate} elements (limit ${limits.elements})`;
+        break;
+      }
       return failed('mesh-too-large', `at least ${estimate} elements expected`, level);
+    }
 
     await step('mesh');
     let report: MeshReport;
@@ -1127,13 +1183,30 @@ export async function runStudy(
           return failed('mesh-quality', 'no admissible refinement of facet mesh', level);
       } else report = original!;
     } catch (e) {
+      // Judgement 2 (#395): the facet refinement's own limit holds the levels solved so far too.
+      if (
+        e instanceof Error &&
+        e.message === 'facet-mesh-limit' &&
+        judgement === 2 &&
+        level > 0 &&
+        study.kind === 'linear-static'
+      ) {
+        unsolved = `mesh-too-large: level ${level + 1} is over ${limits.elements} elements`;
+        break;
+      }
       return failed('mesh', e instanceof Error ? e.message : String(e), level);
     }
     const mesh = report.mesh;
     const nodes = mesh.nodes.length / 3;
     const elements = mesh.elements.length / 10;
-    if (nodes > limits.nodes || elements > limits.elements)
+    if (nodes > limits.nodes || elements > limits.elements) {
+      // Judgement 2 (#395): the levels solved so far stay a result, held for the missing level.
+      if (judgement === 2 && level > 0 && study.kind === 'linear-static') {
+        unsolved = `mesh-too-large: level ${level + 1} has ${nodes} nodes, ${elements} elements (limit ${limits.nodes} nodes, ${limits.elements} elements)`;
+        break;
+      }
       return failed('mesh-too-large', `${nodes} nodes, ${elements} elements`, level);
+    }
     // VS13: the fatigue's work, nodes × history points, before the solve (Codex on #1283).
     if (
       study.kind === 'linear-static' &&
@@ -1496,7 +1569,7 @@ export async function runStudy(
     const bad = loadChecks.filter((c) => !c.ok);
     const { trace, principalPoint } = stressPeaks(mesh, r.vonMises, r.stress, r.displacement);
     let nearest = Infinity;
-    if (doc.mesh.refinePeak)
+    if (refinePeak)
       mesh.boundary.elements.forEach((e, i) => {
         for (let k = 0; k < 4; k++) {
           if (k === mesh.boundary.localFaces[i]) continue;
@@ -1514,8 +1587,10 @@ export async function runStudy(
           }
         }
       });
+    const sharp = nearestReentrant(surfaceShell(surface), [trace[0]!, trace[1]!, trace[2]!], 200);
     levels.push({
       trace,
+      ...(sharp ? { peakEdge: { angleDeg: sharp.angleDeg, distanceMm: sharp.distanceMm } } : {}),
       boundaryAudit: {
         principalPoint,
         ...(exact && env.reference
@@ -1620,6 +1695,11 @@ export async function runStudy(
       study,
       checks: study.kind === 'linear-static' ? levels.flatMap((l) => l.checks) : last.checks,
       levels: levels.map((l) => l.metrics),
+      ...(study.kind === 'linear-static' && levels.some((l) => l.trace)
+        ? { peaks: levels.map(peakSample) }
+        : {}),
+      ...(unsolved ? { unsolved } : {}),
+      ...(unsupported ? { unsupported } : {}),
     }),
     levels,
     mapping,
