@@ -15,21 +15,26 @@ export class TestCadSlots extends DurableObject {
       const storage = this.ctx.storage;
       const { op, record, attempt, fingerprint, outcome } = await request.json();
       if (op === 'reserve') {
+        const rejection = record.action === 'reject';
         check(
           record.kind === 'cad' &&
-            ['create', 'prepare', 'accept', 'save', 'undo', 'geometry'].includes(record.action),
+            ['create', 'prepare', 'accept', 'save', 'undo', 'geometry', 'reject'].includes(
+              record.action,
+            ),
           'resource-limit:class',
           413,
         );
-        check(
-          Number.isSafeInteger(record.inputBytes) &&
-            record.inputBytes > 0 &&
-            record.inputBytes <= profile.bytes,
-          'resource-limit:input',
-          413,
-        );
+        if (!rejection)
+          check(
+            Number.isSafeInteger(record.inputBytes) &&
+              record.inputBytes > 0 &&
+              record.inputBytes <= profile.bytes,
+            'resource-limit:input',
+            413,
+          );
         // The scheduler owns the UTC bucket and the execution profile.
-        await reserve(
+        const at = this.env.TEST_NOW ?? Date.now();
+        const space = await reserve(
           storage,
           JSON.parse(this.env.JOB_LIMITS),
           {
@@ -39,15 +44,19 @@ export class TestCadSlots extends DurableObject {
             kind: record.kind,
             action: record.action,
             attempt: record.attempt,
-            fingerprint: record.fingerprint,
-            inputBytes: record.inputBytes,
-            at: this.env.TEST_NOW ?? Date.now(),
-            instance: profile.instance,
+            at,
+            ...(rejection
+              ? { storageBytes: record.storageBytes }
+              : {
+                  fingerprint: record.fingerprint,
+                  inputBytes: record.inputBytes,
+                  instance: profile.instance,
+                }),
           },
-          false,
+          this.env.EXTERNAL_STORAGE,
           entries,
         );
-        return json({});
+        return json({ at, ...space });
       }
       if (op === 'claim') return json(await claim(storage, attempt, fingerprint));
       if (op === 'settle') {
