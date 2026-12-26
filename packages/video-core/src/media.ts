@@ -1,3 +1,4 @@
+import { isTime, type Time } from './time';
 import type { MediaAssetRef } from './model';
 import { assertMediaAsset } from './validation';
 /** Host promises verified immutable bytes pinned for lease lifetime. Never a URL. */
@@ -101,4 +102,64 @@ export async function probeMedia<T>(
   // A cancellation during either await must not become a successful probe result.
   signal.throwIfAborted();
   return validated;
+}
+
+/** Packet clocks in decode order, in ticks of the original track timebase. */
+export interface MediaFrameClock {
+  pts: number;
+  duration: number;
+  key: boolean;
+}
+
+/** Locate a frame by its half-open presentation interval and the GOP in decode order. */
+export function indexMediaFrames(packets: readonly MediaFrameClock[], timescale: number) {
+  if (!Number.isSafeInteger(timescale) || timescale <= 0 || !packets[0]?.key)
+    throw new Error('Invalid media frame clock or missing initial keyframe');
+  const frames = packets
+    .map(({ pts, duration }, packet) => {
+      const end = pts + duration;
+      if (
+        !Number.isSafeInteger(pts) ||
+        !Number.isSafeInteger(duration) ||
+        duration <= 0 ||
+        !Number.isSafeInteger(end)
+      )
+        throw new Error('Invalid media frame interval');
+      return Object.freeze({ pts, end, packet });
+    })
+    .sort((a, b) => a.pts - b.pts);
+  if (frames.some((frame, i) => i > 0 && frames[i - 1].end > frame.pts))
+    throw new Error('Overlapping media frame intervals');
+
+  const groups = packets.flatMap((packet, i) => (packet.key ? [i] : []));
+  const groupByPacket: number[] = [];
+  groups.forEach((start, group) => {
+    const end = groups[group + 1] ?? packets.length;
+    for (let i = start; i < end; i++) groupByPacket.push(group);
+  });
+  return {
+    frames: Object.freeze(frames),
+    groups: Object.freeze(groups),
+    locate(at: Time) {
+      if (!isTime(at)) throw new Error('Invalid media seek time');
+      const numerator = BigInt(at.value) * BigInt(timescale);
+      const denominator = BigInt(at.timescale);
+      let lo = 0;
+      let hi = frames.length;
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (BigInt(frames[mid].pts) * denominator <= numerator) lo = mid + 1;
+        else hi = mid;
+      }
+      const frame = frames[lo - 1];
+      if (!frame || BigInt(frame.end) * denominator <= numerator)
+        throw new Error('Seek outside a source frame interval');
+      const group = groupByPacket[frame.packet];
+      return {
+        packet: frame.packet,
+        start: groups[group],
+        end: groups[group + 1] ?? packets.length,
+      };
+    },
+  };
 }

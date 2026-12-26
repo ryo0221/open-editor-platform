@@ -13,6 +13,7 @@ import {
 import { command } from '@editor-platform/editor-core';
 import type { LocalReadSnapshot, Scope } from '@editor-platform/extension-contract/draft2';
 import { assertImportCapacity } from './capacity';
+import { probeFilm } from './film-reader/reader';
 import type {
   ControlledSurfaceSnapshot,
   PreparedSurfaceCommand,
@@ -291,3 +292,31 @@ export async function importOriginal(
     pool.dispose();
   }
 }
+
+/** Film originals opt into the shared WebM/MP4 probe through the existing staging port. */
+export const filmProbe: ProbePort = {
+  async inspect(original, signal) {
+    const { video, audio } = await probeFilm(original, signal);
+    const streams: SelectedStream[] = [
+      {
+        id: video.id,
+        kind: 'video',
+        destination: 'visual',
+        mediaStart: video.mediaStart,
+        mediaEnd: video.mediaEnd,
+        presentationStart: video.presentationStart,
+      },
+    ];
+    if (audio)
+      streams.push({
+        id: audio.id,
+        kind: 'audio',
+        destination: 'audio',
+        mediaStart: audio.mediaStart,
+        mediaEnd: audio.mediaEnd,
+        presentationStart: audio.presentationStart,
+        sampleRate: audio.sampleRate,
+      });
+    return { streams };
+  },
+};

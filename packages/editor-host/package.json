@@ -3,7 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./asset-port": "./src/asset-port/index.ts",
+    "./asset-port/film": "./src/asset-port/film.ts",
+    "./asset-port/testing": "./src/asset-port/conformance.test.fixture.ts",
+    "./asset-port/reference": "./src/asset-port/reference.ts"
+  },
   "dependencies": {
     "@editor-platform/artifact-core": "*",
     "@editor-platform/editor-core": "*",

@@ -1,1 +1,1 @@
-export function signal(frames: number, sampleRate?: number): Float32Array;
+export { signal } from '@editor-platform/video-core/testing/signal';

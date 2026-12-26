@@ -1,6 +1,14 @@
 /** Private renderer plan; not a second native model or a public Core export. */
 import { Tile, TAPS, fixedBacking } from './kernel';
 import {
+  PCM_MAX_CHANNELS,
+  type BoundaryMode,
+  type Mapping,
+  type PcmWindow,
+  type SourceBoundary,
+  type WindowPlan,
+} from './contract';
+import {
   add,
   subtract,
   multiply,
@@ -10,27 +18,12 @@ import {
   frameTime,
   type Time,
 } from '@editor-platform/video-core';
-export interface Mapping {
-  start: Time;
-  end: Time;
-  sourceStart: Time;
-  speed: Time;
-}
-export interface PcmWindow {
-  first: number;
-  rate: number;
-  planes: Float32Array[];
-}
-export interface WindowPlan {
-  first: number;
-  end: number;
-  rate: number;
-  channels: number;
-}
+export type { BoundaryMode, Mapping, PcmWindow, SourceBoundary, WindowPlan } from './contract';
+
 export const LIMITS = Object.freeze({
   outputFrames: 4096,
   windowFrames: 32768,
-  channels: 2,
+  channels: PCM_MAX_CHANNELS,
   filterRadius: 256,
 });
 function need(ok: unknown, message: string): asserts ok {
@@ -102,11 +95,6 @@ function checkRange(m: Mapping, first: number, end: number, outputRate: number) 
 }
 function sourcePosition(m: Mapping, k: number, outputRate: number, sourceRate: number) {
   return multiply(sourceAt(m, time(k, outputRate)), time(sourceRate));
-}
-export type BoundaryMode = 'require-support' | 'edge-hold-v0' | 'valid-taps-v0';
-export interface SourceBoundary {
-  mode: Exclude<BoundaryMode, 'require-support'>;
-  valid: { start: Time; end: Time };
 }
 function domain(m: Mapping, valid: { start: Time; end: Time }, sourceRate: number) {
   need(
