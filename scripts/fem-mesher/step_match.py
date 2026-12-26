@@ -58,10 +58,9 @@ def match_faces(source, target, *, cyclic=False):
     not infer an ordering from near-coincident vertices. Check that shared
     edge and vertex uses induce bijections across all matched faces.
     """
-    import io
     from OCP.BinTools import BinTools
     from OCP.TopAbs import TopAbs_EDGE, TopAbs_FORWARD, TopAbs_REVERSED
-    from OCP.TopExp import TopExp, TopExp_Explorer
+    from OCP.TopExp import TopExp_Explorer
     from OCP.TopoDS import TopoDS
     import cadquery as cq
 
