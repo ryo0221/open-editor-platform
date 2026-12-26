@@ -26,3 +26,7 @@ export const mp4Probe: ProbePort = {
     return { streams };
   },
 };
+
+/** Reuse the bounded MP4 clock, edit and codec admission for the film reader. */
+export const inspectFilmMp4Tracks = (original: Blob, signal: AbortSignal) =>
+  inspectMp4(original, signal, profile, (track) => track);

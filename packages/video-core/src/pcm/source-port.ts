@@ -1,6 +1,6 @@
 /** Private consumer seam promoted byte-for-byte in behavior from accepted #234. */
 import type { SelectedPcmSession } from './selection';
-import type { Mapping, PcmWindow } from './render';
+import { PCM_MIX_RATE, type Mapping, type PcmWindow } from './contract';
 import type { Time } from '@editor-platform/video-core';
 export interface SourceRequest {
   sourceId: string;
@@ -36,7 +36,7 @@ export function sourcePort(session: Pick<SelectedPcmSession, 'render' | 'dispose
           r.mapping,
           r.first,
           r.end,
-          48000,
+          PCM_MIX_RATE,
           r.stream.sampleRate,
           r.valid,
           1,

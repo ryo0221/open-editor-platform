@@ -1,6 +1,7 @@
 /** Bounded private feasibility profile: v1 unfragmented SDR AVC + optional AAC, exact raw validity, unit-rate edit. */
 import { time } from '@editor-platform/video-core';
 import type { ImportSetV1, SelectedStreamV1 } from './import-v1';
+import { probeFilm } from '../film-reader/reader';
 import {
   IDENTITY,
   inspectMp4,
@@ -66,4 +67,34 @@ export async function inspectMp4Tracks(
 }
 export const mp4ProbeV1 = {
   inspect: (original: Blob, signal: AbortSignal) => inspectMp4Tracks(original, signal, 'video'),
+};
+
+/** Probe a complete film original for the v1 model, preserving raw audio validity. */
+export const filmProbeV1 = {
+  async inspect(original: Blob, signal: AbortSignal): Promise<ImportSetV1> {
+    const { video, audio } = await probeFilm(original, signal);
+    const streams: SelectedStreamV1[] = [
+      {
+        id: video.id,
+        kind: 'video',
+        destination: 'visual',
+        mediaStart: video.mediaStart,
+        mediaEnd: video.mediaEnd,
+        presentationStart: video.presentationStart,
+      },
+    ];
+    if (audio)
+      streams.push({
+        id: audio.id,
+        kind: 'audio',
+        destination: 'audio',
+        mediaStart: audio.mediaStart,
+        mediaEnd: audio.mediaEnd,
+        presentationStart: audio.presentationStart,
+        sampleRate: audio.sampleRate,
+        sampleCount: audio.firstSample + audio.sampleCount,
+        sampleOrigin: time(0),
+      });
+    return { format: 'video-media-interpretation-v1', streams };
+  },
 };

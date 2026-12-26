@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { probeMedia, type MediaLease, type ProbeInput } from './index';
+import { indexMediaFrames, probeMedia, time, type MediaLease, type ProbeInput } from './index';
 const asset = { assetId: 'asset', sha256: 'a'.repeat(64), byteLength: 16 };
 const budget = { maxReadBytes: 8, maxTotalBytes: 12, maxReads: 3 };
 function setup() {
@@ -154,3 +154,29 @@ it.each(['read drain', 'lease release'])(
     expect(s.release).toHaveBeenCalledTimes(1);
   },
 );
+
+it('seeks on exact source frame boundaries and restarts in decode order', () => {
+  const index = indexMediaFrames(
+    [
+      { pts: 4, duration: 2, key: true },
+      { pts: 8, duration: 2, key: false },
+      { pts: 6, duration: 2, key: false },
+      { pts: 12, duration: 1, key: true },
+    ],
+    48,
+  );
+  expect(index.frames.map((f) => f.packet)).toEqual([0, 2, 1, 3]);
+  expect(index.locate(time(6, 48))).toEqual({ packet: 2, start: 0, end: 3 });
+  expect(index.locate(time(13, 96)).packet).toBe(2);
+  expect(index.locate(time(12, 48))).toEqual({ packet: 3, start: 3, end: 4 });
+  for (const tick of [3, 10, 11, 13]) expect(() => index.locate(time(tick, 48))).toThrow('outside');
+});
+
+it('rejects a missing restart, overlapping frames and unsafe frame ends', () => {
+  const frame = { pts: 4, duration: 2, key: true };
+  expect(() => indexMediaFrames([{ ...frame, key: false }], 48)).toThrow('keyframe');
+  expect(() => indexMediaFrames([frame, { ...frame, pts: 5 }], 48)).toThrow('Overlapping');
+  expect(() => indexMediaFrames([{ ...frame, pts: Number.MAX_SAFE_INTEGER }], 48)).toThrow(
+    'interval',
+  );
+});
