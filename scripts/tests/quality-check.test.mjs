@@ -240,6 +240,18 @@ test('a large function is not excused by another one of its name', (t) => {
     'packages/a/src/b.ts': longFunction(300, 'renamed'),
   });
   assert.deepEqual(repo.run().change, []);
+  // Renamed where it stands, also inside another function; a copy of it is new.
+  repo.edit({ 'packages/a/src/b.ts': null, 'packages/a/src/index.ts': longFunction(300, 'other') });
+  assert.deepEqual(repo.run().change, []);
+  repo.edit({
+    'packages/a/src/index.ts': longFunction(300, 'other') + longFunction(300, 'copy'),
+  });
+  assert.equal(repo.run().change.length, 1);
+  const nested = (name) =>
+    `export function outer() {\n  use(${name});\n${longFunction(300, name).replace('export ', '')}}\n`;
+  const inner = repository(t, { 'packages/a/src/index.ts': nested('long') });
+  inner.edit({ 'packages/a/src/index.ts': nested('other') });
+  assert.deepEqual(inner.run().change, []);
 });
 
 test('a file is not too large for code that moved out of a large one', (t) => {
@@ -367,6 +379,16 @@ const entry = 3, other = 4;
     ...['later', 'idle', 'alone'],
   ]);
   assert.ok(names({ tests: false }).includes('onlyTested'));
+  // However a page names its script.
+  const found = names();
+  for (const page of [
+    "<script type='module' src='/src/main.ts'></script>",
+    '<script type=module src=src/main.ts></script>',
+    '<script type="module">import \'/src/main.ts\';</script>',
+  ]) {
+    files['apps/web/index.html'] = page;
+    assert.deepEqual(names(), found, page);
+  }
 
   const repo = repository(t, { 'packages/a/src/index.ts': 'export const a = 1;\n' });
   repo.edit({ 'packages/a/src/left.ts': 'export const left = 1;\n' });

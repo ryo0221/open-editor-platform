@@ -180,13 +180,28 @@ export function pairLarge(changes, size, start) {
       .filter((f) => f[size] > start && !used.has(f))
       .map((f) => ({ f, rows: rowsOf(before, f), after })),
   );
-  for (const { was, now, rows } of open) {
-    const index = gone.findIndex(
-      (old) =>
-        isKeptIn(old.rows, rows) &&
-        !old.after?.functions.some((f) => isKeptIn(old.rows, rowsOf(old.after, f))),
+  const waiting = new Set(open.map(({ now }) => now));
+  const around = (a, b) => a.line <= b.line && b.line + b.lines <= a.line + a.lines;
+  /** Whether the old file still has it, in a function that is not looking for its own old one. */
+  const stays = (old, now) =>
+    old.after?.functions.some(
+      (f) =>
+        !waiting.has(f) &&
+        !(f.path === now.path && (around(f, now) || around(now, f))) &&
+        isKeptIn(old.rows, rowsOf(old.after, f)),
     );
-    pairs.push({ was: index < 0 ? was : gone.splice(index, 1)[0].f, now });
-  }
+  // A rename where it stands comes before a move to another file.
+  for (const inPlace of [true, false])
+    for (const item of open) {
+      if (item.from) continue;
+      const index = gone.findIndex(
+        (old) =>
+          (old.after?.functions.includes(item.now) ?? false) === inPlace &&
+          isKeptIn(old.rows, item.rows) &&
+          !stays(old, item.now),
+      );
+      if (index >= 0) item.from = gone.splice(index, 1)[0].f;
+    }
+  pairs.push(...open.map(({ was, from, now }) => ({ was: from ?? was, now })));
   return pairs;
 }

@@ -219,9 +219,10 @@ export function unusedDeclarations(files, { tests = true } = {}) {
   for (const path of published) reachAll(path);
   for (const [path, text] of files)
     if (path.endsWith('.html') && (tests || !isTest(path)))
-      // A page may be served from its own folder or from the root.
-      for (const [, src] of text.matchAll(/\bsrc="([^"]+)"/g))
-        for (const from of [src.replace(/^\//, './'), src]) reachAll(resolve(path, from));
+      // Every script it names, in an attribute or an import. It may be served from its own folder
+      // or from the root.
+      for (const [src] of text.matchAll(/[^\s"'`=<>()]+\.[mc]?[tj]sx?\b/g))
+        for (const from of [src.replace(/^\/?(?=[^./])/, './'), src]) reachAll(resolve(path, from));
   while (work.length) {
     const [path, node] = work.pop();
     const module = modules.get(path);
