@@ -1030,7 +1030,7 @@ export function improveSurface(
       const size = Math.min(sizing.maxEdgeMm, faces.get(f) ?? Infinity);
       const width = a / (longest.get(f) || Infinity);
       if (width > 0 && width < size / 2 && (!(globalThis as { SCOUT_CURVED?: number }).SCOUT_CURVED || curved.has(f))) {
-        faces.set(f, Math.min(size, Math.max(width / k, size / 8)));
+        faces.set(f, Math.min(size, Math.max(width / k, size / ((globalThis as { SCOUT_FLOOR?: number }).SCOUT_FLOOR || 8))));
         process.stderr.write(`SCOUT narrow face ${f} width ${width.toFixed(3)} area ${a.toFixed(1)} longest ${(longest.get(f) ?? 0).toFixed(1)} size ${size} -> ${faces.get(f)!.toFixed(2)}\n`);
       }
     }
