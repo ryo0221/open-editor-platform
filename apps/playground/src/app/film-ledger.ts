@@ -50,6 +50,7 @@ export function createFilmLedger(template: FilmLedger) {
           ]
         : [
             { id: 'shotId', name: '対象ショット (ST)', type: 'text' as const, required: true },
+            { id: 'animationPin', name: 'Animation 固定版', type: 'text' as const },
             {
               id: 'decision',
               name: '採否',

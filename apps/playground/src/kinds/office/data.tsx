@@ -1,5 +1,5 @@
 import { inspectLedger } from '../../app/film-ledger';
-import { memo } from 'react';
+import { memo, lazy, Suspense, useState } from 'react';
 import { canonicalJson } from '@editor-platform/artifact-core';
 import type { EditorSession } from '@editor-platform/editor-core';
 import {
@@ -16,6 +16,7 @@ import { hostKind } from '../host-kind';
 import { dataDefinition } from '../office';
 import type { SurfaceHost } from '../surface-host';
 
+const Animatic = lazy(() => import('./animatic'));
 const MemoDataSurface = memo(DataSurface);
 
 /** Restores a saved view preference only while it still validates against the data. */
@@ -30,6 +31,7 @@ function retainedDataView(data: StructuredData, view: DataView | undefined) {
 
 function DataHost({ host, content }: { host: SurfaceHost; content: StructuredData }) {
   const { session } = host;
+  const [open, setOpen] = useState(false);
   const ledger = inspectLedger(content);
   const inspection = isFmeaData(content) ? inspectFmeaData(content) : undefined;
   return (
@@ -37,6 +39,25 @@ function DataHost({ host, content }: { host: SurfaceHost; content: StructuredDat
       {ledger && (
         <section role="status" className="analysis-banner" aria-label="映像台帳">
           {ledger.problem ?? (ledger.shot ? 'ショット' : 'テイク') + ' ' + ledger.count + ' 件'}
+          {!host.shared &&
+            ledger.shot !== undefined &&
+            (ledger.shot || content.columns.some((c) => c.id === 'animationPin')) && (
+              <>
+                <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+                  {ledger.shot ? 'Animatic 確認' : 'Animation 固定版'}
+                </button>
+                {open && (
+                  <Suspense fallback="読込中">
+                    <Animatic
+                      key={host.active.id}
+                      host={host}
+                      content={content}
+                      shot={ledger.shot}
+                    />
+                  </Suspense>
+                )}
+              </>
+            )}
           {ledger.assign && (
             <button
               type="button"
