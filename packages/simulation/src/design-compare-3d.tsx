@@ -95,7 +95,8 @@ function usePane(request: PaneRequest) {
 }
 
 /** The faces each changed dimension of one generation moves, or why they are not known. */
-type ChangeFaces = Record<string, ReadonlyMap<string, FaceChange> | GenerationMissing>;
+/** By parameter id, in a map: an id may be any name, one an object already has too. */
+type ChangeFaces = ReadonlyMap<string, ReadonlyMap<string, FaceChange> | GenerationMissing>;
 /**
  * #374: for each dimension a generation changed, the faces that differ between its parent's
  * shape and the parent with that dimension alone changed (`GenerationViewSource.variant`).
@@ -119,15 +120,18 @@ function useChangeFaces(
   useEffect(() => {
     if (!able || !generationId || !parent || !source.variant) return;
     let live = true;
-    const keep = (parameterId: string, faces: ChangeFaces[string]) => {
+    const keep = (
+      parameterId: string,
+      faces: ReadonlyMap<string, FaceChange> | GenerationMissing,
+    ) => {
       if (!live) return;
       setHeld((now) => ({
         key,
         source,
-        faces: {
-          ...(now?.key === key && now.source === source ? now.faces : {}),
-          [parameterId]: faces,
-        },
+        faces: new Map([
+          ...(now?.key === key && now.source === source ? now.faces : []),
+          [parameterId, faces],
+        ]),
       }));
     };
     const failed: GenerationMissing = { missing: 'failed' };
@@ -228,7 +232,7 @@ export function DesignCompare3D({
   }, [b, focus]);
   // A face is read back to its dimensions only once every changed dimension was compared: one
   // still on its way would read as one that did not move the face.
-  const compared = !!moved && !!changed?.changes.every((c) => moved[c.parameterId] !== undefined);
+  const compared = !!moved && !!changed?.changes.every((c) => moved.has(c.parameterId));
   const shown = useMemo(
     () =>
       panes.map((p, i) => {
@@ -242,7 +246,7 @@ export function DesignCompare3D({
       }),
     [panes[0], panes[1], scalar?.id, scale, range?.[0], range?.[1], settings.section, focusing],
   );
-  const focused = focusing && focus !== undefined ? moved?.[focus] : undefined;
+  const focused = focusing && focus !== undefined ? moved?.get(focus) : undefined;
   const focusFaces = focused && !isMissing(focused) ? focused : undefined;
   // The parent's faces carry the same names; another generation beside it is left unmarked.
   const beside = changed?.parent === a;
@@ -265,7 +269,7 @@ export function DesignCompare3D({
     focusFaces ? [...focusFaces.values()].filter((k) => k === kind).length : 0;
   const changedIds = useMemo(() => (changed?.changes ?? []).map((c) => c.parameterId), [changed]);
   const facesOf = (parameterId: string) => {
-    const faces = moved?.[parameterId];
+    const faces = moved?.get(parameterId);
     return faces && !isMissing(faces) ? faces : undefined;
   };
   // The dimensions whose comparison failed. This is read from the comparisons themselves, not
