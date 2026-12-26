@@ -7324,6 +7324,7 @@ export async function evaluateCad(
         maxEdgeMm,
         minEdgeMm,
         gradedSlack,
+        narrowFaces,
         faceSizes,
         pointSizes,
         preparation,
@@ -7404,6 +7405,7 @@ export async function evaluateCad(
                 maxEdgeMm: maxEdgeMm ?? Infinity,
                 minEdgeMm,
                 gradedSlack,
+                ...(narrowFaces ? { narrow: { parts: 2, slope: 0.5 } } : {}),
                 faces: new Map((faceSizes ?? []).map((f) => [f.face, f.maxEdgeMm])),
                 ...(pointSizes?.points.length
                   ? {

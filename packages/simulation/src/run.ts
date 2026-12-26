@@ -269,6 +269,11 @@ export const meshRetrySettings = (sizing: MesherSettings, retry: MeshRetry): Mes
  * (`CadAnalysisSurfaceRequest.gradedSlack`).
  */
 export const surfaceRetryGradedSlack = 0.05;
+/**
+ * #420: in the narrow-face retry the stress peak's size holds within this many of the peak's
+ * element sizes around the peak (`CadAnalysisSurfaceRequest.pointSizes`), and grows beyond.
+ */
+export const narrowRetryPeakRadius = 3;
 
 /** A mesh within the shape limits, with no folded curved element. */
 export const meshPassesShapeLimits = (r: MeshReport) =>
@@ -971,6 +976,8 @@ export async function runStudy(
     }
     const focus = refinePeak ? levels.at(-1)?.trace : undefined;
     const faceSizes = levelFaceSizes(localFaces, settings);
+    const localFace = (face: number) =>
+      levelFaceSizes(localFaces, settings).some((s) => s.face === face);
     if (focus && !conditioned && peakFace >= 0 && !faceSizes.some((s) => s.face === peakFace))
       faceSizes.push({
         face: peakFace,
@@ -1172,6 +1179,44 @@ export async function runStudy(
             }
             if (remade && meshPassesShapeLimits(remade)) {
               surface = evenSurface;
+              original = remade;
+            }
+          }
+        }
+        // #420: still failing. The surface is asked for once more with its narrow faces (a blend
+        // strip between two walls) meshed in rows across and the size spread from them through
+        // space; the stress peak then takes its size around the point, not over its whole face
+        // (a wide face at the peak's size crowds the faces behind it). Used only if its mesh
+        // passes.
+        if (!meshPassesShapeLimits(original) && surfaceRequest.minEdgeMm !== undefined) {
+          const peakAt = faceSizes.find((s) => s.face === peakFace && focus && !localFace(s.face));
+          const rows = await env.surface(cad, {
+            ...surfaceRequest,
+            ...(peakAt && focus
+              ? {
+                  faceSizes: faceSizes.filter((s) => s !== peakAt),
+                  pointSizes: {
+                    points: [focus[0]!, focus[1]!, focus[2]!],
+                    radiusMm: narrowRetryPeakRadius * focus[3]!,
+                    maxEdgeMm: peakAt.maxEdgeMm,
+                  },
+                }
+              : {}),
+            narrowFaces: true,
+            angularDeflectionRad: seededRequest.angularDeflectionRad,
+          });
+          if ('surface' in rows && sameTable(rows.surface.bodyTopology, table)) {
+            const rowSurface = rows.surface;
+            let remade: MeshReport | undefined;
+            try {
+              remade = meshWithinShapeLimits(env.mesh(rowSurface, sizing), (retry) =>
+                env.mesh(rowSurface, meshRetrySettings(sizing, retry)),
+              );
+            } catch {
+              // The first surface's mesh stays, and the run stops on it.
+            }
+            if (remade && meshPassesShapeLimits(remade)) {
+              surface = rowSurface;
               original = remade;
             }
           }
