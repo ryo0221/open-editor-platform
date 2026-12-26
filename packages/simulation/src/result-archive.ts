@@ -173,6 +173,8 @@ export function resultStore(
         const cache = await open();
         await makeRoom(cache, key, bytes, cancelled);
         if (cancelled?.()) return 0;
+        const previous = cancelled ? await cache.match(path) : undefined;
+        if (cancelled?.()) return 0;
         const full = (e: unknown) => (e as Error)?.name === 'QuotaExceededError';
         try {
           await cache.put(path, response.clone());
@@ -188,6 +190,13 @@ export function resultStore(
             throw full(again) ? Error('端末の保存容量が不足しています') : again;
           }
         }
+        // Cache.put itself cannot be aborted. Roll back while still holding the
+        // same writer lock, including after a successful quota retry.
+        if (cancelled?.()) {
+          await cache.delete(path);
+          if (previous) await cache.put(path, previous);
+          return 0;
+        }
         return bytes;
       });
     },
@@ -195,7 +204,7 @@ export function resultStore(
     match: async (key: string) => (await open()).match(pathOf(key)),
     /** One value with its size and digest checked, or nothing when it is not stored. */
     async read(key: string): Promise<unknown> {
-      const response = await (await open()).match(pathOf(key));
+      const response = await inTurn(prefix, async () => (await open()).match(pathOf(key)));
       return response && readArchive(response);
     },
     /** Deletes one key and everything below it, or this whole use. */

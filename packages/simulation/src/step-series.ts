@@ -186,11 +186,11 @@ const finiteMesh = (r: MeshValues) =>
   !!r.original &&
   !!r.solver &&
   !!r.mesher;
-export const finiteAnswer = (r: StepAnswer): boolean =>
+export const finiteAnswer = (r: StepAnswer, loads: readonly LoadCase[] = stepLoadCases): boolean =>
   finiteMesh(r) &&
   Array.isArray(r.cases) &&
-  r.cases.length === stepLoadCases.length &&
-  r.cases.every((c, i) => c.id === stepLoadCases[i]!.id && finiteCase(c));
+  r.cases.length === loads.length &&
+  r.cases.every((c, i) => c.id === loads[i]!.id && finiteCase(c));
 /** A resultant below what the equilibrium check lets pass is none, as under pure bending. */
 const resultant = (force: number[]) => {
   const size = Math.hypot(...force);
