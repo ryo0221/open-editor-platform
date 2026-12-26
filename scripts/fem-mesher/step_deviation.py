@@ -2,13 +2,14 @@
 
 from fractions import Fraction as Q
 from math import isfinite
-from wall_transfer import transfer_step
 from pathlib import Path
 from hashlib import sha256
 from tempfile import TemporaryDirectory
 
 import cadquery as cq
 from wall_certificate import bounds
+from wall_transfer import transfer_step
+from protected_faces import protection
 from step_match import identical_faces
 from surface_deviation import Rectangle, compare
 from deviation_spline import Spline, spline
@@ -96,18 +97,25 @@ def read(path):
     return shape, domains
 
 
-def assess(before, after, **options):
+def assess(before, after, *, protected=(), **options):
+    payloads = {"before": Path(before).read_bytes(), "after": Path(after).read_bytes()}
+    if any(type(i) is not int or i < 1 for i in protected) or len(
+        set(protected)
+    ) != len(protected):
+        raise ValueError("invalid protected face IDs")
     result = dict(
-        schema="step-face-deviation/1",
+        schema="step-face-deviation/2",
         domain="reconstructed rectangles and trimmed spline faces (mm)",
         status="held",
-        inputs=[],
+        inputs={k: "sha256:" + sha256(v).hexdigest() for k, v in payloads.items()},
+        accuracyMm=str(Q(options["accuracy_mm"])),
+        toleranceMm=str(Q(options["tolerance_mm"])),
+        budgetPerDirection=options["budget"],
+        requestedProtection=sorted(protected),
     )
     with TemporaryDirectory() as directory:
         models = []
-        for side, path in (("before", before), ("after", after)):
-            data = Path(path).read_bytes()
-            result["inputs"].append(sha256(data).hexdigest())
+        for side, data in payloads.items():
             tmp = Path(directory) / (side + ".step")
             tmp.write_bytes(data)
             try:
@@ -130,4 +138,23 @@ def assess(before, after, **options):
         matched = []
     # A correspondence is metadata, never a shortcut over a missing face.
     result["identicalPairs"] = [[r["sourceFace"], r["stepFace"]] for r in matched]
-    return {**result, **compare(x, y, **options)}
+    policy = protection(
+        models, protected, {tuple(pair) for pair in result["identicalPairs"]}
+    )
+    data = compare(x, y, **options)
+    if "forward" in data:
+        for key, src, dst in (
+            ("forward", "before", "after"),
+            ("reverse", "after", "before"),
+        ):
+            data[key].update(direction=key, source=src, target=dst)
+        data["geometryStatus"] = data["status"]
+        if not policy["verified"]:
+            data.update(status="held", reason="unverified protection")
+        elif not data["reason"]:
+            data["reason"] = (
+                "within tolerance"
+                if data["status"] == "within"
+                else "tolerance exceeded"
+            )
+    return {**result, **data, "regions": policy}

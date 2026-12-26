@@ -114,8 +114,24 @@ class Deviation(unittest.TestCase):
             args = dict(accuracy_mm="0.001", tolerance_mm=0, budget=500)
             x = assess(a, b, **args)
             y = assess(b, a, **args)
-            self.assertEqual(x["forward"], y["reverse"])
-            self.assertEqual(x["reverse"], y["forward"])
+            self.assertEqual(
+                x["forward"],
+                {
+                    **y["reverse"],
+                    "direction": "forward",
+                    "source": "before",
+                    "target": "after",
+                },
+            )
+            self.assertEqual(
+                x["reverse"],
+                {
+                    **y["forward"],
+                    "direction": "reverse",
+                    "source": "after",
+                    "target": "before",
+                },
+            )
             self.assertEqual(assess(b, b, **args)["status"], "within")
 
     def test_monotonic(self):

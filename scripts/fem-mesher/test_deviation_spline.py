@@ -55,8 +55,24 @@ class Splines(unittest.TestCase):
         self.assertGreater(r["forward"]["targetSplits"], 0)
         swapped = self.run_pair("bow", "cut", 100, "0.001", "0.24")
         self.assertEqual(swapped["status"], "exceeds")
-        self.assertEqual(r["forward"], swapped["reverse"])
-        self.assertEqual(r["reverse"], swapped["forward"])
+        self.assertEqual(
+            r["forward"],
+            {
+                **swapped["reverse"],
+                "direction": "forward",
+                "source": "before",
+                "target": "after",
+            },
+        )
+        self.assertEqual(
+            r["reverse"],
+            {
+                **swapped["forward"],
+                "direction": "reverse",
+                "source": "after",
+                "target": "before",
+            },
+        )
 
     def test_changed_trim(self):
         r = self.run_pair("spline", "cut", 300)
