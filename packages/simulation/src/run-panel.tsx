@@ -8,7 +8,8 @@ import { ResultViewControls, useResultView } from './result-view';
  * it was made on and shown as out of date once the content changes.
  */
 import { useMemo, useState } from 'react';
-import type { SimulationStudy } from '@editor-platform/simulation-core';
+import { convergenceJudgement, type SimulationStudy } from '@editor-platform/simulation-core';
+import { judgementWords, resultReasonText } from './design-words';
 import { crashJobLimits } from '@editor-platform/geometry-fem';
 import type { RunProgress, StudyRun } from './run';
 import type { StiffnessTestResult } from './stiffness-test';
@@ -348,6 +349,19 @@ export function RunPanel({
         <ul className="simulation-reasons" aria-label="Why the result is not verified">
           {run.status.reasons.map((r) => (
             <li key={r}>{r}</li>
+          ))}
+        </ul>
+      )}
+      {/* #395: the version of the judgement, and what the stress peak says of the result. */}
+      {run && study?.kind === 'linear-static' && run.studyId === study.id && !run.failure && (
+        <p className="simulation-note" role="note" aria-label="収束の判定の版">
+          {judgementWords[convergenceJudgement(study)]}
+        </p>
+      )}
+      {run && !!run.status.notes?.length && run.status.status === 'verified' && (
+        <ul className="simulation-reasons" aria-label="結果の適用限界">
+          {run.status.notes.map((r) => (
+            <li key={r}>{resultReasonText(r)}</li>
           ))}
         </ul>
       )}

@@ -54,7 +54,7 @@ function grow(
   input: Parameters<typeof addDesignGeneration>[2] extends infer I
     ? Omit<I & object, 'geometry' | 'id'>
     : never,
-  outcome: 'solve' | 'fail' | 'none' | 'hold' | 'hold-mapping' = 'solve',
+  outcome: 'solve' | 'solve-noted' | 'fail' | 'none' | 'hold' | 'hold-mapping' = 'solve',
 ): DesignRecord {
   const id = `G${record.generations.length}`;
   const values = (input as { values: number[] }).values;
@@ -102,7 +102,7 @@ function grow(
       },
     })),
     checks: runCheckNames.map((name) => ({ name, pass: true, detail: 'made up' })),
-    status: outcome === 'solve' ? 'verified' : 'reference',
+    status: outcome === 'solve' || outcome === 'solve-noted' ? 'verified' : 'reference',
     reasons:
       outcome === 'hold'
         ? ['convergence: max-von-mises changed 3.00% (limit 2%)']
@@ -111,10 +111,12 @@ function grow(
           : [],
   };
   return finishDesignAttempt(next, base, evaluationId, {
-    status: outcome === 'solve' ? 'evaluated' : 'held',
+    status: outcome === 'solve' || outcome === 'solve-noted' ? 'evaluated' : 'held',
     run,
+    ...(outcome === 'solve-noted' ? { reasons: [peakNote] } : {}),
   });
 }
+const peakNote = 'peak-not-refined: element size at the stress peak 2.12 → 2.12 mm';
 const start = () =>
   grow(confirmDesignRequirement(structuredClone(fixture.record), 'user', at), {
     parent: null,
@@ -264,6 +266,19 @@ describe('checking a proposal (#307)', () => {
     expect(other).toMatchObject({ state: 'held', hold: { reasons: ['mapping'] } });
     expect(Object.keys(other.hold!.reference).sort()).toEqual(measured);
     expect(JSON.stringify(input)).not.toContain('sourceText');
+    // #395: a verified result keeps the limit of its judgement beside its numbers.
+    const noted = grow(
+      record,
+      { parent: 'G0', origin: 'manual', values: [6, 3, 2] },
+      'solve-noted',
+    );
+    const told = proposerInput(noted, resolved).generations[1]!;
+    expect([told.state, told.notes, typeof told.measures!['yield-safety-factor']]).toEqual([
+      'evaluated',
+      [peakNote],
+      'number',
+    ]);
+    expect(proposerInput(noted, resolved).generations[0]).not.toHaveProperty('notes');
   });
 
   it('gives no numbers of a result the Host’s kernel has not measured the volume of', () => {

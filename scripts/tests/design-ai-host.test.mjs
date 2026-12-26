@@ -315,4 +315,14 @@ test('tells the model why a generation is held or has no result, and nothing els
   // The system text names the fields it is given and has no dimensions of any example in it.
   assert.match(request.system, /hold\.convergence/);
   assert.match(request.system, /failure\.status/);
+  // #395: the limit of an evaluated result goes with it, as short texts only.
+  const note = 'peak-not-refined: element size at the stress peak 2.12 → 2.12 mm';
+  const noted = designAiRequest('propose', {
+    ...proposeInput,
+    generations: [{ ...proposeInput.generations[0], notes: [note, 7, 'x'.repeat(500)] }],
+  });
+  assert.deepEqual(JSON.parse(noted.user).generations[0].notes, [note]);
+  assert.equal('notes' in told[0], false);
+  assert.match(request.system, /peak-not-refined/);
+  assert.match(request.system, /peak-at-sharp-edge/);
 });

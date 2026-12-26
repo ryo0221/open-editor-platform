@@ -7,6 +7,7 @@ import {
 } from '@editor-platform/cad-kernel-occt';
 import KernelWorker from '@editor-platform/cad-kernel-occt/worker?worker';
 import {
+  convergenceJudgement,
   designConditionsIssue,
   evaluationHistory,
   evaluationsUsed,
@@ -25,6 +26,7 @@ import {
   evaluationStatusLabels,
   measureLabels,
   generationSourceLabel,
+  judgementWords,
   resultReasonText,
   stopLabels,
   verdictMarks,
@@ -364,6 +366,9 @@ export function DesignRunPanel({
     });
 
   const resolved = stored ? resolvedDesignInputs(stored, base, volumes) : undefined;
+  // #395: the version of the judgement these results were made by.
+  const judged = base.analysis.studies.find((s) => s.id === stored?.base.studyId);
+  const judgement = judged ? convergenceJudgement(judged) : 1;
   const proposer = proposers.find((p) => p.id === proposerId);
   const typed = stored?.variables.map((v, i) => values[i] ?? '') ?? [];
   const manual = typed.map(Number);
@@ -441,6 +446,11 @@ export function DesignRunPanel({
       {message && (
         <p className="simulation-note" role="status" aria-label="設計実行の結果">
           {message}
+        </p>
+      )}
+      {!!stored?.generations.length && (
+        <p className="simulation-note" role="note" aria-label="判定の適用範囲">
+          {judgementWords[judgement]}
         </p>
       )}
       {!!stored?.generations.length && resolved && (

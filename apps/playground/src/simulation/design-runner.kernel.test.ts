@@ -736,4 +736,103 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
     expect(recommendDesign(record, resolvedNow())).toMatchObject({ generationId: 'G4' });
     expect(adoptableGeneration(record, resolvedNow(), 'G4')).toMatchObject({ ok: true });
   }, 2_400_000);
+
+  it('judges one bracket by both versions: verified by 1, held by 2 once its peak is refined (#395)', async () => {
+    const judged = async (judgement: 1 | 2) => {
+      const demo = bracketDesignFixture('safety3', judgement);
+      let record: DesignRecord = confirmDesignRequirement(
+        demo.record,
+        'user',
+        '2026-12-26T00:00:00Z',
+      );
+      const kept = designVolumes();
+      const resolvedNow = () => resolvedDesignInputs(record, demo.base, kept);
+      record = await addInspectedGeneration(
+        record,
+        resolvedNow(),
+        shapes,
+        { id: 'G0', parent: null, origin: 'initial', values: [4, 3, 2] },
+        kept,
+      );
+      record = await addInspectedGeneration(
+        record,
+        resolvedNow(),
+        shapes,
+        { id: 'G1', parent: 'G0', origin: 'manual', values: [7, 3, 3] },
+        kept,
+      );
+      let run: StudyRun | undefined;
+      let serial = 0;
+      const end = await runDesignGenerations(
+        {
+          read: () => ({ record, resolved: resolvedNow() }),
+          save: async (next: DesignRecord) => {
+            expect(parseDesignRecord(structuredClone(next)).issues).toEqual([]);
+            record = next;
+            return true;
+          },
+          solve: async (request, _signal, say) => {
+            const shape = await shapeOf(request.cad);
+            if (shape.evaluation.status !== 'ok' || !shape.topology)
+              throw Error('candidate-geometry');
+            const solved = (
+              await evaluateDesignCandidate(request, shape.topology, { ...env(), checkpoint: say })
+            ).run;
+            run = solved;
+            return solved;
+          },
+          id: () => `P${judgement}-${++serial}`,
+          now: () => '2026-12-26T00:00:00Z',
+        },
+        { requestId: `R${judgement}`, mode: 'resume' },
+        new AbortController().signal,
+      );
+      expect(end.status).toBe('finished');
+      return { evaluation: currentEvaluation(record, resolvedNow(), 'G1')!, run: run! };
+    };
+    const size = (run: StudyRun) => run.levels.map((l) => l.trace![3]!);
+    const stress = (run: StudyRun) => run.levels.map((l) => l.metrics['max-von-mises']!);
+    const report = (name: string, run: StudyRun, reasons: string[]) =>
+      process.stdout.write(
+        JSON.stringify({
+          name,
+          nodes: run.levels.map((l) => l.nodes),
+          size: size(run),
+          stress: stress(run),
+          reasons,
+        }) + '\n',
+      );
+
+    // Version 1, as the example and its recordings were judged: the two levels agree, and the
+    // result says beside its numbers that the mesh at the peak was the same on both.
+    const old = await judged(1);
+    report('judgement 1', old.run, old.evaluation.reasons);
+    expect(old.evaluation.status).toBe('evaluated');
+    expect(old.run.status.status).toBe('verified');
+    expect(size(old.run)[1]).toBeCloseTo(size(old.run)[0]!, 6);
+    expect(old.evaluation.reasons.some((r) => r.startsWith('peak-not-refined: '))).toBe(true);
+    expect(old.evaluation.reasons.some((r) => r.startsWith('peak-at-sharp-edge: '))).toBe(true);
+    expect(old.evaluation.measures['yield-safety-factor'].value).toBeCloseTo(275 / 92.774, 2);
+
+    // Version 2: the second level refines the face under the first one's peak, within the mesh
+    // quality limits and the browser's size limit. The stress there keeps rising, so the result
+    // is held by the same 2%, and no safety factor is read from it.
+    const now = await judged(2);
+    report('judgement 2', now.run, now.evaluation.reasons);
+    expect(now.run.failure).toBeUndefined();
+    expect(now.run.levels).toHaveLength(2);
+    expect(size(now.run)[1]!).toBeLessThan(size(now.run)[0]! * 0.7);
+    expect(now.run.levels[1]!.nodes).toBeLessThan(30_000);
+    expect(stress(now.run)[0]).toBeCloseTo(stress(old.run)[0]!, 6);
+    expect(stress(now.run)[1]!).toBeGreaterThan(stress(now.run)[0]! * 1.02);
+    expect(now.evaluation).toMatchObject({ status: 'held', verdict: 'hold' });
+    expect(now.evaluation.reasons.some((r) => r.startsWith('convergence: max-von-mises'))).toBe(
+      true,
+    );
+    expect(now.evaluation.measures['yield-safety-factor'].value).toBeNull();
+    // The two are different analyses: a result of version 1 is not a result of version 2.
+    expect(now.evaluation.run!.inputs.simulationHash).not.toBe(
+      old.evaluation.run!.inputs.simulationHash,
+    );
+  }, 1_200_000);
 });

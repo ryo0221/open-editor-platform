@@ -179,6 +179,7 @@ What you are given (JSON): the objective, the constraints (each with an id, a me
 - state "evaluated": a verified solver result. "measures" holds mass (kg), max-displacement (mm), max-von-mises (MPa) and yield-safety-factor; "verdict" says whether every constraint is met and "unmet" lists the ids of those that are not.
 - state "held": the solver ran but the result could not be verified, so it has no verdict. "hold.reasons" says why. "hold.convergence" lists, for each checked measure, "change" (the relative change between the two finest mesh levels, 0.03 is 3%) and "tolerance" (the most it may be); a measure whose change is over its tolerance is the one that did not settle. "hold.reference" holds the finest level's numbers: they are not verified, they hint at where the design stands, and they are never a pass or a fail.
 - state "failed": no result. "failure.status" and "failure.reasons" say how it ended (for example the mesh of that shape did not pass the quality check, or the shape could not be built).
+- "notes" on an evaluated generation and the entries of "hold.reasons" may start with one of these codes, which say how far the stress (and so the safety factor) of that result can be relied on: "peak-not-refined" (the mesh around the highest stress was the same on both mesh levels, so their agreement does not show that the stress has settled), "peak-moved" (the highest stress was found at two different places), "peak-at-sharp-edge" (the highest stress sits at a sharp inside edge of the shape, where a finer mesh keeps raising it). A result with such a note keeps its verdict, but its safety factor depends on the mesh: do not treat a small margin over a limit as safe on its strength.
 - "unverified", "stale", "unevaluated", "out-of-range": no numbers you may rely on.
 - A held or failed generation tells you that the check could not be completed at those exact dimensions, not that the design is bad. Whether a result can be verified often changes with a small change of any one dimension, and not in a regular way.
 
@@ -300,6 +301,7 @@ export function designAiRequest(task, input) {
           ...(g.verdict === 'pass' || g.verdict === 'fail' ? { verdict: g.verdict } : {}),
           ...(measures(g.measures) ? { measures: measures(g.measures) } : {}),
           ...(Array.isArray(g.unmet) ? { unmet: g.unmet.filter((id) => isText(id, 120)) } : {}),
+          ...(Array.isArray(g.notes) && texts(g.notes).length ? { notes: texts(g.notes) } : {}),
           ...(isRecord(g.hold)
             ? {
                 hold: {

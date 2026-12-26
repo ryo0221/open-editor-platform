@@ -17,6 +17,7 @@ import {
   type DesignRecord,
 } from './design-record';
 import type { SimulationRunRecord } from './model';
+import { isUnrefinedPeakReason } from './status';
 import type { OptimizationBase } from './optimization';
 import { convergenceChange } from './status';
 
@@ -201,7 +202,11 @@ export function finishDesignAttempt(
       displacement: final?.['max-displacement'] ?? null,
       vonMises: final?.['max-von-mises'] ?? null,
       // A safety factor is read only from a stress the levels agree on.
-      stressConverged: outcome.status === 'evaluated' || !!converged('max-von-mises')?.pass,
+      // Nor from one the levels agree on without having refined the mesh at its peak (#395).
+      stressConverged:
+        outcome.status === 'evaluated' ||
+        (!!converged('max-von-mises')?.pass &&
+          ![...(outcome.reasons ?? []), ...outcome.run.reasons].some(isUnrefinedPeakReason)),
       convergence: (['max-displacement', 'max-von-mises'] as const).flatMap((metric) => {
         const c = converged(metric);
         return c ? [{ metric, change: c.change, tolerance: c.tolerance }] : [];

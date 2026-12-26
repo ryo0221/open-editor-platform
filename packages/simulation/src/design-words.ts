@@ -5,6 +5,7 @@
  * own is shown by its code, inside a sentence that says what could not be done.
  */
 import type {
+  ConvergenceJudgement,
   DesignEvaluation,
   DesignGeneration,
   DesignRecordFileMisfit,
@@ -84,6 +85,15 @@ export const stopLabels: Record<StopReason, string> = {
 const resultReasons: Record<string, string> = {
   'not-converged': '2段のメッシュで結果が収束していません',
   convergence: '2段のメッシュで結果が収束していません',
+  // #395: how far the stress can be relied on. Kept beside a verified result too.
+  'peak-unknown':
+    '応力の山の位置と要素寸法が分からないため、山の周りが細分されたか確かめられません',
+  'mesh-too-large': '節点数または要素数の上限を超えたため、次の段を解けませんでした',
+  'peak-not-refined':
+    '応力の山の周りが2段のメッシュで細分されていません。応力と安全率はメッシュに依存します',
+  'peak-moved': '応力の山の位置が2段のメッシュで変わりました。応力と安全率はメッシュに依存します',
+  'peak-at-sharp-edge':
+    '応力の山が鋭い入隅にあります。メッシュを細かくすると応力が上がり続けることがあります',
   'mesh-quality': 'メッシュの品質が検査を通りません',
   'shape-not-made': '形状を作れませんでした',
   'kernel-failed': '形状を作れませんでした',
@@ -94,6 +104,20 @@ const resultReasons: Record<string, string> = {
   'face-ambiguous': '保護した面を1つに決められません',
   'face-unstable': '保護した面が動いています',
 };
+/**
+ * #395: what each version of the convergence judgement covers, shown with the results it judged.
+ * A result of version 1 is never shown as a verified result of version 2.
+ */
+export const judgementWords: Record<ConvergenceJudgement, string> = {
+  1: '判定 版1（旧判定）: メッシュの最後の2段の値が許容差に収まるかだけを見ます。応力の山の周りが細分されたかは確かめていません。鋭い入隅のある形状では、検証済みと出た応力と安全率もメッシュに依存します。この記録の合否、推薦、採用は版1によるもので、版2（新判定）で検証済みの結果ではありません。',
+  2: '判定 版2: 応力の山の周りを段ごとに細分し、同じ場所で細かくなったメッシュどうしを比べます。細分されなかった結果、山の位置が変わった結果、節点数の上限で段を解けなかった結果は保留になります。',
+};
+/** The version as a short label beside a status. */
+export const judgementLabels: Record<ConvergenceJudgement, string> = {
+  1: '判定 版1（旧判定）',
+  2: '判定 版2',
+};
+
 /** A result's reason in words, with its code kept beside it so the record can be searched. */
 export const resultReasonText = (code: string) => {
   // A run's own check writes `kind: detail` (the solver's words, with its numbers): the kind is

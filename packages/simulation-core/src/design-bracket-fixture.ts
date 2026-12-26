@@ -1,6 +1,6 @@
 import { cadContentHash, faceRef, type CadFaceName } from '@editor-platform/cad-core';
 import { lBracket, lBracketCad, lBracketFace } from './design-bracket-cad';
-import { emptySimulation, simulationMaterialPresets } from './model';
+import { emptySimulation, simulationMaterialPresets, type ConvergenceJudgement } from './model';
 import { simulationContentHash } from './operations';
 import type { DesignRecord, ProtectedRef } from './design-record';
 import type { OptimizationBase } from './optimization';
@@ -38,7 +38,15 @@ const examples = { demo: bracketDemo, safety3: bracketSafety3 } as const;
  * the requirement of the demo, not yet confirmed and with no generation. The material values are
  * synthetic test values in the likeness of A6061-T6, not guaranteed properties of a real stock.
  */
-export function bracketDesignFixture(example: 'strict' | 'demo' | 'safety3' = 'strict'): {
+export function bracketDesignFixture(
+  example: 'strict' | 'demo' | 'safety3' = 'strict',
+  /**
+   * #395: the version of the convergence judgement. The examples and their recordings were made
+   * under version 1 and stay records of it; under version 2 this shape has no verified candidate
+   * (its stress peak sits at the sharp corner where the rib meets the wall).
+   */
+  judgement: ConvergenceJudgement = 1,
+): {
   record: DesignRecord;
   base: OptimizationBase;
 } {
@@ -114,7 +122,12 @@ export function bracketDesignFixture(example: 'strict' | 'demo' | 'safety3' = 's
     loadIds: ['load'],
     constraintIds: ['mount'],
     solver: { tolerance: 1e-8, maxIterations: 10_000 },
-    convergence: { levels: 2, metrics: ['max-displacement', 'max-von-mises'], tolerance: 0.02 },
+    convergence: {
+      levels: 2,
+      metrics: ['max-displacement', 'max-von-mises'],
+      tolerance: 0.02,
+      ...(judgement === 2 ? { judgement } : {}),
+    },
   });
   const base: OptimizationBase = {
     cad,

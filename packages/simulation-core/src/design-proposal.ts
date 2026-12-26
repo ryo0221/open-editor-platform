@@ -57,6 +57,13 @@ export interface ProposerInput {
     /** The constraints this generation does not meet. */
     unmet?: string[];
     /**
+     * Of an `evaluated` generation: what its evaluation says beside the values (#395), such as
+     * a stress peak the mesh levels did not refine, or one at a sharp re-entrant edge. The
+     * verdict stands under the judgement it was made by; these say how far the stress can be
+     * relied on.
+     */
+    notes?: string[];
+    /**
      * Of a `held` generation: why it is held. `convergence` is the relative change of each
      * checked measure between the two finest mesh levels beside the tolerance it must stay
      * within. `reference` holds the finest level's numbers: not verified, never a verdict.
@@ -134,6 +141,7 @@ export function proposerInput(record: DesignRecord, resolved: ResolvedDesignInpu
           number
         >,
         unmet: current.checks.filter((c) => c.verdict === 'fail').map((c) => c.constraintId),
+        ...(current.reasons.length ? { notes: [...current.reasons] } : {}),
       };
     }),
     proposalsMade:
