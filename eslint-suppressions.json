@@ -7604,7 +7604,7 @@
       "count": 1
     },
     "quality/test-skip": {
-      "count": 1
+      "count": 2
     }
   },
   "packages/simulation/src/design-compare-3d.tsx": {
@@ -7670,7 +7670,7 @@
       "count": 2
     },
     "quality/function-100-lines": {
-      "count": 1
+      "count": 2
     },
     "quality/function-200-lines": {
       "count": 1
