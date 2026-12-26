@@ -811,6 +811,7 @@ export function seedSurface(raw: RawSurface, sizing: SurfaceSizing): number {
   };
   let added = 0;
   for (const [face, list] of byFace) {
+    if ((sizing as { seedOnly?: Set<number> }).seedOnly && !(sizing as { seedOnly?: Set<number> }).seedOnly!.has(face)) continue;
     const size = Math.min(sizing.maxEdgeMm, sizing.faces?.get(face) ?? Infinity);
     if (!Number.isFinite(size) || list.some((i) => !triangles[i]!.uv)) continue;
     // The mean stretch |∂X/∂u|, |∂X/∂v| over the face, weighted by area.
@@ -988,6 +989,73 @@ export function improveSurface(
   sizing: SurfaceSizing & { minEdgeMm?: number; gradedSlack?: number },
 ): void {
   flipSurface(raw);
+  // SCOUT #420: narrow faces (a blend strip) take a size of a part of their width.
+  const k = Number((globalThis as { SCOUT_NARROW?: number }).SCOUT_NARROW ?? 0);
+  if (k > 0) {
+    const { points, triangles, chains } = raw;
+    const P = (n: number): Xyz => [points[3 * n]!, points[3 * n + 1]!, points[3 * n + 2]!];
+    const area = new Map<number, number>();
+    const edgeFaces = new Map<number, Set<number>>();
+    for (const t of triangles) {
+      const n = normalOf(P(t.v[0]), P(t.v[1]), P(t.v[2]));
+      area.set(t.face, (area.get(t.face) ?? 0) + Math.hypot(n[0], n[1], n[2]) / 2);
+      for (let j = 0; j < 3; j++) {
+        const key = keyOf(t.v[j]!, t.v[(j + 1) % 3]!);
+        (edgeFaces.get(key) ?? edgeFaces.set(key, new Set()).get(key)!).add(t.face);
+      }
+    }
+    const longest = new Map<number, number>();
+    for (const c of chains) {
+      let length = 0;
+      const faces = new Set<number>();
+      for (let i = 1; i < c.nodes.length; i++) {
+        const [a, b] = [P(c.nodes[i - 1]!), P(c.nodes[i]!)];
+        length += Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+        for (const f of edgeFaces.get(keyOf(c.nodes[i - 1]!, c.nodes[i]!)) ?? []) faces.add(f);
+      }
+      for (const f of faces) longest.set(f, Math.max(longest.get(f) ?? 0, length));
+    }
+    const first = new Map<number, Xyz>();
+    const curved = new Set<number>();
+    for (const t of triangles) {
+      const n = unit(normalOf(P(t.v[0]), P(t.v[1]), P(t.v[2])));
+      const m = first.get(t.face);
+      if (!m) first.set(t.face, n);
+      else if (dot3(m, n) < 0.995) curved.add(t.face);
+    }
+    const faces = new Map(sizing.faces ?? []);
+    for (const [f, a] of area) {
+      const size = Math.min(sizing.maxEdgeMm, faces.get(f) ?? Infinity);
+      const width = a / (longest.get(f) || Infinity);
+      if (width > 0 && width < size / 2 && curved.has(f)) {
+        faces.set(f, Math.min(size, Math.max(width / k, size / 8)));
+        process.stderr.write(`SCOUT narrow face ${f} width ${width.toFixed(3)} area ${a.toFixed(1)} longest ${(longest.get(f) ?? 0).toFixed(1)} size ${size} -> ${faces.get(f)!.toFixed(2)}\n`);
+      }
+    }
+    sizing = { ...sizing, faces };
+    const narrow = new Set<number>();
+    for (const [f, a] of area) if (curved.has(f) && faces.get(f) !== undefined && a / (longest.get(f) || Infinity) < Math.min(sizing.maxEdgeMm) / 2) narrow.add(f);
+    refineSurface(raw, { ...sizing, chainsOf: narrow });
+    flipSurface(raw);
+    seedSurface(raw, { ...sizing, seedOnly: narrow } as SurfaceSizing);
+    flipSurface(raw);
+    process.stderr.write(`SCOUT seeded tris ${raw.triangles.length}\n`);
+    if ((globalThis as { SCOUT_NEAR?: number }).SCOUT_NEAR) {
+      const seen = new Set<number>();
+      const pts: number[] = [];
+      let h = Infinity;
+      for (const t of raw.triangles)
+        if (narrow.has(t.face)) {
+          h = Math.min(h, faces.get(t.face)!);
+          for (const n of t.v)
+            if (!seen.has(n)) {
+              seen.add(n);
+              pts.push(raw.points[3 * n]!, raw.points[3 * n + 1]!, raw.points[3 * n + 2]!);
+            }
+        }
+      if (pts.length && !sizing.near) sizing = { ...sizing, near: { points: pts, radiusMm: h, sizeMm: h * (globalThis as { SCOUT_NEAR?: number }).SCOUT_NEAR! } };
+    }
+  }
   // CR5e: a shell's faces meshed one by one before the bisection: on a sheet's 3 mm bend 1200 mm
   // long, the bisection of the kernel's few long triangles fills the face with points (10 000
   // triangles where 250 do, slivers along its edges), and more where a 10 mm weld size meets 30.
@@ -1009,8 +1077,12 @@ export function improveSurface(
     // splits with flips between, so a split's long new edges are flipped away, not split in turn.
     for (let k = 0; k < 64 && refineSurface(raw, { ...sizing, once: true }); k++) flipSurface(raw);
   }
+  const T0 = Date.now(); const L = (m: string) => k > 0 && process.stderr.write(`SCOUT ${m} ${Date.now() - T0}ms tris ${raw.triangles.length}\n`);
+  L('start');
   // The sizes first, so the graded size is measured along edges no longer than them.
   refineSurface(raw, sizing);
+  L('refine1');
+  if (k > 0) { const c = new Map<number, number>(); for (const t of raw.triangles) c.set(t.face, (c.get(t.face) ?? 0) + 1); process.stderr.write(`SCOUT perface ${JSON.stringify([...c].sort((a, b) => b[1] - a[1]).slice(0, 12))} maxEdge ${sizing.maxEdgeMm} minEdge ${sizing.minEdgeMm} seed ${!!sizing.seed}\n`); }
   flipSurface(raw);
   if (sizing.minEdgeMm !== undefined) {
     refineSurface(raw, {
@@ -1018,6 +1090,7 @@ export function improveSurface(
       graded: { slope: 0.5, minMm: sizing.minEdgeMm, slack: sizing.gradedSlack },
     });
     flipSurface(raw);
+    L('graded');
   }
   for (let k = 0; k < 8; k++) {
     if (!smoothSurface(raw, 2)) break;
@@ -1033,7 +1106,9 @@ export function improveSurface(
       sizing.faces?.get(f) ?? Infinity,
       near ? near((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2) : Infinity,
     );
+  L('smooth');
   refineSurface(raw, sizing);
+  L('refine2');
   flipSurface(raw, undefined, sizeOf);
   for (let k = 0; k < 4; k++) {
     if (!smoothSurface(raw, 2, sizeOf)) break;
