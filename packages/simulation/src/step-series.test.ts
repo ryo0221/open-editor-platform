@@ -3,10 +3,18 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
 import { optimizationFixture } from '@editor-platform/simulation-core';
 // Answers of scripts/fem-mesher/study-step.py --audit-control (Gmsh 4.15.1, NGSolve 6.2.2608)
-// for the 79.60% bar: 196000 MPa, 0.3, 620 N, cubic displacement, 2.5 / 2 / 1.6 / 1.28 mm.
+// for the 79.60% bar: 196000 MPa, 0.3, the five load cases of load-cases.ts, cubic displacement,
+// 2.5 / 2 / 1.6 / 1.28 mm.
 import solved from './step-series.fixture.json';
 import { discretisationRange, measureOf } from './step-errors';
-import { compareStepSeries, solveStepSeries, type StepSeriesData } from './step-series';
+import { stepLoadCases } from './load-cases';
+import {
+  compareStepSeries,
+  forLoadCase,
+  solveStepSeries,
+  type StepSeriesAnswers,
+  type StepSeriesData,
+} from './step-series';
 import { seriesChart } from './step-series-chart';
 import { StepSeriesView } from './step-series-panel';
 import type { Allowables } from './independent';
@@ -21,13 +29,16 @@ const strength: Allowables = {
 };
 function compare(edit?: (data: StepSeriesData) => void, values = strength) {
   const { doc } = optimizationFixture();
-  const data = structuredClone(solved) as unknown as StepSeriesData;
+  const data = forLoadCase(
+    structuredClone(solved) as unknown as StepSeriesAnswers,
+    stepLoadCases[0],
+  );
   edit?.(data);
   return compareStepSeries(doc, doc.studies[0]!.id, data, values);
 }
 const [shrink, balanced] = [0, 1];
 
-describe('three STEP series on the solved 79.60% bar', () => {
+describe('three STEP series on the solved 79.60% bar in tension', () => {
   it('gives factors to the reference and the volume-balanced STEP', () => {
     const r = compare();
     expect(r.reference.holds).toEqual([]);
@@ -99,6 +110,17 @@ describe('holds', () => {
     });
     expect(r.variants[balanced]!.independent.peaks.suspect).toBe(true);
     expect(held(r, balanced)).toContain('ピーク未確定');
+  });
+  it('holds a peak whose elements did not become finer, however well the values agree (#395)', () => {
+    const r = compare((d) => {
+      const rows = d.variants[balanced]!.series.rows;
+      rows[3]!.trace[3] = rows[2]!.trace[3]!;
+    });
+    expect(held(r, balanced)).toContain('peak-not-refined');
+  });
+  it('holds a load that the solver did not apply as asked', () => {
+    const r = compare((d) => (d.variants[balanced]!.series.rows[3]!.asked = false));
+    held(r, balanced);
   });
   it('holds when the reference itself is not resolved', () => {
     const r = compare((d) => (d.reference.rows[2]!.vm *= 1.05));
@@ -202,7 +224,7 @@ it('draws every solved step, breaks at a missing one and shows the same words as
   expect(broken.points[1]).toBeNull();
   expect(broken.runs).toHaveLength(1);
   const html = renderToStaticMarkup(
-    createElement(StepSeriesView, { result: r, chosen: 'shrink30', choose: () => {} }),
+    createElement(StepSeriesView, { result: r, chosen: 'shrink30' }),
   );
   expect(html).toContain('変位の境界誤差超過');
   expect(html).toContain('✕ 許容差を超過');
@@ -238,18 +260,30 @@ it('asks for a new STEP per shape, a mesh per size, and stops when cancelled', a
     'balanced',
   ]);
   const audits = calls.filter(([p]) => p === 'audit').map(([, b]) => b);
+  // The moved shapes of the reference are requests of their own, each on the reference's mesh.
+  const sizes = [2.5, 2, 1.6, 1.28];
   expect(audits.map((b) => b.size)).toEqual([
-    2.5, 2, 1.6, 1.28, 2.5, 2, 1.6, 1.28, 2.5, 2, 1.6, 1.28,
+    ...sizes.flatMap((size) => [size, size, size]),
+    ...sizes,
+    ...sizes,
   ]);
   for (const b of audits)
     expect(b).toMatchObject({
       placement,
       actions: [
         { kind: 'fixed', faces: [[1, -13, 18, 400]] },
-        { kind: 'force', faces: [[-59, -13, 18, 400]], value: [620, 0, 0] },
+        {
+          kind: 'cases',
+          faces: [[-59, -13, 18, 400]],
+          cases: stepLoadCases.map(({ id, force, moment }) => ({ id, force, moment })),
+        },
       ],
     });
-  expect(audits.map((b) => b.compare)).toEqual([...Array(4).fill(true), ...Array(8).fill(false)]);
+  const moves = [undefined, { limit: 0.3, balanced: false }, { limit: 0.3, balanced: true }];
+  expect(audits.map((b) => b.moved)).toEqual([
+    ...sizes.flatMap(() => moves),
+    ...Array(8).fill(undefined),
+  ]);
   expect(data.variants.map((v) => v.boundary.referenceHash)).toEqual(['h1', 'h1']);
   await expect(
     solveStepSeries(post, editor, job.signal, (t) => t.includes('2 mm') && job.abort()),

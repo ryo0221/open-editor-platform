@@ -3420,7 +3420,7 @@ for (const native of [false, true])
           'SIMP or L STEP and configured solver required',
         );
         test.setTimeout(
-          process.env.CAD_CUBIC_CONTROL || process.env.CAD_STEP_SERIES ? 3400000 : 1200000,
+          process.env.CAD_STEP_SERIES ? 5400000 : process.env.CAD_CUBIC_CONTROL ? 3400000 : 1200000,
         );
         const { cad } = await openRoundedStudy(page, dir!, compare ? 'bar' : shape);
         const empty = await nativeArtifact(page);

@@ -13,7 +13,7 @@ import { resultStore, type ResultStore } from './result-archive';
 import type { ResultSource } from './results';
 import { stepSurface } from './step-surface';
 import {
-  finiteRow,
+  finiteAnswer,
   seriesShapes,
   stageRequest,
   stepSeriesGrid,
@@ -22,7 +22,7 @@ import {
   type SeriesShape,
   type SeriesStages,
   type SkinName,
-  type StepRow,
+  type StepAnswer,
 } from './step-series';
 import { hostSurfacePage, type SurfacePageReader } from './surface-page';
 
@@ -96,8 +96,8 @@ interface KeptSkin {
   of: string;
   skin: { preview?: Preview; owners?: number[] };
 }
-const skinOf = (row: StepRow) => canonicalJson(row);
-function pairSkins(row: StepRow, skins: Parameters<SeriesStages['keepRow']>[3]) {
+const skinOf = (row: StepAnswer) => canonicalJson(row);
+function pairSkins(row: StepAnswer, skins: Parameters<SeriesStages['keepRow']>[3]) {
   return (Object.entries(skins) as [SkinName, KeptSkin['skin']][]).flatMap(([name, skin]) => {
     const own = name === 'own' ? row : trialsOf(row.trials, name)[0];
     return own ? [{ name, kept: { of: skinOf(own), skin } satisfies KeptSkin }] : [];
@@ -112,7 +112,7 @@ interface Kept<T> {
 /** What is kept of one analysis, sorted into what may be used and why the rest may not. */
 export interface KeptStages {
   steps: Map<SeriesShape, MadeStep>;
-  rows: Map<string, StepRow>;
+  rows: Map<string, StepAnswer>;
   /** Stages found, usable or not. */
   found: number;
   /** Names of what changed since the unusable ones were solved. */
@@ -177,8 +177,8 @@ export function stepSeriesStore(
         const made = await take<MadeStep>(at(shape), stageContext(input, 0, versions), true);
         if (made) kept.steps.set(shape, made);
         for (const i of stepSeriesGrid.keys()) {
-          const row = await take<StepRow>(at(shape, i), stageContext(input, i, versions), false);
-          if (row && made && row.hash === made.hash && finiteRow(row))
+          const row = await take<StepAnswer>(at(shape, i), stageContext(input, i, versions), false);
+          if (row && made && row.hash === made.hash && finiteAnswer(row))
             kept.rows.set(shape + i, row);
         }
       }
@@ -260,7 +260,7 @@ export function stepSeriesStore(
       };
     },
     /** One skin of the finest stage, checked against the row it belongs to. */
-    async skin(shape: SeriesShape, name: SkinName, row: StepRow | undefined) {
+    async skin(shape: SeriesShape, name: SkinName, row: StepAnswer | undefined) {
       const key = at(shape, stepSeriesGrid.length - 1, name);
       const unwritten = loose.get(key);
       const entry = unwritten ?? ((await store.read(key)) as KeptSkin | undefined);

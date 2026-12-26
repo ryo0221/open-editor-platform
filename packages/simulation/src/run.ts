@@ -310,6 +310,12 @@ export interface RunFailure {
 
 import { femVolume } from '@editor-platform/geometry-fem';
 import { stressPeaks } from './assessment';
+/** The nearest edge where stress may have no limit. Its ends are named on a faceted surface only. */
+interface PeakEdge {
+  angleDeg: number;
+  distanceMm: number;
+  vertices?: [number, number];
+}
 export interface RunLevel {
   jointAudit?: { forces: number[][]; maxJump: number; bodies: string[] };
   trace?: number[];
@@ -372,8 +378,8 @@ export interface RunLevel {
     placement?: { rotation: readonly number[]; translation: number[] };
     appliedMoment?: number[];
     reactionMoment?: number[];
-    principalEdge?: ReturnType<typeof nearestReentrant>;
-    misesEdge?: ReturnType<typeof nearestReentrant>;
+    principalEdge?: PeakEdge;
+    misesEdge?: PeakEdge;
     volume: number;
     radius: number;
     angle: number;
