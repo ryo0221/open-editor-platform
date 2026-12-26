@@ -1,3 +1,5 @@
+import { stepTransfer } from './step-transfer';
+import { stepStageSettings, type StepAnswer } from './step-series';
 import { execFileSync } from 'node:child_process';
 import { Buffer } from 'node:buffer';
 import { reanalysisDeviation, deviationOverlay } from './step-deviation';
@@ -108,19 +110,21 @@ describe.skipIf(!available)('the bracket example on the kernel (#305)', () => {
         accuracyMm: '0.01',
         budgetPerDirection: 300,
       };
-      const raw = execFileSync(
-        process.env.CAD_CONTROL_PYTHON!,
-        [path.join(root, 'scripts/fem-mesher/deviation_study.py')],
-        {
-          encoding: 'utf8',
-          input: JSON.stringify({
-            ...request,
-            before: Buffer.from(steps[0]!).toString('base64'),
-            after: Buffer.from(steps[1]!).toString('base64'),
-          }),
-        },
-      );
-      const evidence = readStepDeviation(JSON.parse(raw), request);
+      const assess = (requestedProtection: number[]) =>
+        execFileSync(
+          process.env.CAD_CONTROL_PYTHON!,
+          [path.join(root, 'scripts/fem-mesher/deviation_study.py')],
+          {
+            encoding: 'utf8',
+            input: JSON.stringify({
+              ...request,
+              requestedProtection,
+              before: Buffer.from(steps[0]!).toString('base64'),
+              after: Buffer.from(steps[1]!).toString('base64'),
+            }),
+          },
+        );
+      const evidence = readStepDeviation(JSON.parse(assess([])), request);
       if (t === 4) {
         expect(evidence.sectionBound).toMatchObject({ axis: 1, upperExactMm: '1/2', upperMm: 0.5 });
         expect(evidence.sectionBound!.pairs).toHaveLength(15);
@@ -136,6 +140,61 @@ describe.skipIf(!available)('the bracket example on the kernel (#305)', () => {
             request,
           ),
         ).toThrow();
+        const requestedProtection = [8, 14];
+        const editable = [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 15];
+        const policy = {
+          ...request,
+          requestedProtection,
+          edits: [{ id: 'rib', before: editable, after: editable }],
+        };
+        const report = JSON.parse(assess(requestedProtection));
+        const plan = stepTransfer(
+          report,
+          policy,
+          { kind: 'fixed', id: 'mount', dofs: 'xyz', faces: [14] },
+          {
+            kind: 'cases',
+            id: 'tip',
+            faces: [8],
+            cases: [{ id: 'pull', label: 'pull', force: [500, 0, 0], moment: [0, 0, 0] }],
+          },
+        );
+        expect(plan.review.evidence.forward?.intervalExactMm).toEqual(['1/2', '1/2']);
+        expect(plan.review.evidence.reverse?.intervalExactMm).toEqual(['1/2', '1/2']);
+        if (process.env.FEM_STEP_SERVICE) {
+          const solve = (data: unknown): StepAnswer =>
+            JSON.parse(
+              execFileSync('python3', ['study-step.py'], {
+                cwd: path.join(root, 'scripts/fem-mesher'),
+                input: JSON.stringify(data),
+                encoding: 'utf8',
+              }),
+            );
+          for (const side of ['before', 'after'] as const) {
+            const stage = plan.stage(side);
+            const { hash, actions, placement } = stage;
+            const args = {
+              ...stepStageSettings(0),
+              size: 4,
+              minSize: 2.4,
+              hash,
+              actions,
+              placement,
+              material: {
+                model: 'linear-elastic-isotropic',
+                youngsModulus: 68900,
+                poissonsRatio: 0.33,
+                density: 2.7e-9,
+              },
+              bytes: Buffer.from(steps[side === 'before' ? 0 : 1]!).toString('base64'),
+            };
+            const answer = solve(args);
+            expect(stage.check(answer, args.tolerance)[0]!.reaction[0]).toBeCloseTo(-500, 5);
+            const wrong = JSON.parse(JSON.stringify(args));
+            wrong.actions[0].boundaries[0].circles[0][3] += 0.01;
+            expect(() => solve(wrong)).toThrow(/STEP circle mismatch/);
+          }
+        }
         // Unchanged seven-edge side profiles, both bores and the two-hole base.
         expect(evidence.localPairs).toEqual(
           expect.arrayContaining([
@@ -160,7 +219,7 @@ describe.skipIf(!available)('the bracket example on the kernel (#305)', () => {
       });
       expect(() => reanalysisDeviation(evidence, inputs.after, inputs.before)).toThrow();
     },
-    120000,
+    240000,
   );
 
   /**

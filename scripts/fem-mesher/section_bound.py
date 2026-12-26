@@ -127,3 +127,116 @@ def section_bound(before, after):
         except (ValueError, RuntimeError, KeyError, ArithmeticError, TypeError):
             continue
     return None
+
+
+def enclosure(face):
+    """Control points of straight trims and circumscribed squares of arcs.
+    Only straight generators between circular end trims on cylinders."""
+    points = [tuple(map(Q, v.toTuple())) for v in face.Vertices()]
+    arcs = []
+    for edge in face.Edges():
+        if edge.geomType() == "LINE":
+            continue
+        require(edge.geomType() == "CIRCLE")
+        circle = edge._geomAdaptor().Circle()
+        normal = circle.Axis().Direction().Coord()
+        require(sum(v != 0 for v in normal) == 1)
+        center = tuple(map(Q, circle.Location().Coord()))
+        radius = Q(circle.Radius())
+        arcs.append((normal, center, radius))
+        from itertools import product
+
+        points.extend(
+            product(
+                *[
+                    (c,) if n else (c - radius, c + radius)
+                    for c, n in zip(center, normal)
+                ]
+            )
+        )
+    if face.geomType() == "CYLINDER":
+        require(len(arcs) == 2)
+        cyl = BRepAdaptor_Surface(face.wrapped).Cylinder()
+        for normal, c, r in arcs:
+            require(
+                r == cyl.Radius()
+                and tuple(map(abs, normal))
+                == tuple(map(abs, cyl.Axis().Direction().Coord()))
+            )
+            require(
+                all(n or a == b for n, a, b in zip(normal, c, cyl.Location().Coord()))
+            )
+    elif face.geomType() != "PLANE":
+        raise ValueError("unknown carrier")
+    return points
+
+
+def separated(point, points, distance):
+    # Axis and diagonal separating planes. No numerical nearest-point search.
+    from itertools import product
+
+    for n in product((-1, 0, 1), repeat=3):
+        norm = sum(x * x for x in n)
+        if norm:
+            gap = min(sum(x * (a - b) for x, a, b in zip(n, point, q)) for q in points)
+            if gap > 0 and gap**2 >= norm * distance**2:
+                return True
+    return False
+
+
+def tight_direction(src, dst, bound, name):
+    k = bound["axis"]
+    a, b = [i for i in range(3) if i != k]
+    distance = Q(bound["upperExactMm"])
+    targets = [enclosure(f) for f in dst]
+    cells = []
+    witness = None
+    for i, f in enumerate(src, 1):
+        box = [(min(col), max(col)) for col in zip(*enclosure(f))]
+        cells.append(
+            dict(
+                face=i,
+                boxExactMm=[[str(x), str(y)] for x, y in box],
+                upperMm=bound["upperMm"],
+            )
+        )
+        if witness or f.geomType() != "PLANE" or box[k][0] != box[k][1]:
+            continue
+        # Intersect a section plane with a scan line missing all arc boxes and
+        # vertices. The first pair of crossings brackets an interior point.
+        t = sum(box[b]) / 2
+        crossings = []
+        for edge in f.Edges():
+            if edge.geomType() == "CIRCLE":
+                c = edge._geomAdaptor().Circle()
+                if abs(Q(c.Location().Coord()[b]) - t) <= Q(c.Radius()):
+                    break
+                continue
+            u, v = [tuple(map(Q, q.toTuple())) for q in edge.Vertices()]
+            if t in (u[b], v[b]):
+                break
+            if min(u[b], v[b]) < t < max(u[b], v[b]):
+                crossings.append(u[a] + (v[a] - u[a]) * (t - u[b]) / (v[b] - u[b]))
+        else:
+            if len(crossings) != 2 or crossings[0] == crossings[1]:
+                continue
+            p = [None] * 3
+            p[a], p[b], p[k] = sum(crossings) / 2, t, box[k][0]
+            if all(separated(p, points, distance) for points in targets):
+                witness = dict(face=i, pointExactMm=list(map(str, p)))
+    require(witness)
+    source, target = ("before", "after") if name == "forward" else ("after", "before")
+    return dict(
+        direction=name,
+        source=source,
+        target=target,
+        lowerWitness=witness,
+        intervalExactMm=[str(distance)] * 2,
+        lowerMm=outward(distance, False),
+        upperMm=outward(distance, True),
+        coveredCells=len(src),
+        splits=0,
+        resolved=cells,
+        unresolved=[],
+        reason=None,
+    )

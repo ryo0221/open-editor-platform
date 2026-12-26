@@ -378,7 +378,26 @@ def run(request, root, audit=False):
     def check_boundary(tag, proof):
         require(m.getType(2, tag) == "Plane", "planar boundary required")
         edges = []
+        circles = []
         for dim, edge in m.getBoundary([(2, tag)], oriented=False):
+            if m.getType(dim, edge) == "Circle":
+                lo, hi = m.getParametrizationBounds(dim, edge)
+                require(lo[0] == 0 and hi[0] == 2*np.pi and not m.getBoundary([(dim,edge)]),
+                        "full circular edge required")
+                # Restricted to an axial STEP seam. Recover the centre from
+                # the radial direction and tangent, not an approximate COM.
+                start = m.getValue(dim, edge, [0])
+                tangent = m.getDerivative(dim, edge, [0])
+                radial = np.cross(tangent, proof["normal"])
+                require(np.count_nonzero(radial) == 1, "non-axial circle seam")
+                axis = np.argmax(abs(radial))
+                opposite = m.getValue(dim, edge, [np.pi])
+                if opposite[axis] > start[axis]:
+                    radial[axis] = -abs(radial[axis])
+                else:
+                    radial[axis] = abs(radial[axis])
+                circles.append([*(start-radial), abs(radial[axis])])
+                continue
             require(m.getType(dim, edge) == "Line", "straight edge required")
             edges.append(
                 sorted(
@@ -386,6 +405,7 @@ def run(request, root, audit=False):
                     for d, v in m.getBoundary([(dim, edge)], oriented=False)
                 )
             )
+        require(sorted(circles) == proof.get("circles", []), "STEP circle mismatch")
         require(sorted(edges) == proof["edges"], "STEP boundary mismatch")
         require(
             m.getNormal(tag, [0, 0]).tolist() == proof["normal"],
