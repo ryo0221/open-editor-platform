@@ -72,7 +72,7 @@ function changedParts(kept: Partial<StageContext> | undefined, now: StageContext
 }
 
 /** The versions the STEP service answers with; without all of them nothing is reused. */
-export function solverVersions(answer: unknown) {
+export function solverVersions(answer: unknown, source: 'control' | 'pair' = 'control') {
   const v = answer as Record<'cad' | 'solver', Record<string, unknown>> & {
     programs?: unknown;
     model?: unknown;
@@ -82,7 +82,10 @@ export function solverVersions(answer: unknown) {
   if (
     !named(['cadquery'], v?.cad) ||
     !named(['ngsolve', 'gmsh'], v?.solver) ||
-    !named(['programs', 'model'], v)
+    !named(['programs'], v) ||
+    (source === 'control'
+      ? !named(['model'], v)
+      : !named(['cadquery-ocp'], v.cad) || v.model !== undefined)
   )
     throw Error('解析器の版を確認できません');
   return { cad: v.cad, solver: v.solver, programs: v.programs, model: v.model };

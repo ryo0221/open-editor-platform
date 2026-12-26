@@ -177,3 +177,54 @@ class Deviation(unittest.TestCase):
         self.check("skew", 0, 0, 10, "held", 0)
         r = self.check("skew", 0, 0, 0, "within", 1)
         self.assertEqual(r["forward"]["splits"], 1)
+
+
+class SplitPerimeterTests(unittest.TestCase):
+    def test_solid_pairs(self):
+        from test_pair_study import fixtures as solid_pairs
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            solid_pairs(root)
+            for name, protected, kind, distance in (
+                ("prism", [1, 6], "split", "0"),
+                ("shoulder", [1, 10], "same", "1"),
+            ):
+                with self.subTest(name=name):
+                    report = assess(
+                        root / (name + ".step"),
+                        root / (name + "After.step"),
+                        protected=protected,
+                        accuracy_mm="0.01",
+                        tolerance_mm=distance,
+                        budget=500,
+                    )
+                    self.assertEqual(report["status"], "within")
+                    self.assertEqual(
+                        [m["kind"] for m in report["regions"]["matches"]], [kind, kind]
+                    )
+                    for key in ("forward", "reverse"):
+                        self.assertEqual(report[key]["intervalExactMm"], [distance] * 2)
+                        self.assertFalse(report[key]["unresolved"])
+
+    def test_notch_cannot_be_filled_by_bounding_box(self):
+        from step_deviation import rectangle
+
+        wire = cq.Wire.makePolygon(
+            [
+                (x, y, 0)
+                for x, y in [
+                    (0, 0),
+                    (5, 0),
+                    (5, 5),
+                    (3, 5),
+                    (3, 4),
+                    (2, 4),
+                    (2, 5),
+                    (0, 5),
+                ]
+            ],
+            close=True,
+        )
+        with self.assertRaisesRegex(ValueError, "non rectangular perimeter"):
+            rectangle(cq.Face.makeFromWires(wire), 1)

@@ -1,3 +1,4 @@
+import { solverVersions } from './step-series-store';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   stepShapeHash,
@@ -159,7 +160,15 @@ function Evidence({ r, close }: { r: Report; close: () => void }) {
     </HistoryView>
   );
 }
-export function DeviationPanel({ post }: { post: NonNullable<SimulationRunner['cadControl']> }) {
+export function DeviationPanel({
+  post,
+  conditions,
+}: {
+  conditions?: (before: string) => ReturnType<NonNullable<SimulationRunner['stepConditions']>> & {
+    strength: import('./independent').Allowables;
+  };
+  post: NonNullable<SimulationRunner['cadControl']>;
+}) {
   const [files, filesSet] = useState<(File | undefined)[]>([]);
   const [fields, edit] = useState({
     toleranceMm: '0.5',
@@ -167,6 +176,7 @@ export function DeviationPanel({ post }: { post: NonNullable<SimulationRunner['c
     budget: '300',
     ids: '',
   });
+  const [receipt, record] = useState<object>();
   const [report, show] = useState<Report>();
   const [open, toggle] = useState(false);
   const [message, say] = useState('');
@@ -176,6 +186,7 @@ export function DeviationPanel({ post }: { post: NonNullable<SimulationRunner['c
     request.current?.abort();
     request.current = undefined;
     show(undefined);
+    record(undefined);
     toggle(false);
     say('');
   };
@@ -197,26 +208,76 @@ export function DeviationPanel({ post }: { post: NonNullable<SimulationRunner['c
     Number(fields.accuracyMm) > 0 &&
     /^\d+$/.test(fields.budget) &&
     Number(fields.budget) <= 5000;
-  async function start() {
-    if (!valid || request.current) return;
+  async function start(pair = false) {
+    if (!files[0] || !files[1] || (!pair && !valid) || request.current) return;
     clear();
     const controller = new AbortController();
     request.current = controller;
-    say('双方向を計算中');
+    say(pair ? '独立再解析の入力を確認中' : '双方向を計算中');
     try {
       const [a, b] = await Promise.all(files.map((f) => stepFile(f!, 4400000)));
+      if (controller.signal.aborted) return;
+      const inputs = { before: stepShapeHash(a.bytes), after: stepShapeHash(b.bytes) };
+      const payload = { inputs, before: a.encoded, after: b.encoded };
+      if (pair && conditions) {
+        let editor;
+        try {
+          editor = conditions(inputs.before);
+        } catch (e) {
+          say('判定保留 · ' + (e instanceof Error ? e.message : '解析条件を確認してください'));
+          return;
+        }
+        const data = (await post('pair', { ...payload, editor }, controller.signal)) as {
+          status: string;
+          reason?: string;
+          side?: string;
+          inputs?: typeof inputs;
+          versions?: object;
+          unit?: string;
+          solids?: Record<string, { faceCount: number; volumeMm3: number }>;
+        };
+        if (controller.signal.aborted) return;
+        if (data.status === 'held') {
+          say('判定保留 · ' + [data.side, data.reason].filter(Boolean).join(' '));
+          return;
+        }
+        if (
+          data.status !== 'loaded' ||
+          data.unit !== 'mm' ||
+          !data.versions ||
+          data.inputs?.before !== inputs.before ||
+          data.inputs.after !== inputs.after ||
+          !data.solids
+        )
+          throw Error();
+        const versions = solverVersions(data.versions, 'pair');
+        for (const shape of [data.solids.before, data.solids.after]) {
+          if (
+            !Number.isSafeInteger(shape.faceCount) ||
+            shape.faceCount <= 0 ||
+            !(shape.volumeMm3 > 0) ||
+            !Number.isFinite(shape.volumeMm3)
+          )
+            throw Error();
+        }
+        record({ ...data, versions, editor });
+        say(
+          '読込確認 · ' +
+            data.solids.before.faceCount +
+            '面 → ' +
+            data.solids.after.faceCount +
+            '面（mm）· 条件転送・求解は未実施',
+        );
+        return;
+      }
       const expected = {
-        inputs: { before: stepShapeHash(a.bytes), after: stepShapeHash(b.bytes) },
+        inputs,
         accuracyMm: fields.accuracyMm,
         toleranceMm: fields.toleranceMm,
         budgetPerDirection: Number(fields.budget),
         requestedProtection: ids,
       };
-      const response = await post(
-        'deviation',
-        { ...expected, before: a.encoded, after: b.encoded },
-        controller.signal,
-      );
+      const response = await post('deviation', { ...expected, ...payload }, controller.signal);
       if (controller.signal.aborted) return;
       const r = readStepDeviation(response, expected) as Report;
       show(r);
@@ -230,14 +291,16 @@ export function DeviationPanel({ post }: { post: NonNullable<SimulationRunner['c
   }
   const [url, link] = useState('');
   useEffect(() => {
-    if (!report) {
+    if (!report && !receipt) {
       link('');
       return;
     }
-    const u = URL.createObjectURL(new Blob([JSON.stringify(report)], { type: 'application/json' }));
+    const u = URL.createObjectURL(
+      new Blob([JSON.stringify(report ?? receipt)], { type: 'application/json' }),
+    );
     link(u);
     return () => URL.revokeObjectURL(u);
-  }, [report]);
+  }, [report, receipt]);
   return (
     <details className="step-deviation">
       <summary>STEP面偏差の比較</summary>
@@ -278,11 +341,25 @@ export function DeviationPanel({ post }: { post: NonNullable<SimulationRunner['c
           />
         </label>
       ))}
-      <p>面番号は1からカンマ区切り。指定外の面は変更可能ですが、全体公差は適用されます。</p>
-      <button type="button" disabled={!valid || !!request.current} onClick={start}>
+      <p>面番号は1からカンマ区切り。単独の偏差比較では指定外の面にも全体公差を適用します。</p>
+      <button type="button" disabled={!valid || !!request.current} onClick={() => start()}>
         双方向の偏差を検証
       </button>
+      {conditions && (
+        <button
+          type="button"
+          disabled={!files[0] || !files[1] || !!request.current}
+          onClick={() => start(true)}
+        >
+          現在の解析条件と2つのSTEPを送信して読込確認
+        </button>
+      )}
       <div role="status">{message}</div>
+      {receipt && (
+        <a href={url} download="step-pair.json">
+          独立再解析の入力JSON
+        </a>
+      )}
       {report && (
         <section data-testid="deviation-result">
           <strong>{summary(report)}</strong>

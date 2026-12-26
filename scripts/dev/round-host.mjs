@@ -14,7 +14,7 @@ const versionScript = fileURLToPath(new URL('../fem-mesher/solver_versions.py', 
 const programs = fileURLToPath(new URL('../fem-mesher/', import.meta.url));
 
 /** What a STEP study is solved with: both Python environments, our programs and the CAD model. */
-async function solverVersions(runSolver) {
+async function solverVersions(runSolver, control = true) {
   const ask = (python) =>
     new Promise((ok, fail) => {
       const child = runSolver(python, [versionScript], { timeout: 20000 }, (err, stdout) => {
@@ -35,13 +35,13 @@ async function solverVersions(runSolver) {
   const [cad, solver, model] = await Promise.all([
     ask(process.env.CAD_CONTROL_PYTHON || 'python3'),
     ask(process.env.CAD_GRADED_PYTHON || 'python3'),
-    readFile(join(process.env.CAD_CONTROL_DIR, 'cad.json')),
+    control ? readFile(join(process.env.CAD_CONTROL_DIR, 'cad.json')) : null,
   ]);
   return {
     cad,
     solver,
     programs: hash.digest('hex'),
-    model: createHash('sha256').update(model).digest('hex'),
+    ...(model && { model: createHash('sha256').update(model).digest('hex') }),
   };
 }
 
@@ -49,7 +49,7 @@ export function roundingHost(runSolver = execFile) {
   const pages = surfacePages();
   let active = 0;
   const handle = async (req, res, live = false) => {
-    const inspection = live === 'wall' || live === 'deviation';
+    const inspection = ['wall', 'deviation', 'pair'].includes(live);
     const control = live === 'interface';
     const audit = live === 'audit';
     const variant = live === 'variant';
@@ -98,6 +98,13 @@ export function roundingHost(runSolver = execFile) {
       }
       const bulk = live === 'step' && request?.assembly?.bulkPhase;
       const sweep = bulk?.sweepMesh || bulk?.sweepSeries;
+      const versions = live === 'pair' ? await solverVersions(runSolver, false) : null;
+      if (
+        versions &&
+        (!versions.cad['cadquery-ocp'] || !versions.solver.ngsolve || !versions.solver.gmsh)
+      )
+        return fail(422, 'STEP解析環境の版を確認できません');
+      if (versions && (active >= 2 || res.destroyed)) return fail(429, '別の計算が実行中です');
       const child = runSolver(
         variant || inspection || !live
           ? process.env.CAD_CONTROL_PYTHON || 'python3'
@@ -110,16 +117,7 @@ export function roundingHost(runSolver = execFile) {
               '--stdin',
             ]
           : inspection
-            ? [
-                fileURLToPath(
-                  new URL(
-                    live === 'wall'
-                      ? '../fem-mesher/wall_study.py'
-                      : '../fem-mesher/deviation_study.py',
-                    import.meta.url,
-                  ),
-                ),
-              ]
+            ? [fileURLToPath(new URL(`../fem-mesher/${live}_study.py`, import.meta.url))]
             : variant
               ? [fileURLToPath(new URL('../fem-mesher/cad-variant.py', import.meta.url))]
               : audit
@@ -136,6 +134,7 @@ export function roundingHost(runSolver = execFile) {
             return fail(422, 'STEP、独立メッシュまたはNGSolveの計算を確認してください');
           if (err) return fail(422, 'CadQuery の環境、形状または計算上限を確認してください');
           try {
+            if (versions) return res.end(JSON.stringify({ ...JSON.parse(stdout), versions }));
             res.end(request?.displaySurface ? pages.prepare(stdout) : stdout);
           } catch {
             return fail(422, '表示データの取得失敗');
@@ -160,7 +159,7 @@ export function roundingHost(runSolver = execFile) {
     if (process.env.FEM_STEP_SERVICE === '1')
       server.middlewares.use('/__step-study', (req, res) => handle(req, res, 'step'));
     if (process.env.FEM_STEP_SERVICE === '1' && process.env.CAD_CONTROL_PYTHON)
-      for (const path of ['wall', 'deviation'])
+      for (const path of ['wall', 'deviation', 'pair'])
         server.middlewares.use('/__cad-' + path, (req, res) => handle(req, res, path));
     if (process.env.CAD_CONTROL_DIR && process.env.FEM_STEP_SERVICE === '1') {
       for (const path of ['audit', 'variant', 'versions'])

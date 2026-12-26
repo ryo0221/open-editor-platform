@@ -341,3 +341,15 @@ npx playwright test simulation-playground -g "NGSolve edited SIMP independent an
 荷重条件の試験は、GmshとNGSolveの環境で `python scripts/fem-mesher/test_load_cases.py` を実行する。
 
 `packages/simulation/src/step-series.fixture.json` は、上の表の解析応答から面の標本を除いたもの（5荷重）。
+
+## #458 段階1の入力確認（#459）
+
+対象基点は main cb1895a。独立再解析パネルの「STEP面偏差の比較」で変更前に編集中の単一ボディの原本、変更後に候補のSTEPを指定する。「現在の解析条件と2つのSTEPを送信して読込確認」は開発Hostに原本2件、配置、選択中の材料・強度と境界条件を送る。各原本は4.4 MB以下。条件変更やファイル差し替えで確認結果を消す。JSONに原本データは含まないので再現には同じSHA-256の2ファイルが必要。
+
+- 入力確認の loaded は双方の単位がmmで単一の有効な立体を読めたという意味に限定する。面対応・境界条件の転送・求解・安全性は未評価。ここから推薦や採用へ進めない。面積と重心は元の条件を表す手掛かりであり、転送の証明には使えない。
+- 既存の stepSource、stepActions、SimulationMaterial、Allowables、STEPファイル変換と inputs、配置・単位検査、solverVersions を利用する。汎用入力は CAD_CONTROL_DIR を読まない。基準専用の型に架空の変種を追加しない。変更方針と対応根拠は次段で DeviationRequest と StepDeviation に関連付ける。段キャッシュは step-series-store の stageContext と resultStore を利用する予定。今回の入力JSONは再利用可能な計算結果ではない。
+- cad-variant.py と control_inputs.py の6面、bar.step、bar.npy、材料、620 N、端面中心・面積は基準専用。stepControlInput、stepSeriesVariants、既定の4段、X端保護の感度試験も汎用入力には流用しない。step_correspondence.py の同一パラメータ変位上界と #443 の幾何偏差は別の量なので維持する。
+
+### 再現
+
+CAD環境で scripts/fem-mesher/test_pair_study.py に新しい出力ディレクトリを渡す。FEM_STEP_SERVICE=1、CAD_CONTROL_PYTHON と求解用Pythonを設定し、CAD_CONTROL_DIR を外して開発Hostを起動する。CAD_PAIR_DIR に生成先を指定し Playwright の generic STEP pair を両画面で実行する。別途、基準経路のみ従来の CAD_CONTROL_DIR を設定して cad-variant.py で reference、shrink30、balanced の生成と対応を確認する。
