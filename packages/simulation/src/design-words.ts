@@ -72,7 +72,9 @@ export const stopLabels: Record<StopReason, string> = {
   'generation-limit': '世代数の上限に達しました。',
   'evaluation-limit': '評価回数の上限に達しました。',
   duplicate: '提案が3回続けて受け付けられませんでした（重複・範囲外・形式違反）。',
-  'no-improvement': '2世代続けて改善がありませんでした。',
+  'no-improvement': '検証済みの結果で、2世代続けて改善がありませんでした。',
+  'not-verified':
+    '結果を確かめられない案が3世代続きました（メッシュの段で値が合わない、または解析できない）。',
   cancelled: '中止しました。',
   'proposer-unavailable':
     '提案器が使えないか、提案がありませんでした。ほかの提案器には切り替えていません。',

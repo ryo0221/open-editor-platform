@@ -257,3 +257,62 @@ test('design AI Host: the Claude connection asks for the schema and takes only a
   await assert.rejects(connection.complete(request), { code: 'refusal' });
   await assert.rejects(connection.complete(request), { code: 'max_tokens' });
 });
+
+test('tells the model why a generation is held or has no result, and nothing else of it', () => {
+  const request = designAiRequest('propose', {
+    ...proposeInput,
+    generations: [
+      ...proposeInput.generations,
+      {
+        id: 'G1',
+        parent: 'G0',
+        values: [7.25],
+        state: 'held',
+        hold: {
+          reasons: ['convergence: max-von-mises changed 2.87% (limit 2%)', 'x'.repeat(500), 7],
+          convergence: [
+            { metric: 'max-von-mises', change: 0.0287, tolerance: 0.02, extra: 'dropped' },
+            { metric: 'max-displacement', change: 'bad', tolerance: 0.02 },
+            { metric: 'no-tolerance' },
+          ],
+          reference: { 'max-von-mises': 83.6, note: 'dropped' },
+          secret: 'dropped',
+        },
+      },
+      {
+        id: 'G2',
+        parent: 'G0',
+        values: [9],
+        state: 'failed',
+        failure: { status: 'solve-failed', reasons: ['mesh-quality'], secret: 'dropped' },
+      },
+    ],
+  });
+  assert.equal(request.ok, true);
+  const told = JSON.parse(request.user).generations;
+  assert.deepEqual(told[1], {
+    id: 'G1',
+    parent: 'G0',
+    values: [7.25],
+    state: 'held',
+    hold: {
+      reasons: ['convergence: max-von-mises changed 2.87% (limit 2%)'],
+      convergence: [
+        { metric: 'max-von-mises', change: 0.0287, tolerance: 0.02 },
+        { metric: 'max-displacement', change: null, tolerance: 0.02 },
+      ],
+      reference: { 'max-von-mises': 83.6 },
+    },
+  });
+  assert.deepEqual(told[2], {
+    id: 'G2',
+    parent: 'G0',
+    values: [9],
+    state: 'failed',
+    failure: { status: 'solve-failed', reasons: ['mesh-quality'] },
+  });
+  assert.equal(request.user.includes('dropped'), false);
+  // The system text names the fields it is given and has no dimensions of any example in it.
+  assert.match(request.system, /hold\.convergence/);
+  assert.match(request.system, /failure\.status/);
+});
