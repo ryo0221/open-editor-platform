@@ -1112,17 +1112,6 @@
       "count": 1
     }
   },
-  "apps/playground/src/geo/geo-source-envelope.ts": {
-    "quality/complexity-20": {
-      "count": 1
-    },
-    "quality/double-cast": {
-      "count": 1
-    },
-    "quality/function-100-lines": {
-      "count": 1
-    }
-  },
   "apps/playground/src/geo/geo-source-profile.ts": {
     "quality/complexity-20": {
       "count": 1

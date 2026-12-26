@@ -1,44 +1,9 @@
 {
   "version": 1,
   "suppressions": {
-    "apps/animation-reference/src/react-registration.ts": {
-      "exports": {
-        "ANIMATION_REACT_NATIVE_BYTES": {}
-      }
-    },
     "apps/artifact-host/src/creative/browser.tsx": {
       "cycles": {
         "apps/artifact-host/src/creative/browser.tsx → apps/artifact-host/src/creative/workspace/browser.tsx": {}
-      }
-    },
-    "apps/artifact-host/src/creative/character-source.tsx": {
-      "types": {
-        "CharacterField": {}
-      }
-    },
-    "apps/artifact-host/src/creative/generation.ts": {
-      "exports": {
-        "creativeFrameHasImages": {}
-      }
-    },
-    "apps/artifact-host/src/creative/setting-source.tsx": {
-      "exports": {
-        "SettingSourceError": {},
-        "isSettingSource": {},
-        "settingFields": {}
-      },
-      "types": {
-        "SettingFieldId": {}
-      }
-    },
-    "apps/artifact-host/src/creative/timeline/analysis-exception-view.tsx": {
-      "exports": {
-        "diagnosticExceptionInput": {}
-      }
-    },
-    "apps/artifact-host/src/creative/timeline/projection.ts": {
-      "types": {
-        "TimelineRefState": {}
       }
     },
     "apps/artifact-host/src/creative/workspace/map-locations.ts": {
@@ -48,7 +13,6 @@
     },
     "apps/extension-reference/package.json": {
       "dependencies": {
-        "@editor-platform/video-core": {},
         "@editor-platform/video-metadata": {}
       }
     },
@@ -60,46 +24,6 @@
     "apps/playground/src/cad/resources.ts": {
       "cycles": {
         "apps/playground/src/cad/resources.ts → apps/playground/src/character/parts.ts": {}
-      }
-    },
-    "apps/playground/src/character/starter.ts": {
-      "files": {
-        "apps/playground/src/character/starter.ts": {}
-      }
-    },
-    "apps/playground/src/construction/source.ts": {
-      "exports": {
-        "newConstructionSchedule": {}
-      }
-    },
-    "apps/playground/src/drawing/sources.ts": {
-      "exports": {
-        "drawingImportsGeometry": {}
-      }
-    },
-    "apps/playground/src/geo/geo-source-envelope.ts": {
-      "exports": {
-        "checkedSourceEnvelope": {}
-      }
-    },
-    "apps/playground/src/model.ts": {
-      "exports": {
-        "cadKernelProfile": {},
-        "isCadDocument": {}
-      }
-    },
-    "package.json": {
-      "dependencies": {
-        "prosemirror-commands": {},
-        "prosemirror-keymap": {},
-        "prosemirror-schema-list": {},
-        "prosemirror-tables": {},
-        "prosemirror-view": {}
-      }
-    },
-    "packages/animation-player/package.json": {
-      "dependencies": {
-        "@editor-platform/editor-core": {}
       }
     },
     "packages/artifact-kinds/src/display.ts": {
@@ -122,30 +46,9 @@
         "packages/cad-core/src/make-part.ts → packages/cad-core/src/operations.ts": {}
       }
     },
-    "packages/cad-core/src/validation.ts": {
-      "types": {
-        "ParameterValues": {}
-      }
-    },
     "packages/cad-kernel-occt/src/evaluator.ts": {
       "cycles": {
         "packages/cad-kernel-occt/src/evaluator.ts → packages/cad-kernel-occt/src/step-pmi-write.ts": {}
-      }
-    },
-    "packages/cad/src/assembly-panel.tsx": {
-      "exports": {
-        "editedPlacement": {},
-        "placementFields": {}
-      }
-    },
-    "packages/cad/src/assembly-view.ts": {
-      "types": {
-        "ViewportPartInstance": {}
-      }
-    },
-    "packages/collaboration-office/package.json": {
-      "dependencies": {
-        "@editor-platform/geo-core": {}
       }
     },
     "packages/construction-core/src/site.ts": {
@@ -177,11 +80,6 @@
         "packages/editor-host/src/index.ts → packages/editor-host/src/proposal.ts": {}
       }
     },
-    "packages/extension-animation-adapter/package.json": {
-      "dependencies": {
-        "@editor-platform/animation-player": {}
-      }
-    },
     "packages/geo-core/src/background.ts": {
       "cycles": {
         "packages/geo-core/src/background.ts → packages/geo-core/src/validation.ts → packages/geo-core/src/workspace-validation.ts": {}
@@ -190,19 +88,6 @@
     "packages/geo-core/src/validation.ts": {
       "cycles": {
         "packages/geo-core/src/validation.ts → packages/geo-core/src/workspace-validation.ts": {}
-      }
-    },
-    "packages/office-import-ui/package.json": {
-      "dependencies": {
-        "@editor-platform/template-ui": {}
-      }
-    },
-    "packages/pcb-core/src/geometry.ts": {
-      "exports": {
-        "lineIntersection": {},
-        "loopInside": {},
-        "polygonInside": {},
-        "polygonSimple": {}
       }
     },
     "packages/pcb-core/src/nets.ts": {
@@ -220,16 +105,6 @@
         "packages/reuse-core/src/contracts.ts → packages/reuse-core/src/retained-styles.ts → packages/reuse-core/src/tokens.ts": {}
       }
     },
-    "packages/review-surfaces/src/review.tsx": {
-      "exports": {
-        "Highlight": {}
-      }
-    },
-    "packages/simulation/src/design-chart.ts": {
-      "exports": {
-        "verdictMarks": {}
-      }
-    },
     "packages/simulation/src/load-case-series.ts": {
       "types": {
         "ShapeStanding": {}
@@ -243,11 +118,6 @@
     "packages/slide/src/model.ts": {
       "cycles": {
         "packages/slide/src/model.ts → packages/slide/src/motion-commands.ts": {}
-      }
-    },
-    "packages/structured-graph/src/view-toolbar.tsx": {
-      "exports": {
-        "GraphViewControls": {}
       }
     },
     "packages/templates/src/apply.ts": {
