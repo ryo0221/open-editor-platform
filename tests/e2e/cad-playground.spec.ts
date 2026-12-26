@@ -3797,11 +3797,7 @@ test('WM5b: open the SK-01 watch, recall 分解 and 組立, clear of interferenc
   expect((await content()).joints).toEqual(watch.assembly.joints);
 });
 
-// #18: a form-to-form motion with a camera path, made and scrubbed in the editor, saved in the
-// document and recorded to MP4 with progress; a longer recording is stopped part way.
-test('#18 a form-to-form motion with a camera path exports to video', async ({ page }) => {
-  test.skip(test.info().project.name !== 'desktop', 'desktop flow');
-  test.setTimeout(600_000);
+async function openMotionArm(page: Page) {
   await page.goto('/');
   await create(page, 'cad');
   await ready(page);
@@ -3820,6 +3816,46 @@ test('#18 a form-to-form motion with a camera path exports to video', async ({ p
   await expect(page.getByLabel('Artifact name')).toHaveValue('Arm');
   await ready(page);
   await expect(page.getByTestId('cad-parts-progress')).toHaveCount(0, { timeout: 300_000 });
+  return arm;
+}
+
+test('CAD motion exports at the selected frame rate without editing the assembly', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== 'desktop', 'desktop video export');
+  test.setTimeout(600_000);
+  await openMotionArm(page);
+  const motions = page.getByTestId('cad-motions');
+  await motions.getByRole('button', { name: 'New motion' }).click();
+  const editor = motions.getByRole('group', { name: 'Motion editor' });
+  await editor.getByLabel('Motion name').fill('Rates');
+  await editor.getByLabel('Step 1 seconds').fill('0.2');
+  await editor.getByRole('button', { name: 'Save motion' }).click();
+  const saved = (await nativeArtifact(page)).draft.content;
+  const rate = motions.getByLabel('Video frame rate', { exact: true });
+  await expect(rate).toHaveValue('30');
+  // #34 includes the closing pose, even when the end falls between video frames.
+  for (const [fps, count] of [[24, 6], [60, 13], [30, 7]]) {
+    await rate.selectOption(String(fps));
+    const download = page.waitForEvent('download', { timeout: 300_000 });
+    await motions
+      .getByRole('group', { name: 'Motion Rates' })
+      .getByRole('button', { name: 'Export video' })
+      .click();
+    const file = await download;
+    await file.saveAs(info.outputPath('motion-' + fps + '.mp4'));
+    expect((await readFile((await file.path())!)).subarray(4, 8).toString()).toBe('ftyp');
+    await expect(page.getByTestId('cad-motion-note')).toContainText('（' + count + 'フレーム）');
+  }
+  expect((await nativeArtifact(page)).draft.content).toEqual(saved);
+});
+
+// #18: a form-to-form motion with a camera path, made and scrubbed in the editor, saved in the
+// document and recorded to MP4 with progress; a longer recording is stopped part way.
+test('#18 a form-to-form motion with a camera path exports to video', async ({ page }) => {
+  test.skip(test.info().project.name !== 'desktop', 'desktop flow');
+  test.setTimeout(600_000);
+  const arm = await openMotionArm(page);
   const motions = page.getByTestId('cad-motions');
   await motions.getByRole('button', { name: 'New motion' }).click();
   const editor = motions.getByRole('group', { name: 'Motion editor' });

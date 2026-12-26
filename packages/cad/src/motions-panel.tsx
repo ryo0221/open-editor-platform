@@ -24,7 +24,7 @@ import type { CadAssembly } from './assembly';
 import type { CadSnapshot } from './controller';
 import type { CadViewport } from './viewport';
 
-const fps = 30;
+const frameRates = [24, 30, 60] as const;
 const easingLabel: Record<CadMotionEasing, string> = {
   linear: 'Linear',
   easeInOut: 'Ease in and out',
@@ -61,6 +61,7 @@ export function MotionsSection({
   const [timeMs, setTimeMs] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [note, setNote] = useState('');
+  const [fps, setFps] = useState<(typeof frameRates)[number]>(30);
   const [size, setSize] = useState<string>(videoSizes[0].label);
   const [recording, setRecording] = useState<{ done: number; total: number }>();
   const stop = useRef<AbortController>(undefined);
@@ -201,7 +202,7 @@ export function MotionsSection({
     const total = motionDurationMs(m);
     // The last tick reaches the end even when the length is not a whole number of frames: the
     // destination pose (and a mount switched there) is always in the video (Codex on #34).
-    const ticks = Array.from({ length: Math.ceil((total / 1000) * fps - 1e-9) + 1 }, (_, i) => i);
+    const ticks = Array.from({ length: Math.ceil((total * fps) / 1000) + 1 }, (_, i) => i);
     const ctl = new AbortController();
     stop.current = ctl;
     setPlaying(false);
@@ -483,6 +484,24 @@ export function MotionsSection({
         </div>
       )}
       <div className="cad-row">
+        <label>
+          Frame rate
+          <select
+            aria-label="Video frame rate"
+            value={fps}
+            disabled={!!recording}
+            onChange={(e) => {
+              const rate = frameRates.find((value) => String(value) === e.target.value);
+              if (rate) setFps(rate);
+            }}
+          >
+            {frameRates.map((rate) => (
+              <option key={rate} value={rate}>
+                {rate} fps
+              </option>
+            ))}
+          </select>
+        </label>
         <label>
           Video size
           <select
