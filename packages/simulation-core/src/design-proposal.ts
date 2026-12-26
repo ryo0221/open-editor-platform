@@ -196,7 +196,9 @@ export function validateProposal(
   if (!parent || !current) reasons.add('no-parent');
 
   const values = parent ? [...parent.values] : [];
-  const why: Record<string, string> = {};
+  // The CAD's own IDs: `toString` and `__proto__` are some, which a plain object holds already or
+  // does not keep (#408).
+  const why = new Map<string, string>();
   if (!Array.isArray(raw.changes) || !raw.changes.length) reasons.add('malformed');
   else
     for (const change of raw.changes as unknown[]) {
@@ -219,10 +221,12 @@ export function validateProposal(
       if (index < 0) continue;
       const variable = record.variables[index]!;
       if (change.to < variable.min || change.to > variable.max) reasons.add('out-of-range');
-      if (variable.parameterId in why) reasons.add('malformed');
+      if (why.has(variable.parameterId)) reasons.add('malformed');
       values[index] = change.to;
-      why[variable.parameterId] =
-        typeof change.reason === 'string' ? change.reason.slice(0, textLimit) : '';
+      why.set(
+        variable.parameterId,
+        typeof change.reason === 'string' ? change.reason.slice(0, textLimit) : '',
+      );
     }
 
   const unmet: string[] = [];
@@ -264,7 +268,7 @@ export function validateProposal(
     proposal: {
       parent: parent.id,
       values,
-      reasons: why,
+      reasons: Object.fromEntries(why),
       unmet,
       rationale: typeof raw.rationale === 'string' ? raw.rationale.slice(0, textLimit) : '',
       predicted,
