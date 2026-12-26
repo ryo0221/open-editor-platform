@@ -378,6 +378,32 @@ def rational_trim(p, u, v):
     mults = [p.Multiplicity(i) for i in range(1, p.NbKnots() + 1)]
     if len(knots) > 1025 or p.Degree() > 25:
         raise ValueError("trim curve budget")
+    # OCCT evaluates a clamped linear p-curve by its end polynomial
+    # when an edge range straddles the first or last knot. Preserve the
+    # actual parameter range, without snapping either UV endpoint.
+    if (
+        p.Degree() == 1
+        and not p.IsPeriodic()
+        and len(knots) == 2
+        and mults == [2, 2]
+        and len(controls) == 2
+        and controls[0][-1] == controls[1][-1]
+        and knots[0] < knots[1]
+        and u < v
+        and u < knots[1]
+        and v > knots[0]
+        and (u < knots[0] or v > knots[1])
+    ):
+        if max(knots[0] - u, v - knots[1]) > TRIM_JOIN_UV:
+            raise ValueError("linear trim range")
+        yield [
+            tuple(
+                x + (y - x) * (t - knots[0]) / (knots[1] - knots[0])
+                for x, y in zip(*controls)
+            )
+            for t in (u, v)
+        ]
+        return
     end = u
     for a, b, coefs in span_bases(
         len(controls), p.Degree(), knots, mults, p.IsPeriodic()
@@ -638,8 +664,19 @@ def cycle_consensus(uses, budget=4096):
             for group in support.values()
         ):
             return None
+        # Keep the correlations between connectors. An independent
+        # Cartesian product could invent walks that never close.
+        alternatives = tuple(
+            tuple(
+                (ordered[i][1][0], ordered[j][0][0])
+                for i, j in zip(path, path[1:] + path[:1])
+                if ordered[i][1][0] != ordered[j][0][0]
+            )
+            for path in solutions
+        )
         for edge in joins:
             edge.support = support[edge[0]]
+            edge.alternatives = alternatives
     return joins, len(solutions)
 
 
@@ -696,6 +733,35 @@ def successor_joins(ordered):
     return result
 
 
+def common_repair_side(uv, alternatives):
+    """Prove winding equality off all possible local connector repairs.
+
+    Two walks use the same original arcs. Their symmetric difference
+    consists of closed connector chains. Its parity is constant on a
+    connected UV box disjoint from all local repair envelopes.
+    """
+    l, r, b, t = uv
+    x, y = (Q(l) + Q(r)) / 2, (Q(b) + Q(t)) / 2
+    parities = set()
+    h = TRIM_JOIN_UV
+    for walk in alternatives:
+        odd = False
+        for (u, v), (s, w) in walk:
+            if not (
+                r < min(u, s) - h
+                or l > max(u, s) + h
+                or t < min(v, w) - h
+                or b > max(v, w) + h
+            ):
+                return False
+            if (v > y) != (w > y) and x < u + (s - u) * (y - v) / (w - v):
+                odd = not odd
+        parities.add(odd)
+        if len(parities) > 1:
+            return False
+    return len(parities) == 1
+
+
 def guarded_trim(curves, periods, joins, *, verified_wire=False):
     test = trim_hulls(curves + joins, verified_wire=verified_wire)
     if not joins:
@@ -715,7 +781,19 @@ def guarded_trim(curves, periods, joins, *, verified_wire=False):
 
     def clear(uv):
         l, r, b, t = uv
-        return all(r < x or l > y or t < u or b > v for (x, y), (u, v) in guards)
+        checked = set()
+        for pair, ((x, y), (u, v)) in zip(joins, guards):
+            if r < x or l > y or t < u or b > v:
+                continue
+            alternatives = getattr(pair, "alternatives", None)
+            if not alternatives:
+                return False
+            if id(alternatives) in checked:
+                continue
+            checked.add(id(alternatives))
+            if not common_repair_side(uv, alternatives):
+                return False
+        return True
 
     def outside(uv):
         return clear(uv) and test(uv)
@@ -1987,6 +2065,7 @@ def certify(
     intersections = 0
     nearest_budget = [50000]
     cover_budget = [24000]
+    gap_budget = [16000]
     covers = []
     early_budget = [40000]
     sections = []
@@ -2204,6 +2283,15 @@ def certify(
             sections.append(trace)
             nearest += 1
             return
+        if regular and a.depth >= 24 and gap_budget[0] > 0:
+            from wall_family import adaptive_gap
+
+            t = adaptive_gap(patches, a.box, b.box, gap_budget)
+            if t is not None:
+                covers.append([a.face, b.face])
+                sections.append([str(t)])
+                nearest += 1
+                return
         if a.depth >= 24:
             raise ValueError(f"unresolved faces {a.face}, {b.face}")
         if a is b:
@@ -2704,7 +2792,9 @@ def rectangles(face, face_id, grid, axes_frame=None):
             y = (y0 + y1) / 2
             if sum((a[v] > y) != (b[v] > y) and a[u] > x for a, b in edges) % 2:
                 net = [[point(s, t) for t in (y0, y1)] for s in (x0, x1)]
-                result.append(Patch(net, face_id, reverse))
+                rect = Patch(net, face_id, reverse)
+                rect.retained_rectangle = True
+                result.append(rect)
     if not result:
         raise ValueError("empty trim")
     return result

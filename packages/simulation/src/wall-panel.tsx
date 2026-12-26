@@ -11,11 +11,14 @@ type ChordCheck = {
     face: number;
     method?: string;
     parameterOpen?: string[];
+    sectionInterval?: string[];
+    sectionMultiplicity?: number;
     roots?: { interval: string[]; multiplicity: number }[];
     reason?: string;
   }[];
 };
 type WallResult = {
+  exactWitness?: { faces: number[]; displayShortfallMm: number; displayPointsMm: number[][] };
   chordCheck?: ChordCheck;
   preview?: Geometry;
   status: 'conditional' | 'thin-sample' | 'allowance-not-met' | 'unresolved';
@@ -62,7 +65,13 @@ function wallSummary(report: WallResult, minimum: number) {
     report.conditionalLowerMm === minimum;
   const thin = report.status === 'thin-sample';
 
-  const label = certified ? '○ 条件付き保証域' : thin ? '× 肉厚不足の標本' : '△ 未保証';
+  const label = certified
+    ? '○ 条件付き保証域'
+    : thin
+      ? report.exactWitness
+        ? '× 読込後の形状で肉厚不足'
+        : '× 肉厚不足の標本'
+      : '△ 未保証';
   const color = certified ? '#009781' : '#8a99ae';
 
   return {
@@ -73,16 +82,27 @@ function wallSummary(report: WallResult, minimum: number) {
     stepHash: report.stepHash,
     lower: certified ? minimum : undefined,
     sample: report.measuredUpperMm,
-    faces: report.samples?.shortest?.faces,
+    faces: report.exactWitness?.faces ?? report.samples?.shortest?.faces,
     reason: report.unresolved.join(' / '),
   };
+}
+function Witness({ report }: { report: WallResult }) {
+  const witness = report.exactWitness;
+  if (!witness) return null;
+  return (
+    <p>
+      読込後の二進座標での不足量 約 {witness.displayShortfallMm.toExponential(3)} mm（面{' '}
+      {witness.faces.join(' / ')}
+      ）。元の十進設計値や製造品の不足は判定していません。厳密な分数はJSONに記録しています。
+    </p>
+  );
 }
 function WallView({ report, minimum }: { report: WallResult; minimum: number }) {
   const [visible, show] = useState(false);
   const solid = report.preview;
   if (!solid) return <p>形状表示用の外皮が未取得です</p>;
   const { certified, thin, label, color } = wallSummary(report, minimum);
-  const points = report.samples?.shortest?.pointsMm;
+  const points = report.exactWitness?.displayPointsMm ?? report.samples?.shortest?.pointsMm;
   return (
     <>
       <button type="button" onClick={() => show(true)}>
@@ -110,7 +130,7 @@ function WallView({ report, minimum }: { report: WallResult; minimum: number }) 
                     values: [0, 0],
                     classes: [
                       {
-                        label: '最短標本の両端',
+                        label: report.exactWitness ? '不足を証明した線分の両端' : '最短標本の両端',
                         color: thin ? [0.95, 0.02, 0.03] : [0.96, 0.43, 0.04],
                       },
                     ],
@@ -124,7 +144,11 @@ function WallView({ report, minimum }: { report: WallResult; minimum: number }) 
             必要厚さ {Number(report.requiredStepMm.toPrecision(10))} mm · 実測標本{' '}
             {report.measuredUpperMm?.toPrecision(5) ?? '未取得'} mm
           </p>
-          <p>対象面 {report.samples?.shortest?.faces.join(' / ') ?? '不明'}</p>
+          <Witness report={report} />
+          <p>
+            対象面{' '}
+            {(report.exactWitness?.faces ?? report.samples?.shortest?.faces)?.join(' / ') ?? '不明'}
+          </p>
           <p>{report.unresolved.join(' / ')}</p>
         </HistoryView>
       )}
@@ -356,6 +380,7 @@ export function WallPanel({
           {result.conversionCheck?.mode === 'exact-trimmed-brep' && (
             <p>参照STEPとトリム付き面・有向辺・頂点の対応が一致</p>
           )}
+          <Witness report={result} />
           <p>STEP上の必要厚さ {result.requiredStepMm} mm</p>
           <p>
             {result.status === 'conditional' &&
@@ -458,6 +483,13 @@ export function WallPanel({
                       {a.parameterOpen
                         ? '交点パラメータ t ∈ (' + a.parameterOpen.join(', ') + ')'
                         : a.reason}
+                      {a.sectionInterval && (
+                        <small>
+                          {' '}
+                          曲面断面の共通因子 {a.sectionMultiplicity}重根 [
+                          {a.sectionInterval.join(', ')}]
+                        </small>
+                      )}
                       {a.roots?.map((r, k) => (
                         <small key={k}>
                           {' '}

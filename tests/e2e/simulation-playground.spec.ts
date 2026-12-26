@@ -7755,6 +7755,7 @@ for (const [name, lower, upper] of [
   ['curved293', 0.25, 0.25001],
   ['high293', 1.99, 2.01],
   ['warp293', 1.99, 2.01],
+  ['shift293', 1.99, 2.01],
   ['split293', 0.62499, 0.62501],
 ] as const) {
   test('trimmed wall assessment ' + name, async ({ page }) => {
@@ -7786,17 +7787,30 @@ for (const [name, lower, upper] of [
       await view.getByText('線分群と曲面の接触を調べる（任意）').click();
       await view.getByLabel('端点Aの範囲 (mm)').fill('1 2 0 5 3 0');
       await view.getByLabel('端点Bの範囲 (mm)').fill('13 5 0 17 6 0');
+    } else if (name === 'shift293') {
+      await view.getByText('線分群と曲面の接触を調べる（任意）').click();
+      await view.getByLabel('端点Aの範囲 (mm)').fill('1 2 0 2 3 0');
+      await view.getByLabel('端点Bの範囲 (mm)').fill('7 5 0 9 6 0');
     } else if (name === 'curved293') {
       await view.getByText('線分群と曲面の接触を調べる（任意）').click();
     }
-    const levels = affine
-      ? [0.24999, lower, upper]
-      : name === 'split293'
-        ? [lower, 0.625, upper]
-        : [lower, upper];
+    const levels =
+      name === 'curved293'
+        ? [0.24997, 0.24998, 0.24999, lower, upper]
+        : affine
+          ? [0.24999, lower, upper]
+          : name === 'split293'
+            ? [lower, 0.625, upper]
+            : [lower, upper];
     for (const value of levels) {
-      const held = name === 'split293' && value === 0.625;
-      if (name === 'curved293') {
+      const binaryShortfall = name === 'split293' && value === 0.625;
+      const gap = name === 'curved293' && value < 0.24999;
+      if (gap) {
+        const [y, z] = value === 0.24997 ? [1, 1] : [-2, -3.5];
+        const end = (x: number) => [x, y, z, x, y, z].join(' ');
+        await view.getByLabel('端点Aの範囲 (mm)').fill(end(-8));
+        await view.getByLabel('端点Bの範囲 (mm)').fill(end(8));
+      } else if (name === 'curved293') {
         const [a, b] =
           value < lower ? [-3.96, -3.8] : value === lower ? [-3.75, -3.25] : [-4, -3.75];
         const span = (z: number) => [-2.55, -4.5, z, -2.45, -4.5, z].join(' ');
@@ -7809,7 +7823,11 @@ for (const [name, lower, upper] of [
       await expect(view.getByText('肉厚検査完了')).toBeVisible();
       const url = await view.getByText('肉厚検査JSON').getAttribute('href');
       const data = JSON.parse(decodeURIComponent(url!.split(',')[1]!));
-      if (name === 'curved293') {
+      if (gap) {
+        const parameter = value === 0.24997 ? '27/128' : '11/32';
+        expect(data.chordCheck.side).toMatchObject({ status: 'exterior', parameter });
+        await expect(view).toContainText('指定線分群は全て材料外を通過 · t = ' + parameter);
+      } else if (name === 'curved293') {
         const expected = value < lower ? 'material' : value === lower ? 'exterior' : 'unresolved';
         expect(data.chordCheck.side.status).toBe(expected);
         await expect(view).toContainText(
@@ -7825,7 +7843,11 @@ for (const [name, lower, upper] of [
       await view.getByText('肉厚保証域を3Dで確認').click();
       const wall = page.getByRole('dialog', { name: '肉厚検査' });
       await expect(wall).toContainText(
-        held ? '△ 未保証' : value <= lower ? '○ 条件付き保証域' : '× 肉厚不足の標本',
+        binaryShortfall
+          ? '× 読込後の形状で肉厚不足'
+          : value <= lower
+            ? '○ 条件付き保証域'
+            : '× 肉厚不足の標本',
       );
       await expect(wall.locator('canvas')).toBeVisible();
       await expect
@@ -7834,12 +7856,19 @@ for (const [name, lower, upper] of [
       await page.screenshot({
         path: test
           .info()
-          .outputPath(held ? 'held.png' : value <= lower ? 'certified.png' : 'thin.png'),
+          .outputPath(
+            binaryShortfall ? 'binaryShortfall.png' : value <= lower ? 'certified.png' : 'thin.png',
+          ),
       });
       await page.keyboard.press('Escape');
       await expect(wall).toHaveCount(0);
-      if (held) {
-        expect(data.status).toBe('unresolved');
+      if (binaryShortfall) {
+        expect(data.status).toBe('thin-sample');
+        expect(data.exactWitness.scope).toBe('imported-binary');
+        const [n, d] = data.exactWitness.lengthMm.split('/').map(BigInt);
+        expect(n * 8n).toBeLessThan(d * 5n);
+        expect(data.exactWitness.displayShortfallMm).toBeGreaterThan(0);
+        await expect(view).toContainText('読込後の二進座標での不足量');
         expect(data.conditionalLowerMm).toBeNull();
         expect(data.proof.complete).toBe(false);
         expect(data.proof.stoppedAt).toHaveLength(2);
@@ -7862,6 +7891,12 @@ for (const [name, lower, upper] of [
         } else if (name === 'split293') {
           expect(data.proof.exteriorSections).toContainEqual(['3/8', '1/2', '5/8']);
           await expect(view).toContainText('t=3/8、t=1/2、t=5/8');
+        } else if (name === 'shift293') {
+          expect(data.chordCheck.proven).toBe(true);
+          expect(data.chordCheck.attempts).toContainEqual(
+            expect.objectContaining({ sectionMultiplicity: 8, sectionInterval: ['1/3', '1/3'] }),
+          );
+          await expect(view).toContainText('曲面断面の共通因子 8重根 [1/3, 1/3]');
         } else if (name === 'warp293') {
           expect(data.chordCheck.proven).toBe(true);
           expect(data.chordCheck.attempts).toContainEqual(

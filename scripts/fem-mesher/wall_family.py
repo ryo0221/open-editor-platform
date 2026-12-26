@@ -184,6 +184,55 @@ def swept_graph(p, a, b):
                     return result
 
 
+def plane_sections(rows, corners):
+    """Isolate whole isocurves in the plane of a non-collinear chord family.
+
+    All cross-direction homogeneous coefficients must vanish at the
+    same parameter. Isolate the exact GCD, then enclose the full strip
+    to prove the trim and endpoint signs even at irrational roots.
+    """
+    from wall_certificate import power_coefficients, trim_interval
+
+    try:
+        import sympy as sp
+    except ImportError:
+        return
+    origin = corners[0]
+    diffs = [tuple(x - y for x, y in zip(pt, origin)) for pt in corners]
+    d = diffs[-1]
+    for v in diffs:
+        n = [d[i] * v[j] - d[j] * v[i] for i, j in ((1, 2), (2, 0), (0, 1))]
+        if any(n):
+            break
+    if not any(n) or any(sum(x * y for x, y in zip(v, n)) for v in diffs):
+        return
+    axis = max(range(3), key=lambda k: abs(n[k]))
+    z = sp.Symbol("z")
+    g = sp.Poly(0, z, domain=sp.QQ)
+    for row in rows:
+        offsets = [
+            sum(n[k] * (Q(q[k]) - origin[k] * Q(q[3])) for k in range(3)) for q in row
+        ]
+        g = g.gcd(
+            sp.Poly.from_list(list(power_coefficients(offsets))[::-1], z, domain=sp.QQ)
+        )
+        if g.degree() == 0:
+            return
+    if g.is_zero:
+        return
+    for (lo, hi), m in g.intervals(eps=sp.Rational(1, 10**16))[:16]:
+        lo, hi = Q(lo), Q(hi)
+        if not 0 < lo <= hi < 1:
+            continue
+        if lo == hi:
+            lines = [[trim_interval(row, Q(0), lo)[-1] for row in rows]]
+        else:
+            lines = list(zip(*(trim_interval(row, lo, hi) for row in rows)))
+        yield lo, hi, lines, [axis], dict(
+            sectionInterval=[str(lo), str(hi)], sectionMultiplicity=int(m)
+        )
+
+
 def retained_slice(p, a, b):
     """Certify an open hit by a rational isocurve without solving for its roots.
 
@@ -224,16 +273,26 @@ def retained_slice(p, a, b):
         rows = p.net if flip else list(zip(*p.net))
         if len(rows[0]) > 96:
             continue
-        for h in (Q(1, 2), Q(1, 4), Q(3, 4)):
-            line = [trim_interval(row, Q(0), h)[-1] for row in rows]
-            if any(q[3] <= 0 for q in line):
+
+        def candidates():
+            for h in (Q(1, 2), Q(1, 4), Q(3, 4)):
+                line = [trim_interval(row, Q(0), h)[-1] for row in rows]
+                yield h, h, [line], projection_axes(line), {}
+            yield from plane_sections(rows, corners)
+
+        for lo, hi, lines, axes, details in candidates():
+            if any(q[3] <= 0 for line in lines for q in line):
                 continue
-            for level in projection_axes(line):
+            for level in axes:
                 i, j = [k for k in range(3) if k != level]
                 for pad in (Q(0), Q(1, 128), Q(1, 8)):
-                    curve = trim_interval(line, pad, 1 - pad)
+                    curves = [trim_interval(line, pad, 1 - pad) for line in lines]
                     if not any(
-                        all(s[k][1] * q[3] < q[k] < t[k][0] * q[3] for q in curve)
+                        all(
+                            s[k][1] * q[3] < q[k] < t[k][0] * q[3]
+                            for curve in curves
+                            for q in curve
+                        )
                         for k in (i, j)
                         for s, t in ((a, b), (b, a))
                     ):
@@ -246,12 +305,15 @@ def retained_slice(p, a, b):
                             for r, s, u, v in product(a[i], a[j], b[i], b[j])
                         ]
 
-                    left, right = signs(curve[0]), signs(curve[-1])
+                    left, right = (
+                        [s for curve in curves for s in signs(curve[idx])]
+                        for idx in (0, -1)
+                    )
                     if not (
                         max(left) <= 0 <= min(right) or max(right) <= 0 <= min(left)
                     ):
                         continue
-                    spans = [(h, h), (pad, 1 - pad)]
+                    spans = [(lo, hi), (pad, 1 - pad)]
                     if flip:
                         spans.reverse()
                     uv = tuple(
@@ -263,6 +325,7 @@ def retained_slice(p, a, b):
                         return dict(
                             proven=True,
                             method="retained-isocurve",
+                            **details,
                             face=p.face,
                             uvRegions=[list(map(str, uv))],
                             parameterOpen=["0", "1"],
@@ -498,7 +561,38 @@ def rational_anchor(p):
         return tuple(x / sums[3] for x in sums[:3])
 
 
-def section_side(patches, a, b, budget=12000):
+def rectangle_point(p, box):
+    """A point on an exact, entirely retained, possibly sheared rectangle."""
+
+    def dot(u, v):
+        return sum(s * r for s, r in zip(u, v))
+
+    o = p.net[0][0][:3]
+    x, y = [[s - r for s, r in zip(q, o)] for q in (p.net[1][0], p.net[0][1])]
+    xx, yy, xy = dot(x, x), dot(y, y), dot(x, y)
+    det = xx * yy - xy * xy
+    if det <= 0:
+        return None
+    c = [(l + r) / 2 - t for (l, r), t in zip(box, o)]
+    u = max(Q(0), min(Q(1), (dot(c, x) * yy - dot(c, y) * xy) / det))
+    v = max(Q(0), min(Q(1), (dot(c, y) * xx - dot(c, x) * xy) / det))
+    return tuple(r + u * s + v * w for r, s, w in zip(o, x, y))
+
+
+def adaptive_gap(patches, a, b, remaining):
+    """Certify an exterior section in a gap missed by fixed stations.
+
+    For each possible boundary-free interval, try its midpoint. An actual
+    point on a retained face bounds the distance to the nearest boundary,
+    often much more tightly than the distance to a chord endpoint.
+    """
+    result = section_side(patches, a, b, adaptive_budget=remaining)
+    if result["status"] == "exterior":
+        return Q(result["parameter"])
+    return None
+
+
+def section_side(patches, a, b, budget=12000, *, adaptive_budget=None):
     """Certify a whole chord envelope in material or a shared exterior slice.
 
     A projected point on a retained plane gives a distance upper bound.
@@ -508,12 +602,18 @@ def section_side(patches, a, b, budget=12000):
     from itertools import product
     import cadquery as cq
     from OCP.BRep import BRep_Tool
-    from wall_certificate import exterior_box, uv_exclusion
+    from wall_certificate import exterior_box, uv_exclusion, clear_parameters
 
     def dot(a, b):
         return sum(u * v for u, v in zip(a, b))
 
     planes = []
+    # For global exclusions require exact agreement with a planar
+    # enclosure used in the opposing-pair proof.
+    ranges = {}
+    if adaptive_budget is not None:
+        for p in patches:
+            ranges.setdefault(p.face, []).append(p.box)
     for face_id, face in enumerate(cq.Shape.cast(patches.solid).Faces(), 1):
         geom = BRep_Tool.Surface_s(face.wrapped)
         if geom.DynamicType().Name() != "Geom_Plane":
@@ -523,6 +623,13 @@ def section_side(patches, a, b, budget=12000):
             tuple(map(Q, v.Coord()))
             for v in (pos.Location(), pos.XDirection(), pos.YDirection())
         ]
+        if adaptive_budget is not None:
+            if not any(
+                x[i] == y[i] == 0
+                and all(row[i] == (o[i], o[i]) for row in ranges[face_id])
+                for i in range(3)
+            ):
+                continue
         xx, xy, yy = dot(x, x), dot(x, y), dot(y, y)
         det = xx * yy - xy * xy
         if not det:
@@ -532,12 +639,25 @@ def section_side(patches, a, b, budget=12000):
             tuple((xx * v - xy * u) / det for u, v in zip(x, y)),
         ]
         planes.append((face_id, face, o, x, y, dual))
-    remaining = [budget]
+    remaining = [budget] if adaptive_budget is None else adaptive_budget
     trims = {}
     anchors = {}
 
     def bound(box):
         rows = []
+        best = None
+        for p in patches:
+            if getattr(p, "retained_rectangle", False):
+                remaining[0] -= 1
+                if remaining[0] < 0:
+                    return None
+                pt = rectangle_point(p, box)
+                if pt is not None:
+                    hi = sum(
+                        max((x - z) ** 2 for x in span) for span, z in zip(box, pt)
+                    )
+                    if best is None or hi < best[0]:
+                        best = hi, p.face
         for face_id, face, o, x, y, dual in planes:
             if remaining[0] <= 0:
                 return None
@@ -551,6 +671,8 @@ def section_side(patches, a, b, budget=12000):
             us, vs, ds = zip(*values)
             rows.append((max(ds), face_id, face, (min(us), max(us), min(vs), max(vs))))
         for d, index, face, uv in sorted(rows):
+            if best and best[0] <= d:
+                return best
             if index not in trims:
                 trims[index] = uv_exclusion(face)
             test = trims[index]
@@ -558,7 +680,6 @@ def section_side(patches, a, b, budget=12000):
                 return d, index
         # No planar projection. An arbitrary retained rational surface
         # point still bounds the nearest distance from every box point.
-        best = None
         for i, p in enumerate(patches):
             if remaining[0] <= 0:
                 break
@@ -596,9 +717,17 @@ def section_side(patches, a, b, budget=12000):
         )
 
     hull = [(min(l, x), max(r, y)) for (l, r), (x, y) in zip(a, b)]
-    if check(hull, True, 2):
+    if adaptive_budget is None and check(hull, True, 2):
         return dict(status="material", scope="closed-envelope")
-    for t in (Q(1, 2), Q(1, 4), Q(3, 4)):
+
+    def stations():
+        if adaptive_budget is None:
+            yield from (Q(1, 2), Q(1, 4), Q(3, 4))
+        yield from clear_parameters(a, b, patches, remaining)
+
+    for t in stations():
+        if remaining[0] <= 0:
+            break
         box = [
             ((1 - t) * l + t * x, (1 - t) * r + t * y) for (l, r), (x, y) in zip(a, b)
         ]

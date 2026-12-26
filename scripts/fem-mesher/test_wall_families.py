@@ -41,21 +41,26 @@ def export_fixture(path, *, rounded=False):
     cq.exporters.export(body, str(path))
 
 
-def export_high(path, *, warped=False):
+def export_high(path, *, warped=False, shifted=False):
     # z is proportional to u(1-u)(2u-1)^16 v(1-v); all four edges are planar.
     from OCP.Geom import Geom_BezierSurface
     from OCP.TColgp import TColgp_Array2OfPnt
     from OCP.gp import gp_Pnt
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
 
-    grid = TColgp_Array2OfPnt(1, 19, 1, 9)
-    for i in range(19):
-        for j in range(9):
+    m, n = (10, 10) if shifted else (18, 8)
+    grid = TColgp_Array2OfPnt(1, m + 1, 1, n + 1)
+    for i in range(m + 1):
+        for j in range(n + 1):
             h = (-1) ** (i + 1) * i * (18 - i) * j * (8 - j) / 16384
             offset = j * (8 - j) / 32 if warped and 0 < i < 18 else 0
+            if shifted:
+                # u(1-u)(1-3u)^8 B_5^10(v), exact binary controls.
+                h = ((-2) ** (i - 1) * i * (10 - i) / 4096) if j == 5 and i else 0
+                offset = j * (10 - j) / 64 if 0 < i < 10 else 0
             grid.SetValue(i + 1, j + 1, gp_Pnt(i + offset, j, h))
     face = cq.Face(BRepBuilderAPI_MakeFace(Geom_BezierSurface(grid), 1e-8).Face())
-    stock = cq.Workplane().box(18, 8, 2, centered=False).translate((0, 0, -2))
+    stock = cq.Workplane().box(m, n, 2, centered=False).translate((0, 0, -2))
     solid = cq.Solid.makeSolid(
         cq.Shell.makeShell(stock.faces("not >Z").vals() + [face])
     )
@@ -85,6 +90,62 @@ def export_split(path):
 
 
 class Families(unittest.TestCase):
+    def test_different_repair_parity(self):
+        from wall_certificate import common_repair_side, TRIM_JOIN_UV as h
+
+        # Alternate matchings around a square give a closed difference
+        # surrounding the center. All connectors fit the repair tolerance.
+        pts = [
+            (i * h, j * h)
+            for i, j in (
+                [(x, -3) for x in range(-3, 3)]
+                + [(3, y) for y in range(-3, 3)]
+                + [(x, 3) for x in range(3, -3, -1)]
+                + [(-3, y) for y in range(3, -3, -1)]
+            )
+        ]
+        edges = list(zip(pts, pts[1:] + pts[:1]))
+        options = (edges[::2], edges[1::2])
+        self.assertFalse(common_repair_side((-h, h, -h, h), options))
+        self.assertTrue(common_repair_side((5 * h, 6 * h, 0, h), options))
+        self.assertFalse(common_repair_side((3 * h, 3 * h, 0, h), options))
+
+    def test_strict_binary_witness(self):
+        from wall_witness import cylinder_counterexample
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "split293.step"
+            export_split(path)
+            patches = load_step(path)
+            w = cylinder_counterexample(patches, 0.625)
+            self.assertLess(Q(w["lengthMm"]), Q(5, 8))
+            self.assertEqual(Q(w["shortfallMm"]) + Q(w["lengthMm"]), Q(5, 8))
+            self.assertLess(Q(w["shortfallMm"]), Q(1, 10**16))
+            self.assertLess(Q(w["normalDot"]), -Q(1, 2))
+            self.assertIsNone(cylinder_counterexample(patches, 0.62499))
+            self.assertIsNone(cylinder_counterexample(patches, 0.625, 0))
+            # An unverified cylindrical trim cannot supply a witness.
+            from unittest.mock import patch
+
+            with patch("wall_witness.uv_exclusion", return_value=None):
+                self.assertIsNone(cylinder_counterexample(patches, 0.625))
+
+    def test_shifted_step(self):
+        from wall_family import inspect
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "shift293.step"
+            export_high(path, shifted=True)
+            patches = load_step(path)
+            a, b = boxes([[1, 2, 0, 2, 3, 0], [7, 5, 0, 9, 6, 0]])
+            result = inspect(patches, a, b)
+            self.assertTrue(result["proven"])
+            self.assertEqual(result["attempts"][-1]["sectionInterval"], ["1/3", "1/3"])
+            self.assertEqual(result["attempts"][-1]["sectionMultiplicity"], 8)
+            for endpoint in (a, b):
+                endpoint[2] = (-Q(1, 10**12),) * 2
+            self.assertFalse(inspect(patches, a, b)["proven"])
+
     def test_multiple_cycles_share_only_forced_repairs(self):
         from wall_certificate import cycle_consensus, TRIM_JOIN_UV as h, guarded_trim
 
@@ -110,6 +171,8 @@ class Families(unittest.TestCase):
             self.assertEqual(sorted(len(j.support) for j in joins), [2, 6, 6, 6])
             test = guarded_trim(curves, (None, None), joins)
             self.assertTrue(test((-h / 2, -h / 2, 2 * h, 2 * h)))
+            # Inside the old component guard, outside each actual repair.
+            self.assertTrue(test((Q(0), Q(0), 34 * h / 10, 34 * h / 10)))
             query = (h, h, h, h)
             self.assertFalse(test(query))
             self.assertFalse(test.inside(query))
@@ -393,7 +456,17 @@ class Families(unittest.TestCase):
             patches = load_step(path)
             solid = cq.Shape.cast(patches.solid)
             self.assertEqual(len(solid.Shells()), 4)
-            from wall_family import section_side
+            from wall_family import section_side, adaptive_gap
+
+            for y, z, t in ((1, 1, Q(27, 128)), (-2, Q(-7, 2), Q(11, 32))):
+                a, b = [[(Q(x), Q(x)), (Q(y), Q(y)), (Q(z), Q(z))] for x in (-8, 8)]
+                self.assertEqual(adaptive_gap(patches, a, b, [16000]), t)
+                self.assertIsNone(adaptive_gap(patches, a, b, [0]))
+                self.assertFalse(
+                    solid.isInside((float(16 * t - 8), float(y), float(z)))
+                )
+                for i in range(1, 8):
+                    self.assertTrue(solid.isInside((2 * i - 8, float(y), float(z))))
 
             def side_status(z, t, limit=12000):
                 a, b = boxes(

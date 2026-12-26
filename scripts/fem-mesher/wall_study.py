@@ -218,6 +218,14 @@ def study(path, request, budget=50000):
                             if hit["lengthMm"] < minimum
                             else "allowance-not-met"
                         )
+            if result["status"] == "unresolved" and proof.get("reason", "").startswith(
+                "unresolved faces"
+            ):
+                from wall_witness import cylinder_counterexample
+
+                witness = cylinder_counterexample(patches, minimum)
+                if witness:
+                    result.update(status="thin-sample", exactWitness=witness)
             result["unresolved"] = [
                 proof.get("reason", "unknown"),
                 "remaining surface pairs",
