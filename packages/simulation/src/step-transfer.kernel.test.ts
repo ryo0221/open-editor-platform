@@ -116,39 +116,46 @@ with tempfile.TemporaryDirectory() as folder:
             translation: [0, 8, 7],
           }),
         ).toThrow('placement');
-        const partial = stepTransfer(merge, merged, support, {
-          kind: 'pressure',
-          pressure: 2,
-          id: 'p',
-          faces: [6],
-        });
-        for (const [stage, area] of [
-          [partial.stage('before'), 24],
-          [partial.stage('after'), 24],
-          [rotated.stage('after'), 48],
+        const patch = { ...full, faces: [6] };
+        const partial = stepTransfer(merge, merged, support, patch);
+        const turned = stepTransfer(merge, merged, support, patch, undefined, flip);
+        const signal = new AbortController().signal;
+        const steel = {
+          model: 'linear-elastic-isotropic' as const,
+          youngsModulus: 210000,
+          poissonsRatio: 0,
+          density: 7.85e-9,
+        };
+        // Same destination STEP and level. Changing only the placement or
+        // pressure footprint must invalidate the previous solve.
+        for (const [candidate, side, area] of [
+          [partial, 'before', 24],
+          [partial, 'after', 24],
+          [turned, 'after', 24],
+          [rotated, 'after', 48],
         ] as const) {
-          const { hash, placement, actions } = stage;
-          const request = {
-            ...stepStageSettings(0),
-            hash,
-            placement,
-            actions,
-            material: {
-              model: 'linear-elastic-isotropic',
-              youngsModulus: 210000,
-              poissonsRatio: 0,
-              density: 7.85e-9,
-            },
-            bytes: bytes[stage.hash === merge.inputs.before ? 1 : 0],
-          };
-          const answer = JSON.parse(
-            execFileSync('python3', ['study-step.py'], {
-              cwd,
-              input: JSON.stringify(request),
-              encoding: 'utf8',
-            }),
+          const { rows, reused } = await pairStage(
+            candidate,
+            side,
+            0,
+            steel,
+            environment,
+            async (request) =>
+              JSON.parse(
+                execFileSync('python3', ['study-step.py'], {
+                  cwd,
+                  input: JSON.stringify({ ...request, bytes: bytes[side === 'before' ? 1 : 0] }),
+                  encoding: 'utf8',
+                }),
+              ),
+            signal,
+            storage(),
           );
-          const row = stage.check(answer, request.tolerance)[0]!;
+          expect(reused).toBe(false);
+          const row = rows[0]!;
+          expect(row.appliedMoment[1]).toBeCloseTo(-6 * area, 5);
+          const y = area === 24 ? merge.boundaries.before[6].signature[1] : 4;
+          expect(row.appliedMoment[2]).toBeCloseTo(2 * area * y, 5);
           expect(row.applied[0]).toBeCloseTo(-2 * area, 6);
           expect(row.reaction[0]).toBeCloseTo(2 * area, 6);
           expect(row.mapping[1]!.area).toBeCloseTo(area, 6);

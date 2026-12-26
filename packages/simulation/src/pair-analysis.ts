@@ -18,12 +18,14 @@ export async function solvePair(
   post: NonNullable<SimulationRunner['cadControl']>,
   signal: AbortSignal,
   progress: (s: string) => void,
+  destination = editor.placement,
 ) {
   const plan = editorTransfer(
     data,
     policy,
     editor,
     extra.map((e) => e.editor),
+    destination,
   );
   const ids = [id, ...extra.map((e) => e.id)];
   const stages = [];
@@ -71,5 +73,5 @@ export async function solvePair(
     );
     stages.push({ side, cases, ranking, levels: levels.map(({ rows: _rows, ...rest }) => rest) });
   }
-  return { stages, studyId: id, editor, extra, policy, versions };
+  return { stages, studyId: id, destination, editor, extra, policy, versions };
 }

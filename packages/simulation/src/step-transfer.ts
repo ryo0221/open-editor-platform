@@ -98,6 +98,66 @@ function checkSymmetry(
     );
   }
 }
+function movedPatch(
+  patch: { signature: number[]; normal: number[]; edges: number[][][] },
+  carrierNormal: number[],
+  placement: Pose,
+  destination: Pose,
+) {
+  // Keep the patch fixed in world space. Each permitted rotation is its own inverse.
+
+  const local = (v: number[]) => {
+    requireTransfer(
+      v.length === 3 && v.every((x) => Number.isSafeInteger(x) && Math.abs(x) <= 1e9),
+      'unsupported patch coordinates',
+    );
+    const w = world(placement, v);
+    return world(
+      destination,
+      w.map((x, i) => x - destination.translation[i]!),
+      true,
+    );
+  };
+  const edges = patch.edges.map((e) => e.map(local));
+  const normal = world(destination, world(placement, patch.normal, true), true);
+  requireTransfer(same(normal, carrierNormal), 'patch normal changed');
+  const signature = [...local(patch.signature.slice(0, 3)), patch.signature[3]!];
+  const lex = (a: number[], b: number[]) => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!;
+  for (const e of edges) e.sort(lex);
+  edges.sort((a, b) => lex(a[0]!, b[0]!) || lex(a[1]!, b[1]!));
+  return { ...patch, signature, edges, normal };
+}
+
+function transferredCases(load: Loading, normal: readonly number[], area: number) {
+  const cases: readonly LoadCase[] =
+    load.kind === 'pressure'
+      ? [
+          {
+            id: load.id,
+            label: load.id,
+            force: [
+              -normal[0]! * area * load.pressure,
+              -normal[1]! * area * load.pressure,
+              -normal[2]! * area * load.pressure,
+            ],
+            moment: [0, 0, 0],
+          },
+        ]
+      : load.cases;
+  requireTransfer(
+    cases.length &&
+      new Set(cases.map((c) => c.id)).size === cases.length &&
+      cases.every(
+        (c) =>
+          c.id &&
+          [c.force, c.moment].every((v) => v.length === 3 && v.every(Number.isFinite)) &&
+          Math.hypot(...c.force, ...c.moment) > 0,
+      ),
+    'invalid load cases',
+  );
+  return cases;
+}
+
 function transfer(
   review: ReturnType<typeof reviewStepChange>,
   fixed: Fixed,
@@ -189,38 +249,21 @@ function transfer(
   const support = group(fixed),
     loaded = group(load);
   if (canonicalJson(destination) !== canonicalJson(placement)) {
-    requireTransfer(!loaded.carrier, 'unsupported relative placement');
     checkSymmetry(review, placement, destination);
+    if (loaded.carrier) {
+      const moved = movedPatch(
+        loaded.before.boundaries[0]!,
+        loaded.carrier.normal,
+        placement,
+        destination,
+      );
+      loaded.after = { ...loaded.before, faces: [moved.signature], boundaries: [moved] };
+    }
   }
   const { area } = loaded.before;
   const normal = world(placement, loaded.before.normal, true);
   const centroid = world(placement, loaded.before.centroid);
-  const cases: readonly LoadCase[] =
-    load.kind === 'pressure'
-      ? [
-          {
-            id: load.id,
-            label: load.id,
-            force: [
-              -normal[0]! * area * load.pressure,
-              -normal[1]! * area * load.pressure,
-              -normal[2]! * area * load.pressure,
-            ],
-            moment: [0, 0, 0],
-          },
-        ]
-      : load.cases;
-  requireTransfer(
-    cases.length &&
-      new Set(cases.map((c) => c.id)).size === cases.length &&
-      cases.every(
-        (c) =>
-          c.id &&
-          [c.force, c.moment].every((v) => v.length === 3 && v.every(Number.isFinite)) &&
-          Math.hypot(...c.force, ...c.moment) > 0,
-      ),
-    'invalid load cases',
-  );
+  const cases = transferredCases(load, normal, area);
   return {
     review,
     cases,
@@ -304,6 +347,7 @@ export function editorTransfer(
   policy: ChangePolicy,
   editor: Editor,
   extra: readonly Editor[] = [],
+  destination: Pose = editor.placement,
 ) {
   const review = reviewStepChange(data, policy);
   const { evidence } = review;
@@ -371,5 +415,6 @@ export function editorTransfer(
           cases: [{ id: load.id, label: load.id, force: load.value, moment: [0, 0, 0] }, ...more],
         },
     editor.placement,
+    destination,
   );
 }
