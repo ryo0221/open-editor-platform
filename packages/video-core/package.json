@@ -5,6 +5,8 @@
   "type": "module",
   "exports": {
     "./testing/signal": "./src/webm/verification/signal.mjs",
+    "./pcm/codec-inputs": "./src/pcm/codec-inputs.mjs",
+    "./pcm/owners": "./src/pcm/owners.ts",
     ".": "./src/index.ts"
   },
   "dependencies": {
