@@ -10,6 +10,7 @@ import {
   designRecordFixtures,
   type DesignRecord,
   type ResolvedDesignInputs,
+  type ConvergenceJudgement,
 } from '@editor-platform/simulation-core';
 
 /**
@@ -73,7 +74,7 @@ export function DesignHistoryPanel({
    */
   decisions?: DesignDecisionPorts;
   /** #395: the version of the convergence judgement of the record's analysis. */
-  judgement?: 1 | 2;
+  judgement?: ConvergenceJudgement;
   /** The record's file and checks: shown in the comparison's last part. */
   records?: ReactNode;
 }) {

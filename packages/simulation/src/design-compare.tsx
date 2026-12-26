@@ -4,7 +4,15 @@
  * difference of the two chosen generations. Read-only: nothing here changes the record or a CAD
  * document, and every value shown is the record's, through `displayMeasure`.
  */
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import {
   compareGenerations,
   displayMeasure,
@@ -22,6 +30,7 @@ import {
   type MeasureName,
   type PlaybackEvent,
   type ResolvedDesignInputs,
+  type ConvergenceJudgement,
 } from '@editor-platform/simulation-core';
 import {
   axisLabels,
@@ -51,6 +60,7 @@ import { DesignReplay3D } from './design-replay-3d';
 import { DesignDecisions, type DesignDecisionPorts } from './design-decision';
 import { DesignReplay } from './design-replay';
 import type { GenerationViewSource } from './design-view';
+import { deltaText } from './design-summary';
 import { DesignVerdictSummary } from './design-verdict';
 import { awayProps, TabStrip } from './tabs';
 
@@ -67,12 +77,37 @@ const parts = (Object.keys(compareWords.part) as Part[]).map((id) => ({
 /** A screen too narrow for two shapes side by side starts with one 3D view. */
 const narrowScreen = () =>
   typeof matchMedia === 'function' && matchMedia('(max-width: 760px)').matches;
+/**
+ * #432: the shapes are seen whole before any scrolling. What stands above the first 3D view
+ * (the summary, whose height follows its words) is measured, and the room the screen has left
+ * under it is given to the styles as `--design-view-room`; the styles keep their own bounds.
+ */
+function useStageRoom() {
+  const stage = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = stage.current;
+    if (!el || typeof ResizeObserver !== 'function') return;
+    const measure = () => {
+      const view = el.querySelector<HTMLElement>('.simulation-viewport');
+      if (!view) return;
+      const top = view.getBoundingClientRect().top + window.scrollY;
+      el.style.setProperty('--design-view-room', `${Math.round(window.innerHeight - top)}px`);
+    };
+    // The summary, the controls and the captions are children of the stage: when any of them
+    // changes its height the view below it has another room.
+    const seen = new ResizeObserver(measure);
+    for (const child of el.children) seen.observe(child);
+    seen.observe(document.documentElement);
+    measure();
+    addEventListener('resize', measure);
+    return () => {
+      seen.disconnect();
+      removeEventListener('resize', measure);
+    };
+  });
+  return stage;
+}
 const charted: MeasureName[] = ['mass', 'max-displacement', 'yield-safety-factor'];
-const signed = (metric: MeasureName, delta: number | undefined) => {
-  if (delta === undefined) return '—';
-  const { text, unit } = displayMeasure(metric, Math.abs(delta));
-  return `${delta > 0 ? '+' : delta < 0 ? '−' : '±'}${text}${unit ? ` ${unit}` : ''}`;
-};
 /** A raw record value on a cell, for checking the screen against the record. */
 const raw = (value: number | null | undefined) =>
   value === null || value === undefined ? { 'data-missing': '' } : { 'data-value': String(value) };
@@ -109,7 +144,7 @@ export function DesignCompare({
    */
   decisions?: DesignDecisionPorts;
   /** #395: the version of the convergence judgement the record's analysis is judged by. */
-  judgement?: 1 | 2;
+  judgement?: ConvergenceJudgement;
   /** The Host's own parts about the record as a whole (its file, its checks): the last part. */
   records?: ReactNode;
   selection?: DesignCompareSelection;
@@ -210,6 +245,7 @@ export function DesignCompare({
   const faces = faceFocus?.generationId === selection.b ? faceFocus : undefined;
   const other = series[0].otherConditions;
   const { width: W, height: H, pad } = chartSize;
+  const stage = useStageRoom();
 
   return (
     <section
@@ -218,7 +254,7 @@ export function DesignCompare({
       data-wide={wide || undefined}
       data-part={part}
     >
-      <div className="design-compare-stage">
+      <div className="design-compare-stage" ref={stage}>
         <DesignVerdictSummary
           record={record}
           resolved={resolved}
@@ -409,6 +445,7 @@ export function DesignCompare({
               resolved={resolved}
               generationId={selection.b}
               ports={decisions}
+              judgement={judgement}
             />
           )}
         </div>
@@ -639,7 +676,7 @@ export function DesignCompare({
                                   {...raw(d)}
                                 >
                                   {measureLabels[c.metric]}{' '}
-                                  {d === undefined ? '—' : signed(c.metric, d)}
+                                  {d === undefined ? '—' : deltaText(c.metric, d)}
                                 </span>
                               );
                             })
@@ -691,7 +728,7 @@ export function DesignCompare({
                     <th scope="row">{measureTitle(m.metric)}</th>
                     <td {...raw(m.a)}>{displayMeasure(m.metric, m.a).text}</td>
                     <td {...raw(m.b)}>{displayMeasure(m.metric, m.b).text}</td>
-                    <td {...raw(m.delta)}>{signed(m.metric, m.delta)}</td>
+                    <td {...raw(m.delta)}>{deltaText(m.metric, m.delta)}</td>
                   </tr>
                 ))}
               </tbody>

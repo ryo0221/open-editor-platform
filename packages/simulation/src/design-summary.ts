@@ -19,6 +19,44 @@ import {
 
 /** How a verdict is coloured: held is told apart from not judged. */
 export type SummaryTone = 'pass' | 'fail' | 'hold' | 'none';
+/**
+ * What a difference to the compared generation means, read from the two verdicts the record
+ * holds and the side of the limit that passes; never from the sign of the difference alone.
+ * A requirement: reached, lost, nearer to or farther from its limit, more or less margin.
+ * The objective (mass, to be made small): `cost` is what meeting the requirements took, `gain`
+ * a saving that came with meeting them, `lighter` and `heavier` are between two passing
+ * generations, and the `unmet-` kinds are of a generation that does not pass.
+ */
+export type ChangeKind =
+  | 'reached'
+  | 'lost'
+  | 'nearer'
+  | 'farther'
+  | 'more-margin'
+  | 'less-margin'
+  | 'same'
+  | 'cost'
+  | 'gain'
+  | 'lighter'
+  | 'heavier'
+  | 'unmet-lighter'
+  | 'unmet-heavier';
+/** Whether a change is one to be glad of, one that was paid for something, or one to mind. */
+export const changeTone: Record<ChangeKind, 'good' | 'trade' | 'bad' | 'even'> = {
+  reached: 'good',
+  lost: 'bad',
+  nearer: 'good',
+  farther: 'bad',
+  'more-margin': 'good',
+  'less-margin': 'trade',
+  same: 'even',
+  cost: 'trade',
+  gain: 'good',
+  lighter: 'good',
+  heavier: 'trade',
+  'unmet-lighter': 'trade',
+  'unmet-heavier': 'bad',
+};
 export interface SummaryRow {
   key: string;
   metric: MeasureName;
@@ -32,6 +70,8 @@ export interface SummaryRow {
   /** The compared generation's value and the difference to it, when both are known. */
   from?: number;
   delta?: number;
+  /** What that difference means; absent where one of the two has no verdict to read. */
+  change?: ChangeKind;
   /** The proposer's prediction: not a result. */
   predicted?: number;
 }
@@ -39,6 +79,10 @@ export interface VerdictSummary {
   generationId: string;
   /** The generation the differences are taken to; absent when it is the same one. */
   baseId?: string;
+  /** The verdict of that generation's current evaluation, as a tone. */
+  baseTone?: SummaryTone;
+  /** The dimensions that differ between the two, with their values. */
+  changes: { parameterId: string; name: string; unit: string; from: number; to: number }[];
   state: GenerationStateKind;
   tone: SummaryTone;
   verdict: DesignEvaluation['verdict'];
@@ -69,10 +113,40 @@ export function verdictSummary(
   const earlier = !state.current && state.completed.length > 0;
   const evaluation = state.current ?? state.completed.at(-1);
   const compared = aId === bId ? undefined : compareGenerations(record, resolved, aId, bId);
-  const difference = (metric: MeasureName) => {
+  const base = compared ? evaluationHistory(record, resolved, aId).current : undefined;
+  const tone = state.current ? toneOf(state.current.verdict) : 'none';
+  const baseTone = base ? toneOf(base.verdict) : 'none';
+  const difference = (metric: MeasureName, change: (delta: number) => ChangeKind | undefined) => {
     // A difference is between two current evaluations under the same load conditions.
     const m = state.current ? compared?.measures.find((x) => x.metric === metric) : undefined;
-    return m && m.a !== null && m.delta !== undefined ? { from: m.a, delta: m.delta } : {};
+    if (!m || m.a === null || m.delta === undefined) return {};
+    const kind = change(m.delta);
+    return { from: m.a, delta: m.delta, ...(kind ? { change: kind } : {}) };
+  };
+  /** A requirement's change, from its verdict in each of the two evaluations. */
+  const requirementChange =
+    (constraintId: string, bound: 'max' | 'min', now: SummaryTone) => (delta: number) => {
+      const was = toneOf(base?.checks.find((k) => k.constraintId === constraintId)?.verdict);
+      if (delta === 0) return 'same' as const;
+      const toward = bound === 'max' ? delta < 0 : delta > 0;
+      if (was === 'fail' && now === 'pass') return 'reached' as const;
+      if (was === 'pass' && now === 'fail') return 'lost' as const;
+      if (was === 'fail' && now === 'fail')
+        return toward ? ('nearer' as const) : ('farther' as const);
+      if (was === 'pass' && now === 'pass')
+        return toward ? ('more-margin' as const) : ('less-margin' as const);
+      // One of the two is held or not judged: the numbers are given, their worth is not.
+      return undefined;
+    };
+  /** The objective's change: what a lighter or heavier shape means depends on both verdicts. */
+  const objectiveChange = (delta: number) => {
+    if (delta === 0) return 'same' as const;
+    const less = delta < 0;
+    if (tone === 'pass' && baseTone === 'pass')
+      return less ? ('lighter' as const) : ('heavier' as const);
+    if (tone === 'pass' && baseTone === 'fail') return less ? ('gain' as const) : ('cost' as const);
+    if (tone === 'fail') return less ? ('unmet-lighter' as const) : ('unmet-heavier' as const);
+    return undefined;
   };
   const predicted = (metric: MeasureName) => {
     const value = generation.proposal?.predicted[metric];
@@ -80,6 +154,11 @@ export function verdictSummary(
   };
   const checks = evaluation?.checks ?? [];
   const notEvaluable = state.current?.verdict === 'error';
+  // An earlier evaluation's verdict is not this generation's verdict now; and where the
+  // evaluation could not be made (no shape, no solution) no requirement was judged: that is
+  // not a hold, which says the analysis ran and its result is not yet to be trusted.
+  const rowTone = (verdict: string | null | undefined): SummaryTone =>
+    earlier || notEvaluable ? 'none' : toneOf(verdict);
   const rows: SummaryRow[] = record.requirement.constraints.map((c) => {
     const check = checks.find((k) => k.constraintId === c.id);
     return {
@@ -90,11 +169,11 @@ export function verdictSummary(
       bound: check?.bound ?? c.bound,
       limit: check?.limit ?? c.value,
       value: check?.measured ?? evaluation?.measures[c.metric].value ?? null,
-      // An earlier evaluation's verdict is not this generation's verdict now; and where the
-      // evaluation could not be made (no shape, no solution) no requirement was judged: that is
-      // not a hold, which says the analysis ran and its result is not yet to be trusted.
-      tone: earlier || notEvaluable ? 'none' : toneOf(check?.verdict),
-      ...difference(c.metric),
+      tone: rowTone(check?.verdict),
+      ...difference(
+        c.metric,
+        requirementChange(c.id, check?.bound ?? c.bound, rowTone(check?.verdict)),
+      ),
       ...predicted(c.metric),
     };
   });
@@ -105,15 +184,21 @@ export function verdictSummary(
     kind: 'objective',
     value: evaluation?.measures[metric].value ?? null,
     tone: 'none',
-    ...difference(metric),
+    ...difference(metric, objectiveChange),
     ...predicted(metric),
   });
   const proposer = generation.proposal?.proposer;
   return {
     generationId: bId,
     baseId: compared ? aId : undefined,
+    baseTone: compared ? baseTone : undefined,
+    changes: (compared?.dimensions ?? []).flatMap((d) =>
+      d.a === undefined || d.b === undefined || d.a === d.b
+        ? []
+        : [{ parameterId: d.parameterId, name: d.name, unit: d.unit, from: d.a, to: d.b }],
+    ),
     state: state.kind,
-    tone: state.current ? toneOf(state.current.verdict) : 'none',
+    tone,
     verdict: state.current?.verdict ?? null,
     evaluation,
     earlier,
@@ -141,3 +226,21 @@ export function deltaText(metric: MeasureName, delta: number | undefined) {
   const sign = delta > 0 ? '+' : delta < 0 ? '−' : '±';
   return `${sign}${measureText(metric, Math.abs(delta))}`;
 }
+
+/** A verdict as it is named on a generation: a verdict, or why there is none. */
+export type ShownVerdict =
+  | 'pass'
+  | 'fail'
+  | 'hold'
+  | 'error'
+  | 'not-evaluated'
+  | 'no-verdict'
+  | 'earlier';
+export const shownVerdict = (s: Pick<VerdictSummary, 'state' | 'verdict'>): ShownVerdict =>
+  s.state === 'evaluated'
+    ? (s.verdict ?? 'error')
+    : s.state === 'stale'
+      ? 'earlier'
+      : s.state === 'not-evaluated'
+        ? 'not-evaluated'
+        : 'no-verdict';

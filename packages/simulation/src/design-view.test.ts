@@ -6,6 +6,7 @@ import {
   compareModes,
   sampleLocation,
   paneDisplay,
+  fitMargin,
   fitSharedView,
   fromSharedView,
   keepAnswer,
@@ -102,9 +103,34 @@ describe('one camera for two panes', () => {
     )!;
     expect(fit.target).toEqual([50, 10, 3.5]);
     const radius = Math.hypot(100, 20, 7) / 2;
-    expect(fit.pxPerMm).toBeCloseTo(240 / (radius * 2.2), 12);
-    // The whole of both shapes is inside the smaller pane's shorter side.
-    expect(radius * 2 * fit.pxPerMm).toBeLessThan(240);
+    // #432: fitted as the box is seen from the corner, so the shapes fill the pane; every
+    // corner of the box is still inside the smaller pane, with the margin around it.
+    const sphere = fitSharedView([a, b], [{ widthPx: 320, heightPx: 240 }], 'sphere')!;
+    expect(sphere.pxPerMm).toBeCloseTo(240 / (radius * 2.2), 12);
+    expect(fit.pxPerMm).toBeGreaterThan(sphere.pxPerMm);
+    const forward = fit.target.map((t, k) => t - fit.position[k]);
+    const norm = (v: number[]) => v.map((x) => x / Math.hypot(...v));
+    const cross = (p: number[], q: number[]) => [
+      p[1] * q[2] - p[2] * q[1],
+      p[2] * q[0] - p[0] * q[2],
+      p[0] * q[1] - p[1] * q[0],
+    ];
+    const right = norm(cross(forward, fit.up));
+    const top = norm(cross(right, forward));
+    let [across, upward] = [0, 0];
+    for (const x of [0, 100])
+      for (const y of [0, 20])
+        for (const z of [0, 7]) {
+          const d = [x - 50, y - 10, z - 3.5];
+          across = Math.max(across, Math.abs(d[0] * right[0] + d[1] * right[1] + d[2] * right[2]));
+          upward = Math.max(upward, Math.abs(d[0] * top[0] + d[1] * top[1] + d[2] * top[2]));
+        }
+    expect(across * 2 * fit.pxPerMm).toBeLessThanOrEqual(320 / fitMargin + 1e-9);
+    expect(upward * 2 * fit.pxPerMm).toBeLessThanOrEqual(240 / fitMargin + 1e-9);
+    // One of the two sides is filled up to the margin.
+    expect(
+      Math.max((across * 2 * fit.pxPerMm) / 320, (upward * 2 * fit.pxPerMm) / 240),
+    ).toBeCloseTo(1 / fitMargin, 9);
     expect(fitSharedView([undefined], [{ widthPx: 1, heightPx: 1 }])).toBeUndefined();
     expect(fitSharedView([a], [{ widthPx: 0, heightPx: 0 }])).toBeUndefined();
     expect(meshBounds({ origin: [0, 0, 0], positions: new Float32Array() })).toBeUndefined();

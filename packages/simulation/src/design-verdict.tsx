@@ -1,54 +1,62 @@
 /**
- * #432: the judgement of the generation looked at, beside its 3D view: a line per requirement
- * with the analysed value, the system's verdict, the difference to the compared generation and,
- * apart from those, what the proposer predicted. Read-only, from the record (`verdictSummary`).
+ * #432: the judgement of the generation looked at, beside its 3D view. Read in this order: the
+ * generation and its verdict, with one sentence on what changed against the compared one; a
+ * figure per requirement and for the objective; what each difference means; the limit; and,
+ * apart from all of those, what the proposer predicted. Read-only, from the record
+ * (`verdictSummary`): the same parts on a wide and on a narrow screen.
  */
 import {
+  displayMeasure,
+  type ConvergenceJudgement,
   type DesignRecord,
-  type MeasureName,
   type ResolvedDesignInputs,
 } from '@editor-platform/simulation-core';
-import { measureLabels, stateLabel, verdictMark } from './design-chart';
-import { deltaText, measureText, verdictSummary, type SummaryTone } from './design-summary';
-import { resultReasonText, summaryWords as words } from './design-words';
+import { measureLabels } from './design-chart';
+import { JudgementChip, SourceChip, VerdictBadge } from './design-parts';
 import {
-  generationState,
-  evaluationHistory,
-  displayMeasure,
-} from '@editor-platform/simulation-core';
+  changeTone,
+  deltaText,
+  measureText,
+  shownVerdict,
+  verdictSummary,
+  type SummaryRow,
+  type VerdictSummary,
+} from './design-summary';
+import { resultReasonText, summaryWords as words } from './design-words';
 
-const rowMark: Record<SummaryTone, { mark: string; label: string }> = {
-  pass: { mark: '●', label: words.met },
-  fail: { mark: '▲', label: words.unmet },
-  hold: { mark: '◇', label: words.held },
-  none: { mark: '–', label: words.notJudged },
-};
+const rowMarks = { pass: '●', fail: '▲', hold: '◇', none: '–' } as const;
 /** A limit in words: which side passes is said, with the unit kept on the number. */
-const requirement = (metric: MeasureName, bound: 'max' | 'min', limit: number) => {
-  const { unit } = displayMeasure(metric, null);
-  return [
-    measureLabels[metric],
-    `${limit}${unit ? `\u00a0${unit}` : ''}\u00a0${bound === 'max' ? '以下' : '以上'}`,
-  ];
+const limitText = (r: SummaryRow) => {
+  const { unit } = displayMeasure(r.metric, null);
+  return `${r.limit}${unit ? `\u00a0${unit}` : ''}\u00a0${r.bound === 'max' ? '以下' : '以上'}`;
 };
 
-/** A verdict as a badge: a mark, a word and a tone; an old judgement's is drawn dashed. */
-export function VerdictBadge({
-  tone,
-  mark,
-  label,
-  old,
-}: {
-  tone: SummaryTone;
-  mark: string;
-  label: string;
-  old?: boolean;
-}) {
-  return (
-    <span className="design-verdict" data-tone={tone} data-old={old || undefined}>
-      <span aria-hidden="true">{mark}</span> {label}
-    </span>
-  );
+/** One sentence: what this generation is against the compared one, in the record's verdicts. */
+export function summaryMeaning(s: VerdictSummary): string | undefined {
+  if (!s.baseId || s.state !== 'evaluated' || (s.tone !== 'pass' && s.tone !== 'fail'))
+    return undefined;
+  const mass = s.rows.find((r) => r.kind === 'objective');
+  const amount = mass?.delta ? measureText(mass.metric, Math.abs(mass.delta)) : undefined;
+  if (s.baseTone !== 'pass' && s.baseTone !== 'fail') return words.meaning.unjudged(s.baseId);
+  if (s.tone === 'pass') {
+    if (s.baseTone === 'fail')
+      return (
+        words.meaning.reached(s.baseId) +
+        (amount && mass!.change === 'cost'
+          ? words.meaning.cost(amount)
+          : amount && mass!.change === 'gain'
+            ? words.meaning.gain(amount)
+            : '')
+      );
+    return amount && mass!.change === 'lighter'
+      ? words.meaning.lighter(amount)
+      : amount && mass!.change === 'heavier'
+        ? words.meaning.heavier(amount)
+        : words.meaning.stillPassing;
+  }
+  if (s.baseTone === 'pass') return words.meaning.lost(s.baseId);
+  const nearer = s.rows.filter((r) => r.change === 'nearer').map((r) => measureLabels[r.metric]);
+  return words.meaning.stillUnmet + (nearer.length ? words.meaning.nearer(nearer.join('・')) : '');
 }
 
 export function DesignVerdictSummary({
@@ -63,27 +71,27 @@ export function DesignVerdictSummary({
   a: string;
   b: string;
   /** The version of the convergence judgement the record's analysis is judged by, when known. */
-  judgement?: 1 | 2;
+  judgement?: ConvergenceJudgement;
 }) {
   const s = verdictSummary(record, resolved, a, b);
-  const state = generationState(evaluationHistory(record, resolved, b));
-  const mark = verdictMark(s.verdict);
-  // What the generation is now: a verdict, or why there is none.
-  const label =
-    s.state === 'evaluated'
-      ? s.verdict === 'hold'
-        ? '判定保留'
-        : s.verdict === 'error'
-          ? '評価不能'
-          : mark.label
-      : s.state === 'not-evaluated'
-        ? '未評価'
-        : stateLabel(state);
+  const shown = shownVerdict(s);
   // An old judgement's result, and one of other conditions, is never drawn as a verified pass.
   const old = s.earlier || (judgement === 1 && s.state === 'evaluated');
   const reasons = s.reasons.map(resultReasonText).join('、');
-  const anyPredicted = s.rows.some((r) => r.predicted !== undefined);
-  const anyDelta = !!s.baseId && s.rows.some((r) => r.delta !== undefined);
+  const meaning = summaryMeaning(s);
+  const predicted = s.rows.filter((r) => r.predicted !== undefined);
+  const note =
+    shown === 'earlier'
+      ? words.earlier
+      : shown === 'not-evaluated'
+        ? words.notEvaluated
+        : shown === 'no-verdict'
+          ? words.noVerdict
+          : shown === 'hold'
+            ? words.held(reasons)
+            : shown === 'error'
+              ? words.failed(reasons)
+              : undefined;
   return (
     <section
       className="design-summary"
@@ -94,134 +102,102 @@ export function DesignVerdictSummary({
       data-judgement={judgement}
       data-old={old || undefined}
     >
-      <p className="design-summary-head">
-        <strong>{b}</strong>
-        <VerdictBadge
-          tone={s.tone}
-          mark={s.state === 'evaluated' ? mark.mark : '–'}
-          label={label}
-          old={old}
-        />
-        <span className="design-source" data-source="judgement" data-old={old || undefined}>
-          {words.judged}
-          {judgement ? ` · ${words.judgement[judgement]}` : ''}
+      <div className="design-summary-head">
+        <strong className="design-summary-id">{b}</strong>
+        <VerdictBadge shown={shown} old={old} />
+        <span className="design-summary-sources">
+          <JudgementChip judgement={judgement} old={old} />
+          {s.evaluation && <SourceChip provenance={s.evaluation.provenance} />}
         </span>
-        {s.evaluation && (
-          <span
-            className="design-source"
-            data-source="analysis"
-            data-provenance={s.evaluation.provenance}
-          >
-            {s.evaluation.provenance === 'solved' ? words.solved : words.synthetic}
-          </span>
-        )}
-      </p>
-      {s.earlier ? (
-        <p className="design-summary-note" role="note" data-note="earlier">
-          {words.earlier}
-        </p>
-      ) : s.state === 'not-evaluated' ? (
-        <p className="design-summary-note" role="note" data-note="not-evaluated">
-          {words.notEvaluated}
-        </p>
-      ) : s.state === 'no-verdict' ? (
-        <p className="design-summary-note" role="note" data-note="no-verdict">
-          {words.noVerdict}
-        </p>
-      ) : s.verdict === 'hold' ? (
-        <p className="design-summary-note" role="note" data-note="hold">
-          {words.held1(reasons)}
-        </p>
-      ) : s.verdict === 'error' || s.verdict === null ? (
-        <p className="design-summary-note" role="note" data-note="error">
-          {words.failed(reasons)}
-        </p>
-      ) : null}
-      {judgement === 1 && s.state === 'evaluated' && (
-        <p className="design-summary-note" role="note" data-note="old-judgement">
-          {words.oldJudgement}
-          <small>{words.oldJudgementWhy}</small>
+      </div>
+      {(meaning || note) && (
+        <p
+          className="design-summary-meaning"
+          role={note ? 'note' : undefined}
+          data-note={note ? shown : undefined}
+        >
+          {note ?? meaning}
         </p>
       )}
-      <table className="design-summary-rows">
-        <thead>
-          <tr>
-            <th scope="col">{words.columns.requirement}</th>
-            <th scope="col">{s.earlier ? words.columns.earlier : words.columns.result}</th>
-            <th scope="col">{words.columns.verdict}</th>
-            {anyDelta && <th scope="col">{words.columns.delta(s.baseId!)}</th>}
-            {anyPredicted && (
-              <th scope="col" className="design-summary-predicted">
-                {words.predicted[s.proposer ?? 'rule']}
-              </th>
+      <ul className="design-summary-figures" aria-label={words.requirement}>
+        {s.rows.map((r) => (
+          <li
+            key={r.key}
+            data-metric={r.metric}
+            data-kind={r.kind}
+            data-tone={r.tone}
+            data-change={r.change}
+          >
+            <span className="design-summary-name">{measureLabels[r.metric]}</span>
+            <strong
+              className="design-summary-value"
+              data-earlier={s.earlier || undefined}
+              {...(r.value === null ? { 'data-missing': '' } : { 'data-value': String(r.value) })}
+            >
+              {measureText(r.metric, r.value)}
+            </strong>
+            {r.kind === 'constraint' && (
+              <span className="design-summary-verdict" data-tone={r.tone}>
+                <span aria-hidden="true">{rowMarks[r.tone]}</span> {words.rows[r.tone]}
+              </span>
             )}
-          </tr>
-        </thead>
-        <tbody>
-          {s.rows.map((r) => (
-            <tr key={r.key} data-metric={r.metric} data-kind={r.kind} data-tone={r.tone}>
-              <th scope="row">
-                {(r.kind === 'constraint'
-                  ? requirement(r.metric, r.bound!, r.limit!)
-                  : [measureLabels[r.metric], words.lighter]
-                ).map((part) => (
-                  <span key={part}>{part} </span>
-                ))}
-              </th>
-              <td
-                className="design-summary-value"
-                data-earlier={s.earlier || undefined}
-                {...(r.value === null ? { 'data-missing': '' } : { 'data-value': String(r.value) })}
+            {r.delta !== undefined && (
+              <span
+                className="design-summary-delta"
+                data-change-tone={r.change ? changeTone[r.change] : undefined}
               >
-                {measureText(r.metric, r.value)}
-              </td>
-              <td className="design-summary-verdict" data-tone={r.tone}>
-                {r.kind === 'objective' ? (
-                  <span className="design-summary-objective">
-                    {words.objective}
-                    <small>{words.objectiveNote}</small>
-                  </span>
-                ) : (
-                  <>
-                    <span aria-hidden="true">{rowMark[r.tone].mark}</span> {rowMark[r.tone].label}
-                  </>
-                )}
-              </td>
-              {anyDelta && (
-                <td className="design-summary-delta">
-                  {r.delta === undefined ? (
-                    '—'
-                  ) : (
-                    <>
-                      <span>{words.from(measureText(r.metric, r.from))}</span>{' '}
-                      <span>{deltaText(r.metric, r.delta)}</span>
-                    </>
-                  )}
-                </td>
-              )}
-              {anyPredicted && (
-                <td className="design-summary-predicted" data-source="proposal">
-                  {r.predicted === undefined ? '—' : measureText(r.metric, r.predicted)}
-                </td>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {anyPredicted && (
-        // On a narrow screen the column has no room: the same predictions in one line.
-        <p className="design-summary-predictions" data-source="proposal">
-          <strong>{words.predicted[s.proposer ?? 'rule']}</strong>
-          {s.rows
-            .filter((r) => r.predicted !== undefined)
-            .map((r) => (
-              <span key={r.key}>
-                {measureLabels[r.metric]}&nbsp;{measureText(r.metric, r.predicted)}
+                <span>{words.from(s.baseId!, measureText(r.metric, r.from))}</span>{' '}
+                <span>{deltaText(r.metric, r.delta)}</span>
+                {r.change && <em>{words.change[r.change]}</em>}
+              </span>
+            )}
+            <span className="design-summary-limit">
+              {r.kind === 'constraint' ? `${words.requirement} ${limitText(r)}` : words.objective}
+            </span>
+            {r.predicted !== undefined && (
+              <span className="design-summary-predicted" data-source="proposal">
+                {words.predictedShort}&nbsp;{measureText(r.metric, r.predicted)}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div className="design-summary-foot">
+        {s.changes.length > 0 && (
+          <p className="design-summary-changes">
+            <span>{words.changed}</span>
+            {s.changes.map((c) => (
+              <span key={c.parameterId} data-parameter={c.parameterId}>
+                {c.name}&nbsp;{c.from}&nbsp;→&nbsp;{c.to}&nbsp;{c.unit}
               </span>
             ))}
-          <small>{words.predictedNote}</small>
-        </p>
-      )}
+          </p>
+        )}
+        {predicted.length > 0 && (
+          <>
+            <p className="design-summary-predicted-legend" data-source="proposal">
+              <strong>{words.predicted[s.proposer ?? 'rule']}</strong>
+              <small>{words.predictedNote}</small>
+            </p>
+            {/* A narrow screen has no room for a prediction in each figure: they fold away. */}
+            <details className="design-summary-predictions" data-source="proposal">
+              <summary>{words.predicted[s.proposer ?? 'rule']}</summary>
+              {predicted.map((r) => (
+                <span key={r.key}>
+                  {measureLabels[r.metric]}&nbsp;{measureText(r.metric, r.predicted)}
+                </span>
+              ))}
+              <small>{words.predictedNote}</small>
+            </details>
+          </>
+        )}
+        {judgement === 1 && s.state === 'evaluated' && (
+          <p className="design-summary-note" role="note" data-note="old-judgement">
+            {words.oldJudgement}
+            <small>{words.oldJudgementWhy}</small>
+          </p>
+        )}
+      </div>
     </section>
   );
 }

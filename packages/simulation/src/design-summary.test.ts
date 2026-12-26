@@ -2,8 +2,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { designRecordFixtures, evaluationHistory } from '@editor-platform/simulation-core';
-import { deltaText, measureText, verdictSummary } from './design-summary';
-import { DesignVerdictSummary } from './design-verdict';
+import { changeTone, deltaText, measureText, verdictSummary } from './design-summary';
+import { DesignVerdictSummary, summaryMeaning } from './design-verdict';
 
 const row = (rows: ReturnType<typeof verdictSummary>['rows'], key: string) =>
   rows.find((r) => r.key === key || r.metric === key)!;
@@ -118,6 +118,7 @@ describe('the summary as it is shown (#432)', () => {
     expect(old).toContain('data-old="true"');
     expect(old).toContain('判定 版1（旧判定）');
     expect(old).toContain('data-note="old-judgement"');
+    expect(old).toContain('data-shown-verdict="pass" data-old="true"');
     expect(old).not.toContain('判定 版2');
     const current = html('G1', 2);
     expect(current).toContain('判定 版2');
@@ -133,7 +134,8 @@ describe('the summary as it is shown (#432)', () => {
     });
     expect(stale).toContain('data-note="earlier"');
     expect(stale).toContain('推薦・採用には使えません');
-    expect(stale).toContain('以前の解析結果');
+    expect(stale).toContain('data-earlier="true"');
+    expect(stale).toContain('失効');
     expect(stale).toContain('data-old="true"');
     expect(stale).not.toContain('data-tone="pass"');
   });
@@ -149,5 +151,77 @@ describe('the summary as it is shown (#432)', () => {
     // A synthetic value is never called an analysed one.
     expect(held).toContain('合成（解析していない値）');
     expect(held).not.toContain('実際に解析した結果');
+  });
+});
+
+describe('what a difference means (#432)', () => {
+  /** G1 against G0 with their verdicts and masses set by hand, the limits as the record has them. */
+  const pair = (
+    a: 'pass' | 'fail' | 'hold',
+    b: 'pass' | 'fail' | 'hold',
+    mass: [number, number],
+  ) => {
+    const { record, resolved } = designRecordFixtures();
+    const set = (id: string, verdict: 'pass' | 'fail' | 'hold', kg: number) => {
+      const e = record.generations.find((g) => g.id === id)!.evaluations.at(-1)!;
+      e.verdict = verdict;
+      e.measures.mass.value = kg;
+      for (const c of e.checks) c.verdict = verdict;
+    };
+    set('G0', a, mass[0]);
+    set('G1', b, mass[1]);
+    return verdictSummary(record, resolved, 'G0', 'G1');
+  };
+  const kinds = (s: ReturnType<typeof verdictSummary>) =>
+    Object.fromEntries(s.rows.map((r) => [r.key === 'objective' ? 'mass' : r.metric, r.change]));
+
+  it('calls added mass the cost of meeting the requirements, not a loss', () => {
+    const s = pair('fail', 'pass', [0.05, 0.07]);
+    expect(kinds(s).mass).toBe('cost');
+    expect(changeTone.cost).toBe('trade');
+    expect(s.rows.filter((r) => r.kind === 'constraint').every((r) => r.change === 'reached')).toBe(
+      true,
+    );
+    expect(summaryMeaning(s)).toBe(
+      'G0 で未達だった要求をすべて満たしました。そのために質量は 20.0\u00a0g 増えています。',
+    );
+  });
+
+  it('calls less mass between two passing generations a lightening', () => {
+    const s = pair('pass', 'pass', [0.07, 0.06]);
+    expect(kinds(s).mass).toBe('lighter');
+    expect(summaryMeaning(s)).toBe('適合のまま質量は 10.0\u00a0g 減りました（軽量化）。');
+    expect(kinds(pair('pass', 'pass', [0.06, 0.07])).mass).toBe('heavier');
+  });
+
+  it('does not call a lighter shape good when it does not pass', () => {
+    const s = pair('pass', 'fail', [0.07, 0.05]);
+    expect(kinds(s).mass).toBe('unmet-lighter');
+    expect(changeTone['unmet-lighter']).not.toBe('good');
+    expect(s.rows.filter((r) => r.kind === 'constraint').every((r) => r.change === 'lost')).toBe(
+      true,
+    );
+    expect(summaryMeaning(s)).toBe('G0 は適合でしたが、この世代は要求を満たしません。');
+  });
+
+  it('gives the numbers and no worth where one of the two is held', () => {
+    const s = pair('fail', 'hold', [0.05, 0.07]);
+    expect(s.rows.every((r) => r.delta !== undefined && r.change === undefined)).toBe(true);
+    expect(summaryMeaning(s)).toBeUndefined();
+    const from = pair('hold', 'pass', [0.05, 0.07]);
+    expect(from.rows.every((r) => r.change === undefined)).toBe(true);
+    expect(summaryMeaning(from)).toBe('G0 に判定がないため、差の良否は言えません。');
+  });
+
+  it('names the dimensions that differ', () => {
+    const { record, resolved } = designRecordFixtures();
+    const s = verdictSummary(record, resolved, 'G0', 'G1');
+    const [g0, g1] = ['G0', 'G1'].map((id) => record.generations.find((g) => g.id === id)!);
+    expect(s.changes.map((c) => [c.parameterId, c.from, c.to])).toEqual(
+      record.variables.flatMap((v, i) =>
+        g0.values[i] === g1.values[i] ? [] : [[v.parameterId, g0.values[i], g1.values[i]]],
+      ),
+    );
+    expect(verdictSummary(record, resolved, 'G1', 'G1').changes).toEqual([]);
   });
 });

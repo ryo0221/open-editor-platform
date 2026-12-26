@@ -7118,6 +7118,63 @@ test('explore from a held bracket under judgement 2 and hold each one (#395)', a
   expect(fine!.metrics['max-von-mises']!).toBeGreaterThan(coarse!.metrics['max-von-mises']! * 1.02);
   const study = ((await nativeArtifact(page)).draft.content as SimulationDocument).studies[0]!;
   expect(study.convergence.judgement).toBe(2);
+
+  // #432: the history says the hold as the new judgement's own, in the hold's colour and with
+  // no figure passed off as verified; nothing is offered for adoption. The same on a narrow
+  // screen, where the shape is seen whole before any scrolling.
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  const view = surface.getByRole('region', { name: '世代の比較' });
+  await view.getByLabel('比較先の世代').selectOption('G2');
+  await view.getByLabel('比較元の世代').selectOption('G1');
+  const summary = view.getByRole('region', { name: 'G2 の判定の要約' });
+  for (const [width, height, shot] of [
+    [1440, 900, 'desktop'],
+    [390, 844, 'mobile'],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    // A narrow screen starts with one 3D view; the page was opened wide, so it is chosen here.
+    if (shot === 'mobile') await view.getByLabel('1つの3Dで切り替え').check();
+    await expect(summary).toHaveAttribute('data-tone', 'hold');
+    await expect(summary).toHaveAttribute('data-judgement', '2');
+    await expect(summary.locator('.design-verdict').first()).toHaveText(/判定保留/);
+    await expect(summary.locator('.design-verdict[data-old]')).toHaveCount(0);
+    await expect(summary.locator('[data-source="analysis"]')).toHaveText('実際に解析した結果');
+    await expect(
+      summary.locator('li[data-metric="yield-safety-factor"] .design-summary-value'),
+    ).toHaveAttribute('data-missing', /.*/);
+    // The record's own judgement of each requirement: the displacement is met, the safety
+    // factor has no verified value and is held, so nothing calls the generation a pass.
+    await expect(summary.locator('li[data-metric="yield-safety-factor"]')).toHaveAttribute(
+      'data-tone',
+      'hold',
+    );
+    await expect(summary.locator('.design-verdict[data-shown-verdict="pass"]')).toHaveCount(0);
+    const decisions = view.getByRole('region', { name: 'この世代の操作' });
+    await historyPart(view, '比較');
+    await expect(decisions.getByRole('button', { name: /^採用/ })).toBeDisabled();
+    await expect(decisions.locator('[data-judgement]')).toHaveCount(0);
+    await expect(view.locator('[data-shown]:visible').last()).toHaveAttribute(
+      'data-shown',
+      /shape|fields/,
+      { timeout: 180_000 },
+    );
+    await page.waitForTimeout(1_000);
+    await summary.evaluate((el) => {
+      for (let at: Element | null = el; at; at = at.parentElement) at.scrollTop = 0;
+      window.scrollTo(0, 0);
+    });
+    const box = (await view.locator('.simulation-viewport:visible').first().boundingBox())!;
+    expect(box.y).toBeGreaterThan(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(height);
+    await page.screenshot({ path: test.info().outputPath(`design-hold2-${shot}-first.png`) });
+    await page.screenshot({
+      path: test.info().outputPath(`design-hold2-${shot}.png`),
+      fullPage: true,
+    });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+    ).toBe(true);
+  }
   expect(errors).toEqual([]);
 });
 
@@ -7283,21 +7340,6 @@ async function designLoopWithAi(
   await expect(summary).toHaveAttribute('data-tone', 'pass');
   await expect(summary.locator('[data-source="judgement"]')).toContainText('システムの判定');
   await expect(summary.locator('[data-source="analysis"]')).toHaveText('実際に解析した結果');
-  const said = recording ? 'AI の予測（記録の再生）' : 'AI の予測';
-  // The prediction has a place of its own (a column, or a line on a narrow screen), named as
-  // the model's; the value beside the verdict is the analysis' own.
-  const predictions = summary.locator('[data-source="proposal"]:visible');
-  await expect(summary.getByText(said, { exact: true }).locator('visible=true')).toHaveCount(1);
-  const factor = summary.locator('tr[data-metric="yield-safety-factor"]');
-  await expect(factor.locator('.design-summary-value')).toHaveAttribute(
-    'data-value',
-    String(solved.measures['yield-safety-factor'].value),
-  );
-  const predicted = ai.proposal!.predicted['yield-safety-factor']!;
-  expect(predicted).not.toBe(solved.measures['yield-safety-factor'].value);
-  await expect(
-    predictions.filter({ hasText: displayMeasure('yield-safety-factor', predicted).text }),
-  ).not.toHaveCount(0);
   // The reason is the model's own words, under the proposal and not under the judgement.
   const told = view.locator('.design-replay-step');
   await expect(told).toHaveAttribute('data-generation', ai.id);
@@ -7316,6 +7358,36 @@ async function designLoopWithAi(
     path: test.info().outputPath(`design-ai-summary-${shot}.png`),
     fullPage: true,
   });
+  const said = recording ? 'AI の予測（記録の再生）' : 'AI の予測';
+  // The prediction has a place of its own (in each figure, or folded under its name on a
+  // narrow screen), named as the model's; the value beside the verdict is the analysis' own.
+  if (narrow) await summary.locator('details[data-source="proposal"] summary').click();
+  const predictions = summary.locator('[data-source="proposal"]:visible');
+  await expect(summary.getByText(said, { exact: true }).locator('visible=true')).toHaveCount(1);
+  const factor = summary.locator('li[data-metric="yield-safety-factor"]');
+  await expect(factor.locator('.design-summary-value')).toHaveAttribute(
+    'data-value',
+    String(solved.measures['yield-safety-factor'].value),
+  );
+  const predicted = ai.proposal!.predicted['yield-safety-factor']!;
+  expect(predicted).not.toBe(solved.measures['yield-safety-factor'].value);
+  await expect(
+    predictions.filter({ hasText: displayMeasure('yield-safety-factor', predicted).text }),
+  ).not.toHaveCount(0);
+  // What the difference means is said in words: the requirement is reached, and the mass that
+  // took is its cost, not a loss.
+  await expect(factor).toHaveAttribute('data-change', 'reached');
+  await expect(summary.locator('li[data-kind="objective"]')).toHaveAttribute('data-change', 'cost');
+  await expect(summary.locator('.design-summary-meaning')).toContainText(
+    `${ai.parent} で未達だった要求をすべて満たしました。そのために質量は`,
+  );
+  // The pass is the old judgement's (this record names version 1): said by the summary and
+  // again where it would be adopted.
+  await expect(summary).toHaveAttribute('data-judgement', '1');
+  await expect(summary.locator('.design-verdict')).toHaveAttribute('data-old', 'true');
+  await expect(
+    view.getByRole('region', { name: 'この世代の操作' }).locator('[data-judgement="1"]'),
+  ).toContainText('版2（新判定）では検証していません');
   if (narrow)
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),

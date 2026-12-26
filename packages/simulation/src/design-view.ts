@@ -172,10 +172,16 @@ export function meshBounds(
 /**
  * The first view of a comparison: both shapes inside the smaller pane, seen from the usual
  * corner. It is taken once; choosing other generations keeps the view the user has.
+ *
+ * The shapes are what is looked at (#432), so the box around them is fitted as it is seen from
+ * that corner, to the pane's width and height with a margin for a deformed shape. A view that
+ * will be turned to another direction by its caller asks for `around: 'sphere'`: the sphere
+ * about the box fits the pane's shorter side from wherever it is seen.
  */
 export function fitSharedView(
   bounds: readonly ({ lo: Vec3; hi: Vec3 } | undefined)[],
   panes: readonly { widthPx: number; heightPx: number }[],
+  around: 'box' | 'sphere' = 'box',
 ): SharedView | undefined {
   const known = bounds.filter((b) => !!b);
   const sizes = panes.filter((p) => p.widthPx > 0 && p.heightPx > 0);
@@ -184,18 +190,39 @@ export function fitSharedView(
   const hi = [0, 1, 2].map((k) => Math.max(...known.map((b) => b.hi[k]))) as Vec3;
   const target = [0, 1, 2].map((k) => (lo[k] + hi[k]) / 2) as Vec3;
   const radius = Math.max(Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2, 1e-6);
-  // The sphere around both shapes fits the shorter side of the smallest pane, with a margin.
-  const side = Math.min(...sizes.map((p) => Math.min(p.widthPx, p.heightPx)));
   const direction: Vec3 = [1, -1, 0.8];
   const length = Math.hypot(...direction);
   const distance = radius * 4;
+  const up: Vec3 = [0, 0, 1];
+  let pxPerMm: number;
+  if (around === 'sphere') {
+    const side = Math.min(...sizes.map((p) => Math.min(p.widthPx, p.heightPx)));
+    pxPerMm = side / (radius * 2.2);
+  } else {
+    // The box as the camera sees it: its half extents across and up the screen.
+    const forward = direction.map((d) => -d / length) as Vec3;
+    const right = unit(cross(forward, up));
+    const top = cross(right, forward);
+    const half = [0, 1, 2].map((k) => (hi[k] - lo[k]) / 2);
+    const extent = (axis: Vec3) =>
+      Math.max(
+        half[0] * Math.abs(axis[0]) + half[1] * Math.abs(axis[1]) + half[2] * Math.abs(axis[2]),
+        1e-6,
+      );
+    const [across, upward] = [extent(right), extent(top)];
+    pxPerMm =
+      Math.min(...sizes.map((p) => Math.min(p.widthPx / (across * 2), p.heightPx / (upward * 2)))) /
+      fitMargin;
+  }
   return {
     position: add(target, direction.map((d) => (d / length) * distance) as Vec3, 1),
     target,
-    up: [0, 0, 1],
-    pxPerMm: side / (radius * 2.2),
+    up,
+    pxPerMm,
   };
 }
+/** The room left around the fitted shapes: a deformed shape and its marks stay inside. */
+export const fitMargin = 1.2;
 
 /** One colour range for both panes: a colour means the same value on the left and the right. */
 export function sharedRange(
@@ -337,6 +364,7 @@ export function fitSharedSources(
   const v = fitSharedView(
     sources.map((s) => meshBounds({ positions: Float32Array.from(s.nodes), origin: [0, 0, 0] })),
     [{ widthPx: width, heightPx: height }],
+    'sphere',
   );
   if (!v) return;
   const dir = unit(sharedViews[key]);

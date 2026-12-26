@@ -14,7 +14,8 @@ import {
   type PlaybackState,
   type ResolvedDesignInputs,
 } from '@editor-platform/simulation-core';
-import { stateLabel, verdictMark } from './design-chart';
+import { stateLabel } from './design-chart';
+import { GenerationVerdict } from './design-parts';
 import { changeFaceWords, generationSourceLabel, resultReasonText } from './design-words';
 
 /** The default pause between generations while playing. */
@@ -56,7 +57,6 @@ export function DesignReplay({
     event.type === 'go' ? seek(Number(event.generationId)) : dispatch(event);
   const names = new Map(record.variables.map((v) => [v.parameterId, v.name]));
   const view = generationState(evaluationHistory(record, resolved, g.id));
-  const mark = verdictMark(view.current?.verdict ?? null);
   return (
     <section
       className="design-replay"
@@ -92,9 +92,7 @@ export function DesignReplay({
         <p className="design-replay-title">
           <strong>{g.id}</strong>
           <span>{generationSourceLabel(g)}</span>
-          <span data-verdict={view.current?.verdict ?? 'none'}>
-            {mark.mark} {mark.label}
-          </span>
+          <GenerationVerdict state={view} />
           <span>{stateLabel(view)}</span>
         </p>
         {g.changes.length ? (

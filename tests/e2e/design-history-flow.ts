@@ -441,7 +441,7 @@ export async function designHistoryDecisions(page: Page, shot: string) {
   const pane = view.locator('figure.design-compare-pane[data-side="b"]');
   const button = (name: string) => decisions.getByRole('button', { name, exact: true });
   // The mass of the generation looked at, as the summary says it.
-  const mass = () => view.locator('.design-summary tr[data-metric="mass"] .design-summary-value');
+  const mass = () => view.locator('.design-summary li[data-metric="mass"] .design-summary-value');
 
   await sideBySide(view);
   await view.getByLabel('比較先の世代').selectOption('G2');
@@ -528,13 +528,13 @@ export async function designHistorySummary(page: Page, shot: string) {
   // A value made by hand is never called an analysed one.
   await expect(summary.locator('[data-source="analysis"]')).toHaveText('合成（解析していない値）');
   for (const c of e.checks) {
-    const row = summary.locator(`tr[data-metric="${c.metric}"][data-kind="constraint"]`);
+    const row = summary.locator(`li[data-metric="${c.metric}"][data-kind="constraint"]`);
     expect(Number(await row.locator('.design-summary-value').getAttribute('data-value'))).toBe(
       c.measured,
     );
     await expect(row).toHaveAttribute('data-tone', c.verdict);
   }
-  const mass = summary.locator('tr[data-kind="objective"]');
+  const mass = summary.locator('li[data-kind="objective"]');
   expect(Number(await mass.locator('.design-summary-value').getAttribute('data-value'))).toBe(
     e.measures.mass.value,
   );
@@ -552,7 +552,9 @@ export async function designHistorySummary(page: Page, shot: string) {
   const box = (await shape.boundingBox())!;
   expect(top.y).toBeGreaterThanOrEqual(0);
   expect(top.y + top.height).toBeLessThanOrEqual(box.y + 1);
-  expect(box.y + Math.min(box.height, 200)).toBeLessThanOrEqual(screen.height);
+  // The whole of the 3D view, not its top: the shape is seen before any scrolling (#432).
+  expect(box.y + box.height).toBeLessThanOrEqual(screen.height);
+  expect(box.height).toBeGreaterThanOrEqual(narrow ? 300 : 320);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
     screen.width,
   );

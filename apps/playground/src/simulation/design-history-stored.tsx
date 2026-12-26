@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type { Artifact } from '@editor-platform/artifact-core';
-import type { DesignRecord, OptimizationBase } from '@editor-platform/simulation-core';
+import {
+  convergenceJudgement,
+  type DesignRecord,
+  type OptimizationBase,
+} from '@editor-platform/simulation-core';
 import type { CadDocument } from '@editor-platform/cad-core';
 import { DesignConsistency } from './design-consistency';
 import { savedAdoptions, useDesignDecisions } from './design-decisions-host';
@@ -179,8 +183,6 @@ export function StoredDesignHistory({
   const cadWritten = written(cadId);
   // #395: the judgement's version is the analysis study's; one written before the versions is 1.
   const study = base.analysis.studies.find((s) => s.id === record.base.studyId);
-  const judgement =
-    (study?.convergence as { judgement?: number } | undefined)?.judgement === 2 ? 2 : 1;
   return (
     <DesignHistoryPanel
       record={record}
@@ -192,7 +194,7 @@ export function StoredDesignHistory({
       restore={fields.restore}
       shown={shown}
       decisions={decisions}
-      judgement={study ? judgement : undefined}
+      judgement={study ? convergenceJudgement(study) : undefined}
       records={
         <>
           {file}
