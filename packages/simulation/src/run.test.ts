@@ -9,6 +9,7 @@ import {
   meshRetries,
   meshRetrySettings,
   meshWithinShapeLimits,
+  peakFaceSize,
   runStudy,
   surfaceVolume,
   thermalBalancePasses,
@@ -352,4 +353,16 @@ describe('a mesh below the shape limits is made again before the run stops on it
     const good = report(false);
     expect(meshWithinShapeLimits(folded, () => good)).toBe(good);
   });
+});
+
+it('asks a finer mesh of the face under the stress peak than it had (#395)', () => {
+  const level = { size: 7.07, minSize: 2.83 };
+  // Judgement 1: bounded by the level's smallest size, as before, also where that refines nothing.
+  expect(peakFaceSize(level, 6, 1)).toBeCloseTo(3.535, 9);
+  expect(peakFaceSize(level, 4, 1)).toBe(2.83);
+  expect(peakFaceSize(level, 2.118, 1)).toBe(2.83);
+  // Judgement 2: below the peak's own size whatever the level's smallest size.
+  expect(peakFaceSize(level, 6, 2)).toBeCloseTo(3.535, 9);
+  expect(peakFaceSize(level, 4, 2)).toBeCloseTo(2.6, 9);
+  expect(peakFaceSize(level, 2.118, 2)).toBeCloseTo(2.118 * 0.65, 9);
 });

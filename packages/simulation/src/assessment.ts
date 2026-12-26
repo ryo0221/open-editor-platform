@@ -1,4 +1,8 @@
-import { simulationInputHash, type SimulationDocument } from '@editor-platform/simulation-core';
+import {
+  isUnrefinedPeakReason,
+  simulationInputHash,
+  type SimulationDocument,
+} from '@editor-platform/simulation-core';
 import { principalOf, type FemMesh } from '@editor-platform/geometry-fem';
 import type { RunLevel, StudyRun } from './run';
 
@@ -152,7 +156,10 @@ function displacementReady(run: StudyRun, tol: number) {
     run.status.status === 'verified' ||
     (run.status.status === 'reference' &&
       run.status.reasons.length > 0 &&
-      run.status.reasons.every((reason) => reason.startsWith('convergence:')));
+      // #395: nor does a stress peak that was not refined in place.
+      run.status.reasons.every(
+        (reason) => reason.startsWith('convergence:') || isUnrefinedPeakReason(reason),
+      ));
   const x = a.metrics['max-displacement'],
     y = b.metrics['max-displacement'];
   return (

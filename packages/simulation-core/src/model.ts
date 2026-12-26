@@ -346,8 +346,31 @@ interface SimulationStudyBase {
   /** Static: the PCG's relative residual. Modal: each mode's ‖Kφ − λMφ‖ / ‖Kφ‖. */
   solver: { tolerance: number; maxIterations: number };
   /** Mesh levels (each refines the size by 1/√2) and the metrics compared between the last two. */
-  convergence: { levels: number; metrics: SimulationMetric[]; tolerance: number };
+  convergence: {
+    levels: number;
+    metrics: SimulationMetric[];
+    tolerance: number;
+    /**
+     * #395: the version of the judgement (`convergenceJudgements`). Absent is version 1, so a
+     * document written before the versions keeps its meaning and its input hash.
+     */
+    judgement?: 2;
+  };
 }
+/**
+ * #395: the versions of the convergence judgement. 1: the metrics agree within the tolerance
+ * between the last two levels. 2: also, the mesh at the stress peak was refined in place between
+ * those levels (each level refines the face under the peak of the one before), and a level left
+ * unsolved for the size limit holds the result instead of failing the run. A result judged by
+ * version 1 is not a verified result of version 2: the version is part of the input hash.
+ */
+export const convergenceJudgements = Object.freeze([1, 2] as const);
+export type ConvergenceJudgement = (typeof convergenceJudgements)[number];
+/** The version new analyses are judged by. */
+export const currentConvergenceJudgement = 2 as const;
+export const convergenceJudgement = (study: {
+  convergence: Partial<SimulationStudyBase['convergence']>;
+}): ConvergenceJudgement => (study.convergence.judgement === 2 ? 2 : 1);
 /**
  * R3i-4 (docs/cad/r3-analysis.md, A3): how a structural study models the body. `solid` (the
  * default when absent) meshes it with tetrahedra; `shell` with triangles on its midsurface, which

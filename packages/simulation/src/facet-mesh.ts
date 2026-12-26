@@ -541,7 +541,12 @@ export function referenceReport(
 /** Closest re-entrant edge of a closed, outward oriented faceted solid.
  * Measure the distance to the segment, not to its infinite extension.
  * A sharp corner is a diagnostic, not by itself proof of singularity. */
-export function nearestReentrant(shell: FacetShell, point: Vec3) {
+export function nearestReentrant(
+  shell: FacetShell,
+  point: Vec3,
+  /** Only edges folded in by more than this (degrees): 200 leaves a faceted concave fillet out. */
+  minAngleDeg = 180 + 1e-6,
+) {
   const p = shell.vertices;
   const normals = shell.triangles.map((t) => unit(normal(t, p)));
   const owner = new Map<string, number>();
@@ -561,7 +566,7 @@ export function nearestReentrant(shell: FacetShell, point: Vec3) {
         (Math.atan2(dot(unit(e), cross(normals[i], normals[j])), dot(normals[i], normals[j])) *
           180) /
           Math.PI;
-      if (!(angleDeg > 180 + 1e-6)) continue;
+      if (!(angleDeg > minAngleDeg)) continue;
       const s = Math.min(1, Math.max(0, dot(sub(point, p[a]), e) / dot(e, e)));
       const distanceMm = dist(point, add(p[a], mul(e, s)));
       if (

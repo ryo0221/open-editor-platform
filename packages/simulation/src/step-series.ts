@@ -19,7 +19,7 @@ import {
 } from './independent';
 import { errorMeasures, measureOf, type StepBoundary } from './step-errors';
 import type { ResultSource } from './results';
-import type { RunLevel, StudyRun } from './run';
+import { peakSample, type RunLevel, type StudyRun } from './run';
 import { studyFrame } from './study-frame';
 import type { StudyFrame } from './result-workspace';
 
@@ -195,6 +195,8 @@ function toRun(
       study,
       checks: levels.flatMap((l) => l.checks),
       levels: levels.map((l) => l.metrics),
+      // #395: the peak of each level, so judgement 2 can confirm it was refined in place.
+      peaks: levels.map(peakSample),
     }),
   };
 }
