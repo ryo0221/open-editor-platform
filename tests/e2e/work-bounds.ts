@@ -10,7 +10,6 @@ export async function verifyWorkBounds(page: Page, panel: Locator, info: TestInf
   const status = part.locator('.work-bounds-status');
   const shot = async (name: string, target: Locator) => {
     await target.evaluate((el) => el.scrollIntoView({ block: 'start' }));
-    await page.waitForTimeout(100);
     await page.screenshot({ path: info.outputPath(name + '.png') });
   };
   const asked: string[] = [];
