@@ -5857,6 +5857,7 @@ test('run the design generations of the bracket and keep what happened (#306)', 
   const view = surface.getByRole('region', { name: '世代の比較' });
   await expect(view).toBeVisible();
   await expect(view.getByText('合成例')).toHaveCount(0);
+  await historyPart(view, '推移');
   await expect(view.getByRole('rowheader', { name: 'G0' }).first()).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -7861,6 +7862,14 @@ test('replay the solved branch in one 3D view, a frame per generation (#375)', a
     target: await viewport.getAttribute('data-view-target'),
     scale: Number(await viewport.getAttribute('data-px-per-mm')),
   });
+  // The view takes the room the summary of the generation shown leaves (#432), so its height
+  // may differ by a part of a pixel: the same camera is the same eye and target, and the same
+  // length on the screen to five figures.
+  const sameCamera = async (as: Awaited<ReturnType<typeof camera>>) => {
+    const now = await camera();
+    expect([now.position, now.target]).toEqual([as.position, as.target]);
+    expect(Math.abs(now.scale / as.scale - 1)).toBeLessThan(1e-5);
+  };
   const range = async () => [
     await legend.locator('[data-range-lo]').getAttribute('data-range-lo'),
     await legend.locator('[data-range-hi]').getAttribute('data-range-hi'),
@@ -7902,14 +7911,14 @@ test('replay the solved branch in one 3D view, a frame per generation (#375)', a
   await expect(changes.locator('tr', { hasText: '板厚' })).toContainText('6');
   await expect(changes.locator('tr', { hasText: 'リブ厚' })).toContainText('4');
   // Another shape under the same camera and the same colours.
-  expect(await camera()).toEqual(fitted);
+  await sameCamera(fitted);
   expect(await range()).toEqual(colours);
   await expect.poll(picture).not.toBe(first);
   await controls.getByRole('button', { name: '次のコマ' }).click();
   // The one that could not be evaluated is a frame too: its shape, and why there is no result.
   await shows(2, 'G2', 'error', 'shape');
   await expect(step.locator('[data-field="reasons"]')).toContainText('メッシュ');
-  expect(await camera()).toEqual(fitted);
+  await sameCamera(fitted);
   expect(await range()).toEqual(colours);
 
   // The user's own view is kept through steps and play.
@@ -7923,7 +7932,7 @@ test('replay the solved branch in one 3D view, a frame per generation (#375)', a
   const turned = await camera();
   await controls.getByRole('button', { name: '前のコマ' }).click();
   await shows(1, 'G1', 'pass', 'fields');
-  expect(await camera()).toEqual(turned);
+  await sameCamera(turned);
 
   // Played from the root at four times the speed: every generation is passed in order, and it
   // stops on the last one. The frames are kept as pictures (for the PR, not for Git).
@@ -7951,7 +7960,7 @@ test('replay the solved branch in one 3D view, a frame per generation (#375)', a
   await expect(controls).toHaveAttribute('data-playing', 'false');
   expect(seen).toEqual(['G0', 'G1', 'G2']);
   await shows(2, 'G2', 'error', 'shape');
-  expect(await camera()).toEqual(turned);
+  await sameCamera(turned);
   expect(await range()).toEqual(colours);
 
   // Replay wrote nothing: the record is the version it was, with the same content.

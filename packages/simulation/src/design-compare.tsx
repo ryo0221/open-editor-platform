@@ -90,7 +90,10 @@ function useStageRoom() {
     const measure = () => {
       const view = el.querySelector<HTMLElement>('.simulation-viewport');
       if (!view) return;
-      const top = view.getBoundingClientRect().top + window.scrollY;
+      // Where the view is on the page, whatever is scrolled and in whichever box.
+      let top = 0;
+      for (let at: HTMLElement | null = view; at; at = at.offsetParent as HTMLElement | null)
+        top += at.offsetTop;
       el.style.setProperty('--design-view-room', `${Math.round(window.innerHeight - top)}px`);
     };
     // The summary, the controls and the captions are children of the stage: when any of them

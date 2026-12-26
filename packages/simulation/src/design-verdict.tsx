@@ -115,6 +115,7 @@ export function DesignVerdictSummary({
           className="design-summary-meaning"
           role={note ? 'note' : undefined}
           data-note={note ? shown : undefined}
+          title={note ?? undefined}
         >
           {note ?? meaning}
         </p>

@@ -855,6 +855,12 @@
 }
 .design-summary-meaning[data-note] {
   font-weight: 400;
+  /* A reason can be long; in whole it is beside the generation under 比較. The shape keeps its room. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
 }
 .design-summary-meaning[data-note='hold'] {
   color: #93510a;
