@@ -369,8 +369,6 @@ def run(request, root, audit=False):
     if any("boundaries" in a for a in request["actions"]):
         require(
             joint is None
-            and np.array_equal(rotation, np.eye(3))
-            and not origin.any()
             and all("boundaries" in a for a in request["actions"])
             and [a["kind"] for a in request["actions"]] == ["fixed", "cases"]
             and "collar" not in request,

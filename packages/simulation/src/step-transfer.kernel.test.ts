@@ -1,3 +1,4 @@
+import { rotateVector } from '@editor-platform/cad-core';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
@@ -37,7 +38,7 @@ for (const [name, tip, before, after] of [
       );
       const cache = fakeCache();
       const storage = () => resultStore(stepSeriesStoreOptions, cache.open);
-      const { report, bytes } = JSON.parse(
+      const { report, bytes, merge } = JSON.parse(
         execFileSync(
           process.env.CAD_CONTROL_PYTHON!,
           [
@@ -50,7 +51,7 @@ with tempfile.TemporaryDirectory() as folder:
  d=Path(folder)
  fixtures(d)
  p=[d/("${name}"+s+".step") for s in ("","After")]
- print(json.dumps(dict(report=assess(*p,protected=[1,${tip}],tolerance_mm="1",accuracy_mm="0.001",budget=100),bytes=[base64.b64encode(q.read_bytes()).decode() for q in p])))
+ print(json.dumps(dict(merge=assess(*p[::-1],protected=[1,4,6,10],tolerance_mm="1",accuracy_mm="0.001",budget=100) if "${name}"=="prism" else None,report=assess(*p,protected=[1,${tip}],tolerance_mm="1",accuracy_mm="0.001",budget=100),bytes=[base64.b64encode(q.read_bytes()).decode() for q in p])))
 `,
           ],
           { cwd, encoding: 'utf8' },
@@ -65,8 +66,37 @@ with tempfile.TemporaryDirectory() as folder:
         edits: [{ id: 'body', before: [...before], after: [...after] }],
       };
       const fixed = { kind: 'fixed', dofs: 'xyz', id: 'base', faces: [1] } as const;
-      const load = { id: 'tip', kind: 'cases' as const, faces: [tip], cases: loads };
-      const plan = stepTransfer(report, policy, fixed, load);
+      const pose = { rotation: [0.2, -0.4, 0.4, 0.8] as const, translation: [4, -6, 3] };
+      const load = {
+        id: 'tip',
+        kind: 'cases' as const,
+        faces: [tip],
+        cases: loads.map((c) => ({
+          ...c,
+          force: rotateVector([...pose.rotation], [...c.force]),
+          moment: rotateVector([...pose.rotation], [...c.moment]),
+        })),
+      };
+      const plan = stepTransfer(report, policy, fixed, load, pose);
+      if (merge) {
+        const merged = {
+          ...policy,
+          inputs: merge.inputs,
+          requestedProtection: [1, 4, 6, 10],
+          edits: [{ id: 'reverse', before: [...after], after: [...before] }],
+        };
+        const support = { ...fixed, faces: [1, 4] };
+        expect(
+          stepTransfer(merge, merged, support, { ...load, faces: [6, 10] }).stage('after')
+            .actions[1]!.faces,
+        ).toEqual([[32, 4, 3, 48]]);
+        expect(() => stepTransfer(merge, merged, support, { ...load, faces: [6] })).toThrow(
+          'partial',
+        );
+        expect(() =>
+          stepTransfer(merge, merged, { ...fixed, faces: [1, 4, 6] }, { ...load, faces: [10] }),
+        ).toThrow('partial');
+      }
       expect(() => stepTransfer(report, policy, fixed, { ...load, faces: [1] })).toThrow();
       const pressure = stepTransfer(report, policy, fixed, {
         kind: 'pressure',
@@ -145,23 +175,37 @@ with tempfile.TemporaryDirectory() as folder:
               { ...policy, edits: [{ ...policy.edits[0]!, id: 'new-approval' }] },
               fixed,
               load,
+              pose,
             );
             expect(
               (await pairStage(revised, side, i, material, environment, miss, signal, storage()))
                 .reused,
             ).toBe(true);
-            expect(() => stepTransfer(report, { ...policy, edits: [] }, fixed, load)).toThrow();
-            const changedLoad = stepTransfer(report, policy, fixed, {
-              ...load,
-              cases: loads.slice(1),
-            });
+            expect(() =>
+              stepTransfer(report, { ...policy, edits: [] }, fixed, load, pose),
+            ).toThrow();
+            const changedLoad = stepTransfer(
+              report,
+              policy,
+              fixed,
+              {
+                ...load,
+                cases: load.cases.slice(1),
+              },
+              pose,
+            );
             const changedRoles = stepTransfer(
               report,
               policy,
               { ...fixed, faces: [tip] },
               { ...load, faces: [1] },
+              pose,
             );
-            for (const changed of [changedLoad, changedRoles]) {
+            for (const changed of [
+              changedLoad,
+              changedRoles,
+              stepTransfer(report, policy, fixed, load),
+            ]) {
               await expect(
                 pairStage(changed, side, i, material, environment, miss, signal, storage()),
               ).rejects.toThrow('cache miss');
@@ -215,6 +259,7 @@ with tempfile.TemporaryDirectory() as folder:
             ...stepStageSettings(i),
             hash: stage.hash,
             actions: stage.actions,
+            placement: stage.placement,
             material,
             bytes: bytes[side === 'before' ? 0 : 1],
           };

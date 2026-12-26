@@ -1,6 +1,25 @@
+import { canonicalJson } from '@editor-platform/artifact-core';
+import { rotateVector } from '@editor-platform/cad-core';
+import type { SimulationRunner } from './run-panel';
 import { reviewStepChange, type ChangePolicy } from '@editor-platform/simulation-core';
 import { appliedAsAsked, casesOnFaces, caseRows, type LoadCase } from './load-cases';
 import { stepChecks, type StepAnswer } from './step-series';
+type Editor = ReturnType<NonNullable<SimulationRunner['stepConditions']>>;
+type Pose = Editor['placement'];
+const identity: Pose = { rotation: [0, 0, 0, 1], translation: [0, 0, 0] };
+function world(pose: Pose, point: readonly number[], direction = false) {
+  const { rotation: q, translation: t } = pose;
+  requireTransfer(
+    q.length === 4 &&
+      Math.abs(Math.hypot(...q) - 1) < 1e-7 &&
+      t.length === 3 &&
+      t.every(Number.isFinite),
+    'invalid placement',
+  );
+  const rotated = rotateVector([q[0]!, q[1]!, q[2]!, q[3]!], [point[0]!, point[1]!, point[2]!]);
+  return rotated.map((x, i) => (direction ? x : x + t[i]!));
+}
+const signature = (pose: Pose, v: number[]) => [...world(pose, v), v[3]!];
 
 function requireTransfer(ok: unknown, reason: string): asserts ok {
   if (!ok) throw Error(reason);
@@ -12,16 +31,29 @@ type Loading = Boundary &
 const same = (a: readonly number[], b: readonly number[]) =>
   a.length === b.length && a.every((v, i) => v === b[i]);
 
-/** Live OCCT evidence only. Initial support: identical local and world frames,
+/** Live OCCT evidence only. One common rigid placement,
  * one fully fixed region and one uniformly loaded plane. */
-export function stepTransfer(data: unknown, policy: ChangePolicy, fixed: Fixed, load: Loading) {
+export function stepTransfer(
+  data: unknown,
+  policy: ChangePolicy,
+  fixed: Fixed,
+  load: Loading,
+  placement: Pose = identity,
+) {
   requireTransfer(
     fixed.kind === 'fixed' &&
       fixed.dofs === 'xyz' &&
       (load.kind === 'cases' || load.kind === 'pressure'),
     'unsupported condition',
   );
-  const review = reviewStepChange(data, policy);
+  return transfer(reviewStepChange(data, policy), fixed, load, placement);
+}
+function transfer(
+  review: ReturnType<typeof reviewStepChange>,
+  fixed: Fixed,
+  load: Loading,
+  placement: Pose,
+) {
   requireTransfer(review.status === 'within', review.reason);
   const { regions, boundaries, inputs } = review.evidence;
   requireTransfer(regions && boundaries?.before && boundaries.after, 'missing solid boundaries');
@@ -85,7 +117,9 @@ export function stepTransfer(data: unknown, policy: ChangePolicy, fixed: Fixed, 
   }
   const support = group(fixed),
     loaded = group(load);
-  const { area, normal, centroid } = loaded.before;
+  const { area } = loaded.before;
+  const normal = world(placement, loaded.before.normal, true);
+  const centroid = world(placement, loaded.before.centroid);
   const cases: readonly LoadCase[] =
     load.kind === 'pressure'
       ? [
@@ -119,12 +153,25 @@ export function stepTransfer(data: unknown, policy: ChangePolicy, fixed: Fixed, 
       const a = support[side],
         b = loaded[side];
       const actions = [
-        { id: fixed.id, kind: 'fixed', faces: a.faces, boundaries: a.boundaries },
-        { ...casesOnFaces(load.id, b.faces, cases), boundaries: b.boundaries },
+        {
+          id: fixed.id,
+          kind: 'fixed',
+          faces: a.faces.map((f) => signature(placement, f)),
+          boundaries: a.boundaries,
+        },
+        {
+          ...casesOnFaces(
+            load.id,
+            b.faces.map((f) => signature(placement, f)),
+            cases,
+          ),
+          boundaries: b.boundaries,
+        },
       ];
       const hash = inputs[side];
       return {
         hash,
+        placement,
         actions,
         check(answer: StepAnswer, tolerance: number) {
           requireTransfer(
@@ -170,4 +217,59 @@ export function stepTransfer(data: unknown, policy: ChangePolicy, fixed: Fixed, 
       };
     },
   };
+}
+
+/** Resolve the original BRep selectors only on the current STEP revision.
+ * No nearest-face fallback. The mesh adapter verifies every edge and normal. */
+export function editorTransfer(
+  data: unknown,
+  policy: ChangePolicy,
+  editor: Editor,
+  extra: readonly Editor[] = [],
+) {
+  const review = reviewStepChange(data, policy);
+  const { evidence } = review;
+  const faces = evidence.boundaries?.before;
+  requireTransfer(
+    faces && Object.keys(faces).length === evidence.regions?.faceCounts[0],
+    '未確認の変更前面があります',
+  );
+  function resolve(v: readonly number[]) {
+    const candidates = Object.entries(faces!).filter(([, f]) =>
+      same(signature(editor.placement, f.signature), v),
+    );
+    requireTransfer(candidates.length === 1, '面の対応を一意に特定できません');
+    return Number(candidates[0]![0]);
+  }
+  const fixed = editor.actions.filter((a) => a.kind === 'fixed');
+  const loads = editor.actions.filter((a) => a.kind !== 'fixed');
+  const load = loads[0];
+  requireTransfer(fixed.length === 1 && load && loads.length === 1, '異なる条件の統合はできません');
+  const target = { id: load.id, faces: load.faces.map(resolve) };
+  const more = extra.map((other) => {
+    const support = other.actions.filter((a) => a.kind === 'fixed');
+    const [next] = other.actions.filter((a) => a.kind !== 'fixed');
+    requireTransfer(
+      other.actions.length === 2 &&
+        support.length === 1 &&
+        next?.kind === 'force' &&
+        load.kind === 'force' &&
+        canonicalJson([other.material, other.placement, support[0]!.faces, next.faces]) ===
+          canonicalJson([editor.material, editor.placement, fixed[0]!.faces, load.faces]),
+      '荷重ケースの材料・配置・固定面・面力領域が一致しません',
+    );
+    return { id: next.id, label: next.id, force: next.value, moment: [0, 0, 0] as const };
+  });
+  return transfer(
+    review,
+    { kind: 'fixed', dofs: 'xyz', id: fixed[0]!.id, faces: fixed[0]!.faces.map(resolve) },
+    load.kind === 'pressure'
+      ? { ...target, kind: 'pressure', pressure: load.value }
+      : {
+          ...target,
+          kind: 'cases',
+          cases: [{ id: load.id, label: load.id, force: load.value, moment: [0, 0, 0] }, ...more],
+        },
+    editor.placement,
+  );
 }
