@@ -52,23 +52,31 @@ function standing(
     text: r.result,
     ...('factor' in r && r.factor !== undefined && { factor: r.factor }),
   });
-  const uses = (
-    [
-      ['yield', 'vonMises', values.yieldMPa],
-      ['brittle', 'principal', values.tensileMPa],
-    ] as const
-  ).flatMap(([mode, measure, strength]) => {
-    const all = summary.levels.slice(-3).map((l) => (l[measure] ?? NaN) / strength);
-    if (!(strength > 0) || all.length < 3 || !all.every(Number.isFinite)) return [];
-    const range: [number, number] = [Math.min(...all), Math.max(...all)];
-    return [{ value: all.at(-1)!, mode, range }];
-  });
+  const strengths = [
+    ['yield', 'vonMises', values.yieldMPa],
+    ['brittle', 'principal', values.tensileMPa],
+  ] as const;
+  const uses = summary.levels.slice(-3).map((l) =>
+    strengths.map(([mode, measure, strength]) => ({
+      mode,
+      value: strength > 0 ? (l[measure] ?? NaN) / strength : NaN,
+    })),
+  );
+  // On each mesh the larger use counts, so the range covers a change of the strength that governs.
+  const governing = uses.map(([a, b]) => (b!.value > a!.value ? b! : a!));
+  const known = uses.length === 3 && uses.flat().every((u) => Number.isFinite(u.value));
+  const perMesh = governing.map((u) => u.value);
   return {
     load: id,
     label,
     holds: summary.holds,
     modes: { yield: verdict(summary.yield), brittle: verdict(summary.brittle) },
-    use: uses.length === 2 ? uses.reduce((a, b) => (b.value > a.value ? b : a)) : null,
+    use: known
+      ? {
+          ...governing.at(-1)!,
+          range: [Math.min(...perMesh), Math.max(...perMesh)],
+        }
+      : null,
   };
 }
 

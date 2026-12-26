@@ -55,6 +55,22 @@ describe('the solved 79.60% bar under every load', () => {
       expect(s.loads.find((l) => l.load === s.worst)!.use!.value).toBe(Math.max(...uses));
     }
   });
+  it('takes the spread of the meshes over both strengths, whichever governs on each', () => {
+    const yields = [0.49, 0.49, 0.49];
+    const brittle = [0.52, 0.51, 0.48];
+    const r = compare((d) => {
+      for (const i of [0, 1, 2]) {
+        const answer = d.reference.rows[i + 1]!.cases[0]!;
+        answer.vm = yields[i]! * strength.yieldMPa;
+        answer.trace[4] = brittle[i]! * strength.tensileMPa;
+      }
+    });
+    const use = shapeOf(r, 'reference').loads[0]!.use!;
+    expect(use.mode).toBe('yield');
+    expect(use.value).toBeCloseTo(0.49, 12);
+    expect(use.range[0]).toBeCloseTo(0.49, 12);
+    expect(use.range[1]).toBeCloseTo(0.52, 12);
+  });
   it('judges each load by the solution of that load', () => {
     const r = compare((d) => {
       d.reference.rows[2]!.cases[3]!.vm *= 1.05;
