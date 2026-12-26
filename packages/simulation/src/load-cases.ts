@@ -28,6 +28,15 @@ export const stepLoadCases = [
   { id: 'shear-z', label: 'せん断 Z', force: [0, 0, 620], moment: none },
 ] as const satisfies readonly LoadCase[];
 
+/** The load in words: its name and what of it is not zero. */
+export const loadText = ({ label, force, moment }: LoadCase) =>
+  [
+    label,
+    ...[[force, 'N'] as const, [moment, 'N·mm'] as const].flatMap(([v, unit]) =>
+      v.some((x) => x) ? [Math.hypot(...v).toFixed(0) + ' ' + unit] : [],
+    ),
+  ].join(' ');
+
 /** The action the STEP solver is asked for: every case on the same face, on one stiffness matrix. */
 export const casesAction = (id: string, face: readonly number[], cases: readonly LoadCase[]) => ({
   id,

@@ -18,7 +18,14 @@ import {
   type Allowables,
   type independentAssessment,
 } from './independent';
-import { appliedAsAsked, caseRows, casesAction, stepLoadCases, type LoadCase } from './load-cases';
+import {
+  appliedAsAsked,
+  caseRows,
+  casesAction,
+  loadText,
+  stepLoadCases,
+  type LoadCase,
+} from './load-cases';
 import { errorMeasures, measureOf, type StepBoundary } from './step-errors';
 import type { ResultSource } from './results';
 import type { RunLevel, StudyRun } from './run';
@@ -64,7 +71,7 @@ interface MeshValues {
   solver: string;
   mesher: string;
   /** The sampled skin of the finest level. It is kept apart from the row (step-series-store.ts). */
-  surface?: unknown;
+  skin?: unknown;
 }
 /** One answer of scripts/fem-mesher/study-step.py: one mesh, every load case. */
 export interface StepAnswer extends MeshValues {
@@ -433,6 +440,7 @@ export function stepSeriesFrames(
   values: Allowables,
   variant: StepVariant,
   surfaces: StepSeriesSurfaces,
+  load: LoadCase,
 ): StudyFrame[] {
   const picked = { ...data, variants: data.variants.filter((v) => v.variant === variant) };
   const { reference, base, variants } = assessSeries(doc, id, picked, values, surfaces);
@@ -450,8 +458,18 @@ export function stepSeriesFrames(
     studyFrame('独立STEP ' + label, v?.changed.displaySource, v?.independent, {
       series: v && note('独立STEP', v.boundary.hash, picked.variants[0]!.series.rows),
     }),
-  ].filter((f) => !!f);
+  ].flatMap((f) => (f ? [{ ...f, ...underLoad(f, load) }] : []));
 }
+/** The study of the document knows one load; what a frame says of its load is this one. */
+const underLoad = (f: StudyFrame, load: LoadCase) => ({
+  title: f.title + ' · ' + load.label,
+  load: loadText(load),
+  conditions: f.conditions.map((c) =>
+    c.vector
+      ? { ...c, label: loadText(load), vector: load.force.some((x) => x) ? load.force : undefined }
+      : c,
+  ),
+});
 export type StepSeriesComparison = ReturnType<typeof compareStepSeries>;
 
 export type StepSeriesPost = (
@@ -506,17 +524,17 @@ export function stageRequest(input: ReturnType<typeof stepControlInput>, stage: 
 
 /** Takes the skins out of an answer: rows stay small, a skin is read when it is looked at. */
 function splitSkins(row: StepAnswer) {
-  const { surface, trials, ...rest } = row;
+  const { skin, trials, ...rest } = row;
   const skins: Partial<Record<SkinName, unknown>> = {};
-  if (surface) skins.own = surface;
+  if (skin) skins.own = skin;
   for (const variant of Object.keys(stepSeriesVariants) as StepVariant[]) {
     const [trial] = trialsOf(trials, variant);
-    if (trial?.surface) skins[variant] = trial.surface;
+    if (trial?.skin) skins[variant] = trial.skin;
   }
   return {
     row: {
       ...rest,
-      ...(trials && { trials: trials.map(({ surface: _skin, ...trial }) => trial) }),
+      ...(trials && { trials: trials.map(({ skin: _skin, ...trial }) => trial) }),
     } as StepAnswer,
     skins,
   };

@@ -54,3 +54,23 @@ def surface(mesh, points, coordinates, displacement, mises, principal):
         principal=principal[samples].tolist(),
         triangles=triangles,
     )
+
+
+def skin_of_cases(skins):
+    """One skin for every load case: the faces once, and what each load does on them.
+
+    Colours and arrows need no more digits than the screen shows; the peaks are answered apart.
+    """
+    first = next(iter(skins.values()))
+    if any(s["sampleMap"] != first["sampleMap"] for s in skins.values()):
+        raise ValueError("load cases on different skins")
+    fields = ("displacement", "mises", "principal")
+    return dict(
+        nodes=np.round(first["nodes"], 9).tolist(),
+        owners=first["owners"],
+        sampleMap=first["sampleMap"],
+        cases={
+            key: {f: [float(f"{v:.6g}") for v in s[f]] for f in fields}
+            for key, s in skins.items()
+        },
+    )

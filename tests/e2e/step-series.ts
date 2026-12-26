@@ -67,6 +67,10 @@ export async function verifyStepSeries(page: Page, panel: Locator, info: TestInf
   }
 
   await kept.resumed();
+  // The hardest load of the chosen shape is what is shown until one is picked.
+  const loadChoice = cases.getByLabel('詳しく見る荷重条件');
+  await expect(loadChoice).toHaveValue(all.shapes.find((s) => s.shape === 'shrink30')!.worst!);
+  await loadChoice.selectOption('tension');
 
   const safety = view.getByRole('table', { name: '安全率と判定' });
   const errors = view.getByRole('table', { name: '誤差の内訳' });
@@ -109,7 +113,7 @@ export async function verifyStepSeries(page: Page, panel: Locator, info: TestInf
   // The hardest load from the table: every figure below follows it.
   const worst = all.loads.find((l) => l.id === moved.worst)!;
   await table.getByRole('button', { name: worst.label, exact: true }).click();
-  await expect(cases.getByLabel('詳しく見る荷重条件')).toHaveValue(worst.id);
+  await expect(loadChoice).toHaveValue(worst.id);
   const hardest = worst.comparison.variants.find((v) => v.variant === 'balanced')!;
   await expect(errors).toContainText(
     (hardest.errors.displacement.independent! * 100).toFixed(3) + '%',
@@ -118,7 +122,7 @@ export async function verifyStepSeries(page: Page, panel: Locator, info: TestInf
   await shot('loads-worst-safety');
   await show(view.locator('.step-series-charts'));
   await shot('loads-worst-charts');
-  await cases.getByLabel('詳しく見る荷重条件').selectOption('tension');
+  await loadChoice.selectOption('tension');
   await show(view);
   await shot('series-balanced-safety');
   await show(view.locator('.step-series-charts'));
@@ -150,7 +154,7 @@ export async function verifyStepSeries(page: Page, panel: Locator, info: TestInf
   const sound = await saved();
   expect(sound.shapes).toEqual(all.shapes);
 
-  await kept.inspect('solved', data);
+  await kept.inspect('solved', all);
   await kept.restore(all);
   await kept.edit();
   await kept.change();
