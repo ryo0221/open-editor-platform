@@ -1,0 +1,24 @@
+{
+  "limits": {
+    "largeFiles": 104,
+    "longFunctions": 994,
+    "complexFunctions": 786,
+    "highlyComplexFunctions": 96,
+    "anyTypes": 1,
+    "doubleCasts": 227,
+    "uncheckedJson": 87,
+    "silentCatches": 57,
+    "suppressions": 76,
+    "workerStarts": 13,
+    "testSkips": 567,
+    "fixedWaits": 61,
+    "duplicatePercent": 3.26,
+    "copiedFunctionGroups": 208,
+    "filesInCycles": 61,
+    "packagesInCycles": 10,
+    "unusedDeclarations": 24,
+    "unusedDependencies": 9,
+    "unusedClasses": 63
+  },
+  "reviewed": []
+}

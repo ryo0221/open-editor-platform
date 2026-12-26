@@ -85,13 +85,23 @@
 - `scripts`、`packages/simulation/src`、`packages/simulation-core/src`、`apps/playground/src/simulation` の lint を再実行し、失敗は 4 件でした。`scripts/dev/surface-pages.mjs` が 3 件、`scripts/tests/e2e-areas.test.mjs` が 1 件です。監査時に失敗していた `surface-pages.test.mjs` の 5 件は解消していました。
 - `design-proposal.ts` の不具合は残っています。
 
+同じスクリプトで `f34494c` と `21b92e3` を比べると、2 つの PR のマージで次の数が増えていました。検査の最初の上限は、増えた後の値です。
+
+| 指標               | `f34494c` | `21b92e3` |
+| ------------------ | --------- | --------- |
+| `longFunctions`    | 990       | 992       |
+| `complexFunctions` | 780       | 782       |
+| `uncheckedJson`    | 86        | 87        |
+| `testSkips`        | 565       | 566       |
+| `fixedWaits`       | 58        | 61        |
+
 多段再解析の 3D 画面では、main `895efe3` で開閉のたびにメモリが増えることが別の測定で分かっています。1 回目の後に 2.17 MB、20 回目の後に 3.73 MB が残りました。原因は未特定です（[測定結果と再現手順](https://github.com/ryo0221/open-editor-platform/issues/404#issuecomment-8082434707)）。
 
 ## 計測方法
 
 - 行数と複雑さは TypeScript の構文木から数えました。生成物と依存ライブラリは除いています。
 - 重複率は、連続する 60 トークンが一致する範囲を数えた値です。意味が同じで書き方が違う重複は含みません。
-- 計測スクリプトはまだリポジトリにありません。[#401](https://github.com/ryo0221/open-editor-platform/issues/401) で追加し、そのとき `f34494c` でこの表と同じ値が出ることを確かめます。
+- 数値は `npm run check:quality` で測り直せます（[使い方](../../quality/quality-check.md)）。`f34494c` で実行し、表の値と一致することを確かめました。例外は 1,000 行を超えるファイルで、対象の決め方がわずかに違うため、監査の 104 に対して 102 になります。改善前後の比較には 102 を使います。
 - 試験は、ほかの試験と並行して流しました。時間を別の環境の結果と比べることはできません。
 
 | コマンド                                           | 結果                                           |
