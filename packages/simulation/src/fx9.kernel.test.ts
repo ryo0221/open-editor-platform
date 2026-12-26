@@ -136,7 +136,10 @@ describe.skipIf(!available || !hasCcx)(
         })),
         0.5,
       );
-      for (const c of offered.candidates)
+      // The joints: each body's whole faces on the next. The contacts are offered as well, and are
+      // another way to hold the floor (its rim already follows the fenders), so both taken together
+      // are refused as `bond-overlap`.
+      for (const c of offered.candidates.filter((c) => !c.contact))
         doc = applySimulationOperation(doc, {
           type: 'addBond',
           bond: candidateBond(doc, c, named, 0.5),
@@ -230,8 +233,14 @@ describe.skipIf(!available || !hasCcx)(
     it('offers a bond at every joint: the plates on the fenders, the fenders on the mounts', async () => {
       const { offered } = await setup();
       expect(offered.notOffered).toEqual([]);
-      const pairs = offered.candidates.map((c) => `${c.follower.bodyId}>${c.on.bodyId}`).sort();
-      expect(pairs).toEqual(
+      const pairs = (contact: boolean) =>
+        offered.candidates
+          .filter((c) => !!c.contact === contact)
+          .map((c) => `${c.follower.bodyId}>${c.on.bodyId}`)
+          .sort();
+      // CR5f: the floor lies on part of each mount's top.
+      expect(pairs(true)).toEqual(mounts.map((m) => `floor>${m}`).sort());
+      expect(pairs(false)).toEqual(
         [
           'bonnet>fender-left',
           'bonnet>fender-right',
@@ -245,7 +254,10 @@ describe.skipIf(!available || !hasCcx)(
           'roof>fender-right',
         ].sort(),
       );
-      for (const c of offered.candidates) expect(c.gap).toBeLessThan(1e-4);
+      // A joint's faces lie on each other; a contact's samples reach the tolerance past its rim.
+      for (const c of offered.candidates)
+        if (c.contact) expect(c.gap).toBeLessThanOrEqual(0.5);
+        else expect(c.gap).toBeLessThan(1e-4);
     }, 600_000);
 
     for (const studyId of ['static', 'modes'] as const)

@@ -353,11 +353,16 @@ export function RunPanel({
         </ul>
       )}
       {/* #395: the version of the judgement, and what the stress peak says of the result. */}
-      {run && study?.kind === 'linear-static' && run.studyId === study.id && !run.failure && (
-        <p className="simulation-note" role="note" aria-label="収束の判定の版">
-          {judgementWords[convergenceJudgement(study)]}
-        </p>
-      )}
+      {/* Not beside a result of an analysis changed since: its version may be another. */}
+      {run &&
+        !stale &&
+        study?.kind === 'linear-static' &&
+        run.studyId === study.id &&
+        !run.failure && (
+          <p className="simulation-note" role="note" aria-label="収束の判定の版">
+            {judgementWords[convergenceJudgement(study)]}
+          </p>
+        )}
       {run && !!run.status.notes?.length && run.status.status === 'verified' && (
         <ul className="simulation-reasons" aria-label="結果の適用限界">
           {run.status.notes.map((r) => (
