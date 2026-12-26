@@ -13,6 +13,9 @@ from step_deviation import assess
 
 def reports(d):
     fixtures(d)
+    from test_pair_study import fixtures as solids
+
+    solids(d)
     identity_fixtures(d)
     for name, faces in {
         "partial": [panel(-4, 0, -4, 4)],
@@ -46,6 +49,9 @@ def reports(d):
         missing=run("flat", "partial", [1]),
         ambiguous=run("flat", "overlap", [1]),
         unknown=run("flat", "split", [2]),
+        prism=run("prism.step", "prismAfter.step", [1, 6]),
+        shoulder=run("shoulder.step", "shoulderAfter.step", [1, 10], tol="1"),
+        bossWithin=run("flat", "boss", [], tol="1"),
         allowed=run("flat", "boss", []),
         budget=run("flat", "split", [1], 0),
         same=run("split", "split", [1]),
