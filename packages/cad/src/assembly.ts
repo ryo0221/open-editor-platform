@@ -30,6 +30,8 @@ import {
   cadContentHash,
   cadLimits,
   currentConfigurationValues,
+  motionKeyCandidate,
+  type JointTimingKey,
   currentMounts,
   expandAssembly,
   identityQuaternion,
@@ -2605,6 +2607,22 @@ export class CadAssembly {
       values,
       ...(mounts ? { mounts } : {}),
     });
+  }
+  async insertMotionKey(motion: CadMotion, atMs: number, key?: JointTimingKey) {
+    const { controller } = this.options;
+    const snapshot = controller.getSnapshot();
+    if (!snapshot.content.motions?.some((m) => JSON.stringify(m) === JSON.stringify(motion)))
+      throw Error('motion-key-stale');
+    const { form, candidate } = motionKeyCandidate(
+      snapshot.content,
+      motion.id,
+      atMs,
+      controller.newId('form'),
+      this.newMotionId(),
+      key,
+    );
+    if (await controller.run({ type: 'insertConfiguration', configuration: form }))
+      return candidate;
   }
   newMotionId() {
     return this.options.controller.newId('motion');

@@ -14,6 +14,7 @@ import {
   ownJointValueKeys,
   type CadJoint,
   type CadJointValues,
+  type CadResolvedJointValues,
 } from './joints';
 import type { CadDocument } from './model';
 import { mountsStale } from './mounts';
@@ -70,11 +71,14 @@ export const configurationsApply = (doc: Pick<CadDocument, 'joints' | 'mounts'>)
  * a form never reads a parameter (deleting one never touches the forms; recalling a form sets
  * literal values, as a drag does).
  */
-export function currentConfigurationValues(doc: CadDocument) {
+export function currentConfigurationValues(
+  doc: CadDocument,
+  overrides?: ReadonlyMap<string, CadResolvedJointValues>,
+) {
   const params = parameterValues(doc);
   return Object.fromEntries(
     movingJoints(doc).map((j) => {
-      const resolved = jointValues(j, params);
+      const resolved = overrides?.get(j.id) ?? jointValues(j, params);
       const values: CadJointValues = {};
       for (const k of ownJointValueKeys(j)) {
         const v = resolved[k] ?? 0;
