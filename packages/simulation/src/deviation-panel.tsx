@@ -229,6 +229,7 @@ export function DeviationPanel({
       const binding = JSON.stringify([simulationInputHash(doc), studyId]);
       if (action === 'remove') {
         await archive.remove();
+        ctl.signal.throwIfAborted();
         say('保存した入力を削除しました');
       } else if (action === 'save') {
         validateAllowables(strength);
@@ -238,11 +239,13 @@ export function DeviationPanel({
             return { encoded, hash: stepShapeHash(bytes), name: f!.name };
           }),
         );
-        await archive.put(
+        const written = await archive.put(
           '',
           { version: 1, binding, steps, fields, selected, strength },
           { cancelled: () => ctl.signal.aborted },
         );
+        ctl.signal.throwIfAborted();
+        if (!written) throw Error();
         say('入力を端末に保存しました');
       } else {
         const v = (await archive.read('')) as {
