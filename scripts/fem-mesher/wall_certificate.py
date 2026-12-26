@@ -7,6 +7,7 @@ No trimming or material-side exclusion is needed for a sufficient bound.
 
 from fractions import Fraction as Q
 from itertools import combinations_with_replacement
+import wall_frame
 from functools import cached_property, lru_cache
 
 
@@ -377,6 +378,32 @@ def rational_trim(p, u, v):
     mults = [p.Multiplicity(i) for i in range(1, p.NbKnots() + 1)]
     if len(knots) > 1025 or p.Degree() > 25:
         raise ValueError("trim curve budget")
+    # OCCT evaluates a clamped linear p-curve by its end polynomial
+    # when an edge range straddles the first or last knot. Preserve the
+    # actual parameter range, without snapping either UV endpoint.
+    if (
+        p.Degree() == 1
+        and not p.IsPeriodic()
+        and len(knots) == 2
+        and mults == [2, 2]
+        and len(controls) == 2
+        and controls[0][-1] == controls[1][-1]
+        and knots[0] < knots[1]
+        and u < v
+        and u < knots[1]
+        and v > knots[0]
+        and (u < knots[0] or v > knots[1])
+    ):
+        if max(knots[0] - u, v - knots[1]) > TRIM_JOIN_UV:
+            raise ValueError("linear trim range")
+        yield [
+            tuple(
+                x + (y - x) * (t - knots[0]) / (knots[1] - knots[0])
+                for x, y in zip(*controls)
+            )
+            for t in (u, v)
+        ]
+        return
     end = u
     for a, b, coefs in span_bases(
         len(controls), p.Degree(), knots, mults, p.IsPeriodic()
@@ -443,10 +470,10 @@ class TrimJoin(list):
 
     def __init__(self, pair, component):
         super().__init__(pair)
-        self.component = component
+        self.component = self.support = component
 
 
-def wire_joins(ends):
+def wire_joins(ends, audit=None):
     """Pair incoming and outgoing uses of the same vertex on one wire."""
     from collections import defaultdict
 
@@ -478,6 +505,25 @@ def wire_joins(ends):
         }
         for p, (vertex, direction) in singles.items()
     }
+    if audit is not None:
+        # Count complete repairs, not local neighbours. Cap the search separately
+        # from the proof. Null is unknown, never evidence for a unique repair.
+        visits = [4096]
+
+        @lru_cache(maxsize=4096)
+        def count(left):
+            visits[0] -= 1
+            if visits[0] < 0:
+                raise OverflowError()
+            if not left:
+                return 1
+            p = min(left, key=lambda p: (len(links[p] & left), p))
+            return sum(count(left - {p, q}) for q in sorted(links[p] & left))
+
+        try:
+            audit["candidates"] = count(frozenset(links))
+        except OverflowError:
+            audit["candidates"] = None
     # A local choice can strand another end. Find a complete matching
     # before using any connection. Exhaustion cannot certify a closure.
     budget = 4096
@@ -535,9 +581,125 @@ def wire_joins(ends):
         # The symmetric difference of two complete matchings consists
         # of cycles contained in the component box. Outside that box
         # their mod-two winding is zero, independently of pairing.
-        joins.extend(TrimJoin(pair, component) for pair in pairs)
+        # A link can participate in an alternative complete matching only
+        # on an alternating cycle. Contract matched edges and direct the
+        # others from outgoing to incoming. A one-way bridge between
+        # strongly connected components cannot change the winding.
+        local = [TrimJoin(pair, component) for pair in pairs]
+        if all(singles[p][1] for p in component):
+            owner = {p: i for i, pair in enumerate(pairs) for p in pair}
+            reachable = [{i} for i in range(len(pairs))]
+            for p in starts:
+                reachable[owner[p]].update(owner[q] for q in links[p])
+            for k, via in enumerate(reachable):
+                for targets in reachable:
+                    if k in targets:
+                        targets.update(via)
+            for i, join in enumerate(local):
+                join.support = {
+                    p for j in reachable[i] if i in reachable[j] for p in pairs[j]
+                }
+        if len(component) > 2 and len(singles) == len(ends):
+            # All candidate endpoints are represented, including connections
+            # excluded later by ordering. A superset remains conservative.
+            graph = {point: links[point] for point in component}
+            for join in local:
+                join.repair_graph = graph
+        joins.extend(local)
         pending -= component
     return joins
+
+
+def cycle_consensus(uses, budget=4096, *, slots=None):
+    """Enumerate directed single-wire cycles up to rotation, never guess on exhaustion."""
+    if not uses or len(uses) > 128:
+        return None
+    ordered = []
+    for _, a, b in uses:
+        if not a[2] or a[2] != -b[2]:
+            return None
+        ordered.append((a, b) if a[2] > 0 else (b, a))
+    links = [
+        [
+            j
+            for j, (c, _) in enumerate(ordered)
+            if b[1].IsSame(c[1])
+            and all(abs(x - y) <= TRIM_JOIN_UV for x, y in zip(b[0], c[0]))
+        ]
+        for _, b in ordered
+    ]
+    pivot = 0
+    if slots is not None:
+        if len(slots) != len(uses):
+            return None
+        fixed = next((i for i, group in enumerate(slots) if len(group) == 1), None)
+        if fixed is None:
+            return None
+        slots = slots[fixed:] + slots[:fixed]
+        pivot = next(iter(slots[0]))
+        if not 0 <= pivot < len(uses):
+            return None
+    stack = [([pivot], {pivot})]
+    solutions = []
+    while stack:
+        budget -= 1
+        if budget < 0:
+            return None
+        path, seen = stack.pop()
+        successors = links[path[-1]]
+        if len(path) == len(uses):
+            if pivot in successors:
+                solutions.append(path)
+            continue
+        for j in successors:
+            if j not in seen and (slots is None or j in slots[len(path)]):
+                stack.append((path + [j], seen | {j}))
+    if not solutions:
+        return None
+    joins = successor_joins([ordered[i] for i in solutions[0]])
+    if joins is None:
+        return None
+    if len(solutions) > 1:
+        # The symmetric difference of two closed walks has even degree.
+        # Bound each connected component of possible repairs separately.
+        # A zero-length representative could hide an entire component.
+        # Keep the original guard in that case.
+        points = [end[0] for pair in ordered for end in pair]
+        support = {p: {p} for p in points}
+        for path in solutions:
+            for i, j in zip(path, path[1:] + path[:1]):
+                a, b = ordered[i][1][0], ordered[j][0][0]
+                if support[a] is not support[b]:
+                    group = support[a] | support[b]
+                    for pt in group:
+                        support[pt] = group
+        # Repeated UV coordinates at ordinary, exactly connected vertices
+        # need no guard. A nontrivial component must have a representative.
+        represented = {id(support[edge[0]]) for edge in joins}
+        if any(
+            len(group) > 1 and id(group) not in represented
+            for group in support.values()
+        ):
+            return None
+        # Keep the correlations between connectors. An independent
+        # Cartesian product could invent walks that never close.
+        alternatives = tuple(
+            tuple(
+                (ordered[i][1][0], ordered[j][0][0])
+                for i, j in zip(path, path[1:] + path[:1])
+                if ordered[i][1][0] != ordered[j][0][0]
+            )
+            for path in solutions
+        )
+        for edge in joins:
+            edge.support = support[edge[0]]
+            edge.alternatives = alternatives
+    return joins, len(solutions)
+
+
+def unique_cycle(uses, budget=4096):
+    result = cycle_consensus(uses, budget)
+    return result[0] if result and result[1] == 1 else None
 
 
 def ordered_wire_joins(wire, face, uses):
@@ -588,6 +750,76 @@ def successor_joins(ordered):
     return result
 
 
+def repair_graph_side(uv, links):
+    """Prove equal winding without enumerating endpoint permutations.
+
+    The difference of any two perfect matchings is a union of cycles.
+    Assign each vertex a bit such that the XOR across a connector equals
+    its ray crossing parity. A consistent assignment forces even parity
+    around every cycle. We check a superset of admissible connectors and
+    protect the full uncertainty rectangle of each, not just its center.
+    """
+    l, r, b, t = map(Q, uv)
+    x, y = (l + r) / 2, (b + t) / 2
+    h = TRIM_JOIN_UV
+    bits = {}
+    for start in links:
+        if start in bits:
+            continue
+        bits[start] = False
+        stack = [start]
+        while stack:
+            p = stack.pop()
+            u, v = p
+            for q in links[p]:
+                s, w = q
+                if not (
+                    r < min(u, s) - h
+                    or l > max(u, s) + h
+                    or t < min(v, w) - h
+                    or b > max(v, w) + h
+                ):
+                    return False
+                crossed = (v > y) != (w > y) and x < u + (s - u) * (y - v) / (w - v)
+                bit = bits[p] != crossed
+                if q in bits:
+                    if bits[q] != bit:
+                        return False
+                else:
+                    stack.append(q)
+                    bits[q] = bit
+    return bool(bits)
+
+
+def common_repair_side(uv, alternatives):
+    """Prove winding equality off all possible local connector repairs.
+
+    Two walks use the same original arcs. Their symmetric difference
+    consists of closed connector chains. Its parity is constant on a
+    connected UV box disjoint from all local repair envelopes.
+    """
+    l, r, b, t = uv
+    x, y = (Q(l) + Q(r)) / 2, (Q(b) + Q(t)) / 2
+    parities = set()
+    h = TRIM_JOIN_UV
+    for walk in alternatives:
+        odd = False
+        for (u, v), (s, w) in walk:
+            if not (
+                r < min(u, s) - h
+                or l > max(u, s) + h
+                or t < min(v, w) - h
+                or b > max(v, w) + h
+            ):
+                return False
+            if (v > y) != (w > y) and x < u + (s - u) * (y - v) / (w - v):
+                odd = not odd
+        parities.add(odd)
+        if len(parities) > 1:
+            return False
+    return len(parities) == 1
+
+
 def guarded_trim(curves, periods, joins, *, verified_wire=False):
     test = trim_hulls(curves + joins, verified_wire=verified_wire)
     if not joins:
@@ -600,25 +832,81 @@ def guarded_trim(curves, periods, joins, *, verified_wire=False):
     guards = [
         tuple(
             (l - TRIM_JOIN_UV, h + TRIM_JOIN_UV)
-            for l, h in bounds(getattr(pair, "component", pair))
+            for l, h in bounds(getattr(pair, "support", pair))
         )
         for pair in joins
     ]
 
     def clear(uv):
         l, r, b, t = uv
-        return all(r < x or l > y or t < u or b > v for (x, y), (u, v) in guards)
+        checked = set()
+        for pair, ((x, y), (u, v)) in zip(joins, guards):
+            if r < x or l > y or t < u or b > v:
+                continue
+            alternatives = getattr(pair, "alternatives", None)
+            graph = getattr(pair, "repair_graph", None)
+            evidence = alternatives or graph
+            if not evidence:
+                return False
+            if id(evidence) in checked:
+                continue
+            checked.add(id(evidence))
+            if alternatives:
+                if not common_repair_side(uv, alternatives):
+                    return False
+            elif not repair_graph_side(uv, graph):
+                return False
+        return True
 
     def outside(uv):
         return clear(uv) and test(uv)
 
     outside.inside = lambda uv: clear(uv) and test.inside(uv)
-    outside.split_at = test.split_at
+
+    def split_at(uv, along_u):
+        l, r, b, t = uv
+        lo, hi = (l, r) if along_u else (b, t)
+        mid = (lo + hi) / 2
+        cuts = [
+            v
+            for x, y in guards
+            if x[0] <= r and x[1] >= l and y[0] <= t and y[1] >= b
+            for v in (x if along_u else y)
+            if abs(v - mid) * 4 <= hi - lo
+        ]
+        return (
+            min(cuts, key=lambda v: abs(v - mid))
+            if cuts
+            else test.split_at(uv, along_u)
+        )
+
+    outside.split_at = split_at
     outside.joins = len(joins)
     return lifted_trim(curves + joins, periods, outside)
 
 
-def uv_exclusion(face, periods=(None, None)):
+def source_joins(uses, order):
+    """Recheck the certified successor permutation on the actual UV edge uses."""
+    if not order or sorted(order) != list(range(1, len(uses) + 1)):
+        return None
+    walk = []
+    for index in order:
+        _, a, b = uses[index - 1]
+        if not a[2] or a[2] != -b[2]:
+            return None
+        walk.append((a, b) if a[2] > 0 else (b, a))
+    return successor_joins(walk)
+
+
+def uv_exclusion(
+    face,
+    periods=(None, None),
+    *,
+    audit=None,
+    face_id=None,
+    verified_orders=None,
+    graph=None,
+):
     from OCP.Geom2d import Geom2d_TrimmedCurve
     from OCP.Geom2dConvert import Geom2dConvert, Geom2dConvert_BSplineCurveToBezierCurve
     from OCP.BRep import BRep_Tool
@@ -632,11 +920,17 @@ def uv_exclusion(face, periods=(None, None)):
 
         # Retain both oriented uses of seam edges. The shape-level Edges()
         # collection is unique and would drop one side of the lifted loop.
-        for wire in face.Wires():
+        for wire_id, wire in enumerate(face.Wires(), 1):
+            record = dict(
+                face=face_id, wire=wire_id, method="unresolved", candidates=None
+            )
+            if audit is not None:
+                audit.append(record)
             uses = TopExp_Explorer(wire.wrapped, TopAbs_EDGE)
             seams = []
             ends = []
             oriented_uses = []
+            arcs_by_use = []
             start = len(curves)
             while uses.More():
                 edge = TopoDS.Edge_s(uses.Current())
@@ -685,13 +979,134 @@ def uv_exclusion(face, periods=(None, None)):
                     )
                 )
                 oriented_uses.append((edge, ends[-2], ends[-1]))
-            gaps = wire_joins(ends)
+                arcs_by_use.append(curves[first:])
+            gaps = wire_joins(ends, record)
+            record.update(
+                uses=len(oriented_uses),
+                seamUses=len(seams),
+                degenerateUses=sum(
+                    BRep_Tool.Degenerated_s(e) for e, _, _ in oriented_uses
+                ),
+            )
+            if gaps is not None:
+                record["method"] = "common-guard" if gaps else "closed-uv"
             if gaps and any(len(pair.component) > 2 for pair in gaps):
-                ordered = ordered_wire_joins(wire, face, oriented_uses)
-                if ordered is not None:
-                    gaps = ordered
+                consensus = cycle_consensus(oriented_uses)
+                if consensus:
+                    gaps, count = consensus
+                    record["cycles"] = count
+                    record["method"] = (
+                        "unique-cycle" if count == 1 else "cycle-consensus"
+                    )
+                    if (
+                        count == 1
+                        and ordered_wire_joins(wire, face, oriented_uses) is not None
+                    ):
+                        record["method"] = "oriented-walk"
+                # WireExplorer may simply choose one branch. Its order
+                # alone cannot justify narrowing a multiple-solution guard.
+            key = (face_id, wire_id)
+            order = (verified_orders or {}).get(key)
+            adjacency = getattr(verified_orders, "adjacency", {}).get(key)
+            if adjacency:
+                record["adjacency"] = adjacency
+            if key in getattr(verified_orders, "from_bounds", ()):
+                record["boundOrder"] = True
+            slots = getattr(verified_orders, "partial", {}).get(key)
+            if slots and gaps and not seams and not record["degenerateUses"]:
+                record["fixedSlots"] = sum(len(group) == 1 for group in slots)
+                matched = cycle_consensus(oriented_uses, slots=slots)
+                if matched:
+                    gaps, count = matched
+                    record["matchedCycles"] = count
+                    record["method"] = "partial-loop"
+            # A missing transfer map is different from a rejected STEP loop.
+            # The latter cannot silently regain authority through a healed walk.
+            if (
+                graph is not None
+                and gaps is None
+                and not seams
+                and not record["degenerateUses"]
+            ):
+                from wall_transfer import InputOrders, vertex_cycle, spatial_interior
+
+                absent = verified_orders is None or (
+                    isinstance(verified_orders, InputOrders)
+                    and key not in verified_orders
+                )
+                derived = vertex_cycle(oriented_uses)
+                compatible = bool(
+                    derived
+                    and slots
+                    and len(slots) == len(derived)
+                    and any(
+                        all(
+                            (j - 1) in slots[(i + offset) % len(slots)]
+                            for i, j in enumerate(derived)
+                        )
+                        for offset in range(len(slots))
+                    )
+                )
+                if derived and (order == derived or absent or compatible):
+                    if compatible:
+                        record["fixedSlots"] = sum(len(group) == 1 for group in slots)
+                        record["matchedCycles"] = 1
+                    record["vertexOrder"] = derived
+                    if order is None:
+                        return spatial_interior(
+                            graph, oriented_uses, derived, arcs_by_use, record
+                        )
+            if order is not None:
+                from wall_transfer import InputOrders
+
+                standalone = isinstance(verified_orders, InputOrders)
+                record["orderEvidence"] = (
+                    "inspected-step" if standalone else "paired-steps"
+                )
+                exact = source_joins(oriented_uses, order)
+                if exact is not None:
+                    record["sourceOrder"] = order
+                    record["method"] = "input-loop" if standalone else "source-loop"
+                    gaps = exact
+                else:
+                    record["sourceConflict"] = True
+                    if (
+                        gaps is None
+                        and graph is not None
+                        and not seams
+                        and not record["degenerateUses"]
+                    ):
+                        from wall_transfer import spatial_interior
+
+                        return spatial_interior(
+                            graph, oriented_uses, order, arcs_by_use, record
+                        )
             if gaps is None:
                 return None
+            if audit is not None:
+                if any(hasattr(pair, "repair_graph") for pair in gaps):
+                    record["connectionCheck"] = "cycle-parity"
+                record["guardsUv"] = [
+                    [
+                        [str(a - TRIM_JOIN_UV), str(b + TRIM_JOIN_UV)]
+                        for a, b in bounds(pair.support)
+                    ]
+                    for pair in gaps
+                ]
+                if (
+                    gaps
+                    and record["candidates"] == 1
+                    and record["method"]
+                    not in (
+                        "cycle-consensus",
+                        "unique-cycle",
+                        "oriented-walk",
+                        "source-loop",
+                        "input-loop",
+                        "partial-loop",
+                    )
+                ):
+                    record["method"] = "unique-matching"
             joins.extend(gaps)
             if seams:
                 if any(
@@ -869,7 +1284,7 @@ def normal_slab(p, box):
     return (min(values), max(values)), tuple(map(sum, zip(*intervals)))
 
 
-def clear_parameters(a, b, patches, remaining):
+def clear_parameters(a, b, patches, remaining, *, whole_open=False):
     """Complement of the union of possible chord/boundary intersections."""
     hits = []
 
@@ -912,6 +1327,13 @@ def clear_parameters(a, b, patches, remaining):
         return all(visit(child, depth - 1) for child in p.children)
 
     if not all(visit(p, 12) for p in patches):
+        return
+    if whole_open:
+        # No sheet can meet any chord for 0 < t < 1. A single interior
+        # station then certifies its entire open segment, even if both
+        # endpoints are on the boundary. A lone root in (0,1) blocks it.
+        if all(end <= 0 or start >= 1 for start, end in hits):
+            yield Q(1, 2)
         return
     last = Q(0)
     for start, end in sorted(hits):
@@ -1234,7 +1656,7 @@ def exterior_section(a, b, patches, threshold, remaining, t=Q(1, 2)):
     return exterior_box(box, patches, limit, remaining)
 
 
-def exterior_box(box, patches, limit, remaining):
+def exterior_box(box, patches, limit, remaining, *, interior=False):
     """Exclude all possible nearest boundary points within a strict squared limit."""
 
     def check(p, depth):
@@ -1244,7 +1666,11 @@ def exterior_box(box, patches, limit, remaining):
         delta = [sub(x, y) for x, y in zip(box, p.box)]
         if norm_lower(delta) >= limit:
             return True
-        if strictly_outward(p, delta):
+        # Reverse the boundary orientation for the complement when
+        # excluding points outside the material. Zero distance is never
+        # separated by either strict tangent test.
+        direction = [(-hi, -lo) for lo, hi in delta] if interior else delta
+        if strictly_outward(p, direction):
             return True
         if isinstance(p, Patch) and p.exclude and p.exclude(p.box):
             return True
@@ -1412,7 +1838,7 @@ def transverse_hit(p, a, b):
     return False
 
 
-def algebraic_contact(p, origin, d, k):
+def algebraic_contact(p, origin, d, k, evidence=None):
     """Isolate isolated line/surface contacts over Q, including multiple roots.
 
     Eliminate both parameters separately. Adding the square-free eliminants
@@ -1520,7 +1946,7 @@ def power_coefficients(values):
         values = [b - a for a, b in zip(values, values[1:])]
 
 
-def contact_witness(p, origin, direction, axis):
+def contact_witness(p, origin, direction, axis, evidence=None):
     """Find an open-segment contact even for a positive-dimensional solution set.
 
     A witness suffices to reject a material chord. Never certify clearance
@@ -1594,6 +2020,8 @@ def contact_witness(p, origin, direction, axis):
             return (l + a * (r - l), l + b * (r - l), s + c * (t - s), s + d * (t - s))
 
         if p.trim.inside(region(*x, *y)):
+            if evidence is not None:
+                evidence["uvRegions"] = [list(map(str, region(*x, *y)))]
             return True
         # Skip an exterior neighborhood to avoid repeating a point on
         # a discarded branch. These cuts are never used to prove absence.
@@ -1607,7 +2035,7 @@ def contact_witness(p, origin, direction, axis):
     return False
 
 
-def fixed_chord_contact(p, a, b):
+def fixed_chord_contact(p, a, b, evidence=None):
     """Find an exact point on the open chord, including isolated contacts.
 
     A plane containing the chord may pull back to a constant-u or
@@ -1677,12 +2105,16 @@ def fixed_chord_contact(p, a, b):
                 x, y = (v, u) if flip else (u, v)
                 x, y = l + x * (r - l), s + y * (t - s)
                 if p.trim.inside((x, x, y, y)):
+                    if evidence is not None:
+                        evidence["uvRegions"] = [list(map(str, (x, x, y, y)))]
                     return True
     # Use elimination for smaller zero-dimensional systems and a
     # bounded real feasibility check for shared components or larger nets.
-    if len(p.net) * len(p.net[0]) <= 64 and algebraic_contact(p, origin, d, k):
+    if len(p.net) * len(p.net[0]) <= 64 and algebraic_contact(
+        p, origin, d, k, evidence
+    ):
         return True
-    return contact_witness(p, origin, d, k)
+    return contact_witness(p, origin, d, k, evidence)
 
 
 def boundary_crossing(a, b, patches, remaining):
@@ -1744,6 +2176,49 @@ def proven_void(a, b, patches, threshold, remaining):
     return False
 
 
+def cover_void(a, b, patches, threshold, remaining, depth=5, *, trace=None):
+    """Cover independent endpoint boxes by exterior sections at different t.
+
+    No assumption on shell convexity. Each child covers a closed half of
+    one endpoint interval. The closest-boundary test includes every shell.
+    """
+    if remaining[0] <= 0:
+        return False
+    remaining[0] -= 1
+    if norm_lower([sub(x, y) for x, y in zip(a, b)]) >= square(threshold):
+        if trace is not None:
+            trace.append("distance")
+        return True
+    for k in (4, 2, 6, 1, 7, 3, 5):
+        if remaining[0] <= 0:
+            return False
+        if exterior_section(a, b, patches, threshold, remaining, Q(k, 8)):
+            if trace is not None:
+                trace.append(str(Q(k, 8)))
+            return True
+    if not depth:
+        return False
+    boxes = [*a, *b]
+    # Prefer intervals that move the section along the chord instead of
+    # repeatedly splitting a broad tangential direction.
+    weight = [abs(sum(x) - sum(y)) for x, y in zip(a, b)]
+    i = max(
+        range(6),
+        key=lambda j: (boxes[j][1] - boxes[j][0]) * (weight[j % 3] + threshold / 8),
+    )
+    l, r = boxes[i]
+    if l == r:
+        return False
+    mid = (Q(l) + Q(r)) / 2
+    for interval in ((l, mid), (mid, r)):
+        boxes[i] = interval
+        if not cover_void(
+            boxes[:3], boxes[3:], patches, threshold, remaining, depth - 1, trace=trace
+        ):
+            return False
+    return True
+
+
 def certify(
     patches,
     minimum,
@@ -1762,6 +2237,7 @@ def certify(
     voids = getattr(patches, "voids", {}) if material else {}
 
     cells = getattr(patches, "cells", []) if material else []
+    affine = getattr(patches, "affine_cells", []) if material else []
     if classify and (not material or not hasattr(patches, "solid")):
         raise ValueError("OCCT classification needs a loaded solid and material chords")
     remaining = [500000]
@@ -1772,16 +2248,34 @@ def certify(
     intersection_budget = [4096]
     intersections = 0
     nearest_budget = [50000]
+    cover_budget = [24000]
+    gap_budget = [16000]
+    covers = []
+    early_budget = [40000]
+    sections = []
     nearest = crossing = rings = projections = 0
     current_pair = None
+    families = []
+
+    def coverage(complete):
+        return dict(
+            complete=complete,
+            patches=len(patches),
+            rootPairs=len(patches) * (len(patches) + 1) // 2,
+            familyChecks=families,
+            exteriorCovers=covers,
+            exteriorSections=sections,
+            affineCavities=len(affine),
+            trimWires=getattr(patches, "trim_wires", []),
+        )
 
     def check(a, b):
         nonlocal projections, incident, nearest, current_pair, intersections
         current_pair = (a, b)
         nonlocal annular, classified, count, excluded, exterior, void_pairs, crossing, rings
-        count += 1
-        if count > budget:
+        if count >= budget:
             raise ValueError("pair budget")
+        count += 1
         # A chord of one convex cavity stays inside its closure. Its
         # open segment cannot lie entirely in the material interior.
         if a.face in voids and voids[a.face] == voids.get(b.face):
@@ -1842,6 +2336,11 @@ def certify(
         ):
             crossing += 1
             return
+        for dual, local_cells in affine:
+            x, y = wall_frame.local_box(a, dual), wall_frame.local_box(b, dual)
+            if in_cavity(x, y, local_cells) or cuts_void_cell(x, y, local_cells):
+                crossing += 1
+                return
         # delta = a-b. A material chord must enter the selected tangent
         # halfspace at each end. At nonsmooth points this is a restricted
         # definition, so it is only enabled by explicit request.
@@ -1866,6 +2365,26 @@ def certify(
                 excluded += 1
                 return
 
+        # Oblique bilinear faces have overlapping axis-aligned enclosures.
+        # Resolve the endpoint family before recursively cutting both surfaces.
+        if (
+            regular
+            and early_budget[0] > 0
+            and a.face != b.face
+            and a.depth + b.depth == 0
+            and all(
+                isinstance(q, Patch)
+                and len(q.net) == len(q.net[0]) == 2
+                and all(x < y for x, y in q.box)
+                for q in (a, b)
+            )
+        ):
+            trace = []
+            if cover_void(a.box, b.box, patches, threshold, early_budget, trace=trace):
+                covers.append([a.face, b.face])
+                sections.append(trace)
+                nearest += 1
+                return
         if (
             regular
             and cone_budget[0] > 0
@@ -1929,6 +2448,34 @@ def certify(
         ):
             intersections += 1
             return
+        if regular and a.depth >= 20 and len(families) < 4:
+            from wall_family import inspect
+
+            trial = inspect(patches, a.box, b.box, limit=3)
+            families.append(trial)
+            if trial["proven"]:
+                intersections += 1
+                return
+        trace = []
+        if (
+            regular
+            and a.depth >= 20
+            and cover_budget[0] > 0
+            and cover_void(a.box, b.box, patches, threshold, cover_budget, trace=trace)
+        ):
+            covers.append([a.face, b.face])
+            sections.append(trace)
+            nearest += 1
+            return
+        if regular and a.depth >= 24 and gap_budget[0] > 0:
+            from wall_family import adaptive_gap
+
+            t = adaptive_gap(patches, a.box, b.box, gap_budget)
+            if t is not None:
+                covers.append([a.face, b.face])
+                sections.append([str(t)])
+                nearest += 1
+                return
         if a.depth >= 24:
             raise ValueError(f"unresolved faces {a.face}, {b.face}")
         if a is b:
@@ -1965,6 +2512,18 @@ def certify(
             dict(
                 face=p.face,
                 depth=p.depth,
+                uv=list(
+                    map(
+                        str,
+                        (
+                            p.uv
+                            if p.uv is not None
+                            else getattr(patches, "face_uv", {}).get(p.face, ())
+                        ),
+                    )
+                )
+                or None,
+                uvScope="patch" if p.uv is not None else "face",
                 boxMm=[
                     [
                         math.nextafter(float(lo), -math.inf),
@@ -1976,13 +2535,17 @@ def certify(
             for p in current_pair or ()
         ]
         return dict(
-            status="unresolved", reason=str(exc), pairs=count, stoppedAt=regions
+            status="unresolved",
+            reason=str(exc),
+            pairs=count,
+            stoppedAt=regions,
+            **coverage(False),
         )
     return dict(
         status="certified",
         lowerMm=float(threshold),
         pairs=count,
-        patches=len(patches),
+        **coverage(True),
         trimExclusions=excluded,
         trimJoinGuardUv=float(TRIM_JOIN_UV),
         guardedTrimJoins=sum(
@@ -2000,7 +2563,7 @@ def certify(
         conditionalOnOcctSide=classified > 0,
         torusVoidExclusions=rings,
         obliqueHullExclusions=projections,
-        nonconvexCells=len(cells),
+        nonconvexCells=len(cells) + sum(len(c) for _, c in affine),
         nonconvexExclusions=crossing,
         exteriorExclusions=exterior,
         scope="analytic round and exported rational Bezier surfaces",
@@ -2158,6 +2721,9 @@ class StepPatches(list):
         super().__init__()
         self.voids = {}
         self.cells = []
+        self.affine_cells = []
+        self.trim_wires = []
+        self.face_uv = {}
         self.rings = {}
         self.annuli = {}
 
@@ -2273,13 +2839,13 @@ def annulus(shell):
     return Q(min(radii)), abs(heights[0] - heights[1])
 
 
-def cavity_cells(shell):
+def cavity_cells(shell, axes_frame=None):
     """Closed cells inside an orthogonal polyhedral cavity by exact ray parity."""
     from itertools import product
 
     if not shell.Closed() or not shell.isValid():
         return []
-    pts = [tuple(map(Q, v.toTuple())) for v in shell.Vertices()]
+    pts = [wall_frame.vertex(v, axes_frame) for v in shell.Vertices()]
     if not pts or len(pts) > 256:
         return []
     axes = [sorted(set(x)) for x in zip(*pts)]
@@ -2294,7 +2860,7 @@ def cavity_cells(shell):
             return []
         edges = []
         for e in f.Edges():
-            vs = [tuple(map(Q, v.toTuple())) for v in e.Vertices()]
+            vs = [wall_frame.vertex(v, axes_frame) for v in e.Vertices()]
             if (
                 e.geomType() != "LINE"
                 or len(vs) != 2
@@ -2375,22 +2941,33 @@ def in_cavity(a, b, cells):
     return False
 
 
-def rectangles(face, face_id, grid):
+def rectangles(face, face_id, grid, axes_frame=None):
     """Partition an axis-aligned polygon into closed, material-side rectangles."""
-    edges = [[tuple(map(Q, v.toTuple())) for v in e.Vertices()] for e in face.Edges()]
+    edges = [
+        [wall_frame.vertex(v, axes_frame) for v in e.Vertices()] for e in face.Edges()
+    ]
     if not edges or any(len(p) != 2 for p in edges):
         raise ValueError("degenerate polygon")
     limits = bounds([v for e in edges for v in e])
     (k,) = [i for i, (a, b) in enumerate(limits) if a == b]
     u, v = (k + 1) % 3, (k + 2) % 3
-    reverse = face.normalAt().toTuple()[k] < 0
+    normal = face.normalAt().toTuple()
+    orientation = wall_frame.dot(normal, axes_frame[1][k]) if axes_frame else normal[k]
+    if not orientation:
+        raise ValueError("unresolved polygon orientation")
+    reverse = orientation < 0
 
     def point(x, y):
         p = [Q(0)] * 3
         p[k] = limits[k][0]
         p[u] = x
         p[v] = y
-        return tuple(p) + (Q(1),)
+        world = (
+            wall_frame.transform(tuple(zip(*axes_frame[0])), p)
+            if axes_frame
+            else tuple(p)
+        )
+        return world + (Q(1),)
 
     result = []
     for x0, x1 in zip(grid[u], grid[u][1:]):
@@ -2399,7 +2976,9 @@ def rectangles(face, face_id, grid):
             y = (y0 + y1) / 2
             if sum((a[v] > y) != (b[v] > y) and a[u] > x for a, b in edges) % 2:
                 net = [[point(s, t) for t in (y0, y1)] for s in (x0, x1)]
-                result.append(Patch(net, face_id, reverse))
+                rect = Patch(net, face_id, reverse)
+                rect.retained_rectangle = True
+                result.append(rect)
     if not result:
         raise ValueError("empty trim")
     return result
@@ -2559,28 +3138,39 @@ def exact_spline_patches(surface):
             yield [[evaluate(coef, row) for coef in vs] for row in span], (a, b, c, d)
 
 
-def load_step(path):
-    import cadquery as cq
+class UnsupportedFace(ValueError):
+    """A conversion failure before patch pairing has no opposing face yet."""
+
+    def __init__(self, face, uv, kind):
+        self.region = dict(face=face, uv=list(map(str, uv)), surface=kind)
+        super().__init__(f"unsupported conversion: face {face}, UV {uv}")
+
+
+def load_step(path, *, body=None, verified_orders=None):
     from OCP.GeomConvert import GeomConvert, GeomConvert_BSplineSurfaceToBezierSurface
     from OCP.Geom import Geom_RectangularTrimmedSurface
     from OCP.BRep import BRep_Tool
     from OCP.BRepTools import BRepTools
     from OCP.TopAbs import TopAbs_FORWARD, TopAbs_REVERSED
 
-    solids = cq.importers.importStep(str(path)).solids().vals()
-    if len(solids) != 1 or not solids[0].isValid():
+    if body is None:
+        from wall_transfer import orders, traced_step
+
+        body, reader = traced_step(path)
+        verified_orders = orders(body, reader, inspected_only=True)
+    if not body.isValid():
         raise ValueError("one valid solid required")
     patches = StepPatches()
-    patches.solid = solids[0].wrapped
+    patches.solid = body.wrapped
     grids = {}
-    faces = solids[0].Faces()
-    for i, shell in enumerate(solids[0].Shells()):
-        if not shell.isSame(solids[0].outerShell()) and convex_cavity(shell):
+    faces = body.Faces()
+    for i, shell in enumerate(body.Shells()):
+        if not shell.isSame(body.outerShell()) and convex_cavity(shell):
             for member in shell.Faces():
                 for j, f in enumerate(faces, 1):
                     if member.isSame(f):
                         patches.voids[j] = i
-        elif not shell.isSame(solids[0].outerShell()):
+        elif not shell.isSame(body.outerShell()):
             members = shell.Faces()
             dims = annulus(shell)
             if dims:
@@ -2596,21 +3186,34 @@ def load_step(path):
                             if members[0].isSame(f):
                                 patches.rings[j] = (R, r)
             cells = cavity_cells(shell)
+            axes_frame = None
+            if not cells and len(shell.Vertices()) <= 256:
+                axes_frame = wall_frame.frame(shell)
+                if axes_frame:
+                    cells = cavity_cells(shell, axes_frame)
             if cells:
-                patches.cells.extend(cells)
+                if axes_frame:
+                    patches.affine_cells.append((axes_frame[1], cells))
+                else:
+                    patches.cells.extend(cells)
                 grid = [
                     sorted(set(map(Q, axis)))
-                    for axis in zip(*(v.toTuple() for v in shell.Vertices()))
+                    for axis in zip(
+                        *(wall_frame.vertex(v, axes_frame) for v in shell.Vertices())
+                    )
                 ]
                 for j, f in enumerate(faces, 1):
                     if any(v.isSame(f) for v in shell.Faces()):
-                        grids[j] = grid
+                        grids[j] = (grid, axes_frame)
     for face_id, face in enumerate(faces, 1):
+        if len(patches) >= 4096:
+            raise ValueError("patch budget")
         f = face.wrapped
+        patches.face_uv[face_id] = tuple(BRepTools.UVBounds_s(f))
         if f.Orientation() not in (TopAbs_FORWARD, TopAbs_REVERSED):
             raise ValueError("orientation")
         if face_id in grids:
-            patches.extend(rectangles(face, face_id, grids[face_id]))
+            patches.extend(rectangles(face, face_id, *grids[face_id]))
             if len(patches) > 4096:
                 raise ValueError("patch budget")
             continue
@@ -2639,7 +3242,9 @@ def load_step(path):
             "Geom_BezierSurface",
             "Geom_BSplineSurface",
         }:
-            raise ValueError("unsupported conversion")
+            raise UnsupportedFace(
+                face_id, patches.face_uv[face_id], geom.DynamicType().Name()
+            )
         if geom.DynamicType().Name() in {
             "Geom_SphericalSurface",
             "Geom_ToroidalSurface",
@@ -2652,7 +3257,12 @@ def load_step(path):
                     face_id,
                     f.Orientation() == TopAbs_REVERSED,
                     BRepTools.UVBounds_s(f),
-                    trim=uv_exclusion(face),
+                    trim=uv_exclusion(
+                        face,
+                        audit=patches.trim_wires,
+                        face_id=face_id,
+                        verified_orders=verified_orders,
+                    ),
                 )
             )
             continue
@@ -2671,10 +3281,24 @@ def load_step(path):
                     else None
                 ),
             )
-            trim = uv_exclusion(face, periods)
+            graph = None
+            if (
+                not any(periods)
+                and geom.NbUKnots() == geom.NbVKnots() == 2
+                and len(face.Wires()) == 1
+            ):
+                graph = next(exact_spline_patches(geom))
+            trim = uv_exclusion(
+                face,
+                periods,
+                graph=graph,
+                audit=patches.trim_wires,
+                face_id=face_id,
+                verified_orders=verified_orders,
+            )
             if len(patches) + (geom.NbUKnots() - 1) * (geom.NbVKnots() - 1) > 4096:
                 raise ValueError("patch budget")
-            for net, uv in exact_spline_patches(geom):
+            for net, uv in ([graph] if graph else exact_spline_patches(geom)):
                 patches.append(
                     Patch(
                         net,
@@ -2685,6 +3309,46 @@ def load_step(path):
                     )
                 )
             continue
+        exclude = None
+        if geom.DynamicType().Name() == "Geom_Plane":
+            exclude = polygon_exclusion(face)
+            if exclude is None:
+                # A planar cap with curved loops must retain its p-curves.
+                # Build the exact affine map in their native parameters,
+                # without reparametrizing a converted spline.
+                trim = uv_exclusion(
+                    face,
+                    audit=patches.trim_wires,
+                    face_id=face_id,
+                    verified_orders=verified_orders,
+                )
+                if trim:
+                    origin, x_axis, y_axis = [
+                        tuple(map(Q, vec.Coord()))
+                        for vec in (
+                            geom.Location(),
+                            geom.Position().XDirection(),
+                            geom.Position().YDirection(),
+                        )
+                    ]
+                    uv = tuple(map(Q, patches.face_uv[face_id]))
+
+                    def plane_point(u, v):
+                        return tuple(
+                            o + u * x + v * y for o, x, y in zip(origin, x_axis, y_axis)
+                        ) + (Q(1),)
+
+                    net = [[plane_point(u, v) for v in uv[2:]] for u in uv[:2]]
+                    patches.append(
+                        Patch(
+                            net,
+                            face_id,
+                            f.Orientation() == TopAbs_REVERSED,
+                            trim=trim,
+                            uv=uv,
+                        )
+                    )
+                    continue
         surface = Geom_RectangularTrimmedSurface(geom, *BRepTools.UVBounds_s(f))
         spline = GeomConvert.SurfaceToBSplineSurface_s(surface)
         pieces = GeomConvert_BSplineSurfaceToBezierSurface(spline)
@@ -2709,11 +3373,7 @@ def load_step(path):
                         net,
                         face_id,
                         f.Orientation() == TopAbs_REVERSED,
-                        exclude=(
-                            polygon_exclusion(face)
-                            if geom.DynamicType().Name() == "Geom_Plane"
-                            else None
-                        ),
+                        exclude=exclude,
                     )
                 )
     return patches

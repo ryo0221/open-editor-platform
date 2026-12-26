@@ -67,6 +67,10 @@ class Wall(unittest.TestCase):
             ),
             budget=0,
         )
+        for invalid in (-1, 0, True, "1", 2.5, 50001):
+            with self.assertRaises(ValueError):
+                self.measure(3.99, maxPairs=invalid)
+        self.assertEqual(limited["proof"]["pairs"], 0)
         self.assertEqual(len(limited["proof"]["stoppedAt"]), 2)
         self.assertIsNone(limited["conditionalLowerMm"])
         cq.Workplane().sphere(2).val().exportStep(str(source))
