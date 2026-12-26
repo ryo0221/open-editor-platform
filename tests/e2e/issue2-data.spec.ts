@@ -322,18 +322,24 @@ test('Film animatic renders the pinned take through the last frame after reopeni
   await button('Add rectangle').click();
   await save(page, 1);
   await ledger('shot-list');
+  if (info.project.use.hasTouch) await button('More editor tools').tap();
   await label('Data projection').selectOption('Form');
+  if (info.project.use.hasTouch) await page.keyboard.press('Escape');
   await label('Record 尺（単位数）').fill('1');
   await button('Save record').click();
   const data = async () => (await nativeArtifact(page)).draft.content as StructuredData;
   const shot = String((await data()).rows[0]!.values.shotId);
   await save(page, 1);
   await ledger('take-list');
+  if (info.project.use.hasTouch) await button('More editor tools').tap();
   await button('Add records').click();
   await button('Add 1 record').click();
+  if (info.project.use.hasTouch) await page.keyboard.press('Escape');
   const panel = page.getByRole('status', { name: '映像台帳' });
   await panel.getByRole('button', { name: /TK-.*を割り当てる/ }).click();
+  if (info.project.use.hasTouch) await button('More editor tools').tap();
   await label('Data projection').selectOption('Form');
+  if (info.project.use.hasTouch) await page.keyboard.press('Escape');
   await label('Record 対象ショット (ST)').fill(shot);
   await button('Save record').click();
   await panel.getByRole('button', { name: 'Animation 固定版' }).click();
@@ -353,7 +359,8 @@ test('Film animatic renders the pinned take through the last frame after reopeni
     .getByRole('navigation', { name: 'Artifacts' })
     .getByRole('button', { name: /ショット台帳/ })
     .click();
-  await button('Animatic 確認').click();
+  if (info.project.use.hasTouch) await button('Animatic 確認').tap();
+  else await button('Animatic 確認').click();
   await label('テイク台帳の保存版').selectOption({ index: 1 });
   await expect(panel).toContainText(shot);
   const picture = panel.getByRole('img');
@@ -364,5 +371,22 @@ test('Film animatic renders the pinned take through the last frame after reopeni
   await expect(picture).toBeVisible();
   await expect(picture).toHaveAttribute('data-tick', '230000');
   await expect(picture.locator('rect[data-instance]')).toBeVisible();
+  const stage = await picture.elementHandle();
+  await button('前のフレーム').click();
+  await expect(picture).toHaveAttribute('data-tick', '220000');
+  await button('次のフレーム').click();
+  await expect(picture).toHaveAttribute('data-tick', '230000');
+  await panel.getByRole('slider').press('Home');
+  await expect(picture).toHaveAttribute('data-tick', '0');
+  if (info.project.use.hasTouch) await button('Animatic 再生').tap();
+  else await button('Animatic 再生').click();
+  await expect(picture).toHaveAttribute('data-tick', '230000');
+  await expect(button('Animatic 再生')).toBeVisible();
+  expect(await stage?.evaluate((el) => el.isConnected)).toBe(true);
+  await label('確認用フレームレート').selectOption('30');
+  await expect(panel).toContainText('1 / 30');
+  await expect(picture).toHaveAttribute('data-tick', '0');
+  await button('次のフレーム').click();
+  await expect(picture).toHaveAttribute('data-tick', '8000');
   await panel.screenshot({ path: info.outputPath('animatic.png') });
 });

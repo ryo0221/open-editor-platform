@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { canonicalJson } from '@editor-platform/artifact-core';
-import { AnimationReactPlayer2 } from '@editor-platform/animation/player-v2';
+import { AnimaticPlayback } from './animatic-playback';
 import { isStructuredData, type StructuredData } from '@editor-platform/structured-data/model';
-import { frameTime, time, multiply } from '@editor-platform/video-core';
+import { time } from '@editor-platform/video-core';
 import { savedAnimationCatalog } from '../../animation-library';
 import { inspectLedger } from '../../app/film-ledger';
-import { buildAnimatic, animaticFrame, pinTake } from '../../app/film-ledger-animatic';
+import { buildAnimatic, pinTake } from '../../app/film-ledger-animatic';
 import type { SurfaceHost } from '../surface-host';
 
 type Props = { host: SurfaceHost; content: StructuredData; shot: boolean };
@@ -13,7 +13,6 @@ export default function Animatic({ host, content, shot }: Props) {
   const [row, setRow] = useState('');
   const [pin, setPin] = useState('');
   const [selection, setSelection] = useState('');
-  const [frame, setFrame] = useState(0);
   const [fps, setFps] = useState(24);
   const [message, setMessage] = useState('');
   const saved = [...host.savedRecords.current.values()];
@@ -41,37 +40,13 @@ export default function Animatic({ host, content, shot }: Props) {
     if (!take) return <span>採用済みのテイク台帳の保存版を選択してください。</span>;
     try {
       const { resolved } = buildAnimatic(content, take.data, sources, time(fps));
-      const length = multiply(resolved.sequence.duration, time(fps));
-      const max = Math.ceil(length.value / length.timescale) - 1;
-      const index = Math.min(frame, max);
-      const { embed, id, tick } = animaticFrame(resolved, frameTime(index, time(fps)));
+      // Start at the beginning when the projection changes, including edits to shot order.
       return (
-        <div>
-          <label>
-            フレーム {index + 1} / {max + 1}
-            <input
-              type="range"
-              min={0}
-              max={max}
-              value={index}
-              onChange={(e) => setFrame(e.currentTarget.valueAsNumber)}
-            />
-          </label>
-          <output style={{ display: 'block' }}>
-            {id} · {embed.label} · {embed.source.versionId}
-          </output>
-          <div style={{ width: '100%', maxWidth: 360, height: 'min(202px, 28dvh)' }}>
-            <AnimationReactPlayer2
-              key={canonicalJson([embed.source, tick])}
-              content={embed.snapshot}
-              inputs={embed.inputs}
-              label={embed.label}
-              compositionId={embed.source.compositionId}
-              posterTick={tick}
-              controls={false}
-            />
-          </div>
-        </div>
+        <AnimaticPlayback
+          key={canonicalJson([selection, fps, content.rows])}
+          resolved={resolved}
+          fps={fps}
+        />
       );
     } catch (error) {
       return <span role="alert">{String(error)} 採否・固定版・尺を確認してください。</span>;
@@ -92,7 +67,6 @@ export default function Animatic({ host, content, shot }: Props) {
             value={selection}
             onChange={(e) => {
               setSelection(e.target.value);
-              setFrame(0);
             }}
           >
             <option value="">テイク台帳の保存版</option>
@@ -107,7 +81,6 @@ export default function Animatic({ host, content, shot }: Props) {
             value={fps}
             onChange={(e) => {
               setFps(Number(e.target.value));
-              setFrame(0);
             }}
           >
             {[24, 25, 30, 60].map((n) => (

@@ -7,6 +7,7 @@ import {
   type AnimationEmbed2,
 } from '@editor-platform/animation-core/v2';
 import { useAnimationPlayer2 } from './use-player';
+export { useAnimationPlayer2, type MountedAnimationPlayer2 } from './use-player';
 const seconds = (tick: number) => (tick / 240000).toFixed(2) + ' s';
 /** Playback position for people: seconds of the whole and the frame on the composition grid. */
 export function animationPositionLabel2(tick: number, duration: number, step: number) {
