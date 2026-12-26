@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
+import type { LoadCaseComparison } from '../../packages/simulation/src/load-case-series';
 import type { StepSeriesComparison } from '../../packages/simulation/src/step-series';
 import { nativeArtifact } from './fixtures';
 import { viewportPixels } from './viewport-pixels';
@@ -54,10 +55,10 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
       return out;
     });
   const json = async () => {
-    const link = run.getByRole('link', { name: '3系列の比較をJSONで保存' });
+    const link = run.getByRole('link', { name: '全荷重条件の比較をJSONで保存' });
     return JSON.parse(
       decodeURIComponent((await link.getAttribute('href'))!.split(',').slice(1).join(',')),
-    ) as StepSeriesComparison;
+    ) as LoadCaseComparison;
   };
   /** Reload, then bring the base study back from what the series kept with it. */
   const reload = async () => {
@@ -104,10 +105,13 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
       await run.scrollIntoViewIfNeeded();
       await shot('kept-resumed');
     },
-    /** The resumed run asked for the ten missing stages and two STEPs, nothing else. */
+    /**
+     * The resumed run asked for the ten missing stages and two STEPs, nothing else. A stage of the
+     * reference is three requests: its own mesh and the two moved shapes on it.
+     */
     async resumed() {
       const count = (path: string) => asked.filter((a) => a === path).length;
-      expect([count('/__cad-audit'), count('/__cad-variant')]).toEqual([10, 2]);
+      expect([count('/__cad-audit'), count('/__cad-variant')]).toEqual([2 * 3 + 8, 2]);
       await expect(kept).toContainText('保存済み 12 / 12 段', { timeout: 60000 });
       const held = await stored();
       const own = Object.entries(held).filter(([k]) => k.startsWith('/__step-series/'));
@@ -289,14 +293,15 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
       }
     },
     /** Everything again after a reload, without one solve. */
-    async restore(data: StepSeriesComparison) {
+    async restore(all: LoadCaseComparison) {
+      const data = all.loads[0]!.comparison;
       asked.length = 0;
       await reload();
       await expect(kept).toContainText('保存済み 12 / 12 段', { timeout: 60000 });
       await run.getByRole('button', { name: '保存した結果を復元（再求解なし）' }).click();
       await expect(status).toHaveText('保存した結果を復元（再求解なし）', { timeout: 60000 });
       expect(asked).toEqual([]);
-      expect(await json()).toEqual(data);
+      expect(await json()).toEqual(all);
       await run.scrollIntoViewIfNeeded();
       await shot('kept-restored');
       await this.reopen(data);
