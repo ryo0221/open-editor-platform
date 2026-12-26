@@ -90,13 +90,22 @@ def check_weights(model):
             raise ValueError(f"invalid STEP weight at entity {i}")
 
 
-def read(path):
+def read_shape(path):
     reader = transfer_step(path, audit=check_weights)
     shapes = [cq.Shape.cast(reader.Shape(i)) for i in range(1, reader.NbShapes() + 1)]
     shape = cq.Compound.makeCompound(shapes)
     faces = shape.Faces()
     if not faces or not shape.isValid():
         raise ValueError("invalid face set")
+    return shape
+
+
+def read(path):
+    return reconstruct(read_shape(path))
+
+
+def reconstruct(shape):
+    faces = shape.Faces()
     domains = []
     for i, face in enumerate(faces, 1):
         try:
@@ -151,12 +160,12 @@ def assess(before, after, *, protected=(), display=False, **options):
         requestedProtection=sorted(protected),
     )
     with TemporaryDirectory() as directory:
-        models = []
+        shapes = []
         for side, data in payloads.items():
             tmp = Path(directory) / (side + ".step")
             tmp.write_bytes(data)
             try:
-                models.append(read(tmp))
+                shapes.append(read_shape(tmp))
             except (
                 ValueError,
                 RuntimeError,
@@ -165,6 +174,25 @@ def assess(before, after, *, protected=(), display=False, **options):
                 ArithmeticError,
             ) as error:
                 return dict(result, reason=str(error), side=side)
+    try:
+        models = []
+        for side, shape in zip(("before", "after"), shapes, strict=True):
+            models.append(reconstruct(shape))
+    except (ValueError, RuntimeError, TypeError, IndexError, ArithmeticError) as error:
+        # Exact local geometry survives an unsupported global domain. Never
+        # promote it to protected identity or a whole-model deviation bound.
+        result.update(reason=str(error), side=side)
+        left, right = (shape.Faces() for shape in shapes)
+        if len(left) * len(right) <= 1024:
+            result["localPairs"] = [
+                [i, j]
+                for i, f in enumerate(left, 1)
+                for j, g in enumerate(right, 1)
+                if f.geomType() in ("PLANE", "CYLINDER")
+                and f.geomType() == g.geomType()
+                and proven_face_pairs(f, g)
+            ]
+        return result
     (a, x), (b, y) = models
     result["splineDomains"] = [
         [face.audit() for face in faces if isinstance(face, Spline)] for faces in (x, y)
