@@ -57,6 +57,6 @@ describe('load cases', () => {
     const row = { mesh: 'm', cases: stepLoadCases.map((c) => answer(c.id)) };
     expect(caseRows(row, stepLoadCases)[2]).toEqual({ mesh: 'm', ...answer('bend-z') });
     expect(() => caseRows({ ...row, cases: row.cases.slice(1) }, stepLoadCases)).toThrow();
-    expect(() => caseRows({ ...row, cases: row.cases.toReversed() }, stepLoadCases)).toThrow();
+    expect(() => caseRows({ ...row, cases: [...row.cases].reverse() }, stepLoadCases)).toThrow();
   });
 });
