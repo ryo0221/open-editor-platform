@@ -30,6 +30,7 @@ type ChordCheck = {
   }[];
 };
 type WallResult = {
+  unsupportedFace?: { face: number; surface: string; uv: string[] };
   normalDotMax: number;
   boundaryConflict?: {
     capFace: number;
@@ -759,23 +760,25 @@ export function WallPanel({
                   {check.attempts.map((a, j) => (
                     <p key={j}>
                       面 {a.face} ·{' '}
-                      {a.method === 'graph-crossing'
-                        ? '投影線分上の2断面で接触を確認'
-                        : a.method === 'quantified-rational'
-                          ? '全称判定'
-                          : a.method === 'spatial-chords'
-                            ? '非共面の線分群で接触'
-                            : a.method === 'bivariate-factor'
-                              ? 'トリム内の二変数因子で接触'
-                              : a.method === 'retained-isocurve'
-                                ? 'トリム内の等パラメータ曲線で交差'
-                                : a.method === 'swept-graph'
-                                  ? '曲面上の共通断面で接触'
-                                  : a.method === 'common-polynomial'
-                                    ? '共通根'
-                                    : a.method === 'continuous-graph'
-                                      ? '連続交差'
-                                      : '判定保留'}{' '}
+                      {a.method === 'shared-open-chord'
+                        ? '全線分に共通する開区間で接触を確認'
+                        : a.method === 'graph-crossing'
+                          ? '投影線分上の2断面で接触を確認'
+                          : a.method === 'quantified-rational'
+                            ? '全称判定'
+                            : a.method === 'spatial-chords'
+                              ? '非共面の線分群で接触'
+                              : a.method === 'bivariate-factor'
+                                ? 'トリム内の二変数因子で接触'
+                                : a.method === 'retained-isocurve'
+                                  ? 'トリム内の等パラメータ曲線で交差'
+                                  : a.method === 'swept-graph'
+                                    ? '曲面上の共通断面で接触'
+                                    : a.method === 'common-polynomial'
+                                      ? '共通根'
+                                      : a.method === 'continuous-graph'
+                                        ? '連続交差'
+                                        : '判定保留'}{' '}
                       ·{' '}
                       {a.parameterOpen
                         ? '交点パラメータ t ∈ (' + a.parameterOpen.join(', ') + ')'
@@ -842,6 +845,12 @@ export function WallPanel({
             <p>
               トリム端点の接続 {result.proof.guardedTrimJoins} 件。接続が各端点の周囲
               {result.proof.trimJoinGuardUv}（曲面のUV座標）内に収まることが保証の前提です。
+            </p>
+          )}
+          {result.unsupportedFace && (
+            <p>
+              面対の作成前に停止 · 未対応面 {result.unsupportedFace.face} ·{' '}
+              {result.unsupportedFace.surface} · UV {result.unsupportedFace.uv.join(' / ')}
             </p>
           )}
           {result.proof?.stoppedAt?.map((region, i) => (

@@ -1,3 +1,4 @@
+import { checkOffset, checkRotation, checkSharedChord, offsetStep } from './wall-phase';
 import { verifyStepSeries } from './step-series';
 import { viewportPixels } from './viewport-pixels';
 import { inspectWorkspace } from './analysis-workspace';
@@ -8292,6 +8293,7 @@ test('a base CAD with an imported body is run and shown from the bytes the Host 
 });
 
 for (const [name, lower, upper] of [
+  ['offset', 0, 0],
   ['saddle0', 1.5999, 1.61],
   ['saddle1', 0.64, 0.7],
   ['affine293', 0.25, 0.25001],
@@ -8314,7 +8316,8 @@ for (const [name, lower, upper] of [
     test.skip(!dir, 'Saddle STEP fixtures required');
     test.setTimeout(600000);
     const { writeFile } = await import('node:fs/promises');
-    await openRoundedStudy(page, dir!, name);
+    const sourceDir = name === 'offset' ? await offsetStep(dir!, test.info()) : dir!;
+    await openRoundedStudy(page, sourceDir, name);
     const empty = await nativeArtifact(page);
     const { doc } = optimizationFixture();
     doc.source = (empty.draft.content as SimulationDocument).source;
@@ -8323,6 +8326,7 @@ for (const [name, lower, upper] of [
     const summary = surface.getByText('STEPの最小肉厚', { exact: true });
     await summary.click();
     const view = summary.locator('..');
+    if (name === 'offset') return checkOffset(view, test.info());
     if (name.endsWith('293')) {
       await view.getByLabel('数値誤差 (mm)').fill('0');
     }
@@ -8352,12 +8356,14 @@ for (const [name, lower, upper] of [
       await writeFile(test.info().outputPath('saddle0-budget.json'), JSON.stringify(held));
       await view.screenshot({ path: test.info().outputPath('saddle0-budget.png') });
       await cap.fill('50000');
+      await checkRotation(view, dir!, test.info());
       await view.getByText('検査の分割上限').click();
       await view.getByText('線分群と曲面の接触を調べる（任意）').click();
       await view.getByLabel('端点Aの範囲 (mm)').fill('-3 3 2 -1 3 2');
       await view.getByLabel('端点Bの範囲 (mm)').fill('1 3 2 3 3 2');
     } else if (name === 'high293' || name === 'warp293') {
       await view.getByText('線分群と曲面の接触を調べる（任意）').click();
+      if (name === 'high293') await checkSharedChord(view, test.info());
       await view.getByLabel('端点Aの範囲 (mm)').fill('1 2 0 5 3 0');
       await view.getByLabel('端点Bの範囲 (mm)').fill('13 5 0 17 6 0');
     } else if (name === 'splitB293') {

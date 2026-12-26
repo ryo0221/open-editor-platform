@@ -9,7 +9,7 @@ import tempfile
 from fractions import Fraction as Q
 from pathlib import Path
 
-from wall_certificate import load_step, certify
+from wall_certificate import load_step, certify, UnsupportedFace
 
 
 def sample(solid, threshold, focus=()):
@@ -305,6 +305,8 @@ def study(path, request, budget=50000):
             ]
     except (ValueError, ArithmeticError, RuntimeError) as exc:
         result.update(unresolved=[str(exc), "whole solid"])
+        if isinstance(exc, UnsupportedFace):
+            result["unsupportedFace"] = exc.region
     return result
 
 

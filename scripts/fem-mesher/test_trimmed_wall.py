@@ -247,6 +247,18 @@ class Trim(unittest.TestCase):
         def end(a, b, gap=Q(0)):
             return [(Q(a, 10), Q(b, 10)), (Q(0), Q(0)), (gap, gap)]
 
+        from wall_family import inspect
+
+        for a, b, expected in (
+            (end(1, 2), end(3, 4), True),
+            (end(4, 4), end(2, 2), True),
+            (end(-2, -2), end(0, 0), False),
+            (end(1, 2, -Q(1, 10**12)), end(3, 4, -Q(1, 10**12)), False),
+        ):
+            report = inspect([bent], a, b)
+            self.assertEqual(report["proven"], expected)
+            if expected:
+                self.assertTrue(report["attempts"][0]["uvRegions"])
         self.assertTrue(boundary_crossing(end(1, 2), end(3, 4), [bent], [1]))
         self.assertTrue(boundary_crossing(end(4, 4), end(2, 2), [bent], [1]))
         self.assertFalse(boundary_crossing(end(-2, -2), end(0, 0), [bent], [1]))

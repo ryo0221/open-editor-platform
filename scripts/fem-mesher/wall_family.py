@@ -334,6 +334,37 @@ def retained_slice(p, a, b):
 
 
 def prove(p, a, b, timeout=300):
+    from wall_certificate import fixed_chord_contact
+
+    result = _family_proof(p, a, b, timeout)
+    if (
+        result.get("proven")
+        or not p.uv
+        or not p.trim
+        or result.get("reason")
+        in (
+            "possible zero length chord",
+            "endpoint contact only",
+            "no graph contact",
+            "unknown trim",
+        )
+        or result.get("missedChordMm")
+    ):
+        return result
+    evidence = {}
+    if fixed_chord_contact(p, a, b, evidence):
+        return dict(
+            proven=True,
+            face=p.face,
+            method="shared-open-chord",
+            parameterOpen=["0", "1"],
+            priorAttempt=result,
+            **evidence,
+        )
+    return result
+
+
+def _family_proof(p, a, b, timeout):
     """A counterexample is one chord missing every retained witness.
 
     Endpoint coordinates are free (existential), the three root parameters

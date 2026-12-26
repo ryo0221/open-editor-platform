@@ -1838,7 +1838,7 @@ def transverse_hit(p, a, b):
     return False
 
 
-def algebraic_contact(p, origin, d, k):
+def algebraic_contact(p, origin, d, k, evidence=None):
     """Isolate isolated line/surface contacts over Q, including multiple roots.
 
     Eliminate both parameters separately. Adding the square-free eliminants
@@ -1946,7 +1946,7 @@ def power_coefficients(values):
         values = [b - a for a, b in zip(values, values[1:])]
 
 
-def contact_witness(p, origin, direction, axis):
+def contact_witness(p, origin, direction, axis, evidence=None):
     """Find an open-segment contact even for a positive-dimensional solution set.
 
     A witness suffices to reject a material chord. Never certify clearance
@@ -2020,6 +2020,8 @@ def contact_witness(p, origin, direction, axis):
             return (l + a * (r - l), l + b * (r - l), s + c * (t - s), s + d * (t - s))
 
         if p.trim.inside(region(*x, *y)):
+            if evidence is not None:
+                evidence["uvRegions"] = [list(map(str, region(*x, *y)))]
             return True
         # Skip an exterior neighborhood to avoid repeating a point on
         # a discarded branch. These cuts are never used to prove absence.
@@ -2033,7 +2035,7 @@ def contact_witness(p, origin, direction, axis):
     return False
 
 
-def fixed_chord_contact(p, a, b):
+def fixed_chord_contact(p, a, b, evidence=None):
     """Find an exact point on the open chord, including isolated contacts.
 
     A plane containing the chord may pull back to a constant-u or
@@ -2103,12 +2105,16 @@ def fixed_chord_contact(p, a, b):
                 x, y = (v, u) if flip else (u, v)
                 x, y = l + x * (r - l), s + y * (t - s)
                 if p.trim.inside((x, x, y, y)):
+                    if evidence is not None:
+                        evidence["uvRegions"] = [list(map(str, (x, x, y, y)))]
                     return True
     # Use elimination for smaller zero-dimensional systems and a
     # bounded real feasibility check for shared components or larger nets.
-    if len(p.net) * len(p.net[0]) <= 64 and algebraic_contact(p, origin, d, k):
+    if len(p.net) * len(p.net[0]) <= 64 and algebraic_contact(
+        p, origin, d, k, evidence
+    ):
         return True
-    return contact_witness(p, origin, d, k)
+    return contact_witness(p, origin, d, k, evidence)
 
 
 def boundary_crossing(a, b, patches, remaining):
@@ -3132,6 +3138,14 @@ def exact_spline_patches(surface):
             yield [[evaluate(coef, row) for coef in vs] for row in span], (a, b, c, d)
 
 
+class UnsupportedFace(ValueError):
+    """A conversion failure before patch pairing has no opposing face yet."""
+
+    def __init__(self, face, uv, kind):
+        self.region = dict(face=face, uv=list(map(str, uv)), surface=kind)
+        super().__init__(f"unsupported conversion: face {face}, UV {uv}")
+
+
 def load_step(path, *, body=None, verified_orders=None):
     from OCP.GeomConvert import GeomConvert, GeomConvert_BSplineSurfaceToBezierSurface
     from OCP.Geom import Geom_RectangularTrimmedSurface
@@ -3228,8 +3242,8 @@ def load_step(path, *, body=None, verified_orders=None):
             "Geom_BezierSurface",
             "Geom_BSplineSurface",
         }:
-            raise ValueError(
-                f"unsupported conversion: face {face_id}, UV {patches.face_uv[face_id]}"
+            raise UnsupportedFace(
+                face_id, patches.face_uv[face_id], geom.DynamicType().Name()
             )
         if geom.DynamicType().Name() in {
             "Geom_SphericalSurface",

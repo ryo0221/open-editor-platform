@@ -449,6 +449,11 @@ def bind_orders(rows, source, target):
             key = (row["stepFace"], wire["stepWire"])
             left = source.get((row["sourceFace"], wire["sourceWire"]))
             right = target.get(key)
+            if left and wire.get("useShift"):
+                wire["originalOrder"] = left
+                left = canonical(
+                    [1 + (i - 1 + wire["useShift"]) % len(left) for i in left]
+                )
             wire.update(sourceOrder=left, stepOrder=right)
             if not left or not right:
                 wire["orderStatus"] = "missing"
