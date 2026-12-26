@@ -72,12 +72,21 @@ function transfer(
     );
     const matches = regions!.matches.filter((m) => m.before.some((i) => source.has(i)));
     const ids = matches.flatMap((m) => m.before);
+    const patch =
+      action === load &&
+      load.kind === 'pressure' &&
+      source.size === 1 &&
+      matches.length === 1 &&
+      matches[0]!.kind === 'merge' &&
+      ids.length > 1;
     requireTransfer(
-      ids.length === source.size && ids.every((i) => source.has(i)),
+      patch || (ids.length === source.size && ids.every((i) => source.has(i))),
       'partial or unprotected role',
     );
     function collect(side: 'before' | 'after') {
-      const faces = matches.flatMap((m) => m[side]).map((id) => boundaries![side]![id]);
+      const faces = (
+        patch && side === 'before' ? action.faces : matches.flatMap((m) => m[side])
+      ).map((id) => boundaries![side]![id]);
       requireTransfer(
         faces.every(
           (f) =>
@@ -107,13 +116,24 @@ function transfer(
     }
     const before = collect('before'),
       after = collect('after');
+    if (patch) {
+      requireTransfer(
+        after.faces.length === 1 &&
+          before.area < after.area &&
+          same(before.normal, after.normal) &&
+          before.boundaries[0]!.edges.length === 4 &&
+          after.boundaries[0]!.edges.length === 4,
+        'unsupported pressure patch',
+      );
+      return { before, after: before, carrier: after.boundaries[0] };
+    }
     requireTransfer(
       same(before.normal, after.normal) &&
         before.area === after.area &&
         same(before.centroid, after.centroid),
       'normal, area or lever arm changed',
     );
-    return { before, after };
+    return { before, after, carrier: undefined };
   }
   const support = group(fixed),
     loaded = group(load);
@@ -166,6 +186,7 @@ function transfer(
             cases,
           ),
           boundaries: b.boundaries,
+          ...(side === 'after' && loaded.carrier && { pressureCarrier: loaded.carrier }),
         },
       ];
       const hash = inputs[side];
