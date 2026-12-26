@@ -4,7 +4,7 @@ import { validStepSurface } from './step-surface';
 import { useRef, useEffect, useState } from 'react';
 import type { StudyRun } from './run';
 import type { Allowables } from './independent';
-type Entry = { binding: string; run: StudyRun; values: Allowables };
+export type StudyEntry = { binding: string; run: StudyRun; values: Allowables };
 // One entry, at the path #364 already stores it under.
 export const studyStoreOptions = {
   prefix: '/__local-step-archive',
@@ -14,8 +14,8 @@ export const studyStoreOptions = {
 const store = resultStore(studyStoreOptions);
 const key = '';
 // The stored form is the shared one (`result-archive.ts`); the format of an entry is unchanged.
-const storedStudy = (entry: Entry) => ({ version: 1, ...entry });
-export const encodeStudy = (entry: Entry) => encodeArchive(storedStudy(entry));
+export const storedStudy = (entry: StudyEntry) => ({ version: 1, ...entry });
+export const encodeStudy = (entry: StudyEntry) => encodeArchive(storedStudy(entry));
 type Context = { inputHash: string; studyId: string };
 const present = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
 function validStepLevel(level: StudyRun['levels'][number]) {
@@ -54,7 +54,7 @@ function validStepLevel(level: StudyRun['levels'][number]) {
     Number.isFinite(metrics?.['max-displacement'])
   );
 }
-function validateStudy(entry: Entry, context?: Context) {
+function validateStudy(entry: StudyEntry, context?: Context) {
   const r = entry.run;
   if (
     !present(entry.binding) ||
@@ -134,7 +134,7 @@ function validateStudy(entry: Entry, context?: Context) {
   }
 }
 export async function readStudy(response: Response, binding: string, context?: Context) {
-  const entry = (await readArchive(response)) as Entry & { version: number };
+  const entry = (await readArchive(response)) as StudyEntry & { version: number };
   if (entry.version !== 1) throw Error('未対応の保存版');
   if (entry.binding !== binding) throw Error('形状・解析条件が異なります');
   validateStudy(entry, context);
@@ -146,12 +146,15 @@ export function StudyArchive({
   run,
   values,
   restore,
+  other,
 }: {
   binding: string;
   context: Context;
   run?: StudyRun;
   values: Allowables;
-  restore: (a: Entry) => void;
+  restore: (a: StudyEntry) => void;
+  /** This study as something solved from it keeps it, when nothing was saved here for it. */
+  other?: () => Promise<Response | undefined>;
 }) {
   const [status, set] = useState(''),
     [busy, wait] = useState(false);
@@ -175,9 +178,15 @@ export function StudyArchive({
       }
       if (op === 'delete') await store.remove();
       if (op === 'load') {
-        const data = await store.match(key);
-        if (!data) throw Error('保存結果なし');
-        const entry = await readStudy(data, binding, context);
+        const read = async (data?: Response) => {
+          if (!data) throw Error('保存結果なし');
+          return readStudy(data, binding, context);
+        };
+        const entry = await read(await store.match(key)).catch(async (e) => {
+          const data = await other?.();
+          if (!data) throw e;
+          return read(data);
+        });
         if (token !== seq.current) return;
         restore(entry);
       }

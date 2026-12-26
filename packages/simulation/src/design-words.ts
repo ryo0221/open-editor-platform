@@ -72,7 +72,9 @@ export const stopLabels: Record<StopReason, string> = {
   'generation-limit': '世代数の上限に達しました。',
   'evaluation-limit': '評価回数の上限に達しました。',
   duplicate: '提案が3回続けて受け付けられませんでした（重複・範囲外・形式違反）。',
-  'no-improvement': '2世代続けて改善がありませんでした。',
+  'no-improvement': '検証済みの結果で、2世代続けて改善がありませんでした。',
+  'not-verified':
+    '結果を確かめられない案が3世代続きました（メッシュの段で値が合わない、または解析できない）。',
   cancelled: '中止しました。',
   'proposer-unavailable':
     '提案器が使えないか、提案がありませんでした。ほかの提案器には切り替えていません。',
@@ -136,6 +138,25 @@ export const compareWords = {
   layout: '3Dの見せ方',
   pair: '2世代を並べる',
   single: '1つの3Dで再生',
+} as const;
+
+/** #374: a changed dimension and the faces it moves, shown on the compared shapes. */
+export const changeFaceWords = {
+  show: (name: string) => `${name} が動かす面を3Dで示す`,
+  shown: (name: string, reshaped: number, trimmed: number) =>
+    `${name} を変えると変わる面を強調しています（橙: 面が動いた・形が変わった ${reshaped}面、淡黄: 平らな面が同じ位置のまま縁だけ変わった ${trimmed}面）。曲面は縁だけの変化も橙に含みます。強調の間は形状を表示します。`,
+  none: (name: string) => `${name} を変えても、この形状の面は変わりません。`,
+  loading: (name: string) => `${name} が動かす面を求めています…`,
+  missing: (name: string, why: string) => `${name} が動かす面を求められません。${why}`,
+  notParent: '比較元が親の世代ではないため、比較元には強調を出していません。',
+  clear: '強調をやめる',
+  pickHint: '形状の表示では、面を選ぶと、その面を変えた寸法と理由を示します。',
+  picked: (names: string) => `選んだ面を変えた寸法: ${names}`,
+  pickedNone: '選んだ面は、この世代の寸法の変更では変わっていません。',
+  pickWait: '面を変えた寸法を求めています。揃うと面を選べます。',
+  unknown: (names: string) =>
+    `次の寸法は動かす面を求められませんでした。強調と、選んだ面を変えた寸法の一覧は、この寸法の影響を含みません（影響がないとは言えません）: ${names}`,
+  how: '強調は、親の形状と、その寸法だけを変えた形状を面ごとに比べて求めています（CAD の定義から作り直した形状で、部品ごとの対応表はありません）。',
 } as const;
 
 /** #375: one branch replayed in one 3D view. */

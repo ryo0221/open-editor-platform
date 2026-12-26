@@ -18,7 +18,10 @@ import {
   type independentAssessment,
 } from './independent';
 import { errorMeasures, measureOf, type StepBoundary } from './step-errors';
+import type { ResultSource } from './results';
 import type { RunLevel, StudyRun } from './run';
+import { studyFrame } from './study-frame';
+import type { StudyFrame } from './result-workspace';
 
 /** One answer of scripts/fem-mesher/study-step.py. */
 export interface StepRow {
@@ -45,6 +48,8 @@ export interface StepRow {
   disp: number;
   solver: string;
   mesher: string;
+  /** The sampled skin of the finest level. It is kept apart from the row (step-series-store.ts). */
+  surface?: unknown;
 }
 
 /** The checks every STEP level passes, for the study and for the series alike. */
@@ -109,7 +114,8 @@ export interface StepSeriesData {
 
 const solverTolerance = 1e-8;
 
-function finite(r: StepRow) {
+/** Every number a row is judged by is there and finite. */
+export function finiteRow(r: StepRow) {
   return (
     [r.trace, r.principalPoint, r.displacementPoint, r.applied, r.reaction].every(
       (a) => Array.isArray(a) && a.length >= 3 && a.every(Number.isFinite),
@@ -129,9 +135,10 @@ function toRun(
   hash: string,
   rows: readonly StepRow[],
   boundary?: { limit: number; deviation?: number },
+  surface?: ResultSource,
 ): StudyRun {
   const levels = rows.map((r, i): RunLevel => {
-    if (r.hash !== hash || r.displacementOrder !== 3 || !finite(r))
+    if (r.hash !== hash || r.displacementOrder !== 3 || !finiteRow(r))
       throw Error('独立STEPの解析応答が不正です');
     const limit = boundary?.limit ?? 0;
     return {
@@ -165,6 +172,7 @@ function toRun(
     };
   });
   const first = rows[0];
+  const input = simulationInputHash(doc);
   if (rows.some((r) => r.solver !== first?.solver || r.mesher !== first.mesher))
     throw Error('段ごとに解析器の版が異なります');
   return {
@@ -176,6 +184,13 @@ function toRun(
       mesher: 'Gmsh ' + first?.mesher + ' · 二次形状・三次変位',
     },
     mapping: [],
+    displayInputHash: input,
+    // The skin says which solve and which original mesh it came from, so that only samples of the
+    // same mesh are ever subtracted from each other.
+    displaySource: surface?.sampling && {
+      ...surface,
+      sampling: { ...surface.sampling, input, original: rows.at(-1)!.original },
+    },
     status: studyStatus({
       study,
       checks: levels.flatMap((l) => l.checks),
@@ -220,6 +235,83 @@ const summary = (assessment: ReturnType<typeof evaluate>) => ({
 });
 export type SeriesSummary = ReturnType<typeof summary>;
 
+/** The solved node-moved runs of one change. */
+export const trialsOf = (trials: StepRow['trials'], variant: StepVariant) =>
+  (trials ?? []).filter(
+    (t) =>
+      !t.error &&
+      t.limit === stepSeriesVariants[variant].limitMm &&
+      !t.shear &&
+      !!t.balanced === stepSeriesVariants[variant].balanced,
+  );
+
+/** The finest skins of one comparison: the reference, its moved nodes and the changed STEP. */
+export type StepSeriesSurfaces = Partial<
+  Record<'reference' | 'sensitivity' | 'independent', ResultSource>
+>;
+
+/** Judges every series with `evaluate`, from the answers and today's strength. */
+function assessSeries(
+  doc: SimulationDocument,
+  id: string,
+  data: StepSeriesData,
+  values: Allowables,
+  surfaces: StepSeriesSurfaces = {},
+) {
+  const { copy, study } = seriesDocument(doc, id);
+  const reference = toRun(
+    copy,
+    study,
+    data.reference.hash,
+    data.reference.rows,
+    undefined,
+    surfaces.reference,
+  );
+  const base = evaluate(copy, study, reference, values, undefined, {});
+  const referenceHolds = base.solutionHolds;
+  return {
+    study,
+    reference,
+    base,
+    variants: data.variants.map(({ variant, boundary, series }) => {
+      const { limitMm } = stepSeriesVariants[variant];
+      const trials = data.reference.rows.flatMap((r) => trialsOf(r.trials, variant));
+      // The sensitivity series stands only with one run on every reference mesh.
+      const moved =
+        trials.length === data.reference.rows.length
+          ? toRun(
+              copy,
+              study,
+              data.reference.hash,
+              trials,
+              { limit: limitMm },
+              surfaces.sensitivity,
+            )
+          : undefined;
+      const changed = toRun(
+        copy,
+        study,
+        series.hash,
+        series.rows,
+        { limit: limitMm, deviation: boundary.upperMm },
+        surfaces.independent,
+      );
+      return {
+        variant,
+        boundary,
+        moved,
+        changed,
+        independent: evaluate(copy, study, changed, values, reference, {
+          step: boundary,
+          moved,
+          referenceHolds,
+        }),
+        sensitivity: moved && evaluate(copy, study, moved, values, reference, { referenceHolds }),
+      };
+    }),
+  };
+}
+
 /** The one form of the three series: the screen, the graph and the saved file all read it. */
 export function compareStepSeries(
   doc: SimulationDocument,
@@ -227,10 +319,7 @@ export function compareStepSeries(
   data: StepSeriesData,
   values: Allowables,
 ) {
-  const { copy, study } = seriesDocument(doc, id);
-  const reference = toRun(copy, study, data.reference.hash, data.reference.rows);
-  const base = evaluate(copy, study, reference, values, undefined, {});
-  const referenceHolds = base.solutionHolds;
+  const { study, reference, base, variants } = assessSeries(doc, id, data, values);
   return {
     schema: 'independent-step-series@1' as const,
     input: simulationInputHash(doc),
@@ -243,90 +332,167 @@ export function compareStepSeries(
       hash: data.reference.hash,
       ...summary(base),
     },
-    variants: data.variants.map(({ variant, boundary, series }) => {
-      const { limitMm, balanced, label } = stepSeriesVariants[variant];
-      const trials = data.reference.rows.flatMap((r) =>
-        (r.trials ?? []).filter(
-          (t) => !t.error && t.limit === limitMm && !t.shear && !!t.balanced === balanced,
-        ),
-      );
-      // The sensitivity series stands only with one run on every reference mesh.
-      const moved =
-        trials.length === data.reference.rows.length
-          ? toRun(copy, study, data.reference.hash, trials, { limit: limitMm })
-          : undefined;
-      const changed = toRun(copy, study, series.hash, series.rows, {
-        limit: limitMm,
-        deviation: boundary.upperMm,
-      });
-      const independent = evaluate(copy, study, changed, values, reference, {
-        step: boundary,
-        moved,
-        referenceHolds,
-      });
-      return {
-        variant,
-        label,
-        boundary,
-        errors: independent.errors!,
-        independent: summary(independent),
-        sensitivity:
-          moved && summary(evaluate(copy, study, moved, values, reference, { referenceHolds })),
-      };
-    }),
+    variants: variants.map(({ variant, boundary, independent, sensitivity }) => ({
+      variant,
+      label: stepSeriesVariants[variant].label,
+      boundary,
+      errors: independent.errors!,
+      independent: summary(independent),
+      sensitivity: sensitivity && summary(sensitivity),
+    })),
   };
+}
+
+/** The finest level of one comparison in the shared 3D view, judged as in the tables. */
+export function stepSeriesFrames(
+  doc: SimulationDocument,
+  id: string,
+  data: StepSeriesData,
+  values: Allowables,
+  variant: StepVariant,
+  surfaces: StepSeriesSurfaces,
+): StudyFrame[] {
+  const picked = { ...data, variants: data.variants.filter((v) => v.variant === variant) };
+  const { reference, base, variants } = assessSeries(doc, id, picked, values, surfaces);
+  const [v] = variants;
+  const note = (kind: string, hash: string, rows: readonly StepRow[]) =>
+    `${kind} ${hash.slice(7, 19)} · 三次変位 ${stepSeriesGrid.at(-1)!.size} mm · メッシュ ${rows.at(-1)!.mesh.slice(0, 12)}`;
+  const { label } = stepSeriesVariants[variant];
+  return [
+    studyFrame('基準', reference.displaySource, base, {
+      series: note('基準STEP', data.reference.hash, data.reference.rows),
+    }),
+    studyFrame('節点移動 ' + label, v?.moved?.displaySource, v?.sensitivity, {
+      sensitivity: true,
+    }),
+    studyFrame('独立STEP ' + label, v?.changed.displaySource, v?.independent, {
+      series: v && note('独立STEP', v.boundary.hash, picked.variants[0]!.series.rows),
+    }),
+  ].filter((f) => !!f);
 }
 export type StepSeriesComparison = ReturnType<typeof compareStepSeries>;
 
-type Post = (path: 'variant' | 'audit', data: unknown, signal: AbortSignal) => Promise<unknown>;
+export type StepSeriesPost = (
+  path: 'variant' | 'audit' | 'versions',
+  data: unknown,
+  signal: AbortSignal,
+) => Promise<unknown>;
 
-/** Makes each STEP, then meshes and solves it on every size. Rows are judged later, not here. */
+/** One STEP the CAD service made, with its correspondence to the reference STEP. */
+export interface MadeStep {
+  hash: string;
+  bytes: string;
+  boundMm: number;
+  correspondence: { within: boolean; upperMm: number; correspondenceLowerMm: number };
+}
+export type SeriesShape = 'reference' | StepVariant;
+export const seriesShapes: readonly SeriesShape[] = [
+  'reference',
+  ...(Object.keys(stepSeriesVariants) as StepVariant[]),
+];
+/** Name of the skin of a shape's own mesh; a moved shape is named by its variant. */
+export type SkinName = 'own' | StepVariant;
+/** Finished stages of an earlier run, and where new ones go (step-series-store.ts). */
+export interface SeriesStages {
+  step(shape: SeriesShape): MadeStep | undefined;
+  row(shape: SeriesShape, stage: number): StepRow | undefined;
+  keepStep(shape: SeriesShape, made: MadeStep): Promise<void>;
+  keepRow(
+    shape: SeriesShape,
+    stage: number,
+    row: StepRow,
+    skins: Partial<Record<SkinName, unknown>>,
+    signal: AbortSignal,
+  ): Promise<void>;
+}
+
+/** What one stage asks of the solver, beside the STEP it is given. */
+export function stageRequest(input: ReturnType<typeof stepControlInput>, stage: number) {
+  return {
+    material: input.material,
+    placement: input.placement,
+    ...stepSeriesGrid[stage]!,
+    displacementOrder: 3,
+    tolerance: 1e-9,
+    iterations: 10000,
+    actions: input.actions,
+  };
+}
+
+/** Takes the skins out of an answer: rows stay small, a skin is read when it is looked at. */
+function splitSkins(row: StepRow) {
+  const { surface, trials, ...rest } = row;
+  const skins: Partial<Record<SkinName, unknown>> = {};
+  if (surface) skins.own = surface;
+  for (const variant of Object.keys(stepSeriesVariants) as StepVariant[]) {
+    const [trial] = trialsOf(trials, variant);
+    if (trial?.surface) skins[variant] = trial.surface;
+  }
+  return {
+    row: {
+      ...rest,
+      ...(trials && { trials: trials.map(({ surface: _skin, ...trial }) => trial) }),
+    } as StepRow,
+    skins,
+  };
+}
+
+/**
+ * Makes each STEP, then meshes and solves it on every size. Rows are judged later, not here.
+ * A stage `stages` already holds is not solved again, and each new one is kept as it finishes.
+ */
 export async function solveStepSeries(
-  post: Post,
+  post: StepSeriesPost,
   editor: ReturnType<typeof independentAssessment>,
   signal: AbortSignal,
   progress: (text: string) => void,
+  stages?: SeriesStages,
 ): Promise<StepSeriesData> {
   // One placement, face centres and world forces for every shape and every mesh.
   const input = stepControlInput(editor);
-  const solve = async (variant: 'reference' | StepVariant, label: string) => {
-    progress(label + ' · STEP生成');
-    const made = (await post('variant', { editor: input, variant }, signal)) as {
-      hash: string;
-      bytes: string;
-      boundMm: number;
-      correspondence: { within: boolean; upperMm: number; correspondenceLowerMm: number };
-    };
+  const solve = async (shape: SeriesShape) => {
+    const label = shape === 'reference' ? '基準' : stepSeriesVariants[shape].label;
+    let made = stages?.step(shape);
+    if (!made) {
+      progress(label + ' · STEP生成');
+      made = (await post('variant', { editor: input, variant: shape }, signal)) as MadeStep;
+      await stages?.keepStep(shape, made);
+    }
     const rows: StepRow[] = [];
     for (const [i, grid] of stepSeriesGrid.entries()) {
       signal.throwIfAborted();
+      const kept = stages?.row(shape, i);
+      // A kept row counts only for the very STEP the other stages are solved on.
+      if (kept?.hash === made.hash) {
+        rows.push(kept);
+        continue;
+      }
       progress(label + ' · ' + grid.size + ' mm · ' + (i + 1) + ' / ' + stepSeriesGrid.length);
-      rows.push(
+      const finest = i === stepSeriesGrid.length - 1;
+      const { row, skins } = splitSkins(
         (await post(
           'audit',
           {
             bytes: made.bytes,
             hash: made.hash,
-            material: input.material,
-            placement: input.placement,
-            ...grid,
-            displacementOrder: 3,
-            tolerance: 1e-9,
-            iterations: 10000,
-            compare: variant === 'reference',
+            ...stageRequest(input, i),
+            compare: shape === 'reference',
             compareCases: '0.3-pair',
-            actions: input.actions,
+            ...(finest && { displaySurface: true, displayLimit: 0.3 }),
           },
           signal,
         )) as StepRow,
       );
+      signal.throwIfAborted();
+      await stages?.keepRow(shape, i, row, skins, signal);
+      rows.push(row);
     }
     return { made, rows };
   };
-  const reference = await solve('reference', '基準');
+  const reference = await solve('reference');
   const variants: StepSeriesData['variants'] = [];
   for (const variant of Object.keys(stepSeriesVariants) as StepVariant[]) {
-    const { made, rows } = await solve(variant, stepSeriesVariants[variant].label);
+    const { made, rows } = await solve(variant);
     variants.push({
       variant,
       series: { hash: made.hash, rows },

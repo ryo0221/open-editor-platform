@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer';
+import process from 'node:process';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { surfacePages } from '../dev/surface-pages.mjs';
@@ -99,4 +101,63 @@ test('audit uses the STEP host page store for the first oversized P2 surface', a
   assert.equal(part.first, 512);
   assert.equal(part.nodes[0], 512 * 18);
   assert.equal(calls, 1);
+});
+
+test('versions name both environments, the programs and the CAD model, and need every one', async (t) => {
+  const { roundingHost } = await import('../dev/round-host.mjs');
+  const { mkdtemp, rm, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { Readable } = await import('node:stream');
+  const dir = await mkdtemp(join(tmpdir(), 'cad-model-'));
+  t.after(() => rm(dir, { recursive: true }));
+  await writeFile(join(dir, 'cad.json'), '[]');
+  const env = {
+    FEM_STEP_SERVICE: '1',
+    CAD_CONTROL_DIR: dir,
+    CAD_CONTROL_PYTHON: 'cad-python',
+    CAD_GRADED_PYTHON: 'solver-python',
+    SIMP_ROUND_ORIGIN: 'http://localhost',
+  };
+  for (const [key, value] of Object.entries(env)) {
+    const old = process.env[key];
+    process.env[key] = value;
+    t.after(() => {
+      if (old === undefined) delete process.env[key];
+      else process.env[key] = old;
+    });
+  }
+  let broken = false;
+  const host = roundingHost((python, _args, _options, done) => {
+    if (broken) done(new Error('no python'), '');
+    else done(null, JSON.stringify(python === 'cad-python' ? { cadquery: '2' } : { ngsolve: '6' }));
+  });
+  const routes = new Map();
+  host.configureServer({ middlewares: { use: (path, fn) => routes.set(path, fn) } });
+  const ask = async (origin = env.SIMP_ROUND_ORIGIN) => {
+    const req = Object.assign(Readable.from([Buffer.from('{}')]), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin },
+      socket: { remoteAddress: '127.0.0.1' },
+    });
+    const res = {
+      statusCode: 200,
+      setHeader() {},
+      on() {},
+      end: (x) => (res.body = JSON.parse(x)),
+    };
+    await routes.get('/__cad-versions')(req, res);
+    return res;
+  };
+  const first = (await ask()).body;
+  assert.deepEqual(first.cad, { cadquery: '2' });
+  assert.deepEqual(first.solver, { ngsolve: '6' });
+  assert.match(first.programs, /^[0-9a-f]{64}$/);
+  await writeFile(join(dir, 'cad.json'), '[1]');
+  const edited = (await ask()).body;
+  assert.equal(edited.programs, first.programs);
+  assert.notEqual(edited.model, first.model);
+  assert.equal((await ask('http://elsewhere')).statusCode, 403);
+  broken = true;
+  assert.equal((await ask()).statusCode, 422);
 });

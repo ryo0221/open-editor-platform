@@ -54,7 +54,7 @@ function grow(
   input: Parameters<typeof addDesignGeneration>[2] extends infer I
     ? Omit<I & object, 'geometry' | 'id'>
     : never,
-  outcome: 'solve' | 'fail' | 'none' = 'solve',
+  outcome: 'solve' | 'fail' | 'none' | 'hold' | 'hold-mapping' = 'solve',
 ): DesignRecord {
   const id = `G${record.generations.length}`;
   const values = (input as { values: number[] }).values;
@@ -94,13 +94,26 @@ function grow(
       size,
       nodes: 1000 * (i + 1),
       elements: 4000 * (i + 1),
-      metrics: { 'max-displacement': displacement, 'max-von-mises': stress, 'reaction-force': 500 },
+      // Held: the stress of the coarser level is 3% under the finer one's.
+      metrics: {
+        'max-displacement': displacement,
+        'max-von-mises': outcome === 'hold' && i === 0 ? stress * 0.97 : stress,
+        'reaction-force': 500,
+      },
     })),
     checks: runCheckNames.map((name) => ({ name, pass: true, detail: 'made up' })),
-    status: 'verified',
-    reasons: [],
+    status: outcome === 'solve' ? 'verified' : 'reference',
+    reasons:
+      outcome === 'hold'
+        ? ['convergence: max-von-mises changed 3.00% (limit 2%)']
+        : outcome === 'hold-mapping'
+          ? ['mapping']
+          : [],
   };
-  return finishDesignAttempt(next, base, evaluationId, { status: 'evaluated', run });
+  return finishDesignAttempt(next, base, evaluationId, {
+    status: outcome === 'solve' ? 'evaluated' : 'held',
+    run,
+  });
 }
 const start = () =>
   grow(confirmDesignRequirement(structuredClone(fixture.record), 'user', at), {
@@ -206,12 +219,50 @@ describe('checking a proposal (#307)', () => {
     const input = proposerInput(failed, resolved);
     expect(input.generations[0]).toMatchObject({ state: 'evaluated', verdict: 'fail', unmet });
     expect(input.generations[0]!.measures!['yield-safety-factor']).toBeCloseTo(275 / 271.6, 9);
+    // A generation with no result says how it ended, and gives no numbers.
     expect(input.generations[1]).toEqual({
       id: 'G1',
       parent: 'G0',
       values: [6, 3, 2],
       state: 'failed',
+      failure: {
+        status: currentEvaluation(failed, resolved, 'G1')!.status,
+        reasons: currentEvaluation(failed, resolved, 'G1')!.reasons,
+      },
     });
+    expect(input.generations[1]!.failure!.status).not.toBe('evaluated');
+    // A held one says why: which measure did not settle between the mesh levels, by how much
+    // and against what tolerance. The finest level's numbers are a reference, with no verdict
+    // and no safety factor read from a stress that did not settle.
+    const held = proposerInput(
+      grow(record, { parent: 'G0', origin: 'manual', values: [6, 3, 2] }, 'hold'),
+      resolved,
+    ).generations[1]!;
+    expect(held).toMatchObject({
+      state: 'held',
+      hold: { reasons: ['convergence: max-von-mises changed 3.00% (limit 2%)'] },
+    });
+    expect(held).not.toHaveProperty('verdict');
+    expect(held).not.toHaveProperty('measures');
+    const [displacement, stress] = held.hold!.convergence;
+    expect(displacement).toEqual({ metric: 'max-displacement', change: 0, tolerance: 0.02 });
+    expect(stress).toMatchObject({ metric: 'max-von-mises', tolerance: 0.02 });
+    expect(stress!.change).toBeGreaterThan(0.02);
+    const measured = ['mass', 'max-displacement', 'max-von-mises'];
+    expect(Object.keys(held.hold!.reference).sort()).toEqual(measured);
+    // Held for another reason, with a stress that did settle: the record keeps a safety factor
+    // for it, and the proposer is still not given one.
+    const mapped = grow(
+      record,
+      { parent: 'G0', origin: 'manual', values: [6, 3, 2] },
+      'hold-mapping',
+    );
+    expect(
+      currentEvaluation(mapped, resolved, 'G1')!.measures['yield-safety-factor'].value,
+    ).not.toBeNull();
+    const other = proposerInput(mapped, resolved).generations[1]!;
+    expect(other).toMatchObject({ state: 'held', hold: { reasons: ['mapping'] } });
+    expect(Object.keys(other.hold!.reference).sort()).toEqual(measured);
     expect(JSON.stringify(input)).not.toContain('sourceText');
   });
 
@@ -230,7 +281,8 @@ describe('checking a proposal (#307)', () => {
       record,
     );
     expect(designStopReason(more, resolved)).toBeUndefined();
-    expect(designStopReason(more, blind)).toBe('no-improvement');
+    // Three generations with nothing verified: the loop stops for that, not for no improvement.
+    expect(designStopReason(more, blind)).toBe('not-verified');
   });
 });
 
@@ -304,12 +356,32 @@ describe('the design loop (#307)', () => {
         { parameterId: 'r', to: 2.875 },
       ],
     });
-    // Every shorter step is there too: it has nothing left to propose.
-    input.generations.push(
-      failed([4.875, 4, 2.875], 2),
-      failed([4.438, 3.5, 2.438], 3),
-      failed([4.219, 3.25, 2.219], 4),
+    // A second step from the same parent that gave no result: going on the same way has not
+    // helped, so one dimension alone is moved, by the first step's amount (t: 4 + 25% of 3–10).
+    input.generations.push(failed([4.875, 4, 2.875], 2));
+    const aside = (await ruleDesignProposer()(input)) as {
+      changes: { parameterId: string; to: number; reason: string }[];
+      rationale: string;
+    };
+    expect(aside.changes).toHaveLength(1);
+    expect(aside).toMatchObject({ parent: 'G0', rationale: expect.stringContaining('1つだけ') });
+    // Each dimension alone, by the whole step and by half of it, and then the shorter steps of
+    // every dimension together: when all of them are there, it has nothing left to propose.
+    const only = (i: number, to: number) => [4, 3, 2].map((v, j) => (j === i ? to : v));
+    const [t, rib, r] = input.variables.map(
+      (v) => (share: number) =>
+        Number(
+          ([4, 3, 2][input.variables.indexOf(v)]! + share * 0.25 * (v.max - v.min)).toFixed(3),
+        ),
     );
+    let n = 3;
+    for (const share of [1, 0.5])
+      input.generations.push(
+        failed(only(0, t!(share)), n++),
+        failed(only(1, rib!(share)), n++),
+        failed(only(2, r!(share)), n++),
+      );
+    input.generations.push(failed([4.438, 3.5, 2.438], n++), failed([4.219, 3.25, 2.219], n++));
     expect(await ruleDesignProposer()(input)).toBeNull();
   });
 
@@ -380,9 +452,23 @@ describe('the design loop (#307)', () => {
     // Thinner again, then one that could not be solved: neither comes closer.
     record = grow(record, { parent: 'G1', origin: 'manual', values: [4.2, 3, 2] });
     expect(designStopReason(record, resolved)).toBeUndefined();
+    // One with no result is not a verified step without improvement: the loop goes on.
     record = grow(record, { parent: 'G1', origin: 'manual', values: [4.4, 3, 2] }, 'fail');
+    expect(designStopReason(record, resolved)).toBeUndefined();
+    // A second verified one that comes no closer ends it.
+    record = grow(record, { parent: 'G1', origin: 'manual', values: [4.3, 3, 2] });
     expect(designStopReason(record, resolved)).toBe('no-improvement');
     expect(recommendDesign(record, resolved)).toEqual({ generationId: null, reason: 'no-passing' });
+    // Three in a row with no verified result end it under their own name; a verified one
+    // between them starts the count again.
+    let blind = grow(start(), { parent: 'G0', origin: 'manual', values: [4.5, 3, 2] });
+    for (const t of [4.6, 4.7])
+      blind = grow(blind, { parent: 'G1', origin: 'manual', values: [t, 3, 2] }, 'fail');
+    expect(designStopReason(blind, resolved)).toBeUndefined();
+    const again = grow(blind, { parent: 'G1', origin: 'manual', values: [4.8, 3, 2] });
+    expect(designStopReason(again, resolved)).toBeUndefined();
+    blind = grow(blind, { parent: 'G1', origin: 'manual', values: [4.9, 3, 2] }, 'fail');
+    expect(designStopReason(blind, resolved)).toBe('not-verified');
     // Once one passes, only a lighter one that passes is an improvement.
     let passing = grow(start(), { parent: 'G0', origin: 'manual', values: [8, 3, 2] });
     passing = grow(passing, { parent: 'G1', origin: 'manual', values: [7.99, 3, 2] });

@@ -28,6 +28,7 @@ import {
   recordedDesignProposer,
   ruleDesignProposer,
   type DesignRecord,
+  type ProposerInput,
 } from '@editor-platform/simulation-core';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { cadKernelBuild } from '../../../../scripts/cad-kernel/build.mjs';
@@ -364,10 +365,10 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
     );
     expect(end).toEqual({
       status: 'finished',
-      attempted: ['G0', 'G1', 'G2', 'G3', 'G4', 'G5', 'G6'],
-      stop: 'no-improvement',
+      attempted: ['G0', 'G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'],
+      stop: 'generation-limit',
     });
-    expect(record.stop).toMatchObject({ reason: 'no-improvement' });
+    expect(record.stop).toMatchObject({ reason: 'generation-limit' });
     expect(record.rejectedProposals).toEqual([]);
     const of = (id: string) => currentEvaluation(record, resolvedNow(), id)!;
     const value = (id: string, metric: 'mass' | 'max-displacement' | 'yield-safety-factor') =>
@@ -381,6 +382,7 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
       ['G4', 'G3', 'rule-proposal'],
       ['G5', 'G4', 'rule-proposal'],
       ['G6', 'G4', 'rule-proposal'],
+      ['G7', 'G4', 'rule-proposal'],
     ]);
     expect(of('G0')).toMatchObject({ status: 'evaluated', provenance: 'solved', verdict: 'fail' });
     expect(value('G0', 'yield-safety-factor')).toBeLessThan(bracketDemo.safetyFactor);
@@ -422,31 +424,19 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
     passing('G4');
     expect(value('G4', 'mass')).toBeLessThan(value('G3', 'mass'));
     expect(value('G4', 'yield-safety-factor')).toBeLessThan(2.2);
-    // G5 and G6, lighter than G4: one is held and one is verified short of the safety factor.
-    // Neither is better than G4, and after two such generations the loop stops.
+    // G5, G6 and G7, lighter than G4 by shorter and shorter steps. G5 is held: it could not be
+    // verified, which is not a step without improvement, so the loop goes on. G6 and G7 are
+    // verified and short of the safety factor. With G7 the record has the 8 generations the
+    // requirement allows, and the loop stops there.
     held('G5');
-    expect(of('G6')).toMatchObject({ status: 'evaluated', provenance: 'solved', verdict: 'fail' });
-    expect(of('G6').run?.status).toBe('verified');
-    expect(value('G6', 'yield-safety-factor')).toBeLessThan(bracketDemo.safetyFactor);
-    // A generation by hand whose two mesh levels do not agree: held, with the reason, not passed.
-    record = await addInspectedGeneration(
-      record,
-      resolvedNow(),
-      shapes,
-      { id: nextGenerationId(record), parent: 'G1', origin: 'manual', values: [6, 5, 2] },
-      kept,
-    );
-    const more = await runDesignGenerations(
-      ports,
-      { requestId: 'DEMO-2', mode: 'resume' },
-      new AbortController().signal,
-    );
-    expect(more).toEqual({ status: 'finished', attempted: ['G7'] });
-    expect(of('G7')).toMatchObject({ status: 'held', verdict: 'hold' });
-    expect(of('G7').reasons).toEqual([
-      expect.stringMatching(/^convergence: max-von-mises changed/),
-    ]);
-    expect(adoptableGeneration(record, resolvedNow(), 'G7')).toMatchObject({ ok: false });
+    for (const id of ['G6', 'G7']) {
+      expect(of(id)).toMatchObject({ status: 'evaluated', provenance: 'solved', verdict: 'fail' });
+      expect(of(id).run?.status).toBe('verified');
+      expect(value(id, 'yield-safety-factor')).toBeLessThan(bracketDemo.safetyFactor);
+    }
+    expect(record.generations).toHaveLength(record.requirement.limits.generations);
+    for (const id of ['G2', 'G5'])
+      expect(adoptableGeneration(record, resolvedNow(), id)).toMatchObject({ ok: false });
     // The passing generations may be adopted, and the lightest of them, G4, is recommended.
     expect(adoptableGeneration(record, resolvedNow(), 'G0')).toMatchObject({ ok: false });
     for (const id of ['G1', 'G3', 'G4'])
@@ -551,8 +541,8 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
     );
     expect(end).toEqual({
       status: 'finished',
-      attempted: ['G0', 'G1', 'G2', 'G3', 'G4', 'G5'],
-      stop: 'no-improvement',
+      attempted: ['G0', 'G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'],
+      stop: 'generation-limit',
     });
     expect(record.rejectedProposals).toEqual([]);
     const of = (id: string) => currentEvaluation(record, resolvedNow(), id)!;
@@ -571,6 +561,8 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
       ['G3', 'G2', 'rule-proposal'],
       ['G4', 'G3', 'rule-proposal'],
       ['G5', 'G3', 'rule-proposal'],
+      ['G6', 'G3', 'rule-proposal'],
+      ['G7', 'G3', 'rule-proposal'],
     ]);
     const verified = (id: string, verdict: 'pass' | 'fail') => {
       expect(of(id)).toMatchObject({ status: 'evaluated', provenance: 'solved', verdict });
@@ -600,21 +592,148 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
         ),
         9,
       );
-    // G4, lighter again: its two mesh levels do not agree on the stress, so it is held. G5, a
-    // shorter step, is verified and short of the safety factor. Neither is better than G3, and
-    // the loop stops.
-    expect(of('G4')).toMatchObject({ status: 'held', verdict: 'hold' });
-    expect(of('G4').reasons).toEqual([
-      expect.stringMatching(/^convergence: max-von-mises changed/),
-    ]);
-    expect(of('G4').measures['yield-safety-factor'].value).toBeNull();
+    // G4, lighter again: its two mesh levels do not agree on the stress, so it is held. That is
+    // not a verified step without improvement, and the loop goes on from G3: G5, half the step,
+    // is verified and short of the safety factor; G6, a quarter of it, is held again.
+    const held = (id: string) => {
+      expect(of(id)).toMatchObject({ status: 'held', verdict: 'hold' });
+      expect(of(id).reasons).toEqual([
+        expect.stringMatching(/^convergence: max-von-mises changed/),
+      ]);
+      expect(of(id).measures['yield-safety-factor'].value).toBeNull();
+    };
+    held('G4');
     verified('G5', 'fail');
     expect(value('G5', 'yield-safety-factor')).toBeLessThan(3);
+    held('G6');
+    // Two steps from G3 could not be verified: G7 changes one dimension alone (the rib, by an
+    // eighth of its range). It is verified, just short of 3. The record then has the 8
+    // generations the requirement allows, and the loop stops there.
+    expect(record.generations[7]!.values).toEqual([6.897, 3.475, 2.725]);
+    expect(record.generations[7]!.changes.map((c) => c.parameterId)).toEqual([
+      record.variables[1]!.parameterId,
+    ]);
+    verified('G7', 'fail');
+    expect(value('G7', 'yield-safety-factor')).toBeGreaterThan(2.9);
+    expect(record.generations).toHaveLength(record.requirement.limits.generations);
     // The lightest passing generation is recommended, and only the passing ones may be adopted.
     expect(recommendDesign(record, resolvedNow())).toMatchObject({ generationId: 'G3' });
     for (const id of ['G2', 'G3'])
       expect(adoptableGeneration(record, resolvedNow(), id)).toMatchObject({ ok: true });
-    for (const id of ['G0', 'G1', 'G4', 'G5'])
+    for (const id of ['G0', 'G1', 'G4', 'G5', 'G6', 'G7'])
       expect(adoptableGeneration(record, resolvedNow(), id)).toMatchObject({ ok: false });
+  }, 2_400_000);
+
+  // #345: where a model's loop ended on the real solver. Its first proposal, 7 / 3 / 3, was
+  // verified just short of 3; the next two changed the plate thickness alone, a little each
+  // time, and both were held. The loop used to stop there. Held generations are not verified
+  // steps without improvement, so it goes on; the proposer is told why they are held; and the
+  // rule proposer, after two steps from one parent that could not be verified, changes another
+  // dimension alone and reaches a verified pass.
+  it('goes on after two held proposals and reaches a pass by another dimension (#345)', async () => {
+    const demo = bracketDesignFixture('safety3');
+    let record: DesignRecord = confirmDesignRequirement(
+      demo.record,
+      'user',
+      '2026-12-25T00:00:00Z',
+    );
+    const kept = designVolumes();
+    const resolvedNow = () => resolvedDesignInputs(record, demo.base, kept);
+    const seed: [string | null, DesignRecord['generations'][number]['origin'], number[]][] = [
+      [null, 'initial', [4, 3, 2]],
+      ['G0', 'manual', [7, 3, 3]],
+      ['G1', 'manual', [7.25, 3, 3]],
+      ['G1', 'manual', [7.4, 3, 3]],
+    ];
+    for (const [parent, origin, values] of seed)
+      record = await addInspectedGeneration(
+        record,
+        resolvedNow(),
+        shapes,
+        { id: nextGenerationId(record), parent, origin, values },
+        kept,
+      );
+    let serial = 0;
+    const told: ProposerInput[] = [];
+    const rule = ruleDesignProposer();
+    const end = await runDesignLoop(
+      {
+        read: () => ({ record, resolved: resolvedNow() }),
+        save: async (next: DesignRecord) => {
+          expect(parseDesignRecord(structuredClone(next)).issues).toEqual([]);
+          record = next;
+          return true;
+        },
+        solve: async (request, _signal, say) => {
+          const shape = await shapeOf(request.cad);
+          if (shape.evaluation.status !== 'ok' || !shape.topology)
+            throw Error('candidate-geometry');
+          return (
+            await evaluateDesignCandidate(request, shape.topology, { ...env(), checkpoint: say })
+          ).run;
+        },
+        id: () => `H${++serial}`,
+        now: () => '2026-12-26T00:00:00Z',
+        shapes,
+        volumes: kept,
+      },
+      {
+        origin: 'rule-proposal',
+        name: 'rule',
+        propose: (input, signal) => {
+          told.push(structuredClone(input));
+          return rule(input, signal);
+        },
+      },
+      'HELD-1',
+      new AbortController().signal,
+    );
+    const of = (id: string) => currentEvaluation(record, resolvedNow(), id)!;
+    // The seeded generations as the solver finds them: short of 3 by about 1%, then held twice.
+    expect(of('G1')).toMatchObject({ status: 'evaluated', verdict: 'fail' });
+    expect(of('G1').measures['yield-safety-factor'].value!).toBeGreaterThan(2.9);
+    for (const id of ['G2', 'G3'])
+      expect(of(id)).toMatchObject({ status: 'held', verdict: 'hold' });
+    // What the proposer is told of a held generation: the reason, the change of each measure
+    // between the mesh levels beside its tolerance, and reference numbers without a verdict.
+    const first = told[0]!.generations;
+    expect(first.map((g) => g.state)).toEqual(['evaluated', 'evaluated', 'held', 'held']);
+    for (const g of first.slice(2)) {
+      expect(g).not.toHaveProperty('verdict');
+      expect(g).not.toHaveProperty('measures');
+      expect(g.hold!.reasons).toEqual([
+        expect.stringMatching(/^convergence: max-von-mises changed/),
+      ]);
+      const stress = g.hold!.convergence.find((c) => c.metric === 'max-von-mises')!;
+      expect(stress.tolerance).toBe(0.02);
+      expect(stress.change!).toBeGreaterThan(0.02);
+      expect(stress.change!).toBeLessThan(0.04);
+      const displacement = g.hold!.convergence.find((c) => c.metric === 'max-displacement')!;
+      expect(displacement.change!).toBeLessThanOrEqual(0.02);
+      expect(g.hold!.reference['max-von-mises']).toBeGreaterThan(0);
+      expect(g.hold!.reference).not.toHaveProperty('yield-safety-factor');
+    }
+    // G4: from G1 again, the rib alone (a quarter of its range), not the plate once more.
+    expect(record.generations[4]).toMatchObject({
+      id: 'G4',
+      parent: 'G1',
+      origin: 'rule-proposal',
+      values: [7, 3.5, 3],
+    });
+    expect(of('G4')).toMatchObject({ status: 'evaluated', provenance: 'solved', verdict: 'pass' });
+    expect(of('G4').run?.status).toBe('verified');
+    expect(of('G4').measures['yield-safety-factor'].value!).toBeGreaterThanOrEqual(3);
+    expect(of('G4').measures['max-displacement'].value!).toBeLessThan(0.5);
+    // Two lighter steps from G4 are verified and fall short: that is no improvement twice, on
+    // verified results, and the loop stops for that. G4 is recommended.
+    expect(end).toEqual({
+      status: 'finished',
+      attempted: ['G0', 'G1', 'G2', 'G3', 'G4', 'G5', 'G6'],
+      stop: 'no-improvement',
+    });
+    for (const id of ['G5', 'G6'])
+      expect(of(id)).toMatchObject({ status: 'evaluated', provenance: 'solved', verdict: 'fail' });
+    expect(recommendDesign(record, resolvedNow())).toMatchObject({ generationId: 'G4' });
+    expect(adoptableGeneration(record, resolvedNow(), 'G4')).toMatchObject({ ok: true });
   }, 2_400_000);
 });

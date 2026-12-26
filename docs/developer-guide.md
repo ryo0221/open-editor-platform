@@ -160,14 +160,14 @@ npm run test:e2e:compare -- work/e2e/branch.json work/e2e/main.json
 
 夜間の全件実行は[`scripts/e2e/nightly.mjs`](../scripts/e2e/nightly.mjs)の4つのグループに分かれ、別々のクラウド環境で同時に流します。4コアでそれぞれ約1.5時間です（2026-11-22にmain 96878abで`--trace off`で測定）。
 
-| グループ | 内容                                                                                                                   | 目安     |
-| -------- | ---------------------------------------------------------------------------------------------------------------------- | -------- |
-| 1        | `office`と`engineering`                                                                                                | 63分     |
-| 2        | 名前付きスイート、`tests/e2e`の外にspecがあるスイート、`character-playground`、`simulation-playground`、`drawing-sets` | 80〜95分 |
-| 3        | `cad-playground`の車1台分（テスト名`(CR7b`〜`(CR7g`）                                                                  | 45〜80分 |
-| 4        | `cad-playground`の残り（時計など）                                                                                     | 72分     |
+| グループ | 内容                                                                                                                                       | 目安      |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------- |
+| 1        | `office`と`engineering`                                                                                                                    | 63分      |
+| 2        | 名前付きスイート、`tests/e2e`の外にspecがあるスイート、`character-playground`、`simulation-playground`（設計ループを除く）、`drawing-sets` | 85〜95分  |
+| 3        | `cad-playground`の車1台分（テスト名`(CR7b`〜`(CR7g`）、`simulation-playground`の設計ループの前半（`(#300`〜`(#339`と`(AI Host)`）          | 65〜100分 |
+| 4        | `cad-playground`の残り（時計など）、`simulation-playground`の設計ループの後半（`(#340`〜`(#399`）                                          | 70〜100分 |
 
-`simulation-playground`と`drawing-sets`は2026-12-24にグループ3から2へ移しました。車と同じ環境では、遅い晩に2時間の上限を超えたためです（12-22の晩110分、12-23の晩は120分でCR5f-11の途中で止まりました）。
+`simulation-playground`と`drawing-sets`は2026-12-24にグループ3から2へ移しました。車と同じ環境では、遅い晩に2時間の上限を超えたためです（12-22の晩110分、12-23の晩は120分でCR5f-11の途中で止まりました）。12-25に設計ループ（ブラケットの設計世代のテスト、テスト名に`(#3xx`か`(AI Host)`）が増え、今度はグループ2が2時間の上限で止まったため（84件中76件目）、2026-12-26にその設計ループを番号で半分に分けてグループ3と4へ移しました。単独で測ると、`simulation-playground`の残りと`drawing-sets`が約32分、設計ループの前半が約17分、後半が約14分です（main fe952d2）。
 
 ```sh
 npm run test:e2e:nightly -- 2 --setup --previous work/e2e/nightly/failures-2.txt

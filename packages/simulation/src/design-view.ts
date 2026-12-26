@@ -31,6 +31,12 @@ export interface GenerationMissing {
 export interface GenerationViewSource {
   shape(ref: GenerationShapeRef): Promise<CadMesh | GenerationMissing>;
   fields(ref: GenerationFieldsRef): Promise<ResultSource | GenerationMissing>;
+  /**
+   * #374: the generation's parent with one dimension alone set as the generation has it, made
+   * from the same CAD definition. Compared with the parent's shape it shows the faces that
+   * dimension moves. A display aid: it is no generation of the record and is never adopted.
+   */
+  variant?(ref: GenerationShapeRef & { parameterId: string }): Promise<CadMesh | GenerationMissing>;
   /** The material is made by hand, not solved: said on every pane. */
   synthetic?: boolean;
 }

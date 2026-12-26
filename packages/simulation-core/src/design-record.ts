@@ -158,6 +158,7 @@ export type StopReason =
   | 'evaluation-limit'
   | 'duplicate'
   | 'no-improvement'
+  | 'not-verified'
   | 'cancelled'
   | 'proposer-unavailable';
 export interface DesignRecord {
@@ -682,6 +683,7 @@ const recordSpec = object(
         'evaluation-limit',
         'duplicate',
         'no-improvement',
+        'not-verified',
         'cancelled',
         'proposer-unavailable',
       ),

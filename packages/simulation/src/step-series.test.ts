@@ -201,7 +201,9 @@ it('draws every solved step, breaks at a missing one and shows the same words as
   const broken = seriesChart('displacement', series, 0.02).lines[2]!;
   expect(broken.points[1]).toBeNull();
   expect(broken.runs).toHaveLength(1);
-  const html = renderToStaticMarkup(createElement(StepSeriesView, { result: r }));
+  const html = renderToStaticMarkup(
+    createElement(StepSeriesView, { result: r, chosen: 'shrink30', choose: () => {} }),
+  );
   expect(html).toContain('変位の境界誤差超過');
   expect(html).toContain('✕ 許容差を超過');
 });
