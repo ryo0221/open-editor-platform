@@ -219,7 +219,8 @@ export function validateProposal(
       if (index < 0) continue;
       const variable = record.variables[index]!;
       if (change.to < variable.min || change.to > variable.max) reasons.add('out-of-range');
-      if (variable.parameterId in why) reasons.add('malformed');
+      // The CAD's own IDs: `toString` is one, so inherited names do not count (#408).
+      if (Object.hasOwn(why, variable.parameterId)) reasons.add('malformed');
       values[index] = change.to;
       why[variable.parameterId] =
         typeof change.reason === 'string' ? change.reason.slice(0, textLimit) : '';
