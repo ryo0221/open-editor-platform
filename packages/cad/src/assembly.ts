@@ -5,6 +5,7 @@
  */
 import {
   applyCadOperation,
+  type CadConfiguration,
   assemblyStepPlan,
   assertCad,
   cadAssemblyPmiMoved,
@@ -2577,6 +2578,15 @@ export class CadAssembly {
         // MR7: which candidate places each mounted part.
         ...(doc.mounts ? { mounts: currentMounts(doc)! } : {}),
       },
+    });
+  }
+  /** Never replace an existing form or redirect a motion on adoption. */
+  async adoptForm(candidate: CadConfiguration, reviewedHash: string) {
+    const { controller } = this.options;
+    if (controller.getSnapshot().contentHash !== reviewedHash) return false;
+    return controller.run({
+      type: 'insertConfiguration',
+      configuration: { ...candidate, id: controller.newId('form') },
     });
   }
   /** MR2: every moving joint set to a form's values (one edit; a stale form is refused). */

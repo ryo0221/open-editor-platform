@@ -4,6 +4,7 @@
  * delete it. Which form the current values match is shown, never stored; a form that no longer
  * fits the joints is shown stale and cannot be recalled until it is overwritten.
  */
+import { FormReview } from './form-review';
 import { useState } from 'react';
 import {
   cadConfigurationLimits,
@@ -152,6 +153,7 @@ export function FormsSection({
   return (
     <div className="cad-forms" data-testid="cad-forms">
       <h3>Forms ({forms.length})</h3>
+      <FormReview assembly={assembly} snapshot={snapshot} disabled={disabled || full} />
       <p className="cad-muted" data-testid="cad-form-current">
         {matching.size
           ? `今の値：${forms

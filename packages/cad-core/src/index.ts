@@ -92,3 +92,4 @@ export * from './spring-fixtures';
 export * from './facets';
 export * from './facet-inspection';
 export * from './surface-fit';
+export * from './configuration-review';

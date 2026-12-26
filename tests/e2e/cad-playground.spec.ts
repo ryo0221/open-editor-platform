@@ -5837,3 +5837,59 @@ test('agent operations: a CAD parameter change is prepared, applied as checked, 
   await ready(page);
   expect((await nativeArtifact(page)).draft.content).toEqual(JSON.parse(JSON.stringify(content)));
 });
+
+test('CAD form comparison only adds an explicitly confirmed copy', async ({ page }, info) => {
+  test.setTimeout(300_000);
+  await page.goto('/');
+  await create(page, 'cad');
+  await ready(page);
+  const empty = await nativeArtifact(page);
+  const { id, buildHash } = (empty.draft.content as CadDocument).kernelProfile;
+  const arm = mr2ArmWingsForms({ id, buildHash });
+  await importJson(page, 'arm.json', {
+    ...empty,
+    name: 'Review fixture',
+    draft: { ...empty.draft, content: arm.assembly },
+    cadParts: [...arm.closure]
+      .filter(([hash]) => JSON.stringify(arm.assembly).includes(hash))
+      .map(([contentHash, content]) => ({ contentHash, content })),
+  });
+  await expect(page.getByLabel('Artifact name')).toHaveValue('Review fixture');
+  await ready(page);
+  const forms = page.getByTestId('cad-forms');
+  await forms.getByText('姿勢ファイルと比較').click();
+  const upload = async () => {
+    await forms.getByLabel('姿勢ファイル',{exact:true}).setInputFiles({
+      name:'forms.json',mimeType:'application/json',
+      buffer:Buffer.from(JSON.stringify({
+       joints:arm.assembly.joints,
+       configurations:[{...arm.assembly.configurations![0],values:{'j-elbow':{angle:{literalRad:.2}}}}],
+      })),
+    });
+    await forms.getByLabel('照合する姿勢').selectOption('form-stand');
+  };
+  for(const name of ['現行維持','取消']){
+    await upload();
+    await forms.getByRole('button',{name,exact:true}).click();
+    await expect(forms.getByTestId('cad-form')).toHaveCount(2);
+  }
+  await upload();
+  const adopt=forms.getByRole('button',{name:'別姿勢として採用'});
+  await expect(adopt).toBeDisabled();
+  await forms.getByText('j-elbow',{exact:true}).click();
+  await forms.getByRole('checkbox').check();
+  await forms.screenshot({path:info.outputPath('configuration-review.png')});
+  await adopt.click();
+  await expect(forms.getByTestId('cad-form')).toHaveCount(3);
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await expect(forms.getByTestId('cad-form')).toHaveCount(2);
+  await page.getByRole('button',{name:'Redo',exact:true}).click();
+  await expect(forms.getByTestId('cad-form')).toHaveCount(3);
+  const saved=(await nativeArtifact(page)).draft.content as CadDocument;
+  expect(saved.joints).toEqual(arm.assembly.joints);
+  expect(saved.configurations!.slice(0,2)).toEqual(arm.assembly.configurations);
+  expect(saved.configurations![2].values['j-elbow'].angle).toEqual({literalRad:.2});
+  await page.reload();
+  await ready(page);
+  await expect(forms.getByTestId('cad-form')).toHaveCount(3);
+});
