@@ -111,9 +111,11 @@ function useChangeFaces(
   const [held, setHeld] = useState<{ key: string; source: object; faces: ChangeFaces }>();
   const parent = generation?.parent ?? undefined;
   const generationId = generation?.id;
-  const parameters = generation?.changes.map((c) => c.parameterId).join('|') ?? '';
-  const key = `${recordId}|${recordVersion}|${generationId}|${parameters}`;
-  const able = wanted && !!source.variant && !!generationId && !!parent && !!parameters;
+  // An id may hold any character: the ids are kept as they are, and only the key that tells one
+  // request from another is a text of them.
+  const parameters = JSON.stringify(generation?.changes.map((c) => c.parameterId) ?? []);
+  const key = JSON.stringify([recordId, recordVersion, generationId, parameters]);
+  const able = wanted && !!source.variant && !!generationId && !!parent && parameters !== '[]';
   useEffect(() => {
     if (!able || !generationId || !parent || !source.variant) return;
     let live = true;
@@ -130,7 +132,7 @@ function useChangeFaces(
     };
     const failed: GenerationMissing = { missing: 'failed' };
     const before = source.shape({ recordId, generationId: parent }).catch(() => failed);
-    for (const parameterId of parameters.split('|'))
+    for (const parameterId of JSON.parse(parameters) as string[])
       Promise.all([
         before,
         source.variant({ recordId, generationId, parameterId }).catch(() => failed),
@@ -217,7 +219,13 @@ export function DesignCompare3D({
     !!changeFaces && (focusing || mode.id === 'shape'),
   );
   const [pickedNone, setPickedNone] = useState(false);
-  useEffect(() => setPickedNone(false), [b, focus]);
+  // What a pick said holds until another generation or dimension is chosen. The pick itself may
+  // change the chosen dimension (to none, on a face nothing moved): that change is its own.
+  const ownFocus = useRef(false);
+  useEffect(() => {
+    if (ownFocus.current) ownFocus.current = false;
+    else setPickedNone(false);
+  }, [b, focus]);
   // A face is read back to its dimensions only once every changed dimension was compared: one
   // still on its way would read as one that did not move the face.
   const compared = !!moved && !!changed?.changes.every((c) => moved[c.parameterId] !== undefined);
@@ -270,6 +278,7 @@ export function DesignCompare3D({
     if (!changeFaces || !moved || !compared || !mesh || isMissing(mesh)) return;
     const key = faceKeyAt(mesh, face);
     const found = pickedDimensions(changedIds, facesOf, key);
+    ownFocus.current = found.first !== focus;
     setPickedNone(found.none);
     changeFaces.picked(found.ids, found.first);
   };

@@ -113,6 +113,19 @@ describe('the faces a changed dimension moved (#374)', () => {
     // 4 × 1 and 2 × 2 about the same point, in the same plane: as large and centred alike.
     expect([...changedFaces(top(4, 1), top(2, 2)).values()]).toEqual(['trimmed']);
     expect(changedFaces(top(4, 1), top(4, 1)).size).toBe(0);
+    // Turned about its centre from XY to XZ: as large and centred alike, in another plane.
+    const turned = shape([
+      {
+        name: ['top'],
+        corners: [
+          [-1, 0, 3],
+          [1, 0, 3],
+          [1, 0, 5],
+          [-1, 0, 5],
+        ],
+      },
+    ]);
+    expect([...changedFaces(top(2, 2), turned).values()]).toEqual(['reshaped']);
     // The border is the outline, not the side two triangles of the face share.
     expect(faceShapes(top(4, 1))[0].border).toHaveLength(4);
   });

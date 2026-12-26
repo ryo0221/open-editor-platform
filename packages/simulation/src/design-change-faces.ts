@@ -149,8 +149,11 @@ export function changedFaces(before: FaceMesh, after: FaceMesh): Map<string, Fac
         left.splice(same, 1);
         continue;
       }
-      // Where it was and as large, with another border: it ends elsewhere.
-      const held = left.findIndex((x) => samePlace(face, x));
+      // Where it was and as large, with another border: it ends elsewhere. A flat face is held
+      // only in its own plane: one turned about its centre is as large there, and has moved.
+      const held = left.findIndex(
+        (x) => samePlace(face, x) && ((!face.plane && !x.plane) || samePlane(face, x)),
+      );
       if (held >= 0) {
         left.splice(held, 1);
         worst ??= 'trimmed';
