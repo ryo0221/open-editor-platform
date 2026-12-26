@@ -11,7 +11,7 @@ export async function ownedHash(chunk, owner) {
     release();
   }
 }
-export async function addOwnedAudio(audio, chunk, owner, observe) {
+export async function addOwnedAudio(audio, chunk, owner, observe, offset = 0) {
   let release, sample;
   let resolveDrain;
   const drain = new Promise((resolve) => {
@@ -21,7 +21,7 @@ export async function addOwnedAudio(audio, chunk, owner, observe) {
   try {
     release = owner.reserve(chunk.planes[0].byteLength, 'export-backing');
     const pcm = chunk.planes[0].slice();
-    const first = chunk.first;
+    const first = chunk.first + offset;
     await observe(pcm, await ownedHash(chunk, owner));
     let resourceClosed = false;
     class Resource extends AudioSampleResource {

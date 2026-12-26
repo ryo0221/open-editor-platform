@@ -1,5 +1,5 @@
-import { observeCodecInputs } from '../../../video-core/src/pcm/codec-inputs.mjs';
-import { ConsumerOwner, m2PcmDiagnostics } from '../../../video-core/src/pcm/owners';
+import { observeCodecInputs } from '@editor-platform/video-core/pcm/codec-inputs';
+import { ConsumerOwner, m2PcmDiagnostics } from '@editor-platform/video-core/pcm/owners';
 import { addOwnedAudio } from './pcm-output.mjs';
 import {
   Output,
@@ -28,6 +28,8 @@ registerAacEncoder();
 const need = (ok, msg) => {
   if (!ok) throw Error(msg);
 };
+// Silent guard regions belong only to encoding. The edit list excludes both.
+const guard = 4096;
 const rate = 48000,
   fps = time(25),
   profile = 'edge-hold-v0';
@@ -74,7 +76,7 @@ export function createProductCodec({
       const signal = globalThis.AbortSignal.any([caller, globalThis.AbortSignal.timeout(600000)]),
         plan = timelinePlan(snapshot);
       signal.throwIfAborted();
-      const state = beginEncoding(plan.count);
+      const state = beginEncoding(plan.count + 2 * guard);
       const codecInputs = observeCodecInputs(state);
       let decoded,
         renderer,
@@ -150,6 +152,13 @@ export function createProductCodec({
         const canvas = new globalThis.OffscreenCanvas(plan.output.width, plan.output.height),
           frames = plan.frames,
           frameEvidence = [];
+        const pad = async (first) => {
+          signal.throwIfAborted();
+          const release = pcmOutput.reserve(guard * 4, 'AAC boundary');
+          const chunk = { first, planes: [new Float32Array(guard)], release };
+          await abortable(own(addOwnedAudio(audio, chunk, pcmOutput, () => {})), signal);
+        };
+        await pad(0);
         for (let i = 0; i < frames; i++) {
           const at = frameTime(i, fps),
             row = await decoded.frameAt(at, signal);
@@ -161,12 +170,18 @@ export function createProductCodec({
                 chunk = await renderer.render(audioCursor, end, signal);
               await abortable(
                 own(
-                  addOwnedAudio(audio, chunk, pcmOutput, (pcm, hash) => {
-                    for (const v of pcm) peak = Math.max(peak, Math.abs(v));
-                    firstPcm ??= [pcm[0], pcm[1]];
-                    lastPcm = [pcm[pcm.length - 2], pcm[pcm.length - 1]];
-                    chunkEvidence.push({ first: audioCursor, end, hash });
-                  }),
+                  addOwnedAudio(
+                    audio,
+                    chunk,
+                    pcmOutput,
+                    (pcm, hash) => {
+                      for (const v of pcm) peak = Math.max(peak, Math.abs(v));
+                      firstPcm ??= [pcm[0], pcm[1]];
+                      lastPcm = [pcm[pcm.length - 2], pcm[pcm.length - 1]];
+                      chunkEvidence.push({ first: audioCursor, end, hash });
+                    },
+                    guard,
+                  ),
                 ),
                 signal,
               );
@@ -194,6 +209,8 @@ export function createProductCodec({
             row?.release();
           }
         }
+        need(audioCursor === plan.count, 'Incomplete timeline audio');
+        await pad(guard + plan.count);
         // Cancellation of our wait does not cancel the library's finalization.
         // Keep the actual promise owned until encoder flush/close has settled.
         finalization = own(output.finalize());
@@ -205,6 +222,7 @@ export function createProductCodec({
           count: plan.count,
           origin: 0,
           rawPackets: state.rawPackets,
+          guard,
           presentationEnd: plan.duration,
           frames,
         });
@@ -286,7 +304,16 @@ export function createProductCodec({
           t.presentationStart === 0 && compare(time(t.span, index.movieScale), plan.duration) === 0,
           'Output track presentation interval',
         );
-      need(audio.mediaStart === 1024 && audio.scale === rate, 'Output AAC edit/clock');
+      const timing = renderProvenance(bytes)?.timing;
+      need(
+        timing &&
+          audio.mediaStart === timing.measuredHeadDelay + guard &&
+          timing.guardSamples === guard &&
+          timing.tailPadding >= guard &&
+          timing.validInputSamples === plan.count &&
+          audio.scale === rate,
+        'Output AAC edit/clock',
+      );
       need(video.samples.length === plan.frames, 'Output frame count');
       need(renderProvenance(bytes)?.snapshotHash === snapshot.hash, 'Output render provenance');
       need(

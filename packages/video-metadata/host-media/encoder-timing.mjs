@@ -1,5 +1,9 @@
 // Private narrow-profile extraction of the reviewed AAC timing correction; no media payload changes.
-export function correctMetadata(buffer, { rate, count, origin, rawPackets }) {
+import { aacWindow } from './aac-window.mjs';
+export function correctMetadata(
+  buffer,
+  { rate, count, origin, rawPackets, guard = 0, audioOnly = false },
+) {
   const view = new DataView(buffer),
     bytes = new Uint8Array(buffer),
     boxes = [];
@@ -29,13 +33,13 @@ export function correctMetadata(buffer, { rate, count, origin, rawPackets }) {
       const h = one('hdlr', t.p);
       return String.fromCharCode(...bytes.subarray(h + 16, h + 20)) === 'soun';
     });
-  if (!audioTrack || tracks.length !== (count > 1024 ? 2 : 1))
+  if (!audioTrack || tracks.length !== (audioOnly ? 1 : 2))
     throw Error('unexpected generated tracks');
   const mvhd = one('mvhd'),
     oldMovieRate = view.getUint32(mvhd + 20),
     originSamples = Math.round(origin * rate),
-    delay = originSamples - rawPackets[0].pts;
-  if (delay !== 1024 || view.getUint32(one('mdhd', audioTrack.p) + 20) !== rate)
+    { delay, edit, tail } = aacWindow(rawPackets, originSamples, count, guard);
+  if (view.getUint32(one('mdhd', audioTrack.p) + 20) !== rate)
     throw Error('unexpected encoder timing');
   // Keep coded access units, track timebases and stts intact. Change movie timebase
   // to sample units; rescale every movie-unit duration including the video edits.
@@ -62,14 +66,14 @@ export function correctMetadata(buffer, { rate, count, origin, rawPackets }) {
         entry += 12;
       }
       view.setUint32(entry, count);
-      view.setInt32(entry + 4, delay);
+      view.setInt32(entry + 4, edit);
     }
   }
   // Assert metadata independently of consumer behavior. Never slice decoded PCM.
   const elst = one('elst', audioTrack.p),
     n = view.getUint32(elst + 12),
     last = elst + 16 + (n - 1) * 12;
-  if (view.getUint32(last) !== count || view.getInt32(last + 4) !== delay)
+  if (view.getUint32(last) !== count || view.getInt32(last + 4) !== edit)
     throw Error('edit readback mismatch');
   if (!originalMedia.every((v, i) => v === bytes[mdat.p + i])) throw Error('coded media changed');
   const evidence = {
@@ -77,7 +81,8 @@ export function correctMetadata(buffer, { rate, count, origin, rawPackets }) {
     validInputSamples: count,
     rawFirstPts: rawPackets[0].pts,
     measuredHeadDelay: delay,
-    tailPadding: rawPackets.reduce((n, p) => n + p.duration, 0) - delay - count,
+    guardSamples: guard,
+    tailPadding: tail,
     movieTimescale: rate,
     editMediaTime: view.getInt32(last + 4),
     editDuration: view.getUint32(last),

@@ -299,7 +299,10 @@ export const productCodecV1 = {
         t.presentationStart === 0 && compare(time(t.span, index.movieScale), plan.duration) === 0,
         'Output track presentation interval',
       );
-    need(audio.mediaStart === 1024 && audio.scale === rate, 'Output AAC edit/clock');
+    need(
+      audio.mediaStart === renderProvenance(bytes)?.timing.editMediaTime && audio.scale === rate,
+      'Output AAC edit/clock',
+    );
     need(video.samples.length === plan.frames, 'Output frame count');
     need(renderProvenance(bytes)?.snapshotHash === snapshot.hash, 'Output render provenance');
     signal.throwIfAborted();

@@ -259,6 +259,7 @@ globalThis.actualAacCase = async function ({ mode = 'resource', count = 1024, fa
       rate: 48000,
       count,
       origin: 0,
+      audioOnly: true,
       rawPackets: state.rawPackets,
     });
   } catch (error) {
