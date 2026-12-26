@@ -48,6 +48,8 @@ interface CaseValues {
   reaction: number[];
   /** x, y, z of the peak, longest edge of the elements that share it, principals, displacement. */
   trace: number[];
+  /** As in stressPeaks, measured from the peak. Diagnostic only, absent in old runs. */
+  peakRadiusMm?: number;
   principalPoint: number[];
   displacementPoint: number[];
   /** The singular edge nearest to each peak; null on a shape without any. */
@@ -183,6 +185,7 @@ const finiteCase = (r: CaseValues) =>
     (a) => Array.isArray(a) && a.length >= 3 && a.every(Number.isFinite),
   ) &&
   r.trace.length >= 6 &&
+  (r.peakRadiusMm === undefined || (Number.isFinite(r.peakRadiusMm) && r.peakRadiusMm > 0)) &&
   [r.edges?.mises, r.edges?.principal].every(
     (e) => e === null || (!!e && [e.angleDeg, e.distanceMm].every(Number.isFinite)),
   ) &&

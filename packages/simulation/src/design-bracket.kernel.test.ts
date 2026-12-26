@@ -189,7 +189,10 @@ describe.skipIf(!available)('the bracket example on the kernel (#305)', () => {
               bytes: Buffer.from(steps[side === 'before' ? 0 : 1]!).toString('base64'),
             };
             const answer = solve(args);
-            expect(stage.check(answer, args.tolerance)[0]!.reaction[0]).toBeCloseTo(-500, 5);
+            const row = stage.check(answer, args.tolerance)[0]!;
+            expect(row.reaction[0]).toBeCloseTo(-500, 5);
+            expect(row.peakRadiusMm).toBeGreaterThan(0);
+            expect(row.trace[3]).toBeGreaterThan(0);
             const wrong = JSON.parse(JSON.stringify(args));
             wrong.actions[0].boundaries[0].circles[0][3] += 0.01;
             expect(() => solve(wrong)).toThrow(/STEP circle mismatch/);
