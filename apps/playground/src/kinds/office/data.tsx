@@ -1,3 +1,4 @@
+import { inspectLedger } from '../../app/film-ledger';
 import { memo } from 'react';
 import { canonicalJson } from '@editor-platform/artifact-core';
 import type { EditorSession } from '@editor-platform/editor-core';
@@ -29,9 +30,24 @@ function retainedDataView(data: StructuredData, view: DataView | undefined) {
 
 function DataHost({ host, content }: { host: SurfaceHost; content: StructuredData }) {
   const { session } = host;
+  const ledger = inspectLedger(content);
   const inspection = isFmeaData(content) ? inspectFmeaData(content) : undefined;
   return (
     <>
+      {ledger && (
+        <section role="status" className="analysis-banner" aria-label="映像台帳">
+          {ledger.problem ?? (ledger.shot ? 'ショット' : 'テイク') + ' ' + ledger.count + ' 件'}
+          {ledger.assign && (
+            <button
+              type="button"
+              disabled={host.readOnly}
+              onClick={() => host.execute(ledger.assign!)}
+            >
+              {ledger.expected} を割り当てる
+            </button>
+          )}
+        </section>
+      )}
       {inspection && (
         <section aria-label="FMEA inspection (prototype)" role="status" className="analysis-banner">
           <strong>FMEA試作 / {inspection.rowCount}件</strong>
