@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./audio": "./src/audio/index.ts",
     "./testing/signal": "./src/webm/verification/signal.mjs",
     ".": "./src/index.ts"
   },
