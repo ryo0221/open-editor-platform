@@ -1,0 +1,201 @@
+{
+  "format": 1,
+  "title": "時刻変換の実装と試験表",
+  "phase": "c2",
+  "definitionVersion": "3.0.1",
+  "verificationDateUtc": "2026-12-05",
+  "変更と版": {
+    "comparisonBase": {
+      "branch": "main",
+      "commit": "1731ffae0a2b3af4db00404194c78a7349b748b3",
+      "productTree": "4f53886e314dcf031892750520b66f02c6095eed"
+    },
+    "testedRevision": {
+      "branch": "work/c2",
+      "baseCommit": "1731ffae0a2b3af4db00404194c78a7349b748b3",
+      "kind": "working-tree",
+      "sourceFileSha256": {
+        "product/packages/video-core/src/time.ts": "f302f7eda96e739cdd7344866588bf4e8de695c123337fb8f828c8042dc0b3bd",
+        "product/packages/video-core/src/time.test.ts": "5afca76faf4691e3de7ef6686d435ccac07c54cb41ba8f1e8b7879ba3327876b"
+      }
+    },
+    "basis": {
+      "definition": {
+        "tag": "pin/process/3",
+        "commit": "c8d0911e3fb9c18b27b71210e64bf2448c81e828",
+        "path": "definition.json",
+        "checks": ["c2.code-gates", "c2.check-1"]
+      },
+      "design": {
+        "commit": "1731ffae0a2b3af4db00404194c78a7349b748b3",
+        "path": "product/docs/film-production/README.md",
+        "sections": ["§3 C・C2 と C の試験", "§5・変換の追加だけ"],
+        "sha256": "da01110c764fce69c1745cf3ed070470f2f3ad539a676071ed28faf3bb463830"
+      },
+      "contract": {
+        "commit": "c8d0911e3fb9c18b27b71210e64bf2448c81e828",
+        "originalCommit": "3ea50dec6c31c667ebea356e3a4d2070369a9434",
+        "path": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+        "section": "C2 時間表現と変換",
+        "checksumSource": "refs/README.md",
+        "sha256": "ec7fa8e6ff040eaff52ca13d59190a155b95118da4dd55c0eaca2fe53d558e1f"
+      }
+    },
+    "scope": {
+      "status": "PASS",
+      "commands": [
+        "git diff --name-only 1731ffa",
+        "git ls-files --others --exclude-standard",
+        "git diff --check",
+        "git show 1731ffa:product/packages/video-core/src/time.ts | cmp -n $(git show 1731ffa:product/packages/video-core/src/time.ts | wc -c) - product/packages/video-core/src/time.ts"
+      ],
+      "paths": [
+        "product/packages/video-core/src/time.ts",
+        "product/packages/video-core/src/time.test.ts",
+        "docs/time-conversion-evidence.json",
+        "trace/decisions-proposed.md"
+      ],
+      "result": "主枝の設計と工程の割り当てに合う。既存の time.ts の全内容と公開入口を保ち、変換・試験・台帳・判断案を追加。"
+    }
+  },
+  "証拠と結果": {
+    "environment": {
+      "os": "Ubuntu 24.04.5 LTS x86_64",
+      "node": "24.22.3",
+      "npm": "11.19.1",
+      "typescript": "5.9.2",
+      "eslint": "10.14.0",
+      "vitest": "4.1.12"
+    },
+    "gates": [
+      {
+        "name": "依存を入れる",
+        "command": "cd product && npm ci --no-audit --no-fund && npm run fonts:fetch",
+        "status": "PASS",
+        "exitCode": 0,
+        "result": "最終版で 497 パッケージを導入し、指定の Office フォント 4 点の SHA-256 を照合した。初回は 4 点とも抽出・照合した。"
+      },
+      {
+        "name": "型の検査",
+        "command": "cd product && npm run typecheck",
+        "status": "PASS",
+        "exitCode": 0
+      },
+      {
+        "name": "lint（Video）",
+        "command": "cd product && npx eslint packages/video-core packages/video-metadata",
+        "status": "PASS",
+        "exitCode": 0
+      },
+      {
+        "name": "単体の試験（Video）",
+        "command": "cd product && npm test -- packages/video-core packages/video-metadata",
+        "status": "PASS",
+        "exitCode": 0,
+        "result": "54 ファイル、589 件通過。"
+      },
+      {
+        "name": "単位の範囲の lint（c2）",
+        "command": "cd product && npx --no-install eslint packages/video-core/src/time.ts packages/video-core/src/time.test.ts",
+        "status": "PASS",
+        "exitCode": 0
+      },
+      {
+        "name": "単位の範囲の単体試験（c2）",
+        "command": "cd product && npm test -- packages/video-core/src/time.test.ts packages/video-core/src/time",
+        "status": "PASS",
+        "exitCode": 0,
+        "result": "1 ファイル、20 件通過。"
+      }
+    ],
+    "acceptance": {
+      "id": "c2.check-1",
+      "status": "PASS",
+      "testFile": "product/packages/video-core/src/time.test.ts",
+      "cases": [
+        {
+          "group": "C2 coordinates and native media grids",
+          "expectation": "4 座標系のゼロを区別する。90 kHz の原本 PTS の −45000、0、3750 はそれぞれ −1/2、0、1/24 秒。正負の presentationOrigin と未調整の PTS を往復で保持する。非負の origin で負の PTS を拒否し、負の composition・timeline・cue-local を拒否する。",
+          "boundaries": "開始を含み、終端を除く。空・逆順・座標系や媒体格子が混在する範囲と格子外の PTS・sample 境界を拒否。"
+        },
+        {
+          "group": "C2 clip trim and rate",
+          "expectation": "負の origin、PTS trim [−18000, 63000)、開始 5/2 秒、rate 3/2 で timeline は [5/2, 31/10) 秒。composition trim [70000, 170000) tick と rate 2/3、44.1 kHz の sample trim と rate 1/2 も往復する。",
+          "boundaries": "始端は往復でき、終端は両方向で拒否。フレーム評価用の 70000 + 1/3 tick は切り下げて 70000。編集では格子外の tick・PTS・sample を拒否する。"
+        },
+        {
+          "group": "C2 frame and sample timing",
+          "expectation": "24・24000/1001・25・30 fps の 1 フレームはそれぞれ 10000・10010・9600・8000 tick。240000 フレーム目でそれぞれ 10000・10010・9600・8000 秒。24 fps と 48 kHz は 1 フレーム 2000 sample、1 sample 5 tick で、1 時間後の位置も一致する。",
+          "boundaries": "44.1 kHz は 1 sample = 1/44100 秒で保持する。1 時間では 158760000 sample、147 sample は厳密に 800 tick。24000/1001 fps の frame 1 は sample 格子の外、frame 80 は厳密に 147147 sample。正負の非整数 tick はフレーム評価だけで負の無限大方向に切り下げる。"
+        },
+        {
+          "group": "C2 safe integer limits",
+          "expectation": "±(2^53−1) tick の往復、途中の積や差が safe integer を超えても最終値が表せる計算を照合する。表せない tick・PTS・sample・frame・clip 時刻と unsafe な入力を拒否する。clip 時刻は約分後の分母の超過も拒否する。"
+        }
+      ]
+    },
+    "integrationComparison": [
+      {
+        "phase": "a2",
+        "stateOnMain": "受け入れ済み",
+        "commit": "1731ffae0a2b3af4db00404194c78a7349b748b3",
+        "sources": [
+          "trace/decisions/a2-1.md",
+          "product/packages/video-core/src/webm/writer.ts",
+          "product/packages/video-core/src/webm/opus.ts"
+        ],
+        "comparison": "C2 は 24 fps の frame 1 を 1/24 秒で保持する。A2 の書き手は整数 µs の PTS と origin を受け取り、100 µs 刻みで最近傍に量子化する。例として 41667 µs の VP8 PTS は 41700 µs に格納される。A2 は Opus の 48 kHz の sample 数を一部のコンテナ時刻に整数 ns で表現する。",
+        "result": "差のある箇所は WebM の格納時刻。A2 のコードは変更せず、A5 で最終変換位置・許容差・実出力の同期を扱う案を判断案 P-3163f9 に記録。"
+      },
+      {
+        "phase": "b1",
+        "stateOnMain": "未着手",
+        "commit": "1731ffae0a2b3af4db00404194c78a7349b748b3",
+        "sources": ["workflow.json", "product/packages/video-core/src/pcm/prepare.ts", "product/packages/video-core/src/pcm/render.ts"],
+        "status": "NOT RUN",
+        "result": "受入済み B1 の比較対象は主枝にない。既存 PCM は有理数で時間を写し、sample の読み出しとフィルターの窓に整数化を使う。B1 の受入結果への読み替えは行わない。"
+      }
+    ],
+    "additionalChecks": [
+      {
+        "command": "cd product && npm run check:files",
+        "status": "PASS",
+        "exitCode": 0
+      },
+      {
+        "command": "cd product && npm run test:tooling",
+        "status": "FAIL",
+        "exitCode": 1,
+        "result": "216 件中 214 件通過。CAD kernel の tar/チェックサム試験と workspace の依存宣言の試験が失敗。",
+        "baselineCommand": "cd product && node --test scripts/tests/cad-kernel-fetch.test.mjs scripts/tests/dependency-declarations.test.mjs",
+        "baselineResult": "比較元の product を展開・依存導入して実行。同じ 2 件が失敗。CAD kernel は source/SHA256SUMS が見つからず、依存宣言は Slide の extension-contract と A2 のブラウザー検証の playwright が未宣言と報告された。"
+      },
+      {
+        "command": "cd product && npm run build",
+        "status": "PASS",
+        "exitCode": 0,
+        "result": "型検査と 4 構成の本番ビルドが通過。Vite のチャンクサイズ警告あり。"
+      }
+    ],
+    "earlierAttempts": [
+      {
+        "checks": ["lint（Video）", "単位の範囲の lint（c2）"],
+        "status": "FAIL",
+        "exitCode": 1,
+        "result": "試験で未使用の型 import を検出。"
+      },
+      {
+        "checks": ["型の検査", "build"],
+        "status": "FAIL",
+        "exitCode": 2,
+        "result": "試験の型検査で座標の型を特定できず、clock を参照できないと診断。"
+      }
+    ],
+    "preservedEvidence": {
+      "commit": "1731ffae0a2b3af4db00404194c78a7349b748b3",
+      "sources": ["product/docs/verification/issue-156/README.md", "docs/webm-writer-evidence.json"],
+      "result": "旧 WebM/Opus 基準 16/16 FAIL と既存の FAIL・BLOCKED・NOT RUN は従来の台帳に保持。C2 の変換試験はその判定に適用しない。"
+    },
+    "notRun": ["実媒体を使う A2 の独立再検証・A5 の出力接続", "desktop/mobile の画面操作（時刻変換の純粋関数のみの追加）"]
+  }
+}
