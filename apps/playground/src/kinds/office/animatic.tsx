@@ -57,10 +57,10 @@ export default function Animatic({ host, content, shot }: Props) {
               onChange={(e) => setFrame(e.currentTarget.valueAsNumber)}
             />
           </label>
-          <output>
+          <output style={{ display: 'block' }}>
             {id} · {embed.label} · {embed.source.versionId}
           </output>
-          <div style={{ maxWidth: 360 }}>
+          <div style={{ width: '100%', maxWidth: 360, height: 'min(202px, 28dvh)' }}>
             <AnimationReactPlayer2
               key={canonicalJson([embed.source, tick])}
               content={embed.snapshot}
@@ -78,7 +78,7 @@ export default function Animatic({ host, content, shot }: Props) {
     }
   }
   return (
-    <div>
+    <div style={{ maxHeight: '48dvh', overflow: 'auto', overflowWrap: 'anywhere' }}>
       {unavailable.map((u, i) => (
         <div key={i}>
           {u.label} {u.reason}
@@ -87,6 +87,7 @@ export default function Animatic({ host, content, shot }: Props) {
       {shot ? (
         <>
           <select
+            style={{ maxWidth: '100%' }}
             aria-label="テイク台帳の保存版"
             value={selection}
             onChange={(e) => {
@@ -120,6 +121,7 @@ export default function Animatic({ host, content, shot }: Props) {
       ) : (
         <>
           <select
+            style={{ maxWidth: '100%' }}
             aria-label="対象テイク"
             value={row}
             onChange={(e) => {
@@ -136,6 +138,7 @@ export default function Animatic({ host, content, shot }: Props) {
             ))}
           </select>
           <select
+            style={{ maxWidth: '100%' }}
             aria-label="Animation の保存版"
             value={pin}
             onChange={(e) => {

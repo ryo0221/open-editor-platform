@@ -1,4 +1,4 @@
-import { test, expect, nativeArtifact, save } from './fixtures';
+import { test, expect, create, nativeArtifact, save } from './fixtures';
 import { cellValue, type StructuredData } from '@editor-platform/structured-data/model';
 import { readFile } from 'node:fs/promises';
 async function field(
@@ -299,4 +299,70 @@ test('Film shot ledger keeps a rational duration and the same ST through history
     timescale: 30000,
   });
   await page.screenshot({ path: info.outputPath('shot-ledger.png') });
+});
+
+test('Film animatic renders the pinned take through the last frame after reopening', async ({
+  page,
+}, info) => {
+  // Create and version three artifacts, then boot the workspace again.
+  test.setTimeout(180_000);
+  const label = (name: string) => page.getByLabel(name, { exact: true });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const library = async () => {
+    if (!(await label('Artifact type').isVisible())) await button('Toggle library').click();
+  };
+  const ledger = async (template: string) => {
+    await library();
+    await label('Artifact type').selectOption('data');
+    await label('Data template').selectOption(template);
+    await page.getByRole('button', { name: 'New artifact' }).click();
+  };
+  await page.goto('/');
+  await create(page, 'animation');
+  await button('Add rectangle').click();
+  await save(page, 1);
+  await ledger('shot-list');
+  await label('Data projection').selectOption('Form');
+  await label('Record 尺（単位数）').fill('1');
+  await button('Save record').click();
+  const data = async () => (await nativeArtifact(page)).draft.content as StructuredData;
+  const shot = String((await data()).rows[0]!.values.shotId);
+  await save(page, 1);
+  await ledger('take-list');
+  await button('Add records').click();
+  await button('Add 1 record').click();
+  const panel = page.getByRole('status', { name: '映像台帳' });
+  await panel.getByRole('button', { name: /TK-.*を割り当てる/ }).click();
+  await label('Data projection').selectOption('Form');
+  await label('Record 対象ショット (ST)').fill(shot);
+  await button('Save record').click();
+  await panel.getByRole('button', { name: 'Animation 固定版' }).click();
+  await label('対象テイク').selectOption({ index: 1 });
+  await label('Animation の保存版').selectOption({ index: 1 });
+  await button('固定版を設定').click();
+  await expect(panel).toContainText('固定版を設定しました。');
+  await label('Record 採否').selectOption('採用');
+  await button('Save record').click();
+  const take = (await data()).rows[0]!.values;
+  expect(take).toMatchObject({ shotId: shot, decision: '採用', animationPin: expect.any(String) });
+  await save(page, 1);
+  await page.reload();
+  await expect(panel).toContainText('テイク 1 件');
+  await library();
+  await page
+    .getByRole('navigation', { name: 'Artifacts' })
+    .getByRole('button', { name: /ショット台帳/ })
+    .click();
+  await button('Animatic 確認').click();
+  await label('テイク台帳の保存版').selectOption({ index: 1 });
+  await expect(panel).toContainText(shot);
+  const picture = panel.getByRole('img');
+  await expect(picture).toBeVisible();
+  await expect(picture).toHaveAttribute('data-tick', '0');
+  await panel.getByRole('slider').press('End');
+  await expect(panel).toContainText('24 / 24');
+  await expect(picture).toBeVisible();
+  await expect(picture).toHaveAttribute('data-tick', '230000');
+  await expect(picture.locator('rect[data-instance]')).toBeVisible();
+  await panel.screenshot({ path: info.outputPath('animatic.png') });
 });
