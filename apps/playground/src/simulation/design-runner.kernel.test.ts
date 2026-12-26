@@ -837,7 +837,7 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
     );
   }, 1_200_000);
 
-  it('holds every bracket of the safety factor 3 example under judgement 2 and stops for it (#395)', async () => {
+  it('explores from a held bracket under judgement 2, holds each one and stops for it (#395)', async () => {
     // A new run is judged by version 2 (the fixture's default).
     const demo = bracketDesignFixture('safety3');
     let record: DesignRecord = confirmDesignRequirement(
@@ -902,16 +902,30 @@ describe.skipIf(!available)('the bracket design run on the kernel and the solver
       }) + '\n',
     );
     // The initial bracket is held: its second level refined the peak and the stress rose by
-    // more than 2%. The rule proposer has no verified result to go on from, and the run stops.
-    expect(end).toEqual({ status: 'finished', attempted: ['G0'], stop: 'proposer-unavailable' });
-    const g0 = currentEvaluation(record, resolvedNow(), 'G0')!;
-    expect(g0).toMatchObject({ status: 'held', verdict: 'hold' });
-    expect(g0.reasons[0]).toMatch(/^convergence: max-von-mises changed/);
-    expect(g0.reasons.some((r) => r.startsWith('peak-at-sharp-edge: '))).toBe(true);
-    expect(g0.measures['yield-safety-factor'].value).toBeNull();
-    const [coarse, fine] = runs[0]!.levels;
-    expect(fine!.trace![3]!).toBeLessThan(coarse!.trace![3]! * 0.7);
-    expect(fine!.nodes).toBeLessThan(30_000);
+    // more than 2%. Whether it is safe is not decided: the rule proposer moves one dimension
+    // alone to look for a shape that can be verified (the plate, to 8 mm and then to 11 mm).
+    // Those are held for the same reason, and three unverified in a row stop the run.
+    expect(end).toEqual({
+      status: 'finished',
+      attempted: ['G0', 'G1', 'G2'],
+      stop: 'not-verified',
+    });
+    expect(record.generations.map((g) => g.values)).toEqual([
+      [4, 3, 2],
+      [8, 3, 2],
+      [11, 3, 2],
+    ]);
+    expect(record.rejectedProposals).toEqual([]);
+    for (const [k, id] of ['G0', 'G1', 'G2'].entries()) {
+      const e = currentEvaluation(record, resolvedNow(), id)!;
+      expect(e).toMatchObject({ status: 'held', verdict: 'hold' });
+      expect(e.reasons[0]).toMatch(/^convergence: max-von-mises changed/);
+      expect(e.reasons.some((r) => r.startsWith('peak-at-sharp-edge: '))).toBe(true);
+      expect(e.measures['yield-safety-factor'].value).toBeNull();
+      const [coarse, fine] = runs[k]!.levels;
+      expect(fine!.trace![3]!).toBeLessThan(coarse!.trace![3]! * 0.7);
+      expect(fine!.nodes).toBeLessThan(30_000);
+    }
     expect(recommendDesign(record, resolvedNow())).toEqual({
       generationId: null,
       reason: 'no-passing',

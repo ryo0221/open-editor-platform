@@ -7024,13 +7024,13 @@ for (const shot of ['desktop', 'mobile'] as const)
 // #395 (#419): a new run is judged by version 2. The same requirement as #344, on the same
 // bracket: the second mesh level refines the face under the stress peak, the stress there rises
 // by more than the 2% the judgement allows, and the initial bracket is held. No safety factor is
-// read from it, nothing is recommended, and the rule proposer has no verified result to go on
-// from. Holding is the right outcome for this shape (its peak is at a sharp inside corner).
-test('hold the bracket under judgement 2, where its stress peak is refined (#395)', async ({
-  page,
-}) => {
+// read from it and nothing is recommended. Whether it is safe is not decided: the rule proposer
+// moves one dimension alone to look for a shape that can be verified, those are held for the same
+// reason, and three unverified generations in a row stop the run. Holding is the right outcome
+// for this shape (its peak is at a sharp inside corner).
+test('explore from a held bracket under judgement 2 and hold each one (#395)', async ({ page }) => {
   test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
-  test.setTimeout(1_200_000);
+  test.setTimeout(1_500_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   const { surface } = await bracketAnalysis(page, undefined, 2);
@@ -7041,15 +7041,26 @@ test('hold the bracket under judgement 2, where its stress peak is refined (#395
   await run.getByLabel('提案器').selectOption({ label: '規則（AIを使わない）' });
   await run.getByRole('button', { name: '評価して提案を続ける' }).click();
   const stop = run.getByRole('status', { name: '停止の理由' });
-  await expect(stop).toContainText('提案がありませんでした', { timeout: 900_000 });
+  await expect(stop).toContainText('結果を確かめられない案が3世代続きました', {
+    timeout: 1_100_000,
+  });
   const rows = run.getByRole('table', { name: '世代と評価' }).locator('tbody tr');
-  await expect(rows).toHaveCount(1);
-  const g0 = await rows.nth(0).locator('th, td').allInnerTexts();
-  expect([g0[0], g0[1], g0[3], g0[6]]).toEqual(['G0', '4 / 3 / 2', '保留', '—']);
+  await expect(rows).toHaveCount(3);
+  const table = await Promise.all(
+    [0, 1, 2].map((i) => rows.nth(i).locator('th, td').allInnerTexts()),
+  );
+  // 世代, 寸法, 状態, 判定, 質量 (g), 最大変位 (mm), 降伏安全率, 出所.
+  expect(table.map((row) => [row[0], row[1], row[3], row[6], row.at(-1)])).toEqual([
+    ['G0', '4 / 3 / 2', '保留', '—', '初期案'],
+    ['G1', '8 / 3 / 2', '保留', '—', '規則の提案'],
+    ['G2', '11 / 3 / 2', '保留', '—', '規則の提案'],
+  ]);
   // Why: the levels disagree once the peak is refined, and the peak is at a sharp edge.
-  expect(g0[2]).toContain('保留');
-  expect(g0[2]).toMatch(/convergence: max-von-mises changed \d+\.\d+% \(limit 2%\)/);
-  expect(g0[2]).toContain('peak-at-sharp-edge');
+  for (const row of table) {
+    expect(row[2]).toContain('保留');
+    expect(row[2]).toMatch(/convergence: max-von-mises changed \d+\.\d+% \(limit 2%\)/);
+    expect(row[2]).toContain('peak-at-sharp-edge');
+  }
   await expect(run.getByRole('note', { name: '判定の適用範囲' })).toContainText('判定 版2');
 
   // The record: version 2 in the analysis it was judged by, a reference run of two levels whose
