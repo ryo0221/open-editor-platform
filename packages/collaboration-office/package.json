@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./fixtures": "./src/fixtures.ts",
+    "./video": "./src/video.ts",
     "./shared-media": "./src/shared-media.ts",
     "./records": "./src/record-codec.ts"
   },
