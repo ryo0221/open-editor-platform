@@ -32,6 +32,50 @@ describe.runIf(process.env.CAD_CONTROL_PYTHON)('STEP evidence across tracks B/C/
       toleranceMm: '0.5',
       budgetPerDirection: r.budgetPerDirection,
     });
+  it('distinguishes an exact decimal endpoint from a straddling interval with identical display bounds', () => {
+    const r = structuredClone(reports.tenth);
+    const request = { ...r, toleranceMm: '0.1', accuracyMm: '0.001' };
+    for (const v of [r.forward!, r.reverse!]) {
+      v.lowerMm = 0.09999999999999999;
+      v.intervalExactMm = ['1/10', '1/10'];
+    }
+    r.status = r.geometryStatus = 'within';
+    r.reason = 'within tolerance';
+    expect(readStepDeviation(r, request).status).toBe('within');
+    r.reverse!.intervalExactMm[1] = reports.tenth.reverse!.intervalExactMm[1];
+    expect(() => readStepDeviation(r, request)).toThrow();
+    r.status = r.geometryStatus = 'held';
+    r.reason = 'tolerance inside interval';
+    expect(readStepDeviation(r, request).status).toBe('held');
+  });
+  it.each([
+    ['below', '0.12500000000000001', 'within'],
+    ['equal', '0.125', 'within'],
+    ['above', '0.124999999999999999', 'exceeds'],
+    ['tenth', '0.1', 'exceeds'],
+  ])(
+    '%s compares rational bounds even when display numbers coincide',
+    (key, toleranceMm, status) => {
+      const r = reports[key];
+      expect(r.forward!.lowerMm).toBe(Number(toleranceMm));
+      const request = { ...r, accuracyMm: '0.001', toleranceMm };
+      expect(readStepDeviation(r, request).status).toBe(status);
+      expect(() => readStepDeviation(r, { ...request, toleranceMm: toleranceMm + '1' })).toThrow();
+      expect(() =>
+        readStepDeviation(r, { ...request, accuracyMm: '0.00100000000000000001' }),
+      ).toThrow();
+      const corrupt = structuredClone(r);
+      corrupt.forward!.intervalExactMm = ['0', '0'];
+      expect(() => readStepDeviation(corrupt, request)).toThrow();
+      if (status === 'exceeds')
+        expect(() =>
+          readStepDeviation(
+            { ...r, status: 'within', geometryStatus: 'within', reason: 'within tolerance' },
+            request,
+          ),
+        ).toThrow();
+    },
+  );
   it.each([
     'same',
     'split',

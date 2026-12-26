@@ -18,17 +18,21 @@ def reports(d):
     }.items():
         cq.Compound.makeCompound(faces).exportStep(str(d / name))
 
-    def run(a, b, ids, limit=100):
+    def run(a, b, ids, limit=100, tol="0.5"):
         return assess(
             d / a,
             d / b,
             protected=ids,
             accuracy_mm="0.001",
-            tolerance_mm="0.5",
+            tolerance_mm=tol,
             budget=limit,
         )
 
     return dict(
+        below=run("flat", "eighth", [], tol="0.12500000000000001"),
+        equal=run("flat", "eighth", [], tol="0.125"),
+        above=run("flat", "eighth", [], tol="0.124999999999999999"),
+        tenth=run("flat", "tenth", [], tol="0.1"),
         split=run("flat", "split", [1]),
         merge=run("split", "flat", [1, 2]),
         mixed=run("split", "flat", [1]),
@@ -46,6 +50,12 @@ class Protected(unittest.TestCase):
     def test_kernel(self):
         with TemporaryDirectory() as d:
             data = reports(Path(d))
+        for key in ("below", "equal", "above", "tenth"):
+            expected = "within" if key in ("below", "equal") else "exceeds"
+            self.assertEqual(data[key]["status"], expected)
+            for direction in ("forward", "reverse"):
+                q = "3602879701896397/36028797018963968" if key == "tenth" else "1/8"
+                self.assertEqual(data[key][direction]["intervalExactMm"], [q, q])
         for key in ("split", "merge", "same"):
             r = data[key]
             self.assertEqual(r["status"], "within")

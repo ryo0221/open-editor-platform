@@ -100,4 +100,24 @@ export async function checkDeviation(page: Page, surface: Locator, dir: string) 
   const split = await run('flat', 'split', '1', '300', 'split', 'within');
   expect(split.regions!.matches[0].kind).toBe('split');
   await expect(result).toContainText('保護面 1 → 1,2 · 分割');
+  for (const [file, tol, status, name] of [
+    ['eighth', '0.12500000000000001', 'within', 'below'],
+    ['eighth', '0.125', 'within', 'equal'],
+    ['eighth', '0.124999999999999999', 'exceeds', 'above'],
+    ['tenth', '0.1', 'exceeds', 'tenth'],
+  ]) {
+    await panel.getByLabel('偏差公差 (mm)').fill(tol);
+    const data = await run('flat', file, '', '100', name, status);
+    await expect(result).toContainText(status === 'within' ? '両方向で公差内' : '証人点で公差超過');
+    if (name === 'tenth') {
+      expect(data.toleranceMm).toBe('1/10');
+      await result.getByText('偏差を3Dで確認').click();
+      const dialog = page.getByRole('dialog', { name: 'STEP面偏差' });
+      await dialog.getByText('判定根拠（正確な分数）').click();
+      await expect(dialog).toContainText('概算 0.1 ～ 0.1 mm');
+      await expect(dialog).toContainText('下界 3602879701896397/36028797018963968 mm');
+      await expect(dialog).toContainText('公差 1/10 mm');
+      await page.screenshot({ path: test.info().outputPath('tenth.png') });
+    }
+  }
 }

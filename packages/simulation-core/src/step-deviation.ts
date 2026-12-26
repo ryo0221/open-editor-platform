@@ -22,6 +22,7 @@ export interface DirectedDeviation {
   direction: StepDirection;
   source: Side;
   target: Side;
+  intervalExactMm: [string, string];
   lowerMm: number;
   upperMm: number;
   lowerWitness: { face: number; pointExactMm: string[]; uvExact?: string[] };
@@ -65,6 +66,42 @@ export function deviationNumber(value: string) {
 function requireValue(ok: unknown): asserts ok {
   if (!ok) throw Error('invalid STEP deviation evidence');
 }
+type Ratio = { n: bigint; d: bigint };
+function exact(value: string): Ratio {
+  requireValue(typeof value === 'string' && /^\d+(?:\/[1-9]\d*)?$/.test(value));
+  const [n, d = '1'] = value.split('/');
+  return { n: BigInt(n), d: BigInt(d) };
+}
+function decimal(value: string): Ratio {
+  requireValue(typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value));
+  const [a, b = ''] = value.split('.');
+  return { n: BigInt(a + b), d: 10n ** BigInt(b.length) };
+}
+function compare(a: Ratio, b: Ratio) {
+  return a.n * b.d - b.n * a.d;
+}
+
+// Check Python outward() against the adjacent binary64 values using exact
+// integer arithmetic. Nonnegative finite doubles are ordered by their bits.
+function checkOutward(q: Ratio, value: number, up: boolean) {
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, Math.abs(value));
+  const bits = view.getBigUint64(0);
+  function delta(code: bigint) {
+    const exponent = code >> 52n;
+    const mantissa = (code & ((1n << 52n) - 1n)) + (exponent ? 1n << 52n : 0n);
+    const shift = (exponent || 1n) - 1075n;
+    return compare(
+      shift >= 0n ? { n: mantissa << shift, d: 1n } : { n: mantissa, d: 1n << -shift },
+      q,
+    );
+  }
+  const diff = delta(bits);
+  if (diff === 0n) return;
+  requireValue(
+    up ? diff > 0n && bits > 0n && delta(bits - 1n) < 0n : diff < 0n && delta(bits + 1n) > 0n,
+  );
+}
 const id = (n: number) => Number.isSafeInteger(n) && n > 0;
 function ids(a: number[], b: number[]) {
   requireValue(
@@ -93,13 +130,12 @@ export function readStepDeviation(data: unknown, expected: DeviationRequest): St
   for (const k of ['before', 'after'] as const)
     requireValue(/^sha256:[a-f0-9]{64}$/.test(r.inputs[k]) && r.inputs[k] === expected.inputs[k]);
   ids(r.requestedProtection, expected.requestedProtection);
-  const tol = deviationNumber(r.toleranceMm),
-    eps = deviationNumber(r.accuracyMm);
+  const tol = exact(r.toleranceMm),
+    eps = exact(r.accuracyMm);
   requireValue(
-    eps > 0 &&
-      tol >= 0 &&
-      eps === Number(expected.accuracyMm) &&
-      tol === Number(expected.toleranceMm) &&
+    eps.n > 0n &&
+      compare(eps, decimal(expected.accuracyMm)) === 0n &&
+      compare(tol, decimal(expected.toleranceMm)) === 0n &&
       Number.isSafeInteger(r.budgetPerDirection) &&
       r.budgetPerDirection >= 0 &&
       r.budgetPerDirection === expected.budgetPerDirection,
@@ -140,6 +176,8 @@ export function readStepDeviation(data: unknown, expected: DeviationRequest): St
     requireValue(regions.allowedAfter);
     partition(m, [...regions.allowedAfter, ...regions.matches.flatMap((x) => x.after)]);
   } else requireValue(regions.allowedAfter === null);
+  let within = true,
+    exceeds = false;
   for (const k of ['forward', 'reverse'] as const) {
     const v = r[k]!;
     const count = k === 'forward' ? n : m;
@@ -178,21 +216,23 @@ export function readStepDeviation(data: unknown, expected: DeviationRequest): St
       upper = Math.max(upper, c.upperMm);
     }
     requireValue(faces.size === count && upper === v.upperMm);
+    requireValue(Array.isArray(v.intervalExactMm) && v.intervalExactMm.length === 2);
+    const [lo, hi] = v.intervalExactMm.map(exact);
+    requireValue(compare(lo, hi) <= 0n);
+    checkOutward(lo, v.lowerMm, false);
+    checkOutward(hi, v.upperMm, true);
+    within &&= compare(hi, tol) <= 0n;
+    exceeds ||= compare(lo, tol) > 0n;
+    const accurate = compare(hi, lo) * eps.d <= eps.n * hi.d * lo.d;
+    requireValue(accurate === (v.unresolved.length === 0));
     requireValue(
       v.unresolved.length
         ? v.reason === 'split budget' && v.splits === r.budgetPerDirection
-        : v.reason === null &&
-            v.upperMm - v.lowerMm <= eps + Number.EPSILON * Math.max(1, v.upperMm) * 2,
+        : v.reason === null,
     );
   }
   const held = r.forward.unresolved.length + r.reverse.unresolved.length > 0;
-  const geom = held
-    ? 'held'
-    : Math.max(r.forward.upperMm, r.reverse.upperMm) <= tol
-      ? 'within'
-      : Math.max(r.forward.lowerMm, r.reverse.lowerMm) > tol
-        ? 'exceeds'
-        : 'held';
+  const geom = held ? 'held' : within ? 'within' : exceeds ? 'exceeds' : 'held';
   requireValue(r.geometryStatus === geom && r.status === (verified ? geom : 'held'));
   requireValue(
     r.reason ===
@@ -224,6 +264,7 @@ export function designDeviationEvidence(r: StepDeviation) {
             {
               direction: v.direction,
               source: v.source,
+              intervalExactMm: v.intervalExactMm,
               lowerMm: v.lowerMm,
               upperMm: v.upperMm,
               witness: v.lowerWitness,

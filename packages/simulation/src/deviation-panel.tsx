@@ -102,7 +102,7 @@ function Evidence({ r, close }: { r: Report; close: () => void }) {
           layer.face +
           ' · ' +
           (pending ? '未評価 面 ' + pending.face : '未評価セルなし'),
-        value: v.lowerMm + ' ～ ' + v.upperMm + ' mm',
+        value: '概算 ' + v.lowerMm + ' ～ ' + v.upperMm + ' mm',
         samples: {
           points: [layer.witness],
           values: [0],
@@ -134,9 +134,10 @@ function Evidence({ r, close }: { r: Report; close: () => void }) {
       }
     >
       <p>
-        証人点 ({layer.witness.map((x) => Number(x.toPrecision(6))).join(', ')}) mm · 公差{' '}
-        {deviationNumber(r.toleranceMm)} mm
+        証人点の概算 ({layer.witness.map((x) => Number(x.toPrecision(6))).join(', ')}) mm ·
+        公差の概算 {deviationNumber(r.toleranceMm)} mm
       </p>
+      <ExactBounds v={v} tolerance={r.toleranceMm} />
       {pending && (
         <select
           aria-label="未評価領域"
@@ -289,10 +290,11 @@ export function DeviationPanel({ post }: { post: NonNullable<SimulationRunner['c
             const d = report[k];
             return (
               d && (
-                <p key={k}>
-                  {directions[k]} · {d.lowerMm} ～ {d.upperMm} mm · 証人 面 {d.lowerWitness.face} ·
-                  未評価 {d.unresolved.length}件
-                </p>
+                <div key={k}>
+                  {directions[k]} · 概算 {d.lowerMm} ～ {d.upperMm} mm · 証人 面{' '}
+                  {d.lowerWitness.face} · 未評価 {d.unresolved.length}件
+                  <ExactBounds v={d} tolerance={report.toleranceMm} />
+                </div>
               )
             );
           })}
@@ -328,6 +330,19 @@ export function DeviationPanel({ post }: { post: NonNullable<SimulationRunner['c
           {open && <Evidence r={report} close={() => toggle(false)} />}
         </section>
       )}
+    </details>
+  );
+}
+
+function ExactBounds({ v, tolerance }: { v: NonNullable<Report['forward']>; tolerance: string }) {
+  return (
+    <details style={{ overflowWrap: 'anywhere' }}>
+      <summary>判定根拠（正確な分数）</summary>
+      下界 {v.intervalExactMm[0]} mm
+      <br />
+      上界 {v.intervalExactMm[1]} mm
+      <br />
+      公差 {tolerance} mm
     </details>
   );
 }

@@ -125,3 +125,20 @@ python measure_step_deviation.py /tmp/step440-inputs bow 0.001 200 --midpoint
 Chromium 1440×900 とモバイル設定390×844で各7組を検査。両画面の出力JSONはプレビューを含め全7組一致。各入力ファイルのSHA-256と照合し、各画面7枚の画像寸法を確認した。実機試験は含まない。
 
 再現にはLinux上のCadQuery 2.7とOCCT環境を使い、scripts/fem-mesher で未作成の出力先を指定して python measure_step_deviation.py /tmp/step442-inputs trim-bow 0.01 400 を実行する。CAD_CONTROL_PYTHON、CAD_OCCT_DIST、FEM_STEP_SERVICE を設定した開発Hostを使用し、リポジトリ直下で CAD_DEVIATION_DIR=/tmp/step442-inputs CAD_TRIM_WALL_DIR=$PWD/tests/e2e/fixtures/trimmed-wall npx playwright test tests/e2e/simulation-playground.spec.ts -g "STEP directed deviation real kernel" を両画面設定で実行する。今回の実行では既存の生成済み入力と専用ポートのローカル設定を使用した。
+
+### 公差の境界での比較
+
+読込後の座標は二進浮動小数点数をそのまま有理数化し、利用者の公差と要求精度は十進文字列から有理数化する。Python の Fraction と TypeScript の BigInt の交差積で intervalExactMm を比較する。平方根は分子と分母がともに完全平方数なら正確な分数で計算し、その他は従来の区間を維持する。lowerMm と upperMm は外向きに丸めた表示用の値。読込時に丸め方向と隣接する二進数まで検査する。
+
+被覆・精度・保護面が確認できた場合、両方向の上界が公差以下なら適合、いずれかの下界が公差を超えれば超過、残りは保留。追加の許容差は使わない。厳密な 1/10 mm とその前後 10⁻¹⁹ mm は有理数の平面で試験した。表示区間が同じでも、判定区間が公差をまたぐ場合は誤った適合を拒否する。
+
+|STEPの読込後の距離 (mm)|公差入力 (mm)|判定|
+|---|---|---|
+|1/8|0.12500000000000001|適合|
+|1/8|0.125|適合|
+|1/8|0.124999999999999999|超過|
+|3602879701896397/36028797018963968|0.1|超過|
+
+最後の例は公差が 1/10 mm であり、両側とも概算で 0.1 と表示される。判定根拠を開けば区間端と公差を分数で確認できる。元CADの十進値や製造誤差への推論は行わない。再現時は上記の入力生成先を新規作成し、tenth と eighth を含むSTEP一式を生成する。
+
+修正後は偏差関連のPython 19件、Vitest 40件、Chromium 2件が成功。1440×900と390×844（エミュレーション）で従来7組と上記4組を実行し、各入力のハッシュと両画面の11組のJSON一致を確認した。

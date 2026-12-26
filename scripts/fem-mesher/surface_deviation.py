@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from fractions import Fraction as Q
 from itertools import product
 from heapq import heappush, heappop
-from math import nextafter, inf
+from math import isqrt, nextafter, inf
 
 from line_setback import root
 from deviation_spline import Spline
@@ -16,8 +16,12 @@ from wall_certificate import Patch
 
 
 def sqrt_bounds(x):
-    a, b = root(x)
-    return (a, a) if a * a == x else (a, b)
+    # A rational square can be exact even off the dyadic grid used by root.
+    p, q = isqrt(x.numerator), isqrt(x.denominator)
+    if p * p == x.numerator and q * q == x.denominator:
+        a = Q(p, q)
+        return a, a
+    return root(x)
 
 
 def outward(x, up):
@@ -332,9 +336,12 @@ def compare(before, after, *, accuracy_mm, tolerance_mm, budget, align=True):
         return dict(status="held", reason=str(exc))
     status = "held"
     if not f["unresolved"] and not b["unresolved"]:
-        if max(f["upperMm"], b["upperMm"]) <= tolerance:
+        # Use the certified rational intervals. Outward binary64 bounds are
+        # for display and can straddle a decimal threshold.
+        bounds = [tuple(map(Q, v["intervalExactMm"])) for v in (f, b)]
+        if all(hi <= tolerance for _, hi in bounds):
             status = "within"
-        elif max(f["lowerMm"], b["lowerMm"]) > tolerance:
+        elif any(lo > tolerance for lo, _ in bounds):
             status = "exceeds"
     return dict(
         reason=(

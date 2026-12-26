@@ -33,6 +33,8 @@ def fixtures(folder):
     )
     for name, faces in dict(
         flat=[flat],
+        tenth=[panel(-4, 4, -4, 4, 0.1)],
+        eighth=[panel(-4, 4, -4, 4, 0.125)],
         split=[panel(-4, 0, -4, 4), panel(0, 4, -4, 4)],
         hole=[hole],
         boss=boss,
@@ -69,6 +71,22 @@ class Deviation(unittest.TestCase):
                 self.assertLessEqual(d["upperMm"] - d["lowerMm"], 0.001)
         json.dumps(result, allow_nan=False)
         return result
+
+    def test_exact_decimal_threshold(self):
+        from fractions import Fraction as Q
+        from surface_deviation import Rectangle, compare
+
+        def plane(z):
+            return [Rectangle(1, ((0, 1), (0, 1), (z, z)))]
+
+        for offset, expected in ((-1, "within"), (0, "within"), (1, "exceeds")):
+            z = Q(1, 10) + Q(offset, 10**19)
+            r = compare(
+                plane(0), plane(z), accuracy_mm="0.001", tolerance_mm="0.1", budget=100
+            )
+            self.assertEqual(r["status"], expected)
+            self.assertEqual(r["forward"]["intervalExactMm"], [str(z)] * 2)
+            self.assertEqual(r["forward"]["upperMm"], 0.1)
 
     def test_split_merge(self):
         self.check("split", 0, 0, 0, "within")
