@@ -126,6 +126,22 @@ describe('the faces a changed dimension moved (#374)', () => {
       },
     ]);
     expect([...changedFaces(top(2, 2), turned).values()]).toEqual(['reshaped']);
+    // A face that is not flat, as large and centred alike with another border: nothing tells
+    // that its surface stayed, so it is not called a change of the border only.
+    const bent = (z: number) =>
+      shape([
+        {
+          name: ['top'],
+          corners: [
+            [-1, -1, z],
+            [1, -1, -z],
+            [1, 1, z],
+            [-1, 1, -z],
+          ],
+        },
+      ]);
+    expect([...changedFaces(bent(0.5), bent(-0.5)).values()]).toEqual(['reshaped']);
+    expect(changedFaces(bent(0.5), bent(0.5)).size).toBe(0);
     // The border is the outline, not the side two triangles of the face share.
     expect(faceShapes(top(4, 1))[0].border).toHaveLength(4);
   });
