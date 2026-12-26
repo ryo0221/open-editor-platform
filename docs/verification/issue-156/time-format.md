@@ -48,7 +48,15 @@ v を i × 分母 × Hz として floor((v+n-1)/n) の結果 s が 0 ≤ s×n−
 
 ## 実データの予備調査
 
-#427 のデータ照合のみ。両 CAD とも schemaVersion 2、mm、右手 Z-up。
+#427 のデータ照合のみ。[入力の固定版](https://github.com/ryo0221/paobub-dogfooding/tree/a02c7dfbb08cffe2636aa076a346907c4537f51f/projects)。
+PASS 構造の照合。shiraha/cad/shiraha.cad.json の components[].partId が parts[].id と
+一対一。各 part の source.artifactId を projects/shiraha/ 基準で上記コミットから取得し、
+153ファイル全てが JSON として読め、schemaVersion 2、mm、right-handed-z-up。
+21姿勢の values に各152関節分のキーがあり、shiraha.motion.json の17関節は ID と型が
+組立に一致。外部ファイルの存在は OEP での固定版認可や contentHash の証明ではない。
+car-sho/cad/detail-model.cad.json には左右外板、窓ガラス、床、左右ディフューザーがある。
+
+両 CAD とも schemaVersion 2、mm、右手 Z-up。
 白羽の組立 blob 191b12ce99808331bd1fe9a6aa7375e52ca659eb は地面を含む153部品、
 153 components、152 joints、21 configurations。motion blob
 c00448393364bf49addb0cdb6394b8ac3fe2fd1c は17 joints、19 configurations。
