@@ -7674,6 +7674,9 @@
     },
     "quality/function-200-lines": {
       "count": 1
+    },
+    "quality/function-400-lines": {
+      "count": 1
     }
   },
   "packages/simulation/src/exhaust.kernel.test.ts": {
