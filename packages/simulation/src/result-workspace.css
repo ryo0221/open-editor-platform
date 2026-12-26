@@ -86,6 +86,9 @@ dialog.cae-review {
   background: white;
   border-bottom: 1px solid #dce3eb;
 }
+.cae-owner {
+  display: contents;
+}
 .cae-stage {
   grid-area: stage;
   position: relative;
@@ -221,7 +224,7 @@ dialog.cae-review {
   }
   dialog.cae-review {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 52px 46px minmax(0, 1fr) auto;
+    grid-template-rows: 52px auto minmax(0, 1fr) auto;
     grid-template-areas: 'head' 'tools' 'stage' 'side';
     font-size: 14px;
   }
@@ -302,9 +305,10 @@ dialog.cae-review {
 }
 @media (max-width: 760px) {
   .cae-tools {
-    padding-inline: 6px;
+    padding: 4px 6px;
     gap: 4px;
     font-size: 13px;
+    flex-wrap: wrap;
   }
   .cae-tools > * {
     min-width: 0;
@@ -312,6 +316,17 @@ dialog.cae-review {
   }
   .cae-tools button {
     white-space: nowrap;
+  }
+  /* The controls of the owner take a row of their own. */
+  .cae-owner {
+    display: flex;
+    gap: 4px;
+    flex: 1 0 100%;
+    padding: 0;
+  }
+  .cae-owner > * {
+    flex: 1 1 0;
+    min-width: 0;
   }
   .cae-cut {
     top: 65px;

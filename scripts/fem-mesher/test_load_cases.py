@@ -117,9 +117,21 @@ class LoadCases(unittest.TestCase):
                 self.assertAlmostEqual(alone["cases"][0][name] / self.by[key][name], 1, delta=1e-10)
 
     def test_one_skin(self):
-        row = json.loads(solve(self.data, CASES, displaySurface=True, displayCase="torsion").stdout)
+        row = json.loads(solve(self.data, CASES, displaySurface=True).stdout)
+        skin = row["skin"]
         self.assertFalse([c["id"] for c in row["cases"] if "surface" in c])
-        self.assertAlmostEqual(max(row["surface"]["mises"]) / self.by["torsion"]["vm"], 1, delta=0.05)
+        self.assertEqual(list(skin["cases"]), list(CASES))
+        faces = len(skin["owners"])
+        self.assertEqual(len(skin["nodes"]), 18 * faces)
+        for key, values in skin["cases"].items():
+            self.assertEqual(
+                [len(values[k]) for k in ("displacement", "mises", "principal")],
+                [18 * faces, 6 * faces, 6 * faces],
+            )
+            # Peaks lie on the skin of a bar; its samples are coarser than those of the peak.
+            self.assertAlmostEqual(max(values["mises"]) / self.by[key]["vm"], 1, delta=0.05)
+            moved = np.linalg.norm(np.reshape(values["displacement"], (-1, 3)), axis=1).max()
+            self.assertAlmostEqual(moved / self.by[key]["disp"], 1, delta=1e-5)
 
     def test_peak_at_clamp(self):
         # A transverse load bends the bar most at its clamped end, where stress has no limit.

@@ -11,7 +11,7 @@ import { FrameDownload, ResultTimelineControls } from './result-timeline';
 import { pairedDifference, signedChange, surfaceMinimum } from './result-inspection';
 import { sharedScalars, sharedDeformationScale } from './design-view';
 import { ResultViewControls, useResultView } from './result-view';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { SimulationViewport } from './viewport';
 import { sampleLocation, sharedViews, sharedRange } from './design-view';
 import { resultDisplay, resultGradient, type ResultSource } from './results';
@@ -33,6 +33,8 @@ export type StudyFrame = {
   error?: number;
   tolerance?: number;
   force: number;
+  /** The load in words, where the size of the force does not say it. */
+  load?: string;
   mesh: string;
   safety: string[];
   syntheticStrength?: boolean;
@@ -53,14 +55,23 @@ export function ResultWorkspace({
   wall,
   name,
   close,
+  tools,
+  pairOf,
 }: {
   frames: StudyFrame[];
   name: string;
   wall?: WallSummary;
   close: () => void;
+  /** Controls of the owner that change the frames, beside those of the view. */
+  tools?: ReactNode;
+  /** What A and B are, when the frames are no reference and its changes. They open side by side. */
+  pairOf?: readonly [string, string];
 }) {
+  const [nameA, nameB] = pairOf ?? ['基準', '変更案'];
   const dialog = useRef<HTMLDialogElement>(null);
-  const [index, choose] = useState(frames.length - 1);
+  const [chosen, choose] = useState(frames.length - 1);
+  // The owner may have changed the frames since.
+  const index = Math.min(chosen, frames.length - 1);
   const [field, select] = useState('displacement');
   const [controls, showControls] = useState(false);
   const mixed = frames.some((f) => f.shapeOnly);
@@ -73,6 +84,13 @@ export function ResultWorkspace({
   const preview = frame.source.sampling?.preview;
   const scalar = frame.source.scalars.find((x) => x.id === field)!;
   const [mode, modeTo] = useState(mixed ? 'split' : 'single');
+  const paired = !!pairOf;
+  useEffect(() => {
+    if (!paired) return;
+    choose(1);
+    modeTo('split');
+    return () => modeTo('single');
+  }, [paired]);
   const [step, seek] = useState(20);
   const [gain, setGain] = useState<number>();
   const [low, setLow] = useState(false);
@@ -210,7 +228,10 @@ export function ResultWorkspace({
     >
       <header>
         <div>
-          <small>NGSolve&#x3000;/&#x3000;静解析&#x3000;·&#x3000;{frame.force.toFixed(0)} N</small>
+          <small>
+            NGSolve&#x3000;/&#x3000;静解析&#x3000;·&#x3000;
+            {pairOf ? nameA + ' ／ ' + nameB : (frame.load ?? frame.force.toFixed(0) + ' N')}
+          </small>
           <strong title={name}>{name}</strong>
         </div>
         <button onClick={() => dialog.current?.close()} type="button">
@@ -283,6 +304,7 @@ export function ResultWorkspace({
         <button type="button" aria-expanded={controls} onClick={() => showControls(!controls)}>
           断面・透過
         </button>
+        {tools && <div className="cae-owner">{tools}</div>}
       </div>
       <div className="cae-stage" data-split={split} ref={stage}>
         {view &&
@@ -307,7 +329,7 @@ export function ResultWorkspace({
                     ? undefined
                     : { point, direction: target?.vector, ref: pin }
               }
-              label={split ? (i ? 'B 変更案' : 'A 基準') : '解析表面'}
+              label={split ? (i ? 'B ' + nameB : 'A ' + nameA) : '解析表面'}
               marks={marks}
               onPoint={
                 comparing || shape
@@ -525,13 +547,13 @@ export function ResultWorkspace({
           )}
           {split && (
             <>
-              左 A 基準 ／ 右 B 変更案
+              左 A {nameA} ／ 右 B {nameB}
               <br />
             </>
           )}
           {overlay && (
             <>
-              橙の透過形状 A 基準 ／ B 変更案
+              橙の透過形状 A {nameA} ／ B {nameB}
               <br />
             </>
           )}
@@ -622,7 +644,7 @@ export function ResultWorkspace({
                     >
                       {frames.slice(1).map((f, i) => (
                         <option
-                          key={f.mesh}
+                          key={i}
                           value={i + 1}
                           disabled={difference && !pairedDifference(base.source, f.source, field)}
                         >
@@ -695,7 +717,7 @@ export function ResultWorkspace({
                 {frames.map((f, i) => (
                   <button
                     type="button"
-                    key={f.mesh}
+                    key={i}
                     aria-pressed={index === i}
                     onClick={() => {
                       setProbe(undefined);
