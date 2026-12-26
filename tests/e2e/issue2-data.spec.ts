@@ -268,3 +268,35 @@ test('DFMEA prototype can create distinct native Data without linked fault event
     'AP未評価 3件',
   );
 });
+
+test('Film shot ledger keeps a rational duration and the same ST through history and reopen', async ({
+  page,
+}, info) => {
+  await page.goto('/');
+  if (!(await page.getByLabel('Artifact type', { exact: true }).isVisible()))
+    await page.getByRole('button', { name: 'Toggle library', exact: true }).click();
+  await page.getByLabel('Artifact type', { exact: true }).selectOption('data');
+  await page.getByLabel('Data template', { exact: true }).selectOption('shot-list');
+  await page.getByRole('button', { name: 'New artifact' }).click();
+  const banner = page.getByRole('status', { name: '映像台帳' });
+  await expect(banner).toContainText('ショット 1 件');
+  const before = (await nativeArtifact(page)).draft.content as StructuredData;
+  expect(before.rows[0].values.shotId).toBe('ST-' + before.rows[0].id);
+  await page.getByLabel('Data projection', { exact: true }).selectOption('Form');
+  await page.getByLabel('Record 尺（単位数）', { exact: true }).fill('1001');
+  await page.getByLabel('Record 1秒の単位数', { exact: true }).fill('30000');
+  await page.getByRole('button', { name: 'Save record', exact: true }).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).first().click();
+  expect((await nativeArtifact(page)).draft.content).toEqual(before);
+  await page.getByRole('button', { name: 'Redo', exact: true }).first().click();
+  await save(page, 1);
+  await page.reload();
+  await expect(banner).toContainText('ショット 1 件');
+  const after = (await nativeArtifact(page)).draft.content as StructuredData;
+  expect(after.rows[0].values).toMatchObject({
+    shotId: before.rows[0].values.shotId,
+    durationTicks: 1001,
+    timescale: 30000,
+  });
+  await page.screenshot({ path: info.outputPath('shot-ledger.png') });
+});

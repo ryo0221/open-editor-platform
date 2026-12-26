@@ -1,3 +1,4 @@
+import { createFilmLedger, type DataTemplateId } from '../app/film-ledger';
 // The Playground's office kinds, in the order the Playground lists them. Each shared definition
 // comes from its package's `./kind`; only Host data (templates, time zone) is supplied here.
 import { registerKind, type KindDefinition } from '@editor-platform/artifact-kinds';
@@ -22,7 +23,7 @@ import { structuredGraphKind } from '@editor-platform/structured-graph/kind';
 import { whiteboardKind } from '@editor-platform/whiteboard/kind';
 import { createReferenceDocument } from '../../../react-ui-reference/src/catalog';
 import { graphProfileFor, graphTemplates } from '../app/graph-templates';
-import { createFmeaArtifact, type FmeaTemplateId } from '../app/fmea-templates';
+import { createFmeaArtifact } from '../app/fmea-templates';
 
 /** The kinds built from Host data; kinds/office/*.tsx pairs these same objects with Surfaces. */
 export const graphDefinition = structuredGraphKind({
@@ -30,11 +31,12 @@ export const graphDefinition = structuredGraphKind({
   profileFor: graphProfileFor,
   sectionTemplate: 'architecture',
 });
-/** Structured Data with the Host's prototype FMEA presets (docs/prototypes/fmea.md). */
+/** Structured Data with the Host's prototype FMEA and film ledger presets (docs/prototypes/fmea.md). */
 export const dataDefinition: typeof dataKind = {
   ...dataKind,
   create: (count, options) => {
-    const template = (options as { template?: FmeaTemplateId } | undefined)?.template;
+    const template = (options as { template?: DataTemplateId } | undefined)?.template;
+    if (template === 'shot-list' || template === 'take-list') return createFilmLedger(template);
     return template && template !== 'blank'
       ? createFmeaArtifact(template)
       : dataKind.create(count, options);

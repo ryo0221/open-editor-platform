@@ -6,7 +6,7 @@ import { serializeArtifact } from '@editor-platform/artifact-core';
 import { IconButton } from '@editor-platform/editor-ui';
 import type { PrivateVideoEntry } from '../private-video/catalog';
 import { graphTemplates, type GraphTemplateId } from './graph-templates';
-import { fmeaTemplateOptions, type FmeaTemplateId } from './fmea-templates';
+import { dataTemplateOptions, type DataTemplateId } from './film-ledger';
 import { simulationSourceChoices, type SimulationSourceChoice } from '../simulation/source';
 import { constructionSourceChoices, type ConstructionSourceChoice } from '../construction/source';
 import {
@@ -113,8 +113,8 @@ export function LibraryPanel({
   onKindChange(kind: Kind): void;
   graphTemplate: GraphTemplateId;
   onGraphTemplateChange(template: GraphTemplateId): void;
-  dataTemplate: FmeaTemplateId;
-  onDataTemplateChange(template: FmeaTemplateId): void;
+  dataTemplate: DataTemplateId;
+  onDataTemplateChange(template: DataTemplateId): void;
   pcbTemplate: PcbTemplateId;
   onPcbTemplateChange(template: PcbTemplateId): void;
   onCreate(kind: Kind, source?: SimulationSourceChoice | ConstructionSourceChoice): void;
@@ -206,9 +206,9 @@ export function LibraryPanel({
           <select
             aria-label="Data template"
             value={dataTemplate}
-            onChange={(e) => onDataTemplateChange(e.target.value as FmeaTemplateId)}
+            onChange={(e) => onDataTemplateChange(e.target.value as DataTemplateId)}
           >
-            {fmeaTemplateOptions.map((template) => (
+            {dataTemplateOptions.map((template) => (
               <option key={template.id} value={template.id}>
                 {template.label}
               </option>

@@ -1,3 +1,4 @@
+import type { DataTemplateId } from './app/film-ledger';
 import {
   makeMangaArtifact,
   saveNewManga,
@@ -198,7 +199,7 @@ import {
 import { playgroundItemHost, refOccurrences } from './app/item-reference-host';
 import type { SharedPlaygroundConnection } from './app/types';
 import { graphProfileFor, type GraphTemplateId } from './app/graph-templates';
-import { inspectFmeaData, isFmeaData, type FmeaTemplateId } from './app/fmea-templates';
+import { inspectFmeaData, isFmeaData } from './app/fmea-templates';
 export const editorEvents = new EditorEventBus();
 export type { SharedPlaygroundConnection };
 export interface PlaygroundProps {
@@ -352,7 +353,7 @@ export default function App({
   const [loaded, setLoaded] = useState(false);
   const [kind, setKind] = useState<Kind>('document');
   const [graphTemplate, setGraphTemplate] = useState<GraphTemplateId>('relations');
-  const [dataTemplate, setDataTemplate] = useState<FmeaTemplateId>('blank');
+  const [dataTemplate, setDataTemplate] = useState<DataTemplateId>('blank');
   const [pcbTemplate, setPcbTemplate] = useState<PcbTemplateId>('empty');
   const [navOpen, setNavOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
