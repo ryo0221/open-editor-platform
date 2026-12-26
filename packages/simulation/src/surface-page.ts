@@ -51,7 +51,23 @@ export function refine(source: ResultSource, part: ResultSource, first: number) 
     })),
   };
 }
-export function useSurfacePage(source: ResultSource) {
+/** One page of a result's detail, as the STEP host serializes it. */
+export type SurfacePageReader = (page: number, signal: AbortSignal) => Promise<unknown>;
+/** Detail pages the STEP host still holds for a surface it answered with a preview. */
+export const hostSurfacePage =
+  (id: string): SurfacePageReader =>
+  async (page, signal) => {
+    const response = await fetch('/__step-study', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ surfacePage: id, page }),
+      signal,
+    });
+    if (!response.ok) throw Error();
+    return response.json();
+  };
+/** `read` gives the detail from elsewhere than the host, for a result kept in the browser. */
+export function useSurfacePage(source: ResultSource, read?: SurfacePageReader) {
   const job = useRef<AbortController | null>(null);
   const [data, set] = useState<{ base: ResultSource; source: ResultSource }>();
   const [status, message] = useState('');
@@ -78,14 +94,14 @@ export function useSurfacePage(source: ResultSource) {
     );
     message('読込中');
     try {
-      const response = await fetch('/__step-study', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ surfacePage: p.id, page }),
-        signal: task.signal,
-      });
-      if (!response.ok) throw Error();
-      const raw = await response.json();
+      const raw = (await (read ?? hostSurfacePage(p.id))(page, task.signal)) as {
+        owners: number[];
+        first: number;
+        nodes: number[];
+        mesh: string;
+        triangles?: number[];
+      };
+      if (task.signal.aborted) return;
       const n = raw.owners.length;
       if (
         raw.first !== page * p.stride ||

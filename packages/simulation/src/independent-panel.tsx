@@ -1,7 +1,8 @@
 import { StudyArchive } from './study-archive';
+import { stepSeriesStore } from './step-series-store';
 import { simulationInputHash } from '@editor-platform/simulation-core';
-import { safetyText } from './result-inspection';
 import { ResultWorkspace, type StudyFrame } from './result-workspace';
+import { studyFrame, type Assessment } from './study-frame';
 import { WallPanel, type WallSummary } from './wall-panel';
 import { InterfaceControl } from './interface-control';
 import { AssemblyPanel } from './assembly-panel';
@@ -130,87 +131,22 @@ export function IndependentPanel({
   const append = (
     title: string,
     source: StudyRun['displaySource'],
-    assessment: Omit<NonNullable<typeof base>, 'comparisons' | 'balanced' | 'balanceError'>,
+    assessment: Assessment,
     trial = false,
   ) => {
-    const level = assessment?.levels.at(-1);
-    const audit = level?.boundaryAudit;
-    if (
-      (trial && !frames.length) ||
-      !assessment ||
-      assessment.display.provenance !== 'solver' ||
-      !source ||
-      !audit?.principalPoint ||
-      !audit.displacementPoint ||
-      !level?.trace ||
-      !audit.referenceHash
-    )
-      return;
-    const conditions: StudyFrame['conditions'] = [];
-    if (!assessment.supportOverride && !assessment.joint) {
-      for (const item of [...assessment.loads, ...assessment.constraints]) {
-        if (item.kind !== 'force' && item.kind !== 'fixed') continue;
-        for (const target of item.targets) {
-          if (target.kind !== 'face') continue;
-          conditions.push({
-            label: item.kind === 'force' ? '荷重' : '固定',
-            at: target.ref.hint.centroid,
-            body: target.body ?? assessment.source.bodyId,
-            face: JSON.stringify(target.ref.name),
-            vector: item.kind === 'force' ? item.force : undefined,
-          });
-        }
-      }
-    }
-    frames.push({
-      conditions,
-      mass:
-        !assessment.joint && audit.volume != null && assessment.material?.density
-          ? audit.volume * assessment.material.density * 1e6
-          : undefined,
+    if (trial && !frames.length) return;
+    const audit = assessment.levels.at(-1)?.boundaryAudit;
+    const frame = studyFrame(
       title,
-      details:
-        '最大移動 ' +
-        audit.deviation.toPrecision(5) +
-        ' mm · メッシュ ' +
-        audit.referenceHash.slice(0, 12),
-      series: trial
-        ? undefined
-        : '基準形状 · 独立再メッシュ ' +
-          run?.builds.kernel.slice(12, 24) +
-          ' · メッシュ ' +
-          audit.referenceHash.slice(0, 12),
-      syntheticStrength: /synthetic|合成/i.test(assessment.values.source),
       source,
-      mesh: audit.referenceHash,
-      safety: [assessment.yield, assessment.brittle].map((check) =>
-        safetyText(
-          check,
-          assessment.holds.length > 0 || /synthetic|合成/i.test(assessment.values.source),
-        ),
-      ),
-      hold: assessment.holds,
-      factors: [assessment.yield, assessment.brittle].map((c) =>
-        !assessment.holds.length &&
-        !/synthetic|合成/i.test(assessment.values.source) &&
-        ['指定基準内', '指定基準未達'].includes(c.result)
-          ? (c.factor ?? undefined)
-          : undefined,
-      ),
-      sensitivity: trial,
-      heldModes: [
-        ...(assessment.yield.result === '判定保留' ? ['降伏'] : []),
-        ...(assessment.brittle.result === '判定保留' ? ['脆性引張'] : []),
-      ],
-      force: level.metrics['reaction-force']!,
-      error: trial ? (assessment.boundary?.relative.displacement ?? undefined) : undefined,
-      tolerance: assessment.boundary?.tolerance,
-      peaks: {
-        'von-mises': { at: level.trace.slice(0, 3), value: level.metrics['max-von-mises']! },
-        'principal-1': { at: audit.principalPoint, value: level.trace[4]! },
-        displacement: { at: audit.displacementPoint, value: level.metrics['max-displacement']! },
-      },
-    });
+      assessment,
+      trial
+        ? { sensitivity: true }
+        : {
+            series: `基準形状 · 独立再メッシュ ${run?.builds.kernel.slice(12, 24)} · メッシュ ${audit?.referenceHash?.slice(0, 12)}`,
+          },
+    );
+    if (frame) frames.push(frame);
   };
   if (run && base) {
     append('基準', run.displaySource, base);
@@ -236,6 +172,7 @@ export function IndependentPanel({
         <StudyArchive
           context={{ inputHash: simulationInputHash(doc), studyId: study.id }}
           key={assemblyKey + simulationInputHash(doc)}
+          other={() => stepSeriesStore(doc, study.id).base.match()}
           binding={assemblyKey + simulationInputHash(doc)}
           run={frames.length ? run : undefined}
           values={values}
@@ -739,6 +676,7 @@ export function IndependentPanel({
               doc={doc}
               study={study}
               values={values}
+              solved={run && { binding: assemblyKey + simulationInputHash(doc), run, values }}
               key={result.input}
               editor={result}
               post={runner.cadControl}
