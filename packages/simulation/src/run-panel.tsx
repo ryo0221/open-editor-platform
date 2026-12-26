@@ -12,6 +12,8 @@ import {
   convergenceJudgement,
   isUnsupportedJudgementReason,
   type SimulationStudy,
+  type SimulationLoad,
+  type SimulationConstraint,
 } from '@editor-platform/simulation-core';
 import { judgementWords, resultReasonText } from './design-words';
 import { crashJobLimits } from '@editor-platform/geometry-fem';
@@ -32,6 +34,17 @@ import {
   transientTime,
 } from './results';
 
+type FaceAction = Extract<
+  SimulationLoad | SimulationConstraint,
+  { kind: 'force' | 'pressure' | 'fixed' }
+>;
+type StepFaceAction = {
+  [A in FaceAction as A['kind']]: Pick<A, 'id' | 'kind'> & {
+    faces: readonly (readonly number[])[];
+    value: A extends { force: infer F } ? F : A extends { pressure: infer P } ? P : null;
+  };
+}[FaceAction['kind']];
+
 /** How the Host runs a study (its own Worker); `unavailable` says why it cannot here. */
 export interface SimulationRunner {
   supportsIndependent?: boolean;
@@ -41,8 +54,16 @@ export interface SimulationRunner {
     data: Record<string, unknown>,
     signal: AbortSignal,
   ) => Promise<unknown>;
+  stepConditions?: (
+    id: string,
+    before: string,
+  ) => {
+    material: import('@editor-platform/simulation-core').SimulationMaterial;
+    placement: NonNullable<NonNullable<import('./run').RunLevel['boundaryAudit']>['placement']>;
+    actions: readonly StepFaceAction[];
+  };
   cadControl?: (
-    path: 'deviation' | 'variant' | 'audit' | 'interface' | 'versions',
+    path: 'pair' | 'deviation' | 'variant' | 'audit' | 'interface' | 'versions',
     data: unknown,
     signal: AbortSignal,
   ) => Promise<unknown>;

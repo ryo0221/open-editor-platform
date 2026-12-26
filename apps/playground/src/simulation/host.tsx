@@ -1,5 +1,5 @@
 import { encodeBytes } from '../cad/resources';
-import {stepSource,solveStep,solveAssembly} from './step-study';
+import {stepSource,solveStep,solveAssembly,stepConditions} from './step-study';
 import {GradedPanel} from './graded-panel';
 import {importedAnalysisFaces} from './import-faces';
 import { decodeBytes } from '../cad/resources';
@@ -354,6 +354,7 @@ export default function SimulationHost({
           return { ...result, bodyId: part === 0 ? doc.source.bodyId : doc.bodies?.[part - 1]?.bodyId };
         }
       : undefined,
+    stepConditions:step&&!parts.length?(id,before)=>stepConditions(step,doc,id,before):undefined,
     cadControl:step?async(path,data,signal)=>{
       const response=await fetch('/__cad-'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal});
       if(!response.ok)throw Error('CAD control unavailable')
