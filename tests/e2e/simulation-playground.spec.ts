@@ -3221,7 +3221,29 @@ async function setupEndStudy(
     t.ref.hint = { centroid: [nums[0], nums[1], nums[2]], size: nums[3] };
     t.ref.name = [['brep', hash, nums.map((x) => x.toFixed(7)).join(',')]];
   }
-  if (secondCase) {
+  if (name === 'prismAfter') {
+    const study = doc.studies[0]!;
+    if (study.kind !== 'linear-static') throw Error();
+    const support = doc.constraints[0]!;
+    if (!('targets' in support)) throw Error();
+    const upper = (target: (typeof pull.targets)[number]) => {
+      const t = structuredClone(target);
+      const nums = [t.ref.hint!.centroid![0]!, 6, 3, 24];
+      t.ref.hint = { centroid: [nums[0]!, 6, 3], size: 24 };
+      t.ref.name = [['brep', hash, nums.map((x) => x.toFixed(7)).join(',')]];
+      return t;
+    };
+    doc.constraints.push({ ...support, id: 'upper-fixed', targets: [upper(support.targets[0]!)] });
+    study.constraintIds.push('upper-fixed');
+    doc.loads = [pull.targets[0]!, upper(pull.targets[0]!)].map((t, i) => ({
+      id: 'p' + i,
+      name: 'Pressure ' + i,
+      kind: 'pressure',
+      pressure: 2,
+      targets: [t],
+    }));
+    study.loadIds = doc.loads.map((l) => l.id);
+  } else if (secondCase) {
     doc.loads.push({
       ...structuredClone(pull),
       id: 'side-force',
@@ -8463,6 +8485,7 @@ test('STEP directed deviation real kernel', async ({ page }) => {
 });
 
 for (const row of [
+  ['prismAfter', 3, [0, 2, 3, 24], [32, 2, 3, 24]],
   ['prism', 3, [0, 4, 3, 48], [32, 4, 3, 48]],
   ['shoulder', 3, [0, 6, 4, 96], [42, 6, 2.5, 60]],
 ] as const)
