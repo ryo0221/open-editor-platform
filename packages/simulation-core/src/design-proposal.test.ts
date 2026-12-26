@@ -166,7 +166,7 @@ describe('checking a proposal (#307)', () => {
   });
 
   it('takes a dimension named like an inherited property, with or without a reason (#408)', () => {
-    for (const parameterId of ['toString', 'valueOf']) {
+    for (const parameterId of ['toString', 'valueOf', '__proto__']) {
       const renamed = structuredClone(record);
       renamed.variables[0]!.parameterId = parameterId;
       const named = confirmDesignRequirement(renamed, 'user', at);
@@ -174,6 +174,16 @@ describe('checking a proposal (#307)', () => {
       expect(reasons(named, { ...ok, changes: [change] })).not.toContain('malformed');
       // Twice in one proposal is still refused.
       expect(reasons(named, { ...ok, changes: [change, change] })).toContain('malformed');
+      // A given reason stays with its dimension.
+      const given = addDesignGeneration(named, base, {
+        id: 'G1',
+        parent: 'G0',
+        origin: 'manual',
+        values: [7, 3, 2],
+        geometry: record.generations[0]!.geometry,
+        reasons: { ...Object.fromEntries([[parameterId, '薄い']]) },
+      });
+      expect(given.generations[1]!.changes).toMatchObject([{ parameterId, reason: '薄い' }]);
       const added = addDesignGeneration(named, base, {
         id: 'G1',
         parent: 'G0',
