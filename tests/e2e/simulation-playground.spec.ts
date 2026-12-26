@@ -3,6 +3,7 @@ import { checkDeviation } from './step-deviation';
 import { verifyWallAssessment } from './wall-assessment';
 import { offsetStep } from './wall-phase';
 import { verifyStepSeries } from './step-series';
+import { verifyWorkBounds } from './work-bounds';
 import { viewportPixels } from './viewport-pixels';
 import { inspectWorkspace } from './analysis-workspace';
 import {
@@ -3629,6 +3630,10 @@ for (const native of [false, true])
         if (compare && process.env.CAD_CONTROL_DIR) {
           // The follow-up checks above leave this section open.
           if (!process.env.CAD_FOLLOWUP) await panel.getByText('79.60% 独立CAD比較').click();
+          if (process.env.CAD_WORK_BOUNDS) {
+            await verifyWorkBounds(page, panel, test.info());
+            return;
+          }
           if (process.env.CAD_STEP_SERIES) {
             await verifyStepSeries(page, panel, test.info());
             return;

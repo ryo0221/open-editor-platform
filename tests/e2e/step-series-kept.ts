@@ -79,6 +79,7 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
   const rounds = 6;
 
   return {
+    reload,
     /** Stops after two stages, reloads, and leaves the rest to the resumed run. */
     async interrupt() {
       await run.getByRole('button', { name: '3系列を多段で再解析して安全率を評価' }).click();

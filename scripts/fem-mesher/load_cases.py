@@ -40,11 +40,34 @@ def read_cases(action):
     return out
 
 
+def spread(area, centre, second, force, moment):
+    """The two vectors t and w of the traction t + w x (x - centre) with these resultants.
+
+    `second` holds the second moments of the loaded face about its centroid. The force is
+    spread evenly. The moment is the w x r part, which has no resultant force. On a flat face
+    it is the linear bending stress and the torsion shear.
+    """
+    inertia = np.trace(second) * np.eye(3) - second
+    return np.asarray(force) / area, np.linalg.solve(inertia, moment)
+
+
+def affine(face, centre, t, w):
+    """That traction as a field on the loaded face; `face` is the position vector."""
+    import ngsolve as n
+
+    r = [x - c for x, c in zip(face, centre)]
+    return n.CF(
+        (
+            t[0] + w[1] * r[2] - w[2] * r[1],
+            t[1] + w[2] * r[0] - w[0] * r[2],
+            t[2] + w[0] * r[1] - w[1] * r[0],
+        )
+    )
+
+
 def traction(face, integrate, force, moment):
     """The affine traction with exactly this force and this moment about the face centroid.
 
-    The force is spread evenly. The moment is w x r with r from the centroid, which has no
-    resultant force. On a flat face it is the linear bending stress and the torsion shear.
     `face` is the position vector and `integrate` integrates a scalar over the loaded face.
     """
     import ngsolve as n
@@ -53,12 +76,4 @@ def traction(face, integrate, force, moment):
     centre = [integrate(x) / area for x in face]
     r = [x - c for x, c in zip(face, centre)]
     second = np.array([[integrate(a * b) for b in r] for a in r])
-    inertia = np.trace(second) * np.eye(3) - second
-    w = np.linalg.solve(inertia, moment)
-    return n.CF(
-        (
-            force[0] / area + w[1] * r[2] - w[2] * r[1],
-            force[1] / area + w[2] * r[0] - w[0] * r[2],
-            force[2] / area + w[0] * r[1] - w[1] * r[0],
-        )
-    )
+    return affine(face, centre, *spread(area, centre, second, force, moment))

@@ -5,7 +5,8 @@
  * again from today's document and strength each time. A stage is used only while everything it was
  * solved from is unchanged; what changed is said by name. The skins of the finest stage are kept
  * beside their row, corners and detail pages apart, and read only when they are looked at (#387).
- * One skin holds the values of every load case (#417).
+ * One skin holds the values of every load case (#417). The bounds of the mean displacement (#457)
+ * are kept the same way, one entry for each shape.
  */
 import { canonicalJson } from '@editor-platform/artifact-core';
 import type { SimulationDocument } from '@editor-platform/simulation-core';
@@ -27,6 +28,7 @@ import {
   type StepAnswer,
 } from './step-series';
 import type { SurfacePageReader } from './surface-page';
+import { soundWorkBounds, workBoundsStage, type WorkBoundsAnswer } from './work-bounds';
 
 /** One analysis is one group: an older analysis makes way as a whole. */
 export const stepSeriesStoreOptions = {
@@ -132,6 +134,7 @@ export interface Kept<T> {
 export interface KeptStages {
   steps: Map<SeriesShape, MadeStep>;
   rows: Map<string, StepAnswer>;
+  bounds: Map<SeriesShape, WorkBoundsAnswer>;
   /** Stages found, usable or not. */
   found: number;
   /** Names of what changed since the unusable ones were solved. */
@@ -141,6 +144,7 @@ export interface KeptStages {
 const nothing = (): KeptStages => ({
   steps: new Map(),
   rows: new Map(),
+  bounds: new Map(),
   found: 0,
   changed: [],
   damaged: 0,
@@ -178,7 +182,7 @@ export function stepSeriesStore(
     async load(input: ReturnType<typeof stepControlInput>, versions: unknown) {
       const kept = nothing();
       const changed = new Set<Part>();
-      const take = async <T>(key: string, now: StageContext, step: boolean) => {
+      const take = async <T>(key: string, now: StageContext, kind: 'step' | 'row' | 'bounds') => {
         let entry: Kept<T> | undefined;
         try {
           entry = (await store.read(key)) as Kept<T> | undefined;
@@ -187,19 +191,23 @@ export function stepSeriesStore(
           return;
         }
         if (!entry) return;
-        if (!step) kept.found++;
-        const differs = changedParts(entry.context, now, step);
+        if (kind === 'row') kept.found++;
+        const differs = changedParts(entry.context, now, kind === 'step');
         differs.forEach((k) => changed.add(k));
         return entry.version === 1 && !differs.length ? entry.value : undefined;
       };
       for (const shape of seriesShapes) {
-        const made = await take<MadeStep>(at(shape), stageContext(input, 0, versions), true);
+        const made = await take<MadeStep>(at(shape), stageContext(input, 0, versions), 'step');
         if (made) kept.steps.set(shape, made);
         for (const i of stepSeriesGrid.keys()) {
-          const row = await take<StepAnswer>(at(shape, i), stageContext(input, i, versions), false);
+          const row = await take<StepAnswer>(at(shape, i), stageContext(input, i, versions), 'row');
           if (row && made && row.hash === made.hash && finiteAnswer(row))
             kept.rows.set(shape + i, row);
         }
+        const now = stageContext(input, workBoundsStage, versions);
+        const bounds = await take<WorkBoundsAnswer>(at(shape, 'bounds'), now, 'bounds');
+        if (bounds && made && soundWorkBounds(bounds, made.hash, stepSeriesGrid[workBoundsStage]!))
+          kept.bounds.set(shape, bounds);
       }
       kept.changed = [...changed].map((k) => parts[k]);
       return kept;
@@ -208,7 +216,9 @@ export function stepSeriesStore(
     unkept: (): SeriesStages => ({
       step: () => undefined,
       row: () => undefined,
+      bounds: () => undefined,
       keepStep: async () => {},
+      keepBounds: async () => {},
       async keepRow(shape, i, row, skins) {
         for (const { name, ...skin } of pairSkins(row, skins)) loose.set(at(shape, i, name), skin);
       },
@@ -238,6 +248,14 @@ export function stepSeriesStore(
       return {
         step: (shape) => kept.steps.get(shape),
         row: (shape, i) => kept.rows.get(shape + i),
+        bounds: (shape) => kept.bounds.get(shape),
+        async keepBounds(shape, answer) {
+          try {
+            await put(at(shape, 'bounds'), stageContext(input, workBoundsStage, versions), answer);
+          } catch (e) {
+            tell(e);
+          }
+        },
         async keepStep(shape, made) {
           try {
             // Stages of another STEP of this shape are no use any more.
