@@ -107,14 +107,26 @@ with tempfile.TemporaryDirectory() as folder:
         expect(parts(2).cases[0]!.force[0]).toBe(-96);
         expect(() => parts(3)).toThrow('異なる条件');
         const support = { ...fixed, faces: [1, 4] };
+        const flip = { rotation: [1, 0, 0, 0], translation: [0, 8, 6] };
+        const full = { id: 'pressure', kind: 'pressure' as const, pressure: 2, faces: [6, 10] };
+        const rotated = stepTransfer(merge, merged, support, full, undefined, flip);
+        expect(() =>
+          stepTransfer(merge, merged, support, full, undefined, {
+            ...flip,
+            translation: [0, 8, 7],
+          }),
+        ).toThrow('placement');
         const partial = stepTransfer(merge, merged, support, {
           kind: 'pressure',
           pressure: 2,
           id: 'p',
           faces: [6],
         });
-        for (const side of ['before', 'after'] as const) {
-          const stage = partial.stage(side);
+        for (const [stage, area] of [
+          [partial.stage('before'), 24],
+          [partial.stage('after'), 24],
+          [rotated.stage('after'), 48],
+        ] as const) {
           const { hash, placement, actions } = stage;
           const request = {
             ...stepStageSettings(0),
@@ -127,7 +139,7 @@ with tempfile.TemporaryDirectory() as folder:
               poissonsRatio: 0,
               density: 7.85e-9,
             },
-            bytes: bytes[side === 'before' ? 1 : 0],
+            bytes: bytes[stage.hash === merge.inputs.before ? 1 : 0],
           };
           const answer = JSON.parse(
             execFileSync('python3', ['study-step.py'], {
@@ -137,9 +149,9 @@ with tempfile.TemporaryDirectory() as folder:
             }),
           );
           const row = stage.check(answer, request.tolerance)[0]!;
-          expect(row.applied[0]).toBeCloseTo(-48, 6);
-          expect(row.reaction[0]).toBeCloseTo(48, 6);
-          expect(row.mapping[1]!.area).toBeCloseTo(24, 6);
+          expect(row.applied[0]).toBeCloseTo(-2 * area, 6);
+          expect(row.reaction[0]).toBeCloseTo(2 * area, 6);
+          expect(row.mapping[1]!.area).toBeCloseTo(area, 6);
         }
         expect(
           stepTransfer(merge, merged, support, { ...load, faces: [6, 10] }).stage('after')
