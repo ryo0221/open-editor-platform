@@ -47,7 +47,12 @@ test('an engineering change runs its own specs, not the office ones', () => {
   assert(run.includes('design-history-playground'));
   for (const name of ['cad-playground', 'simulation-playground', 'estimate-editor'])
     assert(run.includes(name), name);
-  assert(!run.some((name) => /^(document|design(?!-history-playground)|office|reuse|issue2)-/.test(name)), run.join());
+  assert(
+    !run.some((name) =>
+      /^(document|design(?!-history-playground)|office|reuse|issue2)-/.test(name),
+    ),
+    run.join(),
+  );
   assert.deepEqual(cad.deferred, []);
 });
 
@@ -149,7 +154,7 @@ test('every kind a Host lists maps to its definition package', () => {
       const text = readFileSync(file, 'utf8');
       for (const [, pkg] of text.matchAll(/@editor-platform\/([a-z0-9-]+)\/kind['"]/g)) {
         const kind = readFileSync(join(root, 'packages', pkg, 'src/kind.ts'), 'utf8');
-        for (const [, name] of kind.matchAll(/^  kind: '([\w-]+)'/gm)) {
+        for (const [, name] of kind.matchAll(/^ {2}kind: '([\w-]+)'/gm)) {
           assert(kindPackages[name], `${app} ${area}: no kindPackages entry for ${name}`);
           assert(kindPackages[name].includes(pkg), `kindPackages.${name} lacks ${pkg}`);
         }

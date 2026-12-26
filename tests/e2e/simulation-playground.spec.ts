@@ -1,3 +1,5 @@
+import { verifyWallAssessment } from './wall-assessment';
+import { offsetStep } from './wall-phase';
 import { verifyStepSeries } from './step-series';
 import { viewportPixels } from './viewport-pixels';
 import { inspectWorkspace } from './analysis-workspace';
@@ -6641,10 +6643,9 @@ test('adopt a solved generation into the CAD, undo it, and record it once saved 
   await expect(decisions).toHaveAttribute('data-applied', 'true');
   await expect(decisions.locator('[data-state="pending"]')).toHaveCount(0);
   await expect(history.locator('li')).toHaveCount(1);
-  // The fields were this page's memory: after the reload the shapes are shown and it says why.
-  await expect(pane('b')).toHaveAttribute('data-missing-fields', 'no-fields', {
-    timeout: 120_000,
-  });
+  // #373: the solved field is read back from the browser's saved results, not solved again.
+  await expect(pane('b')).toHaveAttribute('data-shown', 'fields', { timeout: 120_000 });
+  await expect(pane('b')).not.toHaveAttribute('data-missing-fields');
   expect(
     await page.evaluate(() =>
       Object.keys(localStorage).filter((k) => k.startsWith('design-adoption-pending')),
@@ -7904,6 +7905,192 @@ test('show the faces each changed dimension moves, and the dimensions of a picke
   expect(errors).toEqual([]);
 });
 
+// #373 (comparison-history-guide.md, 解いた結果の保存): three generations are solved (unmet,
+// passing, passing). Whichever is looked at, its shape, mass, largest stress, largest
+// displacement, safety factor and verdict are those of one evaluation, and the 3D shows that
+// evaluation's field. After going to the CAD and back, after a reload and at 390 px the fields
+// are shown again from the browser's saved results without solving, and adoption opens from the
+// history alone. A stored entry that was damaged is not used, and no other one stands in.
+test('show each generation with the values and the field of one evaluation, also after a reload (#373)', async ({
+  page,
+}) => {
+  test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
+  test.setTimeout(2_400_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const wide = page.viewportSize()!;
+  const { surface, sides, record } = await bracketAnalysis(page);
+  await confirmBracketRequirement(surface, record, '2');
+  await surface.getByRole('tab', { name: '設計実行' }).click();
+  const run = surface.locator('.design-run');
+  await run.getByRole('button', { name: '初期案を作って評価' }).click();
+  await expect(run.getByRole('status', { name: '設計実行の結果' })).toHaveText(
+    '実行が終わりました。',
+    { timeout: 600_000 },
+  );
+  const rows = run.getByRole('table', { name: '世代と評価' }).locator('tbody tr');
+  for (const [n, shape] of [
+    [6, 4, 2],
+    [7, 4, 3],
+  ].entries()) {
+    await run.getByLabel('板厚 の寸法').fill(String(shape[0]));
+    await run.getByLabel('リブ厚 の寸法').fill(String(shape[1]));
+    await run.getByLabel('隅R の寸法').fill(String(shape[2]));
+    await run.getByRole('button', { name: '世代を足す' }).click();
+    await expect(rows).toHaveCount(n + 2, { timeout: 120_000 });
+    await run.getByRole('button', { name: '実行・再開' }).click();
+    await expect(rows.nth(n + 1)).toContainText('適合', { timeout: 600_000 });
+    await expect(run.getByRole('button', { name: '実行・再開' })).toBeEnabled({ timeout: 60_000 });
+  }
+  type Kept = { designRecord: { versions: { content: DesignRecord }[] } };
+  const stored = async () =>
+    ((await nativeArtifact(page)) as unknown as Kept).designRecord.versions.map((v) => v.content);
+  const before = await stored();
+  const solved = before.at(-1)!;
+  expect(solved.generations.map((g) => [g.id, g.evaluations.length])).toEqual([
+    ['G0', 1],
+    ['G1', 1],
+    ['G2', 1],
+  ]);
+
+  const nav = page.getByRole('navigation', { name: 'Artifacts', exact: true });
+  const open = async (name: RegExp) => {
+    if (!(await nav.isVisible()))
+      await page.getByRole('button', { name: 'Toggle library', exact: true }).click();
+    await nav.getByRole('button', { name }).click();
+  };
+  const view = surface.getByRole('region', { name: '世代の比較' });
+  const compare = view.getByRole('region', { name: '2世代の3D比較' });
+  const pane = compare.locator('.design-compare-pane[data-side="b"]');
+  const decisions = view.getByRole('region', { name: 'この世代の操作' });
+  const list = view.getByRole('table', { name: '世代の一覧' });
+  const diff = view.getByRole('table', { name: '2世代の差' });
+  const metrics = ['mass', 'max-von-mises', 'max-displacement', 'yield-safety-factor'] as const;
+  /** One generation looked at: everything shown is of its one evaluation. */
+  const aligned = async (id: string, field: 'fields' | 'no-fields' = 'fields') => {
+    const g = solved.generations.find((x) => x.id === id)!;
+    const e = g.evaluations[0];
+    await view.getByLabel('比較先の世代').selectOption(id);
+    await expect(decisions).toHaveAttribute('data-generation', id);
+    // The shape: the generation's own dimensions.
+    for (const [n, v] of solved.variables.entries())
+      await expect(diff.locator(`tr[data-parameter="${v.parameterId}"] td`).nth(1)).toHaveAttribute(
+        'data-value',
+        String(g.values[n]),
+      );
+    // Mass, largest stress, largest displacement and safety factor: the evaluation's values.
+    for (const metric of metrics)
+      await expect(diff.locator(`tr[data-metric="${metric}"] td`).nth(1)).toHaveAttribute(
+        'data-value',
+        String(e.measures[metric].value),
+      );
+    await expect(list.locator(`tr[data-generation="${id}"] [data-verdict]`)).toHaveAttribute(
+      'data-verdict',
+      e.verdict ?? 'none',
+    );
+    // The 3D: that generation, that evaluation, and its own field (or the reason for none).
+    await expect(pane).toHaveAttribute('data-generation', id);
+    await expect(pane).toHaveAttribute('data-evaluation', e.id);
+    if (field === 'fields') {
+      await expect(pane).toHaveAttribute('data-shown', 'fields', { timeout: 120_000 });
+      await expect(pane).not.toHaveAttribute('data-missing-fields');
+    } else {
+      await expect(pane).toHaveAttribute('data-shown', 'shape', { timeout: 120_000 });
+      await expect(pane).toHaveAttribute('data-missing-fields', 'no-fields');
+    }
+  };
+  const all = async () => {
+    for (const id of ['G0', 'G1', 'G2']) await aligned(id);
+  };
+  /** The colour range of the legend while G2 is beside G1: of those two fields. */
+  const legend = compare.locator('.design-compare-legend');
+  const range = async () => [
+    await legend.locator('[data-range-lo]').getAttribute('data-range-lo'),
+    await legend.locator('[data-range-hi]').getAttribute('data-range-hi'),
+  ];
+
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  await all();
+  const colours = await range();
+  // The three solved fields are in the browser's saved results, one entry per evaluation.
+  const entries = () =>
+    page.evaluate(async () => {
+      const cache = await caches.open('cae-results-v1');
+      return (await cache.keys())
+        .map((r) => decodeURIComponent(new URL(r.url).pathname))
+        .filter((p) => p.startsWith('/__design-fields/'))
+        .map((p) => p.split('/').at(-1)!)
+        .sort();
+    });
+  const ids = solved.generations.map((g) => g.evaluations[0].id).sort();
+  await expect.poll(entries, { timeout: 60_000 }).toEqual(ids);
+  await compare.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('design-fields-solved.png') });
+
+  // To the CAD and back, straight to the history: the fields are shown without solving, with
+  // the same colours, and the passing generation can be adopted without opening the run tab.
+  const back = async () => {
+    await open(/Bracket analysis/);
+    await expect(sides).toBeVisible({ timeout: 300_000 });
+    await sides.getByRole('tab', { name: '設計' }).click();
+    await surface.getByRole('tab', { name: '設計履歴' }).click();
+    await expect(view).toBeVisible();
+  };
+  await open(/Plate/);
+  await cadReady(page);
+  await back();
+  await all();
+  expect(await range()).toEqual(colours);
+  const adopt = decisions.getByRole('button', { name: '採用…', exact: true });
+  await expect(adopt).toBeEnabled({ timeout: 180_000 });
+  await expect(decisions.locator('[data-reason]')).toHaveCount(0);
+  await compare.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('design-fields-restored.png') });
+
+  // After a reload too, and on a narrow screen.
+  const reloaded = async () => {
+    await page.reload();
+    await expect(sides).toBeVisible({ timeout: 300_000 });
+    await sides.getByRole('tab', { name: '設計' }).click();
+    await surface.getByRole('tab', { name: '設計履歴' }).click();
+  };
+  await reloaded();
+  await all();
+  expect(await range()).toEqual(colours);
+  await expect(adopt).toBeEnabled({ timeout: 180_000 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await all();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+  ).toBe(true);
+  await compare.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('design-fields-restored-mobile.png') });
+  await page.setViewportSize(wide);
+
+  // Nothing was solved again or written: the record is the versions it was, one evaluation each.
+  expect(await stored()).toEqual(before);
+  expect(await entries()).toEqual(ids);
+
+  // G1's stored entry is damaged (other bytes under the same headers). After a reload G1 shows
+  // its shape and says it has no field; G0 and G2 still show their own. The bad entry is gone.
+  const g1 = solved.generations[1].evaluations[0].id;
+  await page.evaluate(async (evaluationId) => {
+    const cache = await caches.open('cae-results-v1');
+    const request = (await cache.keys()).find((r) =>
+      decodeURIComponent(new URL(r.url).pathname).endsWith(`/${evaluationId}`),
+    )!;
+    const held = (await cache.match(request))!;
+    await cache.put(request, new Response('{"version":1}', { headers: held.headers }));
+  }, g1);
+  await reloaded();
+  await aligned('G0');
+  await aligned('G1', 'no-fields');
+  await aligned('G2');
+  await expect.poll(entries).toEqual(ids.filter((id) => id !== g1));
+  expect(await stored()).toEqual(before);
+  expect(errors).toEqual([]);
+});
+
 // #310 (comparison-history-guide.md, 記録を書き出す・読み込む): the record solved here is written
 // to a file and read back. The same file changes nothing, a file whose content was changed is
 // refused, and a record of 66 generations is saved as the next version: the list holds all of
@@ -8084,15 +8271,21 @@ test('a base CAD with an imported body is run and shown from the bytes the Host 
   for (const side of ['a', 'b'] as const)
     await expect(pane(side)).toHaveAttribute('data-shown', 'fields', { timeout: 120_000 });
 
-  // After a reload nothing is left in memory: each generation's shape is made again from the
-  // record and the stored bytes. A shape that could not be made would say so instead.
+  // After a reload nothing is left in memory. The solved fields are read back from the
+  // browser's saved results (#373), without solving again.
   await page.reload();
   await expect(sides).toBeVisible({ timeout: 300_000 });
   await sides.getByRole('tab', { name: '設計' }).click();
   await surface.getByRole('tab', { name: '設計履歴' }).click();
   for (const side of ['a', 'b'] as const) {
+    await expect(pane(side)).toHaveAttribute('data-shown', 'fields', { timeout: 180_000 });
+    await expect(pane(side)).not.toHaveAttribute('data-missing-fields');
+  }
+  // Each generation's shape is made again from the record and the stored bytes. A shape that
+  // could not be made would say so instead.
+  await view.getByRole('radio', { name: '形状' }).check();
+  for (const side of ['a', 'b'] as const) {
     await expect(pane(side)).toHaveAttribute('data-shown', 'shape', { timeout: 180_000 });
-    await expect(pane(side)).toHaveAttribute('data-missing-fields', 'no-fields');
     await expect(pane(side).locator('canvas')).toBeVisible();
   }
   await view.scrollIntoViewIfNeeded();
@@ -8101,58 +8294,33 @@ test('a base CAD with an imported body is run and shown from the bytes the Host 
 });
 
 for (const [name, lower, upper] of [
+  ['offset', 0, 0],
   ['saddle0', 1.5999, 1.61],
   ['saddle1', 0.64, 0.7],
+  ['affine293', 0.25, 0.25001],
+  ['curved293', 0.25, 0.25001],
+  ['high293', 1.99, 2.01],
+  ['warp293', 1.99, 2.01],
+  ['diagonal293', 1.99, 2.01],
+  ['parabola293', 1.98, 2.01],
+  ['shift293', 1.99, 2.01],
+  ['splitB293', 0.19999, 0.2],
+  ['placement293', 0.2, 0.20001],
+  ['split293', 0.62499, 0.62501],
+  ['maxDegree293', 1.99, 2.01],
 ] as const) {
   test('trimmed wall assessment ' + name, async ({ page }) => {
-    const dir = process.env.CAD_TRIM_WALL_DIR;
+    const dir = name.endsWith('293')
+      ? process.env.CAD_AFFINE_WALL_DIR
+      : process.env.CAD_TRIM_WALL_DIR;
     test.skip(!dir, 'Saddle STEP fixtures required');
     test.setTimeout(600000);
-    const { writeFile } = await import('node:fs/promises');
-    await openRoundedStudy(page, dir!, name);
+    const sourceDir = name === 'offset' ? await offsetStep(dir!, test.info()) : dir!;
+    await openRoundedStudy(page, sourceDir, name);
     const empty = await nativeArtifact(page);
     const { doc } = optimizationFixture();
     doc.source = (empty.draft.content as SimulationDocument).source;
     const surface = await saveEndStudy(page, doc, empty);
-    await surface.getByText('現在の条件で独立再メッシュ・安全率', { exact: true }).click();
-    const summary = surface.getByText('STEPの最小肉厚', { exact: true });
-    await summary.click();
-    const view = summary.locator('..');
-    for (const value of [lower, upper]) {
-      await view.getByLabel('必要肉厚 (mm)').fill(String(value));
-      await expect(view.getByText('肉厚検査JSON')).toHaveCount(0);
-      await view.getByText('STEPを送信して肉厚を検査').click();
-      await expect(view.getByText('肉厚検査完了')).toBeVisible();
-      const url = await view.getByText('肉厚検査JSON').getAttribute('href');
-      const data = JSON.parse(decodeURIComponent(url!.split(',')[1]!));
-      await writeFile(test.info().outputPath(name + '-' + value + '.json'), JSON.stringify(data));
-      await view.screenshot({ path: test.info().outputPath(name + '-' + value + '.png') });
-      await view.getByText('肉厚保証域を3Dで確認').click();
-      const wall = page.getByRole('dialog', { name: '肉厚検査' });
-      await expect(wall).toContainText(value === lower ? '○ 条件付き保証域' : '× 肉厚不足の標本');
-      await expect(wall.locator('canvas')).toBeVisible();
-      await expect
-        .poll(async () => (await viewportPixels(wall.locator('canvas'))).count)
-        .toBeGreaterThan(50);
-      await page.screenshot({
-        path: test.info().outputPath(value === lower ? 'certified.png' : 'thin.png'),
-      });
-      await page.keyboard.press('Escape');
-      await expect(wall).toHaveCount(0);
-      if (value === lower) {
-        expect(data.status).toBe('conditional');
-        expect(data.proof.guardedTrimJoins).toBeGreaterThan(0);
-        expect(data.proof.trimJoinGuardUv).toBe(1e-10);
-        await expect(view).toContainText('トリム端点の接続 ' + data.proof.guardedTrimJoins + ' 件');
-        expect(data.proof.status).toBe('certified');
-        expect(data.proof.conditionalOnOcctSide).toBe(false);
-        expect(data.unresolved).toEqual([]);
-        expect(data.conditionalLowerMm).toBe(lower);
-      } else {
-        expect(data.status).toBe('thin-sample');
-        expect(data.measuredUpperMm).toBeLessThan(upper);
-        expect(data.conditionalLowerMm).toBeNull();
-      }
-    }
+    await verifyWallAssessment(page, surface, dir!, name, lower, upper);
   });
 }
