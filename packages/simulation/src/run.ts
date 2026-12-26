@@ -982,7 +982,7 @@ export async function runStudy(
       ...(scoutPoint
         ? {
             pointSizes: {
-              points: [focus![0]!, focus![1]!, focus![2]!],
+              points: (globalThis as { SCOUT_PEAKPTS?: number[] }).SCOUT_PEAKPTS?.length ? (globalThis as { SCOUT_PEAKPTS?: number[] }).SCOUT_PEAKPTS! : [focus![0]!, focus![1]!, focus![2]!],
               radiusMm: (globalThis as { SCOUT_PEAKPOINT?: number }).SCOUT_PEAKPOINT! * focus![3]!,
               maxEdgeMm: peakFaceSize(settings, focus![3]!, judgement),
             },
@@ -1578,6 +1578,27 @@ export async function runStudy(
     }
     const bad = loadChecks.filter((c) => !c.ok);
     const { trace, principalPoint } = stressPeaks(mesh, r.vonMises, r.stress, r.displacement);
+    {
+      const g = globalThis as { SCOUT_PEAKALL?: number; SCOUT_PEAKPTS?: number[] };
+      if (g.SCOUT_PEAKALL) {
+        let top = 0;
+        for (let i = 0; i < r.vonMises.length; i++) top = Math.max(top, r.vonMises[i]!);
+        const seen = new Set<string>();
+        const pts: number[] = [];
+        const cell = Math.max(trace[3]!, 1e-6);
+        for (let i = 0; i < r.vonMises.length; i++)
+          if (r.vonMises[i]! >= g.SCOUT_PEAKALL * top) {
+            const [x, y, z] = [mesh.nodes[3 * i]!, mesh.nodes[3 * i + 1]!, mesh.nodes[3 * i + 2]!];
+            const k = `${Math.round(x / cell)},${Math.round(y / cell)},${Math.round(z / cell)}`;
+            if (!seen.has(k)) {
+              seen.add(k);
+              pts.push(x, y, z);
+            }
+          }
+        g.SCOUT_PEAKPTS = pts;
+        process.stderr.write(`SCOUT peakall ${pts.length / 3} pts ${JSON.stringify(pts.map((v) => Math.round(v * 10) / 10))}\n`);
+      }
+    }
     let nearest = Infinity;
     if (refinePeak)
       mesh.boundary.elements.forEach((e, i) => {
