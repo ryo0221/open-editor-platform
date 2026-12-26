@@ -1,0 +1,2407 @@
+{
+  "title": "MP4の実機結果表",
+  "sections": [
+    {
+      "heading": "検証対象",
+      "scope": "A6a。応募形式の技術可否を調べるため、WebCodecs の H.264 と AAC-LC を MP4 に収め、C5 の検証を各実機で実施する。",
+      "sources": [
+        {
+          "rev": "87907e308fe3cbcd0d2547458b574f2ed1259b29",
+          "file": "refs/tokiwa-ecosystem@3ea50dec__docs__decisions__0003-film-production-contract.md",
+          "sha256": "ec7fa8e6ff040eaff52ca13d59190a155b95118da4dd55c0eaca2fe53d558e1f",
+          "section": "C5 出力と検証の MP4 列・C6 受入と証拠・Q5 応募形式"
+        },
+        {
+          "rev": "pin/process/1",
+          "file": "definition.json",
+          "section": "A6a の達成条件"
+        },
+        {
+          "rev": "pin/process/1",
+          "file": "trace/decisions/process-1.md",
+          "section": "A6a の確認範囲と Ryo の判断"
+        },
+        {
+          "rev": "pin/process/1",
+          "file": "product/docs/film-production/README.md",
+          "section": "§3 共通の独立した検証・A6a"
+        },
+        {
+          "rev": "pin/process/1",
+          "file": "product/packages/character/src/mp4-writer.ts",
+          "section": "映像トラックのみの ftyp → moov → mdat とサンプル表"
+        },
+        {
+          "rev": "pin/process/1",
+          "file": "product/docs/verification/issue-156/README.md",
+          "section": "旧条件 G01〜G16 の WebM/Opus 判定"
+        }
+      ],
+      "fixture": {
+        "durationSeconds": 10,
+        "video": {
+          "input": "I420 / SDR BT.709 / limited range",
+          "size": [
+            320,
+            180
+          ],
+          "fps": 24,
+          "frames": 240,
+          "keyFrameRequest": "0 フレーム目と各秒の頭",
+          "colorsYuv": [
+            [
+              32,
+              128,
+              128
+            ],
+            [
+              96,
+              90,
+              160
+            ],
+            [
+              144,
+              170,
+              85
+            ],
+            [
+              208,
+              128,
+              128
+            ]
+          ],
+          "sampleXy": [
+            [
+              40,
+              90
+            ],
+            [
+              120,
+              90
+            ],
+            [
+              200,
+              90
+            ],
+            [
+              280,
+              90
+            ]
+          ],
+          "flashes": {
+            "frames": [
+              48,
+              120,
+              192
+            ],
+            "seconds": [
+              2,
+              5,
+              8
+            ],
+            "yuv": [
+              235,
+              128,
+              128
+            ]
+          }
+        },
+        "audio": {
+          "input": "Float32 / 48 kHz / 1 ch",
+          "samples": 480000,
+          "marks": [
+            0,
+            96000,
+            240000,
+            384000,
+            475904
+          ],
+          "markSamples": 4096,
+          "waveform": "各マーカーは 0.52 × cos(2π × (600t + 32000t²))。t はマーカー先頭からの秒数。マーカー外は無音。冒頭と末尾のマーカーは PCM の端に置き、途中の 3 個は映像の flash に合わせる。"
+        },
+        "requestedWebCodecs": {
+          "video": {
+            "codec": "avc1.42001f",
+            "width": 320,
+            "height": 180,
+            "framerate": 24,
+            "bitrate": 800000,
+            "hardwareAcceleration": "no-preference",
+            "latencyMode": "realtime",
+            "avc": {
+              "format": "avc"
+            }
+          },
+          "audio": {
+            "codec": "mp4a.40.2",
+            "sampleRate": 48000,
+            "numberOfChannels": 1,
+            "bitrate": 128000
+          }
+        }
+      },
+      "mux": "harness 内で ftyp・moov・mdat を組む。各トラックは連続した 1 チャンクを持ち、avcC と AAC の AudioSpecificConfig を使う。映像は 24 Hz、音声は 48 kHz、movie は 1 kHz。AAC の入力末尾に無音を足して最終マーカーまで符号化し、全アクセスユニットを各 1024 サンプルで格納する。音声の生 AAC をブラウザで復号し、冒頭マーカーの相関から priming を測る。elst に media 開始をその位置、再生長を入力 PCM 本体の長さとして記録する。末尾 padding は復号した全長と編集区間の終端の差で表し、stts と mdhd には全アクセスユニットの長さを保持する。",
+      "c5Method": {
+        "input": "固定版の C5 の MP4 列に沿って、Python の独立した ISO BMFF パーサーと ffprobe で保存済み MP4 を読む。トラックの型・時刻基準・尺を照合し、サンプル表の個数と長さを読む。FFmpeg が H.264 を YUV、AAC を Float32 PCM に復号する。",
+        "videoPtsAndColor": "全フレームの PTS とパケットの PTS・DTS・長さを 24 fps と照合する。色タグと既知の 4 画素を全フレームで照合し、YUV 各成分の誤差は 6 以下、flash は指定の 3 フレームとする。",
+        "primingPadding": "先頭 priming は elst の開始、末尾 padding は生 PCM の長さから elst の終端を引いた値。再生区間で先頭と末尾のマーカーを相関 0.90 以上で特定し、両端のずれと余分が 0、前後 128 サンプルの RMSE が各 0.18 以下、実測長が 480000 サンプルなら PASS。",
+        "sync": "復号映像から検出した flash の PTS と、elst を適用した音声の PTS および PCM から相関で特定した beep の開始を照合する。各点の音声時刻から映像時刻を引いた差が ±5 ms 以内。",
+        "seek": "FFmpeg でサンプル表を使って 4 秒へ入力シークする。音声は編集を無視してシークし、再生時刻 5〜6 秒を elst で媒体上のサンプル区間へ戻して切り出す。映像と音声の 1 秒間を、先頭からの復号による同じ区間とそれぞれ byte 単位で照合する。",
+        "playback": "Chrome の video 要素で保存済み MP4 を開き直し、5 秒へシークして 0.25 秒以上進むことを調べる。音声付きはブラウザでも保存済み MP4 を PCM に復号し、3 回の beep を含むことを記録する。Windows の Chrome と標準プレイヤーでの聞き取りは手動行、QuickTime は macOS の行で記録する。",
+        "integrity": "ディスクから読み直し、SHA-256 を照合する。",
+        "criterionScope": "試験の判断値を適用するのは、この 10 秒の fixture と記録した実機・設定のみ。",
+        "audioPts": "編集リストを無視して AAC を復号し、ffprobe の生パケットの PTS・DTS・長さと復号フレームの PTS・サンプル数を照合する。独立パーサーで読んだ elst の開始と尺を movie tick からサンプルへ換算して、復号した PCM と各フレームの区間に適用する。連続する再生区間が PTS 0 から始まり、実際に選ばれたサンプル数が 480000 なら PASS。"
+      }
+    },
+    {
+      "heading": "証拠と結果",
+      "linuxChromium": {
+        "status": "NOT RUN",
+        "reason": "AudioEncoder.isConfigSupported が AAC-LC を非対応と返したため、音声付き MP4 は生成されなかった。H.264 は映像単体の診断に記録した。",
+        "harnessSource": {
+          "rev": "03513c824d32ab8634b924ce127ed996f4b01c54",
+          "file": "docs/mp4-device-evidence.json",
+          "section": "harness.files"
+        },
+        "environment": {
+          "browserExecutable": "/usr/bin/google-chrome",
+          "browserVersion": "Google Chrome for Testing 158.0.8127.88",
+          "runnerLauncher": "Runner 同梱の Chromium。ルート実行時に同梱ランチャーが --no-sandbox を追加。",
+          "platform": "Linux-6.18.44-fc-v1252-x86_64-with-glibc2.39",
+          "architecture": "x86_64",
+          "osRelease": "Ubuntu 24.04.5 LTS",
+          "python": "3.13.18",
+          "browserFlags": [
+            "--disable-dev-shm-usage",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--headless"
+          ]
+        },
+        "browserReport": {
+          "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+          "secureContext": true,
+          "requested": {
+            "video": {
+              "codec": "avc1.42001f",
+              "width": 320,
+              "height": 180,
+              "framerate": 24,
+              "bitrate": 800000,
+              "hardwareAcceleration": "no-preference",
+              "latencyMode": "realtime",
+              "avc": {
+                "format": "avc"
+              }
+            },
+            "audio": {
+              "codec": "mp4a.40.2",
+              "sampleRate": 48000,
+              "numberOfChannels": 1,
+              "bitrate": 128000
+            }
+          },
+          "probe": {
+            "video": {
+              "config": {
+                "alpha": "discard",
+                "avc": {
+                  "format": "avc"
+                },
+                "bitrate": 800000,
+                "bitrateMode": "variable",
+                "codec": "avc1.42001f",
+                "contentHint": "",
+                "framerate": 24,
+                "hardwareAcceleration": "no-preference",
+                "height": 180,
+                "latencyMode": "realtime",
+                "width": 320
+              },
+              "supported": true
+            },
+            "audio": {
+              "config": {
+                "bitrate": 128000,
+                "bitrateMode": "variable",
+                "codec": "mp4a.40.2",
+                "numberOfChannels": 1,
+                "sampleRate": 48000
+              },
+              "supported": false,
+              "reason": "isConfigSupported returned false"
+            }
+          },
+          "encode": {
+            "video": {
+              "status": "PASS",
+              "packets": 240,
+              "firstPtsUs": 0,
+              "lastPtsUs": 9958333,
+              "firstDurationUs": 41667,
+              "lastDurationUs": 41667,
+              "decoderConfigBytes": 33
+            },
+            "audio": {
+              "status": "NOT RUN",
+              "reason": "isConfigSupported returned false"
+            }
+          },
+          "output": {
+            "fixture.mp4": {
+              "status": "NOT RUN",
+              "reason": "audio: isConfigSupported returned false"
+            },
+            "h264-only.mp4": {
+              "status": "PASS",
+              "bytes": 9119,
+              "player": {
+                "status": "PASS",
+                "duration": 10,
+                "seekTime": 5,
+                "advancedTo": 5.2531,
+                "presentedFrames": 10,
+                "muted": true
+              }
+            }
+          },
+          "browser": {
+            "brands": [
+              {
+                "brand": "Not.A/Brand",
+                "version": "24"
+              },
+              {
+                "brand": "Chromium",
+                "version": "158"
+              }
+            ],
+            "fullVersionList": [
+              {
+                "brand": "Not.A/Brand",
+                "version": "24.0.0.0"
+              },
+              {
+                "brand": "Chromium",
+                "version": "158.0.8127.88"
+              }
+            ],
+            "mobile": false,
+            "platform": "Linux",
+            "platformVersion": ""
+          },
+          "runId": "051f8396-3053-43f5-8147-098d198bd383",
+          "host": {
+            "platform": "Linux-6.18.44-fc-v1252-x86_64-with-glibc2.39",
+            "architecture": "x86_64",
+            "osRelease": "Ubuntu 24.04.5 LTS",
+            "python": "3.13.18",
+            "browserFlags": [
+              "--disable-dev-shm-usage",
+              "--no-first-run",
+              "--no-default-browser-check",
+              "--headless"
+            ]
+          }
+        },
+        "c5": {
+          "runId": "051f8396-3053-43f5-8147-098d198bd383",
+          "tools": {
+            "ffmpeg": "ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers",
+            "ffprobe": "ffprobe version 6.1.1-3ubuntu5 Copyright (c) 2007-2023 the FFmpeg developers"
+          },
+          "targets": {
+            "fixture.mp4": {
+              "status": "NOT RUN",
+              "reason": "audio: isConfigSupported returned false",
+              "bytes": null,
+              "sha256": null,
+              "checks": {
+                "container": {
+                  "status": "NOT RUN",
+                  "reason": "audio: isConfigSupported returned false"
+                },
+                "videoDecode": {
+                  "status": "NOT RUN",
+                  "reason": "audio: isConfigSupported returned false"
+                },
+                "videoPts": {
+                  "status": "NOT RUN",
+                  "reason": "audio: isConfigSupported returned false"
+                },
+                "sdrPixels": {
+                  "status": "NOT RUN",
+                  "reason": "audio: isConfigSupported returned false"
+                },
+                "videoSeek": {
+                  "status": "NOT RUN",
+                  "reason": "audio: isConfigSupported returned false"
+                },
+                "audioDecode": {
+                  "status": "NOT RUN",
+                  "reason": "audio: isConfigSupported returned false"
+                },
+                "audioPts": {
+                  "status": "NOT RUN",
+                  "reason": "audio: isConfigSupported returned false"
+                },
+                "primingPadding": {
+                  "status": "NOT RUN",
+                  "reason": "audio: isConfigSupported returned false"
+                },
+                "avSync": {
+                  "status": "NOT RUN",
+                  "reason": "audio: isConfigSupported returned false"
+                },
+                "audioSeek": {
+                  "status": "NOT RUN",
+                  "reason": "audio: isConfigSupported returned false"
+                },
+                "browserAudioDecode": {
+                  "status": "NOT RUN",
+                  "reason": "audio: isConfigSupported returned false"
+                },
+                "browserPlayback": {
+                  "status": "NOT RUN",
+                  "reason": "audio: isConfigSupported returned false"
+                },
+                "sha256Reopen": {
+                  "status": "NOT RUN",
+                  "reason": "audio: isConfigSupported returned false"
+                }
+              }
+            },
+            "h264-only.mp4": {
+              "status": "PASS",
+              "bytes": 9119,
+              "sha256": "6fb3e2681ec9427d9e651205e40b60c34d5e0c784e3d9856629d0acd4cbdeb42",
+              "checks": {
+                "container": {
+                  "status": "PASS",
+                  "streams": [
+                    [
+                      "video",
+                      "h264",
+                      "avc1"
+                    ]
+                  ],
+                  "formatDurationSeconds": "10.000000",
+                  "tracks": {
+                    "video": {
+                      "startPts": 0,
+                      "durationTicks": 240,
+                      "timeBase": "1/24",
+                      "profile": "Constrained Baseline",
+                      "packets": 240,
+                      "initialPacketPts": 0,
+                      "lastPacketPts": 239,
+                      "packetSideData": []
+                    }
+                  },
+                  "isoBmff": {
+                    "majorBrand": "isom",
+                    "movieTimescale": 1000,
+                    "movieDurationTicks": 10000,
+                    "tracks": {
+                      "vide": {
+                        "codec": "avc1",
+                        "mediaTimescale": 24,
+                        "mediaDurationTicks": 240,
+                        "trackDurationMovieTicks": 10000,
+                        "sampleCount": 240,
+                        "sampleTiming": [
+                          [
+                            240,
+                            1
+                          ]
+                        ],
+                        "edits": []
+                      }
+                    }
+                  }
+                },
+                "videoDecode": {
+                  "status": "PASS",
+                  "decodedFrames": 240,
+                  "decodedBytes": 20736000,
+                  "width": 320,
+                  "height": 180,
+                  "pixelFormat": "yuv420p",
+                  "level": 13,
+                  "profile": "Constrained Baseline"
+                },
+                "videoPts": {
+                  "status": "PASS",
+                  "framePtsCount": 240,
+                  "packetPtsCount": 240,
+                  "firstPts": "0",
+                  "lastPts": "239/24",
+                  "maxFramePtsErrorSeconds": 0.0,
+                  "packetDurationSeconds": [
+                    "1/24"
+                  ]
+                },
+                "sdrPixels": {
+                  "status": "PASS",
+                  "colorTags": [
+                    "tv",
+                    "bt709",
+                    "bt709",
+                    "bt709"
+                  ],
+                  "firstFrameYUV": [
+                    [
+                      32,
+                      128,
+                      128
+                    ],
+                    [
+                      96,
+                      90,
+                      160
+                    ],
+                    [
+                      144,
+                      170,
+                      85
+                    ],
+                    [
+                      208,
+                      128,
+                      128
+                    ]
+                  ],
+                  "maxChannelError": 0,
+                  "flashFrames": [
+                    48,
+                    120,
+                    192
+                  ]
+                },
+                "videoSeek": {
+                  "status": "PASS",
+                  "seekInputSeconds": 4,
+                  "compareSeconds": [
+                    5,
+                    6
+                  ],
+                  "comparedFrames": 24,
+                  "seekSha256": "0d1b949c0db8e48ab10df80e36ed4a92a9cbc3650f490bcdd01b1a146f198729",
+                  "linearSha256": "0d1b949c0db8e48ab10df80e36ed4a92a9cbc3650f490bcdd01b1a146f198729"
+                },
+                "audioDecode": {
+                  "status": "NOT RUN",
+                  "reason": "H.264-only diagnostic"
+                },
+                "audioPts": {
+                  "status": "NOT RUN",
+                  "reason": "H.264-only diagnostic"
+                },
+                "primingPadding": {
+                  "status": "NOT RUN",
+                  "reason": "H.264-only diagnostic"
+                },
+                "avSync": {
+                  "status": "NOT RUN",
+                  "reason": "H.264-only diagnostic"
+                },
+                "audioSeek": {
+                  "status": "NOT RUN",
+                  "reason": "H.264-only diagnostic"
+                },
+                "browserAudioDecode": {
+                  "status": "NOT RUN",
+                  "reason": "H.264-only diagnostic"
+                },
+                "browserPlayback": {
+                  "status": "PASS",
+                  "duration": 10,
+                  "seekTime": 5,
+                  "advancedTo": 5.2531,
+                  "presentedFrames": 10,
+                  "muted": true
+                },
+                "sha256Reopen": {
+                  "status": "PASS",
+                  "reopenedSha256": "6fb3e2681ec9427d9e651205e40b60c34d5e0c784e3d9856629d0acd4cbdeb42"
+                }
+              }
+            }
+          },
+          "commands": [
+            [
+              "ffmpeg",
+              "-version"
+            ],
+            [
+              "ffprobe",
+              "-version"
+            ],
+            [
+              "ffprobe",
+              "-v",
+              "error",
+              "-show_streams",
+              "-show_format",
+              "-of",
+              "json",
+              "h264-only.mp4"
+            ],
+            [
+              "ffprobe",
+              "-v",
+              "error",
+              "-show_packets",
+              "-of",
+              "json",
+              "h264-only.mp4"
+            ],
+            [
+              "ffprobe",
+              "-v",
+              "error",
+              "-show_frames",
+              "-of",
+              "json",
+              "h264-only.mp4"
+            ],
+            [
+              "ffmpeg",
+              "-nostdin",
+              "-hide_banner",
+              "-v",
+              "error",
+              "-xerror",
+              "-threads",
+              "1",
+              "-i",
+              "h264-only.mp4",
+              "-map",
+              "0:v:0",
+              "-pix_fmt",
+              "yuv420p",
+              "-fps_mode",
+              "passthrough",
+              "-threads",
+              "1",
+              "-f",
+              "rawvideo",
+              "pipe:1"
+            ],
+            [
+              "ffmpeg",
+              "-nostdin",
+              "-hide_banner",
+              "-v",
+              "error",
+              "-xerror",
+              "-ss",
+              "4",
+              "-threads",
+              "1",
+              "-i",
+              "h264-only.mp4",
+              "-ss",
+              "1",
+              "-t",
+              "1",
+              "-map",
+              "0:v:0",
+              "-pix_fmt",
+              "yuv420p",
+              "-fps_mode",
+              "passthrough",
+              "-threads",
+              "1",
+              "-f",
+              "rawvideo",
+              "pipe:1"
+            ]
+          ]
+        },
+        "archivedDiagnostic": {
+          "file": "h264-only.mp4",
+          "mediaType": "video/mp4",
+          "encoding": "zlib + base64",
+          "bytes": 9119,
+          "sha256": "6fb3e2681ec9427d9e651205e40b60c34d5e0c784e3d9856629d0acd4cbdeb42",
+          "data": [
+            "eNrtWH1MU1cUP++jtGBtyyyTbnzUqcO5JVPYJjiEB4posqjL5jQRo0DlI7ZC2vLhFzzrNtCQgfrXMgjE7A/nMo2LJM4PBMUJyYLuI5BlOgoaJdNJ",
+            "mRowYO/Oawu94sc0ETTz3bzTe86955x73+3vvHPeAwBjln1jfq4tzwLAgtQjRacXZs625L8zGyDAZMnLKwQAs6UwxwT3NK4HIEoHDEiXvzH3ao2W",
+            "BXhkYwEULrs1fT3yafb1njW5+73huvDodR60LiP9HJYkRYXFlJuOjNFiGn1fEIrkWt7s4V/PMZmtwxOFuaZ1tOInKOdJ3hIsuRuykNEXWjze6LWn",
+            "mbxzYSbruixqb+oCq9no5Xm3zZ5hRn6vzW4zUTq7pX/iIfcn3c1hWITMoodp3NdCCcHfN9DrfCa5cSLpgpeysa/I0Rs2XqkzGo2u8oV1DPA5bfEi",
+            "Kk7KzDNbN2Sai9E143UfarPbbdR6Ll8fizsfHg/yjRmQpN0vRpLOeiPSLqRvkJqQfpdOBe0yKX+UT+43nNtE7R7HGele1T6a+PSJSR073x76AyGO",
+            "GAftGO1/0djuf6z9y+fz/z4f0NvsmXn+eA+oAAh/1WJKt6O4YN0R4CcT0tVTB8YVly9UV9eWEefOGaBSFTvBOCcMeP61d2/5h1lp+AQOh1zGNpRI",
+            "+A8FEOafBYYNxZmU4IOLW1vbrx04eqXgdkHH6nkFHWltJ1Yj5xVGCC/7bT9JI79SJF1LKXq65mvOkq4bM8DQubW/CxoTnfuNsEPHFserW+LVbRpH",
+            "tMYRU1NUX19/ihFLmz6eCamBjaFij6plLhuzvTEryRkT1/FPe3uHKoBxtwz2nsRzVaU7oSSpWBvq4xuEBu5H5AORdwupYp/oFZgEYY1fKBGK/EID",
+            "LbgpgU2gBdqGpW1Y2oajbTjahqNtONqGp2142oanbXjaRkHbKGgbBW2jGLZh5iPgAgIJGdiEYIq8ExcXl6glTfploIvoawThQCyotIig1oFSt2qv",
+            "CGLRF8Bqf26EpPYlS5YsPU1cKXrglcfzQReDMwG7rVbr+GLnSc37yMDmnaDs79w6IMzSDswsBz55AahcVuZLpdFQHc4YlMJC24HvLJZ8cW2ka3mQ",
+            "yIZNFwNmxYpTjd1Q4bws6anb2h+AN8E9grEGYcXIYSPg8mjAFb3IgIMOBBzLlhJ3xE5gAyM+SKse3Woy8HH1/F0nK8npCxgXrX/2Fh27eKN/8wma",
+            "OY6x5PaAgMwhQ/MwKF5xRzUP1E664osRzf5DGDXvYTyFZ2xZuqMvwex7Vu/BZ7U6xwlTbDgY1UwMqMxkYKi9hYsp8JDgEGq9LD3rz2C+WImJYcJj",
+            "qHylJac7JId3htylibVtnq7mptTNUpLr83Ds3NWb1Oj7HqloeBBnt4w29Jp0eroGv8o5yrKXUnkGzgnPqvAYIAWPQTPMaIM/N+RUBnfHN/mSSwiP",
+            "Uc82tXDRGsFQHSYsTGrms8vTkrsn635w+HIMr58ucmqNakpVfpLa2aWI1ug+is8Y1B35rPnt5hTg8MR79aA5A1zD1JDm4spgJ4J7gi/0r/bUhIwE",
+            "/xo5+IezjVTesA5f8Cvdo1PIm5hCuF8whZREEscMRHH4JRG238KZgj3YXGQoGP9PphfLHTXObPtaelo808rlv8yHSt0R3SJzt7+zRKfm3EF7gdHt",
+            "AjY+TMxKagnIxlSTdD64+tq3q1alGUOVQyHJdVAWuJap0BhVLZhxYuMA9biYel/x833CYG+jnG6eEHEcKyNORtx4FjicQy5w5AJHLnBeyHTDQC0h",
+            "ZfiyvI2MziFBmEPEW9X+zzdK6fPNXZwJN1GfbzZjxHCxOJMbhe25+lQz2rw0kpQdqYPSrf2dn3JAHPtEWDBNgEp8l67CV+qm88FVdj577l/e12Wi",
+            "WLYPppxaCZlcORuNKacN8VllhZ/+tnjft69XNgy65HTzpIgzyoiTETeeBQ4j+BDnSN0zOeq+tvLo81jhHLxEXP1YWUQ/oLw5drFXLnDkAkcucB4n",
+            "3ayV042cbsYFcf8CxzCfDw=="
+          ]
+        },
+        "harnessSha256": {
+          "probe.html": "ca64eb58906ee4208493c641cf1784d3b323e26d88f7f87b31d65893674bf4e1",
+          "run.py": "ead1063c565d4289eda448af7be4d6e7474f942fc41ac6b85671cce2cc1be005",
+          "verify.py": "00a16329447d9176ec7611c1b76bc6fb3370624615c6954201f175011597934d"
+        }
+      },
+      "windowsChrome": {
+        "status": "FAIL",
+        "reason": "Windows Chrome で H.264 と AAC-LC の MP4 出力に成功。Deneb の WSL の検証はツール互換性、Runner の再検証は音声冒頭の波形誤差により、それぞれ総合 FAIL。",
+        "environment": {
+          "device": "Ryo の PC（Deneb）",
+          "os": "Windows 11 Home 10.0.26200",
+          "browser": "Google Chrome 158.0.8127.89（headless）",
+          "gpu": "Intel Iris Xe",
+          "python": "3.12.10",
+          "date": "2026-12-05",
+          "source": {
+            "rev": "87907e308fe3cbcd0d2547458b574f2ed1259b29",
+            "file": "evidence/a6a/windows-chrome-20261205/README.md"
+          }
+        },
+        "browserReportSource": {
+          "rev": "87907e308fe3cbcd0d2547458b574f2ed1259b29",
+          "file": "evidence/a6a/windows-chrome-20261205/browser.json"
+        },
+        "browserReport": {
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+          "secureContext": true,
+          "requested": {
+            "video": {
+              "codec": "avc1.42001f",
+              "width": 320,
+              "height": 180,
+              "framerate": 24,
+              "bitrate": 800000,
+              "hardwareAcceleration": "no-preference",
+              "latencyMode": "realtime",
+              "avc": {
+                "format": "avc"
+              }
+            },
+            "audio": {
+              "codec": "mp4a.40.2",
+              "sampleRate": 48000,
+              "numberOfChannels": 1,
+              "bitrate": 128000
+            }
+          },
+          "probe": {
+            "video": {
+              "config": {
+                "alpha": "discard",
+                "avc": {
+                  "format": "avc"
+                },
+                "bitrate": 800000,
+                "bitrateMode": "variable",
+                "codec": "avc1.42001f",
+                "contentHint": "",
+                "framerate": 24,
+                "hardwareAcceleration": "no-preference",
+                "height": 180,
+                "latencyMode": "realtime",
+                "width": 320
+              },
+              "supported": true
+            },
+            "audio": {
+              "config": {
+                "bitrate": 128000,
+                "bitrateMode": "variable",
+                "codec": "mp4a.40.2",
+                "numberOfChannels": 1,
+                "sampleRate": 48000
+              },
+              "supported": true
+            }
+          },
+          "encode": {
+            "video": {
+              "status": "PASS",
+              "packets": 240,
+              "firstPtsUs": 0,
+              "lastPtsUs": 9958333,
+              "firstDurationUs": 41667,
+              "lastDurationUs": 41667,
+              "decoderConfigBytes": 25
+            },
+            "audio": {
+              "status": "PASS",
+              "packets": 473,
+              "firstPtsUs": 0,
+              "lastPtsUs": 10069333,
+              "firstDurationUs": 21333,
+              "lastDurationUs": 21333,
+              "decoderConfigBytes": 2
+            }
+          },
+          "output": {
+            "fixture.mp4": {
+              "status": "PASS",
+              "bytes": 175272,
+              "audioEdit": {
+                "primingSamples": 0,
+                "paddingSamples": 4352,
+                "sourceSamples": 480000,
+                "decodedSamples": 484352,
+                "correlation": 0.9999824786955894
+              },
+              "player": {
+                "status": "PASS",
+                "duration": 10,
+                "seekTime": 5,
+                "advancedTo": 5.274712,
+                "presentedFrames": 11,
+                "muted": true
+              },
+              "audioDecode": {
+                "status": "PASS",
+                "sampleRate": 48000,
+                "channels": 1,
+                "decodedSamples": 480000,
+                "beepPeaks": [
+                  0.5699814558029175,
+                  0.5568175315856934,
+                  0.5509241223335266
+                ]
+              }
+            }
+          },
+          "browser": {
+            "brands": [
+              {
+                "brand": "Chromium",
+                "version": "158"
+              },
+              {
+                "brand": "Not.A/Brand",
+                "version": "24"
+              },
+              {
+                "brand": "Google Chrome",
+                "version": "158"
+              }
+            ],
+            "fullVersionList": [
+              {
+                "brand": "Chromium",
+                "version": "158.0.8127.89"
+              },
+              {
+                "brand": "Not.A/Brand",
+                "version": "24.0.0.0"
+              },
+              {
+                "brand": "Google Chrome",
+                "version": "158.0.8127.89"
+              }
+            ],
+            "mobile": false,
+            "platform": "Windows",
+            "platformVersion": "19.0.0"
+          },
+          "runId": "9bd98e20-7005-4e51-9493-8a8ac36b2918",
+          "host": {
+            "platform": "Windows-11-10.0.26200-SP0",
+            "architecture": "AMD64",
+            "osRelease": "Windows-11-10.0.26200-SP0",
+            "python": "3.12.10",
+            "browserFlags": [
+              "--disable-dev-shm-usage",
+              "--no-first-run",
+              "--no-default-browser-check",
+              "--headless"
+            ]
+          }
+        },
+        "bytes": 175272,
+        "sha256": "c78c9080107dd0dc9b10148f10cdd12f1e2effea385f4d23545b00f025d1f995",
+        "byteVerification": {
+          "archivedCopy": {
+            "source": {
+              "rev": "87907e308fe3cbcd0d2547458b574f2ed1259b29",
+              "file": "evidence/a6a/windows-chrome-20261205/fixture.mp4"
+            },
+            "bytes": 181147,
+            "sha256": "9c17b7204edc9a785a7d6b131946f3ba691a1155aeb22b374e16917a8c87a9a3"
+          },
+          "recovery": {
+            "procedure": "収録版の複製で、ファイル先頭からの各位置にある stco のチャンクオフセットを符号なし 32 bit ビッグエンディアンで復元し、ftyp 直後の uuid を box ヘッダーごと削除する。",
+            "uuidBox": {
+              "fileOffset": 32,
+              "bytes": 5875
+            },
+            "chunkOffsets": [
+              {
+                "track": "video",
+                "fileOffset": 7531,
+                "archivedValue": 9900,
+                "restoredValue": 4025
+              },
+              {
+                "track": "audio",
+                "fileOffset": 9888,
+                "archivedValue": 19696,
+                "restoredValue": 13821
+              }
+            ]
+          },
+          "result": "復元した 175272 bytes の SHA-256 は Deneb の WSL と Runner の両方の C5 記録に一致。復元した MP4 と main に保存された Windows Chrome のブラウザ記録を、この結果表に収めた検証器と ffmpeg/ffprobe 6.1.1-3ubuntu5 に入力すると、再生成した C5 の JSON は main の 6.1.1 の記録とバイト単位で一致した。",
+          "verifierSource": {
+            "section": "この結果表の harness.files.verify.py（各行を LF で連結し、末尾に LF を付けた UTF-8）",
+            "sha256": "00a16329447d9176ec7611c1b76bc6fb3370624615c6954201f175011597934d"
+          }
+        },
+        "c5": [
+          {
+            "environment": "Deneb の WSL（Ubuntu 22.04）",
+            "source": {
+              "rev": "87907e308fe3cbcd0d2547458b574f2ed1259b29",
+              "file": "evidence/a6a/windows-chrome-20261205/c5.json"
+            },
+            "tools": {
+              "ffmpeg": "ffmpeg version 4.4.2-0ubuntu0.22.04.1 Copyright (c) 2000-2021 the FFmpeg developers",
+              "ffprobe": "ffprobe version 4.4.2-0ubuntu0.22.04.1 Copyright (c) 2007-2021 the FFmpeg developers"
+            },
+            "runId": "9bd98e20-7005-4e51-9493-8a8ac36b2918",
+            "status": "FAIL",
+            "reason": "ffmpeg 4.4.2 は -fps_mode 未対応のため映像復号が FAIL。ffprobe 4.4.2 の AAC 生フレームの show_frames に pts がなく、音声 PTS は KeyError で FAIL。これらの測定に依存する項目は NOT RUN。",
+            "bytes": 175272,
+            "sha256": "c78c9080107dd0dc9b10148f10cdd12f1e2effea385f4d23545b00f025d1f995",
+            "counts": {
+              "PASS": 5,
+              "FAIL": 2,
+              "NOT RUN": 6
+            },
+            "checks": {
+              "container": {
+                "status": "PASS",
+                "streams": [
+                  [
+                    "video",
+                    "h264",
+                    "avc1"
+                  ],
+                  [
+                    "audio",
+                    "aac",
+                    "mp4a"
+                  ]
+                ],
+                "formatDurationSeconds": "10.000000",
+                "tracks": {
+                  "video": {
+                    "startPts": 0,
+                    "durationTicks": 240,
+                    "timeBase": "1/24",
+                    "profile": "Baseline",
+                    "packets": 240,
+                    "initialPacketPts": 0,
+                    "lastPacketPts": 239,
+                    "packetSideData": []
+                  },
+                  "audio": {
+                    "startPts": 0,
+                    "durationTicks": 480000,
+                    "timeBase": "1/48000",
+                    "profile": "LC",
+                    "packets": 469,
+                    "initialPacketPts": 0,
+                    "lastPacketPts": 479232,
+                    "packetSideData": []
+                  }
+                },
+                "isoBmff": {
+                  "majorBrand": "isom",
+                  "movieTimescale": 1000,
+                  "movieDurationTicks": 10000,
+                  "tracks": {
+                    "vide": {
+                      "codec": "avc1",
+                      "mediaTimescale": 24,
+                      "mediaDurationTicks": 240,
+                      "trackDurationMovieTicks": 10000,
+                      "sampleCount": 240,
+                      "sampleTiming": [
+                        [
+                          240,
+                          1
+                        ]
+                      ],
+                      "edits": []
+                    },
+                    "soun": {
+                      "codec": "mp4a",
+                      "mediaTimescale": 48000,
+                      "mediaDurationTicks": 484352,
+                      "trackDurationMovieTicks": 10000,
+                      "sampleCount": 473,
+                      "sampleTiming": [
+                        [
+                          473,
+                          1024
+                        ]
+                      ],
+                      "edits": [
+                        {
+                          "durationMovieTicks": 10000,
+                          "mediaStartTicks": 0,
+                          "rate": [
+                            1,
+                            0
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "videoDecode": {
+                "status": "FAIL",
+                "reason": "Unrecognized option 'fps_mode'.\nError splitting the argument list: Option not found"
+              },
+              "videoPts": {
+                "status": "NOT RUN",
+                "reason": "Required upstream measurement failed"
+              },
+              "sdrPixels": {
+                "status": "NOT RUN",
+                "reason": "Required upstream measurement failed"
+              },
+              "videoSeek": {
+                "status": "NOT RUN",
+                "reason": "Required upstream measurement failed"
+              },
+              "audioDecode": {
+                "status": "PASS",
+                "rawDecodedSamples": 484352,
+                "rate": 48000,
+                "channels": 1,
+                "profile": "LC"
+              },
+              "audioPts": {
+                "status": "FAIL",
+                "reason": "'pts'"
+              },
+              "primingPadding": {
+                "status": "NOT RUN",
+                "reason": "Required upstream measurement failed"
+              },
+              "avSync": {
+                "status": "NOT RUN",
+                "reason": "Required upstream measurement failed"
+              },
+              "audioSeek": {
+                "status": "NOT RUN",
+                "reason": "Required upstream measurement failed"
+              },
+              "browserAudioDecode": {
+                "status": "PASS",
+                "sampleRate": 48000,
+                "channels": 1,
+                "decodedSamples": 480000,
+                "beepPeaks": [
+                  0.5699814558029175,
+                  0.5568175315856934,
+                  0.5509241223335266
+                ]
+              },
+              "browserPlayback": {
+                "status": "PASS",
+                "duration": 10,
+                "seekTime": 5,
+                "advancedTo": 5.274712,
+                "presentedFrames": 11,
+                "muted": true
+              },
+              "sha256Reopen": {
+                "status": "PASS",
+                "reopenedSha256": "c78c9080107dd0dc9b10148f10cdd12f1e2effea385f4d23545b00f025d1f995"
+              }
+            }
+          },
+          {
+            "environment": "PaoBub Runner の Ubuntu 24.04 コンテナ（Windows Chrome で出力した MP4 の検証）",
+            "source": {
+              "rev": "87907e308fe3cbcd0d2547458b574f2ed1259b29",
+              "file": "evidence/a6a/windows-chrome-20261205/verify-ffmpeg6.1/c5.json"
+            },
+            "tools": {
+              "ffmpeg": "ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers",
+              "ffprobe": "ffprobe version 6.1.1-3ubuntu5 Copyright (c) 2007-2023 the FFmpeg developers"
+            },
+            "runId": "9bd98e20-7005-4e51-9493-8a8ac36b2918",
+            "status": "FAIL",
+            "reason": "13 件中 12 件 PASS。音声端の検証（primingPadding）は先頭 128 サンプルの RMSE 0.363082 が閾値 0.18 を超えたため FAIL。末尾の RMSE は 0.025166。",
+            "bytes": 175272,
+            "sha256": "c78c9080107dd0dc9b10148f10cdd12f1e2effea385f4d23545b00f025d1f995",
+            "counts": {
+              "PASS": 12,
+              "FAIL": 1,
+              "NOT RUN": 0
+            },
+            "checks": {
+              "container": {
+                "status": "PASS",
+                "streams": [
+                  [
+                    "video",
+                    "h264",
+                    "avc1"
+                  ],
+                  [
+                    "audio",
+                    "aac",
+                    "mp4a"
+                  ]
+                ],
+                "formatDurationSeconds": "10.000000",
+                "tracks": {
+                  "video": {
+                    "startPts": 0,
+                    "durationTicks": 240,
+                    "timeBase": "1/24",
+                    "profile": "Baseline",
+                    "packets": 240,
+                    "initialPacketPts": 0,
+                    "lastPacketPts": 239,
+                    "packetSideData": []
+                  },
+                  "audio": {
+                    "startPts": 0,
+                    "durationTicks": 480000,
+                    "timeBase": "1/48000",
+                    "profile": "LC",
+                    "packets": 469,
+                    "initialPacketPts": 0,
+                    "lastPacketPts": 479232,
+                    "packetSideData": []
+                  }
+                },
+                "isoBmff": {
+                  "majorBrand": "isom",
+                  "movieTimescale": 1000,
+                  "movieDurationTicks": 10000,
+                  "tracks": {
+                    "vide": {
+                      "codec": "avc1",
+                      "mediaTimescale": 24,
+                      "mediaDurationTicks": 240,
+                      "trackDurationMovieTicks": 10000,
+                      "sampleCount": 240,
+                      "sampleTiming": [
+                        [
+                          240,
+                          1
+                        ]
+                      ],
+                      "edits": []
+                    },
+                    "soun": {
+                      "codec": "mp4a",
+                      "mediaTimescale": 48000,
+                      "mediaDurationTicks": 484352,
+                      "trackDurationMovieTicks": 10000,
+                      "sampleCount": 473,
+                      "sampleTiming": [
+                        [
+                          473,
+                          1024
+                        ]
+                      ],
+                      "edits": [
+                        {
+                          "durationMovieTicks": 10000,
+                          "mediaStartTicks": 0,
+                          "rate": [
+                            1,
+                            0
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "videoDecode": {
+                "status": "PASS",
+                "decodedFrames": 240,
+                "decodedBytes": 20736000,
+                "width": 320,
+                "height": 180,
+                "pixelFormat": "yuv420p",
+                "level": 13,
+                "profile": "Baseline"
+              },
+              "videoPts": {
+                "status": "PASS",
+                "framePtsCount": 240,
+                "packetPtsCount": 240,
+                "firstPts": "0",
+                "lastPts": "239/24",
+                "maxFramePtsErrorSeconds": 0.0,
+                "packetDurationSeconds": [
+                  "1/24"
+                ]
+              },
+              "sdrPixels": {
+                "status": "PASS",
+                "colorTags": [
+                  "tv",
+                  "bt709",
+                  "bt709",
+                  "bt709"
+                ],
+                "firstFrameYUV": [
+                  [
+                    32,
+                    128,
+                    128
+                  ],
+                  [
+                    96,
+                    89,
+                    161
+                  ],
+                  [
+                    144,
+                    170,
+                    86
+                  ],
+                  [
+                    208,
+                    128,
+                    128
+                  ]
+                ],
+                "maxChannelError": 1,
+                "flashFrames": [
+                  48,
+                  120,
+                  192
+                ]
+              },
+              "videoSeek": {
+                "status": "PASS",
+                "seekInputSeconds": 4,
+                "compareSeconds": [
+                  5,
+                  6
+                ],
+                "comparedFrames": 24,
+                "seekSha256": "4e6c5071c7850b9d27fa1210900b6b117fcea260607a1f61948121bb5d88f8a9",
+                "linearSha256": "4e6c5071c7850b9d27fa1210900b6b117fcea260607a1f61948121bb5d88f8a9"
+              },
+              "audioDecode": {
+                "status": "PASS",
+                "rawDecodedSamples": 484352,
+                "rate": 48000,
+                "channels": 1,
+                "profile": "LC"
+              },
+              "audioPts": {
+                "status": "PASS",
+                "firstPtsSeconds": "0",
+                "rawFrameEndSamples": 484352,
+                "rawPacketEndSamples": 484352,
+                "rawPacketCount": 473,
+                "rawPacketDurationsSamples": [
+                  1024
+                ],
+                "editWindowSamples": [
+                  0,
+                  480000
+                ],
+                "presentationEndSamples": 480000,
+                "presentedDecodedSamples": 480000
+              },
+              "primingPadding": {
+                "status": "FAIL",
+                "primingSamples": 0,
+                "paddingSamples": 4352,
+                "tailShiftSamples": 0,
+                "residualHeadSamples": 0,
+                "residualTailSamples": 0,
+                "edgesRmse": [
+                  0.363082,
+                  0.025166
+                ],
+                "rawDecodedSamples": 484352,
+                "presentedDecodedSamples": 480000,
+                "matches": [
+                  {
+                    "expectedSample": 0,
+                    "observedSample": 0,
+                    "correlation": 0.999982
+                  },
+                  {
+                    "expectedSample": 96000,
+                    "observedSample": 96000,
+                    "correlation": 0.999714
+                  },
+                  {
+                    "expectedSample": 240000,
+                    "observedSample": 240000,
+                    "correlation": 0.999977
+                  },
+                  {
+                    "expectedSample": 384000,
+                    "observedSample": 384000,
+                    "correlation": 0.999982
+                  },
+                  {
+                    "expectedSample": 475904,
+                    "observedSample": 475904,
+                    "correlation": 0.999745
+                  }
+                ],
+                "firstAndLastSample": [
+                  0.0,
+                  0.42885613441467285
+                ],
+                "expectedFirstAndLastSample": [
+                  0.52,
+                  0.43795296153248287
+                ]
+              },
+              "avSync": {
+                "status": "PASS",
+                "flashPtsSeconds": [
+                  "2",
+                  "5",
+                  "8"
+                ],
+                "beepSamples": [
+                  96000,
+                  240000,
+                  384000
+                ],
+                "audioMinusVideoMs": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "toleranceMs": 5.0
+              },
+              "audioSeek": {
+                "status": "PASS",
+                "seekInputSeconds": 4,
+                "compareSeconds": [
+                  5,
+                  6
+                ],
+                "comparedSamples": 48000,
+                "mediaWindowSamples": [
+                  240000,
+                  288000
+                ],
+                "seekSha256": "4611186809a718c3d297bc1b69a7efc401aeb6e60f2eb520fd7961f6e7993990",
+                "linearSha256": "4611186809a718c3d297bc1b69a7efc401aeb6e60f2eb520fd7961f6e7993990"
+              },
+              "browserAudioDecode": {
+                "status": "PASS",
+                "sampleRate": 48000,
+                "channels": 1,
+                "decodedSamples": 480000,
+                "beepPeaks": [
+                  0.5699814558029175,
+                  0.5568175315856934,
+                  0.5509241223335266
+                ]
+              },
+              "browserPlayback": {
+                "status": "PASS",
+                "duration": 10,
+                "seekTime": 5,
+                "advancedTo": 5.274712,
+                "presentedFrames": 11,
+                "muted": true
+              },
+              "sha256Reopen": {
+                "status": "PASS",
+                "reopenedSha256": "c78c9080107dd0dc9b10148f10cdd12f1e2effea385f4d23545b00f025d1f995"
+              }
+            }
+          }
+        ],
+        "primingPaddingAnalysis": {
+          "observation": "Windows Chrome の記録は priming 0、padding 4352 サンプル。AAC の生復号は 484352 サンプルで、elst は 0 から 480000 サンプルを選ぶ。復号後の冒頭マーカーの位置は 0（相関 0.999982）、2・5・8 秒での映像と音声の時差はすべて 0 ms。先頭サンプルは期待値 0.52 に対して 0.0 で、先頭 128 サンプルのみが音声端の RMSE 閾値を超えた。",
+          "hypothesis": "ブラウザの priming 推定は冒頭マーカーの中央の相関を使うため、冒頭の短い立ち上がりの欠損や減衰を捉えにくい。WebCodecs の AAC 出力で符号化時の priming が時刻やメタデータに現れず、開始位置 0 の elst で取り除けていない可能性がある。マーカーの位置と A/V 同期は一致しており、音声全体が一様にずれている兆候はない。冒頭の差が priming によるものか、位置ずれを伴わない AAC の立ち上がりの波形変化かは未確定。",
+          "a6b": "冒頭に既知のプリロールを置いた試験を行い、WebCodecs の出力時刻・メタデータと生の AAC 復号波形を照合して、サンプル遅延と立ち上がりの波形変化を切り分ける。測定した開始位置を elst に反映する場合は、独立検証で冒頭・末尾の RMSE、480000 サンプルの再生長、A/V 同期を再測定する。"
+        },
+        "audiblePlayback": {
+          "status": "NOT RUN",
+          "reason": "Ryo の確認待ち。"
+        },
+        "standardPlayer": {
+          "status": "NOT RUN",
+          "reason": "Ryo の確認待ち。"
+        }
+      },
+      "macosChrome": {
+        "status": "NOT RUN",
+        "reason": "設計上の参考実機。今回の実行対象は Runner と Ryo の Windows PC。",
+        "quickTime": {
+          "status": "NOT RUN",
+          "reason": "QuickTime を実行する macOS 実機は今回の対象外。"
+        }
+      },
+      "priorResults": {
+        "source": {
+          "rev": "pin/process/1",
+          "file": "product/docs/verification/issue-156/README.md"
+        },
+        "scope": "別形式の WebM/Opus 旧条件 G01〜G16",
+        "baseline": "16/16 FAIL",
+        "candidate": "12 PASS / 4 FAIL",
+        "isolatedPatchInRunner": "NOT RUN",
+        "productAcceptance": "FAIL / BLOCKED",
+        "linuxWithoutAudioEdit": {
+          "source": {
+            "rev": "03513c824d32ab8634b924ce127ed996f4b01c54",
+            "file": "docs/mp4-device-evidence.json",
+            "section": "証拠と結果の旧条件の記録（linuxWithoutAudioEdit）"
+          },
+          "condition": "AAC の priming と padding を含むサンプル表を編集せずに使う条件。",
+          "fixture": "NOT RUN（AAC-LC 非対応）",
+          "h264Only": "PASS",
+          "correspondence": "Linux の再実行行では AAC の再生区間を elst で示す条件に更新。"
+        }
+      },
+      "reproduction": {
+        "requirements": [
+          "Python 3.10 以降（標準ライブラリのみ）",
+          "ffmpeg と ffprobe を PATH に配置",
+          "対象実機の Chrome / Chromium"
+        ],
+        "linuxShell": [
+          "a6a_dir=\"$(mktemp -d)\"",
+          "python3 -c \"from pathlib import Path; import json,sys; data=json.loads(Path(sys.argv[1]).read_text(encoding='utf-8')); dst=Path(sys.argv[2]); dst.mkdir(parents=True,exist_ok=True); [(dst/name).write_bytes(('\\n'.join(lines)+'\\n').encode('utf-8')) for name,lines in data['harness']['files'].items()]\" docs/mp4-device-evidence.json \"$a6a_dir\"",
+          "python3 \"$a6a_dir/run.py\" --chrome /usr/bin/google-chrome --out \"$a6a_dir/linux\"",
+          "python3 \"$a6a_dir/verify.py\" --out \"$a6a_dir/linux\""
+        ],
+        "windowsPowerShell": [
+          "$work = Join-Path ([System.IO.Path]::GetTempPath()) ('oep-a6a-' + [guid]::NewGuid())",
+          "$out = Join-Path $work 'windows'",
+          "$chrome = @(\"$env:ProgramFiles\\Google\\Chrome\\Application\\chrome.exe\", \"${env:ProgramFiles(x86)}\\Google\\Chrome\\Application\\chrome.exe\", \"$env:LOCALAPPDATA\\Google\\Chrome\\Application\\chrome.exe\") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1",
+          "if (-not $chrome) { throw 'Chrome の実行ファイルを $chrome に指定してください。' }",
+          "py -3 -c \"from pathlib import Path; import json,sys; data=json.loads(Path(sys.argv[1]).read_text(encoding='utf-8')); dst=Path(sys.argv[2]); dst.mkdir(parents=True,exist_ok=True); [(dst/name).write_bytes(('\\n'.join(lines)+'\\n').encode('utf-8')) for name,lines in data['harness']['files'].items()]\" docs/mp4-device-evidence.json \"$work\"",
+          "if ($LASTEXITCODE -ne 0) { throw \"harness を展開できませんでした。\" }",
+          "py -3 (Join-Path $work \"run.py\") --chrome \"$chrome\" --out \"$out\" --headful",
+          "if ($LASTEXITCODE -ne 0) { throw \"ブラウザ結果を取得できませんでした。\" }",
+          "py -3 (Join-Path $work \"verify.py\") --out \"$out\"",
+          "if ($LASTEXITCODE -ne 0) { throw \"C5 の結果を生成できませんでした。\" }",
+          "if (Test-Path (Join-Path $out \"fixture.mp4\")) { Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $out \"fixture.mp4\") }",
+          "Get-Content -Raw (Join-Path $out \"c5.json\")"
+        ],
+        "windowsManualPlayback": {
+          "when": "音声付き MP4 がある場合に実施。",
+          "command": "if (Test-Path (Join-Path $out \"fixture.mp4\")) { & $chrome ([System.Uri]::new((Join-Path $out \"fixture.mp4\")).AbsoluteUri) }",
+          "observation": "Chrome と Windows の標準プレイヤーでそれぞれ音を有効にして全尺を再生し、2・5・8 秒の flash/beep、先頭・末尾の音、5 秒付近へのシークを観察する。各プレイヤーの版と PASS／FAIL／NOT RUN の理由を対応する手動行に記録する。"
+        },
+        "outputs": {
+          "directory": "Linux は $a6a_dir/linux、Windows は $out。各実行で新しいフォルダーを使う。",
+          "files": [
+            "fixture.mp4（映像・音声の両方を多重化できた場合）",
+            "h264-only.mp4（映像単体の診断ができた場合）",
+            "browser.json（ブラウザとエンコーダの結果）",
+            "c5.json（独立検証の判定とコマンド、SHA-256）",
+            "<MP4名>.streams.json・<MP4名>.packets.json・<MP4名>.frames.json（ffprobe の結果）",
+            "<MP4名>.audio-raw-packets.json・<MP4名>.audio-raw-frames.json（編集リスト無視時の AAC パケットとフレーム）",
+            "chrome.log（ブラウザの診断用）"
+          ],
+          "inspection": "各結果が PASS かは c5.json の対象ごとの判定で読む。ツールの終了コードは結果表を書けたかを示す。"
+        },
+        "windowsArchivedVerification": {
+          "description": "作業場所のルートから ffmpeg/ffprobe 6.1.1-3ubuntu5 で実行する。main の保管 MP4 を一時フォルダーで復元し、両方の C5 記録のハッシュと照合する。この結果表から展開した検証器で再検証し、6.1.1 の記録と一致することを調べる。",
+          "shell": [
+            "a6a_windows=$(mktemp -d)",
+            "python3 - \"$a6a_windows\" <<'PY'",
+            "import hashlib, json, struct, subprocess, sys",
+            "from pathlib import Path",
+            "",
+            "out = Path(sys.argv[1])",
+            "table = json.loads(Path('docs/mp4-device-evidence.json').read_bytes())",
+            "windows = table['sections'][1]['windowsChrome']",
+            "verification = windows['byteVerification']",
+            "",
+            "def git_bytes(source):",
+            "    return subprocess.check_output(['git', 'show', f\"{source['rev']}:{source['file']}\"])",
+            "",
+            "def sha256(data):",
+            "    return hashlib.sha256(data).hexdigest()",
+            "",
+            "archive = verification['archivedCopy']",
+            "mp4 = bytearray(git_bytes(archive['source']))",
+            "assert len(mp4) == archive['bytes'] and sha256(mp4) == archive['sha256']",
+            "recovery = verification['recovery']",
+            "for offset in recovery['chunkOffsets']:",
+            "    at = offset['fileOffset']",
+            "    assert struct.unpack_from('>I', mp4, at)[0] == offset['archivedValue']",
+            "    struct.pack_into('>I', mp4, at, offset['restoredValue'])",
+            "box = recovery['uuidBox']",
+            "at, size = box['fileOffset'], box['bytes']",
+            "assert struct.unpack_from('>I4s', mp4, at) == (size, b'uuid')",
+            "del mp4[at:at + size]",
+            "",
+            "wsl_record, runner_record = [git_bytes(row['source']) for row in windows['c5']]",
+            "for record in (wsl_record, runner_record):",
+            "    target = json.loads(record)['targets']['fixture.mp4']",
+            "    assert len(mp4) == target['bytes'] and sha256(mp4) == target['sha256']",
+            "(out / 'fixture.mp4').write_bytes(mp4)",
+            "(out / 'browser.json').write_bytes(git_bytes(windows['browserReportSource']))",
+            "verifier = ('\\n'.join(table['harness']['files']['verify.py']) + '\\n').encode('utf-8')",
+            "assert sha256(verifier) == verification['verifierSource']['sha256']",
+            "(out / 'verify.py').write_bytes(verifier)",
+            "subprocess.run([sys.executable, str(out / 'verify.py'), '--out', str(out)], check=True)",
+            "assert (out / 'c5.json').read_bytes() == runner_record",
+            "PY"
+          ]
+        },
+        "linuxArchivedDiagnostic": {
+          "description": "保管した映像単体 MP4 を復元し、記録済みのブラウザ結果と実バイトで C5 を再実行する。",
+          "shell": [
+            "a6a_archive=\"$(mktemp -d)\"",
+            "python3 -c \"from pathlib import Path; import json,sys; data=json.loads(Path(sys.argv[1]).read_text(encoding='utf-8')); dst=Path(sys.argv[2]); dst.mkdir(parents=True,exist_ok=True); [(dst/name).write_bytes(('\\n'.join(lines)+'\\n').encode('utf-8')) for name,lines in data['harness']['files'].items()]\" docs/mp4-device-evidence.json \"$a6a_archive\"",
+            "python3 -c \"from pathlib import Path; import base64,hashlib,json,sys,zlib; data=json.loads(Path(sys.argv[1]).read_text(encoding='utf-8')); archive=data['sections'][1]['linuxChromium']['archivedDiagnostic']; raw=zlib.decompress(base64.b64decode(''.join(archive['data']),validate=True)); assert hashlib.sha256(raw).hexdigest()==archive['sha256']; (Path(sys.argv[2])/archive['file']).write_bytes(raw); (Path(sys.argv[2])/'browser.json').write_text(json.dumps(data['sections'][1]['linuxChromium']['browserReport']),encoding='utf-8')\" docs/mp4-device-evidence.json \"$a6a_archive\"",
+            "python3 \"$a6a_archive/verify.py\" --out \"$a6a_archive\""
+          ]
+        }
+      }
+    }
+  ],
+  "harness": {
+    "files": {
+      "probe.html": [
+        "<!doctype html>",
+        "<meta charset=\"utf-8\">",
+        "<title>A6a H.264 / AAC</title>",
+        "<video id=\"player\" controls muted width=\"320\" height=\"180\"></video>",
+        "<pre id=\"report\"></pre>",
+        "<script type=\"module\">",
+        "const width = 320, height = 180, fps = 24, rate = 48000, seconds = 10;",
+        "const aacFrame = 1024, movieScale = 1000, maxPriming = 4096;",
+        "const flashes = [48, 120, 192];",
+        "const marks = [0, 96000, 240000, 384000, 475904];",
+        "const stripes = [[32, 128, 128], [96, 90, 160], [144, 170, 85], [208, 128, 128]];",
+        "const color = {primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false};",
+        "const video = {codec: 'avc1.42001f', width, height, framerate: fps, bitrate: 800000,",
+        "  hardwareAcceleration: 'no-preference', latencyMode: 'realtime', avc: {format: 'avc'}};",
+        "const audio = {codec: 'mp4a.40.2', sampleRate: rate, numberOfChannels: 1, bitrate: 128000};",
+        "const videoTime = i => Math.round(i * 1000000 / fps);",
+        "const audioTime = i => Math.round(i * 1000000 / rate);",
+        "",
+        "async function probe(Encoder, config) {",
+        "  if (!Encoder) return {supported: false, reason: 'Encoder API unavailable'};",
+        "  try {",
+        "    const result = await Encoder.isConfigSupported(config);",
+        "    return result.supported ? result : {...result, reason: 'isConfigSupported returned false'};",
+        "  } catch (error) {",
+        "    return {supported: false, reason: String(error)};",
+        "  }",
+        "}",
+        "",
+        "async function encode(Encoder, config, feed) {",
+        "  const samples = [];",
+        "  let description, failure;",
+        "  const encoder = new Encoder({",
+        "    output(chunk, metadata) {",
+        "      if (metadata.decoderConfig?.description) {",
+        "        const next = new Uint8Array(metadata.decoderConfig.description);",
+        "        if (description && (description.length !== next.length ||",
+        "            description.some((byte, i) => byte !== next[i]))) {",
+        "          failure = new Error('Decoder configuration changed');",
+        "        }",
+        "        description = next;",
+        "      }",
+        "      const bytes = new Uint8Array(chunk.byteLength);",
+        "      chunk.copyTo(bytes);",
+        "      samples.push({bytes, pts: chunk.timestamp, duration: chunk.duration, key: chunk.type === 'key'});",
+        "    },",
+        "    error(error) { failure = error; },",
+        "  });",
+        "  try {",
+        "    encoder.configure(config);",
+        "    const inputSamples = await feed(encoder);",
+        "    await encoder.flush();",
+        "    if (failure) throw failure;",
+        "    if (!description?.length || !samples.length) throw new Error('Missing decoder configuration or packets');",
+        "    return {description, samples, inputSamples};",
+        "  } finally {",
+        "    if (encoder.state !== 'closed') encoder.close();",
+        "  }",
+        "}",
+        "",
+        "function pixels(flash) {",
+        "  const data = new Uint8Array(width * height * 3 / 2);",
+        "  let offset = 0;",
+        "  for (let plane = 0; plane < 3; plane++) {",
+        "    const w = plane ? width / 2 : width, h = plane ? height / 2 : height;",
+        "    for (let x = 0; x < w; x++) {",
+        "      data[offset + x] = flash ? (plane ? 128 : 235) : stripes[Math.floor(4 * x / w)][plane];",
+        "    }",
+        "    for (let y = 1; y < h; y++) data.copyWithin(offset + y * w, offset, offset + w);",
+        "    offset += w * h;",
+        "  }",
+        "  return data;",
+        "}",
+        "",
+        "async function feedVideo(encoder) {",
+        "  const ordinary = pixels(false), bright = pixels(true);",
+        "  for (let i = 0; i < seconds * fps; i++) {",
+        "    const frame = new VideoFrame(flashes.includes(i) ? bright : ordinary, {",
+        "      format: 'I420', codedWidth: width, codedHeight: height, colorSpace: color,",
+        "      timestamp: videoTime(i), duration: videoTime(i + 1) - videoTime(i),",
+        "    });",
+        "    try { encoder.encode(frame, {keyFrame: i % fps === 0}); }",
+        "    finally { frame.close(); }",
+        "    if (encoder.encodeQueueSize >= 12) await encoder.flush();",
+        "  }",
+        "}",
+        "",
+        "function chirp(i) {",
+        "  const t = i / rate;",
+        "  return 0.52 * Math.sin(2 * Math.PI * (600 * t + 32000 * t * t) + Math.PI / 2);",
+        "}",
+        "",
+        "async function feedAudio(encoder) {",
+        "  const inputSamples = seconds * rate;",
+        "  // Give the encoder a silent suffix to flush the final source samples.",
+        "  const pcm = new Float32Array(Math.ceil((inputSamples + maxPriming) / aacFrame) * aacFrame);",
+        "  for (const mark of marks) {",
+        "    for (let i = 0; i < 4096; i++) pcm[mark + i] = chirp(i);",
+        "  }",
+        "  for (let start = 0; start < pcm.length; start += aacFrame) {",
+        "    const data = pcm.subarray(start, start + aacFrame);",
+        "    const frame = new AudioData({format: 'f32', sampleRate: rate, numberOfChannels: 1,",
+        "      numberOfFrames: data.length, timestamp: audioTime(start), data});",
+        "    try { encoder.encode(frame); }",
+        "    finally { frame.close(); }",
+        "  }",
+        "  return inputSamples;",
+        "}",
+        "",
+        "async function measureAudioEdit(encoded) {",
+        "  const {description, samples, inputSamples} = encoded;",
+        "  const pcm = new Float32Array(samples.length * aacFrame);",
+        "  let count = 0, failure;",
+        "  const decoder = new AudioDecoder({",
+        "    output(data) {",
+        "      try {",
+        "        if (data.sampleRate !== rate || data.numberOfChannels !== 1 ||",
+        "            Math.abs(data.timestamp - audioTime(count)) > 1 ||",
+        "            count + data.numberOfFrames > pcm.length) {",
+        "          throw new Error('Unexpected raw AAC decode format or timing');",
+        "        }",
+        "        data.copyTo(pcm.subarray(count, count + data.numberOfFrames), {planeIndex: 0, format: 'f32-planar'});",
+        "        count += data.numberOfFrames;",
+        "      } catch (error) {",
+        "        failure = error;",
+        "      } finally {",
+        "        data.close();",
+        "      }",
+        "    },",
+        "    error(error) { failure = error; },",
+        "  });",
+        "  try {",
+        "    decoder.configure({codec: audio.codec, sampleRate: rate, numberOfChannels: 1, description});",
+        "    for (const [i, sample] of samples.entries()) {",
+        "      decoder.decode(new EncodedAudioChunk({type: 'key', data: sample.bytes, timestamp: audioTime(i * aacFrame)}));",
+        "    }",
+        "    await decoder.flush();",
+        "    if (failure) throw failure;",
+        "    if (count !== pcm.length) throw new Error('Raw AAC decode did not cover every access unit');",
+        "  } finally {",
+        "    if (decoder.state !== 'closed') decoder.close();",
+        "  }",
+        "  // The centre of the first marker gives the PCM origin even if encoder PTS starts at zero.",
+        "  const reference = Array.from({length: 128}, (_, i) => chirp(1536 + 12 * i));",
+        "  const referencePower = reference.reduce((sum, value) => sum + value * value, 0);",
+        "  let primingSamples = 0, correlation = -1;",
+        "  for (let lag = 0; lag <= maxPriming; lag++) {",
+        "    let dot = 0, power = 0;",
+        "    for (const [i, value] of reference.entries()) {",
+        "      const sample = pcm[lag + 1536 + 12 * i];",
+        "      dot += sample * value;",
+        "      power += sample * sample;",
+        "    }",
+        "    const score = power ? dot / Math.sqrt(power * referencePower) : -1;",
+        "    if (score > correlation) { correlation = score; primingSamples = lag; }",
+        "  }",
+        "  const paddingSamples = count - primingSamples - inputSamples;",
+        "  if (correlation < 0.90 || paddingSamples < 0) {",
+        "    throw new Error('Cannot establish AAC priming and a complete presentation interval');",
+        "  }",
+        "  return {primingSamples, paddingSamples, sourceSamples: inputSamples, decodedSamples: count, correlation};",
+        "}",
+        "",
+        "const utf8 = new TextEncoder();",
+        "const word = (bytes, value) => {",
+        "  if (!Number.isSafeInteger(value) || value < 0 || value >= 2 ** (8 * bytes)) {",
+        "    throw new Error('MP4 integer out of range: ' + value);",
+        "  }",
+        "  return Uint8Array.from({length: bytes}, (_, i) => (value >>> (8 * (bytes - i - 1))) & 255);",
+        "};",
+        "const u16 = value => word(2, value), u32 = value => word(4, value);",
+        "const zero = n => new Uint8Array(n), text = value => utf8.encode(value);",
+        "function bytes(...parts) {",
+        "  const output = zero(parts.reduce((n, part) => n + part.length, 0));",
+        "  let offset = 0;",
+        "  for (const part of parts) { output.set(part, offset); offset += part.length; }",
+        "  return output;",
+        "}",
+        "const box = (name, ...parts) => bytes(u32(8 + parts.reduce((n, p) => n + p.length, 0)), text(name), ...parts);",
+        "const full = (name, flags, ...parts) => box(name, u32(flags), ...parts);",
+        "const identity = bytes(...[65536, 0, 0, 0, 65536, 0, 0, 0, 0x40000000].map(u32));",
+        "",
+        "function aacEntry(description) {",
+        "  // AAC-LC, 48 kHz, mono, 1024 PCM samples per access unit.",
+        "  if (description.length < 2 || description[0] !== 0x11 || (description[1] & 0xfe) !== 0x88) {",
+        "    throw new Error('Unexpected AAC AudioSpecificConfig: ' + Array.from(description));",
+        "  }",
+        "  const desc = (tag, ...parts) => {",
+        "    const payload = bytes(...parts);",
+        "    if (payload.length >= 128) throw new Error('Unexpected long MPEG-4 descriptor');",
+        "    return bytes(Uint8Array.of(tag, payload.length), payload);",
+        "  };",
+        "  const decoder = desc(4, Uint8Array.of(0x40, 0x15), zero(3), u32(audio.bitrate),",
+        "    u32(audio.bitrate), desc(5, description));",
+        "  const esds = full('esds', 0, desc(3, u16(2), zero(1), decoder, desc(6, Uint8Array.of(2))));",
+        "  return box('mp4a', zero(6), u16(1), zero(8), u16(1), u16(16), zero(4), u32(rate * 65536), esds);",
+        "}",
+        "",
+        "function avcEntry(description) {",
+        "  return box('avc1', zero(6), u16(1), zero(16), u16(width), u16(height),",
+        "    u32(72 * 65536), u32(72 * 65536), u32(0), u16(1), zero(32), u16(24), u16(65535),",
+        "    box('avcC', description), box('colr', text('nclx'), u16(1), u16(1), u16(1), zero(1)));",
+        "}",
+        "",
+        "function track(encoded, isVideo, offset, audioEdit) {",
+        "  const {samples, description} = encoded;",
+        "  const id = isVideo ? 1 : 2, scale = isVideo ? fps : rate, step = isVideo ? 1 : aacFrame;",
+        "  const isExpectedTime = (sample, i) => isVideo ? sample.pts === videoTime(i)",
+        "    : Math.abs(sample.pts - samples[0].pts - audioTime(i * step)) <= 1;",
+        "  if (samples.some((sample, i) => !isExpectedTime(sample, i))) {",
+        "    throw new Error('Non-contiguous or reordered ' + (isVideo ? 'AVC' : 'AAC') + ' timestamps');",
+        "  }",
+        "  if (isVideo && (samples.length !== seconds * fps || !samples[0].key)) {",
+        "    throw new Error('Incomplete AVC output');",
+        "  }",
+        "  const mediaDuration = samples.length * step;",
+        "  const duration = (isVideo ? mediaDuration : audioEdit.sourceSamples) * movieScale / scale;",
+        "  const edits = isVideo ? [] : [",
+        "    box('edts', full('elst', 0, u32(1), u32(duration), u32(audioEdit.primingSamples), u16(1), u16(0))),",
+        "  ];",
+        "  const tkhd = full('tkhd', 3, zero(8), u32(id), zero(4), u32(duration), zero(12),",
+        "    u16(isVideo ? 0 : 256), zero(2), identity, u32(isVideo ? width * 65536 : 0),",
+        "    u32(isVideo ? height * 65536 : 0));",
+        "  const mdhd = full('mdhd', 0, zero(8), u32(scale), u32(mediaDuration), u16(0x55c4), zero(2));",
+        "  const hdlr = full('hdlr', 0, zero(4), text(isVideo ? 'vide' : 'soun'), zero(12),",
+        "    text(isVideo ? 'Video' : 'Audio'), zero(1));",
+        "  const header = isVideo ? full('vmhd', 1, zero(8)) : full('smhd', 0, zero(4));",
+        "  const dinf = box('dinf', full('dref', 0, u32(1), full('url ', 1)));",
+        "  const entry = isVideo ? avcEntry(description) : aacEntry(description);",
+        "  const keys = isVideo ? samples.flatMap((sample, i) => sample.key ? [u32(i + 1)] : []) : [];",
+        "  const stbl = box('stbl', full('stsd', 0, u32(1), entry),",
+        "    full('stts', 0, u32(1), u32(samples.length), u32(step)),",
+        "    ...(isVideo ? [full('stss', 0, u32(keys.length), ...keys)] : []),",
+        "    full('stsc', 0, u32(1), u32(1), u32(samples.length), u32(1)),",
+        "    full('stsz', 0, zero(4), u32(samples.length), ...samples.map(sample => u32(sample.bytes.length))),",
+        "    full('stco', 0, u32(1), u32(offset)));",
+        "  return {duration, data: box('trak', tkhd, ...edits, box('mdia', mdhd, hdlr, box('minf', header, dinf, stbl)))};",
+        "}",
+        "",
+        "function mux(v, a, audioEdit) {",
+        "  const ftyp = box('ftyp', text('isom'), u32(512), text('isomiso2avc1mp41'));",
+        "  const videoBytes = v.samples.map(sample => sample.bytes);",
+        "  const audioBytes = a ? a.samples.map(sample => sample.bytes) : [];",
+        "  const videoLength = videoBytes.reduce((n, packet) => n + packet.length, 0);",
+        "  function moov(offset) {",
+        "    const vTrack = track(v, true, offset), aTrack = a && track(a, false, offset + videoLength, audioEdit);",
+        "    const mvhd = full('mvhd', 0, zero(8), u32(movieScale), u32(Math.max(vTrack.duration, aTrack?.duration ?? 0)),",
+        "      u32(65536), u16(256), zero(10), identity, zero(24), u32(a ? 3 : 2));",
+        "    return box('moov', mvhd, vTrack.data, ...(aTrack ? [aTrack.data] : []));",
+        "  }",
+        "  const header = moov(ftyp.length + moov(0).length + 8);",
+        "  return new Blob([ftyp, header, box('mdat', ...videoBytes, ...audioBytes)], {type: 'video/mp4'});",
+        "}",
+        "",
+        "async function send(name, body) {",
+        "  const response = await fetch('/' + name, {method: 'POST', body});",
+        "  if (!response.ok) throw new Error('Cannot save ' + name + ': HTTP ' + response.status);",
+        "}",
+        "function once(player, event) {",
+        "  return new Promise((resolve, reject) => {",
+        "    const timeout = setTimeout(() => finish(new Error('Playback timeout: ' + event)), 10000);",
+        "    const success = () => finish();",
+        "    const failure = () => finish(new Error(player.error?.message || 'Media error'));",
+        "    function finish(error) {",
+        "      clearTimeout(timeout);",
+        "      player.removeEventListener(event, success);",
+        "      player.removeEventListener('error', failure);",
+        "      if (error) reject(error); else resolve();",
+        "    }",
+        "    player.addEventListener(event, success);",
+        "    player.addEventListener('error', failure);",
+        "  });",
+        "}",
+        "async function playback(name) {",
+        "  const player = document.querySelector('#player');",
+        "  const response = await fetch('/' + name);",
+        "  if (!response.ok) throw new Error('Cannot reopen ' + name);",
+        "  const url = URL.createObjectURL(await response.blob());",
+        "  try {",
+        "    const loaded = once(player, 'loadeddata');",
+        "    player.src = url;",
+        "    await loaded;",
+        "    const seeked = once(player, 'seeked');",
+        "    player.currentTime = 5;",
+        "    await seeked;",
+        "    const seekTime = player.currentTime;",
+        "    await player.play();",
+        "    const deadline = performance.now() + 10000;",
+        "    while (player.currentTime < 5.25) {",
+        "      if (player.error || performance.now() > deadline) throw new Error('Playback did not advance');",
+        "      await new Promise(resolve => setTimeout(resolve, 25));",
+        "    }",
+        "    const frames = player.getVideoPlaybackQuality().totalVideoFrames;",
+        "    if (!frames || player.videoWidth !== width || player.videoHeight !== height ||",
+        "        Math.abs(seekTime - 5) > 0.05 || Math.abs(player.duration - 10) > 0.1) {",
+        "      throw new Error('Playback dimensions, duration, seek or frame count outside the fixture bounds');",
+        "    }",
+        "    return {status: 'PASS', duration: player.duration, seekTime, advancedTo: player.currentTime,",
+        "      presentedFrames: frames, muted: player.muted};",
+        "  } finally {",
+        "    player.pause();",
+        "    player.removeAttribute('src');",
+        "    player.load();",
+        "    URL.revokeObjectURL(url);",
+        "  }",
+        "}",
+        "",
+        "async function decodeSavedAudio(name) {",
+        "  const response = await fetch('/' + name);",
+        "  if (!response.ok) throw new Error('Cannot reopen ' + name + ' for browser audio decode');",
+        "  const context = new OfflineAudioContext(1, 1, rate);",
+        "  const pcm = await context.decodeAudioData(await response.arrayBuffer());",
+        "  const channel = pcm.getChannelData(0);",
+        "  const beepPeaks = marks.slice(1, 4).map(start => {",
+        "    let peak = 0;",
+        "    for (const value of channel.subarray(start - 1024, start + 4096 + 1024)) {",
+        "      peak = Math.max(peak, Math.abs(value));",
+        "    }",
+        "    return peak;",
+        "  });",
+        "  return {status: pcm.numberOfChannels === 1 && beepPeaks.every(peak => peak > 0.1) ? 'PASS' : 'FAIL',",
+        "    sampleRate: pcm.sampleRate, channels: pcm.numberOfChannels, decodedSamples: pcm.length, beepPeaks};",
+        "}",
+        "",
+        "const report = {userAgent: navigator.userAgent, secureContext: isSecureContext,",
+        "  requested: {video, audio}, probe: {}, encode: {}, output: {}};",
+        "async function attempt(kind, Encoder, config, feed) {",
+        "  const support = await probe(Encoder, config);",
+        "  report.probe[kind] = support;",
+        "  if (!support.supported) {",
+        "    report.encode[kind] = {status: 'NOT RUN', reason: support.reason};",
+        "    return null;",
+        "  }",
+        "  try {",
+        "    const result = await encode(Encoder, config, feed);",
+        "    const first = result.samples[0], last = result.samples.at(-1);",
+        "    report.encode[kind] = {status: 'PASS', packets: result.samples.length,",
+        "      firstPtsUs: first.pts, lastPtsUs: last.pts, firstDurationUs: first.duration,",
+        "      lastDurationUs: last.duration, decoderConfigBytes: result.description.length};",
+        "    return result;",
+        "  } catch (error) {",
+        "    report.encode[kind] = {status: 'FAIL', reason: String(error)};",
+        "    return null;",
+        "  }",
+        "}",
+        "async function save(name, v, a) {",
+        "  try {",
+        "    const audioEdit = a && await measureAudioEdit(a);",
+        "    const file = mux(v, a, audioEdit);",
+        "    await send(name, file);",
+        "    report.output[name] = {status: 'PASS', bytes: file.size};",
+        "    if (audioEdit) report.output[name].audioEdit = audioEdit;",
+        "    try { report.output[name].player = await playback(name); }",
+        "    catch (error) { report.output[name].player = {status: 'FAIL', reason: String(error)}; }",
+        "    if (a) {",
+        "      try { report.output[name].audioDecode = await decodeSavedAudio(name); }",
+        "      catch (error) { report.output[name].audioDecode = {status: 'FAIL', reason: String(error)}; }",
+        "    }",
+        "  } catch (error) {",
+        "    report.output[name] = {status: 'FAIL', reason: String(error)};",
+        "  }",
+        "}",
+        "",
+        "try {",
+        "  report.browser = await navigator.userAgentData?.getHighEntropyValues(['fullVersionList', 'platformVersion']);",
+        "  const v = await attempt('video', globalThis.VideoEncoder, video, feedVideo);",
+        "  const a = await attempt('audio', globalThis.AudioEncoder, audio, feedAudio);",
+        "  if (v && a) await save('fixture.mp4', v, a);",
+        "  else {",
+        "    const blocked = Object.entries(report.encode).filter(([, result]) => result.status !== 'PASS');",
+        "    report.output['fixture.mp4'] = {",
+        "      status: blocked.some(([, result]) => result.status === 'FAIL') ? 'FAIL' : 'NOT RUN',",
+        "      reason: blocked.map(([kind, result]) => kind + ': ' + result.reason).join('; '),",
+        "    };",
+        "  }",
+        "  if (v && report.output['fixture.mp4'].status !== 'PASS') await save('h264-only.mp4', v, null);",
+        "} catch (error) {",
+        "  report.error = String(error);",
+        "} finally {",
+        "  const json = JSON.stringify(report, null, 2);",
+        "  document.querySelector('#report').textContent = json;",
+        "  await send('browser.json', json);",
+        "}",
+        "</script>"
+      ],
+      "run.py": [
+        "import argparse",
+        "import http.server",
+        "import json",
+        "import platform",
+        "import subprocess",
+        "import tempfile",
+        "import time",
+        "from pathlib import Path",
+        "from uuid import uuid4",
+        "",
+        "parser = argparse.ArgumentParser()",
+        "parser.add_argument('--chrome', required=True)",
+        "parser.add_argument('--out', required=True, type=Path)",
+        "parser.add_argument('--headful', action='store_true')",
+        "args = parser.parse_args()",
+        "out = args.out.resolve()",
+        "out.mkdir(parents=True)",
+        "source = Path(__file__).with_name('probe.html').read_bytes()",
+        "media_names = {'fixture.mp4', 'h264-only.mp4'}",
+        "",
+        "",
+        "class Loopback(http.server.BaseHTTPRequestHandler):",
+        "    def log_message(self, *_):",
+        "        pass",
+        "",
+        "    def do_GET(self):",
+        "        name = self.path.removeprefix('/')",
+        "        if not name:",
+        "            kind, data = 'text/html; charset=utf-8', source",
+        "        elif name in media_names and (out / name).is_file():",
+        "            kind, data = 'video/mp4', (out / name).read_bytes()",
+        "        else:",
+        "            self.send_error(404)",
+        "            return",
+        "        self.send_response(200)",
+        "        self.send_header('Content-Type', kind)",
+        "        self.send_header('Content-Length', str(len(data)))",
+        "        self.end_headers()",
+        "        self.wfile.write(data)",
+        "",
+        "    def do_POST(self):",
+        "        name = self.path.removeprefix('/')",
+        "        length = int(self.headers.get('Content-Length', '0'))",
+        "        if name not in media_names | {'browser.json'} or not 0 < length <= 32 * 1024 * 1024:",
+        "            self.send_error(400)",
+        "            return",
+        "        try:",
+        "            with (out / name).open('xb') as stream:",
+        "                stream.write(self.rfile.read(length))",
+        "        except FileExistsError:",
+        "            self.send_error(409)",
+        "            return",
+        "        self.send_response(201)",
+        "        self.send_header('Content-Length', '0')",
+        "        self.end_headers()",
+        "",
+        "",
+        "def stop(process):",
+        "    if process.poll() is None:",
+        "        process.terminate()",
+        "        try:",
+        "            process.wait(timeout=8)",
+        "        except subprocess.TimeoutExpired:",
+        "            process.kill()",
+        "            process.wait()",
+        "",
+        "",
+        "with tempfile.TemporaryDirectory(prefix='oep-a6a-chrome-', ignore_cleanup_errors=True) as profile:",
+        "    flags = ['--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check']",
+        "    if not args.headful:",
+        "        flags.append('--headless')",
+        "    with http.server.HTTPServer(('127.0.0.1', 0), Loopback) as server:",
+        "        with (out / 'chrome.log').open('wb') as log:",
+        "            url = f'http://127.0.0.1:{server.server_port}/'",
+        "            command = [args.chrome, *flags, f'--user-data-dir={profile}', url]",
+        "            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)",
+        "            try:",
+        "                server.timeout = 0.5",
+        "                deadline = time.monotonic() + 120",
+        "                while not (out / 'browser.json').is_file():",
+        "                    if process.poll() is not None or time.monotonic() >= deadline:",
+        "                        raise RuntimeError('Browser did not send its report. See chrome.log.')",
+        "                    server.handle_request()",
+        "            finally:",
+        "                stop(process)",
+        "",
+        "report_path = out / 'browser.json'",
+        "report = json.loads(report_path.read_text(encoding='utf-8'))",
+        "report['runId'] = str(uuid4())",
+        "report['host'] = {",
+        "    'platform': platform.platform(), 'architecture': platform.machine(),",
+        "    'osRelease': platform.freedesktop_os_release().get('PRETTY_NAME') if platform.system() == 'Linux'",
+        "        else platform.platform(),",
+        "    'python': platform.python_version(), 'browserFlags': flags,",
+        "}",
+        "report_path.write_text(json.dumps(report, indent=2) + '\\n', encoding='utf-8')",
+        "print(report_path)"
+      ],
+      "verify.py": [
+        "import argparse",
+        "from array import array",
+        "from fractions import Fraction",
+        "from hashlib import sha256",
+        "import json",
+        "import math",
+        "from pathlib import Path",
+        "import struct",
+        "import subprocess",
+        "import sys",
+        "",
+        "parser = argparse.ArgumentParser()",
+        "parser.add_argument('--out', required=True, type=Path)",
+        "output = parser.parse_args().out.resolve()",
+        "browser = json.loads((output / 'browser.json').read_text(encoding='utf-8'))",
+        "WIDTH, HEIGHT, FPS, RATE, SECONDS = 320, 180, 24, 48000, 10",
+        "FRAME_BYTES = WIDTH * HEIGHT * 3 // 2",
+        "FLASHES = [48, 120, 192]",
+        "MARKS = [0, 96000, 240000, 384000, 475904]",
+        "STRIPES = [(32, 128, 128), (96, 90, 160), (144, 170, 85), (208, 128, 128)]",
+        "",
+        "",
+        "commands = []",
+        "",
+        "",
+        "def run(*command):",
+        "    commands.append(list(command))",
+        "    result = subprocess.run(command, cwd=output, capture_output=True, timeout=60)",
+        "    if result.returncode or result.stderr:",
+        "        raise RuntimeError(result.stderr.decode(errors='replace').strip() or",
+        "                           f'{command[0]} exited with {result.returncode}')",
+        "    return result.stdout",
+        "",
+        "",
+        "def status(passed, **measurements):",
+        "    return dict(status='PASS' if passed else 'FAIL', **measurements)",
+        "",
+        "",
+        "def skip(reason):",
+        "    return dict(status='NOT RUN', reason=reason)",
+        "",
+        "",
+        "def ffprobe(name, *options):",
+        "    return json.loads(run('ffprobe', '-v', 'error', *options, '-of', 'json', name))",
+        "",
+        "",
+        "def decode_video(name, seek=False):",
+        "    seek_input = ['-ss', '4'] if seek else []",
+        "    seek_output = ['-ss', '1', '-t', '1'] if seek else []",
+        "    stream = [",
+        "        '-map', '0:v:0', '-pix_fmt', 'yuv420p', '-fps_mode', 'passthrough', '-threads', '1',",
+        "        '-f', 'rawvideo',",
+        "    ]",
+        "    return run('ffmpeg', '-nostdin', '-hide_banner', '-v', 'error', '-xerror', *seek_input,",
+        "               '-threads', '1', '-i', name, *seek_output, *stream, 'pipe:1')",
+        "",
+        "",
+        "def decode_audio(name, window=None):",
+        "    seek = ['-ss', '4', '-copyts'] if window else []",
+        "    trim = ['-af', f'atrim=start_pts={window[0]}:end_pts={window[1]}'] if window else []",
+        "    return run('ffmpeg', '-nostdin', '-hide_banner', '-v', 'error', '-xerror', '-ignore_editlist', '1',",
+        "               *seek, '-threads', '1', '-i', name, '-map', '0:a:0', *trim,",
+        "               '-c:a', 'pcm_f32le', '-f', 'f32le', 'pipe:1')",
+        "",
+        "",
+        "def boxes(data):",
+        "    offset = 0",
+        "    while offset < len(data):",
+        "        size, kind = struct.unpack_from('>I4s', data, offset)",
+        "        header = 8",
+        "        if size == 1:",
+        "            size, = struct.unpack_from('>Q', data, offset + header)",
+        "            header += 8",
+        "        if size == 0:",
+        "            size = len(data) - offset",
+        "        if size < header or offset + size > len(data):",
+        "            raise ValueError(f'Invalid box extent: {kind!r}')",
+        "        yield kind, data[offset + header:offset + size]",
+        "        offset += size",
+        "",
+        "",
+        "def only(children, kind):",
+        "    matches = [payload for key, payload in children if key == kind]",
+        "    if len(matches) != 1:",
+        "        raise ValueError(f'Expected one {kind!r} box')",
+        "    return matches[0]",
+        "",
+        "",
+        "def header_time(payload):",
+        "    if payload[0] == 0:",
+        "        return struct.unpack_from('>II', payload, 12)",
+        "    if payload[0] == 1:",
+        "        return struct.unpack_from('>IQ', payload, 20)",
+        "    raise ValueError('Unknown timing header version')",
+        "",
+        "",
+        "def edit_list(payload):",
+        "    table = only(list(boxes(payload)), b'elst')",
+        "    version, size = struct.unpack_from('>II', table)",
+        "    fields = {0: '>Iihh', 0x01000000: '>Qqhh'}.get(version)",
+        "    if not fields or len(table) != 8 + size * struct.calcsize(fields):",
+        "        raise ValueError('Invalid elst table')",
+        "    return [dict(durationMovieTicks=d, mediaStartTicks=t, rate=[whole, part])",
+        "            for d, t, whole, part in struct.iter_unpack(fields, table[8:])]",
+        "",
+        "",
+        "def inspect_mp4(data):",
+        "    top = list(boxes(memoryview(data)))",
+        "    brands = only(top, b'ftyp')",
+        "    media = only(top, b'mdat')",
+        "    movie = list(boxes(only(top, b'moov')))",
+        "    movie_scale, movie_duration = header_time(only(movie, b'mvhd'))",
+        "    if len(brands) < 8 or not media or not movie_scale:",
+        "        raise ValueError('Missing MP4 brands, media payload or movie timescale')",
+        "    tracks = {}",
+        "    for kind, payload in movie:",
+        "        if kind != b'trak':",
+        "            continue",
+        "        track = list(boxes(payload))",
+        "        media_boxes = list(boxes(only(track, b'mdia')))",
+        "        scale, duration = header_time(only(media_boxes, b'mdhd'))",
+        "        handler = bytes(only(media_boxes, b'hdlr')[8:12]).decode('ascii')",
+        "        if not scale or handler in tracks:",
+        "            raise ValueError('Invalid timescale or duplicate track handler')",
+        "        info = list(boxes(only(media_boxes, b'minf')))",
+        "        table = list(boxes(only(info, b'stbl')))",
+        "        stsd = only(table, b'stsd')",
+        "        descriptions = list(boxes(stsd[8:]))",
+        "        stts = only(table, b'stts')",
+        "        timing = list(struct.iter_unpack('>II', stts[8:]))",
+        "        stsz = only(table, b'stsz')",
+        "        sample_size, sample_count = struct.unpack_from('>II', stsz, 4)",
+        "        if (len(descriptions) != 1 or struct.unpack_from('>I', stsd, 4)[0] != len(descriptions)",
+        "                or not sample_count or any(not count or not delta for count, delta in timing)",
+        "                or struct.unpack_from('>I', stts, 4)[0] != len(timing)",
+        "                or len(stsz) != 12 + (0 if sample_size else 4 * sample_count)",
+        "                or sum(count for count, delta in timing) != sample_count",
+        "                or sum(count * delta for count, delta in timing) != duration):",
+        "            raise ValueError(f'Inconsistent {handler} sample tables')",
+        "        edits = [edit_list(raw) for key, raw in track if key == b'edts']",
+        "        tkhd = only(track, b'tkhd')",
+        "        if tkhd[0] not in (0, 1) or len(edits) > 1:",
+        "            raise ValueError(f'Invalid {handler} track header or edit list')",
+        "        tk_duration, = struct.unpack_from('>I' if tkhd[0] == 0 else '>Q', tkhd, 20 if tkhd[0] == 0 else 28)",
+        "        tracks[handler] = dict(codec=descriptions[0][0].decode('ascii'), mediaTimescale=scale,",
+        "                               mediaDurationTicks=duration, trackDurationMovieTicks=tk_duration,",
+        "                               sampleCount=sample_count, sampleTiming=timing, edits=edits[0] if edits else [])",
+        "    return dict(majorBrand=bytes(brands[:4]).decode('ascii'), movieTimescale=movie_scale,",
+        "                movieDurationTicks=movie_duration, tracks=tracks)",
+        "",
+        "",
+        "def clock(frame, base):",
+        "    return int(frame['pts']) * base",
+        "",
+        "",
+        "def read_checks(name, data):",
+        "    checks = {}",
+        "    streams = ffprobe(name, '-show_streams', '-show_format')",
+        "    packets = ffprobe(name, '-show_packets')['packets']",
+        "    frames = ffprobe(name, '-show_frames')['frames']",
+        "    for kind, value in [('streams', streams), ('packets', packets), ('frames', frames)]:",
+        "        (output / f'{name}.{kind}.json').write_text(json.dumps(value, indent=2) + '\\n', encoding='utf-8')",
+        "    audio_expected = name == 'fixture.mp4'",
+        "    expected = [('video', 'h264', 'avc1')] + ([('audio', 'aac', 'mp4a')] if audio_expected else [])",
+        "    actual = [(s['codec_type'], s['codec_name'], s['codec_tag_string']) for s in streams['streams']]",
+        "    observed = {}",
+        "    for track in streams['streams']:",
+        "        track_packets = [p for p in packets if p['stream_index'] == track['index']]",
+        "        observed[track['codec_type']] = {",
+        "            'startPts': track.get('start_pts'), 'durationTicks': track.get('duration_ts'),",
+        "            'timeBase': track['time_base'], 'profile': track.get('profile'),",
+        "            'packets': len(track_packets),",
+        "            'initialPacketPts': track_packets[0].get('pts') if track_packets else None,",
+        "            'lastPacketPts': track_packets[-1].get('pts') if track_packets else None,",
+        "            'packetSideData': [p['side_data_list'] for p in track_packets if 'side_data_list' in p],",
+        "        }",
+        "    mp4 = inspect_mp4(data)",
+        "    handlers = {'video': 'vide', 'audio': 'soun'}",
+        "    parsed = [(key, track['codec']) for key, track in mp4['tracks'].items()]",
+        "    agreement = actual == expected and parsed == [(handlers[kind], tag) for kind, _, tag in actual]",
+        "    scale = mp4['movieTimescale']",
+        "    duration = Fraction(mp4['movieDurationTicks'], scale)",
+        "    agreement &= duration == Fraction(streams['format']['duration'])",
+        "    if agreement:",
+        "        agreement = all(Fraction(observed[kind]['timeBase']) == Fraction(1, mp4['tracks'][handlers[kind]]['mediaTimescale'])",
+        "                        for kind, _, _ in actual)",
+        "    checks['container'] = status(agreement and 'mp4' in streams['format']['format_name'].split(','),",
+        "                                 streams=actual, formatDurationSeconds=streams['format'].get('duration'),",
+        "                                 tracks=observed, isoBmff=mp4)",
+        "    return streams['streams'], frames, packets, checks, mp4",
+        "",
+        "",
+        "def video_checks(name, v, frames, packets, checks):",
+        "    raw = decode_video(name)",
+        "    base = Fraction(v['time_base'])",
+        "    checks['videoDecode'] = status(",
+        "        v['width'] == WIDTH and v['height'] == HEIGHT and v['pix_fmt'] == 'yuv420p'",
+        "        and len(raw) == FRAME_BYTES * FPS * SECONDS,",
+        "        decodedFrames=len(raw) // FRAME_BYTES, decodedBytes=len(raw), width=v['width'], height=v['height'],",
+        "        pixelFormat=v['pix_fmt'], level=v.get('level'), profile=v.get('profile'),",
+        "    )",
+        "    pts = [clock(frame, base) for frame in frames]",
+        "    expected_pts = [Fraction(i, FPS) for i in range(FPS * SECONDS)]",
+        "    pkt_pts = [clock(packet, base) for packet in packets]",
+        "    pkt_dts = [int(packet['dts']) * base for packet in packets]",
+        "    pkt_durations = [int(packet['duration']) * base for packet in packets]",
+        "    checks['videoPts'] = status(pts == pkt_pts == pkt_dts == expected_pts",
+        "                                and pkt_durations == [Fraction(1, FPS)] * len(expected_pts),",
+        "                                framePtsCount=len(pts), packetPtsCount=len(pkt_pts),",
+        "                                firstPts=str(pts[0]) if pts else None, lastPts=str(pts[-1]) if pts else None,",
+        "                                maxFramePtsErrorSeconds=max((float(abs(a - b)) for a, b in zip(pts, expected_pts)), default=None),",
+        "                                packetDurationSeconds=sorted({str(n) for n in pkt_durations}))",
+        "    flashes, color_error = [], 0",
+        "    first_colors = None",
+        "    for i in range(len(raw) // FRAME_BYTES):",
+        "        start = i * FRAME_BYTES",
+        "        colors = []",
+        "        for x in [40, 120, 200, 280]:",
+        "            y = start + 90 * WIDTH + x",
+        "            u = start + WIDTH * HEIGHT + 45 * (WIDTH // 2) + x // 2",
+        "            colors.append((raw[y], raw[u], raw[u + WIDTH * HEIGHT // 4]))",
+        "        if first_colors is None:",
+        "            first_colors = colors",
+        "        if all(y >= 224 for y, _, _ in colors):",
+        "            flashes.append(i)",
+        "        expected = [(235, 128, 128)] * 4 if i in FLASHES else STRIPES",
+        "        color_error = max(color_error, *(abs(a - b) for c, e in zip(colors, expected) for a, b in zip(c, e)))",
+        "    color = [v.get(key) for key in ('color_range', 'color_space', 'color_transfer', 'color_primaries')]",
+        "    checks['sdrPixels'] = status(color == ['tv', 'bt709', 'bt709', 'bt709'] and color_error <= 6",
+        "                                 and flashes == FLASHES and len(raw) == FRAME_BYTES * FPS * SECONDS,",
+        "                                 colorTags=color, firstFrameYUV=first_colors, maxChannelError=color_error,",
+        "                                 flashFrames=flashes)",
+        "    expected_window = raw[5 * FPS * FRAME_BYTES:6 * FPS * FRAME_BYTES]",
+        "    seek = decode_video(name, seek=True)",
+        "    checks['videoSeek'] = status(len(seek) == FPS * FRAME_BYTES and seek == expected_window,",
+        "                                 seekInputSeconds=4, compareSeconds=[5, 6], comparedFrames=len(seek) // FRAME_BYTES,",
+        "                                 seekSha256=sha256(seek).hexdigest(), linearSha256=sha256(expected_window).hexdigest())",
+        "    return [pts[i] for i in flashes if i < len(pts)]",
+        "",
+        "",
+        "def chirp(index):",
+        "    seconds = index / RATE",
+        "    return 0.52 * math.cos(2 * math.pi * (600 * seconds + 32000 * seconds ** 2))",
+        "",
+        "",
+        "def locate(pcm, marker):",
+        "    # Coarse search plus a local single-sample search. Include both ends of the expected timeline.",
+        "    indices = range(1536, 3072, 12)",
+        "    reference = [chirp(i) for i in indices]",
+        "    energy = sum(x * x for x in reference)",
+        "",
+        "    def score(lag):",
+        "        start = marker + lag",
+        "        if start + indices.start < 0 or start + indices[-1] >= len(pcm):",
+        "            return -1.0",
+        "        sample = [pcm[start + i] for i in indices]",
+        "        power = sum(x * x for x in sample)",
+        "        return sum(a * b for a, b in zip(sample, reference)) / math.sqrt(power * energy) if power else -1.0",
+        "",
+        "    coarse = sorted(range(-6144, 6145, 8), key=score, reverse=True)[:8]",
+        "    offsets = {p for k in coarse for p in range(max(-6144, k - 7), min(6144, k + 7) + 1)}",
+        "    best = max(sorted(offsets), key=score)",
+        "    return marker + best, score(best)",
+        "",
+        "",
+        "def presentation_window(mp4, decoded_samples):",
+        "    track = mp4['tracks']['soun']",
+        "    if len(track['edits']) != 1:",
+        "        raise ValueError('Expected one AAC presentation edit')",
+        "    edit, = track['edits']",
+        "    start = edit['mediaStartTicks']",
+        "    length = Fraction(edit['durationMovieTicks'] * track['mediaTimescale'], mp4['movieTimescale'])",
+        "    if (edit['rate'] != [1, 0] or track['mediaTimescale'] != RATE",
+        "            or length.denominator != 1 or length <= 0 or start < 0 or start + length > decoded_samples):",
+        "        raise ValueError('AAC edit does not select a whole-sample interval within the decoded media')",
+        "    return start, start + int(length)",
+        "",
+        "",
+        "def audio_checks(name, a, mp4, flashes, checks):",
+        "    if a['sample_rate'] != str(RATE) or a['channels'] != 1:",
+        "        checks['audioDecode'] = status(False, reason='Expected 48 kHz mono', rate=a['sample_rate'],",
+        "                                       channels=a['channels'])",
+        "        return",
+        "    raw = decode_audio(name)",
+        "    decoded = array('f', raw)",
+        "    if sys.byteorder != 'little':",
+        "        decoded.byteswap()",
+        "    checks['audioDecode'] = status(bool(decoded) and all(math.isfinite(x) for x in decoded) and a.get('profile') == 'LC',",
+        "                                   rawDecodedSamples=len(decoded), rate=RATE, channels=1, profile=a.get('profile'))",
+        "    if checks['audioDecode']['status'] != 'PASS':",
+        "        return",
+        "    start, end = presentation_window(mp4, len(decoded))",
+        "    pcm = decoded[start:end]",
+        "    options = ('-ignore_editlist', '1', '-select_streams', 'a:0')",
+        "    frames = ffprobe(name, *options, '-show_frames')['frames']",
+        "    packets = ffprobe(name, *options, '-show_packets')['packets']",
+        "    for kind, values in [('frames', frames), ('packets', packets)]:",
+        "        sidecar = output / f'{name}.audio-raw-{kind}.json'",
+        "        sidecar.write_text(json.dumps(values, indent=2) + '\\n', encoding='utf-8')",
+        "    frame_end = 0",
+        "    frame_clock = bool(frames)",
+        "    presented_ranges = []",
+        "    for frame in frames:",
+        "        pts, size = int(frame['pts']), int(frame['nb_samples'])",
+        "        frame_clock &= pts == frame_end and size > 0",
+        "        frame_end = pts + size",
+        "        left, right = max(pts, start), min(frame_end, end)",
+        "        if left < right:",
+        "            presented_ranges.append((left - start, right - start))",
+        "    packet_clock = bool(packets)",
+        "    packet_end = 0",
+        "    durations = set()",
+        "    for packet in packets:",
+        "        pts, dts, duration = (int(packet[key]) for key in ('pts', 'dts', 'duration'))",
+        "        packet_clock &= pts == dts == packet_end and duration == 1024",
+        "        packet_end = pts + duration",
+        "        durations.add(duration)",
+        "    track = mp4['tracks']['soun']",
+        "    played_end = 0",
+        "    presented_clock = bool(presented_ranges)",
+        "    for left, right in presented_ranges:",
+        "        presented_clock &= left == played_end",
+        "        played_end = right",
+        "    first_pts = Fraction(presented_ranges[0][0], RATE) if presented_ranges else None",
+        "    checks['audioPts'] = status(",
+        "        frame_clock and packet_clock and packet_end == frame_end == len(decoded) == track['mediaDurationTicks']",
+        "        and len(packets) == track['sampleCount']",
+        "        and track['trackDurationMovieTicks'] == track['edits'][0]['durationMovieTicks'] == mp4['movieDurationTicks']",
+        "        and presented_clock and played_end == len(pcm) == RATE * SECONDS,",
+        "        firstPtsSeconds=str(first_pts), rawFrameEndSamples=frame_end, rawPacketEndSamples=packet_end,",
+        "        rawPacketCount=len(packets), rawPacketDurationsSamples=sorted(durations),",
+        "        editWindowSamples=[start, end], presentationEndSamples=played_end, presentedDecodedSamples=len(pcm),",
+        "    )",
+        "    found = [locate(pcm, mark) for mark in MARKS]",
+        "    matches = [dict(expectedSample=expected, observedSample=observed, correlation=round(score, 6))",
+        "               for expected, (observed, score) in zip(MARKS, found)]",
+        "    reliable_head = found[0][1] >= 0.90",
+        "    reliable_tail = found[-1][1] >= 0.90",
+        "    head_shift = found[0][0] if reliable_head else None",
+        "    trailing = len(pcm) - found[-1][0] - 4096 if reliable_tail else None",
+        "    tail_shift = found[-1][0] - MARKS[-1] if reliable_tail else None",
+        "    edge_rmse = None",
+        "    if len(pcm) >= 256:",
+        "        head_error = sum((pcm[i] - chirp(i)) ** 2 for i in range(128))",
+        "        tail_error = sum((pcm[-128 + i] - chirp(4096 - 128 + i)) ** 2 for i in range(128))",
+        "        edge_rmse = [round(math.sqrt(err / 128), 6) for err in (head_error, tail_error)]",
+        "    checks['primingPadding'] = status(",
+        "        head_shift == trailing == tail_shift == 0 and len(pcm) == RATE * SECONDS",
+        "        and edge_rmse is not None and max(edge_rmse) <= 0.18,",
+        "        primingSamples=start, paddingSamples=len(decoded) - end, tailShiftSamples=tail_shift,",
+        "        residualHeadSamples=head_shift, residualTailSamples=trailing, edgesRmse=edge_rmse,",
+        "        rawDecodedSamples=len(decoded), presentedDecodedSamples=len(pcm), matches=matches,",
+        "        firstAndLastSample=[pcm[0], pcm[-1]], expectedFirstAndLastSample=[chirp(0), chirp(4095)],",
+        "    )",
+        "    reliable = len(flashes) == 3 and all(score >= 0.90 for _, score in found[1:4])",
+        "    deltas = [float((first_pts + Fraction(point, RATE) - flash) * 1000)",
+        "              for flash, (point, _) in zip(flashes, found[1:4])] if reliable and presented_clock else []",
+        "    checks['avSync'] = status(bool(deltas) and max(map(abs, deltas)) <= 5.0,",
+        "                              flashPtsSeconds=[str(t) for t in flashes], beepSamples=[n for n, _ in found[1:4]],",
+        "                              audioMinusVideoMs=deltas, toleranceMs=5.0)",
+        "    media_window = start + 5 * RATE, start + 6 * RATE",
+        "    seek = decode_audio(name, window=media_window)",
+        "    expected_window = raw[media_window[0] * 4:media_window[1] * 4]",
+        "    checks['audioSeek'] = status(media_window[1] <= end and len(seek) == RATE * 4 and seek == expected_window,",
+        "                                 seekInputSeconds=4, compareSeconds=[5, 6], comparedSamples=len(seek) // 4,",
+        "                                 mediaWindowSamples=list(media_window),",
+        "                                 seekSha256=sha256(seek).hexdigest(), linearSha256=sha256(expected_window).hexdigest())",
+        "",
+        "",
+        "video_rows = ['videoDecode', 'videoPts', 'sdrPixels', 'videoSeek']",
+        "audio_rows = ['audioDecode', 'audioPts', 'primingPadding', 'avSync', 'audioSeek', 'browserAudioDecode']",
+        "all_rows = ['container', *video_rows, *audio_rows, 'browserPlayback', 'sha256Reopen']",
+        "",
+        "",
+        "def verify(name):",
+        "    produced = browser.get('output', {}).get(name)",
+        "    path = output / name",
+        "    if not path.is_file():",
+        "        outcome = produced or skip(browser.get('error', 'No output for this target'))",
+        "        return {'status': outcome['status'] if outcome['status'] != 'PASS' else 'FAIL',",
+        "                'reason': outcome.get('reason', 'MP4 file missing'),",
+        "                'bytes': None, 'sha256': None,",
+        "                'checks': {key: skip(outcome.get('reason', 'MP4 file missing')) for key in all_rows}}",
+        "    data = path.read_bytes()",
+        "    digest = sha256(data).hexdigest()",
+        "    checks = {'browserPlayback': (produced or {}).get('player', skip('Browser playback receipt missing'))}",
+        "    if name == 'fixture.mp4':",
+        "        checks['browserAudioDecode'] = (produced or {}).get('audioDecode', skip('Browser audio decode receipt missing'))",
+        "    failed = None",
+        "    try:",
+        "        streams, frames, packets, parsed, mp4 = read_checks(name, data)",
+        "        checks.update(parsed)",
+        "",
+        "        def timeline(kind):",
+        "            track = next(s for s in streams if s['codec_type'] == kind)",
+        "            return (track, [f for f in frames if f['stream_index'] == track['index']],",
+        "                    [p for p in packets if p['stream_index'] == track['index']])",
+        "",
+        "        flashes = []",
+        "        try:",
+        "            flashes = video_checks(name, *timeline('video'), checks)",
+        "        except (RuntimeError, KeyError, StopIteration, ValueError, subprocess.TimeoutExpired) as error:",
+        "            key = next((key for key in video_rows if key not in checks), video_rows[-1])",
+        "            checks[key] = status(False, reason=str(error) or 'Video stream missing')",
+        "        if name == 'fixture.mp4':",
+        "            try:",
+        "                a = next(s for s in streams if s['codec_type'] == 'audio')",
+        "                audio_checks(name, a, mp4, flashes, checks)",
+        "            except (RuntimeError, KeyError, StopIteration, ValueError, subprocess.TimeoutExpired) as error:",
+        "                key = next(key for key in audio_rows if key not in checks)",
+        "                checks[key] = status(False, reason=str(error) or 'Audio stream missing')",
+        "    except (RuntimeError, KeyError, ValueError, IndexError, struct.error, subprocess.TimeoutExpired) as error:",
+        "        checks['container'] = status(False, reason=str(error))",
+        "        failed = 'Container inspection failed'",
+        "    rehash = sha256(path.read_bytes()).hexdigest()",
+        "    checks['sha256Reopen'] = status(digest == rehash and bool(data), reopenedSha256=rehash)",
+        "    for key in all_rows:",
+        "        if key not in checks:",
+        "            diagnostic = name != 'fixture.mp4' and key in audio_rows",
+        "            reason = 'H.264-only diagnostic' if diagnostic else failed or 'Required upstream measurement failed'",
+        "            checks[key] = skip(reason)",
+        "    outcomes = {checks[key]['status'] for key in all_rows if name == 'fixture.mp4' or key not in audio_rows}",
+        "    result = 'FAIL' if 'FAIL' in outcomes else ('PASS' if outcomes == {'PASS'} else 'NOT RUN')",
+        "    return {'status': result, 'bytes': len(data), 'sha256': digest,",
+        "            'checks': {key: checks[key] for key in all_rows}}",
+        "",
+        "",
+        "tools = {tool: run(tool, '-version').decode().splitlines()[0] for tool in ['ffmpeg', 'ffprobe']}",
+        "report = {'runId': browser.get('runId'), 'tools': tools,",
+        "          'targets': {name: verify(name) for name in ['fixture.mp4', 'h264-only.mp4']},",
+        "          'commands': commands}",
+        "target = output / 'c5.json'",
+        "target.write_text(json.dumps(report, indent=2) + '\\n', encoding='utf-8')",
+        "print(target)"
+      ]
+    }
+  }
+}
