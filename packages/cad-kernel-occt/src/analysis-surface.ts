@@ -131,8 +131,10 @@ class EdgeHeap {
 
 /** The longest an edge from a to b on a face may be (mm). */
 export type EdgeLimit = (face: number, a: Xyz, b: Xyz) => number;
+type NearFn = ((x: number, y: number, z: number) => number) | undefined;
+const bothNear = (a: NearFn, b: NearFn): NearFn => (!a ? b : !b ? a : (x, y, z) => Math.min(a(x, y, z), b(x, y, z)));
 /** The slope a point size grows by beyond its radius (CR5e-2). */
-const nearSlope = 1;
+const nearSlopeOf = () => (globalThis as { SCOUT_SLOPE?: number }).SCOUT_SLOPE || 1;
 /**
  * CR5e-2: the size at a position from `sizing.near` (Infinity far from every point), looked up in
  * a hash of cells as wide as the distance at which the size reaches `cap` (nothing farther counts).
@@ -143,7 +145,7 @@ export function nearSize(
 ): ((x: number, y: number, z: number) => number) | undefined {
   if (!near?.points.length || !(near.sizeMm < cap)) return undefined;
   const { points, radiusMm, sizeMm } = near;
-  const reach = Number.isFinite(cap) ? radiusMm + (cap - sizeMm) / nearSlope : Infinity;
+  const reach = Number.isFinite(cap) ? radiusMm + (cap - sizeMm) / nearSlopeOf() : Infinity;
   const cell = Number.isFinite(reach) ? Math.max(reach, 1e-6) : Infinity;
   const cells = new Map<string, number[]>();
   const keyAt = (i: number, j: number, k: number) => `${i},${j},${k}`;
@@ -164,7 +166,7 @@ export function nearSize(
               y - points[3 * p + 1]!,
               z - points[3 * p + 2]!,
             );
-            best = Math.min(best, sizeMm + nearSlope * Math.max(0, d - radiusMm));
+            best = Math.min(best, sizeMm + nearSlopeOf() * Math.max(0, d - radiusMm));
           }
     return best;
   };
@@ -188,7 +190,7 @@ export function refineSurface(raw: RawSurface, sizing: SurfaceSizing): number {
     !sizing.near?.points.length
   )
     return 0;
-  const near = nearSize(sizing.near, Math.max(sizing.maxEdgeMm, ...(sizing.faces?.values() ?? [])));
+  const near = bothNear(nearSize(sizing.near, Math.max(sizing.maxEdgeMm, ...(sizing.faces?.values() ?? []))), nearSize((sizing as { near2?: SurfaceSizing['near'] }).near2, Math.max(sizing.maxEdgeMm, ...(sizing.faces?.values() ?? []))));
   let splits = 0;
   /** Joined edge → the triangles that use it (two on a closed surface). */
   const users = new Map<number, number[]>();
@@ -1027,14 +1029,14 @@ export function improveSurface(
     for (const [f, a] of area) {
       const size = Math.min(sizing.maxEdgeMm, faces.get(f) ?? Infinity);
       const width = a / (longest.get(f) || Infinity);
-      if (width > 0 && width < size / 2 && curved.has(f)) {
+      if (width > 0 && width < size / 2 && (!(globalThis as { SCOUT_CURVED?: number }).SCOUT_CURVED || curved.has(f))) {
         faces.set(f, Math.min(size, Math.max(width / k, size / 8)));
         process.stderr.write(`SCOUT narrow face ${f} width ${width.toFixed(3)} area ${a.toFixed(1)} longest ${(longest.get(f) ?? 0).toFixed(1)} size ${size} -> ${faces.get(f)!.toFixed(2)}\n`);
       }
     }
     sizing = { ...sizing, faces };
     const narrow = new Set<number>();
-    for (const [f, a] of area) if (curved.has(f) && faces.get(f) !== undefined && a / (longest.get(f) || Infinity) < Math.min(sizing.maxEdgeMm) / 2) narrow.add(f);
+    for (const [f, a] of area) if ((!(globalThis as { SCOUT_CURVED?: number }).SCOUT_CURVED || curved.has(f)) && faces.get(f) !== undefined && a / (longest.get(f) || Infinity) < Math.min(sizing.maxEdgeMm) / 2) narrow.add(f);
     refineSurface(raw, { ...sizing, chainsOf: narrow });
     flipSurface(raw);
     seedSurface(raw, { ...sizing, seedOnly: narrow } as SurfaceSizing);
@@ -1053,7 +1055,7 @@ export function improveSurface(
               pts.push(raw.points[3 * n]!, raw.points[3 * n + 1]!, raw.points[3 * n + 2]!);
             }
         }
-      if (pts.length && !sizing.near) sizing = { ...sizing, near: { points: pts, radiusMm: h, sizeMm: h * (globalThis as { SCOUT_NEAR?: number }).SCOUT_NEAR! } };
+      if (pts.length) sizing = { ...sizing, near2: { points: pts, radiusMm: h, sizeMm: h * (globalThis as { SCOUT_NEAR?: number }).SCOUT_NEAR! } } as SurfaceSizing;
     }
   }
   // CR5e: a shell's faces meshed one by one before the bisection: on a sheet's 3 mm bend 1200 mm
@@ -1099,7 +1101,7 @@ export function improveSurface(
   // Moves and flips may have lengthened edges: the sizes again (the request's contract), then
   // flips and moves that keep every edge within its face's size.
   // Codex on #1018: the point sizes too, at the edge's middle, as the refinement measures them.
-  const near = nearSize(sizing.near, Math.max(sizing.maxEdgeMm, ...(sizing.faces?.values() ?? [])));
+  const near = bothNear(nearSize(sizing.near, Math.max(sizing.maxEdgeMm, ...(sizing.faces?.values() ?? []))), nearSize((sizing as { near2?: SurfaceSizing['near'] }).near2, Math.max(sizing.maxEdgeMm, ...(sizing.faces?.values() ?? []))));
   const sizeOf: EdgeLimit = (f, a, b) =>
     Math.min(
       sizing.maxEdgeMm,

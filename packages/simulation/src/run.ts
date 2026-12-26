@@ -965,7 +965,8 @@ export async function runStudy(
     }
     const focus = refinePeak ? levels.at(-1)?.trace : undefined;
     const faceSizes = levelFaceSizes(localFaces, settings);
-    if (focus && !conditioned && peakFace >= 0 && !faceSizes.some((s) => s.face === peakFace))
+    const scoutPoint = !!(globalThis as { SCOUT_PEAKPOINT?: number }).SCOUT_PEAKPOINT && !!focus;
+    if (!scoutPoint && focus && !conditioned && peakFace >= 0 && !faceSizes.some((s) => s.face === peakFace))
       faceSizes.push({
         face: peakFace,
         maxEdgeMm: peakFaceSize(settings, focus[3]!, judgement),
@@ -978,6 +979,15 @@ export async function runStudy(
       minEdgeMm: settings.minSize,
       faceSizes,
       preparation,
+      ...(scoutPoint
+        ? {
+            pointSizes: {
+              points: [focus![0]!, focus![1]!, focus![2]!],
+              radiusMm: (globalThis as { SCOUT_PEAKPOINT?: number }).SCOUT_PEAKPOINT! * focus![3]!,
+              maxEdgeMm: peakFaceSize(settings, focus![3]!, judgement),
+            },
+          }
+        : {}),
     };
     const seededRequest = { ...surfaceRequest, seedFaces: true, angularDeflectionRad: 1.3 };
     const result = await env.surface(cad, seedImported ? seededRequest : surfaceRequest);
