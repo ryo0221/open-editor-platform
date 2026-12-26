@@ -47,7 +47,7 @@ const dependenciesOf = (text) => {
 const counting = [
   {
     ...qualityRules[0],
-    files: ['**/*.{ts,tsx}'],
+    files: ['**/*.{ts,tsx,mjs}'],
     rules: {
       'quality/complexity-20': ['error', 0],
       'quality/function-100-lines': ['error', { max: large.lines, IIFEs: true }],
@@ -63,7 +63,7 @@ const counting = [
 async function figures(root, texts) {
   const files = [...texts];
   const product = new Map(
-    files.filter(([file]) => /\.tsx?$/.test(file) && kindOf(file) === 'product'),
+    files.filter(([file]) => /\.(tsx?|mjs)$/.test(file) && kindOf(file) === 'product'),
   );
   const found = Map.groupBy(await findingsOf(root, product, counting), ({ rule }) => rule);
   const complexities = (found.get('quality/complexity-20') ?? []).map(({ message }) =>

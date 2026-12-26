@@ -109,7 +109,7 @@ test('the configuration of `npm run lint` checks product, test and tool code by 
     return Object.keys(rules).filter((name) => /^quality\/|^max-lines$/.test(name));
   };
   const everywhere = ['max-lines', 'quality/suppression'];
-  for (const file of ['packages/a/src/a.tsx', 'apps/a/src/a.ts', 'scripts/quality/moves.mjs'])
+  for (const file of ['packages/a/src/a.tsx', 'apps/a/src/a.mjs', 'scripts/quality/moves.mjs'])
     assert.equal((await rulesOf(file)).length, everywhere.length + 10, file);
   for (const file of ['packages/a/src/a.test.ts', 'tests/e2e/a.spec.ts'])
     assert.deepEqual(

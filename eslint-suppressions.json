@@ -639,6 +639,17 @@
       "count": 2
     }
   },
+  "apps/collaboration-reference/external/server.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    },
+    "quality/complexity-50": {
+      "count": 1
+    },
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
   "apps/collaboration-reference/src/server.ts": {
     "quality/complexity-100": {
       "count": 1
@@ -1245,6 +1256,32 @@
       "count": 1
     }
   },
+  "apps/playground/src/private-video-m2/persistence.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "apps/playground/src/private-video-m2/runtime-entry.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    }
+  },
+  "apps/playground/src/private-video/persistence.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "apps/playground/src/private-video/runtime-entry.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    }
+  },
   "apps/playground/src/reference-host.tsx": {
     "quality/complexity-20": {
       "count": 1
@@ -1508,6 +1545,11 @@
       "count": 1
     }
   },
+  "apps/studio-demo/src/compiler.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    }
+  },
   "apps/studio-demo/src/samples.ts": {
     "quality/function-100-lines": {
       "count": 1
@@ -1586,13 +1628,246 @@
       "count": 1
     }
   },
+  "examples/remote-host/check.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/commit-check.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/check.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/fixture.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    },
+    "quality/function-100-lines": {
+      "count": 2
+    }
+  },
+  "examples/remote-host/edge/mcp-check.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/passkeys/ceremony.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    },
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/passkeys/check.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/publication.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    },
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/stage.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/staging/app-check.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/staging/auth.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/staging/bindings-check.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/staging/bindings.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    },
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
   "examples/remote-host/edge/staging/check.mjs": {
     "max-lines": {
+      "count": 1
+    },
+    "quality/function-100-lines": {
+      "count": 2
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    },
+    "quality/function-400-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/staging/editor-check.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/staging/identity.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    },
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/staging/jobs/cad-browser-check.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/worker-start": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/staging/jobs/cad-host-check.mjs": {
+    "quality/function-100-lines": {
+      "count": 3
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    },
+    "quality/function-400-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/staging/jobs/cad-observations.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/staging/jobs/cad-session-fixture.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/staging/jobs/cad-shape-worker.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    },
+    "quality/silent-catch": {
       "count": 1
     }
   },
   "examples/remote-host/edge/staging/jobs/check.mjs": {
     "max-lines": {
+      "count": 1
+    },
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/staging/jobs/maintenance.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    },
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/staging/jobs/objects.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/staging/jobs/run.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/staging/jobs/testing.mjs": {
+    "quality/silent-catch": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/token-policy.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/write-check.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    },
+    "quality/function-400-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/host-runtime.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    },
+    "quality/complexity-50": {
+      "count": 1
+    },
+    "quality/function-100-lines": {
+      "count": 2
+    },
+    "quality/function-200-lines": {
+      "count": 2
+    },
+    "quality/function-400-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/isolation.mjs": {
+    "quality/function-100-lines": {
+      "count": 2
+    }
+  },
+  "examples/remote-host/oauth-check.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/owner-operations.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/stream.mjs": {
+    "quality/complexity-20": {
       "count": 1
     }
   },
@@ -8493,6 +8768,26 @@
       "count": 1
     }
   },
+  "packages/video-core/experiments/local-codec/aac-timing-check.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    }
+  },
+  "packages/video-core/experiments/local-codec/bridge-lifecycle-check.mjs": {
+    "quality/worker-start": {
+      "count": 1
+    }
+  },
+  "packages/video-core/experiments/local-codec/browser-aac.mjs": {
+    "quality/function-100-lines": {
+      "count": 2
+    }
+  },
+  "packages/video-core/experiments/local-codec/decode-check.mjs": {
+    "quality/worker-start": {
+      "count": 1
+    }
+  },
   "packages/video-core/experiments/pcm-renderer/boundary-browser-run.ts": {
     "quality/suppression": {
       "count": 2
@@ -8504,6 +8799,19 @@
     },
     "quality/suppression": {
       "count": 2
+    }
+  },
+  "packages/video-core/experiments/pcm-renderer/native-aac.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-core/experiments/pcm-wasm-m2-fixture/actual-aac-browser.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
     }
   },
   "packages/video-core/experiments/pcm-wasm-m2-fixture/consumer-ownership.ts": {
@@ -8529,6 +8837,17 @@
       "count": 1
     },
     "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-core/experiments/pcm-wasm-m2-fixture/lifecycle-aac-browser.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    },
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
       "count": 1
     }
   },
@@ -8615,6 +8934,16 @@
   },
   "packages/video-core/src/validation-core.ts": {
     "quality/double-cast": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/experiments/opus-functional/metadata.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/experiments/opus-functional/metrics.mjs": {
+    "quality/complexity-20": {
       "count": 1
     }
   },
@@ -8776,6 +9105,17 @@
       "count": 2
     }
   },
+  "packages/video-metadata/host-animation/product-codec-v3.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    },
+    "quality/silent-catch": {
+      "count": 1
+    }
+  },
   "packages/video-metadata/host-media/browser-check.mjs": {
     "quality/suppression": {
       "count": 1
@@ -8790,6 +9130,29 @@
     },
     "quality/function-100-lines": {
       "count": 2
+    }
+  },
+  "packages/video-metadata/host-media/encoder-timing.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/file-source/encoder-timing-v1.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/file-source/export-v1-check.mjs": {
+    "quality/silent-catch": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/file-source/host-review-v1-run.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
     }
   },
   "packages/video-metadata/host-media/file-source/host-v1.ts": {
@@ -8814,6 +9177,50 @@
       "count": 1
     }
   },
+  "packages/video-metadata/host-media/file-source/inspect-run.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/file-source/output-oracle-v1.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/file-source/playback-v1.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    },
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/file-source/portable-ui-v1-check.mjs": {
+    "quality/silent-catch": {
+      "count": 2
+    }
+  },
+  "packages/video-metadata/host-media/file-source/product-codec-v1.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/file-source/reordered-oracle-v1.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/file-source/session-ui-v1-check.mjs": {
+    "quality/silent-catch": {
+      "count": 1
+    }
+  },
   "packages/video-metadata/host-media/finalize-probe.ts": {
     "quality/suppression": {
       "count": 2
@@ -8823,6 +9230,64 @@
     "quality/complexity-20": {
       "count": 1
     },
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/indexed-media/check-run.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/indexed-media/hierarchy.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/indexed-media/pcm-file.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    },
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    },
+    "quality/silent-catch": {
+      "count": 2
+    }
+  },
+  "packages/video-metadata/host-media/indexed-media/playback.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    },
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/indexed-media/resource-check.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/indexed-media/video-window.mjs": {
+    "quality/function-100-lines": {
+      "count": 2
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/m2/actual-output-oracle.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/m2/capacity-validation-entry.mjs": {
     "quality/function-100-lines": {
       "count": 1
     }
@@ -8842,6 +9307,96 @@
     },
     "quality/silent-catch": {
       "count": 4
+    }
+  },
+  "packages/video-metadata/host-media/m2/mixed-pcm-run.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/m2/mixed-pcm-v2.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/m2/mount-adapter.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/m2/mount-race-entry.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/m2/mount-test-entry.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/m2/play-export-run.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/m2/playback-v2.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    },
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/m2/product-codec-v2.mjs": {
+    "quality/function-100-lines": {
+      "count": 2
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/m2/visual-v2.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/mp4-index.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    },
+    "quality/complexity-50": {
+      "count": 1
+    },
+    "quality/function-100-lines": {
+      "count": 2
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/native-video.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    },
+    "quality/function-100-lines": {
+      "count": 1
+    }
+  },
+  "packages/video-metadata/host-media/product-codec.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
     }
   },
   "packages/video-metadata/host-media/product-entry.ts": {
@@ -8865,9 +9420,22 @@
       "count": 1
     }
   },
+  "packages/video-metadata/host-visual/image-frames.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/silent-catch": {
+      "count": 1
+    }
+  },
   "packages/video-metadata/host-visual/image-source.ts": {
     "quality/complexity-20": {
       "count": 2
+    }
+  },
+  "packages/video-metadata/host-visual/title-frames.mjs": {
+    "quality/function-100-lines": {
+      "count": 1
     }
   },
   "packages/video-metadata/host-visual/title-host.ts": {

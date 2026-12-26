@@ -102,7 +102,7 @@ export const qualityRules = [
     rules: { 'max-lines': ['error', longestFile], ...on(['suppression']) },
   },
   {
-    files: ['{apps,packages,examples,scripts}/**/*.{ts,tsx}', 'scripts/**/*.mjs'],
+    files: [`{apps,packages,examples,scripts}/**/${code}`],
     ignores: [...tests, ...generated],
     rules: {
       ...Object.fromEntries([20, 50, 100].map((n) => [`quality/complexity-${n}`, ['error', n]])),
