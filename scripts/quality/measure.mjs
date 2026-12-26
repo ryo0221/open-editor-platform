@@ -43,12 +43,13 @@ export const functionName = (source, node) =>
 export const lineCount = (text) => text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
 
 /**
- * What one file holds: its lines, its functions (lines and cyclomatic complexity, nested
+ * What one file holds: its lines (their number, and as `rows`), its functions (lines and cyclomatic complexity, nested
  * functions counted on their own) and the places of each pattern, by metric name.
  */
 export function measureFile(path, text) {
-  const result = { lines: lineCount(text), functions: [], types: 0, sites: {} };
-  text.split('\n').forEach((line, index) => {
+  const rows = text.split('\n');
+  const result = { lines: lineCount(text), rows, functions: [], types: 0, sites: {} };
+  rows.forEach((line, index) => {
     if (suppression.test(line)) (result.sites.suppressions ??= []).push(index + 1);
   });
   if (!isTypeScript(path)) return result;

@@ -4,7 +4,13 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { compareBaselines, compareChange, compareTotals, withoutReviewed } from './compare.mjs';
+import {
+  compareBaselines,
+  compareChange,
+  compareTotals,
+  readBaseline,
+  withoutReviewed,
+} from './compare.mjs';
 import { findCycles } from './cycles.mjs';
 import { findDuplicates } from './duplicates.mjs';
 import { changedFiles, linkedFiles, mergeBase, textAt, workingFiles } from './files.mjs';
@@ -52,7 +58,7 @@ export function measureRepository(root) {
     unused,
     limits: {
       ...limits,
-      duplicatePercent: duplicates.percent,
+      duplicatesPer10000: duplicates.per10000,
       copiedFunctionGroups: duplicates.copies.length,
       filesInCycles: members(cycles.files),
       packagesInCycles: members(cycles.packages),
@@ -76,7 +82,7 @@ function measureChange(root, commit, measured) {
 }
 
 const describe = (f) => {
-  if (f.places) return `${f.metric}: +${f.by} (${f.places.join(' ')})`;
+  if (f.by) return `${f.metric}: +${f.by} (${f.file}:${f.lines.join(',')})`;
   const place = f.file
     ? ` ${f.file}${f.line ? `:${f.line}` : ''}${f.name ? ` ${f.name}` : ''}`
     : '';
@@ -85,21 +91,21 @@ const describe = (f) => {
 
 export function check(root, { base = 'origin/main', update = false } = {}) {
   const file = join(root, baselinePath);
-  const baseline = JSON.parse(readFileSync(file, 'utf8'));
+  const { baseline, problems: wrong } = readBaseline(readFileSync(file, 'utf8'));
   const commit = mergeBase(root, base);
   const old = textAt(root, commit, baselinePath);
-  const before = old && JSON.parse(old);
+  const before = old && readBaseline(old).baseline;
   const result = measureRepository(root);
   const totals = compareTotals(result.limits, baseline.limits);
   const { added, problems } = compareBaselines(before, baseline);
   const changes = measureChange(root, commit, result.measured);
   const change = withoutReviewed(compareChange(changes), added, before, baseline);
   // Only ever lower: raising a limit is an edit by hand, with its reviewed entry.
-  if (update && totals.better.length) {
+  if (update && !wrong.length && totals.better.length) {
     for (const { metric, value } of totals.better) baseline.limits[metric] = value;
     writeFileSync(file, `${JSON.stringify(baseline, null, 2)}\n`);
   }
-  return { ...result, commit, changes, totals, change, added, problems };
+  return { ...result, commit, changes, totals, change, added, problems: [...wrong, ...problems] };
 }
 
 function report(result) {

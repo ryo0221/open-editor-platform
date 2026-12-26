@@ -9,7 +9,7 @@ const shortestCopy = 35;
 const isCompared = (path) => isTypeScript(path) && !isTest(path) && !/fixture|example/i.test(path);
 
 /**
- * The share of tokens inside a run of `window` tokens that occurs more than once, and the groups
+ * How many of 10,000 tokens are inside a run of `window` tokens that occurs more than once, and the groups
  * of functions with the same body in different files.
  */
 export function findDuplicates(files) {
@@ -49,7 +49,7 @@ export function findDuplicates(files) {
   }
   const repeated = sources.reduce((sum, s) => sum + s.repeated.reduce((a, b) => a + b, 0), 0);
   const copies = [...bodies.values()].filter((g) => new Set(g.map((f) => f.path)).size > 1);
-  return { percent: total ? Math.round((10000 * repeated) / total) / 100 : 0, copies };
+  return { per10000: total ? Math.round((10000 * repeated) / total) : 0, copies };
 }
 
 /** Marks the windows of `own` met before, here and where they were met first. */

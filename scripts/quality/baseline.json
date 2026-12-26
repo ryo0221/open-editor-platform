@@ -12,7 +12,7 @@
     "workerStarts": 13,
     "testSkips": 567,
     "fixedWaits": 61,
-    "duplicatePercent": 3.26,
+    "duplicatesPer10000": 326,
     "copiedFunctionGroups": 208,
     "filesInCycles": 59,
     "packagesInCycles": 10,

@@ -16,25 +16,25 @@ npm run check:quality -- --json <file>   # 数値を JSON で残す
 検査は 2 つあり、どちらかが悪くなると失敗します。
 
 1. **全体値：** リポジトリ全体の数を、`scripts/quality/baseline.json` に記録した上限と比べます。
-2. **変更箇所：** 変更したファイルの前後を比べます。ほかの変更で全体値に余裕ができていても、この変更で増えた分は見逃しません。変更したファイルの間でコードを移しただけなら、増加とは数えません。
+2. **変更箇所：** 変更したファイルの前後を比べます。ほかの変更で全体値に余裕ができていても、この変更で増えた分は見逃しません。別のファイルで減らしても、この変更で増えた分とは相殺しません。変更したファイルの間で同じコードを移しただけなら、増加とは数えません。
 
-| 指標                                         | 数えるもの                                                           |
-| -------------------------------------------- | -------------------------------------------------------------------- |
-| `largeFiles`                                 | 1,000 行を超えるファイル（TypeScript、`.mjs`、Python）               |
-| `longFunctions`                              | 100 行を超える関数                                                   |
-| `complexFunctions`、`highlyComplexFunctions` | 循環的複雑度が 20、50 を超える関数                                   |
-| `anyTypes`、`doubleCasts`                    | `any`、`as unknown as`                                               |
-| `uncheckedJson`                              | `JSON.parse` の結果を検査せずに型へ当てはめる箇所                    |
-| `silentCatches`                              | 失敗を黙って捨てる `.catch`                                          |
-| `suppressions`                               | `eslint-disable` と `@ts-expect-error` など                          |
-| `workerStarts`                               | `new Worker`                                                         |
-| `testSkips`、`fixedWaits`                    | 飛ばす試験と限定する試験、`waitForTimeout`                           |
-| `duplicatePercent`                           | 60 トークン以上続けて一致する部分の割合（全体値だけ）                |
-| `copiedFunctionGroups`                       | 別々のファイルにある、本体が同じ関数の組（全体値だけ）               |
-| `filesInCycles`、`packagesInCycles`          | 循環する参照に入っているファイルと package（全体値だけ）             |
-| `unusedDependencies`                         | package.json に書いてあるのに、その package のどこにも名前がない依存 |
-| `unusedClasses`                              | 製品コードの文字列に名前がない CSS のクラス                          |
-| `unusedDeclarations`                         | どこからも使われない関数・型・定数（全体値だけ）                     |
+| 指標                                         | 数えるもの                                                                    |
+| -------------------------------------------- | ----------------------------------------------------------------------------- |
+| `largeFiles`                                 | 1,000 行を超えるファイル（TypeScript、`.mjs`、Python）                        |
+| `longFunctions`                              | 100 行を超える関数                                                            |
+| `complexFunctions`、`highlyComplexFunctions` | 循環的複雑度が 20、50 を超える関数                                            |
+| `anyTypes`、`doubleCasts`                    | `any`、`as unknown as`                                                        |
+| `uncheckedJson`                              | `JSON.parse` の結果を検査せずに型へ当てはめる箇所                             |
+| `silentCatches`                              | 失敗を黙って捨てる `.catch`                                                   |
+| `suppressions`                               | `eslint-disable` と `@ts-expect-error` など                                   |
+| `workerStarts`                               | `new Worker`                                                                  |
+| `testSkips`、`fixedWaits`                    | 飛ばす試験と限定する試験、`waitForTimeout`                                    |
+| `duplicatesPer10000`                         | 60 トークン以上続けて一致する部分が、1 万トークンのうちいくつか（全体値だけ） |
+| `copiedFunctionGroups`                       | 別々のファイルにある、本体が同じ関数の組（全体値だけ）                        |
+| `filesInCycles`、`packagesInCycles`          | 循環する参照に入っているファイルと package（全体値だけ）                      |
+| `unusedDependencies`                         | package.json に書いてあるのに、その package のどこにも名前がない依存          |
+| `unusedClasses`                              | 製品コードの文字列に名前がない CSS のクラス                                   |
+| `unusedDeclarations`                         | どこからも使われない関数・型・定数（全体値だけ）                              |
 
 `testSkips` と `fixedWaits` は試験だけ、`largeFiles` と `suppressions` は全体、そのほかは製品コードだけを数えます。変更箇所では、大きさも 1 つずつ調べます。
 
@@ -77,6 +77,8 @@ npm run check:quality -- --json <file>   # 数値を JSON で残す
 ```
 
 - 全体の上限を上げるときは、`limits` の値も同じ `to` に変えます。項目がない引き上げや、上限の削除は失敗します。
+- 上限の値は 0 以上の整数だけです。文字列、`null`、小数、負の数、大きすぎる数があると、検査は失敗します。
+- 全体の数は増えず、あるファイルだけで増えることを認めるときは、`file` を書き、`to` にそのファイルでの数を書きます。
 - ファイルや関数の大きさを認めるときは `file` を、関数ならさらに `name` を書きます。`metric` は `fileLines`、`functionLines`、`complexity` のどれかです。
 - 効くのは、その項目を足した変更の中だけです。マージした後の変更には、改めて項目が要ります。
 

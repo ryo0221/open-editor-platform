@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath, URL } from 'node:url';
 import { changeReport } from '../quality/change-report.mjs';
 import { check } from '../quality/check.mjs';
 import { cyclesOf, findCycles } from '../quality/cycles.mjs';
@@ -12,6 +13,7 @@ import { measureFile, summarize } from '../quality/measure.mjs';
 import { unusedClasses, unusedDependencies } from '../quality/unused-parts.mjs';
 import { unusedDeclarations } from '../quality/unused.mjs';
 
+const checker = fileURLToPath(new URL('../quality/check.mjs', import.meta.url));
 const lines = (count) => '  step();\n'.repeat(count);
 const longFunction = (count, name = 'long') =>
   `export function ${name}() {\n${lines(count - 2)}}\n`;
@@ -42,6 +44,7 @@ function repository(t, files) {
   });
   git('add', '.');
   const run = () => check(root, { base: 'HEAD' });
+  const runTool = () => spawnSync('node', [checker, '--base', 'HEAD'], { cwd: root }).status;
   const commit = () => {
     git('add', '-A');
     git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'x');
@@ -49,7 +52,7 @@ function repository(t, files) {
   commit();
   writeBaseline({ limits: run().limits, reviewed: [] });
   commit();
-  return { root, edit, run, commit, readBaseline, writeBaseline };
+  return { root, edit, run, runTool, commit, baselineFile, readBaseline, writeBaseline };
 }
 const metrics = (list) => list.map((item) => item.metric);
 
@@ -105,7 +108,7 @@ test('finds repeated code, functions copied between files and cycles', () => {
     found.copies.map((group) => group.map((f) => f.name)),
     [['x', 'y']],
   );
-  assert.ok(found.percent > 90 && found.percent < 100);
+  assert.ok(found.per10000 > 9000 && found.per10000 < 10000);
   const graph = { a: ['b'], b: ['c'], c: ['a', 'd'], d: ['e'], e: [] };
   assert.deepEqual(cyclesOf(new Map(Object.entries(graph))), [['a', 'b', 'c']]);
 });
@@ -136,7 +139,7 @@ test('an unchanged tree passes, and a worse total fails', (t) => {
   const result = repo.run();
   assert.deepEqual(metrics(result.totals.worse), ['doubleCasts']);
   assert.deepEqual(result.change, [
-    { metric: 'doubleCasts', by: 1, places: ['packages/a/src/b.ts:1'] },
+    { metric: 'doubleCasts', file: 'packages/a/src/b.ts', was: 0, value: 1, by: 1, lines: [1] },
   ]);
 });
 
@@ -170,6 +173,88 @@ test('moving code between files is no increase; a new or grown large function is
     repo.run().change.map((f) => [f.name, f.value]),
     [['fresh', 101]],
   );
+});
+
+test('what one file improved does not excuse what another made worse', (t) => {
+  const repo = repository(t, {
+    'packages/a/src/b.ts': 'export const size = input() as unknown as number;\n',
+    'packages/a/src/c.ts': 'export const c = 1;\n',
+    'packages/a/src/index.ts': 'export const a = 1;\n',
+  });
+  repo.edit({
+    'packages/a/src/b.ts': 'export const size = Number(input());\n',
+    'packages/a/src/c.ts':
+      'export const c = 1;\nexport const name = read() as unknown as string;\n',
+  });
+  const result = repo.run();
+  assert.deepEqual(result.totals.worse, []);
+  assert.deepEqual(result.change, [
+    { metric: 'doubleCasts', file: 'packages/a/src/c.ts', was: 0, value: 1, by: 1, lines: [2] },
+  ]);
+
+  // Its total does not rise, so the file itself is what a reviewer allows.
+  const allowed = repo.readBaseline();
+  const entry = { metric: 'doubleCasts', file: 'packages/a/src/c.ts', to: 1 };
+  allowed.reviewed.push({ ...entry, reason: 'the kernel has no types', issue: '#1' });
+  repo.writeBaseline(allowed);
+  assert.deepEqual([repo.run().change, repo.run().problems], [[], []]);
+});
+
+test('a place that moved to another file is no increase, once', (t) => {
+  const load = 'function load(text: string) {\n  return JSON.parse(text) as { a: number };\n}\n';
+  const repo = repository(t, {
+    'packages/a/src/index.ts': `export const a = 1;\n${load}export const b = load('');\n`,
+    'packages/a/src/c.ts': 'export const c = 1;\n',
+  });
+  const moved = {
+    'packages/a/src/index.ts': "import { load } from './c';\nexport const b = load('');\n",
+    'packages/a/src/c.ts': `export const c = 1;\nexport ${load}`,
+  };
+  repo.edit(moved);
+  assert.deepEqual(repo.run().change, []);
+  // The same words around another value, and a second copy, are new.
+  const other = 'export const other = JSON.parse(source()) as { a: number };\n';
+  repo.edit({ 'packages/a/src/c.ts': `export const c = 1;\n${other}` });
+  assert.deepEqual(metrics(repo.run().change), ['uncheckedJson']);
+  repo.edit({ ...moved, 'packages/a/src/b.ts': `export ${load}` });
+  assert.deepEqual(metrics(repo.run().change), ['uncheckedJson']);
+  // Where the old file got a new one in return, nothing went away.
+  repo.edit({ 'packages/a/src/b.ts': null, 'packages/a/src/index.ts': other });
+  assert.deepEqual(metrics(repo.run().change), ['uncheckedJson']);
+});
+
+test('a large function is not excused by another one of its name', (t) => {
+  const other = longFunction(300).replaceAll('step', 'other');
+  const repo = repository(t, { 'packages/a/src/index.ts': longFunction(300) });
+  repo.edit({ 'packages/a/src/index.ts': longFunction(10), 'packages/a/src/b.ts': other });
+  assert.deepEqual(
+    repo.run().change.map((f) => [f.metric, f.file, f.was, f.value]),
+    [['functionLines', 'packages/a/src/b.ts', 0, 300]],
+  );
+  // Moved out, with a new one in its place.
+  repo.edit({ 'packages/a/src/index.ts': other, 'packages/a/src/b.ts': longFunction(300) });
+  assert.equal(repo.run().change.length, 1);
+  // Moved under another name, and only a call stays behind.
+  repo.edit({
+    'packages/a/src/index.ts': longFunction(10),
+    'packages/a/src/b.ts': longFunction(300, 'renamed'),
+  });
+  assert.deepEqual(repo.run().change, []);
+});
+
+test('a limit is a whole number from zero up; anything else fails', (t) => {
+  const repo = repository(t, { 'packages/a/src/index.ts': 'export const a = 1;\n' });
+  const good = readFileSync(repo.baselineFile, 'utf8');
+  assert.equal(repo.runTool(), 0);
+  for (const wrong of ['"many"', '"104"', 'null', 'true', '[]', '-1', '1.5', '1e999']) {
+    writeFileSync(repo.baselineFile, good.replace('"doubleCasts":0', `"doubleCasts":${wrong}`));
+    assert.deepEqual(metrics(repo.run().problems), ['doubleCasts'], wrong);
+    assert.equal(repo.runTool(), 1, wrong);
+  }
+  for (const wrong of ['{"reviewed":[]}', '{"limits":[],"reviewed":[]}', '{"limits":{}}', 'null']) {
+    writeFileSync(repo.baselineFile, wrong);
+    assert.ok(repo.run().problems.length > 0, wrong);
+  }
 });
 
 test('a raised limit needs its own reviewed entry, and shows for the review', (t) => {
