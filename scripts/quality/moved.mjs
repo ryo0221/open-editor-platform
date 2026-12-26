@@ -128,13 +128,18 @@ export function movedLines(changes, start) {
   for (const { to, before, after } of changes) {
     if (!(after?.lines > start)) continue;
     const fresh = runsWithout(runsOf(after), runsOf(before));
+    // Each run and each line counts once, whoever else had it too.
+    const taken = new Set();
+    const lines = new Set();
     let count = 0;
     for (const giver of givers) {
-      const lines = new Set();
-      for (const run of fresh)
-        if (giver.gone.get(run.key)?.pop())
-          for (let line = run.first; line <= run.last; line++) lines.add(line);
-      const given = Math.min(lines.size, giver.left);
+      const known = lines.size;
+      for (const run of fresh) {
+        if (taken.has(run) || !giver.gone.get(run.key)?.pop()) continue;
+        taken.add(run);
+        for (let line = run.first; line <= run.last; line++) lines.add(line);
+      }
+      const given = Math.min(lines.size - known, giver.left);
       giver.left -= given;
       count += given;
     }
@@ -167,10 +172,16 @@ export function pairLarge(changes, size, start) {
     for (const now of (after?.functions ?? []).toSorted((a, b) => b[size] - a[size])) {
       if (now[size] <= start) break;
       const rows = rowsOf(after, now);
-      const own = (before?.functions ?? [])
-        .filter((f) => f.name === now.name && !used.has(f))
-        .toSorted((a, b) => b[size] - a[size]);
-      const was = own.find((f) => isKeptIn(rowsOf(before, f), rows)) ?? own[0];
+      const alike = (file) =>
+        (file?.functions ?? []).filter((f) => f.name === now.name && f.scope === now.scope);
+      const own = alike(before);
+      // Rewritten, it is still the same one where no other has its name.
+      const only = now.name !== '(anonymous)' && own.length === 1 && alike(after).length === 1;
+      const was =
+        own
+          .filter((f) => !used.has(f))
+          .toSorted((a, b) => b[size] - a[size])
+          .find((f) => isKeptIn(rowsOf(before, f), rows)) ?? (only ? own[0] : undefined);
       if (was) used.add(was);
       if (was?.[size] > start) pairs.push({ was, now });
       else open.push({ was, now, rows });

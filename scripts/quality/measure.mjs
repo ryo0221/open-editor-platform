@@ -24,7 +24,7 @@ const types = new Set([
 ]);
 const shortCircuits = new Set([S.AmpersandAmpersandToken, S.BarBarToken, S.QuestionQuestionToken]);
 const skips =
-  /^(test|it|describe)\.(skip|only|fixme|todo|fail)$|^(test|it)\.describe\.(skip|only|fixme)$|\.(skipIf|runIf)$/;
+  /^(test|it|describe)(\.\w+)*\.(skip|only|fixme|todo|fails?)(\.\w+)*$|\.(skipIf|runIf)$/;
 const suppression = /(\/\/|\/\*+)\s*(@ts-(ignore|expect-error|nocheck)|eslint-disable)/;
 const emptyResult = /^(\{\s*\}|undefined|null|false|void 0)$/;
 
@@ -40,6 +40,21 @@ export const lineOf = (source, node) =>
   source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
 export const functionName = (source, node) =>
   node.name?.getText(source) ?? node.parent?.name?.getText?.(source) ?? '(anonymous)';
+/** The names of what a function stands in: two classes may both have a `run`. */
+function scopeOf(source, node) {
+  const names = [];
+  for (let at = node.parent; at; at = at.parent)
+    if (
+      ts.isClassLike(at) ||
+      ts.isFunctionLike(at) ||
+      ts.isVariableDeclaration(at) ||
+      ts.isPropertyAssignment(at) ||
+      ts.isPropertyDeclaration(at) ||
+      ts.isModuleDeclaration(at)
+    )
+      names.unshift(functionName(source, at).slice(0, 50));
+  return names.join('.');
+}
 export const lineCount = (text) => text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
 
 /**
@@ -90,7 +105,8 @@ export function measureFile(path, text) {
       const line = lineOf(source, node);
       const end = source.getLineAndCharacterOfPosition(node.end).line + 1;
       const name = functionName(source, node).slice(0, 50);
-      current = { path, name, line, lines: end - line + 1, complexity: 1 };
+      const scope = scopeOf(source, node);
+      current = { path, name, scope, line, lines: end - line + 1, complexity: 1 };
       result.functions.push(current);
     }
     if (types.has(node.kind)) result.types++;
@@ -98,6 +114,8 @@ export function measureFile(path, text) {
     if (current && ts.isBinaryExpression(node) && shortCircuits.has(node.operatorToken.kind))
       current.complexity++;
     if (ts.isCallExpression(node)) visitCall(node);
+    if (test && ts.isTaggedTemplateExpression(node) && skips.test(node.tag.getText(source)))
+      site('testSkips', node);
     if (!test) visitProduct(node);
     ts.forEachChild(node, (child) => visit(child, current));
   };

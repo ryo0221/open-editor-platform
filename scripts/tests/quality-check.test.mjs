@@ -90,6 +90,19 @@ new Worker('w'); load().catch(() => undefined); load().catch((e) => report(e));
     'test.skip(true);\nawait page.waitForTimeout(1);\n',
   );
   assert.deepEqual(spec.sites, { testSkips: [1], fixedWaits: [2] });
+  // Wherever the modifier stands in the chain, once for each test.
+  const chained = measureFile(
+    'packages/a/src/x.test.ts',
+    `it.each([1])('runs', run);
+it.skip.each([1])('a', run);
+it.only.each([1])('b', run);
+describe.concurrent.skip('c', run);
+it.skipIf(slow).each([1])('d', run);
+it.skip.each\`a\n1\`('e', run);
+test.describe.only('f', run);
+`,
+  );
+  assert.deepEqual(chained.sites, { testSkips: [2, 3, 4, 5, 6, 8] });
   const { limits } = summarize(new Map([['packages/a/src/x.ts', product]]));
   assert.equal(limits.doubleCasts, 1);
 });
@@ -252,6 +265,20 @@ test('a large function is not excused by another one of its name', (t) => {
   const inner = repository(t, { 'packages/a/src/index.ts': nested('long') });
   inner.edit({ 'packages/a/src/index.ts': nested('other') });
   assert.deepEqual(inner.run().change, []);
+  // Methods of two classes, and callbacks, share a name and nothing else.
+  const method = (owner, count, step) =>
+    `export class ${owner} {\n run() {\n${lines(count).replaceAll('step', step)} }\n}\n`;
+  const callback = (name, count, step) =>
+    `${name}(() => {\n${lines(count).replaceAll('step', step)}});\n`;
+  for (const [old, now] of [
+    [method('A', 300, 'a'), method('A', 10, 'a') + method('B', 300, 'b')],
+    [method('A', 300, 'a'), method('B', 300, 'b')],
+    [callback('first', 300, 'a'), callback('first', 10, 'a') + callback('second', 300, 'b')],
+  ]) {
+    const file = repository(t, { 'packages/a/src/index.ts': old });
+    file.edit({ 'packages/a/src/index.ts': now });
+    assert.deepEqual(metrics(file.run().change), ['functionLines'], now.slice(0, 40));
+  }
 });
 
 test('a file is not too large for code that moved out of a large one', (t) => {
@@ -270,6 +297,17 @@ test('a file is not too large for code that moved out of a large one', (t) => {
   assert.deepEqual(found(), [['fileLines', 'packages/a/src/b.ts', 0, 1200]]);
   repo.edit({ 'packages/a/src/b.ts': rows('a', 1200), 'packages/a/src/c.ts': rows('a', 1200) });
   assert.deepEqual(found(), [['fileLines', 'packages/a/src/c.ts', 0, 1200]]);
+  // Two copies made into one excuse its lines once.
+  const two = repository(t, {
+    'packages/a/src/index.ts': rows('a', 1200),
+    'packages/a/src/b.ts': rows('a', 1200),
+  });
+  two.edit({
+    'packages/a/src/index.ts': null,
+    'packages/a/src/b.ts': null,
+    'packages/a/src/one.ts': rows('a', 1200) + rows('n', 1500),
+  });
+  assert.deepEqual(metrics(two.run().change), ['fileLines']);
   // Small files put together make a new large one.
   repo.edit({
     'packages/a/src/b.ts': null,
