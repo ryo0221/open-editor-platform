@@ -371,3 +371,21 @@ test('skins another tab wrote for other inputs are never shown beside older rows
   expect(used.length).toBeGreaterThan(0);
   expect(used.every((k) => k.includes('/own/soft'))).toBe(true);
 });
+
+test('independent pair versions require the kernel and no installed model', () => {
+  const pair = {
+    cad: { ...answer.cad, 'cadquery-ocp': '7.8' },
+    solver: answer.solver,
+    programs: answer.programs,
+  };
+  expect(solverVersions(pair, 'pair').programs).toBe(pair.programs);
+  expect(() => solverVersions(pair)).toThrow('版');
+  for (const bad of [
+    answer,
+    { ...pair, model: 'm' },
+    { ...pair, cad: answer.cad },
+    { ...pair, programs: '' },
+    { ...pair, solver: {} },
+  ])
+    expect(() => solverVersions(bad, 'pair')).toThrow('版');
+});

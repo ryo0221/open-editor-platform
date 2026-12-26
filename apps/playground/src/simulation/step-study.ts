@@ -151,6 +151,21 @@ function validBondPeak(p: BondPeak, owners: number[]) {
   );
 }
 
+/** The retained STEP, never a filename or a face number supplied by the user. */
+export function stepConditions(
+  source: Source,
+  doc: SimulationDocument,
+  id: string,
+  before: string,
+) {
+  if (source.hash !== before || source.parts?.length)
+    throw Error('変更前には現在の単一ボディのSTEPを指定してください');
+  const { actions } = prepare(source, doc, id);
+  const material = doc.materials.find((m) => m.id === doc.materialId);
+  if (!material) throw Error('材料未設定');
+  return { placement: source.placement, material, actions };
+}
+
 export async function solveStep(
   source: Source,
   doc: SimulationDocument,

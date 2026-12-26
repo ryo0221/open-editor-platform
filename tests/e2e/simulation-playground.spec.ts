@@ -1,3 +1,4 @@
+import { checkPair } from './step-pair';
 import { checkDeviation } from './step-deviation';
 import { verifyWallAssessment } from './wall-assessment';
 import { offsetStep } from './wall-phase';
@@ -3193,7 +3194,12 @@ for (const row of roundedCases) {
 async function setupEndStudy(
   page: Page,
   dir: string,
-  [name, size, fixed, tip]: (typeof roundedCases)[number],
+  [name, size, fixed, tip]: readonly [
+    string,
+    number,
+    readonly [number, number, number, number],
+    readonly [number, number, number, number],
+  ],
 ) {
   const { cad } = await openRoundedStudy(page, dir!, name);
   const empty = await nativeArtifact(page);
@@ -8438,3 +8444,14 @@ test('STEP directed deviation real kernel', async ({ page }) => {
   await checkDeviation(page, await saveEndStudy(page, doc, empty), dir!);
   expect(errors).toEqual([]);
 });
+
+for (const row of [
+  ['prism', 3, [0, 4, 3, 48], [32, 4, 3, 48]],
+  ['shoulder', 3, [0, 6, 4, 96], [42, 6, 2.5, 60]],
+] as const)
+  test('generic STEP pair ' + row[0], async ({ page }) => {
+    const dir = process.env.CAD_PAIR_DIR;
+    test.skip(!dir, 'generated STEP pairs required');
+    test.setTimeout(300000);
+    await checkPair(page, await setupEndStudy(page, dir!, row), dir!, row[0]);
+  });

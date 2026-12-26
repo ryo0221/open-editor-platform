@@ -1,13 +1,11 @@
 """Local Host entrypoint with bounded inputs and no client-provided paths."""
 
-import base64
 import json
-from pathlib import Path
 import sys
-from tempfile import TemporaryDirectory
 from fractions import Fraction as Q
 
 from step_deviation import assess
+from step_inputs import step_files
 
 
 def study(data):
@@ -35,13 +33,8 @@ def study(data):
     eps, tol = value("accuracyMm"), value("toleranceMm")
     if not 0 < eps <= 1000000 or not 0 <= tol <= 1000000:
         raise ValueError("invalid STEP range")
-    with TemporaryDirectory() as folder:
-        before, after = [
-            Path(folder) / (side + ".step") for side in ("before", "after")
-        ]
-        for path in (before, after):
-            path.write_bytes(base64.b64decode(data[path.stem], validate=True))
-        result = assess(
+    with step_files(data) as (before, after):
+        return assess(
             before,
             after,
             protected=ids,
@@ -50,9 +43,6 @@ def study(data):
             budget=budget,
             display=True,
         )
-        if result["inputs"] != data["inputs"]:
-            raise ValueError("STEP mismatch")
-        return result
 
 
 if __name__ == "__main__":

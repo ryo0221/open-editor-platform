@@ -11,6 +11,7 @@ import numpy as np
 import ngsolve as n
 from netgen.read_gmsh import ReadGmsh
 from step_placement import placement
+from step_inputs import elastic_constants
 from load_cases import read_cases, traction as case_traction, usable_cpus
 from graded import check, digest
 from peak_edges import nearest, singular_edges
@@ -228,12 +229,7 @@ def run(request, root, audit=False):
     h, minimum = request["size"], request["minSize"]
     require(0 < minimum <= h < 1e6, "size")
     material = request["material"]
-    E, nu, rho = (
-        material["youngsModulus"],
-        material["poissonsRatio"],
-        material["density"],
-    )
-    require(0 < E < 1e12 and -1 < nu < 0.5 and 0 < rho < 1e6, "material")
+    E, nu, rho = elastic_constants(material)
     g.initialize()
     g.option.setNumber("General.Terminal", 0)
     g.option.setNumber("General.NumThreads", 1)

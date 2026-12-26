@@ -41,8 +41,16 @@ export interface SimulationRunner {
     data: Record<string, unknown>,
     signal: AbortSignal,
   ) => Promise<unknown>;
+  stepConditions?: (
+    id: string,
+    before: string,
+  ) => {
+    material: import('@editor-platform/simulation-core').SimulationMaterial;
+    placement: NonNullable<NonNullable<import('./run').RunLevel['boundaryAudit']>['placement']>;
+    actions: readonly unknown[];
+  };
   cadControl?: (
-    path: 'deviation' | 'variant' | 'audit' | 'interface' | 'versions',
+    path: 'pair' | 'deviation' | 'variant' | 'audit' | 'interface' | 'versions',
     data: unknown,
     signal: AbortSignal,
   ) => Promise<unknown>;

@@ -336,7 +336,12 @@ export function IndependentPanel({
       </div>
       {runner.cadControl && !job.current && (
         <DeviationPanel
-          key={'deviation-' + JSON.stringify([doc.source, doc.bodies])}
+          key={'deviation-' + JSON.stringify([simulationInputHash(doc), study.id, values])}
+          conditions={
+            runner.stepConditions
+              ? (before) => ({ ...runner.stepConditions!(study.id, before), strength: values })
+              : undefined
+          }
           post={runner.cadControl}
         />
       )}
