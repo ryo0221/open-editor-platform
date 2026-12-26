@@ -23,10 +23,6 @@ export type DrawingSourceRecord =
   | { kind: 'cad'; contentHash: string; content: CadDocument }
   | { kind: 'bim'; contentHash: string; content: BimDocument };
 
-/** Imported geometry: evaluating it needs the asset bytes the drawing keeps beside it. */
-export const drawingImportsGeometry = (content: CadDocument) =>
-  content.assets.some((a) => a.kind === 'source-step' || a.kind === 'normalized-brep');
-
 const assetKey = (kind: string, sha: string) => `${kind} ${sha}`;
 /**
  * The asset refs every kept CAD version the drawing reaches names, by kind and hash: each

@@ -24,13 +24,7 @@ import {
   settingSourceCards,
   isSettingSource,
 } from './setting-source-read';
-export {
-  settingFields,
-  SettingSourceError,
-  settingSourceCards,
-  isSettingSource,
-} from './setting-source-read';
-export type { SettingFieldId } from './setting-source-read';
+export { settingSourceCards } from './setting-source-read';
 
 /** Preserve every existing LO/native-heading identity at the source command boundary. */
 export function guardSettingSourceCommand(

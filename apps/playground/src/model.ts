@@ -48,7 +48,7 @@ import {
 import { isWhiteboard, type WhiteboardContent } from '@editor-platform/whiteboard';
 import { isMindmap, type MindmapContent } from '@editor-platform/mindmap-core';
 import { isDesignWithPaths, type DesignContent } from '@editor-platform/design';
-import { isCadDocument, type CadDocument } from '@editor-platform/cad-core';
+import { type CadDocument } from '@editor-platform/cad-core';
 import { type BimDocument } from '@editor-platform/bim-core';
 import { type PcbDocument } from '@editor-platform/pcb-core';
 import { type SchematicDocument } from '@editor-platform/schematic-core';
@@ -65,7 +65,6 @@ import type { CadResource } from './cad/resources';
 import type { CadPartRecord } from './cad/parts';
 import type { DrawingSourceRecord } from './drawing/sources';
 import type { BimPartRecord } from './character/parts';
-export { isCadDocument };
 import { cadKernel } from './kinds/kernel';
 import { createKindRegistry } from '@editor-platform/artifact-kinds';
 import { officeKinds } from './kinds/office';
@@ -227,7 +226,7 @@ export const kinds = Object.fromEntries(
     .all()
     .map(({ kind, label, icon, description }) => [kind, { label, icon, description }]),
 ) as Record<Kind, { label: string; icon: string; description: string }>;
-export { cadKernel, cadKernels, cadKernelProfile } from './kinds/kernel';
+export { cadKernel, cadKernels } from './kinds/kernel';
 export const creatableKinds = (Object.keys(kinds) as Kind[]).filter(
   // Both 3D domains evaluate with the Host's kernel build.
   (k) => (k !== 'cad' && k !== 'bim' && k !== 'simulation' && k !== 'construction') || !!cadKernel,
@@ -263,7 +262,8 @@ export function makeArtifact(
     annotations: [],
     ...(extras as Partial<StoredArtifact>),
     ...(kind === 'simulation' && source && 'cadResources' in source && source.cadResources
-      ? { cadResources: structuredClone(source.cadResources) } : {}),
+      ? { cadResources: structuredClone(source.cadResources) }
+      : {}),
   };
 }
 export function validContent(kind: string, content: unknown): content is Content {

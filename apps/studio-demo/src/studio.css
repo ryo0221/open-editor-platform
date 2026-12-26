@@ -2,13 +2,6 @@ html,
 body {
   margin: 0;
 }
-.studio-shell {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans JP', sans-serif;
-  font-size: 12px;
-  color: #293a31;
-  min-height: 100dvh;
-  background: #f6f7f3;
-}
 .studio-header {
   height: 68px;
   padding: 0 26px;
@@ -73,77 +66,11 @@ body {
   margin-left: auto;
   white-space: nowrap;
 }
-.studio-private {
-  font-size: 10px;
-  color: #82907c;
-}
 .studio-help {
   border: 1px solid #e0e5dc;
   border-radius: 6px;
   padding: 8px 12px;
   background: #fff;
-}
-.studio-tabs {
-  display: flex;
-  align-items: stretch;
-  gap: 6px;
-  padding: 0 26px;
-  background: #fff;
-  border-bottom: 1px solid #e2e7de;
-  height: 65px;
-  overflow-x: auto;
-}
-.studio-tabs > button {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 12px 22px 13px 15px;
-  min-width: 143px;
-  text-align: left;
-  border-radius: 0;
-  color: #869080;
-}
-.studio-tab-symbol {
-  font-size: 23px;
-  line-height: 1;
-  color: #859480;
-}
-.studio-tabs strong {
-  display: block;
-  font-size: 12px;
-  font-weight: 550;
-  letter-spacing: 0.2px;
-}
-.studio-tabs small {
-  display: block;
-  margin-top: 4px;
-  font-size: 9px;
-  white-space: nowrap;
-  color: #8a9484;
-}
-.studio-tabs > button[aria-selected='true'] {
-  color: #284931;
-  background: linear-gradient(180deg, #fff, #f7faf4);
-}
-.studio-tabs > button[aria-selected='true'] .studio-tab-symbol {
-  color: #395d40;
-}
-.studio-tabs > button > i {
-  position: absolute;
-  bottom: 0;
-  left: 15px;
-  right: 22px;
-  height: 2px;
-  background: #3c6244;
-}
-.studio-tab-note {
-  margin-left: auto;
-  align-self: center;
-  font-size: 9px;
-  letter-spacing: 1.8px;
-  color: #a3aa9c;
-  white-space: nowrap;
 }
 .studio-document-bar {
   min-height: 61px;
@@ -260,10 +187,6 @@ body {
   color: #8a9881;
   font-size: 9px;
   border-top: 1px solid #e4e9de;
-}
-.office-scope {
-  font-size: 9px;
-  color: #9ba391;
 }
 .studio-error {
   padding: 12px 26px;
@@ -398,8 +321,7 @@ body {
   letter-spacing: 1.8px;
   color: #97a18e;
 }
-.studio-modal > label,
-.studio-form-row > label {
+.studio-modal > label {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -415,209 +337,9 @@ body {
   border-color: #dfe6d6;
   color: #3b523c;
 }
-.studio-form-row {
-  display: flex;
-  gap: 16px;
-}
-.studio-form-row > label {
-  flex: 1;
-  min-width: 0;
-  margin: 0 0 14px;
-}
 .studio-modal > .studio-tools {
   justify-content: flex-end;
   margin-top: 26px;
-}
-.studio-tools .studio-delete {
-  color: #ae5f44;
-}
-.studio-help-modal {
-  width: 710px;
-}
-.studio-help-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin: 24px 0;
-}
-.studio-help-grid > button {
-  background: #f3f7ed;
-  border: 1px solid #e2e9d8;
-  border-radius: 9px;
-  text-align: left;
-  padding: 17px;
-}
-.studio-help-grid b {
-  font-size: 13px;
-  font-weight: 500;
-}
-.studio-help-grid p {
-  font-size: 11px;
-  line-height: 1.8;
-  color: #809073;
-  margin-bottom: 0;
-}
-.studio-modal .studio-help-note {
-  font-size: 10px;
-}
-.kanban-intro {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 32px 32px 24px;
-}
-.kanban-intro h2 {
-  font-size: 27px;
-  letter-spacing: -1px;
-  font-weight: 500;
-  margin: 14px 0 10px;
-}
-.kanban-intro p {
-  font-size: 11px;
-  color: #8b9880;
-  margin: 0;
-}
-.kanban-progress {
-  min-width: 170px;
-  padding-right: 10px;
-}
-.kanban-progress > span {
-  font-size: 34px;
-  font-weight: 400;
-  letter-spacing: -1px;
-}
-.kanban-progress small {
-  font-size: 16px;
-  color: #a1ad94;
-}
-.kanban-progress p {
-  margin: 7px 0 12px;
-  font-size: 9px;
-}
-.kanban-progress > div {
-  height: 4px;
-  border-radius: 4px;
-  background: #e5ebdf;
-  width: 160px;
-}
-.kanban-progress i {
-  display: block;
-  height: 4px;
-  border-radius: 4px;
-  background: #8cae81;
-  transition: width 0.25s;
-}
-.kanban-filter {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  padding: 0 32px 24px;
-  font-size: 10px;
-  color: #98a38b;
-}
-.kanban-filter label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid #dfe7d4;
-  background: #fff;
-  padding: 8px 11px;
-  border-radius: 6px;
-}
-.kanban-filter input {
-  border: 0;
-  background: transparent;
-  outline: none !important;
-  padding: 0;
-  width: 190px;
-  font-size: 10px;
-}
-.kanban-filter > button {
-  margin-left: auto;
-  color: #71896a;
-  font-size: 10px;
-}
-.kanban-columns {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(215px, 1fr));
-  gap: 15px;
-  padding: 0 32px 32px;
-  overflow: auto;
-  min-height: calc(100dvh - 392px);
-}
-.kanban-column {
-  background: #edf0e7;
-  border: 1px solid #e6eadf;
-  border-radius: 10px;
-  padding: 15px 11px;
-  min-height: 350px;
-}
-.kanban-column > header {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  padding: 0 5px;
-}
-.kanban-column h3 {
-  font-size: 12px;
-  font-weight: 550;
-  margin: 0;
-}
-.kanban-column header > b {
-  margin-left: auto;
-  font-size: 10px;
-  background: #e2e9d9;
-  padding: 3px 6px;
-  border-radius: 4px;
-  font-weight: 400;
-  color: #89967a;
-}
-.kanban-status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #b7c0ac;
-}
-.doing .kanban-status-dot {
-  background: #cbb87d;
-}
-.done .kanban-status-dot {
-  background: #83ac80;
-}
-.todo .kanban-status-dot {
-  background: #9caebe;
-}
-.kanban-caption {
-  font-size: 9px;
-  color: #a2ad92;
-  padding-left: 19px;
-  margin: 5px 0 18px;
-}
-.kanban-cards {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.kanban-card {
-  background: #fffefb;
-  border: 1px solid #e0e7d6;
-  border-radius: 8px;
-  padding: 14px;
-  box-shadow: 0 3px 8px #3b512304;
-  cursor: grab;
-}
-.kanban-card-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 13px;
-}
-.kanban-card-top > button {
-  color: #a2ad96;
-  padding: 0 4px;
-  font-size: 18px;
-  line-height: 12px;
 }
 .task-tag {
   font-size: 8px;
@@ -638,29 +360,6 @@ body {
   background: #e8eff3;
   color: #849eaa;
 }
-.kanban-card-title {
-  font-size: 12px;
-  text-align: left;
-  line-height: 1.7;
-  padding: 0;
-  color: #4b6140;
-  font-weight: 500;
-  display: block;
-}
-.kanban-card > p {
-  font-size: 10px;
-  line-height: 1.9;
-  color: #98a28c;
-  margin: 10px 0 17px;
-}
-.kanban-card-bottom {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 8px;
-  color: #a2ac94;
-  margin: 0 0 13px;
-}
 .task-avatar {
   border-radius: 50%;
   width: 20px;
@@ -672,37 +371,6 @@ body {
   color: #93a17f;
   font-size: 8px;
 }
-.kanban-card-bottom small {
-  margin-left: auto;
-  font-size: 8px;
-}
-.kanban-card > select {
-  font-size: 9px;
-  padding: 5px 7px;
-  width: 100%;
-  border-color: #e5eadf;
-  color: #89997a;
-  background: #fbfcf8;
-}
-.kanban-add {
-  color: #9caa8d;
-  font-size: 10px;
-  padding: 17px 5px 4px;
-}
-.studio-content > .app-shell,
-.studio-content .app-shell {
-  min-height: calc(100dvh - 133px);
-}
-.studio-content .app-header {
-  height: 50px;
-}
-.studio-content .app-header .brand {
-  display: none;
-}
-.studio-content .app-header .version {
-  border: 0;
-  padding: 0;
-}
 .studio-failure {
   padding: 40px;
 }
@@ -710,28 +378,16 @@ body {
   padding: 10px;
   border: 1px solid #ccc;
 }
-.studio-tabs > button:focus-visible,
-.studio-tools button:focus-visible,
-.kanban-card-title:focus-visible {
+.studio-tools button:focus-visible {
   outline: 2px solid #7b9b6c;
   outline-offset: -3px;
 }
 @media (max-width: 1050px) {
-  .studio-tab-note {
-    display: none;
-  }
   .studio-project {
     display: none;
   }
   .studio-header {
     padding: 0 18px;
-  }
-  .studio-tabs {
-    padding: 0 12px;
-  }
-  .studio-tabs > button {
-    min-width: 130px;
-    padding-right: 12px;
   }
   .studio-document-bar {
     padding: 12px 18px;
@@ -739,24 +395,8 @@ body {
   .studio-hint {
     padding: 9px 18px;
   }
-  .office-scope {
-    display: none;
-  }
   .studio-status {
     padding: 9px 18px;
-  }
-  .kanban-columns {
-    padding: 0 18px 24px;
-  }
-  .kanban-intro {
-    padding: 26px 18px;
-  }
-  .kanban-filter {
-    padding-left: 18px;
-    padding-right: 18px;
-  }
-  .kanban-filter > span {
-    display: none;
   }
 }
 @media (max-width: 700px) {
@@ -771,31 +411,12 @@ body {
     font-size: 9px;
     margin: 0;
   }
-  .studio-private {
-    display: none;
-  }
   .studio-header-right {
     gap: 0;
   }
   .studio-help {
     font-size: 10px;
     padding: 7px 9px;
-  }
-  .studio-tabs {
-    height: 60px;
-    padding: 0 8px;
-    gap: 0;
-  }
-  .studio-tabs > button {
-    min-width: 115px;
-    padding-left: 9px;
-  }
-  .studio-tab-symbol {
-    font-size: 19px;
-  }
-  .studio-tabs > button > i {
-    left: 9px;
-    right: 12px;
   }
   .studio-document-bar {
     gap: 10px;
@@ -839,35 +460,5 @@ body {
   }
   .studio-modal h2 {
     font-size: 21px;
-  }
-  .studio-help-grid {
-    grid-template-columns: 1fr;
-  }
-  .kanban-intro h2 {
-    font-size: 21px;
-    line-height: 1.6;
-  }
-  .kanban-progress {
-    min-width: 80px;
-  }
-  .kanban-progress > div {
-    width: 80px;
-  }
-  .kanban-progress > span {
-    font-size: 27px;
-  }
-  .kanban-intro p {
-    font-size: 10px;
-    line-height: 1.8;
-  }
-  .kanban-columns {
-    grid-template-columns: repeat(4, 245px);
-    gap: 12px;
-  }
-  .kanban-filter {
-    gap: 8px;
-  }
-  .kanban-filter input {
-    width: 150px;
   }
 }

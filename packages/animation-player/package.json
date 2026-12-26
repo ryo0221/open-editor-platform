@@ -14,7 +14,6 @@
   "dependencies": {
     "@editor-platform/animation-core": "*",
     "@editor-platform/artifact-core": "*",
-    "@editor-platform/editor-core": "*",
     "@editor-platform/reuse-core": "*"
   }
 }

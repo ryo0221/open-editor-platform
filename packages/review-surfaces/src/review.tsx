@@ -34,7 +34,6 @@ import { SourceVersionDialog, useRetainedSource } from './review-source';
 import { ReviewInspector, ReviewNavigator, ReviewToolbar } from './review-panels';
 import { CodeScrollbar, ComparisonSourcesDialog, DiffRowView } from './review-diff';
 import './styles.css';
-export { Highlight } from './review-diff';
 export function ReviewSurface({
   content,
   execute,

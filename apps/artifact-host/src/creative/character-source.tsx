@@ -19,7 +19,7 @@ import {
   type CharacterColumnMapping,
 } from './character-source-read';
 export { projectCharacterCards, defaultCharacterColumns } from './character-source-read';
-export type { CharacterColumnMapping, CharacterField } from './character-source-read';
+export type { CharacterColumnMapping } from './character-source-read';
 
 /** Reference-Host seed of the ordinary fiction-novel character-sheet table. */
 export function createCharacterSeed(

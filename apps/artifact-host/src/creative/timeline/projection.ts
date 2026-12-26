@@ -34,7 +34,6 @@ export interface TimelineQuery {
   /** The world shown in the world-time view. Changing it never changes the Story or owners. */
   world?: string;
 }
-export type TimelineRefState = 'resolved' | 'missing' | 'invalid' | 'unreadable';
 /** A resolved exact reference. `unreadable` carries no target information at all. */
 export type TimelineRefView =
   | {

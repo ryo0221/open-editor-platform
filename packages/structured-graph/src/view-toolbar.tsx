@@ -277,25 +277,3 @@ function GraphZoomControls({
     </span>
   );
 }
-
-/** Pan up, Pan down and Fit graph on their own. GraphSurface now shows them in the toolbar group. */
-export function GraphViewControls({
-  setPan,
-  onFit,
-}: {
-  setPan: Dispatch<SetStateAction<Position>>;
-  onFit: () => void;
-}) {
-  const t = useGraphLabels();
-  return (
-    <div className="ep-graph-view-controls">
-      <button aria-label="Pan up" onClick={() => setPan((p) => ({ ...p, y: p.y - 50 }))}>
-        ↑
-      </button>
-      <button aria-label="Pan down" onClick={() => setPan((p) => ({ ...p, y: p.y + 50 }))}>
-        ↓
-      </button>
-      <button onClick={onFit}>{t.fitGraph}</button>
-    </div>
-  );
-}

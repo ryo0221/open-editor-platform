@@ -6,9 +6,7 @@
  */
 import { bimContentHash, isBimDocument, type BimDocument } from '@editor-platform/bim-core';
 import type { ConstructionDocument } from '@editor-platform/construction-core';
-import { newConstructionSchedule as newConstructionScheduleOf } from '@editor-platform/construction/kind';
 import type { StoredArtifact } from '../model';
-import type { BimPartRecord } from '../character/parts';
 
 /** One saved version of a Building Artifact a schedule can plan. */
 export interface ConstructionSourceChoice {
@@ -51,14 +49,6 @@ export function constructionVersionChoices(
     (c) => c.versionId !== doc.source.versionId,
   );
 }
-
-/** Today in the browser's zone (YYYY-MM-DD), the start date of a new schedule. */
-/** A new schedule of the choice, starting today (the Construction schedule kind, KR4). */
-export const newConstructionSchedule: (
-  choice: Pick<ConstructionSourceChoice, 'artifactId' | 'versionId' | 'content'>,
-  name: string,
-  startDate?: string,
-) => { doc: ConstructionDocument; retained: BimPartRecord } = newConstructionScheduleOf;
 
 /** The record with `content` kept as a source (by hash, once), before an edit names it. */
 export function stageConstructionSource<T extends Pick<StoredArtifact, 'constructionSources'>>(

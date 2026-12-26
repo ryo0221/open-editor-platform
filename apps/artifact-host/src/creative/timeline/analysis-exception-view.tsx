@@ -11,7 +11,6 @@ import type { TimelineDiagnostic } from './analysis-semantics';
 import type { TimelineWorkbench } from './workbench';
 import { canonicalJson } from '@editor-platform/artifact-core';
 import { EditForm, Field, type Notice } from './edit';
-export { diagnosticExceptionInput } from './analysis-exceptions';
 export function TimelineExceptionView({
   workbench: w,
   diagnostic,

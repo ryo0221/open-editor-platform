@@ -10,7 +10,6 @@
     "@editor-platform/editor-core": "*",
     "@editor-platform/artifact-core": "*",
     "@editor-platform/animation-core": "*",
-    "@editor-platform/video-core": "*",
     "@editor-platform/video-metadata": "*"
   }
 }

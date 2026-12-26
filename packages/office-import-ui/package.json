@@ -12,7 +12,6 @@
     "@editor-platform/slide-import": "*",
     "@editor-platform/slide": "*",
     "@editor-platform/editor-ui": "*",
-    "@editor-platform/template-ui": "*",
     "@editor-platform/office-adapters": "*",
     "@editor-platform/document-import": "*",
     "@editor-platform/document": "*"

@@ -14,7 +14,6 @@
     "@editor-platform/analysis-core": "*",
     "@editor-platform/estimate-core": "*",
     "@editor-platform/fiction-map": "*",
-    "@editor-platform/geo-core": "*",
     "@editor-platform/geo-inspector": "*",
     "@editor-platform/structured-graph": "*",
     "@editor-platform/animation-core": "*",
