@@ -43,6 +43,8 @@ npm run fonts:fetch
 npm run dev
 ```
 
+開発サーバー（`npm run dev`、`npm run react-ui:dev`、`npm run artifact-host:dev`）と`npm run preview`は`127.0.0.1`だけで待ち受けます。実機のスマートフォンなど別の端末から開くときだけ、`npm run dev -- --host 0.0.0.0`のように明示して公開し、信頼できるネットワークに限ってください。Viteの開発サーバーに届く相手は、そのファイルを読めます。
+
 最初のfont取得にはネットワークが必要です。以降の通常起動には認証、API key、外部AI、製品のbackendは不要です。`fonts:check`が失敗した場合はフォントを準備し、検査を無効化して通さないでください。
 
 Playgroundのdraft/versionはブラウザのIndexedDBに保存されます。ブラウザのデータ削除で失われるため、必要な内容はnative JSONで退避してください。private view state、選択、Undo stackはcontentのバックアップと同じものではありません。

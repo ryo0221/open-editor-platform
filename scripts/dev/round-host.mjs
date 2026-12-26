@@ -14,7 +14,7 @@ const versionScript = fileURLToPath(new URL('../fem-mesher/solver_versions.py', 
 const programs = fileURLToPath(new URL('../fem-mesher/', import.meta.url));
 
 /** What a STEP study is solved with: both Python environments, our programs and the CAD model. */
-async function solverVersions(runSolver, control = true) {
+export async function solverVersions(runSolver = execFile, control = true) {
   const ask = (python) =>
     new Promise((ok, fail) => {
       const child = runSolver(python, [versionScript], { timeout: 20000 }, (err, stdout) => {

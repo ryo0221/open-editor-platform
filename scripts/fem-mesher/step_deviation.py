@@ -108,6 +108,32 @@ def read(path):
     return shape, domains
 
 
+def boundary_data(shape, domains):
+    """Exact STEP-local edge endpoints, never preview triangles or sampled centres."""
+    solids = shape.Solids()
+    if len(solids) != 1 or len(solids[0].Faces()) != len(domains):
+        return None
+    result = {}
+    for face, domain in zip(shape.Faces(), domains, strict=True):
+        if not isinstance(domain, Rectangle) or domain.hole:
+            continue
+        # Area and centre must round-trip exactly for this initial contract.
+        a, b = domain.axes
+        box = domain.box
+        area = (box[a][1] - box[a][0]) * (box[b][1] - box[b][0])
+        signature = [(u + v) / 2 for u, v in box] + [area]
+        if any(Q(float(x)) != x for x in signature):
+            continue
+        result[domain.face] = dict(
+            signature=list(map(float, signature)),
+            normal=face.normalAt().toTuple(),
+            edges=sorted(
+                sorted(v.toTuple() for v in e.Vertices()) for e in face.Edges()
+            ),
+        )
+    return result
+
+
 def assess(before, after, *, protected=(), display=False, **options):
     payloads = {"before": Path(before).read_bytes(), "after": Path(after).read_bytes()}
     if any(type(i) is not int or i < 1 for i in protected) or len(
@@ -143,6 +169,10 @@ def assess(before, after, *, protected=(), display=False, **options):
     result["splineDomains"] = [
         [face.audit() for face in faces if isinstance(face, Spline)] for faces in (x, y)
     ]
+    if protected:
+        result["boundaries"] = dict(
+            before=boundary_data(a, x), after=boundary_data(b, y)
+        )
     pairs = proven_face_pairs(a, b)
     result["identicalPairs"] = [list(pair) for pair in pairs]
     policy = protection(models, protected, set(pairs))

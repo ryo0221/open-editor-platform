@@ -49,7 +49,7 @@ def reports(d):
         missing=run("flat", "partial", [1]),
         ambiguous=run("flat", "overlap", [1]),
         unknown=run("flat", "split", [2]),
-        prism=run("prism.step", "prismAfter.step", [1, 6]),
+        prism=run("prism.step", "prismAfter.step", [1, 2]),
         shoulder=run("shoulder.step", "shoulderAfter.step", [1, 10], tol="1"),
         bossWithin=run("flat", "boss", [], tol="1"),
         allowed=run("flat", "boss", []),

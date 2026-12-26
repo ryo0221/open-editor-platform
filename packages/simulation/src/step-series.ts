@@ -34,6 +34,7 @@ interface SingularEdge {
 }
 /** What one load case answers, on the mesh it shares with the others. */
 interface CaseValues {
+  reactionMoment?: number[];
   residual: number;
   applied: number[];
   appliedMoment: number[];
@@ -185,11 +186,11 @@ const finiteMesh = (r: MeshValues) =>
   !!r.original &&
   !!r.solver &&
   !!r.mesher;
-export const finiteAnswer = (r: StepAnswer): boolean =>
+export const finiteAnswer = (r: StepAnswer, loads: readonly LoadCase[] = stepLoadCases): boolean =>
   finiteMesh(r) &&
   Array.isArray(r.cases) &&
-  r.cases.length === stepLoadCases.length &&
-  r.cases.every((c, i) => c.id === stepLoadCases[i]!.id && finiteCase(c));
+  r.cases.length === loads.length &&
+  r.cases.every((c, i) => c.id === loads[i]!.id && finiteCase(c));
 /** A resultant below what the equilibrium check lets pass is none, as under pure bending. */
 const resultant = (force: number[]) => {
   const size = Math.hypot(...force);
@@ -489,14 +490,18 @@ export interface SeriesStages {
 }
 
 /** What one stage asks of the solver, beside the STEP it is given. */
+export const stepStageSettings = (stage: number) => ({
+  ...stepSeriesGrid[stage]!,
+  displacementOrder: 3,
+  tolerance: 1e-9,
+  iterations: 10000,
+});
+
 export function stageRequest(input: ReturnType<typeof stepControlInput>, stage: number) {
   return {
     material: input.material,
     placement: input.placement,
-    ...stepSeriesGrid[stage]!,
-    displacementOrder: 3,
-    tolerance: 1e-9,
-    iterations: 10000,
+    ...stepStageSettings(stage),
     // The faces of the base study, and every load case on the one it loads.
     actions: input.actions.map((a) =>
       a.kind === 'force' ? casesAction(a.id, a.faces[0]!, stepLoadCases) : a,

@@ -187,7 +187,7 @@ class SplitPerimeterTests(unittest.TestCase):
             root = Path(directory)
             solid_pairs(root)
             for name, protected, kind, distance in (
-                ("prism", [1, 6], "split", "0"),
+                ("prism", [1, 2], "split", "0"),
                 ("shoulder", [1, 10], "same", "1"),
             ):
                 with self.subTest(name=name):
