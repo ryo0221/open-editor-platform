@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./transport": "./src/transport.ts",
     "./preview": "./src/preview.ts",
     "./resources": "./src/resources.ts",
     "./v1": "./src/v1.ts",
