@@ -34,6 +34,7 @@ export function reanalysisDeviation(r: StepDeviation, referenceHash: string, cha
     reason: r.reason,
     regions: r.regions,
     sectionBound: r.sectionBound,
+    trimCover: r.trimCover,
     forward: r.forward,
     reverse: r.reverse,
   };

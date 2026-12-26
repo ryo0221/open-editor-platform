@@ -638,6 +638,13 @@ export function DeviationPanel({
       {report && (
         <section data-testid="deviation-result">
           <strong>{summary(report)}</strong>
+          {report.trimCover && (
+            <p>
+              再構成した全{report.trimCover.pairs.length}面 · 偏差下界（順／逆）
+              {report.trimCover.forward.lowerExactMm} ／ {report.trimCover.reverse.lowerExactMm} mm
+              · 共通上界 {report.trimCover.upperMm} mm。保護面の転送は保留です。
+            </p>
+          )}
           {report.sectionBound && (
             <p>
               再構成した全{report.sectionBound.pairs.length}面の双方向偏差上界{' '}
