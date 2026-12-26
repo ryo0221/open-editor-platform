@@ -1,4 +1,4 @@
-import { signal } from '../../../../video-metadata/experiments/opus-functional/signal.mjs';
+import { signal } from './signal.mjs';
 import { LIMITS, planWindow, renderPcm, sampleSpan } from '../../pcm/render';
 import { time } from '../../time';
 import type { WebmOpusPcm } from '../export';

@@ -1,5 +1,5 @@
 import { expect, describe, it, vi } from 'vitest';
-import contract from '../../../../../docs/asset-port-contract.json';
+import report from './examples.test.json';
 import type {
   AssetLease,
   AssetPort,
@@ -21,8 +21,7 @@ import type {
   RunReservation,
 } from './reference';
 
-const report = contract.sections.find((section) => section.implementationTests)!;
-const examples = new Map(report.cases!.map((entry) => [entry.id, entry]));
+const examples = new Map(report.cases.map((entry) => [entry.id, entry]));
 export const fixture = (id: string) => examples.get(id)!;
 export const smallRequest = fixture('正常・貸出').input.value as LeaseRequest;
 export const largeRequest = fixture('正常・大きい原本の貸出').input.value as LeaseRequest;
@@ -227,7 +226,7 @@ export const reservation = (request: LeaseRequest): RunReservation => ({
 });
 
 export async function retainManifests(catalog: AssetCatalog, asset: AssetRef) {
-  for (const manifest of report.manifestFixtures!.filter(
+  for (const manifest of report.manifestFixtures.filter(
     (item) => item.projectId === asset.projectId,
   )) {
     const records: Record<string, AssetManifest['records'][string]> = {};

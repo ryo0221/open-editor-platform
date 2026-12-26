@@ -80,12 +80,14 @@ def create(directory, name, rate, frames, samples, offset=0):
                      "-c:a", "libopus", "-b:a", "64k"] if webm else [
         "-c:v", "libx264", "-bf", "2", "-color_primaries", "bt709", "-color_trc", "bt709",
         "-colorspace", "bt709", "-c:a", "aac", "-movie_timescale", "7056000",
-        "-movflags", "+faststart+write_colr",
+        "-movflags", "+faststart+write_colr", "-bsf:v", f"setts=pts=PTS:dts=DTS:duration=1/(TB*{FPS})",
     ]
+    # FFmpeg 7 can propagate unknown source tags through trim despite the encoder flags.
+    color = "" if webm else ",setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"
     video_shift = f",setpts=PTS+{offset}/TB" if offset and not webm else ""
     ffmpeg("-y", "-f", "lavfi", "-i", f"testsrc2=size={WIDTH}x{HEIGHT}:rate={FPS}",
            "-f", "lavfi", "-i", pattern, "-filter_complex_threads", "1",
-           "-filter_complex", f"[0:v]trim=end_frame={frames}{video_shift}[v];[1:a]atrim=end_sample={samples}[a]",
+           "-filter_complex", f"[0:v]trim=end_frame={frames}{video_shift}{color}[v];[1:a]atrim=end_sample={samples}[a]",
            "-map", "[v]", "-map", "[a]", "-fps_mode", "passthrough", "-threads", "1", "-g", "6", "-pix_fmt", "yuv420p",
            "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact",
            "-output_ts_offset", str(offset if webm else 0), *video_options, str(path))

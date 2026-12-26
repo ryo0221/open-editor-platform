@@ -21,7 +21,11 @@ const bundle = await build({
   format: 'iife',
   platform: 'browser',
 });
-const browser = await chromium.launch({ channel, args: ['--disable-dev-shm-usage'] });
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
+const browser = await chromium.launch({
+  ...(executablePath ? { executablePath } : { channel }),
+  args: ['--disable-dev-shm-usage'],
+});
 
 try {
   const page = await browser.newPage();

@@ -10,7 +10,7 @@ import {
   runAssetPortConformance,
   signal,
   smallRequest,
-} from '../../../../packages/editor-host/src/asset-port/conformance.test.fixture';
+} from '@editor-platform/editor-host/asset-port/testing';
 import { createPlaygroundAssetHost } from './index';
 import { PlaygroundOriginals } from './originals';
 

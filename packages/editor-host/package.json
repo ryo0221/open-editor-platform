@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./asset-port": "./src/asset-port/index.ts",
     "./asset-port/film": "./src/asset-port/film.ts",
+    "./asset-port/testing": "./src/asset-port/conformance.test.fixture.ts",
     "./asset-port/reference": "./src/asset-port/reference.ts"
   },
   "dependencies": {

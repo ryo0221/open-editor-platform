@@ -4,11 +4,15 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./testing/signal": "./src/webm/verification/signal.mjs",
     ".": "./src/index.ts"
   },
   "dependencies": {
     "@editor-platform/editor-core": "*",
     "@editor-platform/animation-core": "*",
     "@editor-platform/artifact-core": "*"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
   }
 }

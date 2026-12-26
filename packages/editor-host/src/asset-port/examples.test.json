@@ -1,0 +1,1202 @@
+{
+  "cases": [
+    {
+      "id": "正常・貸出",
+      "target": "C1・C3・C4",
+      "given": "予約済み。version-5 の素材 manifest 自身のハッシュと、AS-012 が指す入庫原本の各項目がそれぞれ照合済み。呼出主体には実行の目的・宛先に応じた読取り権限がある。",
+      "input": {
+        "type": "LeaseRequest",
+        "value": {
+          "runId": "run-25",
+          "asset": {
+            "projectId": "film-A",
+            "assetId": "AS-012",
+            "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+            "byteLength": 6,
+            "mediaType": "application/octet-stream",
+            "source": {
+              "artifact": "shot-012-assets",
+              "version": "version-5",
+              "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+              "element": "AS-012"
+            }
+          },
+          "range": {
+            "start": 1,
+            "endExclusive": 6
+          }
+        }
+      },
+      "expected": {
+        "type": "LeaseResult",
+        "value": {
+          "status": "granted",
+          "lease": {
+            "leaseId": "lease-9",
+            "runId": "run-25",
+            "originalId": "original-in-lease-9",
+            "asset": {
+              "projectId": "film-A",
+              "assetId": "AS-012",
+              "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+              "byteLength": 6,
+              "mediaType": "application/octet-stream",
+              "source": {
+                "artifact": "shot-012-assets",
+                "version": "version-5",
+                "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+                "element": "AS-012"
+              }
+            },
+            "range": {
+              "start": 1,
+              "endExclusive": 6
+            },
+            "expiresAt": 1796443260000,
+            "maxReadBytes": 3
+          }
+        }
+      },
+      "resultCriteria": "許可区間、入庫時の原本識別、実行 ID、Host が定めた期限と一回の上限を固定する。"
+    },
+    {
+      "id": "正常・連続読み①",
+      "target": "C4",
+      "given": "正常・貸出の後。原本は ASCII の abcdef。",
+      "input": {
+        "type": "RangeReadRequest",
+        "value": {
+          "runId": "run-25",
+          "leaseId": "lease-9",
+          "originalId": "original-in-lease-9",
+          "range": {
+            "start": 1,
+            "endExclusive": 4
+          }
+        }
+      },
+      "expected": {
+        "type": "RangeReadResult",
+        "value": {
+          "status": "read",
+          "range": {
+            "start": 1,
+            "endExclusive": 4
+          },
+          "bytes": [
+            98,
+            99,
+            100
+          ]
+        }
+      },
+      "resultCriteria": "原本のオフセット 1, 2, 3 の 3 bytes だけを返す。"
+    },
+    {
+      "id": "正常・連続読み②",
+      "target": "C4",
+      "given": "正常・連続読み①の直後。権限と原本をもう一度照合する。",
+      "input": {
+        "type": "RangeReadRequest",
+        "value": {
+          "runId": "run-25",
+          "leaseId": "lease-9",
+          "originalId": "original-in-lease-9",
+          "range": {
+            "start": 4,
+            "endExclusive": 6
+          }
+        }
+      },
+      "expected": {
+        "type": "RangeReadResult",
+        "value": {
+          "status": "read",
+          "range": {
+            "start": 4,
+            "endExclusive": 6
+          },
+          "bytes": [
+            101,
+            102
+          ]
+        }
+      },
+      "resultCriteria": "末尾と一致する終了境界を許す。二回で bcdef が得られる。"
+    },
+    {
+      "id": "正常・大きい原本の貸出",
+      "target": "C4",
+      "given": "GIS のデータセットを想定した 4 GiB 超の合成原本。全バイトがゼロで、入庫時に検証済み。run-26 の closure に固定済み。用途固有の範囲指定はない。",
+      "input": {
+        "type": "LeaseRequest",
+        "value": {
+          "runId": "run-26",
+          "asset": {
+            "projectId": "gis-A",
+            "assetId": "AS-014",
+            "sha256": "5521ceac294c5e831f90c7de21c6385912da4944ecfe7e840868f4d8f335c463",
+            "byteLength": 4294967304,
+            "mediaType": "application/octet-stream",
+            "source": {
+              "artifact": "survey-assets",
+              "version": "version-1",
+              "hash": "90fcd06de59c7e302d869f565684b07aef7cfb78db3566cde802f2814be88de5",
+              "element": "AS-014"
+            }
+          },
+          "range": {
+            "start": 0,
+            "endExclusive": 4294967304
+          }
+        }
+      },
+      "expected": {
+        "type": "LeaseResult",
+        "value": {
+          "status": "granted",
+          "lease": {
+            "leaseId": "lease-10",
+            "runId": "run-26",
+            "originalId": "original-in-lease-10",
+            "asset": {
+              "projectId": "gis-A",
+              "assetId": "AS-014",
+              "sha256": "5521ceac294c5e831f90c7de21c6385912da4944ecfe7e840868f4d8f335c463",
+              "byteLength": 4294967304,
+              "mediaType": "application/octet-stream",
+              "source": {
+                "artifact": "survey-assets",
+                "version": "version-1",
+                "hash": "90fcd06de59c7e302d869f565684b07aef7cfb78db3566cde802f2814be88de5",
+                "element": "AS-014"
+              }
+            },
+            "range": {
+              "start": 0,
+              "endExclusive": 4294967304
+            },
+            "expiresAt": 1796443260000,
+            "maxReadBytes": 4096
+          }
+        }
+      },
+      "resultCriteria": "原本の全長を保持し、貸出で原本の全量を読まない。"
+    },
+    {
+      "id": "正常・大きい原本の末尾",
+      "target": "C4",
+      "given": "正常・大きい原本の貸出の後。変更検知も点検期限超過もない。",
+      "input": {
+        "type": "RangeReadRequest",
+        "value": {
+          "runId": "run-26",
+          "leaseId": "lease-10",
+          "originalId": "original-in-lease-10",
+          "range": {
+            "start": 4294967300,
+            "endExclusive": 4294967304
+          }
+        }
+      },
+      "expected": {
+        "type": "RangeReadResult",
+        "value": {
+          "status": "read",
+          "range": {
+            "start": 4294967300,
+            "endExclusive": 4294967304
+          },
+          "bytes": [
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "resultCriteria": "末尾の 4 bytes だけを読み、32 bit への切り詰めも全量読取りも起きない。"
+    },
+    {
+      "id": "拒否・固定版を照合できない",
+      "target": "C3・C4",
+      "given": "呼出主体に Project の権限がある。指定の固定版の照合が一時的にできない。",
+      "input": {
+        "type": "LeaseRequest",
+        "value": {
+          "runId": "run-25",
+          "asset": {
+            "projectId": "film-A",
+            "assetId": "AS-012",
+            "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+            "byteLength": 6,
+            "mediaType": "application/octet-stream",
+            "source": {
+              "artifact": "shot-012-assets",
+              "version": "version-5",
+              "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+              "element": "AS-012"
+            }
+          },
+          "range": {
+            "start": 1,
+            "endExclusive": 6
+          }
+        }
+      },
+      "expected": {
+        "type": "LeaseResult",
+        "value": {
+          "status": "rejected",
+          "code": "unverifiable"
+        }
+      },
+      "resultCriteria": "最新の版やキャッシュで補わず、貸出を発行しない。"
+    },
+    {
+      "id": "拒否・ハッシュが違う",
+      "target": "C3・C4",
+      "given": "呼出主体は認可済み。変更検知後の全体再照合で、同じ長さの異なる内容を検出した。",
+      "input": {
+        "type": "LeaseRequest",
+        "value": {
+          "runId": "run-25",
+          "asset": {
+            "projectId": "film-A",
+            "assetId": "AS-012",
+            "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+            "byteLength": 6,
+            "mediaType": "application/octet-stream",
+            "source": {
+              "artifact": "shot-012-assets",
+              "version": "version-5",
+              "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+              "element": "AS-012"
+            }
+          },
+          "range": {
+            "start": 1,
+            "endExclusive": 6
+          }
+        }
+      },
+      "expected": {
+        "type": "LeaseResult",
+        "value": {
+          "status": "rejected",
+          "code": "hash-mismatch"
+        }
+      },
+      "resultCriteria": "貸出を発行せず、対象を隔離する。"
+    },
+    {
+      "id": "拒否・メタデータが違う",
+      "target": "C4",
+      "given": "呼出主体は認可済み。manifest の mediaType は application/octet-stream。",
+      "input": {
+        "type": "LeaseRequest",
+        "value": {
+          "runId": "run-25",
+          "asset": {
+            "projectId": "film-A",
+            "assetId": "AS-012",
+            "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+            "byteLength": 6,
+            "mediaType": "video/mp4",
+            "source": {
+              "artifact": "shot-012-assets",
+              "version": "version-5",
+              "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+              "element": "AS-012"
+            }
+          },
+          "range": {
+            "start": 1,
+            "endExclusive": 6
+          }
+        }
+      },
+      "expected": {
+        "type": "LeaseResult",
+        "value": {
+          "status": "rejected",
+          "code": "metadata-mismatch"
+        }
+      },
+      "resultCriteria": "宣言の mediaType を優先して貸し出すことを拒否する。byteLength の不一致でも同じ拒否。"
+    },
+    {
+      "id": "拒否・長さが違う",
+      "target": "C4",
+      "given": "呼出主体は認可済み。manifest と入庫記録の byteLength は 6。",
+      "input": {
+        "type": "LeaseRequest",
+        "value": {
+          "runId": "run-25",
+          "asset": {
+            "projectId": "film-A",
+            "assetId": "AS-012",
+            "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+            "byteLength": 7,
+            "mediaType": "application/octet-stream",
+            "source": {
+              "artifact": "shot-012-assets",
+              "version": "version-5",
+              "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+              "element": "AS-012"
+            }
+          },
+          "range": {
+            "start": 1,
+            "endExclusive": 6
+          }
+        }
+      },
+      "expected": {
+        "type": "LeaseResult",
+        "value": {
+          "status": "rejected",
+          "code": "metadata-mismatch"
+        }
+      },
+      "resultCriteria": "申告長さが原本の長さと違うので貸出を発行しない。"
+    },
+    {
+      "id": "拒否・同じ bytes の別 AS",
+      "target": "C1・C4",
+      "given": "AS-013 は AS-012 と同じ bytes を持つ。呼出主体には AS-012 の閲覧権限だけがある。",
+      "input": {
+        "type": "LeaseRequest",
+        "value": {
+          "runId": "run-25",
+          "asset": {
+            "projectId": "film-A",
+            "assetId": "AS-013",
+            "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+            "byteLength": 6,
+            "mediaType": "application/octet-stream",
+            "source": {
+              "artifact": "shot-012-assets",
+              "version": "version-5",
+              "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+              "element": "AS-013"
+            }
+          },
+          "range": {
+            "start": 1,
+            "endExclusive": 6
+          }
+        }
+      },
+      "expected": {
+        "type": "LeaseResult",
+        "value": {
+          "status": "rejected",
+          "code": "access-denied"
+        }
+      },
+      "resultCriteria": "AS ごとの認可を適用し、ハッシュの一致で貸出を流用しない。"
+    },
+    {
+      "id": "拒否・Project を越えた探索",
+      "target": "C4",
+      "given": "呼出主体は film-B の AS に権限がない。film-B に同じ bytes がある場合と存在しない場合の両方で行う。",
+      "input": {
+        "type": "LeaseRequest",
+        "value": {
+          "runId": "run-25",
+          "asset": {
+            "projectId": "film-B",
+            "assetId": "AS-012",
+            "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+            "byteLength": 6,
+            "mediaType": "application/octet-stream",
+            "source": {
+              "artifact": "shot-012-assets",
+              "version": "version-5",
+              "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+              "element": "AS-012"
+            }
+          },
+          "range": {
+            "start": 1,
+            "endExclusive": 6
+          }
+        }
+      },
+      "expected": {
+        "type": "LeaseResult",
+        "value": {
+          "status": "rejected",
+          "code": "access-denied"
+        }
+      },
+      "resultCriteria": "両方で同じ公開結果になり、bytes・他 Project の所在・重複有無を返さない。"
+    },
+    {
+      "id": "拒否・権限のない主体の範囲読み",
+      "target": "C4・H1c",
+      "given": "正常・貸出の後。貸出を受けた主体とは別の、同じ Project 内の認証済み主体が、同じ実行 ID、貸出 ID、原本識別と有効範囲を指定する。その主体には AS の読取り権限がない。",
+      "input": {
+        "type": "RangeReadRequest",
+        "value": {
+          "runId": "run-25",
+          "leaseId": "lease-9",
+          "originalId": "original-in-lease-9",
+          "range": {
+            "start": 1,
+            "endExclusive": 4
+          }
+        }
+      },
+      "expected": {
+        "type": "RangeReadResult",
+        "value": {
+          "status": "rejected",
+          "code": "access-denied"
+        }
+      },
+      "resultCriteria": "原本を読み出さず、貸出の存在や原本の詳細、bytes を返さない。"
+    },
+    {
+      "id": "拒否・実行をまたいだ貸出の再利用",
+      "target": "C4",
+      "given": "同じ主体が run-26 も実行中。lease-9 は run-25 にだけ発行済み。",
+      "input": {
+        "type": "RangeReadRequest",
+        "value": {
+          "runId": "run-26",
+          "leaseId": "lease-9",
+          "originalId": "original-in-lease-9",
+          "range": {
+            "start": 1,
+            "endExclusive": 4
+          }
+        }
+      },
+      "expected": {
+        "type": "RangeReadResult",
+        "value": {
+          "status": "rejected",
+          "code": "access-denied"
+        }
+      },
+      "resultCriteria": "実行 ID の違う要求に bytes を渡さない。"
+    },
+    {
+      "id": "拒否・範囲外",
+      "target": "C4",
+      "given": "正常・貸出の後。原本は [0,6)、貸出は [1,6)。",
+      "input": {
+        "type": "RangeReadRequest",
+        "value": {
+          "runId": "run-25",
+          "leaseId": "lease-9",
+          "originalId": "original-in-lease-9",
+          "range": {
+            "start": 0,
+            "endExclusive": 3
+          }
+        }
+      },
+      "expected": {
+        "type": "RangeReadResult",
+        "value": {
+          "status": "rejected",
+          "code": "range-out-of-bounds"
+        }
+      },
+      "resultCriteria": "原本の範囲内でも貸出外なら拒否する。切り詰めて返さない。"
+    },
+    {
+      "id": "拒否・原本の末尾を越える",
+      "target": "C4",
+      "given": "正常・貸出の後。終了境界が原本の長さを超える。",
+      "input": {
+        "type": "RangeReadRequest",
+        "value": {
+          "runId": "run-25",
+          "leaseId": "lease-9",
+          "originalId": "original-in-lease-9",
+          "range": {
+            "start": 5,
+            "endExclusive": 7
+          }
+        }
+      },
+      "expected": {
+        "type": "RangeReadResult",
+        "value": {
+          "status": "rejected",
+          "code": "range-out-of-bounds"
+        }
+      },
+      "resultCriteria": "EOF までの短い成功に変えない。"
+    },
+    {
+      "id": "拒否・空範囲",
+      "target": "C4",
+      "given": "正常・貸出の後。開始と終了が同じ。",
+      "input": {
+        "type": "RangeReadRequest",
+        "value": {
+          "runId": "run-25",
+          "leaseId": "lease-9",
+          "originalId": "original-in-lease-9",
+          "range": {
+            "start": 4,
+            "endExclusive": 4
+          }
+        }
+      },
+      "expected": {
+        "type": "RangeReadResult",
+        "value": {
+          "status": "rejected",
+          "code": "range-out-of-bounds"
+        }
+      },
+      "resultCriteria": "空の読取りを成功として返さない。"
+    },
+    {
+      "id": "拒否・一回の上限超過",
+      "target": "C4",
+      "given": "正常・貸出の後。一回の上限は 3 bytes。",
+      "input": {
+        "type": "RangeReadRequest",
+        "value": {
+          "runId": "run-25",
+          "leaseId": "lease-9",
+          "originalId": "original-in-lease-9",
+          "range": {
+            "start": 1,
+            "endExclusive": 5
+          }
+        }
+      },
+      "expected": {
+        "type": "RangeReadResult",
+        "value": {
+          "status": "rejected",
+          "code": "range-out-of-bounds"
+        }
+      },
+      "resultCriteria": "貸出内でも上限を超える読取りを拒否する。"
+    },
+    {
+      "id": "拒否・期限の境界",
+      "target": "C4",
+      "given": "Host の時計が貸出の期限と等しい。",
+      "input": {
+        "type": "RangeReadRequest",
+        "value": {
+          "runId": "run-25",
+          "leaseId": "lease-9",
+          "originalId": "original-in-lease-9",
+          "range": {
+            "start": 1,
+            "endExclusive": 4
+          }
+        }
+      },
+      "expected": {
+        "type": "RangeReadResult",
+        "value": {
+          "status": "rejected",
+          "code": "lease-expired"
+        }
+      },
+      "resultCriteria": "ちょうど期限に達した時点から bytes を渡さない。読取り中に期限に達した場合も同じ。"
+    },
+    {
+      "id": "拒否・取得途中の権限失効",
+      "target": "C4・C7",
+      "given": "正常・連続読み①の後、二回目の読取り開始時には許可があった。Host の取得中に許可が取り消された。",
+      "input": {
+        "type": "RangeReadRequest",
+        "value": {
+          "runId": "run-25",
+          "leaseId": "lease-9",
+          "originalId": "original-in-lease-9",
+          "range": {
+            "start": 4,
+            "endExclusive": 6
+          }
+        }
+      },
+      "expected": {
+        "type": "RangeReadResult",
+        "value": {
+          "status": "rejected",
+          "code": "authorization-revoked"
+        }
+      },
+      "resultCriteria": "取得を中断し、二回目の bytes を返さない。OEP は一回目の bytes を使った処理も中止し、実行を未受入にする。"
+    },
+    {
+      "id": "拒否・原本のすり替わり",
+      "target": "C4",
+      "given": "貸出後に開いた原本のファイル識別子が入庫時と異なる。",
+      "input": {
+        "type": "RangeReadRequest",
+        "value": {
+          "runId": "run-25",
+          "leaseId": "lease-9",
+          "originalId": "original-in-lease-9",
+          "range": {
+            "start": 1,
+            "endExclusive": 4
+          }
+        }
+      },
+      "expected": {
+        "type": "RangeReadResult",
+        "value": {
+          "status": "rejected",
+          "code": "original-mismatch"
+        }
+      },
+      "resultCriteria": "同じパスや宣言ハッシュでも別の実体を渡さず、再照合まで隔離する。"
+    },
+    {
+      "id": "拒否・短い取得を照合できない",
+      "target": "C4",
+      "given": "3 bytes を要求したところ、Host は 2 bytes しか確保できず原因を確定できない。",
+      "input": {
+        "type": "RangeReadRequest",
+        "value": {
+          "runId": "run-25",
+          "leaseId": "lease-9",
+          "originalId": "original-in-lease-9",
+          "range": {
+            "start": 1,
+            "endExclusive": 4
+          }
+        }
+      },
+      "expected": {
+        "type": "RangeReadResult",
+        "value": {
+          "status": "rejected",
+          "code": "unverifiable"
+        }
+      },
+      "resultCriteria": "部分データを捨てて閉じる。"
+    },
+    {
+      "id": "予約前の拒否",
+      "target": "C7",
+      "given": "入力検査で空範囲を検出した。実行の予約はまだない。",
+      "input": {
+        "type": "ByteRange",
+        "value": {
+          "start": 4,
+          "endExclusive": 4
+        }
+      },
+      "expected": {
+        "type": "AdmissionRejection",
+        "value": {
+          "status": "rejected-before-reservation",
+          "code": "range-out-of-bounds"
+        }
+      },
+      "resultCriteria": "実行 ID の発行、保持の貸出、出力、receipt、原本や native の変更をいずれも行わない。"
+    },
+    {
+      "id": "容量予約の拒否",
+      "target": "C4・C7",
+      "given": "6 bytes の入庫を申し込む。組織の物理量の残りは十分だが Project の論理量の残りは 5 bytes。物理量だけ不足する場合も同様。",
+      "input": {
+        "type": "AssetRef",
+        "value": {
+          "projectId": "film-A",
+          "assetId": "AS-012",
+          "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+          "byteLength": 6,
+          "mediaType": "application/octet-stream",
+          "source": {
+            "artifact": "shot-012-assets",
+            "version": "version-5",
+            "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+            "element": "AS-012"
+          }
+        }
+      },
+      "expected": {
+        "type": "AdmissionRejection",
+        "value": {
+          "status": "rejected-before-reservation",
+          "code": "quota-exceeded"
+        }
+      },
+      "resultCriteria": "両方の容量を確保できる場合に限って入庫を開始し、拒否時はどちらの容量も計上しない。"
+    },
+    {
+      "id": "予約後の失効と再送",
+      "target": "C7",
+      "given": "予約後の読取り途中で権限が失効し、未受入の receipt が確定した。最初の実行者は未受入の receipt 全体の開示権限を現在も持ち、同じ入力で再送する。",
+      "input": {
+        "type": "ReceiptReplayRequest",
+        "value": {
+          "runId": "run-25",
+          "inputPin": "input-25"
+        }
+      },
+      "expected": {
+        "type": "ReceiptReplayResult",
+        "value": {
+          "status": "unaccepted",
+          "runId": "run-25",
+          "code": "authorization-revoked"
+        }
+      },
+      "resultCriteria": "最初に確定した未受入の receipt を返し、実行・公開を再開しない。"
+    },
+    {
+      "id": "公開直前の固定版変更",
+      "target": "C7",
+      "given": "bytes の照合と候補コミットの後、受入直前に採用中の版が変更された。",
+      "input": {
+        "type": "RunReservation",
+        "value": {
+          "projectId": "film-A",
+          "runId": "run-25",
+          "target": {
+            "artifact": "film-edit",
+            "version": "version-7",
+            "hash": "5555555555555555555555555555555555555555555555555555555555555555"
+          },
+          "closurePin": "closure-25",
+          "assets": [
+            {
+              "projectId": "film-A",
+              "assetId": "AS-012",
+              "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+              "byteLength": 6,
+              "mediaType": "application/octet-stream",
+              "source": {
+                "artifact": "shot-012-assets",
+                "version": "version-5",
+                "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+                "element": "AS-012"
+              }
+            }
+          ],
+          "actorId": "member-5",
+          "purpose": "export",
+          "destinationId": "preview-review",
+          "recipePin": "recipe-3"
+        }
+      },
+      "expected": {
+        "type": "RunReceipt",
+        "value": {
+          "status": "unaccepted",
+          "runId": "run-25",
+          "code": "version-changed"
+        }
+      },
+      "resultCriteria": "候補の成果物を受入・公開せず、再起動後も未受入のまま扱う。"
+    },
+    {
+      "id": "公開の確定と再送",
+      "target": "C7",
+      "given": "C5 の独立検証が条件を満たし、Host が run-25 と保存した実 bytes に検証 receipt を結び付けた。保存・照合、候補コミット、DB の参照確定、受入・公開の後、最初の実行者が同じ入力で再送する。現在も全項目を開示できる。",
+      "input": {
+        "type": "ReceiptReplayRequest",
+        "value": {
+          "runId": "run-25",
+          "inputPin": "input-25"
+        }
+      },
+      "expected": {
+        "type": "ReceiptReplayResult",
+        "value": {
+          "status": "accepted",
+          "runId": "run-25",
+          "outputSha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+          "outputByteLength": 6
+        }
+      },
+      "resultCriteria": "同じ receipt を返す。二度目の公開や容量計上は発生しない。"
+    },
+    {
+      "id": "拒否・同じ原本を指す別の manifest 版",
+      "target": "C3・C4",
+      "given": "run-25 の closure は version-5 を採用済み。version-4 と version-5 の AS-012 は同じ SHA-256・byteLength・mediaType を持ち、利用条件だけが異なる。呼出主体には version-5 の利用権限がある。",
+      "input": {
+        "type": "LeaseRequest",
+        "value": {
+          "runId": "run-25",
+          "asset": {
+            "projectId": "film-A",
+            "assetId": "AS-012",
+            "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+            "byteLength": 6,
+            "mediaType": "application/octet-stream",
+            "source": {
+              "artifact": "shot-012-assets",
+              "version": "version-4",
+              "hash": "0da8470bad3e8882f456da2d687b87ef6101ee66c11fd4d9455bf60e87b66559",
+              "element": "AS-012"
+            }
+          },
+          "range": {
+            "start": 1,
+            "endExclusive": 6
+          }
+        }
+      },
+      "expected": {
+        "type": "LeaseResult",
+        "value": {
+          "status": "rejected",
+          "code": "invalid-reference"
+        }
+      },
+      "resultCriteria": "version-4 自身の内容ハッシュと原本の照合が成功する場合も、実行に固定した版ではないため貸さない。"
+    },
+    {
+      "id": "拒否・固定版の内容ハッシュが違う",
+      "target": "C3・C4",
+      "given": "version-5 を要求したが、その source.hash には同じ原本を指す version-4 の内容ハッシュを渡した。",
+      "input": {
+        "type": "LeaseRequest",
+        "value": {
+          "runId": "run-25",
+          "asset": {
+            "projectId": "film-A",
+            "assetId": "AS-012",
+            "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+            "byteLength": 6,
+            "mediaType": "application/octet-stream",
+            "source": {
+              "artifact": "shot-012-assets",
+              "version": "version-5",
+              "hash": "0da8470bad3e8882f456da2d687b87ef6101ee66c11fd4d9455bf60e87b66559",
+              "element": "AS-012"
+            }
+          },
+          "range": {
+            "start": 1,
+            "endExclusive": 6
+          }
+        }
+      },
+      "expected": {
+        "type": "LeaseResult",
+        "value": {
+          "status": "rejected",
+          "code": "hash-mismatch"
+        }
+      },
+      "resultCriteria": "解決した version-5 自身と source.hash が不一致なので、原本のメタデータが一致しても貸さない。"
+    },
+    {
+      "id": "拒否・開いた後の差し替え",
+      "target": "C4・H1c",
+      "given": "取得前の照合の後に格納先が同じ長さの別実体に差し替わり、取得後の照合で対応の不一致を検出した。",
+      "input": {
+        "type": "RangeReadRequest",
+        "value": {
+          "runId": "run-25",
+          "leaseId": "lease-9",
+          "originalId": "original-in-lease-9",
+          "range": {
+            "start": 1,
+            "endExclusive": 4
+          }
+        }
+      },
+      "expected": {
+        "type": "RangeReadResult",
+        "value": {
+          "status": "rejected",
+          "code": "original-mismatch"
+        }
+      },
+      "resultCriteria": "取得済みの部分も破棄して bytes を返さず、対象を隔離し、影響する貸出を止める。"
+    },
+    {
+      "id": "拒否・mtime を戻した上書き",
+      "target": "C4・H1c",
+      "given": "書込み制限を破った変更を検知した。inode、長さ、復元された mtime は同じだが、全体の再照合で原本の SHA-256 が異なると判明した。",
+      "input": {
+        "type": "RangeReadRequest",
+        "value": {
+          "runId": "run-25",
+          "leaseId": "lease-9",
+          "originalId": "original-in-lease-9",
+          "range": {
+            "start": 1,
+            "endExclusive": 4
+          }
+        }
+      },
+      "expected": {
+        "type": "RangeReadResult",
+        "value": {
+          "status": "rejected",
+          "code": "hash-mismatch"
+        }
+      },
+      "resultCriteria": "取得済みの部分も破棄して bytes を返さず、対象を隔離し、影響する貸出を止める。"
+    },
+    {
+      "id": "拒否・時間範囲は許可済みで bytes は権限外",
+      "target": "C3・C4",
+      "given": "映像拡張の合成例。原本 PTS の [0,6) の利用は許可済みだが、認可された bytes の区間は [1,6) だけ。",
+      "input": {
+        "type": "FilmLeaseRequest",
+        "value": {
+          "runId": "run-25",
+          "asset": {
+            "projectId": "film-A",
+            "assetId": "AS-012",
+            "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+            "byteLength": 6,
+            "mediaType": "application/octet-stream",
+            "source": {
+              "artifact": "shot-012-assets",
+              "version": "version-5",
+              "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+              "element": "AS-012",
+              "range": {
+                "space": "source-media",
+                "unit": "pts",
+                "start": 0,
+                "end": 6,
+                "timebase": {
+                  "numerator": 1,
+                  "denominator": 24
+                }
+              }
+            }
+          },
+          "range": {
+            "start": 0,
+            "endExclusive": 6
+          }
+        }
+      },
+      "expected": {
+        "type": "LeaseResult",
+        "value": {
+          "status": "rejected",
+          "code": "access-denied"
+        }
+      },
+      "resultCriteria": "見かけ上同じ数値区間でも PTS の許可を bytes の許可に流用せず、貸出を発行しない。"
+    },
+    {
+      "id": "拒否・他 Project の重複で容量上限をすり抜ける入庫",
+      "target": "C4・H1c",
+      "given": "film-A の物理容量枠の残りは 5 bytes、論理量の残りは 6 bytes 以上。film-B に同じ 6 bytes がある場合とない場合で、film-A の状態と申込は同一。",
+      "input": {
+        "type": "AssetRef",
+        "value": {
+          "projectId": "film-A",
+          "assetId": "AS-012",
+          "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+          "byteLength": 6,
+          "mediaType": "application/octet-stream",
+          "source": {
+            "artifact": "shot-012-assets",
+            "version": "version-5",
+            "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+            "element": "AS-012"
+          }
+        }
+      },
+      "expected": {
+        "type": "AdmissionRejection",
+        "value": {
+          "status": "rejected-before-reservation",
+          "code": "quota-exceeded"
+        }
+      },
+      "resultCriteria": "両方で同じ quota-exceeded を返す。予約も入庫も開始せず、拒否前後の表示上の残量と使用量も重複の有無で変わらない。枠に収まる対照試験でも予約額・表示・可否が一致する。"
+    },
+    {
+      "id": "拒否・別の主体による receipt の再送",
+      "target": "C7",
+      "given": "同じ Project の別の認証済み主体が同じ入力で再送する。その主体に receipt の開示権限はない。",
+      "input": {
+        "type": "ReceiptReplayRequest",
+        "value": {
+          "runId": "run-25",
+          "inputPin": "input-25"
+        }
+      },
+      "expected": {
+        "type": "ReceiptReplayResult",
+        "value": {
+          "status": "rejected",
+          "code": "access-denied"
+        }
+      },
+      "resultCriteria": "実行の存在や receipt の内容を明かさない。"
+    },
+    {
+      "id": "再送・権限失効後の状態だけの開示",
+      "target": "C7",
+      "given": "最初の実行者が同じ入力を再送する。出力の開示権限は失効したが、実行 ID と確定状態の開示は許可されている。",
+      "input": {
+        "type": "ReceiptReplayRequest",
+        "value": {
+          "runId": "run-25",
+          "inputPin": "input-25"
+        }
+      },
+      "expected": {
+        "type": "ReceiptReplayResult",
+        "value": {
+          "status": "status-only",
+          "runId": "run-25",
+          "runStatus": "accepted"
+        }
+      },
+      "resultCriteria": "保存した accepted の receipt を変更せず、出力の SHA-256・実長・検証記録は開示しない。"
+    },
+    {
+      "id": "拒否・権限失効後の receipt の再送",
+      "target": "C7",
+      "given": "最初の実行者が同じ入力を再送する。実行の存在・状態を含め開示権限がすべて失効している。",
+      "input": {
+        "type": "ReceiptReplayRequest",
+        "value": {
+          "runId": "run-25",
+          "inputPin": "input-25"
+        }
+      },
+      "expected": {
+        "type": "ReceiptReplayResult",
+        "value": {
+          "status": "rejected",
+          "code": "access-denied"
+        }
+      },
+      "resultCriteria": "保存済みの receipt を変更せず、実行の存在も明かさない。"
+    },
+    {
+      "id": "拒否・同じ実行 ID の異なる入力",
+      "target": "C7",
+      "given": "現在も receipt の全項目と入力の照合結果を開示できる実行者が、同じ実行 ID に異なる宛先を指定して再送する。",
+      "input": {
+        "type": "ReceiptReplayRequest",
+        "value": {
+          "runId": "run-25",
+          "inputPin": "input-25-different-destination"
+        }
+      },
+      "expected": {
+        "type": "ReceiptReplayResult",
+        "value": {
+          "status": "rejected",
+          "code": "run-input-mismatch"
+        }
+      },
+      "resultCriteria": "既存の receipt を返さず、実行・公開を再開せず、保存した入力や receipt も変更しない。"
+    },
+    {
+      "id": "拒否・独立検証の receipt が別出力を指す",
+      "target": "C5・C7",
+      "given": "保存した実 bytes の SHA-256 と、独立検証の receipt に結び付いた出力の SHA-256 が異なる。検証自体は別の出力を合格とした。",
+      "input": {
+        "type": "RunReservation",
+        "value": {
+          "projectId": "film-A",
+          "runId": "run-25",
+          "target": {
+            "artifact": "film-edit",
+            "version": "version-7",
+            "hash": "5555555555555555555555555555555555555555555555555555555555555555"
+          },
+          "closurePin": "closure-25",
+          "assets": [
+            {
+              "projectId": "film-A",
+              "assetId": "AS-012",
+              "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+              "byteLength": 6,
+              "mediaType": "application/octet-stream",
+              "source": {
+                "artifact": "shot-012-assets",
+                "version": "version-5",
+                "hash": "a320b3fb4a4aee185fd2e1d5071cc663e09f6d44e943f0863f8b2d6ff7e30440",
+                "element": "AS-012"
+              }
+            }
+          ],
+          "actorId": "member-5",
+          "purpose": "export",
+          "destinationId": "preview-review",
+          "recipePin": "recipe-3"
+        }
+      },
+      "expected": {
+        "type": "RunReceipt",
+        "value": {
+          "status": "unaccepted",
+          "runId": "run-25",
+          "code": "verification-failed"
+        }
+      },
+      "resultCriteria": "保存した bytes に対する有効な独立検証結果がないので受入・公開しない。検証 receipt が欠落した場合も未受入とする。"
+    }
+  ],
+  "manifestFixtures": [
+    {
+      "projectId": "film-A",
+      "artifact": "shot-012-assets",
+      "version": "version-4",
+      "records": {
+        "AS-012": {
+          "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+          "byteLength": 6,
+          "mediaType": "application/octet-stream",
+          "usage": "preview-and-publication"
+        },
+        "AS-013": {
+          "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+          "byteLength": 6,
+          "mediaType": "application/octet-stream",
+          "usage": "private"
+        }
+      }
+    },
+    {
+      "projectId": "film-A",
+      "artifact": "shot-012-assets",
+      "version": "version-5",
+      "records": {
+        "AS-012": {
+          "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+          "byteLength": 6,
+          "mediaType": "application/octet-stream",
+          "usage": "preview-only"
+        },
+        "AS-013": {
+          "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
+          "byteLength": 6,
+          "mediaType": "application/octet-stream",
+          "usage": "private"
+        }
+      }
+    },
+    {
+      "projectId": "gis-A",
+      "artifact": "survey-assets",
+      "version": "version-1",
+      "records": {
+        "AS-014": {
+          "sha256": "5521ceac294c5e831f90c7de21c6385912da4944ecfe7e840868f4d8f335c463",
+          "byteLength": 4294967304,
+          "mediaType": "application/octet-stream",
+          "usage": "read-only-analysis"
+        }
+      }
+    }
+  ]
+}
