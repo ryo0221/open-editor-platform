@@ -7663,6 +7663,8 @@ test('show the faces each changed dimension moves, and the dimensions of a picke
     await choose(x);
     await shows(x, 'desktop');
   }
+  // The shapes with their marks are shown, not the results: no colour scale beside them.
+  await expect(compare.locator('.design-compare-legend')).toHaveCount(0);
   // More orange for the thickness than for the radius: other faces, not one mark for all.
   const stillThickness = (await marked('b')).orange;
   await choose(expected[0]);
@@ -7672,6 +7674,7 @@ test('show the faces each changed dimension moves, and the dimensions of a picke
   // No dimension chosen: the results are shown again, unmarked.
   await status.getByRole('button', { name: '強調をやめる' }).click();
   await expect(changes.locator('tr[data-focus]')).toHaveCount(0);
+  await expect(compare.locator('.design-compare-legend')).toHaveCount(1);
   for (const side of ['a', 'b'] as const) {
     await expect(pane(side)).toHaveAttribute('data-shown', 'fields');
     await expect(pane(side)).not.toHaveAttribute('data-marked');

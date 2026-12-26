@@ -457,7 +457,7 @@ export function DesignCompare3D({
           </label>
         ))}
       </div>
-      {scalar && range && (
+      {scalar && range && !focusing && (
         <details>
           <summary>断面・透過</summary>
           <ResultViewControls view={settings} surfaceOnly={fields.some((f) => !f?.tets.length)} />
@@ -468,7 +468,8 @@ export function DesignCompare3D({
           2世代の荷重条件が異なるため、形状だけを比べます。
         </p>
       )}
-      {scalar && range ? (
+      {/* While a dimension's faces are marked the shapes are shown, not the results: no scale. */}
+      {scalar && range && !focusing ? (
         <div className="simulation-legend-bar design-compare-legend" data-scalar={scalar.id}>
           <div className="simulation-range">
             <strong>
@@ -508,9 +509,8 @@ export function DesignCompare3D({
           </div>
         </div>
       ) : (
-        mode.id !== 'shape' && (
-          <p className="simulation-note">色で比べられる結果が両方にありません。</p>
-        )
+        mode.id !== 'shape' &&
+        !focusing && <p className="simulation-note">色で比べられる結果が両方にありません。</p>
       )}
     </section>
   );
