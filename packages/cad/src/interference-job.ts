@@ -56,6 +56,7 @@ export type CadInterferenceResponse =
 export function runInterference(request: CadInterferenceRequest): CadInterferenceJobReport {
   const input = {
     doc: request.doc,
+    batched: !request.clearance && !request.coverage,
     lookup: (hash: string) => request.parts[hash],
     meshesOf: (hash: string) => request.meshes[hash],
     ...(request.ownMeshes ? { ownMeshes: request.ownMeshes } : {}),
