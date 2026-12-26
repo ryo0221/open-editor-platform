@@ -27,6 +27,7 @@ import {
   type Selection,
 } from '@editor-platform/editor-core';
 export * from './access';
+export * from './asset-port';
 import type { HostNativeAccess } from './native-access';
 export * from './native-access';
 
