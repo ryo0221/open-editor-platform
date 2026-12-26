@@ -41,23 +41,47 @@ def export_fixture(path, *, rounded=False):
     cq.exporters.export(body, str(path))
 
 
-def export_high(path, *, warped=False, shifted=False):
+def export_high(path, *, warped=False, shifted=False, diagonal=False, max_degree=False):
     # z is proportional to u(1-u)(2u-1)^16 v(1-v); all four edges are planar.
     from OCP.Geom import Geom_BezierSurface
     from OCP.TColgp import TColgp_Array2OfPnt
     from OCP.gp import gp_Pnt
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
 
-    m, n = (10, 10) if shifted else (18, 8)
+    m, n = (10, 10) if shifted or diagonal else (18, 8)
+    if max_degree:
+        # u^7 v^7 (1-u)^8 (1-v)^8 (u-v)^10 in degree 25,25.
+        # Integer-scaled Bernstein coefficients survive a STEP roundtrip.
+        from math import comb, lcm
+
+        m = n = 25
+        z = [
+            Q((-1) ** k * comb(10, k), comb(25, k + 7) * comb(25, 17 - k))
+            for k in range(11)
+        ]
+        scale = lcm(*(q.denominator for q in z))
     grid = TColgp_Array2OfPnt(1, m + 1, 1, n + 1)
     for i in range(m + 1):
         for j in range(n + 1):
             h = (-1) ** (i + 1) * i * (18 - i) * j * (8 - j) / 16384
             offset = j * (8 - j) / 32 if warped and 0 < i < 18 else 0
-            if shifted:
+            if shifted or diagonal:
                 # u(1-u)(1-3u)^8 B_5^10(v), exact binary controls.
                 h = ((-2) ** (i - 1) * i * (10 - i) / 4096) if j == 5 and i else 0
                 offset = j * (10 - j) / 64 if 0 < i < 10 else 0
+                if diagonal:
+                    # Positive multiple of [uv(1-u)(1-v)]^3 (u-v)^4.
+                    h = (
+                        [147, -192, 200, -192, 147][i - 3] / 4096
+                        if i + j == 10 and 3 <= i <= 7
+                        else 0
+                    )
+            if max_degree:
+                h = (
+                    float(z[i - 7] * scale / 1024)
+                    if i + j == 24 and 7 <= i <= 17
+                    else 0
+                )
             grid.SetValue(i + 1, j + 1, gp_Pnt(i + offset, j, h))
     face = cq.Face(BRepBuilderAPI_MakeFace(Geom_BezierSurface(grid), 1e-8).Face())
     stock = cq.Workplane().box(m, n, 2, centered=False).translate((0, 0, -2))
@@ -66,6 +90,20 @@ def export_high(path, *, warped=False, shifted=False):
     )
     assert solid.isValid()
     cq.exporters.export(solid, str(path))
+
+
+def export_tilted(path):
+    outline = [(-2, -2), (2, -2), (2, -1), (-1, -1), (-1, 2), (-2, 2)]
+    void = (
+        cq.Workplane()
+        .polyline(outline)
+        .close()
+        .extrude(0.2)
+        .edges("|Z")
+        .fillet(0.4)
+        .rotate((0, 0, 0), (1, 0, 0), 15)
+    )
+    cq.exporters.export(cq.Workplane().box(8, 8, 6).cut(void), str(path))
 
 
 def export_split(path):
@@ -109,6 +147,110 @@ class Families(unittest.TestCase):
         self.assertFalse(common_repair_side((-h, h, -h, h), options))
         self.assertTrue(common_repair_side((5 * h, 6 * h, 0, h), options))
         self.assertFalse(common_repair_side((3 * h, 3 * h, 0, h), options))
+
+    def test_source_order_changes_winding(self):
+        # Two directed Hamiltonian cycles have opposite winding in a
+        # cell wholly disjoint from the local endpoint repair boxes.
+        from wall_certificate import (
+            source_joins,
+            cycle_consensus,
+            guarded_trim,
+            TRIM_JOIN_UV as h,
+        )
+
+        pts = [
+            (x * h, y * h)
+            for x, y in (
+                [(i, 0) for i in range(7)]
+                + [(7, i) for i in range(8)]
+                + [(7 - i, 8) for i in range(7)]
+                + [(0, 8 - i) for i in range(8)]
+            )
+        ]
+        v = cq.Workplane().box(1, 1, 1).vertices().val().wrapped
+        uses = [
+            (None, (pts[2 * j + 1], v, 1), (pts[(2 * j + 4) % 30], v, -1))
+            for j in range(15)
+        ]
+        curves = [[a[0], b[0]] for _, a, b in uses]
+        center = (3 * h, 4 * h, 3 * h, 5 * h)
+        agreed = cycle_consensus(uses)
+        self.assertEqual(agreed[1], 2)
+        check = guarded_trim(curves, (None, None), agreed[0])
+        self.assertFalse(check(center) or check.inside(center))
+        for step in (1, 2):
+            order = [(j * step) % 15 + 1 for j in range(15)]
+            for group, permutation in (
+                (uses, order),
+                (uses[::-1], [16 - i for i in order]),
+            ):
+                joins = source_joins(group, permutation)
+                check = guarded_trim(curves, (None, None), joins)
+                self.assertEqual(check.inside(center), step == 1)
+                self.assertEqual(check(center), step == 2)
+                guard = (h, h, 0, 0)
+                self.assertFalse(check.inside(guard) or check(guard))
+        self.assertIsNone(source_joins(uses, [1] * 15))
+        self.assertIsNone(source_joins(uses, list(range(15, 0, -1))))
+
+    def test_max_degree_spatial_interior(self):
+        from wall_family import inspect
+        from wall_transfer import traced_step, orders
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "maxDegree293.step"
+            export_high(path, max_degree=True)
+            a, b = boxes([[1, 11, 0, 2, 13, 0], [23, 11, 0, 24, 13, 0]])
+            body, reader = traced_step(path)
+            raw = load_step(path, body=body)
+            # The transferred UV wire alone does not close at 1e-10.
+            self.assertFalse(inspect(raw, a, b)["proven"])
+            patches = load_step(path, body=body, verified_orders=orders(body, reader))
+            attempt = inspect(patches, a, b)["attempts"][-1]
+            self.assertEqual(attempt["factorMultiplicity"], 10)
+            self.assertTrue(attempt["proven"])
+            record = patches.trim_wires[-1]
+            self.assertEqual(record["method"], "spatial-interior")
+            self.assertTrue(record["sourceConflict"])
+            trim = next(p.trim for p in patches if p.face == attempt["face"])
+            guard = (Q(1, 2),) * 2 + (Q(1) - Q(1, 10**9),) * 2
+            self.assertFalse(trim.inside(guard) or trim(guard))
+
+    def test_diagonal_contact(self):
+        from wall_family import inspect
+        from wall_contact import bivariate_contact
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "diagonal293.step"
+            export_high(path, diagonal=True)
+            patches = load_step(path)
+            a, b = boxes([[0.25, 4.5, 0, 0.75, 5.5, 0], [9, 4.5, 0, 9.75, 5.5, 0]])
+            for left, right in ((a, b), (b, a)):
+                outcome = inspect(patches, left, right)
+                self.assertTrue(outcome["proven"])
+                row = outcome["attempts"][-1]
+                self.assertEqual(row["factorMultiplicity"], 4)
+                self.assertEqual(row["method"], "bivariate-factor")
+            patch = next(q for q in patches if q.face == row["face"])
+            # At y=5 the contact u=v=1/2 is exactly the left endpoint.
+            from math import comb
+
+            x = (
+                sum(
+                    comb(10, i) * comb(10, j) * q[0]
+                    for i, line in enumerate(patch.net)
+                    for j, q in enumerate(line)
+                )
+                / 2**20
+            )
+            left = [(x, x), (Q(5),) * 2, (Q(0),) * 2]
+            right = [(Q(9),) * 2, (Q(5),) * 2, (Q(0),) * 2]
+            self.assertIsNone(bivariate_contact(patch, left, right))
+            for endpoint in (a, b):
+                endpoint[2] = (-Q(1, 10**12),) * 2
+            self.assertFalse(inspect(patches, a, b)["proven"])
+            b[2] = (Q(-1), Q(0))
+            self.assertIsNone(bivariate_contact(patch, a, b))
 
     def test_strict_binary_witness(self):
         from wall_witness import cylinder_counterexample
@@ -386,11 +528,25 @@ class Families(unittest.TestCase):
         from wall_source import identical_faces, translated_topology
 
         base = Path(__file__).resolve().parents[2] / "tests/e2e/fixtures/trimmed-wall"
-        one = cq.importers.importStep(str(base / "saddle0.step")).solids().val()
+        from wall_transfer import traced_step, orders, bind_orders
+
+        one, reader = traced_step(base / "saddle0.step")
         two = cq.importers.importStep(str(base / "saddle1.step")).solids().val()
         # Reorder the faces, keeping their native wire and edge uses.
         shuffled = cq.Compound.makeCompound(one.Faces()[::-1])
         matched = identical_faces(one, shuffled)
+        original = orders(one, reader)
+        shuffled_orders = orders(shuffled, reader)
+        self.assertTrue(all(original.values()))
+        self.assertEqual(
+            bind_orders(matched, original, shuffled_orders), shuffled_orders
+        )
+        key = next(k for k, seq in shuffled_orders.items() if len(seq) >= 3)
+        seq = shuffled_orders[key]
+        for wrong in (None, [1] + seq[:0:-1]):
+            bound = bind_orders(matched, original, {**shuffled_orders, key: wrong})
+            self.assertNotIn(key, bound)
+            self.assertEqual(len(bound), len(shuffled_orders) - 1)
         self.assertTrue(any(r["sourceFace"] != r["stepFace"] for r in matched))
         self.assertTrue(all(w["candidates"] == 1 for r in matched for w in r["wires"]))
         with self.assertRaises(ValueError):
@@ -449,6 +605,41 @@ class Families(unittest.TestCase):
             self.assertFalse(test.inside((0, 0, 0, 0)))
             self.assertFalse(test((0, 0, 0, 0)))
 
+    def test_tilted_rounded_cap(self):
+        from wall_family import section_side
+        from wall_transfer import traced_step, orders
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "splitB293.step"
+            export_tilted(path)
+            body, reader = traced_step(path)
+            verified = orders(body, reader)
+            self.assertTrue(all(verified.values()))
+            patches = load_step(path, body=body, verified_orders=verified)
+            for x, expected in [(0, "material"), (-1.6, "exterior")]:
+                a, b = boxes(
+                    [
+                        [x - 0.05, 0, 0.10, x + 0.05, 0, 0.10],
+                        [x - 0.05, 0, 0.12, x + 0.05, 0, 0.12],
+                    ]
+                )
+                side = section_side(patches, a, b)
+                self.assertEqual(side["status"], expected)
+                for dx in (-0.05, 0, 0.05):
+                    for z in (0.10, 0.11, 0.12):
+                        self.assertEqual(
+                            body.isInside((x + dx, 0, z)), expected == "material"
+                        )
+                if expected == "material":
+                    self.assertEqual(side["anchorMm"][:2], ["3", "0"])
+                    self.assertEqual(
+                        section_side(patches, a, b, 1)["status"], "unresolved"
+                    )
+            planes = [p for p in patches if isinstance(p, Patch) and p.trim]
+            self.assertEqual(len(planes), 2)
+            self.assertTrue(all(p.uv for p in planes))
+            self.assertTrue(certify(patches, 0.19999, material=True)["complete"])
+
     def test_mixed_voids(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "curved293.step"
@@ -476,7 +667,10 @@ class Families(unittest.TestCase):
 
             self.assertEqual(side_status(-3.96, -3.8), "material")
             self.assertEqual(side_status(-3.75, -3.25), "exterior")
-            self.assertEqual(side_status(-4, -3.75), "unresolved")
+            self.assertEqual(side_status(-4, -3.75), "material")
+            self.assertEqual(side_status(-3.75, -4), "material")
+            self.assertEqual(side_status(-4, -3.74999999), "exterior")
+            self.assertEqual(side_status(-4, -3.75, 1), "unresolved")
             self.assertEqual(side_status(-3.75, -3.75), "unresolved")
             self.assertEqual(side_status(-3.75, -3.25, 0), "unresolved")
             from wall_certificate import cover_void

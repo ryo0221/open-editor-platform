@@ -122,6 +122,11 @@ def study(path, request, budget=50000):
         or minimum <= 0
     ):
         raise ValueError("invalid wall allowance")
+    if "maxPairs" in request:
+        limit = request["maxPairs"]
+        if type(limit) is not int or not 1 <= limit <= 50000:
+            raise ValueError("invalid pair budget")
+        budget = min(limit, budget)
     oblique = request["oblique"]
     if type(oblique) is not bool:
         raise ValueError("invalid normal threshold")
@@ -133,6 +138,7 @@ def study(path, request, budget=50000):
     result = dict(
         stepHash="sha256:" + hashlib.sha256(path.read_bytes()).hexdigest(),
         minimumMm=minimum,
+        maxPairs=budget,
         perFaceMm=fields,
         conversionCheck=dict(mode="assumed", upperMm=None),
         requiredStepMm=threshold,
@@ -144,25 +150,22 @@ def study(path, request, budget=50000):
         unresolved=["whole solid"],
     )
     try:
-        patches = load_step(path)
-        if request.get("chordBoxes") is not None:
-            from wall_family import inspect, boxes, section_side
-
-            a, b = boxes(request["chordBoxes"])
-            check = inspect(patches, a, b)
-            if not check["proven"]:
-                check["side"] = section_side(patches, a, b)
-            result["chordCheck"] = check
+        verified_orders = {}
+        body = None
         if request.get("sourceStep") is not None:
             from wall_source import compare
+            from wall_transfer import traced_step
 
             result["conversionCheck"] = dict(mode="unresolved", upperMm=None)
+            body, target_reader = traced_step(path)
             with tempfile.TemporaryDirectory() as root:
                 reference = compare(
                     Path(root) / "reference.step",
-                    patches.solid,
+                    body.wrapped,
                     request["sourceStep"],
                     fields["conversionMm"],
+                    target_reader=target_reader,
+                    verified_orders=verified_orders,
                 )
             result["conversionCheck"] = reference
             if not reference["withinAllowance"]:
@@ -171,6 +174,15 @@ def study(path, request, budget=50000):
                     "whole solid",
                 ]
                 return result
+        patches = load_step(path, body=body, verified_orders=verified_orders)
+        if request.get("chordBoxes") is not None:
+            from wall_family import inspect, boxes, section_side
+
+            a, b = boxes(request["chordBoxes"])
+            check = inspect(patches, a, b)
+            if not check["proven"]:
+                check["side"] = section_side(patches, a, b)
+            result["chordCheck"] = check
         measures = sample(patches.solid, cosine)
         result["samples"] = measures
         best = measures["shortest"]

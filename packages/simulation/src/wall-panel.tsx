@@ -4,7 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { SimulationRunner } from './run-panel';
 
 type ChordCheck = {
-  side?: { status: 'material' | 'exterior' | 'unresolved'; parameter?: string };
+  side?: {
+    scope?: string;
+    anchorMm?: string[];
+    status: 'material' | 'exterior' | 'unresolved';
+    parameter?: string;
+  };
   proven: boolean;
   reason?: string;
   attempts: {
@@ -13,6 +18,8 @@ type ChordCheck = {
     parameterOpen?: string[];
     sectionInterval?: string[];
     sectionMultiplicity?: number;
+    factorMultiplicity?: number;
+    uvRegions?: string[][];
     roots?: { interval: string[]; multiplicity: number }[];
     reason?: string;
   }[];
@@ -39,6 +46,11 @@ type WallResult = {
       method: string;
       candidates: number | null;
       cycles?: number;
+      sourceOrder?: number[];
+      interiorUv?: string[];
+      seamUses?: number;
+      degenerateUses?: number;
+      sourceConflict?: boolean;
       guardsUv?: string[][][];
     }[];
     familyChecks?: ChordCheck[];
@@ -172,6 +184,7 @@ export function WallPanel({
     numericalMm: '0.0000001',
     manufacturingMm: '0',
   });
+  const [maxPairs, setMaxPairs] = useState('50000');
   const [ends, setEnds] = useState(['', '']);
   const chordBoxes = ends.some((x) => x.trim())
     ? ends.map((x) =>
@@ -200,6 +213,9 @@ export function WallPanel({
     onSummary?.();
   };
   const valid =
+    Number.isInteger(Number(maxPairs)) &&
+    Number(maxPairs) >= 1 &&
+    Number(maxPairs) <= 50000 &&
     (!chordBoxes ||
       chordBoxes.every(
         (row) =>
@@ -237,6 +253,7 @@ export function WallPanel({
           oblique,
           sourceStep,
           chordBoxes,
+          maxPairs: Number(maxPairs),
         },
         controller.signal,
       )) as WallResult;
@@ -295,6 +312,24 @@ export function WallPanel({
       <p>
         参照ファイルも検査時に送信します。凸多角形、または有向辺が一致する平行移動の多角形（穴ありを含む）で変換差の上限を検査します。曲面は読込後のトリム付き面と接続関係が完全一致する場合だけ照合し、対応不明の面は保留します。
       </p>
+      <details>
+        <summary>検査の分割上限</summary>
+        <label className="simulation-field">
+          比較するパッチ対の上限
+          <input
+            type="number"
+            min={1}
+            max={50000}
+            step={1}
+            value={maxPairs}
+            onChange={(e) => {
+              clear();
+              setMaxPairs(e.target.value);
+            }}
+          />
+        </label>
+        <p>最大50,000組。上限で停止した場合は未評価領域が残り、全域の下限を保証できません。</p>
+      </details>
       <details>
         <summary>線分群と曲面の接触を調べる（任意）</summary>
         <p>
@@ -401,6 +436,7 @@ export function WallPanel({
             {result.samples?.shortest && <>（面 {result.samples.shortest.faces.join(' / ')}）</>}
           </p>
           <p>
+            {result.unresolved.includes('pair budget') && <>パッチ対の比較上限で停止 · </>}
             未評価領域 {result.unresolved.length ? result.unresolved.join('、') : 'なし'}
             {result.proof && <> · 比較 {result.proof.pairs} 組</>}
           </p>
@@ -432,10 +468,17 @@ export function WallPanel({
                     'closed-uv': 'UV閉路',
                     'common-guard': '候補共通の範囲のみ',
                     'unique-matching': '一意の接続',
+                    'spatial-interior': '3Dの四辺と曲面を照合し、内側だけを確認',
+                    'source-loop': '参照STEPと検査STEPの有向閉路が一致',
                     'oriented-walk': '有向順序で照合',
                     'cycle-consensus': '全閉路で共通の範囲のみ',
                     'unique-cycle': '単一の閉路を確認',
                   }[w.method] ?? '未確定'}
+                  {w.interiorUv && <> · 内側のUV範囲（境界を除く） {w.interiorUv.join(' / ')}</>}
+                  {w.sourceOrder && <> · 辺の順序 {w.sourceOrder.join(' → ')}</>}
+                  {w.sourceConflict && <> · 参照順序をUV端点で確認できず</>}
+                  {!!w.seamUses && <> · 継ぎ目 {w.seamUses} 辺</>}
+                  {!!w.degenerateUses && <> · 縮退辺 {w.degenerateUses} 本</>}
                   {w.cycles !== undefined && <> · 有向閉路 {w.cycles} 通り</>}
                   {w.guardsUv?.map((g, k) => (
                     <small key={k}>
@@ -459,10 +502,15 @@ export function WallPanel({
                   {check.side && (
                     <p>
                       {check.side.status === 'material'
-                        ? '指定線分群の全区間が材料内'
+                        ? check.side.scope === 'open-segments'
+                          ? '指定線分群は端点を除く全区間が材料内'
+                          : '指定線分群の全区間が材料内'
                         : check.side.status === 'exterior'
                           ? '指定線分群は全て材料外を通過 · t = ' + check.side.parameter
                           : '指定線分群の材料内外は判定保留'}
+                      {check.side.anchorMm && (
+                        <> · 境界を横切らない経路の基準点 (mm) {check.side.anchorMm.join(' / ')}</>
+                      )}
                     </p>
                   )}
                   {check.attempts.map((a, j) => (
@@ -470,19 +518,28 @@ export function WallPanel({
                       面 {a.face} ·{' '}
                       {a.method === 'quantified-rational'
                         ? '全称判定'
-                        : a.method === 'retained-isocurve'
-                          ? 'トリム内の等パラメータ曲線で交差'
-                          : a.method === 'swept-graph'
-                            ? '曲面上の共通断面で接触'
-                            : a.method === 'common-polynomial'
-                              ? '共通根'
-                              : a.method === 'continuous-graph'
-                                ? '連続交差'
-                                : '判定保留'}{' '}
+                        : a.method === 'bivariate-factor'
+                          ? 'トリム内の二変数因子で接触'
+                          : a.method === 'retained-isocurve'
+                            ? 'トリム内の等パラメータ曲線で交差'
+                            : a.method === 'swept-graph'
+                              ? '曲面上の共通断面で接触'
+                              : a.method === 'common-polynomial'
+                                ? '共通根'
+                                : a.method === 'continuous-graph'
+                                  ? '連続交差'
+                                  : '判定保留'}{' '}
                       ·{' '}
                       {a.parameterOpen
                         ? '交点パラメータ t ∈ (' + a.parameterOpen.join(', ') + ')'
                         : a.reason}
+                      {a.factorMultiplicity && (
+                        <small>
+                          {' '}
+                          曲面と平面の共通因子の重複度 {a.factorMultiplicity} · UV{' '}
+                          {a.uvRegions?.map((r) => r.join(' / ')).join('、')}
+                        </small>
+                      )}
                       {a.sectionInterval && (
                         <small>
                           {' '}

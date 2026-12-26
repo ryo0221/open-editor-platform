@@ -822,7 +822,28 @@ def guarded_trim(curves, periods, joins, *, verified_wire=False):
     return lifted_trim(curves + joins, periods, outside)
 
 
-def uv_exclusion(face, periods=(None, None), *, audit=None, face_id=None):
+def source_joins(uses, order):
+    """Recheck the certified successor permutation on the actual UV edge uses."""
+    if not order or sorted(order) != list(range(1, len(uses) + 1)):
+        return None
+    walk = []
+    for index in order:
+        _, a, b = uses[index - 1]
+        if not a[2] or a[2] != -b[2]:
+            return None
+        walk.append((a, b) if a[2] > 0 else (b, a))
+    return successor_joins(walk)
+
+
+def uv_exclusion(
+    face,
+    periods=(None, None),
+    *,
+    audit=None,
+    face_id=None,
+    verified_orders=None,
+    graph=None,
+):
     from OCP.Geom2d import Geom2d_TrimmedCurve
     from OCP.Geom2dConvert import Geom2dConvert, Geom2dConvert_BSplineCurveToBezierCurve
     from OCP.BRep import BRep_Tool
@@ -846,6 +867,7 @@ def uv_exclusion(face, periods=(None, None), *, audit=None, face_id=None):
             seams = []
             ends = []
             oriented_uses = []
+            arcs_by_use = []
             start = len(curves)
             while uses.More():
                 edge = TopoDS.Edge_s(uses.Current())
@@ -894,6 +916,7 @@ def uv_exclusion(face, periods=(None, None), *, audit=None, face_id=None):
                     )
                 )
                 oriented_uses.append((edge, ends[-2], ends[-1]))
+                arcs_by_use.append(curves[first:])
             gaps = wire_joins(ends, record)
             record.update(
                 uses=len(oriented_uses),
@@ -919,6 +942,26 @@ def uv_exclusion(face, periods=(None, None), *, audit=None, face_id=None):
                         record["method"] = "oriented-walk"
                 # WireExplorer may simply choose one branch. Its order
                 # alone cannot justify narrowing a multiple-solution guard.
+            order = (verified_orders or {}).get((face_id, wire_id))
+            if order is not None:
+                exact = source_joins(oriented_uses, order)
+                if exact is not None:
+                    record["sourceOrder"] = order
+                    record["method"] = "source-loop"
+                    gaps = exact
+                else:
+                    record["sourceConflict"] = True
+                    if (
+                        gaps is None
+                        and graph is not None
+                        and not seams
+                        and not record["degenerateUses"]
+                    ):
+                        from wall_transfer import spatial_interior
+
+                        return spatial_interior(
+                            graph, oriented_uses, order, arcs_by_use, record
+                        )
             if gaps is None:
                 return None
             if audit is not None:
@@ -933,7 +976,12 @@ def uv_exclusion(face, periods=(None, None), *, audit=None, face_id=None):
                     gaps
                     and record["candidates"] == 1
                     and record["method"]
-                    not in ("cycle-consensus", "unique-cycle", "oriented-walk")
+                    not in (
+                        "cycle-consensus",
+                        "unique-cycle",
+                        "oriented-walk",
+                        "source-loop",
+                    )
                 ):
                     record["method"] = "unique-matching"
             joins.extend(gaps)
@@ -1113,7 +1161,7 @@ def normal_slab(p, box):
     return (min(values), max(values)), tuple(map(sum, zip(*intervals)))
 
 
-def clear_parameters(a, b, patches, remaining):
+def clear_parameters(a, b, patches, remaining, *, whole_open=False):
     """Complement of the union of possible chord/boundary intersections."""
     hits = []
 
@@ -1156,6 +1204,13 @@ def clear_parameters(a, b, patches, remaining):
         return all(visit(child, depth - 1) for child in p.children)
 
     if not all(visit(p, 12) for p in patches):
+        return
+    if whole_open:
+        # No sheet can meet any chord for 0 < t < 1. A single interior
+        # station then certifies its entire open segment, even if both
+        # endpoints are on the boundary. A lone root in (0,1) blocks it.
+        if all(end <= 0 or start >= 1 for start, end in hits):
+            yield Q(1, 2)
         return
     last = Q(0)
     for start, end in sorted(hits):
@@ -2089,9 +2144,9 @@ def certify(
         nonlocal projections, incident, nearest, current_pair, intersections
         current_pair = (a, b)
         nonlocal annular, classified, count, excluded, exterior, void_pairs, crossing, rings
-        count += 1
-        if count > budget:
+        if count >= budget:
             raise ValueError("pair budget")
+        count += 1
         # A chord of one convex cavity stays inside its closure. Its
         # open segment cannot lie entirely in the material interior.
         if a.face in voids and voids[a.face] == voids.get(b.face):
@@ -2954,7 +3009,7 @@ def exact_spline_patches(surface):
             yield [[evaluate(coef, row) for coef in vs] for row in span], (a, b, c, d)
 
 
-def load_step(path):
+def load_step(path, *, body=None, verified_orders=None):
     import cadquery as cq
     from OCP.GeomConvert import GeomConvert, GeomConvert_BSplineSurfaceToBezierSurface
     from OCP.Geom import Geom_RectangularTrimmedSurface
@@ -2962,7 +3017,11 @@ def load_step(path):
     from OCP.BRepTools import BRepTools
     from OCP.TopAbs import TopAbs_FORWARD, TopAbs_REVERSED
 
-    solids = cq.importers.importStep(str(path)).solids().vals()
+    solids = (
+        [body]
+        if body is not None
+        else cq.importers.importStep(str(path)).solids().vals()
+    )
     if len(solids) != 1 or not solids[0].isValid():
         raise ValueError("one valid solid required")
     patches = StepPatches()
@@ -3011,6 +3070,8 @@ def load_step(path):
                     if any(v.isSame(f) for v in shell.Faces()):
                         grids[j] = (grid, axes_frame)
     for face_id, face in enumerate(faces, 1):
+        if len(patches) >= 4096:
+            raise ValueError("patch budget")
         f = face.wrapped
         patches.face_uv[face_id] = tuple(BRepTools.UVBounds_s(f))
         if f.Orientation() not in (TopAbs_FORWARD, TopAbs_REVERSED):
@@ -3060,7 +3121,12 @@ def load_step(path):
                     face_id,
                     f.Orientation() == TopAbs_REVERSED,
                     BRepTools.UVBounds_s(f),
-                    trim=uv_exclusion(face, audit=patches.trim_wires, face_id=face_id),
+                    trim=uv_exclusion(
+                        face,
+                        audit=patches.trim_wires,
+                        face_id=face_id,
+                        verified_orders=verified_orders,
+                    ),
                 )
             )
             continue
@@ -3079,12 +3145,25 @@ def load_step(path):
                     else None
                 ),
             )
+            graph = None
+            if (
+                verified_orders
+                and not any(periods)
+                and geom.NbUKnots() == geom.NbVKnots() == 2
+                and len(face.Wires()) == 1
+            ):
+                graph = next(exact_spline_patches(geom))
             trim = uv_exclusion(
-                face, periods, audit=patches.trim_wires, face_id=face_id
+                face,
+                periods,
+                graph=graph,
+                audit=patches.trim_wires,
+                face_id=face_id,
+                verified_orders=verified_orders,
             )
             if len(patches) + (geom.NbUKnots() - 1) * (geom.NbVKnots() - 1) > 4096:
                 raise ValueError("patch budget")
-            for net, uv in exact_spline_patches(geom):
+            for net, uv in ([graph] if graph else exact_spline_patches(geom)):
                 patches.append(
                     Patch(
                         net,
@@ -3095,6 +3174,46 @@ def load_step(path):
                     )
                 )
             continue
+        exclude = None
+        if geom.DynamicType().Name() == "Geom_Plane":
+            exclude = polygon_exclusion(face)
+            if exclude is None:
+                # A planar cap with curved loops must retain its p-curves.
+                # Build the exact affine map in their native parameters,
+                # without reparametrizing a converted spline.
+                trim = uv_exclusion(
+                    face,
+                    audit=patches.trim_wires,
+                    face_id=face_id,
+                    verified_orders=verified_orders,
+                )
+                if trim:
+                    origin, x_axis, y_axis = [
+                        tuple(map(Q, vec.Coord()))
+                        for vec in (
+                            geom.Location(),
+                            geom.Position().XDirection(),
+                            geom.Position().YDirection(),
+                        )
+                    ]
+                    uv = tuple(map(Q, patches.face_uv[face_id]))
+
+                    def plane_point(u, v):
+                        return tuple(
+                            o + u * x + v * y for o, x, y in zip(origin, x_axis, y_axis)
+                        ) + (Q(1),)
+
+                    net = [[plane_point(u, v) for v in uv[2:]] for u in uv[:2]]
+                    patches.append(
+                        Patch(
+                            net,
+                            face_id,
+                            f.Orientation() == TopAbs_REVERSED,
+                            trim=trim,
+                            uv=uv,
+                        )
+                    )
+                    continue
         surface = Geom_RectangularTrimmedSurface(geom, *BRepTools.UVBounds_s(f))
         spline = GeomConvert.SurfaceToBSplineSurface_s(surface)
         pieces = GeomConvert_BSplineSurfaceToBezierSurface(spline)
@@ -3119,11 +3238,7 @@ def load_step(path):
                         net,
                         face_id,
                         f.Orientation() == TopAbs_REVERSED,
-                        exclude=(
-                            polygon_exclusion(face)
-                            if geom.DynamicType().Name() == "Geom_Plane"
-                            else None
-                        ),
+                        exclude=exclude,
                     )
                 )
     return patches

@@ -7755,8 +7755,11 @@ for (const [name, lower, upper] of [
   ['curved293', 0.25, 0.25001],
   ['high293', 1.99, 2.01],
   ['warp293', 1.99, 2.01],
+  ['diagonal293', 1.99, 2.01],
   ['shift293', 1.99, 2.01],
+  ['splitB293', 0.19999, 0.2],
   ['split293', 0.62499, 0.62501],
+  ['maxDegree293', 1.99, 2.01],
 ] as const) {
   test('trimmed wall assessment ' + name, async ({ page }) => {
     const affine = name === 'affine293' || name === 'curved293';
@@ -7780,6 +7783,31 @@ for (const [name, lower, upper] of [
     }
     await view.locator('input[type=file]').setInputFiles(dir + '/' + name + '.step');
     if (name === 'saddle0') {
+      await view.getByText('検査の分割上限').click();
+      const cap = view.getByLabel('比較するパッチ対の上限');
+      await cap.fill('1');
+      await view.getByText('STEPを送信して肉厚を検査').click();
+      await expect(view.getByText('肉厚検査完了')).toBeVisible();
+      const link = await view.getByText('肉厚検査JSON').getAttribute('href');
+      const held = JSON.parse(decodeURIComponent(link!.split(',')[1]!));
+      expect(held).toMatchObject({
+        maxPairs: 1,
+        conditionalLowerMm: null,
+        status: 'unresolved',
+        proof: { complete: false, reason: 'pair budget', pairs: 1 },
+      });
+      await expect(view).toContainText('パッチ対の比較上限で停止');
+      expect(held.proof.stoppedAt).toHaveLength(2);
+      for (const region of held.proof.stoppedAt) {
+        await expect(view).toContainText(
+          '検査停止位置 面 ' + region.face + '、分割深さ ' + region.depth,
+        );
+        await expect(view).toContainText('UV ' + region.uv.join(' / '));
+      }
+      await writeFile(test.info().outputPath('saddle0-budget.json'), JSON.stringify(held));
+      await view.screenshot({ path: test.info().outputPath('saddle0-budget.png') });
+      await cap.fill('50000');
+      await view.getByText('検査の分割上限').click();
       await view.getByText('線分群と曲面の接触を調べる（任意）').click();
       await view.getByLabel('端点Aの範囲 (mm)').fill('-3 3 2 -1 3 2');
       await view.getByLabel('端点Bの範囲 (mm)').fill('1 3 2 3 3 2');
@@ -7787,6 +7815,18 @@ for (const [name, lower, upper] of [
       await view.getByText('線分群と曲面の接触を調べる（任意）').click();
       await view.getByLabel('端点Aの範囲 (mm)').fill('1 2 0 5 3 0');
       await view.getByLabel('端点Bの範囲 (mm)').fill('13 5 0 17 6 0');
+    } else if (name === 'splitB293') {
+      await view.getByText('線分群と曲面の接触を調べる（任意）').click();
+      await view.getByLabel('端点Aの範囲 (mm)').fill('-0.05 0 0.1 0.05 0 0.1');
+      await view.getByLabel('端点Bの範囲 (mm)').fill('-0.05 0 0.12 0.05 0 0.12');
+    } else if (name === 'maxDegree293') {
+      await view.getByText('線分群と曲面の接触を調べる（任意）').click();
+      await view.getByLabel('端点Aの範囲 (mm)').fill('1 11 0 2 13 0');
+      await view.getByLabel('端点Bの範囲 (mm)').fill('23 11 0 24 13 0');
+    } else if (name === 'diagonal293') {
+      await view.getByText('線分群と曲面の接触を調べる（任意）').click();
+      await view.getByLabel('端点Aの範囲 (mm)').fill('0.25 4.5 0 0.75 5.5 0');
+      await view.getByLabel('端点Bの範囲 (mm)').fill('9 4.5 0 9.75 5.5 0');
     } else if (name === 'shift293') {
       await view.getByText('線分群と曲面の接触を調べる（任意）').click();
       await view.getByLabel('端点Aの範囲 (mm)').fill('1 2 0 2 3 0');
@@ -7803,6 +7843,7 @@ for (const [name, lower, upper] of [
             ? [lower, 0.625, upper]
             : [lower, upper];
     for (const value of levels) {
+      const heldCap = name === 'splitB293' && value > lower;
       const binaryShortfall = name === 'split293' && value === 0.625;
       const gap = name === 'curved293' && value < 0.24999;
       if (gap) {
@@ -7828,13 +7869,14 @@ for (const [name, lower, upper] of [
         expect(data.chordCheck.side).toMatchObject({ status: 'exterior', parameter });
         await expect(view).toContainText('指定線分群は全て材料外を通過 · t = ' + parameter);
       } else if (name === 'curved293') {
-        const expected = value < lower ? 'material' : value === lower ? 'exterior' : 'unresolved';
+        const expected = value === lower ? 'exterior' : 'material';
+        if (value > lower) expect(data.chordCheck.side.scope).toBe('open-segments');
         expect(data.chordCheck.side.status).toBe(expected);
         await expect(view).toContainText(
           {
-            material: '指定線分群の全区間が材料内',
+            material:
+              value > lower ? '指定線分群は端点を除く全区間が材料内' : '指定線分群の全区間が材料内',
             exterior: '指定線分群は全て材料外を通過 · t = 1/2',
-            unresolved: '指定線分群の材料内外は判定保留',
           }[expected],
         );
       }
@@ -7843,11 +7885,13 @@ for (const [name, lower, upper] of [
       await view.getByText('肉厚保証域を3Dで確認').click();
       const wall = page.getByRole('dialog', { name: '肉厚検査' });
       await expect(wall).toContainText(
-        binaryShortfall
-          ? '× 読込後の形状で肉厚不足'
-          : value <= lower
-            ? '○ 条件付き保証域'
-            : '× 肉厚不足の標本',
+        heldCap
+          ? '△ 未保証'
+          : binaryShortfall
+            ? '× 読込後の形状で肉厚不足'
+            : value <= lower
+              ? '○ 条件付き保証域'
+              : '× 肉厚不足の標本',
       );
       await expect(wall.locator('canvas')).toBeVisible();
       await expect
@@ -7857,12 +7901,28 @@ for (const [name, lower, upper] of [
         path: test
           .info()
           .outputPath(
-            binaryShortfall ? 'binaryShortfall.png' : value <= lower ? 'certified.png' : 'thin.png',
+            heldCap
+              ? 'held-cap.png'
+              : binaryShortfall
+                ? 'binaryShortfall.png'
+                : value <= lower
+                  ? 'certified.png'
+                  : 'thin.png',
           ),
       });
       await page.keyboard.press('Escape');
       await expect(wall).toHaveCount(0);
-      if (binaryShortfall) {
+      if (heldCap) {
+        expect(data.status).toBe('unresolved');
+        expect(data.conditionalLowerMm).toBeNull();
+        expect(data.proof.complete).toBe(false);
+        expect(data.proof.stoppedAt).toHaveLength(2);
+        await expect(view).toContainText(data.proof.reason);
+        for (const r of data.proof.stoppedAt) {
+          expect(r.uvScope).toBe('patch');
+          await expect(view).toContainText('UV ' + r.uv.join(' / '));
+        }
+      } else if (binaryShortfall) {
         expect(data.status).toBe('thin-sample');
         expect(data.exactWitness.scope).toBe('imported-binary');
         const [n, d] = data.exactWitness.lengthMm.split('/').map(BigInt);
@@ -7881,6 +7941,28 @@ for (const [name, lower, upper] of [
         expect(data.status).toBe('conditional');
         expect(data.proof.complete).toBe(true);
         expect(data.proof.rootPairs).toBe((data.proof.patches * (data.proof.patches + 1)) / 2);
+        if (name === 'saddle0') {
+          const confirmed = data.proof.trimWires.filter(
+            (w: { method: string }) => w.method === 'source-loop',
+          );
+          expect(confirmed.length).toBeGreaterThan(0);
+          await view.getByText(/トリムの接続根拠/).click();
+          for (const w of confirmed) {
+            const face = data.conversionCheck.faces.find(
+              (f: { stepFace: number }) => f.stepFace === w.face,
+            );
+            const wire = face.wires.find((r: { stepWire: number }) => r.stepWire === w.wire);
+            expect(wire).toMatchObject({
+              sourceOrder: w.sourceOrder,
+              stepOrder: w.sourceOrder,
+              orderStatus: 'matched',
+            });
+            await expect(view).toContainText(
+              '参照STEPと検査STEPの有向閉路が一致 · 辺の順序 ' + w.sourceOrder.join(' → '),
+            );
+          }
+          await view.screenshot({ path: test.info().outputPath('source-loops.png') });
+        }
         if (affine) {
           expect(data.proof.affineCavities).toBe(2);
           expect(data.proof.nonconvexExclusions).toBeGreaterThan(0);
@@ -7888,9 +7970,57 @@ for (const [name, lower, upper] of [
             name === 'curved293' ? 'exact-trimmed-brep' : 'translated-polygons',
           );
           await expect(view).toContainText('斜交空洞 2 件');
+        } else if (name === 'splitB293') {
+          expect(data.chordCheck.side).toMatchObject({
+            status: 'material',
+            scope: 'open-segments',
+          });
+          await expect(view).toContainText(
+            '境界を横切らない経路の基準点 (mm) ' + data.chordCheck.side.anchorMm.join(' / '),
+          );
         } else if (name === 'split293') {
+          const wires = data.conversionCheck.faces.flatMap(
+            (f: { wires: { orderStatus: string }[] }) => f.wires,
+          );
+          expect(wires).toHaveLength(70);
+          expect(wires.every((w: { orderStatus: string }) => w.orderStatus === 'matched')).toBe(
+            true,
+          );
+          expect(data.proof.trimWires).toContainEqual(
+            expect.objectContaining({ method: 'source-loop', degenerateUses: 1 }),
+          );
+          await view.getByText(/トリムの接続根拠/).click();
+          await expect(view).toContainText('縮退辺 1 本');
           expect(data.proof.exteriorSections).toContainEqual(['3/8', '1/2', '5/8']);
           await expect(view).toContainText('t=3/8、t=1/2、t=5/8');
+        } else if (name === 'maxDegree293') {
+          expect(data.chordCheck.proven).toBe(true);
+          expect(data.chordCheck.attempts).toContainEqual(
+            expect.objectContaining({ method: 'bivariate-factor', factorMultiplicity: 10 }),
+          );
+          await expect(view).toContainText('曲面と平面の共通因子の重複度 10');
+          const record = data.proof.trimWires.find(
+            (w: { method: string }) => w.method === 'spatial-interior',
+          );
+          expect(record.sourceConflict).toBe(true);
+          await view.getByText(/トリムの接続根拠/).click();
+          await expect(view).toContainText('3Dの四辺と曲面を照合し、内側だけを確認');
+          await expect(view).toContainText(
+            '内側のUV範囲（境界を除く） ' + record.interiorUv.join(' / '),
+          );
+          await view.screenshot({ path: test.info().outputPath('spatial-interior.png') });
+        } else if (name === 'diagonal293') {
+          expect(data.chordCheck.proven).toBe(true);
+          expect(data.chordCheck.attempts).toContainEqual(
+            expect.objectContaining({
+              method: 'bivariate-factor',
+              factorMultiplicity: 4,
+              uvRegions: [['1/4', '3/4', '3/8', '5/8']],
+            }),
+          );
+          await expect(view).toContainText(
+            '曲面と平面の共通因子の重複度 4 · UV 1/4 / 3/4 / 3/8 / 5/8',
+          );
         } else if (name === 'shift293') {
           expect(data.chordCheck.proven).toBe(true);
           expect(data.chordCheck.attempts).toContainEqual(

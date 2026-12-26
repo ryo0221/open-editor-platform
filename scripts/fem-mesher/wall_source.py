@@ -240,7 +240,9 @@ def identical_faces(source, target):
     return rows
 
 
-def compare(path, solid, encoded, allowance):
+def compare(
+    path, solid, encoded, allowance, *, target_reader=None, verified_orders=None
+):
     import cadquery as cq
     import numpy as np
     from scipy.spatial import cKDTree
@@ -249,20 +251,25 @@ def compare(path, solid, encoded, allowance):
         raise ValueError("invalid reference size")
     payload = base64.b64decode(encoded, validate=True)
     path.write_bytes(payload)
-    imported = cq.importers.importStep(str(path))
-    if imported.size() != 1:
-        raise ValueError("single source required")
-    source = imported.val()
-    if len(source.Solids()) != 1 or not source.isValid():
-        raise ValueError("single source solid required")
+    from wall_transfer import traced_step, orders, bind_orders
+
+    source, reader = traced_step(path)
     try:
-        x, a = model(source.Solids()[0])
+        x, a = model(source)
         y, b = model(cq.Shape.cast(solid))
     except ValueError:
         try:
-            rows, upper = translated_topology(source.Solids()[0], cq.Shape.cast(solid))
+            rows, upper = translated_topology(source, cq.Shape.cast(solid))
         except ValueError:
-            rows = identical_faces(source.Solids()[0], cq.Shape.cast(solid))
+            rows = identical_faces(source, cq.Shape.cast(solid))
+            if target_reader is not None and verified_orders is not None:
+                verified_orders.update(
+                    bind_orders(
+                        rows,
+                        orders(source, reader),
+                        orders(cq.Shape.cast(solid), target_reader),
+                    )
+                )
             return dict(
                 mode="exact-trimmed-brep",
                 sourceHash="sha256:" + hashlib.sha256(payload).hexdigest(),

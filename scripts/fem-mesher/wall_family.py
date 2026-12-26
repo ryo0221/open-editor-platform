@@ -353,8 +353,14 @@ def prove(p, a, b, timeout=300):
         result = swept_graph(p, a, b)
         if result:
             return result
+    from wall_contact import bivariate_contact
+
     if len(p.net) * len(p.net[0]) > 100:
-        return retained_slice(p, a, b) or dict(reason="degree budget")
+        return (
+            retained_slice(p, a, b)
+            or bivariate_contact(p, a, b)
+            or dict(reason="degree budget")
+        )
     l, r, s, t = map(Q, p.uv)
 
     def retained():
@@ -506,8 +512,10 @@ def prove(p, a, b, timeout=300):
                 method="quantified-rational",
             )
         if result == z3.unknown:
-            return retained_slice(p, a, b) or dict(
-                method="quantified-rational", reason=solver.reason_unknown()
+            return (
+                retained_slice(p, a, b)
+                or bivariate_contact(p, a, b)
+                or dict(method="quantified-rational", reason=solver.reason_unknown())
             )
     return dict(method="quantified-rational", reason="not universal in retained boxes")
 
@@ -719,6 +727,44 @@ def section_side(patches, a, b, budget=12000, *, adaptive_budget=None):
     hull = [(min(l, x), max(r, y)) for (l, r), (x, y) in zip(a, b)]
     if adaptive_budget is None and check(hull, True, 2):
         return dict(status="material", scope="closed-envelope")
+
+    if adaptive_budget is None:
+        disjoint = any(hi < u or lo > v for (lo, hi), (u, v) in zip(a, b))
+        if (
+            disjoint
+            and next(clear_parameters(a, b, patches, remaining, whole_open=True), None)
+            is not None
+        ):
+            # The image of A x B x (0,1) under linear interpolation is
+            # connected. Once the entire open family misses the boundary,
+            # one certified interior point determines its side.
+            center = [((l + r + x + y) / 4,) * 2 for (l, r), (x, y) in zip(a, b)]
+            evidence = dict(status="material", scope="open-segments", parameter="1/2")
+            if check(center, True, 0):
+                return evidence
+            # At reentrant lips a nearest-point cone can be inconclusive.
+            # Transport from an independently certified point along a
+            # second clear segment, with the same finite traversal budget.
+            for k in range(3):
+                lo = min(p.box[k][0] for p in patches)
+                hi = max(p.box[k][1] for p in patches)
+                for stop in ((lo + 7 * hi) / 8, (7 * lo + hi) / 8):
+                    if remaining[0] <= 0:
+                        break
+                    anchor = center.copy()
+                    anchor[k] = (stop, stop)
+                    if (
+                        stop != center[k][0]
+                        and next(
+                            clear_parameters(
+                                center, anchor, patches, remaining, whole_open=True
+                            ),
+                            None,
+                        )
+                        is not None
+                        and check(anchor, True, 0)
+                    ):
+                        return dict(**evidence, anchorMm=[str(x) for x, _ in anchor])
 
     def stations():
         if adaptive_budget is None:
