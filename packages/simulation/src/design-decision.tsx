@@ -152,6 +152,7 @@ export function DesignDecisions({
         ) : (
           <button
             type="button"
+            data-entry="reevaluate"
             onClick={() => ports.reevaluate?.(generationId)}
             disabled={!gates.reevaluate.ok || !ports.reevaluate || busy}
           >
@@ -160,6 +161,7 @@ export function DesignDecisions({
         )}
         <button
           type="button"
+          data-entry="adopt"
           onClick={begin}
           disabled={!gates.adopt.ok || !ports.adopt || busy || !!open}
         >
@@ -167,6 +169,7 @@ export function DesignDecisions({
         </button>
         <button
           type="button"
+          data-entry="reject"
           onClick={() => {
             const gate = gates.reject;
             if (gate.ok && ports.reject)

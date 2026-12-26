@@ -133,11 +133,57 @@ export const historyWords = {
 
 /** The comparison shown over the whole page, and back in its panel. */
 export const compareWords = {
-  wide: '大きく表示',
-  narrow: '元の大きさに戻す',
+  /** #432: the comparison takes the room of the base CAD view, which comes back on request. */
+  wide: '比較を広く表示',
+  narrow: '元のCAD（荷重・拘束）を表示',
   layout: '3Dの見せ方',
   pair: '2世代を並べる',
-  single: '1つの3Dで再生',
+  single: '1つの3Dで切り替え',
+  parts: '設計履歴の切り替え',
+  part: { compare: '比較', trend: '推移', record: '記録' },
+  shown: '1つの3Dに出す世代',
+  shownSide: { a: '比較元', b: '比較先' },
+} as const;
+
+/**
+ * #432: the summary of one generation. Three sources are named apart wherever they are shown:
+ * what the proposer (an AI or the rule) thought, what the analysis measured, and what the system
+ * judged from it.
+ */
+export const summaryWords = {
+  region: (id: string) => `${id} の判定の要約`,
+  judged: 'システムの判定',
+  /** The versions of the convergence judgement (#395). */
+  judgement: { 1: '判定 版1（旧判定）', 2: '判定 版2' } as Record<number, string>,
+  solved: '実際に解析した結果',
+  synthetic: '合成（解析していない値）',
+  columns: {
+    requirement: '要求',
+    result: '解析結果',
+    earlier: '以前の解析結果',
+    verdict: '判定',
+    delta: (id: string) => `${id} との差`,
+  },
+  predicted: { ai: 'AI の予測', recorded: 'AI の予測（記録の再生）', rule: '規則の予測' },
+  predictedNote: '解析の前の見込みで、結果ではありません。',
+  met: '満たす',
+  unmet: '満たさない',
+  held: '保留',
+  notJudged: '判定なし',
+  objective: '目的',
+  objectiveNote: '（適合の中で比べる）',
+  lighter: 'できるだけ軽く',
+  held1: (reasons: string) =>
+    `判定保留: ${reasons || '結果を検証できていません'}。値は参考値です。`,
+  failed: (reasons: string) => `評価不能: ${reasons || '解析の結果がありません'}。`,
+  notEvaluated: '未評価: この世代はまだ解析していません。',
+  noVerdict: '判定なし: 解析が終わっていません。',
+  earlier:
+    '以前の条件または判定による結果です。いまの条件と判定では未評価のため、推薦・採用には使えません。',
+  oldJudgement: '旧判定（版1）による結果です。版2（新判定）で検証済みの結果ではありません。',
+  /** Why it matters; left out where there is no room (a narrow screen). */
+  oldJudgementWhy: '応力の山の周りが細分されたかは確かめていません。',
+  from: (text: string) => `${text} から`,
 } as const;
 
 /** #374: a changed dimension and the faces it moves, shown on the compared shapes. */

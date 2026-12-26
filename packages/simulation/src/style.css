@@ -663,63 +663,367 @@
   min-width: 40px;
 }
 
-/* The comparison over the whole page (#310): the two shapes large, the rest beside them. */
+/*
+ * #432: the comparison takes the room of the base CAD view. While it is spread (`data-wide`) on
+ * the design side, the analysis view is away and the panel spans the page: the summary and the
+ * shapes on one side, the parts of the history beside them. The view comes back on request.
+ */
+.simulation-body:has(.simulation-panel[data-side='design'] .design-compare[data-wide]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.simulation-body:has(.simulation-panel[data-side='design'] .design-compare[data-wide])
+  > .simulation-view {
+  display: none;
+}
+.design-compare-stage,
+.design-compare-side {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  align-content: start;
+}
+.design-compare .simulation-tabs {
+  position: static;
+}
 .design-compare-size {
   display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
 }
-.design-compare[data-wide] {
-  position: fixed;
-  inset: 0;
-  z-index: 70;
-  overflow: auto;
-  box-sizing: border-box;
-  padding: 12px 16px 24px;
+.design-compare-size button,
+.design-compare-layout label {
+  font: inherit;
+  min-height: 32px;
+}
+/* A choice of two, drawn as one segmented control; the radio itself stays for the keyboard. */
+.design-compare-layout {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 0;
+  border: 1px solid var(--line, #d0d5dd);
+  border-radius: 6px;
+  overflow: hidden;
+  width: fit-content;
+  max-width: 100%;
+}
+.design-compare-layout label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  white-space: nowrap;
+  cursor: pointer;
   background: var(--surface, #fff);
-  grid-template-columns: minmax(0, 5fr) minmax(300px, 2fr);
-  /* The shapes span the rows beside them; what they need beyond those goes to the last one. */
-  grid-template-rows: auto repeat(5, max-content) 1fr;
-  align-content: start;
-  gap: 10px 16px;
 }
-.design-compare[data-wide] > * {
-  grid-column: 2;
+.design-compare-layout label + label {
+  border-left: 1px solid var(--line, #d0d5dd);
 }
-.design-compare[data-wide] > .design-compare-size,
-.design-compare[data-wide] > .design-compare-scroll {
-  grid-column: 1 / -1;
+.design-compare-layout label {
+  position: relative;
 }
-.design-compare[data-wide] > .design-compare-3d {
-  grid-column: 1;
-  grid-row: 2 / 8;
-  align-self: start;
+/* The radio lies over its segment, unseen: pressing the segment presses it. */
+.design-compare-layout input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
 }
-.design-compare[data-wide] .design-compare-pane .simulation-viewport {
-  height: min(68dvh, 720px);
+.design-compare-part {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
 }
-.design-compare[data-wide] .design-compare-pane figcaption {
-  font-size: 1rem;
+.design-compare-part[hidden] {
+  display: none;
 }
-@media (max-width: 900px) {
+.design-compare-layout label:has(input:checked) {
+  background: var(--accent, #2563eb);
+  color: #fff;
+  font-weight: 600;
+}
+.design-compare-layout label:has(input:focus-visible) {
+  outline: 2px solid var(--accent, #2563eb);
+  outline-offset: -4px;
+}
+.design-compare-layout small {
+  color: inherit;
+  opacity: 0.8;
+}
+.design-summary-rows th[scope='row'] span {
+  display: inline-block;
+  margin-right: 0.4em;
+  white-space: nowrap;
+}
+.design-summary-objective small,
+.design-summary-note small {
+  font-size: inherit;
+}
+@media (min-width: 901px) {
   .design-compare[data-wide] {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: none;
-    padding: 8px 10px 20px;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+    gap: 10px 16px;
+    align-items: start;
   }
-  .design-compare[data-wide] > *,
-  .design-compare[data-wide] > .design-compare-3d {
-    grid-column: 1;
-    grid-row: auto;
-  }
-  .design-compare[data-wide] > .design-compare-size {
-    order: -2;
-  }
-  .design-compare[data-wide] > .design-compare-3d {
-    order: -1;
+  /* The parts scroll beside the shapes, which stay in sight with the summary. */
+  .design-compare[data-wide] > .design-compare-side {
+    max-height: calc(100dvh - 190px);
+    overflow: auto;
+    padding: 0 2px 2px;
   }
   .design-compare[data-wide] .design-compare-pane .simulation-viewport {
-    height: min(40dvh, 380px);
+    height: clamp(240px, calc(100dvh - 610px), 640px);
   }
+  .design-compare[data-wide] .design-compare-pane figcaption {
+    font-size: 1rem;
+  }
+  .design-compare[data-wide] .design-compare-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 900px) {
+  .design-compare[data-wide] .design-compare-pane .simulation-viewport {
+    height: clamp(240px, calc(100dvh - 520px), 420px);
+  }
+}
+
+/* #432: the judgement of the generation looked at, a line per requirement. */
+.design-summary {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line, #d0d5dd);
+  border-radius: 6px;
+  background: var(--surface, #fff);
+}
+.design-summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+}
+.design-summary-head > * {
+  white-space: nowrap;
+}
+.design-summary-note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--muted, #667085);
+}
+/* A verdict: a mark and a word, with a tone. Held is orange; not judged, not evaluated grey. */
+.design-verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 10px;
+  border: 1px solid var(--verdict-line);
+  border-radius: 999px;
+  background: var(--verdict-fill);
+  color: var(--verdict-ink);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.design-verdict,
+.design-summary-verdict {
+  --verdict-ink: #475467;
+  --verdict-line: #b6bec9;
+  --verdict-fill: #eef0f3;
+}
+[data-tone='pass'].design-verdict,
+[data-tone='pass'].design-summary-verdict {
+  --verdict-ink: #14632c;
+  --verdict-line: #7cc493;
+  --verdict-fill: #e3f4e8;
+}
+[data-tone='fail'].design-verdict,
+[data-tone='fail'].design-summary-verdict {
+  --verdict-ink: var(--danger, #b42318);
+  --verdict-line: #e39a93;
+  --verdict-fill: #fde8e6;
+}
+[data-tone='hold'].design-verdict,
+[data-tone='hold'].design-summary-verdict {
+  --verdict-ink: #93510a;
+  --verdict-line: #e8a85a;
+  --verdict-fill: #fff0dc;
+}
+/* A result of the old judgement, or of other conditions: outlined and dashed, never filled. */
+.design-verdict[data-old] {
+  border-style: dashed;
+  background: transparent;
+}
+/* Where a line comes from: the system's judgement, the analysis, or the proposer. */
+.design-source {
+  padding: 0 6px;
+  border: 1px solid;
+  border-radius: 4px;
+  font-size: 0.75rem;
+}
+.design-source[data-source='judgement'] {
+  color: #14632c;
+  border-color: #7cc493;
+  background: #f2faf4;
+}
+.design-source[data-source='judgement'][data-old] {
+  color: #475467;
+  border-color: #b6bec9;
+  border-style: dashed;
+  background: transparent;
+}
+.design-source[data-source='analysis'] {
+  color: #1b4f9c;
+  border-color: #8fb2e6;
+  background: #f1f6fd;
+}
+.design-source[data-source='analysis'][data-provenance='synthetic'] {
+  color: #475467;
+  border-color: #b6bec9;
+  background: #f4f5f7;
+}
+.design-summary-rows {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.design-summary-rows th,
+.design-summary-rows td {
+  padding: 3px 8px 3px 0;
+  border-top: 1px solid var(--line, #d0d5dd);
+  text-align: left;
+  font-weight: 400;
+  vertical-align: baseline;
+}
+.design-summary-rows thead th {
+  border-top: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted, #667085);
+  white-space: nowrap;
+}
+.design-summary-rows .design-summary-value {
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+}
+.design-summary-rows .design-summary-value[data-earlier] {
+  font-weight: 400;
+  color: var(--muted, #667085);
+}
+.design-summary-rows thead th:nth-child(2) {
+  text-align: right;
+}
+.design-summary-verdict {
+  color: var(--verdict-ink);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.design-summary-objective {
+  font-weight: 400;
+  color: var(--muted, #667085);
+  white-space: normal;
+}
+.design-summary-delta {
+  text-align: right;
+}
+.design-summary-delta span {
+  display: inline-block;
+  white-space: nowrap;
+}
+.design-summary-predicted {
+  color: #6a3d9a;
+  text-align: right;
+  white-space: nowrap;
+}
+.design-summary-rows thead th.design-summary-predicted {
+  color: #6a3d9a;
+  text-align: right;
+}
+.design-summary-predictions {
+  display: none;
+  margin: 0;
+  color: #6a3d9a;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+.design-summary-predictions > * {
+  display: inline-block;
+  margin-right: 0.8em;
+}
+.design-summary-predictions small {
+  font-size: inherit;
+  opacity: 0.85;
+}
+@media (max-width: 760px) {
+  .design-summary {
+    padding: 6px 8px;
+  }
+  .design-summary-rows {
+    font-size: 0.8rem;
+  }
+  .design-summary-rows th,
+  .design-summary-rows td {
+    padding-right: 6px;
+  }
+  /* The prediction is in the proposal below; the narrow summary keeps what was judged. */
+  .design-summary-predicted {
+    display: none;
+  }
+  .design-summary-predictions {
+    display: block;
+  }
+  .design-summary-objective small,
+  .design-summary-note small {
+    display: none;
+  }
+  /* The shape comes right under the summary; how it is laid out is chosen below it. */
+  .design-compare-stage > .design-compare-size {
+    order: 3;
+  }
+  /* The summary above says these values. */
+  .design-compare-stage .design-replay-measures {
+    display: none;
+  }
+  /* Touch: every control of the history is at least 44 px high. */
+  .design-compare[data-part] button,
+  .design-compare[data-part] select,
+  .design-compare[data-part] input[type='range'],
+  .design-compare-layout label {
+    min-height: 44px;
+  }
+  .design-compare .simulation-tabs button {
+    white-space: nowrap;
+  }
+}
+/* #432: adopting is the main action; rejecting is the quiet one. */
+.design-decisions-entries button[data-entry='adopt'] {
+  order: -1;
+  padding-inline: 16px;
+  border: 1px solid var(--accent, #2563eb);
+  border-radius: 6px;
+  background: var(--accent, #2563eb);
+  color: #fff;
+  font-weight: 700;
+}
+.design-decisions-entries button[data-entry='adopt']:disabled {
+  border-color: var(--line, #d0d5dd);
+  background: #eef0f3;
+  color: var(--muted, #667085);
+}
+.design-decisions-entries button[data-entry='reject'] {
+  margin-left: auto;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--danger, #b42318);
+}
+.design-decisions-entries button[data-entry='reject']:disabled {
+  color: var(--muted, #667085);
 }
 
 /* Two generations in 3D: side by side, one above the other on a narrow screen. */
@@ -1053,13 +1357,6 @@
 }
 
 /* #375: one branch replayed in one 3D view. */
-.design-compare-size {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  align-items: center;
-  justify-content: flex-end;
-}
 .design-compare-layout {
   display: flex;
   flex-wrap: wrap;

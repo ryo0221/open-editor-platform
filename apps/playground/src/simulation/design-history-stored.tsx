@@ -174,39 +174,39 @@ export function StoredDesignHistory({
     />
   );
   if (!artifact || !version || !record?.generations.length || !resolved)
-    return (
-      <>
-        {shown && file}
-        <DesignHistoryPanel {...designExample} synthetic shown={shown} />
-      </>
-    );
+    return <DesignHistoryPanel {...designExample} synthetic shown={shown} records={file} />;
   // #377: read against the versions the storage confirmed, like a record file is.
   const cadWritten = written(cadId);
+  // #395: the judgement's version is the analysis study's; one written before the versions is 1.
+  const study = base.analysis.studies.find((s) => s.id === record.base.studyId);
+  const judgement =
+    (study?.convergence as { judgement?: number } | undefined)?.judgement === 2 ? 2 : 1;
   return (
-    <>
-      {shown && file}
-      {shown && (
-        <DesignConsistency
-          record={record}
-          resolved={resolved}
-          analysisId={analysisId}
-          studyId={studyId}
-          cadId={cadId}
-          cadVersions={cadWritten?.versions ?? noVersions}
-          draft={cad?.id === cadId ? (cad.draft.content as CadDocument) : undefined}
-        />
-      )}
-      <DesignHistoryPanel
-        record={record}
-        resolved={resolved}
-        recordId={artifact.id}
-        recordVersion={version.versionId}
-        assets={assets}
-        fields={fields.get}
-        restore={fields.restore}
-        shown={shown}
-        decisions={decisions}
-      />
-    </>
+    <DesignHistoryPanel
+      record={record}
+      resolved={resolved}
+      recordId={artifact.id}
+      recordVersion={version.versionId}
+      assets={assets}
+      fields={fields.get}
+      restore={fields.restore}
+      shown={shown}
+      decisions={decisions}
+      judgement={study ? judgement : undefined}
+      records={
+        <>
+          {file}
+          <DesignConsistency
+            record={record}
+            resolved={resolved}
+            analysisId={analysisId}
+            studyId={studyId}
+            cadId={cadId}
+            cadVersions={cadWritten?.versions ?? noVersions}
+            draft={cad?.id === cadId ? (cad.draft.content as CadDocument) : undefined}
+          />
+        </>
+      }
+    />
   );
 }
