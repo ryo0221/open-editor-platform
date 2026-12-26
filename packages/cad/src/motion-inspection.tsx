@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   cadSweepLimits,
+  sampledContacts,
+  type CadSampledContact,
   motionStateAt,
   type CadDocument,
   type CadMotion,
@@ -27,6 +29,7 @@ export function MotionInspection({
 }) {
   const [divisions, setDivisions] = useState(4);
   const [report, setReport] = useState<CadSweepReport>();
+  const [contacts, setContacts] = useState<CadSampledContact[]>([]);
   const [coarse, setCoarse] = useState(false);
   const [hitIndex, setHitIndex] = useState(0);
   const [note, setNote] = useState('');
@@ -85,6 +88,7 @@ export function MotionInspection({
       if (result.content !== doc) throw Error('組立が更新されました。再検査してください。');
       setCoarse(result.coarse);
       setHitIndex(0);
+      setContacts(result.report.status === 'ok' ? sampledContacts(result.report, times) : []);
       setReport(result.report);
     } catch (error) {
       if (!ctrl.signal.aborted)
@@ -149,6 +153,43 @@ export function MotionInspection({
             ・ 所見 {report.hits.length} 時点 ・ 未検査 {report.unchecked.length} 部品 ・
             無効な許容範囲 {report.stale.length} 件 ・ 持ち替えの跳び {report.jumps.length} 件
           </p>
+          {contacts.length > 0 && (
+            <details>
+              <summary>部品ごとの観測時刻（{contacts.length} 件）</summary>
+              <p>
+                連続して所見があった検査点の初回と最終です。実際の開始・終了時刻は未確定です。選択すると代表時点を表示します。
+              </p>
+              <select
+                aria-label="部品ごとの観測時刻"
+                value=""
+                disabled={disabled}
+                onChange={(e) => {
+                  const run = contacts[Number(e.target.value)];
+                  if (!run || !e.target.value) return;
+                  setHitIndex(report.hits.findIndex((h) => h.tick === run.peakTick));
+                  seek(run.peakTick);
+                  mark.current = { tick: run.peakTick, paths: [run.peak.a, run.peak.b] };
+                  assembly.highlightInterference(mark.current.paths);
+                }}
+              >
+                <option value="">部品と時刻を選択</option>
+                {contacts.map(({ firstTick, lastTick, count, peak, peakTick }, i) => (
+                  <option key={i} value={i}>
+                    {peak.a.join('/') || '本体'} ↔ {peak.b.join('/') || '本体'} ・ {firstTick}〜
+                    {lastTick} ms（{count} 点）・
+                    {peak.kind === 'unknown'
+                      ? '判定不能'
+                      : (peak.kind === 'contain' ? '包含' : '交差') +
+                        ' 最大深さの目安 ' +
+                        Number(peak.depthMm.toFixed(3)) +
+                        ' mm @ ' +
+                        peakTick +
+                        ' ms'}
+                  </option>
+                ))}
+              </select>
+            </details>
+          )}
           <datalist id={tickList}>
             {report.hits.map((hit) => (
               <option key={hit.tick} value={hit.tick} label={hit.findings.length + ' 件'} />
