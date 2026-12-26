@@ -17,10 +17,33 @@ df262d89 から各1コミット。生成物・外部資料はコピーしない�
   B1 と同じ範囲、fade、pan、gain、時間格子と ID 参照を検査する。
   本文に PCM や貸出情報を加えない。読み込みは Host による素材照合や認可を代替しない。
   Artifact の schemaVersion、Draft、保存 Adapter は変更なし。
-- v4、recipe、receipt は形式案。C1 の移行操作は未実装。
+- v4 は固定参照への移行範囲だけを実装。テイク由来の ST/TK/AS と recipe、receipt は未実装。
   旧版の提示座標から原本秒へは presentationOrigin を引く。音声はさらに
   sampleOrigin からの整数境界を照合する。固定版は Host が権限と hash 一致を
   証明できる場合にだけ明示採用する。証明がなければ旧 snapshot を維持する。
+
+## C1 固定版を使う明示移行
+
+- 私用 API の migrateVideoV3 は確認済み Draft のみが対象。共通 EditorCommand と
+  EditorSession を使う。確認後に内容が変わったら全体を拒否する。
+  Video Metadata の applyReviewedMigration は既存 AnimationSourcePort.retain で
+  対象を保持し、編集権限、キャンセル、各版の認可、hash、composition を確認する。
+  失敗時も貸出を解放する。外部 composition、text、image、公開入力は従来の
+  prepareVideoAnimationPin が拒否する。認可の記録を JSON には保存しない。
+- video-core-prototype-v4 は Animation の sourceRef と整数 sourceInTick、
+  sourceOutTick を保存し、動画・音声の区間とフェードの境界は原本秒で保持する。
+  tick や音声サンプルの中間を丸めない。再読込は readFilmJson の第2引数に
+  Host が現在認可した固定版を渡し、resolveVideoV4 が既存 evaluator 用に展開する。
+  版や hash の不一致、未解決、旧 embed との混在は拒否。暗黙に最新版を探さない。
+- videoCommandV4 は既存クリップに対して videoCommandV3 に委譲する。
+  新規素材の挿入は範囲外。永続化 Adapter や通常の画面は変更していない。
+  Host の実際の認可・保持期間と保存後の再起動、C3 の依存先解決は未受入。
+- PASS da2372ff、49a614d5 で Video Core と host-animation の26ファイル258件。
+  Host の試験用ポートで権限失効・解放を照合。矩形1個の Animation を25 fps、
+  倍速で配置。v3 の元データと移行後に JSON から再読込した v4 を共通の
+  prepareAnimationTimelineV3 と animationSceneSvg2 で評価した。Chromium の
+  320×180 Canvas 上で index 25、50、74 の非空 RGBA が各画素一致。
+  実素材や入れ子の画素検査は NOT RUN。
 
 ## 時刻
 
@@ -109,7 +132,7 @@ FFmpeg、ffprobe と Playwright は検証専用。新規ランタイム依存・
 
 ## 統合試験
 
-親 #429 の 70dd1cb3 から 35a6f33f。取得時の main は b5805df4。
+親 #429 の 70dd1cb3 から 49a614d5。取得時の main は b5805df4。
 分岐後の1件は simulation の世代比較で、Film のコードと重複なし。親の取り込み後に
 最終の統合結果を再試験する。Debian 13、Node 24.19.0、npm 11.9.0。固定フォント
 4件の SHA-256 を確認。実媒体の手順は[親の再現記録](integration.md)と同じ。
@@ -117,10 +140,14 @@ FFmpeg/ffprobe 7.1.5、mkvtoolnix 92.0、libopus 1.5.2。
 
 |検査|結果|根拠|
 |---|---|---|
-|C2 と JSON|PASS|time.test.ts と film-json.test.ts の36件。旧版、混在トラック、権限を付与しない snapshot 保持、破損、欠落、再読込後の編集と Undo/Redo。Host の再起動試験は含まない|
+|C2 と JSON|PASS|time、film-json、v4/migration の40件。旧版、混在トラック、権限を付与しない snapshot 保持、破損、欠落、再読込後の編集と Undo/Redo。Host の再起動試験は含まない|
 |A1|PASS|実媒体4件の I420 一致、24・24・1・6フレームの seek、負例8件。短尺2件の HTMLVideoElement seek は NOT RUN|
 |A2|PASS|WebM 14件の実ファイルを独立検証。G07〜16 と Q2、FLASH-BEEP。旧 FAIL を変更しない|
 |A2 Chromium|FAIL → PASS|初回 G11 が1フレーム落ちた。同一出力・同一基準で他処理を停止して再実行し、25・25・125フレーム、drop 0。原因は未確定|
+|型検査|PASS|C1 追加前の全体。C1 追加後は Video Core 全体と host-animation を含む tsc の対象検査 PASS|
+|ESLint|FAIL|全体で scripts/dev/surface-pages.mjs の no-undef 3件と scripts/tests/e2e-areas.test.mjs の no-regex-spaces 1件。両ファイル・設定は main と差分なし。変更対象は PASS|
+|ファイル容量|PASS|5462件、上限1000000 bytes。Git を起動できる環境で再実行|
+|広域単体|FAIL|C1 追加前 1475/1547。CAD Core 19、Video Metadata 52、Playground 素材 Host の4 GiB 試験1件で時間切れ。main での同条件比較は NOT RUN。個別成功で置換しない|
 |共通ツール|FAIL|237/238。親と同じ simulation の step-series-store.ts で artifact-core 宣言漏れ。ファイル制限は変更なし|
 |CAD Motion E2E|PASS|既存 #18 のカメラ付き動画出力。CAD_OCCT_DIST は work/cad-kernel。原本は変更しない|
 |モバイル E2E|PASS|collaboration-mobile の既存共同編集・出力。Video 専用の操作認定には使わない|
@@ -128,14 +155,15 @@ FFmpeg/ffprobe 7.1.5、mkvtoolnix 92.0、libopus 1.5.2。
 既定 E2E は別の生成 Host が起動時に120秒で時間切れ。対象の開発・共同編集
 サーバー（5173、4180）に絞り、既存のテストファイル、Playwright 設定の端末・
 制限時間・console 監視を維持した。初回の Video 共同編集は確認待ちで45秒の
-時間切れ。失敗画像は空白。単独再試験でも同じ位置で FAIL。
+時間切れ。失敗画像は空白。単独再試験でも同じ位置で FAIL。事前起動した開発サーバーで confirmed r0 の画面は確認できたが、同じ E2E は時間切れ。
 
 ```sh
 npm run typecheck
 npm run lint
 npm run check:files
 npm run test:tooling
-npm test -- packages/video-core/src/time.test.ts packages/video-core/src/film-json.test.ts
+npm test -- packages/video-core/src/time.test.ts packages/video-core/src/film-json.test.ts packages/video-core/src/v4/migration.test.ts
+npm test -- packages/video-metadata/host-animation packages/video-core
 npm test -- packages/video-core packages/video-metadata packages/animation-core packages/editor-host/src/asset-port apps/playground/src/film-asset-port packages/cad-core
 npm run build
 CAD_OCCT_DIST="$PWD/work/cad-kernel" npm run test:e2e -- --workers=1 -g 'independent Video participants|#18 a form-to-form|mobile collaboration reference'

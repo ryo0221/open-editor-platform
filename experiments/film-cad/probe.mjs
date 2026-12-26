@@ -90,7 +90,15 @@ const oc = await factory({ wasmBinary });
 for (const part of assembly.parts.filter((p) => selected.includes(p.id))) {
   const hash = part.source.contentHash;
   const result = await evaluateCad(oc, lookup(hash), hash);
-  if (result.evaluation.status !== 'ok') throw Error('Evaluation failed: ' + part.id);
+  if (result.evaluation.status !== 'ok')
+    throw Error(
+      'Evaluation failed: ' +
+        part.id +
+        ' ' +
+        result.evaluation.code +
+        ' ' +
+        JSON.stringify(result.evaluation).slice(0, 500),
+    );
   meshes.set(hash, result.meshes);
   console.error('Evaluated', part.id);
 }
