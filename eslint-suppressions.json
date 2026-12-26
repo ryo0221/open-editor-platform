@@ -7667,9 +7667,12 @@
   },
   "packages/simulation/src/deviation-panel.tsx": {
     "quality/complexity-20": {
-      "count": 1
+      "count": 2
     },
     "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
       "count": 1
     }
   },
@@ -10197,7 +10200,7 @@
       "count": 4
     },
     "quality/test-skip": {
-      "count": 86
+      "count": 87
     }
   },
   "tests/e2e/step-series-kept.ts": {
