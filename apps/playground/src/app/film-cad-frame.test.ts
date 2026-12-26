@@ -11,7 +11,13 @@ import {
   type CadMotionCameraKey,
 } from '@editor-platform/cad-core';
 import { time, frameTime } from '@editor-platform/video-core';
-import { filmCadFrame, type FilmCadInput, type FilmCadScene } from './film-cad-frame';
+import {
+  filmCadFrame,
+  type FilmCadInput,
+  type FilmCadScene,
+  type FilmCadSceneV2,
+  type PlacementKey,
+} from './film-cad-frame';
 
 function setup() {
   const arm = mr2ArmWingsForms();
@@ -144,4 +150,68 @@ it('rejects invalid scale, duplicate identities and ambiguous cuts', () => {
   expect(read).toThrow('placement');
   scene.instances[0]!.scale = 0;
   expect(read).toThrow('placement');
+});
+
+it('travels in world mm independently of scale and local motion, carrying the mounted camera', () => {
+  const { scene, input } = setup();
+  const key: PlacementKey = {
+    id: 'turn',
+    at: time(1001, 1000),
+    placement: { translationMm: [2000, 0, 0], rotation: [0, 0, 0, 1] },
+    easing: 'linear',
+  };
+  const moving: FilmCadSceneV2 = {
+    ...scene,
+    schemaVersion: 2,
+    instances: [scene.instances[0]!, { ...scene.instances[1]!, placementKeys: [key] }],
+  };
+  const json = JSON.stringify(moving);
+  const frame = (index: number) =>
+    filmCadFrame(JSON.parse(json), frameTime(index, time(30000, 1001)), () => input);
+  const half = frame(15);
+  expect(half.models[0]).toEqual(
+    filmCadFrame(scene, frameTime(15, time(30000, 1001)), () => input).models[0],
+  );
+  const model = half.models[1]!;
+  expect(model.instances[0]!.view.matrix.slice(12)).toEqual([1500, 0, 0, 1]);
+  expect(model.camera!.position[0]).toBeCloseTo(2500);
+  expect(model.camera!.position[1]).toBeCloseTo(0);
+  expect(frame(30).camera).toMatchObject({
+    instanceId: 'right',
+    position: [2000, -1000, 200],
+    target: [2000, 0, 0],
+  });
+  expect(frame(60).camera?.target).toEqual([2200, 0, 0]);
+  expect(frame(0)).toEqual(filmCadFrame(scene, time(0), () => input));
+  expect(frame(15)).toEqual(half);
+  expect(JSON.stringify(moving)).toEqual(json);
+});
+
+it('preserves holds and shortest rotations and rejects ambiguous placement paths before playback', () => {
+  const { scene, input } = setup();
+  const first = { id: 'wait', at: time(1), placement: identityPose(), easing: 'linear' as const };
+  const last = { id: 'move', at: time(3), placement: identityPose(), easing: 'easeInOut' as const };
+  last.placement.rotation = [0, 0, 0, -1];
+  last.placement.translationMm = [1000, 0, 0];
+  const keys = [first, last];
+  const model = { ...scene.instances[0]!, placementKeys: keys };
+  const moving = { ...scene, schemaVersion: 2 as const, instances: [model, scene.instances[1]!] };
+  const at = (t = 0) =>
+    filmCadFrame(moving, time(t, 2), () => input).models[0]!.instances[0]!.view.matrix;
+  expect(at(1)).toEqual(at(0));
+  expect(at(2)).toEqual(at(0));
+  expect(at(3)[12]).toBeCloseTo((1000 * (1 - Math.cos(Math.PI / 4))) / 2);
+  expect(at(4).slice(0, 12)).toEqual(at(0).slice(0, 12));
+  expect(at(6)[12]).toBe(1000);
+  expect(() => filmCadFrame({ ...moving, schemaVersion: 1 }, time(0), () => input)).toThrow(
+    'cad-placement',
+  );
+  last.id = first.id;
+  expect(() => at()).toThrow('cad-placement-key');
+  last.id = 'move';
+  last.at = first.at;
+  expect(() => at()).toThrow('cad-placement-key');
+  last.at = time(3);
+  last.placement.rotation[3] = 0;
+  expect(() => at()).toThrow('cad-placement-key');
 });

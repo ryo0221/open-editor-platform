@@ -5,6 +5,10 @@ import {
   cadAssemblyLimits,
   cadContentHash,
   cadMotionLimits,
+  cadMotionEasings,
+  ease,
+  interpolateCadRotation,
+  type CadMotionEasing,
   composePoses,
   expandAssembly,
   identityPose,
@@ -37,6 +41,19 @@ export interface FilmCadScene {
   instances: readonly FilmCadInstance[];
   /** Select a placed CAD camera from this instant until the next cut. */
   cuts: readonly { at: Time; instanceId: string }[];
+}
+
+export interface PlacementKey {
+  id: string;
+  at: Time;
+  placement: CadSolvedPose;
+  easing: CadMotionEasing;
+}
+
+/** V1 static placements remain valid. A V2 track starts at the initial pose at scene time zero. */
+export interface FilmCadSceneV2 extends Omit<FilmCadScene, 'schemaVersion' | 'instances'> {
+  schemaVersion: 2;
+  instances: readonly (FilmCadInstance & { placementKeys?: readonly PlacementKey[] })[];
 }
 
 /** The Host must supply an authorized, validated immutable version and its matching
@@ -95,13 +112,64 @@ function world(model: FilmCadInstance, local: CadSolvedPose) {
   if (!pose.translationMm.every(Number.isFinite)) throw Error('cad-transform');
   return pose;
 }
+function validPose(pose: CadSolvedPose) {
+  return (
+    pose.translationMm.length === 3 &&
+    pose.rotation.length === 4 &&
+    [...pose.translationMm, ...pose.rotation].every(Number.isFinite) &&
+    Math.abs(Math.hypot(...pose.rotation) - 1) <= 1e-9
+  );
+}
+
+function placementAt(initial: CadSolvedPose, keys: readonly PlacementKey[], at: Time) {
+  if (keys.length > cadMotionLimits.steps) throw Error('cad-placement-keys');
+  const ids = new Set<string>();
+  let start = zero;
+  let pose = initial;
+  let result: CadSolvedPose | undefined;
+  for (const key of keys) {
+    if (
+      typeof key.id !== 'string' ||
+      !key.id ||
+      ids.has(key.id) ||
+      compare(key.at, start) <= 0 ||
+      !validPose(key.placement) ||
+      !cadMotionEasings.includes(key.easing)
+    )
+      throw Error('cad-placement-key');
+    ids.add(key.id);
+    if (!result && compare(at, key.at) < 0) {
+      const elapsed = subtract(at, start),
+        duration = subtract(key.at, start);
+      const u = ease(
+        key.easing,
+        (elapsed.value * duration.timescale) / (elapsed.timescale * duration.value),
+      );
+      const to = key.placement;
+      result =
+        compare(at, start) === 0
+          ? pose
+          : {
+              translationMm: pose.translationMm.map(
+                (v, i) => v * (1 - u) + to.translationMm[i]! * u,
+              ) as Vec3,
+              rotation: interpolateCadRotation(pose.rotation, to.rotation, u),
+            };
+    }
+    // Validate future keys too, even during a seek to the first frame.
+    pose = key.placement;
+    start = key.at;
+  }
+  return result ?? pose;
+}
+
 export function filmCadFrame(
-  scene: FilmCadScene,
+  scene: FilmCadScene | FilmCadSceneV2,
   at: Time,
   resolve: (pin: CadPartVersionSource) => FilmCadInput | undefined,
 ) {
   if (
-    scene.schemaVersion !== 1 ||
+    (scene.schemaVersion !== 1 && scene.schemaVersion !== 2) ||
     scene.space !== 'cad-mm-z-up' ||
     compare(at, zero) < 0 ||
     !scene.instances.length ||
@@ -111,19 +179,22 @@ export function filmCadFrame(
     throw Error('cad-scene');
   const ids = new Set<string>();
   let count = 0;
-  const models = scene.instances.map((model) => {
-    const { id, placement, scale, motion, source } = model;
+  const models = scene.instances.map((input: FilmCadSceneV2['instances'][number]) => {
+    const { id, scale, motion, source, placementKeys } = input;
     if (
       !id ||
       ids.has(id) ||
       !(scale > 0) ||
       !Number.isFinite(scale) ||
-      placement.translationMm.length !== 3 ||
-      placement.rotation.length !== 4 ||
-      ![...placement.translationMm, ...placement.rotation].every(Number.isFinite) ||
-      Math.abs(Math.hypot(...placement.rotation) - 1) > 1e-9
+      !validPose(input.placement) ||
+      (placementKeys !== undefined && (scene.schemaVersion === 1 || !Array.isArray(placementKeys)))
     )
       throw Error('cad-placement');
+    const placement =
+      placementKeys === undefined
+        ? input.placement
+        : placementAt(input.placement, placementKeys, at);
+    const model = { ...input, placement };
     ids.add(id);
     const { doc, parts, joints } = checkedInput(source, resolve({ ...source }));
     count += 1 + parts.occurrences.length;

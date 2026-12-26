@@ -260,7 +260,7 @@ export function motionCameraAt(
   // way): the camera looks along the slerped frame from a distance between the keys', at a target
   // on the curve through the keys' targets. Direction and up so turn together and continuously,
   // and the up is always at right angles to the view (Codex on #37/#38).
-  const q = slerp(keyFrame(view1, k1.camera.up), keyFrame(view2, k2.camera.up), u);
+  const q = interpolateCadRotation(keyFrame(view1, k1.camera.up), keyFrame(view2, k2.camera.up), u);
   const back: Vec3 = [
     2 * (q[0] * q[2] + q[3] * q[1]),
     2 * (q[1] * q[2] - q[3] * q[0]),
@@ -347,7 +347,9 @@ export function keyFrame(view: Vec3, upHint: Vec3): Quat {
   }
   return [x, yq, z, w];
 }
-function slerp(a: Quat, b: Quat, u: number): Quat {
+/** Shortest rotation between unit quaternions, shared by CAD cameras and rigid placements. */
+export function interpolateCadRotation(a: Quat, b: Quat, u: number): Quat {
+  if (!Number.isFinite(u) || u < 0 || u > 1) throw Error('cad-rotation-fraction');
   let d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
   const c: Quat = d < 0 ? [-b[0], -b[1], -b[2], -b[3]] : [...b];
   d = Math.abs(d);
