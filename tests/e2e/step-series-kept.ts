@@ -127,7 +127,8 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
       expect(sizes.bytes).toBeLessThan(96 * 1024 * 1024);
     },
     /** The finest meshes in the shared view: fields, comparison, deformation and detail. */
-    async inspect(tag: string, data: StepSeriesComparison) {
+    async inspect(tag: string, all: LoadCaseComparison) {
+      const data = all.loads[0]!.comparison;
       const view = page.getByRole('dialog', { name: '解析結果の3D表示' });
       const field = view.getByLabel('表示する物理量');
       const before = await heap();
@@ -136,6 +137,7 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
       for (const v of data.variants) {
         const name = tag + '-' + v.variant;
         await run.getByLabel('比較する変更案').selectOption(v.variant);
+        await tension();
         await run.getByRole('button', { name: '最細段の応力・変位・変形を3Dで比較' }).click();
         await expect(view).toBeVisible({ timeout: 60000 });
         await expect(view).toHaveAttribute('data-mesh', v.independent.levels.at(-1)!.mesh);
@@ -176,6 +178,7 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
         await field.selectOption('difference');
         await expect(view.locator('[data-delta]')).toBeVisible();
         await shot(name + '-difference');
+        await loads(all, v.variant, name);
         sizes[name + '-view'] = Number(await view.getAttribute('data-source-bytes'));
         sizes[name + '-open'] = (await heap()).all - before.all;
         await page.keyboard.press('Escape');
@@ -202,6 +205,7 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
       const field = view.getByLabel('表示する物理量');
       const v = data.variants[0]!;
       await run.getByLabel('比較する変更案').selectOption(v.variant);
+      await tension();
       const before = await heap();
       const after: (typeof before)[] = [];
       for (let round = 0; round < rounds; round++) {
@@ -248,6 +252,7 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
           chosen.independent.levels.at(-1)!.vonMises!.toPrecision(4),
         );
       };
+      await tension();
       // Every skin comes late, or only those of the variant that was left.
       for (const held of ['/3/', '/' + first.variant + '/3/']) {
         await page.evaluate((held) => {
@@ -305,7 +310,7 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
       await run.scrollIntoViewIfNeeded();
       await shot('kept-restored');
       await this.reopen(data);
-      await this.inspect('restored', data);
+      await this.inspect('restored', all);
       await this.switched(data);
     },
     /** Keeping and restoring are no edits; an edit makes the results stale, its Undo brings them back. */
@@ -356,6 +361,24 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
       await run.scrollIntoViewIfNeeded();
       await shot('kept-changed');
       await page.unroute('**/__cad-versions');
+      // Starting over keeps nothing: every STEP is made again, and every stage solved again.
+      await reload();
+      await expect(kept).toContainText('保存済み 12 / 12 段', { timeout: 60000 });
+      expect(asked).toEqual([]);
+      await run.getByRole('button', { name: '最初から解析し直す' }).click();
+      await expect(status).toContainText('基準 · 2.5 mm · 1 / 4', { timeout: 120000 });
+      await expect.poll(() => asked).toEqual(['/__cad-variant', '/__cad-audit']);
+      await run.getByRole('button', { name: '3系列の解析を中止' }).click();
+      await expect(status).toHaveText('3系列の解析を中止');
+      await expect
+        .poll(async () =>
+          Object.keys(await stored())
+            .filter((k) => k.startsWith('/__step-series/'))
+            .map((k) => k.split('/').slice(3).join('/'))
+            .sort(),
+        )
+        .toEqual(['base', 'reference']);
+      asked.length = 0;
       await run.getByRole('button', { name: '保存した段を削除' }).click();
       await expect(status).toHaveText('保存した段を削除しました');
       const left = Object.keys(await stored()).filter((k) => k.startsWith('/__step-series/'));
@@ -363,6 +386,46 @@ export function keptSeries(page: Page, panel: Locator, info: TestInfo) {
       expect(asked).toEqual([]);
     },
   };
+  /** The tables and the view start with the hardest load; the figures here are those of tension. */
+  async function tension() {
+    await run.getByLabel('詳しく見る荷重条件').selectOption('tension');
+  }
+  /** Every load in the open view, then the hardest one beside tension on the same mesh. */
+  async function loads(all: LoadCaseComparison, variant: string, name: string) {
+    const view = page.getByRole('dialog', { name: '解析結果の3D表示' });
+    const field = view.getByLabel('表示する物理量');
+    const choice = view.getByLabel('荷重条件', { exact: true });
+    const of = (id: string) =>
+      all.loads.find((l) => l.id === id)!.comparison.variants.find((v) => v.variant === variant)!
+        .independent;
+    await field.selectOption('von-mises');
+    // The comparison before this one left the moved mesh as its B.
+    await view.getByRole('button', { name: /^独立STEP/ }).click();
+    for (const l of all.loads) {
+      await choice.selectOption(l.id);
+      const { levels, holds } = of(l.id);
+      await expect(view.locator('.cae-maxima')).toContainText(
+        levels.at(-1)!.vonMises!.toPrecision(4),
+      );
+      await expect(view.locator('header')).toContainText(l.label);
+      if (holds.length) await expect(view.locator('.cae-verdict')).toContainText(holds[0]!);
+      await shot(`${name}-load-${l.id}`);
+    }
+    const worst = all.shapes.find((s) => s.shape === variant)!.worst!;
+    await choice.selectOption(worst);
+    await expect(choice.locator('option:checked')).toContainText('最も厳しい');
+    await view.getByLabel('比較する荷重条件').selectOption('tension');
+    await expect(view.locator('canvas')).toHaveCount(2);
+    const deltas = view.locator('.cae-deltas');
+    for (const id of [worst, 'tension'])
+      await expect(deltas).toContainText(of(id).levels.at(-1)!.vonMises!.toPrecision(4));
+    await shot(name + '-loads-split');
+    await field.selectOption('difference');
+    await expect(view.locator('[data-delta]')).toBeVisible();
+    await shot(name + '-loads-difference');
+    await view.getByLabel('比較する荷重条件').selectOption('');
+    await expect(view.locator('canvas')).toHaveCount(1);
+  }
   async function press(canvas: Locator, position: { x: number; y: number }) {
     if (info.project.use.hasTouch) await canvas.tap({ position });
     else await canvas.click({ position });

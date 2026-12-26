@@ -1,3 +1,6 @@
+import { execFileSync } from 'node:child_process';
+import { Buffer } from 'node:buffer';
+import { reanalysisDeviation, deviationOverlay } from './step-deviation';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -13,6 +16,12 @@ import {
   type LBracketOptions,
   designMassKg,
   designPlan,
+  addDesignGeneration,
+  designCandidate,
+  confirmDesignRequirement,
+  designDeviationEvidence,
+  readStepDeviation,
+  stepShapeHash,
   inspectDesignGeometry,
   optimizationCandidate,
 } from '@editor-platform/simulation-core';
@@ -59,6 +68,66 @@ describe.skipIf(!available)('the bracket example on the kernel (#305)', () => {
       reloaded: (await evaluate(saved)).topology,
     });
   };
+  it.runIf(process.env.CAD_CONTROL_PYTHON)(
+    'keeps unsupported real bracket generations on hold across B/C/D (#463)',
+    async () => {
+      let history = confirmDesignRequirement(record, 'test', '2026-12-24T12:00:00Z');
+      const steps: Uint8Array[] = [];
+      for (const [i, values] of [record.variables.map((v) => v.initial), [6, 4, 2.5]].entries()) {
+        const id = 'G' + i;
+        const candidate = optimizationCandidate(designPlan(history), base, values);
+        const geometry = await inspect(candidate.cad);
+        expect(geometry.status).toBe('ok');
+        history = addDesignGeneration(history, base, {
+          id,
+          parent: i ? 'G0' : null,
+          origin: i ? 'manual' : 'initial',
+          values,
+          geometry,
+        });
+        const made = designCandidate(history, base, id);
+        if (!made.ok) throw Error(made.reason);
+        const { step } = await evaluateCad(oc, made.request.cad, made.request.contentHash, {
+          step: true,
+        });
+        if (!step?.length) throw Error('missing STEP');
+        steps.push(step);
+      }
+      const inputs = { before: stepShapeHash(steps[0]!), after: stepShapeHash(steps[1]!) };
+      expect(inputs.before).not.toBe(inputs.after);
+      const request = {
+        inputs,
+        requestedProtection: [],
+        toleranceMm: '1',
+        accuracyMm: '0.01',
+        budgetPerDirection: 300,
+      };
+      const raw = execFileSync(
+        process.env.CAD_CONTROL_PYTHON!,
+        [path.join(root, 'scripts/fem-mesher/deviation_study.py')],
+        {
+          encoding: 'utf8',
+          input: JSON.stringify({
+            ...request,
+            before: Buffer.from(steps[0]!).toString('base64'),
+            after: Buffer.from(steps[1]!).toString('base64'),
+          }),
+        },
+      );
+      const evidence = readStepDeviation(JSON.parse(raw), request);
+      const design = designDeviationEvidence(evidence);
+      expect(design.status).toBe('held');
+      expect(design.reason).toMatch(/face .*unsupported|face .*perimeter|face .*axial/);
+      expect(deviationOverlay(evidence, 'forward')).toBeUndefined();
+      expect(reanalysisDeviation(evidence, inputs.before, inputs.after)).toMatchObject({
+        status: 'held',
+        reason: design.reason,
+      });
+      expect(() => reanalysisDeviation(evidence, inputs.after, inputs.before)).toThrow();
+    },
+    120000,
+  );
+
   /**
    * The volume by hand: base and wall, the rib triangle, the corner fillet's fill along the
    * width less the rib (which already covers it there), less the two holes.

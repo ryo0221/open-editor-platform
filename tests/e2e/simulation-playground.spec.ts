@@ -3200,6 +3200,7 @@ async function setupEndStudy(
     readonly [number, number, number, number],
     readonly [number, number, number, number],
   ],
+  secondCase = false,
 ) {
   const { cad } = await openRoundedStudy(page, dir!, name);
   const empty = await nativeArtifact(page);
@@ -3219,6 +3220,22 @@ async function setupEndStudy(
     t.ref.featureId = body.resultFeatureId!;
     t.ref.hint = { centroid: [nums[0], nums[1], nums[2]], size: nums[3] };
     t.ref.name = [['brep', hash, nums.map((x) => x.toFixed(7)).join(',')]];
+  }
+  if (secondCase) {
+    doc.loads.push({
+      ...structuredClone(pull),
+      id: 'side-force',
+      name: 'Shear',
+      force: [0, 100, 0],
+    });
+    const original = doc.studies[0]!;
+    if (original.kind !== 'linear-static') throw Error('static required');
+    doc.studies.push({
+      ...structuredClone(original),
+      id: 'shear',
+      name: 'Shear',
+      loadIds: ['side-force'],
+    });
   }
   doc.mesh.size = size;
   doc.mesh.minSize = size * 0.6;
@@ -8452,6 +8469,6 @@ for (const row of [
   test('generic STEP pair ' + row[0], async ({ page }) => {
     const dir = process.env.CAD_PAIR_DIR;
     test.skip(!dir, 'generated STEP pairs required');
-    test.setTimeout(300000);
-    await checkPair(page, await setupEndStudy(page, dir!, row), dir!, row[0]);
+    test.setTimeout(600000);
+    await checkPair(page, await setupEndStudy(page, dir!, row, true), dir!, row[0]);
   });

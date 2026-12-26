@@ -509,33 +509,43 @@ async function finestFrames(
   solved: StepSeriesAnswers,
   values: Allowables,
   variant: StepVariant,
-) {
-  // The skins kept so far are those of the first case.
-  const data = forLoadCase(solved, stepLoadCases[0]);
-  const solvedRow = (shape: SeriesShape) =>
-    (shape === 'reference'
-      ? solved.reference
-      : solved.variants.find((v) => v.variant === shape)?.series
-    )?.rows.at(-1);
-  const base = solvedRow('reference');
+  load: LoadCaseId,
+  versus?: LoadCaseId,
+): Promise<StudyFrame[]> {
+  const base = solved.reference.rows.at(-1);
   const [moved] = trialsOf(base?.trials, variant);
-  const own = solvedRow(variant);
-  const [reference, sensitivity, independent] = await Promise.all([
-    store.skin('reference', 'own', base),
-    store.skin('reference', variant, moved),
-    store.skin(variant, 'own', own),
-  ]);
-  if (!reference || !independent) throw Error('表面のデータがありません');
-  const details = new Map(
-    [reference, sensitivity, independent].flatMap((s) =>
-      s?.detail ? [[s.source.sampling.frameId, s.detail] as const] : [],
-    ),
-  );
-  return stepSeriesFrames(doc, studyId, data, values, variant, {
-    reference: reference.source,
-    sensitivity: sensitivity?.source,
-    independent: independent.source,
-  }).map((f) => ({ ...f, detail: details.get(f.mesh) }));
+  const own = solved.variants.find((v) => v.variant === variant)?.series.rows.at(-1);
+  const under = async (load: LoadCaseId, whole: boolean) => {
+    const [reference, sensitivity, independent] = await Promise.all([
+      whole ? store.skin('reference', 'own', base, load) : undefined,
+      whole ? store.skin('reference', variant, moved, load) : undefined,
+      store.skin(variant, 'own', own, load),
+    ]);
+    if ((whole && !reference) || !independent) throw Error('表面のデータがありません');
+    const details = new Map(
+      [reference, sensitivity, independent].flatMap((s) =>
+        s ? [[s.source.sampling.frameId, s.detail] as const] : [],
+      ),
+    );
+    const asked = stepLoadCases.find((c) => c.id === load)!;
+    return stepSeriesFrames(
+      doc,
+      studyId,
+      forLoadCase(solved, asked),
+      values,
+      variant,
+      {
+        reference: reference?.source,
+        sensitivity: sensitivity?.source,
+        independent: independent.source,
+      },
+      asked,
+    ).map((f) => ({ ...f, detail: details.get(f.mesh) }));
+  };
+  // Two loads are compared on one shape: the changed STEP, which is what is judged.
+  return versus
+    ? [...(await under(load, false)), ...(await under(versus, false))]
+    : under(load, true);
 }
 
 /**
@@ -543,48 +553,81 @@ async function finestFrames(
  * until its next render, because React keeps the previous state of a mounted component.
  */
 function FinestView({
-  load,
+  read,
   name,
+  load,
+  chooseLoad,
+  worst,
   tell,
   close,
 }: {
-  load: () => Promise<StudyFrame[]>;
+  read: (load: LoadCaseId, versus?: LoadCaseId) => Promise<StudyFrame[]>;
   name: string;
+  load: LoadCaseId;
+  chooseLoad: (load: LoadCaseId) => void;
+  worst?: LoadCaseId;
   tell: (text: string) => void;
   close: () => void;
 }) {
-  const [frames, show] = useState<StudyFrame[]>();
+  const [versus, compareWith] = useState<LoadCaseId>();
+  const other = versus === load ? undefined : versus;
+  const [shown, show] = useState<{ frames: StudyFrame[]; load: LoadCaseId; other?: LoadCaseId }>();
   useEffect(() => {
-    let mounted = true;
+    let current = true;
     tell('3D表示を準備中');
-    load().then(
-      (next) => {
-        if (!mounted) return;
-        show(next);
+    read(load, other).then(
+      (frames) => {
+        if (!current) return;
+        show({ frames, load, other });
         tell('');
       },
       (e: unknown) => {
-        if (!mounted) return;
+        if (!current) return;
         tell(
           `3D表示なし：${e instanceof Error ? e.message : '読み込めません'}。最初から解析し直すと取得できます`,
         );
         close();
       },
     );
+    // An answer to the choice before is dropped. Another variant or strength mounts this anew
+    // (`key` below), so the name always belongs to the frames.
     return () => {
-      mounted = false;
+      current = false;
     };
-    // Mounted anew for each opening and for each variant and strength (`key` below), so an answer
-    // of the choice before is dropped and the name always belongs to the frames.
-  }, []);
+  }, [load, other]);
+  if (!shown) return null;
+  const option = (id: LoadCaseId) => (
+    <option key={id} value={id}>
+      {loadLabel(id)}
+      {id === worst && '（最も厳しい）'}
+    </option>
+  );
   return (
-    frames && (
-      <ResultWorkspace
-        name={name + ' · ' + frames[0]!.force.toFixed(0) + ' N'}
-        frames={frames}
-        close={close}
-      />
-    )
+    <ResultWorkspace
+      name={name}
+      frames={shown.frames}
+      close={close}
+      pairOf={shown.other && [loadLabel(shown.load), loadLabel(shown.other)]}
+      tools={
+        <>
+          <select
+            aria-label="荷重条件"
+            value={load}
+            onChange={(e) => chooseLoad(e.target.value as LoadCaseId)}
+          >
+            {stepLoadCases.map((c) => option(c.id))}
+          </select>
+          <select
+            aria-label="比較する荷重条件"
+            value={other ?? ''}
+            onChange={(e) => compareWith((e.target.value || undefined) as LoadCaseId | undefined)}
+          >
+            <option value="">荷重を比較しない</option>
+            {stepLoadCases.filter((c) => c.id !== load).map((c) => option(c.id))}
+          </select>
+        </>
+      }
+    />
   );
 }
 
@@ -612,7 +655,7 @@ export function StepSeriesPanel({
   const [unsaved, warn] = useState('');
   const [viewing, view] = useState(false);
   const [chosen, choose] = useState<StepVariant>('shrink30');
-  const [load, chooseLoad] = useState<LoadCaseId>('tension');
+  const [picked, chooseLoad] = useState<LoadCaseId>();
   const job = useRef<AbortController | undefined>(undefined);
   const [store] = useState(() => stepSeriesStore(doc, study.id));
 
@@ -719,6 +762,9 @@ export function StepSeriesPanel({
   } catch (e) {
     problem = e instanceof Error ? e.message : '応答を確認できません';
   }
+  // Until one is picked, the hardest load of the chosen shape is the one to look at.
+  const worst = result?.shapes.find((s) => s.shape === chosen)?.worst;
+  const load = picked ?? worst ?? stepLoadCases[0].id;
   const usable = kept?.rows.size ?? 0;
   const rest = seriesStageCount - usable;
   return (
@@ -777,14 +823,14 @@ export function StepSeriesPanel({
         <LoadCaseView
           result={result}
           {...{ chosen, choose, load, chooseLoad }}
-          // Only the first case has its finest skins so far (#417).
-          open={busy || load !== stepLoadCases[0].id ? undefined : () => view(true)}
+          open={busy ? undefined : () => view(true)}
         />
       )}
       {viewing && data && (
         <FinestView
           key={JSON.stringify([chosen, values])}
-          load={() => finestFrames(store, doc, study.id, data, values, chosen)}
+          read={(...loads) => finestFrames(store, doc, study.id, data, values, chosen, ...loads)}
+          {...{ load, chooseLoad, worst }}
           name={'3系列の最細段 · ' + stepSeriesVariants[chosen].label}
           tell={tell}
           close={() => view(false)}

@@ -369,8 +369,6 @@ def run(request, root, audit=False):
     if any("boundaries" in a for a in request["actions"]):
         require(
             joint is None
-            and np.array_equal(rotation, np.eye(3))
-            and not origin.any()
             and all("boundaries" in a for a in request["actions"])
             and [a["kind"] for a in request["actions"]] == ["fixed", "cases"]
             and "collar" not in request,
@@ -1031,16 +1029,15 @@ def solve(
 
     shown = request.get("displaySurface") is True
     if cases:
-        wanted = request.get("displayCase", next(iter(cases)))
-        require(wanted in cases, "unknown display case")
         for form in cases.values():
             form.Assemble()
-        rows = [
-            dict(id=key, **respond(form, shown and key == wanted)) for key, form in cases.items()
-        ]
-        # The Host pages the one skin of an answer, whichever case it shows.
-        skins = [row.pop("surface") for row in rows if "surface" in row]
-        answers = dict(cases=rows, **({"surface": skins[0]} if skins else {}))
+        rows = [dict(id=key, **respond(form, shown)) for key, form in cases.items()]
+        answers = dict(cases=rows)
+        skins = {row["id"]: row.pop("surface") for row in rows if "surface" in row}
+        if skins:
+            from display_surface import skin_of_cases
+
+            answers["skin"] = skin_of_cases(skins)
     else:
         F.Assemble()
         answers = respond(F, shown)
