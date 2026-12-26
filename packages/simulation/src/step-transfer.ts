@@ -245,13 +245,30 @@ export function editorTransfer(
   const fixed = editor.actions.filter((a) => a.kind === 'fixed');
   const loads = editor.actions.filter((a) => a.kind !== 'fixed');
   const load = loads[0];
-  requireTransfer(fixed.length === 1 && load && loads.length === 1, '異なる条件の統合はできません');
-  const target = { id: load.id, faces: load.faces.map(resolve) };
+  const ids = editor.actions.map((a) => a.id);
+  requireTransfer(
+    new Set(ids).size === ids.length && editor.actions.every((a) => a.id && a.faces.length),
+    '条件IDまたは対象面が不正です',
+  );
+  requireTransfer(
+    fixed.length &&
+      load &&
+      (loads.length === 1 ||
+        (load.kind === 'pressure' &&
+          loads.every((a) => a.kind === 'pressure' && a.value === load.value))),
+    '異なる条件の統合はできません',
+  );
+  // All fixed actions are xyz. Uniform pressure is intensive, unlike total
+  // force. Verify the union, never silently spread a partial selection.
+  const groupId = (actions: Editor['actions']) =>
+    actions.length === 1 ? actions[0]!.id : canonicalJson(actions.map((a) => a.id).sort());
+  const target = { id: groupId(loads), faces: loads.flatMap((a) => a.faces.map(resolve)) };
   const more = extra.map((other) => {
     const support = other.actions.filter((a) => a.kind === 'fixed');
     const [next] = other.actions.filter((a) => a.kind !== 'fixed');
     requireTransfer(
-      other.actions.length === 2 &&
+      fixed.length === 1 &&
+        other.actions.length === 2 &&
         support.length === 1 &&
         next?.kind === 'force' &&
         load.kind === 'force' &&
@@ -263,7 +280,12 @@ export function editorTransfer(
   });
   return transfer(
     review,
-    { kind: 'fixed', dofs: 'xyz', id: fixed[0]!.id, faces: fixed[0]!.faces.map(resolve) },
+    {
+      kind: 'fixed',
+      dofs: 'xyz',
+      id: groupId(fixed),
+      faces: fixed.flatMap((a) => a.faces.map(resolve)),
+    },
     load.kind === 'pressure'
       ? { ...target, kind: 'pressure', pressure: load.value }
       : {

@@ -68,12 +68,18 @@ describe.skipIf(!available)('the bracket example on the kernel (#305)', () => {
       reloaded: (await evaluate(saved)).topology,
     });
   };
-  it.runIf(process.env.CAD_CONTROL_PYTHON)(
-    'keeps unsupported real bracket generations on hold across B/C/D (#463)',
-    async () => {
+  it.runIf(process.env.CAD_CONTROL_PYTHON).each([
+    [6, 4, 2.5],
+    [4, 4, 2],
+  ])(
+    'keeps unsupported real bracket generations on hold across B/C/D (#463) t=%d',
+    async (t, rib, radius) => {
       let history = confirmDesignRequirement(record, 'test', '2026-12-24T12:00:00Z');
       const steps: Uint8Array[] = [];
-      for (const [i, values] of [record.variables.map((v) => v.initial), [6, 4, 2.5]].entries()) {
+      for (const [i, values] of [
+        record.variables.map((v) => v.initial),
+        [t, rib, radius],
+      ].entries()) {
         const id = 'G' + i;
         const candidate = optimizationCandidate(designPlan(history), base, values);
         const geometry = await inspect(candidate.cad);
@@ -115,6 +121,19 @@ describe.skipIf(!available)('the bracket example on the kernel (#305)', () => {
         },
       );
       const evidence = readStepDeviation(JSON.parse(raw), request);
+      if (t === 4) {
+        // Unchanged seven-edge side profiles, both bores and the two-hole base.
+        expect(evidence.localPairs).toEqual(
+          expect.arrayContaining([
+            [6, 6],
+            [7, 7],
+            [12, 12],
+            [13, 13],
+            [14, 14],
+          ]),
+        );
+        expect(evidence.localPairs?.some(([face]) => face === 5)).toBe(false);
+      }
       const design = designDeviationEvidence(evidence);
       expect(design.status).toBe('held');
       expect(design.reason).toMatch(/face .*unsupported|face .*perimeter|face .*axial/);

@@ -338,7 +338,9 @@ export function IndependentPanel({
         <DeviationPanel
           doc={doc}
           studyId={study.id}
-          key={'deviation-' + JSON.stringify([simulationInputHash(doc), study.id, values])}
+          key={'deviation-' + JSON.stringify([simulationInputHash(doc), study.id])}
+          strength={values}
+          restoreStrength={set}
           conditions={
             runner.stepConditions
               ? (before, selected = study.id) => ({

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import { it, expect } from 'vitest';
-import { stepTransfer } from './step-transfer';
+import { editorTransfer, stepTransfer } from './step-transfer';
 import { stepStageSettings, stepSeriesGrid } from './step-series';
 import { writeFileSync } from 'node:fs';
 import type { LoadCase } from './load-cases';
@@ -85,6 +85,27 @@ with tempfile.TemporaryDirectory() as folder:
           requestedProtection: [1, 4, 6, 10],
           edits: [{ id: 'reverse', before: [...after], after: [...before] }],
         };
+        const parts = (second: number) =>
+          editorTransfer(merge, merged, {
+            placement: { rotation: [0, 0, 0, 1], translation: [0, 0, 0] },
+            material: {
+              id: 'm',
+              name: 'm',
+              model: 'linear-elastic-isotropic',
+              youngsModulus: 210000,
+              poissonsRatio: 0,
+              density: 7.85e-9,
+            },
+            actions: [1, 4, 6, 10].map((i) => {
+              const faces = [merge.boundaries.before[i].signature];
+              const id = 'face-' + i;
+              return i < 6
+                ? { id, kind: 'fixed' as const, value: null, faces }
+                : { id, kind: 'pressure' as const, value: i === 6 ? 2 : second, faces };
+            }),
+          });
+        expect(parts(2).cases[0]!.force[0]).toBe(-96);
+        expect(() => parts(3)).toThrow('異なる条件');
         const support = { ...fixed, faces: [1, 4] };
         expect(
           stepTransfer(merge, merged, support, { ...load, faces: [6, 10] }).stage('after')

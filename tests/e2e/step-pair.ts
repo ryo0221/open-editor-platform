@@ -68,8 +68,14 @@ export async function checkPair(page: Page, surface: Locator, dir: string, name:
     if (prism) expect(c.vm).toBeCloseTo(500 / 48, 5);
     else expect(s.cases[0].yield.result).toBe('判定保留');
   }
+  await panel.getByText('入力を端末に保存', { exact: true }).click();
+  await expect(status).toContainText('保存しました');
   await page.reload();
-  await prepare();
+  await surface.getByText('現在の条件で独立再メッシュ・安全率', { exact: true }).click();
+  await study.getByText('STEP面偏差の比較', { exact: true }).click();
+  await panel.getByText('入力を復元', { exact: true }).click();
+  await expect(status).toContainText('復元しました');
+  await expect(study.getByLabel('降伏耐力 MPa')).toHaveValue('230');
   await run.click();
   await expect(status).toContainText('再利用 8 / 8');
   await result.scrollIntoViewIfNeeded();
