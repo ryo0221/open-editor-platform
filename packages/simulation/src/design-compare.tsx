@@ -104,6 +104,12 @@ export function DesignCompare({
   const [wide, setWide] = useState(false);
   // #375: the branch in one 3D view, a frame per generation, in place of the two panes.
   const [single, setSingle] = useState(false);
+  // #374: the changed dimension whose faces are marked in 3D, and those that moved a picked face.
+  const [faceFocus, setFaceFocus] = useState<{
+    generationId: string;
+    focus?: string;
+    affecting: readonly string[];
+  }>();
   useEffect(() => {
     if (!wide) return;
     const close = (e: globalThis.KeyboardEvent) => {
@@ -187,6 +193,8 @@ export function DesignCompare({
     choose(ids[Math.min(Math.max(at + step, 0), ids.length - 1)], to);
   };
   const compared = compareGenerations(record, resolved, selection.a, selection.b);
+  // A choice made for another generation says nothing of the one looked at now.
+  const faces = faceFocus?.generationId === selection.b ? faceFocus : undefined;
   const other = series[0].otherConditions;
   const { width: W, height: H, pad } = chartSize;
 
@@ -270,6 +278,16 @@ export function DesignCompare({
         state={{ path: ids, index: Math.max(ids.indexOf(selection.b), 0), playing }}
         dispatch={replay}
         intervalMs={replayIntervalMs}
+        changeFaces={
+          view3d?.source.variant && !single
+            ? {
+                focus: faces?.focus,
+                affecting: faces?.affecting ?? [],
+                choose: (focus) =>
+                  setFaceFocus({ generationId: selection.b, focus, affecting: [] }),
+              }
+            : undefined
+        }
       />
 
       {decisions && (
@@ -309,6 +327,17 @@ export function DesignCompare({
           a={selection.a}
           b={selection.b}
           layout={wide ? 'wide' : 'panel'}
+          changeFaces={
+            view3d.source.variant
+              ? {
+                  focus: faces?.focus,
+                  // One of them is shown; all of them are named in the list of changes.
+                  picked: (affecting, focus) =>
+                    setFaceFocus({ generationId: selection.b, focus, affecting }),
+                  clear: () => setFaceFocus(undefined),
+                }
+              : undefined
+          }
         />
       )}
 

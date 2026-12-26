@@ -15,7 +15,7 @@ import {
   type ResolvedDesignInputs,
 } from '@editor-platform/simulation-core';
 import { stateLabel, verdictMark } from './design-chart';
-import { generationSourceLabel, resultReasonText } from './design-words';
+import { changeFaceWords, generationSourceLabel, resultReasonText } from './design-words';
 
 /** The default pause between generations while playing. */
 export const replayIntervalMs = 2000;
@@ -27,6 +27,7 @@ export function DesignReplay({
   state,
   dispatch,
   intervalMs = replayIntervalMs,
+  changeFaces,
 }: {
   record: DesignRecord;
   resolved: ResolvedDesignInputs;
@@ -35,6 +36,15 @@ export function DesignReplay({
   state: PlaybackState;
   dispatch(event: PlaybackEvent): void;
   intervalMs?: number;
+  /**
+   * #374: with it, a changed dimension can be chosen to see the faces it moves in the 3D beside
+   * the replay. `focus` is the chosen one, `affecting` those that changed a face picked there.
+   */
+  changeFaces?: {
+    focus: string | undefined;
+    affecting: readonly string[];
+    choose(parameterId: string | undefined): void;
+  };
 }) {
   const { playing, index } = state;
   const g = path[Math.min(index, path.length - 1)];
@@ -100,8 +110,31 @@ export function DesignReplay({
             </thead>
             <tbody>
               {g.changes.map((c) => (
-                <tr key={c.parameterId} data-parameter={c.parameterId}>
-                  <th scope="row">{names.get(c.parameterId) ?? c.parameterId}</th>
+                <tr
+                  key={c.parameterId}
+                  data-parameter={c.parameterId}
+                  data-focus={changeFaces?.focus === c.parameterId || undefined}
+                  data-affecting={changeFaces?.affecting.includes(c.parameterId) || undefined}
+                >
+                  <th scope="row">
+                    {changeFaces ? (
+                      <button
+                        type="button"
+                        className="design-replay-change"
+                        aria-pressed={changeFaces.focus === c.parameterId}
+                        aria-label={changeFaceWords.show(names.get(c.parameterId) ?? c.parameterId)}
+                        onClick={() =>
+                          changeFaces.choose(
+                            changeFaces.focus === c.parameterId ? undefined : c.parameterId,
+                          )
+                        }
+                      >
+                        {names.get(c.parameterId) ?? c.parameterId}
+                      </button>
+                    ) : (
+                      (names.get(c.parameterId) ?? c.parameterId)
+                    )}
+                  </th>
                   <td data-value={c.from}>{c.from}</td>
                   <td data-value={c.to}>{c.to}</td>
                   <td>{c.unit}</td>

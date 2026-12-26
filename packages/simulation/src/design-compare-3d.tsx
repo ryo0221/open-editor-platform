@@ -9,9 +9,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CadMesh } from '@editor-platform/cad-kernel-occt';
 import {
   evaluationHistory,
+  type DesignGeneration,
   type DesignRecord,
   type ResolvedDesignInputs,
 } from '@editor-platform/simulation-core';
+import {
+  changedFaces,
+  changeMarks,
+  faceKeyAt,
+  pickedDimensions,
+  type FaceChange,
+} from './design-change-faces';
 import { verdictMark } from './design-chart';
 import {
   compareModes,
@@ -29,7 +37,9 @@ import {
   type PaneRequest,
   type SharedView,
 } from './design-view';
-import { provenanceLabels } from './design-words';
+import { changeFaceWords, provenanceLabels } from './design-words';
+import { askChangeComparisons } from './design-change-requests';
+import { requestLineOf } from './request-line';
 import { resultDisplay, resultGradient, type ResultSource } from './results';
 import { SimulationViewport } from './viewport';
 
@@ -69,21 +79,117 @@ function usePane(request: PaneRequest) {
       if (live) setLoaded((now) => keepAnswer(wanted.current, now, asked, part));
     };
     const failed = (): GenerationMissing => ({ missing: 'failed' });
-    from.shape({ recordId, generationId }).then(
-      (shape) => keep({ shape }),
-      () => keep({ shape: failed() }),
-    );
+    // In the line of the source, with the replay's frames and the changed dimensions' shapes: no
+    // more than the line allows are out at a time. What is looked at goes ahead of what waits
+    // (the shape before the field), and a side replaced before its turn asks for nothing.
+    const line = requestLineOf(from);
+    const still = () => live;
     if (evaluationId === undefined) keep({ fields: { missing: 'not-evaluated' } });
     else
-      from.fields({ recordId, generationId, evaluationId }).then(
-        (fields) => keep({ fields }),
-        () => keep({ fields: failed() }),
+      line(
+        () =>
+          Promise.resolve()
+            .then(() => from.fields({ recordId, generationId, evaluationId }))
+            .then(
+              (fields) => keep({ fields }),
+              () => keep({ fields: failed() }),
+            ),
+        true,
+        still,
       );
+    line(
+      () =>
+        Promise.resolve()
+          .then(() => from.shape({ recordId, generationId }))
+          .then(
+            (shape) => keep({ shape }),
+            () => keep({ shape: failed() }),
+          ),
+      true,
+      still,
+    );
     return () => {
       live = false;
     };
   }, [source, recordId, recordVersion, generationId, evaluationId]);
   return sameRequest(loaded?.request, request) ? loaded : undefined;
+}
+
+/** The faces each changed dimension of one generation moves, or why they are not known. */
+/** By parameter id, in a map: an id may be any name, one an object already has too. */
+type ChangeFacesOf = ReadonlyMap<string, FaceChange> | GenerationMissing;
+type ChangeFaces = ReadonlyMap<string, ChangeFacesOf>;
+/**
+ * #374: for each dimension a generation changed, the faces that differ between its parent's
+ * shape and the parent with that dimension alone changed (`GenerationViewSource.variant`).
+ * Asked only while it is looked at; an answer for another generation or source is dropped.
+ */
+/** How long a generation is looked at before its changed dimensions are compared. */
+export const changeFacesSettleMs = 150;
+function useChangeFaces(
+  source: GenerationViewSource,
+  recordId: string,
+  recordVersion: string,
+  generation: DesignGeneration | undefined,
+  wanted: boolean,
+  /** The dimension looked at: compared first. */
+  focus: string | undefined,
+) {
+  const [held, setHeld] = useState<{ key: string; source: object; faces: ChangeFaces }>();
+  const latestFocus = useRef(focus);
+  latestFocus.current = focus;
+  const parent = generation?.parent ?? undefined;
+  const generationId = generation?.id;
+  // An id may hold any character: the ids are kept as they are, and only the key that tells one
+  // request from another is a text of them.
+  const parameters = JSON.stringify(generation?.changes.map((c) => c.parameterId) ?? []);
+  const key = JSON.stringify([recordId, recordVersion, generationId, parameters]);
+  const able = wanted && !!source.variant && !!generationId && !!parent && parameters !== '[]';
+  useEffect(() => {
+    if (!able || !generationId || !parent || !source.variant) return;
+    let live = true;
+    const keep = (
+      parameterId: string,
+      faces: ReadonlyMap<string, FaceChange> | GenerationMissing,
+    ) => {
+      if (!live) return;
+      setHeld((now) => ({
+        key,
+        source,
+        faces: new Map([
+          ...(now?.key === key && now.source === source ? now.faces : []),
+          [parameterId, faces],
+        ]),
+      }));
+    };
+    const failed: GenerationMissing = { missing: 'failed' };
+    // Each comparison may start a kernel in the Host. They wait in the line of the source, with
+    // everything else asked of it, and only once the generation has been looked at for a moment:
+    // one passed over on the way to another asks for nothing, and one left while its requests
+    // wait has them dropped when their turn comes.
+    const line = requestLineOf(source);
+    const settle = setTimeout(() => {
+      // The parent's shape is a request of the line like each dimension's: with it, and with
+      // whatever else is asked of the source, no more than the line allows are out at a time.
+      askChangeComparisons<CadMesh | GenerationMissing, ChangeFacesOf>(line, {
+        parameterIds: JSON.parse(parameters) as string[],
+        before: () => source.shape({ recordId, generationId: parent }),
+        // Asked of the source itself: its `variant` may be a method that reads `this`.
+        variant: (parameterId) => source.variant!({ recordId, generationId, parameterId }),
+        compare: (was, is) => (isMissing(was) ? was : isMissing(is) ? is : changedFaces(was, is)),
+        // Decided when a turn comes: the dimension looked at then goes first.
+        first: () => latestFocus.current,
+        wanted: () => live,
+        failed: () => failed,
+        done: keep,
+      });
+    }, changeFacesSettleMs);
+    return () => {
+      live = false;
+      clearTimeout(settle);
+    };
+  }, [able, source, recordId, key, generationId, parent, parameters]);
+  return able && held?.key === key && held.source === source ? held.faces : undefined;
 }
 
 export function DesignCompare3D({
@@ -96,7 +202,17 @@ export function DesignCompare3D({
   a,
   b,
   layout,
+  changeFaces,
 }: {
+  /**
+   * #374: the changed dimension of `b` whose faces are marked, and where a picked face's
+   * dimensions go. Without it nothing is marked and no face is picked.
+   */
+  changeFaces?: {
+    focus: string | undefined;
+    picked(parameterIds: string[], first: string | undefined): void;
+    clear(): void;
+  };
   comparable: boolean;
   record: DesignRecord;
   resolved: ResolvedDesignInputs;
@@ -137,19 +253,82 @@ export function DesignCompare3D({
   const range = scalar ? sharedRange(fields, scalar.id) : undefined;
   const participants = useMemo(() => fields, [fields[0], fields[1]]);
   const settings = useResultView(participants, !!scalar && !!range);
+  // #374: while a changed dimension is chosen the shapes themselves are shown, with its faces.
+  const changed = useMemo(() => record.generations.find((g) => g.id === b), [record, b]);
+  const focus = changeFaces?.focus;
+  const focusing = focus !== undefined && !!changed?.changes.some((c) => c.parameterId === focus);
+  const moved = useChangeFaces(
+    source,
+    recordId,
+    recordVersion,
+    changed,
+    !!changeFaces && (focusing || mode.id === 'shape'),
+    focus,
+  );
+  const [pickedNone, setPickedNone] = useState(false);
+  // What a pick said holds until another generation or dimension is chosen. The pick itself may
+  // change the chosen dimension (to none, on a face nothing moved): that change is its own.
+  const ownFocus = useRef(false);
+  useEffect(() => {
+    if (ownFocus.current) ownFocus.current = false;
+    else setPickedNone(false);
+  }, [b, focus]);
+  // A face is read back to its dimensions only once every changed dimension was compared: one
+  // still on its way would read as one that did not move the face.
+  const compared = !!moved && !!changed?.changes.every((c) => moved.has(c.parameterId));
   const shown = useMemo(
     () =>
       panes.map((p, i) => {
         const f = fields[i];
         // The shape itself in shape mode, and for a side that has no result to colour.
-        if (f && scalar && range) {
+        if (f && scalar && range && !focusing) {
           const display = resultDisplay(f, scalar.id, scale, range, settings.section);
           return { mesh: display.mesh, colors: display.colors };
         }
         return p?.shape && !isMissing(p.shape) ? { mesh: p.shape, colors: undefined } : undefined;
       }),
-    [panes[0], panes[1], scalar?.id, scale, range?.[0], range?.[1], settings.section],
+    [panes[0], panes[1], scalar?.id, scale, range?.[0], range?.[1], settings.section, focusing],
   );
+  const focused = focusing && focus !== undefined ? moved?.get(focus) : undefined;
+  const focusFaces = focused && !isMissing(focused) ? focused : undefined;
+  // The parent's faces carry the same names; another generation beside it is left unmarked.
+  const beside = changed?.parent === a;
+  const marksOf = (i: number) => {
+    const mesh = panes[i]?.shape;
+    if (!focusFaces || !mesh || isMissing(mesh) || shown[i]?.colors || (i === 0 && !beside))
+      return noMarks;
+    return changeMarks(mesh, focusFaces);
+  };
+  const marks = useMemo(
+    () => [marksOf(0), marksOf(1)],
+    [focusFaces, panes[0], panes[1], shown, beside],
+  );
+  const names = useMemo(
+    () => new Map(record.variables.map((v) => [v.parameterId, v.name])),
+    [record],
+  );
+  const focusName = focus !== undefined ? (names.get(focus) ?? focus) : '';
+  const count = (kind: FaceChange) =>
+    focusFaces ? [...focusFaces.values()].filter((k) => k === kind).length : 0;
+  const changedIds = useMemo(() => (changed?.changes ?? []).map((c) => c.parameterId), [changed]);
+  const facesOf = (parameterId: string) => {
+    const faces = moved?.get(parameterId);
+    return faces && !isMissing(faces) ? faces : undefined;
+  };
+  // The dimensions whose comparison failed. This is read from the comparisons themselves, not
+  // kept with a picked face: it stays whatever is picked or chosen next, so that what is marked
+  // is never taken for the whole of what the generation's changes moved.
+  const unknown = compared ? changedIds.filter((id) => !facesOf(id)) : [];
+  /** A face picked on a shape: the changed dimensions that moved it. */
+  const pick = (i: number, face: number) => {
+    const mesh = panes[i]?.shape;
+    if (!changeFaces || !moved || !compared || !mesh || isMissing(mesh)) return;
+    const key = faceKeyAt(mesh, face);
+    const found = pickedDimensions(changedIds, facesOf, key);
+    ownFocus.current = found.first !== focus;
+    setPickedNone(found.none);
+    changeFaces.picked(found.ids, found.first);
+  };
 
   // One camera for both panes. It is fitted once, to both shapes; other generations keep it.
   const [shared, setShared] = useState<SharedView>();
@@ -198,6 +377,7 @@ export function DesignCompare3D({
               key={i}
               ref={hosts[i]}
               className="design-compare-pane"
+              data-marked={marks[i].length || undefined}
               data-side={i ? 'b' : 'a'}
               data-generation={side.generationId}
               data-evaluation={side.current?.id}
@@ -216,9 +396,9 @@ export function DesignCompare3D({
                 mesh={shown[i]?.mesh}
                 opacity={settings.opacity / 100}
                 colors={shown[i]?.colors}
-                marks={noMarks}
-                picking={false}
-                onPickFace={() => {}}
+                marks={marks[i]}
+                picking={!!changeFaces && compared && !!shown[i] && !shown[i]?.colors}
+                onPickFace={(face) => pick(i, face)}
                 shared={shared}
                 onShared={setShared}
                 note={pane ? (notes[0] ?? '表示できる形状がありません。') : '読み込み中…'}
@@ -232,6 +412,52 @@ export function DesignCompare3D({
           );
         })}
       </div>
+      {changeFaces && focusing && (
+        <p
+          className="simulation-note design-change-faces"
+          role="status"
+          data-change-focus={focus}
+          data-state={focused ? (isMissing(focused) ? 'missing' : 'shown') : 'loading'}
+          data-reshaped={focusFaces ? count('reshaped') : undefined}
+          data-trimmed={focusFaces ? count('trimmed') : undefined}
+        >
+          {!focused
+            ? changeFaceWords.loading(focusName)
+            : isMissing(focused)
+              ? changeFaceWords.missing(focusName, sentence(focused.missing))
+              : focusFaces?.size
+                ? changeFaceWords.shown(focusName, count('reshaped'), count('trimmed'))
+                : changeFaceWords.none(focusName)}{' '}
+          {focusFaces?.size && !beside ? `${changeFaceWords.notParent} ` : ''}
+          {focusFaces ? `${changeFaceWords.how} ` : ''}
+          <button type="button" onClick={() => changeFaces.clear()}>
+            {changeFaceWords.clear}
+          </button>
+        </p>
+      )}
+      {changeFaces && !focusing && mode.id === 'shape' && !!changed?.changes.length && (
+        <p
+          className="simulation-note design-change-faces"
+          role="status"
+          data-picked-none={pickedNone}
+          data-compared={compared}
+        >
+          {!compared
+            ? changeFaceWords.pickWait
+            : pickedNone
+              ? changeFaceWords.pickedNone
+              : changeFaceWords.pickHint}
+        </p>
+      )}
+      {changeFaces && unknown.length > 0 && (
+        <p
+          className="simulation-note design-change-faces"
+          role="alert"
+          data-change-unknown={unknown.join(' ')}
+        >
+          {changeFaceWords.unknown(unknown.map((id) => names.get(id) ?? id).join('、'))}
+        </p>
+      )}
       <div className="design-compare-modes" role="radiogroup" aria-label="表示">
         {modes.map((m) => (
           <label key={m.id}>
@@ -245,7 +471,7 @@ export function DesignCompare3D({
           </label>
         ))}
       </div>
-      {scalar && range && (
+      {scalar && range && !focusing && (
         <details>
           <summary>断面・透過</summary>
           <ResultViewControls view={settings} surfaceOnly={fields.some((f) => !f?.tets.length)} />
@@ -256,7 +482,8 @@ export function DesignCompare3D({
           2世代の荷重条件が異なるため、形状だけを比べます。
         </p>
       )}
-      {scalar && range ? (
+      {/* While a dimension's faces are marked the shapes are shown, not the results: no scale. */}
+      {scalar && range && !focusing ? (
         <div className="simulation-legend-bar design-compare-legend" data-scalar={scalar.id}>
           <div className="simulation-range">
             <strong>
@@ -296,9 +523,8 @@ export function DesignCompare3D({
           </div>
         </div>
       ) : (
-        mode.id !== 'shape' && (
-          <p className="simulation-note">色で比べられる結果が両方にありません。</p>
-        )
+        mode.id !== 'shape' &&
+        !focusing && <p className="simulation-note">色で比べられる結果が両方にありません。</p>
       )}
     </section>
   );

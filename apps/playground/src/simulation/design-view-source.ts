@@ -1,4 +1,5 @@
 import { DisplayStore } from './display-store';
+import { applyCadOperation, cadContentHash, type CadDocument } from '@editor-platform/cad-core';
 import type { CadMesh } from '@editor-platform/cad-kernel-occt';
 import {
   generationCad,
@@ -107,13 +108,17 @@ export function designViewSource(
       return Promise.resolve({
         missing: made.reason === 'shape-not-made' ? made.reason : 'not-reproduced',
       });
+    return meshOf(made.cad, made.contentHash);
+  }
+  /** The analysed body of one CAD content, drawn by the kernel build the content names. */
+  function meshOf(cad: CadDocument, hash: string): Promise<CadMesh | Missing> {
+    const made = { cad };
     const exact = analysisKernel(made.cad);
     const build = 'build' in exact ? exact.build : example ? currentKernelBuild() : undefined;
     if (!build)
       return Promise.resolve({
         missing: 'code' in exact ? exact.code : 'kernel-build-unavailable',
       });
-    const hash = made.contentHash;
     let meshes: CadMesh[] = [];
     const port = sourceKernelPort({
       build,
@@ -171,9 +176,38 @@ export function designViewSource(
     }
     return made;
   };
+  // #374: the parent with one dimension alone as the generation has it. Not a recorded shape, so
+  // there is no hash to check it against; it is only ever compared with the parent's shape.
+  const variants = new DisplayStore<CadMesh>();
+  const variantOf = async (generationId: string, parameterId: string) => {
+    if (disposed) return { missing: 'no-fields' };
+    const g = generation(generationId);
+    const change = g?.changes.find((c) => c.parameterId === parameterId);
+    if (!g || g.parent === null || !change) return { missing: 'no-change' };
+    // The only change: the generation itself is that shape, and it is hash-checked.
+    if (g.changes.length === 1) return shapeOf(generationId);
+    const key = JSON.stringify([generationId, parameterId]);
+    const stored = variants.get(key);
+    if (stored) return stored;
+    const parent = generationCad(record, resolved.base.cad, g.parent);
+    if (!parent.ok) return { missing: 'not-reproduced' };
+    let cad: CadDocument;
+    try {
+      cad = applyCadOperation(parent.cad, {
+        type: 'setDimensions',
+        dimensions: [{ parameterId, value: change.to }],
+      });
+    } catch {
+      return { missing: 'failed' };
+    }
+    const mesh = await meshOf(cad, cadContentHash(cad));
+    if (!disposed && !('missing' in mesh)) variants.set(key, mesh);
+    return mesh;
+  };
   return {
     synthetic: example,
     shape: ({ generationId }) => shapeOf(generationId),
+    variant: ({ generationId, parameterId }) => variantOf(generationId, parameterId),
     async fields({ generationId, evaluationId }) {
       if (disposed) return { missing: 'no-fields' };
       const evaluation = generation(generationId)?.evaluations.find((e) => e.id === evaluationId);
@@ -197,6 +231,7 @@ export function designViewSource(
     dispose() {
       disposed = true;
       shapes.clear();
+      variants.clear();
       pending.clear();
       for (const port of ports) port.dispose();
       ports.clear();

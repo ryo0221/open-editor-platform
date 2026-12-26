@@ -21,6 +21,7 @@ import {
   type ResolvedDesignInputs,
 } from '@editor-platform/simulation-core';
 import { stateLabel, verdictMark } from './design-chart';
+import { requestLineOf, takeNearest } from './request-line';
 import {
   compareModes,
   fitSharedView,
@@ -48,9 +49,6 @@ const isMissing = (x: unknown): x is GenerationMissing =>
   !!x && typeof x === 'object' && 'missing' in x;
 const fmt = (v: number) => (Number.isFinite(v) ? Number(v.toPrecision(3)).toString() : '—');
 
-/** As many shapes are asked of the Host at once as the comparison's two panes ask. */
-const shapesAtOnce = 2;
-
 /**
  * The frames that share one camera, one colour range and one deformation scale: the whole branch
  * while it is within the limit, otherwise a fixed block of `limit` neighbouring generations. The
@@ -61,41 +59,6 @@ export function replayBlock(total: number, at: number, limit = designHistoryLimi
   if (total <= limit) return { from: 0, count: total, limited: false };
   const from = Math.min(Math.floor(Math.max(at, 0) / limit) * limit, total - limit);
   return { from, count: limit, limited: true };
-}
-
-/** Takes out of `waiting` the entry whose place `n` is nearest to `at` (the earlier on a tie). */
-export function takeNearest<T extends { n: number }>(waiting: T[], at: number): T | undefined {
-  let best = -1;
-  for (let i = 0; i < waiting.length; i += 1)
-    if (best < 0 || Math.abs(waiting[i].n - at) < Math.abs(waiting[best].n - at)) best = i;
-  return best < 0 ? undefined : waiting.splice(best, 1)[0];
-}
-
-/**
- * One line for every request of a view: at most `atOnce` jobs run at a time, whoever added them,
- * in the order added (`first` puts a job ahead of the ones waiting). A job that is no longer
- * wanted when its turn comes is expected to return at once.
- */
-export function turns(atOnce: number) {
-  const waiting: (() => Promise<void>)[] = [];
-  let running = 0;
-  const next = () => {
-    while (running < Math.max(1, atOnce) && waiting.length) {
-      const job = waiting.shift()!;
-      running += 1;
-      void job()
-        .catch(() => {})
-        .then(() => {
-          running -= 1;
-          next();
-        });
-    }
-  };
-  return (job: () => Promise<void>, first = false) => {
-    if (first) waiting.unshift(job);
-    else waiting.push(job);
-    next();
-  };
 }
 
 interface Frame {
@@ -179,7 +142,8 @@ function useFrames(
   ].join('|');
   const [held, setHeld] = useState<Held>();
   // Every request of this view, the first pass and the frames asked again, waits in one line.
-  const line = useRef(turns(shapesAtOnce)).current;
+  // The line of the source: the comparison's requests of the same source wait in it too.
+  const line = requestLineOf(source);
   /** The frames asked again and not answered yet: none is asked twice. */
   const asking = useRef(new Set<string>()).current;
   const latest = useRef({ wanted, at, key });
@@ -227,11 +191,14 @@ function useFrames(
     // the frame moved to ahead of the rest.
     const waiting = latest.current.wanted.map((w, n) => ({ w, n }));
     for (let turn = waiting.length; turn > 0; turn -= 1)
-      line(async () => {
-        if (!live) return;
-        const next = takeNearest(waiting, latest.current.at);
-        if (next) await ask(next.w);
-      });
+      line(
+        async () => {
+          const next = takeNearest(waiting, latest.current.at);
+          if (next) await ask(next.w);
+        },
+        false,
+        () => live,
+      );
     return () => {
       live = false;
     };
@@ -263,24 +230,32 @@ function useFrames(
       // Still wanted when its turn comes, and when it is answered: the same record and branch,
       // and a frame near the one shown (wherever the replay has gone in between).
       const wantedStill = () => latest.current.key === key && near(generationId);
-      line(async () => {
-        try {
-          if (!wantedStill()) return;
-          const shape = await source.shape({ recordId, generationId }).catch(failed);
-          const fields =
-            evaluationId === undefined
-              ? ({ missing: 'not-evaluated' } as GenerationMissing)
-              : await source.fields({ recordId, generationId, evaluationId }).catch(failed);
-          if (!wantedStill()) return;
-          setHeld((now) =>
-            now && now.asked.source === source && now.asked.key === key && near(generationId)
-              ? { ...now, frames: { ...now.frames, [generationId]: { shape, fields } } }
-              : now,
-          );
-        } finally {
-          asking.delete(mark);
-        }
-      }, true);
+      const still = () => {
+        if (wantedStill()) return true;
+        asking.delete(mark);
+        return false;
+      };
+      line(
+        async () => {
+          try {
+            const shape = await source.shape({ recordId, generationId }).catch(failed);
+            const fields =
+              evaluationId === undefined
+                ? ({ missing: 'not-evaluated' } as GenerationMissing)
+                : await source.fields({ recordId, generationId, evaluationId }).catch(failed);
+            if (!wantedStill()) return;
+            setHeld((now) =>
+              now && now.asked.source === source && now.asked.key === key && near(generationId)
+                ? { ...now, frames: { ...now.frames, [generationId]: { shape, fields } } }
+                : now,
+            );
+          } finally {
+            asking.delete(mark);
+          }
+        },
+        true,
+        still,
+      );
     }
   }, [source, recordId, key, at, line]);
   return held?.asked.source === source && held.asked.key === key ? held : undefined;
