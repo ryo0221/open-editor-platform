@@ -38,6 +38,7 @@ import {
   type SharedView,
 } from './design-view';
 import { changeFaceWords, provenanceLabels } from './design-words';
+import { askChangeComparisons } from './design-change-requests';
 import { requestLineOf } from './request-line';
 import { resultDisplay, resultGradient, type ResultSource } from './results';
 import { SimulationViewport } from './viewport';
@@ -78,16 +79,35 @@ function usePane(request: PaneRequest) {
       if (live) setLoaded((now) => keepAnswer(wanted.current, now, asked, part));
     };
     const failed = (): GenerationMissing => ({ missing: 'failed' });
-    from.shape({ recordId, generationId }).then(
-      (shape) => keep({ shape }),
-      () => keep({ shape: failed() }),
-    );
+    // In the line of the source, with the replay's frames and the changed dimensions' shapes: no
+    // more than the line allows are out at a time. What is looked at goes ahead of what waits
+    // (the shape before the field), and a side replaced before its turn asks for nothing.
+    const line = requestLineOf(from);
+    const still = () => live;
     if (evaluationId === undefined) keep({ fields: { missing: 'not-evaluated' } });
     else
-      from.fields({ recordId, generationId, evaluationId }).then(
-        (fields) => keep({ fields }),
-        () => keep({ fields: failed() }),
+      line(
+        () =>
+          Promise.resolve()
+            .then(() => from.fields({ recordId, generationId, evaluationId }))
+            .then(
+              (fields) => keep({ fields }),
+              () => keep({ fields: failed() }),
+            ),
+        true,
+        still,
       );
+    line(
+      () =>
+        Promise.resolve()
+          .then(() => from.shape({ recordId, generationId }))
+          .then(
+            (shape) => keep({ shape }),
+            () => keep({ shape: failed() }),
+          ),
+      true,
+      still,
+    );
     return () => {
       live = false;
     };
@@ -97,7 +117,8 @@ function usePane(request: PaneRequest) {
 
 /** The faces each changed dimension of one generation moves, or why they are not known. */
 /** By parameter id, in a map: an id may be any name, one an object already has too. */
-type ChangeFaces = ReadonlyMap<string, ReadonlyMap<string, FaceChange> | GenerationMissing>;
+type ChangeFacesOf = ReadonlyMap<string, FaceChange> | GenerationMissing;
+type ChangeFaces = ReadonlyMap<string, ChangeFacesOf>;
 /**
  * #374: for each dimension a generation changed, the faces that differ between its parent's
  * shape and the parent with that dimension alone changed (`GenerationViewSource.variant`).
@@ -147,28 +168,21 @@ function useChangeFaces(
     // one passed over on the way to another asks for nothing, and one left while its requests
     // wait has them dropped when their turn comes.
     const line = requestLineOf(source);
-    let before: Promise<CadMesh | GenerationMissing> | undefined;
-    const waiting = JSON.parse(parameters) as string[];
     const settle = setTimeout(() => {
-      for (let turn = waiting.length; turn > 0; turn -= 1)
-        line(
-          async () => {
-            // Decided when the turn comes: the dimension looked at then goes first.
-            const at = waiting.indexOf(latestFocus.current ?? '');
-            const [parameterId] = waiting.splice(Math.max(at, 0), 1);
-            before ??= source.shape({ recordId, generationId: parent }).catch(() => failed);
-            const [was, is] = await Promise.all([
-              before,
-              // Asked of the source itself: its `variant` may be a method that reads `this`.
-              Promise.resolve()
-                .then(() => source.variant!({ recordId, generationId, parameterId }))
-                .catch(() => failed),
-            ]);
-            keep(parameterId, isMissing(was) ? was : isMissing(is) ? is : changedFaces(was, is));
-          },
-          false,
-          () => live,
-        );
+      // The parent's shape is a request of the line like each dimension's: with it, and with
+      // whatever else is asked of the source, no more than the line allows are out at a time.
+      askChangeComparisons<CadMesh | GenerationMissing, ChangeFacesOf>(line, {
+        parameterIds: JSON.parse(parameters) as string[],
+        before: () => source.shape({ recordId, generationId: parent }),
+        // Asked of the source itself: its `variant` may be a method that reads `this`.
+        variant: (parameterId) => source.variant!({ recordId, generationId, parameterId }),
+        compare: (was, is) => (isMissing(was) ? was : isMissing(is) ? is : changedFaces(was, is)),
+        // Decided when a turn comes: the dimension looked at then goes first.
+        first: () => latestFocus.current,
+        wanted: () => live,
+        failed: () => failed,
+        done: keep,
+      });
     }, changeFacesSettleMs);
     return () => {
       live = false;
