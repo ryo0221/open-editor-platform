@@ -38,6 +38,7 @@ import {
   type SharedView,
 } from './design-view';
 import { changeFaceWords, provenanceLabels } from './design-words';
+import { requestLineOf } from './request-line';
 import { resultDisplay, resultGradient, type ResultSource } from './results';
 import { SimulationViewport } from './viewport';
 
@@ -102,14 +103,20 @@ type ChangeFaces = ReadonlyMap<string, ReadonlyMap<string, FaceChange> | Generat
  * shape and the parent with that dimension alone changed (`GenerationViewSource.variant`).
  * Asked only while it is looked at; an answer for another generation or source is dropped.
  */
+/** How long a generation is looked at before its changed dimensions are compared. */
+export const changeFacesSettleMs = 150;
 function useChangeFaces(
   source: GenerationViewSource,
   recordId: string,
   recordVersion: string,
   generation: DesignGeneration | undefined,
   wanted: boolean,
+  /** The dimension looked at: compared first. */
+  focus: string | undefined,
 ) {
   const [held, setHeld] = useState<{ key: string; source: object; faces: ChangeFaces }>();
+  const latestFocus = useRef(focus);
+  latestFocus.current = focus;
   const parent = generation?.parent ?? undefined;
   const generationId = generation?.id;
   // An id may hold any character: the ids are kept as they are, and only the key that tells one
@@ -135,16 +142,35 @@ function useChangeFaces(
       }));
     };
     const failed: GenerationMissing = { missing: 'failed' };
-    const before = source.shape({ recordId, generationId: parent }).catch(() => failed);
-    for (const parameterId of JSON.parse(parameters) as string[])
-      Promise.all([
-        before,
-        source.variant({ recordId, generationId, parameterId }).catch(() => failed),
-      ]).then(([was, is]) =>
-        keep(parameterId, isMissing(was) ? was : isMissing(is) ? is : changedFaces(was, is)),
-      );
+    const variant = source.variant;
+    // Each comparison may start a kernel in the Host. They wait in the line of the source, with
+    // everything else asked of it, and only once the generation has been looked at for a moment:
+    // one passed over on the way to another asks for nothing, and one left while its requests
+    // wait has them dropped when their turn comes.
+    const line = requestLineOf(source);
+    let before: Promise<CadMesh | GenerationMissing> | undefined;
+    const waiting = JSON.parse(parameters) as string[];
+    const settle = setTimeout(() => {
+      for (let turn = waiting.length; turn > 0; turn -= 1)
+        line(
+          async () => {
+            // Decided when the turn comes: the dimension looked at then goes first.
+            const at = waiting.indexOf(latestFocus.current ?? '');
+            const [parameterId] = waiting.splice(Math.max(at, 0), 1);
+            before ??= source.shape({ recordId, generationId: parent }).catch(() => failed);
+            const [was, is] = await Promise.all([
+              before,
+              variant({ recordId, generationId, parameterId }).catch(() => failed),
+            ]);
+            keep(parameterId, isMissing(was) ? was : isMissing(is) ? is : changedFaces(was, is));
+          },
+          false,
+          () => live,
+        );
+    }, changeFacesSettleMs);
     return () => {
       live = false;
+      clearTimeout(settle);
     };
   }, [able, source, recordId, key, generationId, parent, parameters]);
   return able && held?.key === key && held.source === source ? held.faces : undefined;
@@ -221,6 +247,7 @@ export function DesignCompare3D({
     recordVersion,
     changed,
     !!changeFaces && (focusing || mode.id === 'shape'),
+    focus,
   );
   const [pickedNone, setPickedNone] = useState(false);
   // What a pick said holds until another generation or dimension is chosen. The pick itself may

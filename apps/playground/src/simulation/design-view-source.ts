@@ -186,7 +186,7 @@ export function designViewSource(
     if (!g || g.parent === null || !change) return { missing: 'no-change' };
     // The only change: the generation itself is that shape, and it is hash-checked.
     if (g.changes.length === 1) return shapeOf(generationId);
-    const key = `${generationId}/${parameterId}`;
+    const key = JSON.stringify([generationId, parameterId]);
     const stored = variants.get(key);
     if (stored) return stored;
     const parent = generationCad(record, resolved.base.cad, g.parent);
