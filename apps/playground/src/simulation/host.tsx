@@ -242,7 +242,7 @@ export default function SimulationHost({
   const designVolumesKept = useMemo(()=>designVolumes(),[current?.id]);
   const designBody = useRef(doc.source.bodyId);
   designBody.current = doc.source.bodyId;
-  const designFieldsKept = useMemo(()=>designFieldStore(()=>designBody.current),[current?.id]);
+  const designFieldsKept = useMemo(()=>designFieldStore(()=>designBody.current,4,current?.id),[current?.id]);
   // #309: a design run and a re-evaluation from the history write the same record, one at a time.
   const designRequest = useRef<StudyRunRequest|undefined>(undefined);
   const designLock = useRef(false);
@@ -521,6 +521,7 @@ export default function SimulationHost({
         {id:'history',label:'設計履歴',content:shown=><StoredDesignHistory artifact={current.designRecord} base={base}
          baseKey={[hash,doc.source.contentHash,study.id,base.analysisVersion||undefined,volumesTick].join('/')} assets={assetOf} volumes={designVolumesKept} shown={shown}
          cad={cad} load={()=>readOnlyNow.current?undefined:storedDesignRecord(record())} save={saveDesign} lock={designLockPort} analysisId={current.id} studyId={study.id} canWrite={()=>!readOnlyNow.current} onImported={()=>setDesignImports(n=>n+1)} openCad={openCad} written={written} fields={designFieldsKept}
+         kernel={'code' in kernel?undefined:kernel.build} shapeAssets={assets} onVolumes={()=>setVolumesTick(t=>t+1)}
          solve={designRun?designSolvePort(()=>new StudyWorker(),()=>designRequest.current):undefined}/>}]}/>;
       }:undefined}
     />
