@@ -1,3 +1,4 @@
+import { errorMeasures, errorLabels } from './step-errors';
 import { resultStore } from './result-archive';
 import { validateAllowables } from './study-archive';
 import { simulationInputHash } from '@editor-platform/simulation-core';
@@ -599,6 +600,25 @@ export function DeviationPanel({
                       <div>材料強度の適用条件が未確認です</div>
                     )}
                     <div>{c.holds.join(' · ')}</div>
+                    {c.comparison && (
+                      <details>
+                        <summary>境界変更とメッシュの観測差 · {c.comparison.observed}</summary>
+                        {errorMeasures.map((m) => {
+                          const row = c.comparison!.errors[m];
+                          const pct = (n: number | null) =>
+                            n === null ? '比較不能' : (n * 100).toPrecision(4) + '%';
+                          return (
+                            <div key={m}>
+                              {errorLabels[m]} · 変化 {pct(row.independent)} · 両側の離散化幅込み{' '}
+                              {pct(row.upper)}
+                            </div>
+                          );
+                        })}
+                        <p>
+                          採用 · {c.comparison.adoption}（{c.comparison.reason}）
+                        </p>
+                      </details>
+                    )}
                   </div>
                 );
               })}
