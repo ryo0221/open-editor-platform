@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { SimulationRunner } from './run-panel';
 
 type ChordCheck = {
+  side?: { status: 'material' | 'exterior' | 'unresolved'; parameter?: string };
   proven: boolean;
   reason?: string;
   attempts: {
@@ -27,6 +28,7 @@ type WallResult = {
     complete?: boolean;
     rootPairs?: number;
     affineCavities?: number;
+    exteriorCovers?: [number, number][];
     trimWires?: {
       face: number;
       wire: number;
@@ -378,7 +380,8 @@ export function WallPanel({
           {result.proof && (
             <p>
               全パッチ対の被覆 {result.proof.complete ? '完了' : '未完了'}（{result.proof.rootPairs}{' '}
-              組） · 斜交空洞 {result.proof.affineCavities} 件
+              組） · 斜交空洞 {result.proof.affineCavities} 件 · 線分群の分割で空隙通過を確認{' '}
+              {result.proof.exteriorCovers?.length ?? 0} 組
             </p>
           )}
           {!!result.proof?.trimWires?.length && (
@@ -392,6 +395,7 @@ export function WallPanel({
                     'common-guard': '候補共通の範囲のみ',
                     'unique-matching': '一意の接続',
                     'oriented-walk': '有向順序で照合',
+                    'unique-cycle': '単一の閉路を確認',
                   }[w.method] ?? '未確定'}
                   {w.guardsUv?.map((g, k) => (
                     <small key={k}>
@@ -412,16 +416,27 @@ export function WallPanel({
                     {check.proven ? '全線分で内部接触を確認' : '接触未確定'}（
                     {check.attempts.length} 件）
                   </strong>
+                  {check.side && (
+                    <p>
+                      {check.side.status === 'material'
+                        ? '指定線分群の全区間が材料内'
+                        : check.side.status === 'exterior'
+                          ? '指定線分群は全て材料外を通過 · t = ' + check.side.parameter
+                          : '指定線分群の材料内外は判定保留'}
+                    </p>
+                  )}
                   {check.attempts.map((a, j) => (
                     <p key={j}>
                       面 {a.face} ·{' '}
                       {a.method === 'quantified-rational'
                         ? '全称判定'
-                        : a.method === 'common-polynomial'
-                          ? '共通根'
-                          : a.method === 'continuous-graph'
-                            ? '連続交差'
-                            : '判定保留'}{' '}
+                        : a.method === 'swept-graph'
+                          ? '曲面上の共通断面で接触'
+                          : a.method === 'common-polynomial'
+                            ? '共通根'
+                            : a.method === 'continuous-graph'
+                              ? '連続交差'
+                              : '判定保留'}{' '}
                       ·{' '}
                       {a.parameterOpen
                         ? '交点パラメータ t ∈ (' + a.parameterOpen.join(', ') + ')'

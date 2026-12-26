@@ -7753,10 +7753,14 @@ for (const [name, lower, upper] of [
   ['saddle1', 0.64, 0.7],
   ['affine293', 0.25, 0.25001],
   ['curved293', 0.25, 0.25001],
+  ['high293', 1.99, 2.01],
 ] as const) {
   test('trimmed wall assessment ' + name, async ({ page }) => {
     const affine = name === 'affine293' || name === 'curved293';
-    const dir = affine ? process.env.CAD_AFFINE_WALL_DIR : process.env.CAD_TRIM_WALL_DIR;
+    const dir =
+      affine || name === 'high293'
+        ? process.env.CAD_AFFINE_WALL_DIR
+        : process.env.CAD_TRIM_WALL_DIR;
     test.skip(!dir, 'Saddle STEP fixtures required');
     test.setTimeout(600000);
     const { writeFile } = await import('node:fs/promises');
@@ -7769,7 +7773,7 @@ for (const [name, lower, upper] of [
     const summary = surface.getByText('STEPの最小肉厚', { exact: true });
     await summary.click();
     const view = summary.locator('..');
-    if (affine) {
+    if (affine || name === 'high293') {
       await view.getByLabel('数値誤差 (mm)').fill('0');
     }
     await view.locator('input[type=file]').setInputFiles(dir + '/' + name + '.step');
@@ -7777,14 +7781,38 @@ for (const [name, lower, upper] of [
       await view.getByText('線分群と曲面の接触を調べる（任意）').click();
       await view.getByLabel('端点Aの範囲 (mm)').fill('-3 3 2 -1 3 2');
       await view.getByLabel('端点Bの範囲 (mm)').fill('1 3 2 3 3 2');
+    } else if (name === 'high293') {
+      await view.getByText('線分群と曲面の接触を調べる（任意）').click();
+      await view.getByLabel('端点Aの範囲 (mm)').fill('1 2 0 5 3 0');
+      await view.getByLabel('端点Bの範囲 (mm)').fill('13 5 0 17 6 0');
+    } else if (name === 'curved293') {
+      await view.getByText('線分群と曲面の接触を調べる（任意）').click();
     }
     for (const value of affine ? [0.24999, lower, upper] : [lower, upper]) {
+      if (name === 'curved293') {
+        const [a, b] =
+          value < lower ? [-3.96, -3.8] : value === lower ? [-3.75, -3.25] : [-4, -3.75];
+        const span = (z: number) => [-2.55, -4.5, z, -2.45, -4.5, z].join(' ');
+        await view.getByLabel('端点Aの範囲 (mm)').fill(span(a));
+        await view.getByLabel('端点Bの範囲 (mm)').fill(span(b));
+      }
       await view.getByLabel('必要肉厚 (mm)').fill(String(value));
       await expect(view.getByText('肉厚検査JSON')).toHaveCount(0);
       await view.getByText('STEPを送信して肉厚を検査').click();
       await expect(view.getByText('肉厚検査完了')).toBeVisible();
       const url = await view.getByText('肉厚検査JSON').getAttribute('href');
       const data = JSON.parse(decodeURIComponent(url!.split(',')[1]!));
+      if (name === 'curved293') {
+        const expected = value < lower ? 'material' : value === lower ? 'exterior' : 'unresolved';
+        expect(data.chordCheck.side.status).toBe(expected);
+        await expect(view).toContainText(
+          {
+            material: '指定線分群の全区間が材料内',
+            exterior: '指定線分群は全て材料外を通過 · t = 1/2',
+            unresolved: '指定線分群の材料内外は判定保留',
+          }[expected],
+        );
+      }
       await writeFile(test.info().outputPath(name + '-' + value + '.json'), JSON.stringify(data));
       await view.screenshot({ path: test.info().outputPath(name + '-' + value + '.png') });
       await view.getByText('肉厚保証域を3Dで確認').click();
@@ -7810,6 +7838,18 @@ for (const [name, lower, upper] of [
             name === 'curved293' ? 'exact-trimmed-brep' : 'translated-polygons',
           );
           await expect(view).toContainText('斜交空洞 2 件');
+        } else if (name === 'high293') {
+          expect(data.conversionCheck.mode).toBe('exact-trimmed-brep');
+          expect(data.chordCheck.proven).toBe(true);
+          expect(data.chordCheck.attempts).toContainEqual(
+            expect.objectContaining({
+              method: 'swept-graph',
+              levelInterval: ['1/2', '1/2'],
+              roots: [{ interval: ['1/3', '2/3'], multiplicity: 16 }],
+            }),
+          );
+          await expect(view).toContainText('曲面上の共通断面で接触');
+          await expect(view).toContainText('16重根 [1/3, 2/3]');
         } else {
           expect(data.conversionCheck.mode).toBe('exact-trimmed-brep');
           await expect(view).toContainText('トリム付き面・有向辺・頂点の対応が一致');
@@ -7818,6 +7858,12 @@ for (const [name, lower, upper] of [
           await expect(view).toContainText(
             'トリム端点の接続 ' + data.proof.guardedTrimJoins + ' 件',
           );
+        }
+        expect(data.proof.exteriorCovers).toBeInstanceOf(Array);
+        await expect(view).toContainText('線分群の分割で空隙通過を確認');
+        if (name === 'curved293') {
+          expect(data.chordCheck.proven).toBe(false);
+          await expect(view).toContainText('指定線分群 · 接触未確定');
         }
         if (name === 'saddle0') {
           expect(data.chordCheck.proven).toBe(true);

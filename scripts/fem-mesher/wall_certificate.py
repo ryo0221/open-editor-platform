@@ -578,6 +578,45 @@ def wire_joins(ends, audit=None):
     return joins
 
 
+def unique_cycle(uses, budget=4096):
+    """Enumerate directed single-wire cycles up to rotation, never guess on exhaustion."""
+    if not uses or len(uses) > 128:
+        return None
+    ordered = []
+    for _, a, b in uses:
+        if not a[2] or a[2] != -b[2]:
+            return None
+        ordered.append((a, b) if a[2] > 0 else (b, a))
+    links = [
+        [
+            j
+            for j, (c, _) in enumerate(ordered)
+            if b[1].IsSame(c[1])
+            and all(abs(x - y) <= TRIM_JOIN_UV for x, y in zip(b[0], c[0]))
+        ]
+        for _, b in ordered
+    ]
+    stack = [([0], {0})]
+    solution = None
+    while stack:
+        budget -= 1
+        if budget < 0:
+            return None
+        path, seen = stack.pop()
+        successors = links[path[-1]]
+        if len(path) == len(uses):
+            if 0 in successors:
+                if solution is not None:
+                    return None
+                solution = path
+            continue
+        for j in successors:
+            if j not in seen:
+                stack.append((path + [j], seen | {j}))
+    if solution is not None:
+        return successor_joins([ordered[i] for i in solution])
+
+
 def ordered_wire_joins(wire, face, uses):
     """Recover actual successors only from a complete oriented OCCT walk."""
     from OCP.BRepTools import BRepTools_WireExplorer
@@ -651,7 +690,25 @@ def guarded_trim(curves, periods, joins, *, verified_wire=False):
         return clear(uv) and test(uv)
 
     outside.inside = lambda uv: clear(uv) and test.inside(uv)
-    outside.split_at = test.split_at
+
+    def split_at(uv, along_u):
+        l, r, b, t = uv
+        lo, hi = (l, r) if along_u else (b, t)
+        mid = (lo + hi) / 2
+        cuts = [
+            v
+            for x, y in guards
+            if x[0] <= r and x[1] >= l and y[0] <= t and y[1] >= b
+            for v in (x if along_u else y)
+            if abs(v - mid) * 4 <= hi - lo
+        ]
+        return (
+            min(cuts, key=lambda v: abs(v - mid))
+            if cuts
+            else test.split_at(uv, along_u)
+        )
+
+    outside.split_at = split_at
     outside.joins = len(joins)
     return lifted_trim(curves + joins, periods, outside)
 
@@ -743,6 +800,11 @@ def uv_exclusion(face, periods=(None, None), *, audit=None, face_id=None):
                 if ordered is not None:
                     gaps = ordered
                     record["method"] = "oriented-walk"
+                else:
+                    cycle = unique_cycle(oriented_uses)
+                    if cycle is not None:
+                        gaps = cycle
+                        record["method"] = "unique-cycle"
             if gaps is None:
                 return None
             if audit is not None:
@@ -756,7 +818,7 @@ def uv_exclusion(face, periods=(None, None), *, audit=None, face_id=None):
                 if (
                     gaps
                     and record["candidates"] == 1
-                    and record["method"] != "oriented-walk"
+                    and record["method"] not in ("oriented-walk", "unique-cycle")
                 ):
                     record["method"] = "unique-matching"
             joins.extend(gaps)
@@ -1301,7 +1363,7 @@ def exterior_section(a, b, patches, threshold, remaining, t=Q(1, 2)):
     return exterior_box(box, patches, limit, remaining)
 
 
-def exterior_box(box, patches, limit, remaining):
+def exterior_box(box, patches, limit, remaining, *, interior=False):
     """Exclude all possible nearest boundary points within a strict squared limit."""
 
     def check(p, depth):
@@ -1311,7 +1373,11 @@ def exterior_box(box, patches, limit, remaining):
         delta = [sub(x, y) for x, y in zip(box, p.box)]
         if norm_lower(delta) >= limit:
             return True
-        if strictly_outward(p, delta):
+        # Reverse the boundary orientation for the complement when
+        # excluding points outside the material. Zero distance is never
+        # separated by either strict tangent test.
+        direction = [(-hi, -lo) for lo, hi in delta] if interior else delta
+        if strictly_outward(p, direction):
             return True
         if isinstance(p, Patch) and p.exclude and p.exclude(p.box):
             return True
@@ -1811,6 +1877,34 @@ def proven_void(a, b, patches, threshold, remaining):
     return False
 
 
+def cover_void(a, b, patches, threshold, remaining, depth=5):
+    """Cover independent endpoint boxes by exterior sections at different t.
+
+    No assumption on shell convexity. Each child covers a closed half of
+    one endpoint interval. The closest-boundary test includes every shell.
+    """
+    for k in (4, 2, 6, 1, 7, 3, 5):
+        if remaining[0] <= 0:
+            return False
+        if exterior_section(a, b, patches, threshold, remaining, Q(k, 8)):
+            return True
+    if not depth:
+        return False
+    boxes = [*a, *b]
+    i = max(range(6), key=lambda j: boxes[j][1] - boxes[j][0])
+    l, r = boxes[i]
+    if l == r:
+        return False
+    mid = (Q(l) + Q(r)) / 2
+    for interval in ((l, mid), (mid, r)):
+        boxes[i] = interval
+        if not cover_void(
+            boxes[:3], boxes[3:], patches, threshold, remaining, depth - 1
+        ):
+            return False
+    return True
+
+
 def certify(
     patches,
     minimum,
@@ -1840,6 +1934,8 @@ def certify(
     intersection_budget = [4096]
     intersections = 0
     nearest_budget = [50000]
+    cover_budget = [24000]
+    covers = []
     nearest = crossing = rings = projections = 0
     current_pair = None
     families = []
@@ -1850,6 +1946,7 @@ def certify(
             patches=len(patches),
             rootPairs=len(patches) * (len(patches) + 1) // 2,
             familyChecks=families,
+            exteriorCovers=covers,
             affineCavities=len(affine),
             trimWires=getattr(patches, "trim_wires", []),
         )
@@ -2021,6 +2118,15 @@ def certify(
             if trial["proven"]:
                 intersections += 1
                 return
+        if (
+            regular
+            and a.depth >= 20
+            and cover_budget[0] > 0
+            and cover_void(a.box, b.box, patches, threshold, cover_budget)
+        ):
+            covers.append([a.face, b.face])
+            nearest += 1
+            return
         if a.depth >= 24:
             raise ValueError(f"unresolved faces {a.face}, {b.face}")
         if a is b:

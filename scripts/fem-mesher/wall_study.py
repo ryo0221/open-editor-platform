@@ -146,9 +146,13 @@ def study(path, request, budget=50000):
     try:
         patches = load_step(path)
         if request.get("chordBoxes") is not None:
-            from wall_family import inspect, boxes
+            from wall_family import inspect, boxes, section_side
 
-            result["chordCheck"] = inspect(patches, *boxes(request["chordBoxes"]))
+            a, b = boxes(request["chordBoxes"])
+            check = inspect(patches, a, b)
+            if not check["proven"]:
+                check["side"] = section_side(patches, a, b)
+            result["chordCheck"] = check
         if request.get("sourceStep") is not None:
             from wall_source import compare
 

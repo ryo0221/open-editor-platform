@@ -41,7 +41,117 @@ def export_fixture(path, *, rounded=False):
     cq.exporters.export(body, str(path))
 
 
+def export_high(path):
+    # z is proportional to u(1-u)(2u-1)^16 v(1-v); all four edges are planar.
+    from OCP.Geom import Geom_BezierSurface
+    from OCP.TColgp import TColgp_Array2OfPnt
+    from OCP.gp import gp_Pnt
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+
+    grid = TColgp_Array2OfPnt(1, 19, 1, 9)
+    for i in range(19):
+        for j in range(9):
+            h = (-1) ** (i + 1) * i * (18 - i) * j * (8 - j) / 16384
+            grid.SetValue(i + 1, j + 1, gp_Pnt(i, j, h))
+    face = cq.Face(BRepBuilderAPI_MakeFace(Geom_BezierSurface(grid), 1e-8).Face())
+    stock = cq.Workplane().box(18, 8, 2, centered=False).translate((0, 0, -2))
+    solid = cq.Solid.makeSolid(
+        cq.Shell.makeShell(stock.faces("not >Z").vals() + [face])
+    )
+    assert solid.isValid()
+    cq.exporters.export(solid, str(path))
+
+
 class Families(unittest.TestCase):
+    def test_high_step_family(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "high293.step"
+            export_high(path)
+            patches = load_step(path)
+            from wall_family import inspect, rational_anchor
+
+            top = next(p for p in patches if len(p.net) == 19)
+            self.assertEqual(rational_anchor(top), (9, 4, 0))
+
+            a, b = boxes([[1, 2, 0, 5, 3, 0], [13, 5, 0, 17, 6, 0]])
+            proof = inspect(patches, a, b)
+            self.assertTrue(proof["proven"])
+            self.assertEqual(
+                proof["attempts"][-1]["roots"],
+                [dict(interval=["1/3", "2/3"], multiplicity=16)],
+            )
+            self.assertFalse(inspect(patches, a, b, limit=0)["proven"])
+            for endpoint in (a, b):
+                endpoint[2] = (-Q(1, 10**12),) * 2
+            self.assertFalse(inspect(patches, a, b)["proven"])
+
+    def test_swept_repeated_root(self):
+        # z=(2u-1)^32 (1+v^6), graph with 231 homogeneous poles.
+        def trim(uv):
+            return False
+
+        trim.inside = lambda uv: uv[0] > 0 and uv[1] < 1
+        p = Patch(
+            [
+                [
+                    (Q(i, 32), Q(j, 6), Q((-1) ** i * (1 + (j == 6))), Q(1))
+                    for j in range(7)
+                ]
+                for i in range(33)
+            ],
+            1,
+            trim=trim,
+            uv=(0, 1, 0, 1),
+        )
+        a = [(Q(0), Q(1, 4)), (Q(1, 8), Q(1, 4)), (0, 0)]
+        b = [(Q(3, 4), Q(1)), (Q(1, 2), Q(3, 4)), (0, 0)]
+        result = prove(p, a, b)
+        self.assertEqual(
+            result["roots"], [dict(multiplicity=32, interval=["1/3", "2/3"])]
+        )
+        self.assertEqual(result["levelInterval"], ["1/2", "1/2"])
+        self.assertFalse(prove(p, a, [(Q(1, 2), 1), *b[1:]]).get("proven"))
+        trim.inside = lambda uv: False
+        self.assertFalse(prove(p, a, b).get("proven"))
+
+    def test_cycle_recovers_guard_corner(self):
+        from wall_certificate import TRIM_JOIN_UV as h, unique_cycle, guarded_trim
+
+        vertex = cq.Workplane().box(1, 1, 1).vertices().val().wrapped
+
+        def point(i, d):
+            return ((i * 85 * h / 100, (85 * i + (d < 0)) * h / 100), vertex, d)
+
+        uses = [(None, point(i, 1), point((i + 1) % 3, -1)) for i in range(3)]
+        curves = [[a[0], b[0]] for _, a, b in uses]
+        gaps = wire_joins([end for _, a, b in uses for end in (a, b)])
+        corner = (Q(0), Q(0), 5 * h / 2, 5 * h / 2)
+        self.assertFalse(guarded_trim(curves, (None, None), gaps)(corner))
+        for order in (uses, uses[::-1]):
+            cycle = unique_cycle(order)
+            self.assertIsNotNone(cycle)
+            trim = guarded_trim(curves, (None, None), cycle)
+            self.assertTrue(trim(corner))
+            self.assertFalse(trim.inside(corner))
+            self.assertFalse(trim((0, 0, 0, 0)))
+            self.assertFalse(trim.inside((0, 0, 0, 0)))
+
+    def test_single_cycle_required(self):
+        from wall_certificate import unique_cycle
+
+        v = cq.Workplane().box(1, 1, 1).vertices().val().wrapped
+
+        def end(i, d):
+            return ((Q(i, 10**12), Q(0)), v, d)
+
+        uses = [(None, end(i, 1), end(i + 1, -1)) for i in (0, 2, 4)]
+        self.assertIsNone(unique_cycle(uses))
+        self.assertIsNone(unique_cycle(uses[:2], budget=1))
+        self.assertEqual(
+            unique_cycle(uses[:2]),
+            [[end(1, -1)[0], end(2, 1)[0]], [end(3, -1)[0], end(0, 1)[0]]],
+        )
+
     def test_independent_chords(self):
         # z=(u-v)^2, y=v, x=u. At z=0 the contact is double.
         def trim(uv):
@@ -186,6 +296,45 @@ class Families(unittest.TestCase):
             patches = load_step(path)
             solid = cq.Shape.cast(patches.solid)
             self.assertEqual(len(solid.Shells()), 4)
+            from wall_family import section_side
+
+            def side_status(z, t, limit=12000):
+                a, b = boxes(
+                    [[-2.55, -4.5, z, -2.45, -4.5, z], [-2.55, -4.5, t, -2.45, -4.5, t]]
+                )
+                return section_side(patches, a, b, limit)["status"]
+
+            self.assertEqual(side_status(-3.96, -3.8), "material")
+            self.assertEqual(side_status(-3.75, -3.25), "exterior")
+            self.assertEqual(side_status(-4, -3.75), "unresolved")
+            self.assertEqual(side_status(-3.75, -3.75), "unresolved")
+            self.assertEqual(side_status(-3.75, -3.25, 0), "unresolved")
+            from wall_certificate import cover_void
+
+            # Chords across the rounded slot and a negative control in the stock.
+            def side(z, y):
+                return [(Q(-11, 4), Q(-9, 4)), (y, y), (z, z)]
+
+            def check(y, budget):
+                return cover_void(
+                    side(Q(-15, 4), y),
+                    side(Q(-13, 4), y),
+                    patches,
+                    Q(51, 100),
+                    [budget],
+                )
+
+            self.assertTrue(check(Q(-9, 2), 24000))
+            self.assertFalse(check(Q(-9, 2), 0))
+            self.assertFalse(
+                cover_void(
+                    side(Q(-4), Q(-9, 2)),
+                    side(Q(-15, 4), Q(-9, 2)),
+                    patches,
+                    Q(26, 100),
+                    [24000],
+                )
+            )
             self.assertEqual(len(patches.affine_cells), 2)
             self.assertFalse(solid.isInside((-2.5, -4.5, -3.5)))
             self.assertTrue(solid.isInside((0, -3, -3.5)))
