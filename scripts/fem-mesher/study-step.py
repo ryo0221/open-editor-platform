@@ -365,6 +365,35 @@ def run(request, root, audit=False):
                 if a in connected or b in connected:
                     connected.update([a, b])
         require(len(connected) == len(solids), "unbonded body")
+
+    if any("boundaries" in a for a in request["actions"]):
+        require(
+            joint is None
+            and np.array_equal(rotation, np.eye(3))
+            and not origin.any()
+            and all("boundaries" in a for a in request["actions"])
+            and [a["kind"] for a in request["actions"]] == ["fixed", "cases"]
+            and "collar" not in request,
+            "unsupported boundary transfer",
+        )
+
+    def check_boundary(tag, proof):
+        require(m.getType(2, tag) == "Plane", "planar boundary required")
+        edges = []
+        for dim, edge in m.getBoundary([(2, tag)], oriented=False):
+            require(m.getType(dim, edge) == "Line", "straight edge required")
+            edges.append(
+                sorted(
+                    m.getValue(d, v, []).tolist()
+                    for d, v in m.getBoundary([(dim, edge)], oriented=False)
+                )
+            )
+        require(sorted(edges) == proof["edges"], "STEP boundary mismatch")
+        require(
+            m.getNormal(tag, [0, 0]).tolist() == proof["normal"],
+            "STEP outward normal mismatch",
+        )
+
     groups = []
     for action in request["actions"]:
         if auto_gap:
@@ -386,6 +415,9 @@ def run(request, root, audit=False):
             len(ids) == len(set(ids)) and (ids or action["kind"] == "gravity"),
             "empty or duplicate face",
         )
+        if "boundaries" in action:
+            for tag,proof in zip(ids,action["boundaries"],strict=True):
+                check_boundary(tag,proof)
         groups.append((action, ids))
     fixed = set(t for a, ids in groups if a["kind"] == "fixed" for t in ids)
     require(fixed, "fixed face required")
@@ -673,6 +705,16 @@ def solve(
     require(type(degree) is int and (degree in (2, 3)), "displacement order")
     require(degree == 2 or mesh.ne <= budget, "cubic mesh budget")
     space = n.VectorH1(mesh, order=degree, dirichlet=region(fixed) if collar is None else "")
+    if "boundaries" in request["actions"][0]:
+        prescribed = space.GetDofs(mesh.Boundaries(region(fixed)))
+        active = n.VectorH1(mesh, order=degree).FreeDofs()
+        require(
+            (prescribed & active).NumSet() > 0
+            and (space.FreeDofs() & ~active).NumSet() == 0
+            and (space.FreeDofs() & prescribed).NumSet() == 0
+            and space.FreeDofs().NumSet() + (prescribed & active).NumSet() == active.NumSet(),
+            "fixed displacement DOFs mismatch",
+        )
     u, v = space.TnT()
 
     if seam_points is not None:
