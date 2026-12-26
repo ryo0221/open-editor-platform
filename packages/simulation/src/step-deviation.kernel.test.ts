@@ -5,6 +5,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import {
   designDeviationEvidence,
   readStepDeviation,
+  reviewStepChange,
   type StepDeviation,
 } from '@editor-platform/simulation-core';
 import { deviationOverlay, reanalysisDeviation } from './step-deviation';
@@ -130,6 +131,55 @@ describe.runIf(process.env.CAD_CONTROL_PYTHON)('STEP evidence across tracks B/C/
       expect(c?.reason).toBe(d.reason);
       expect(c?.face).toBe(b.changes.find((x) => x.direction === key)?.witness.face);
       expect(c?.unresolved.length).toBe(d[key]?.unresolved.length);
+    }
+  });
+  function check(name: string, before: number[], after: number[], toleranceMm = '0.5') {
+    const r = reports[name];
+    return reviewStepChange(r, {
+      inputs: r.inputs,
+      requestedProtection: r.requestedProtection,
+      accuracyMm: '0.001',
+      toleranceMm,
+      budgetPerDirection: r.budgetPerDirection,
+      edits: before.length || after.length ? [{ id: 'edit', before, after }] : [],
+    });
+  }
+  it('requires explicit permission for every changed face, even within tolerance', () => {
+    expect(check('shoulder', [], [], '1').reason).toBe('unspecified-before');
+    expect(check('same', [1, 2], [2]).reason).toBe('overlap-or-unknown-before');
+    expect(check('same', [2], [1, 2]).reason).toBe('overlap-or-unknown-after');
+    const boss = reports.bossWithin.regions!.allowedAfter!;
+    const partial = check(
+      'bossWithin',
+      [1],
+      boss.filter((face) => face !== 5),
+      '1',
+    );
+    expect(partial.evidence.geometryStatus).toBe('within');
+    expect(partial.reason).toBe('unspecified-after');
+    expect(check('allowed', [1], boss).status).toBe('exceeds');
+  });
+  it.each(['ambiguous', 'mixed', 'missing', 'duplicateTarget', 'duplicateSource'])(
+    'blocks unverified protection for %s',
+    (name) => {
+      expect(check(name, [], [])).toMatchObject({
+        status: 'held',
+        reason: 'unverified-protection',
+      });
+    },
+  );
+  it('accepts proven splits, merges and explicit whole-face grants', () => {
+    for (const name of ['split', 'merge']) expect(check(name, [], []).status).toBe('within');
+    const sides = [2, 3, 4, 5, 6, 7, 8, 9, 11];
+    for (const r of [
+      check('prism', [2, 3, 4, 5], [2, 5, 6, 8, 9, 10]),
+      check('shoulder', sides, sides, '1'),
+    ]) {
+      expect(r.status).toBe('within');
+      const e = r.evidence;
+      const d = reanalysisDeviation(e, e.inputs.before, e.inputs.after);
+      for (const key of ['forward', 'reverse'] as const)
+        expect(deviationOverlay(e, key)?.face).toBe(d[key]?.lowerWitness.face);
     }
   });
   it('rejects stale, contradictory or incomplete evidence', () => {

@@ -243,3 +243,48 @@ export function designDeviationEvidence(r: StepDeviation) {
     ),
   };
 }
+
+/** Explicit whole-face edit grants bound to a pair of STEP revisions.
+ * These are design intent, never evidence of geometric correspondence. */
+export interface ChangePolicy extends DeviationRequest {
+  edits: readonly { id: string; before: number[]; after: number[] }[];
+}
+
+export function reviewStepChange(data: unknown, request: ChangePolicy) {
+  const evidence = readStepDeviation(data, request);
+  const { regions } = evidence;
+  const edits = request.edits;
+  function decision() {
+    if (!regions?.verified || !regions.allowedAfter) return 'unverified-protection';
+    const seen = new Set<string>();
+    if (!Array.isArray(edits)) return 'missing-grants';
+    for (const edit of edits) {
+      if (
+        !edit ||
+        typeof edit.id !== 'string' ||
+        !edit.id.trim() ||
+        seen.has(edit.id) ||
+        !Array.isArray(edit.before) ||
+        !Array.isArray(edit.after) ||
+        !(edit.before.length || edit.after.length)
+      )
+        return 'invalid-grant';
+      seen.add(edit.id);
+    }
+    for (const side of ['before', 'after'] as const) {
+      const expected = new Set(side === 'before' ? regions.allowedBefore : regions.allowedAfter);
+      for (const edit of edits)
+        for (const face of edit[side])
+          if (!expected.delete(face)) return 'overlap-or-unknown-' + side;
+      if (expected.size) return 'unspecified-' + side;
+    }
+    return null;
+  }
+  const reason = decision();
+  return {
+    evidence,
+    edits,
+    status: reason ? ('held' as const) : evidence.status,
+    reason: reason ?? evidence.reason,
+  };
+}
