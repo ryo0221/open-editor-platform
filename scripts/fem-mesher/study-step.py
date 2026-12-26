@@ -1028,7 +1028,11 @@ def solve(
             )
             ends = coords.reshape(-1, len(pts), 3)[sharing][:, corners]
             radius = np.linalg.norm(ends[:, :, None] - ends[:, None], axis=3).max()
+            # B's stressPeaks reports the largest distance from the peak
+            # to a neighbouring node. Keep the edge diameter for convergence.
+            radial = world.reshape(-1, len(pts), 3)[sharing] - peak
             located = dict(
+                peakRadiusMm=np.linalg.norm(radial, axis=2).max(),
                 edges=dict(
                     mises=nearest(singular, coords[vm.argmax()]),
                     principal=nearest(singular, coords[eig[:, 2].argmax()]),
