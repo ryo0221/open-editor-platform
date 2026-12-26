@@ -14,7 +14,7 @@ const target = process.argv[2];
 if (!target) throw Error('Specify an empty output directory');
 let doc = createAudioDocument();
 const sources = new Map();
-const signal = new AbortController().signal;
+const signal = new globalThis.AbortController().signal;
 for (const [id, rate, level, pan, offset, bits] of [
   ['A', 48000, 0.25, -1, 0, 16],
   ['B', 44100, -0.125, 0.5, 2400, 24],
