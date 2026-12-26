@@ -7738,6 +7738,172 @@ test('replay the solved branch in one 3D view, a frame per generation (#375)', a
   expect(errors).toEqual([]);
 });
 
+// #374 (comparison-history-guide.md, 変えた寸法と動いた面): the improved bracket changes all three
+// dimensions. Each row of the changes marks, on both compared shapes, the faces that dimension
+// moves; a face picked on a shape names the dimensions that changed it. The faces are found by
+// comparing shapes made again from the CAD definition, so nothing here knows the bracket.
+test('show the faces each changed dimension moves, and the dimensions of a picked face (#374)', async ({
+  page,
+}) => {
+  test.skip(!process.env.FEM_MESHER_DIST, 'needs the mesher build');
+  test.setTimeout(1_800_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const { surface, record } = await bracketAnalysis(page);
+  await confirmBracketRequirement(surface, record, '2');
+  await surface.getByRole('tab', { name: '設計実行' }).click();
+  const run = surface.locator('.design-run');
+  await run.getByRole('button', { name: '初期案を作って評価' }).click();
+  await expect(run.getByRole('status', { name: '設計実行の結果' })).toHaveText(
+    '実行が終わりました。',
+    { timeout: 600_000 },
+  );
+  const rows = run.getByRole('table', { name: '世代と評価' }).locator('tbody tr');
+  await run.getByLabel('板厚 の寸法').fill('6');
+  await run.getByLabel('リブ厚 の寸法').fill('4');
+  await run.getByLabel('隅R の寸法').fill('2.5');
+  await run.getByRole('button', { name: '世代を足す' }).click();
+  await expect(rows).toHaveCount(2, { timeout: 120_000 });
+  await run.getByRole('button', { name: '実行・再開' }).click();
+  await expect(run.getByRole('button', { name: '実行・再開' })).toBeEnabled({ timeout: 600_000 });
+  await expect(rows.nth(1)).toContainText('適合', { timeout: 600_000 });
+  type Kept = { designRecord: { versions: { content: DesignRecord }[] } };
+  const stored = async () =>
+    ((await nativeArtifact(page)) as unknown as Kept).designRecord.versions.map((v) => v.content);
+  const before = await stored();
+
+  await surface.getByRole('tab', { name: '設計履歴' }).click();
+  const view = surface.getByRole('region', { name: '世代の比較' });
+  const compare = view.getByRole('region', { name: '2世代の3D比較' });
+  const pane = (side: 'a' | 'b') => compare.locator(`.design-compare-pane[data-side="${side}"]`);
+  const controls = view.getByRole('region', { name: '履歴の再生' });
+  const changes = controls.getByRole('table', { name: '変更した寸法' });
+  const row = (parameterId: string) => changes.locator(`tr[data-parameter="${parameterId}"]`);
+  const status = compare.locator('.design-change-faces');
+  await expect(pane('a')).toHaveAttribute('data-generation', 'G0');
+  await expect(pane('b')).toHaveAttribute('data-generation', 'G1');
+  for (const side of ['a', 'b'] as const)
+    await expect(pane(side)).toHaveAttribute('data-shown', 'fields', { timeout: 120_000 });
+  /** Pixels of the mark colours in one pane's canvas (the shapes themselves are grey). */
+  const marked = async (side: 'a' | 'b') => {
+    const png = (await pane(side).locator('canvas').first().screenshot({ scale: 'css' })).toString(
+      'base64',
+    );
+    return page.evaluate(async (data) => {
+      const image = await createImageBitmap(
+        new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'image/png' }),
+      );
+      const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+      ctx.drawImage(image, 0, 0);
+      const rgba = ctx.getImageData(0, 0, image.width, image.height).data;
+      let orange = 0;
+      let yellow = 0;
+      for (let i = 0; i < rgba.length; i += 4) {
+        const [r, g, b] = [rgba[i], rgba[i + 1], rgba[i + 2]];
+        if (r > 150 && r - b > 90 && r - g > 50) orange++;
+        else if (r > 150 && g > 140 && r - b > 60) yellow++;
+      }
+      return { orange, yellow };
+    }, png);
+  };
+  // What each dimension changes on this bracket, as the kernel made it: the corner radius reshapes
+  // the fillet alone; the rib thickness its two sides (and the fillet it cuts); the plate
+  // thickness the top of the base, the inside of the wall, the rib and the holes.
+  const expected = [
+    { parameterId: 'r', name: '隅R', reshaped: 1, trimmed: 6, faces: 8, orange: 100 },
+    { parameterId: 'rib', name: 'リブ厚', reshaped: 3, trimmed: 3, faces: 7, orange: 500 },
+    { parameterId: 't', name: '板厚', reshaped: 6, trimmed: 6, faces: 13, orange: 2000 },
+  ];
+  const shows = async (
+    { parameterId, name, reshaped, trimmed, faces, orange }: (typeof expected)[number],
+    shot?: string,
+  ) => {
+    await expect(row(parameterId)).toHaveAttribute('data-focus', 'true');
+    await expect(changes.locator('tr[data-focus]')).toHaveCount(1);
+    await expect(status).toHaveAttribute('data-change-focus', parameterId);
+    await expect(status).toHaveAttribute('data-state', 'shown', { timeout: 180_000 });
+    await expect(status).toContainText(`${name} を変えると変わる面を強調しています`);
+    await expect(status).toHaveAttribute('data-reshaped', String(reshaped));
+    await expect(status).toHaveAttribute('data-trimmed', String(trimmed));
+    // The shapes themselves, marked on both sides with the same faces: G0 is G1's parent. A
+    // name the model split is several faces, so the marks are more than the names.
+    for (const side of ['a', 'b'] as const) {
+      await expect(pane(side)).toHaveAttribute('data-shown', 'shape');
+      await expect(pane(side)).toHaveAttribute('data-marked', String(faces));
+      await expect
+        .poll(async () => (await marked(side)).orange, { timeout: 30_000 })
+        .toBeGreaterThan(shot === 'mobile' ? 30 : orange);
+    }
+    if (shot) {
+      await compare.scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: test.info().outputPath(`design-change-faces-${parameterId}-${shot}.png`),
+      });
+    }
+  };
+  const choose = (x: (typeof expected)[number]) =>
+    row(x.parameterId)
+      .getByRole('button', { name: `${x.name} が動かす面を3Dで示す` })
+      .click();
+  for (const x of expected) {
+    await choose(x);
+    await shows(x, 'desktop');
+  }
+  // The shapes with their marks are shown, not the results: no colour scale beside them.
+  await expect(compare.locator('.design-compare-legend')).toHaveCount(0);
+  // More orange for the thickness than for the radius: other faces, not one mark for all.
+  const stillThickness = (await marked('b')).orange;
+  await choose(expected[0]);
+  await shows(expected[0]);
+  expect((await marked('b')).orange).toBeLessThan(stillThickness / 4);
+
+  // No dimension chosen: the results are shown again, unmarked.
+  await status.getByRole('button', { name: '強調をやめる' }).click();
+  await expect(changes.locator('tr[data-focus]')).toHaveCount(0);
+  await expect(compare.locator('.design-compare-legend')).toHaveCount(1);
+  for (const side of ['a', 'b'] as const) {
+    await expect(pane(side)).toHaveAttribute('data-shown', 'fields');
+    await expect(pane(side)).not.toHaveAttribute('data-marked');
+  }
+
+  // From a face to its dimensions: in the shape display nothing is marked, and a face of G1 is
+  // picked. Here it is the inside of the wall: the thickness moved it, the rib and the corner
+  // radius moved its border. All three rows say so, and the one that moved it is shown.
+  await compare.getByRole('radio', { name: '形状' }).check();
+  await expect(status).toContainText('面を選ぶと');
+  for (const side of ['a', 'b'] as const) {
+    await expect(pane(side)).toHaveAttribute('data-shown', 'shape');
+    expect((await marked(side)).orange).toBeLessThan(40);
+  }
+  const canvas = pane('b').locator('canvas').first();
+  await canvas.scrollIntoViewIfNeeded();
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.45);
+  await expect(changes.locator('tr[data-affecting]')).toHaveCount(3);
+  await shows(expected[2]);
+  await page.screenshot({ path: test.info().outputPath('design-change-faces-picked.png') });
+
+  // Shown large, then on a narrow screen: the same faces by the same rows.
+  await view.getByRole('button', { name: '大きく表示' }).click();
+  await expect(view).toHaveAttribute('data-wide', 'true');
+  await choose(expected[1]);
+  await shows(expected[1]);
+  await page.screenshot({ path: test.info().outputPath('design-change-faces-wide.png') });
+  await view.getByRole('button', { name: '元の大きさに戻す' }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shows(expected[1], 'mobile');
+  await choose(expected[0]);
+  await shows(expected[0], 'mobile');
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+  ).toBe(true);
+  // Every dimension was compared here: nothing is reported as unknown.
+  await expect(view.locator('[data-change-unknown]')).toHaveCount(0);
+  // Looking changed nothing: the record is the versions it was.
+  expect(await stored()).toEqual(before);
+  expect(errors).toEqual([]);
+});
+
 // #310 (comparison-history-guide.md, 記録を書き出す・読み込む): the record solved here is written
 // to a file and read back. The same file changes nothing, a file whose content was changed is
 // refused, and a record of 66 generations is saved as the next version: the list holds all of

@@ -828,10 +828,31 @@ def solve(
             **{k: max(p[k] for p in peaks) for k in ("vm", "principal")},
         )
     presentation = {}
-    if request.get("displaySurface") is True and degree == 2 and seam_points is None:
+    if request.get("displaySurface") is True and seam_points is None:
         from display_surface import surface
 
-        skin = surface(mesh, pts, coords, field(mp).reshape(-1, 3), vm, eig[:, 2])
+        if degree == 2:
+            shown = (pts, coords, field(mp).reshape(-1, 3), vm, eig[:, 2])
+        else:
+            # The skin has linear corners and edge midpoints. Sample the cubic
+            # field there; the reported peaks keep their own, denser points.
+            skin_pts = [
+                (i / 2, j / 2, k / 2)
+                for i in range(3) for j in range(3 - i) for k in range(3 - i - j)
+            ]
+            at = mesh.MapToAllElements(
+                n.IntegrationRule(skin_pts, [1] * len(skin_pts)), n.VOL
+            )
+            tensor = sigma(field)(at).reshape(-1, 3, 3)
+            main = np.linalg.eigvalsh(tensor)
+            shown = (
+                skin_pts,
+                n.CF((n.x, n.y, n.z))(at).reshape(-1, 3),
+                field(at).reshape(-1, 3),
+                np.sqrt(0.5 * np.sum((main - np.roll(main, 1, axis=1)) ** 2, axis=1)),
+                main[:, 2],
+            )
+        skin = surface(mesh, *shown)
         if skin is not None:
             for key in ("nodes", "displacement"):
                 points = np.asarray(skin[key]).reshape(-1, 3) @ rotation.T

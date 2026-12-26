@@ -3,6 +3,7 @@ import { ResultWorkspace, type StudyFrame } from './result-workspace';
 import { useRef, useEffect, useState } from 'react';
 import type { SimulationDocument, SimulationStaticStudy } from '@editor-platform/simulation-core';
 import { stepControlInput, type Allowables, type independentAssessment } from './independent';
+import type { StudyEntry } from './study-archive';
 import { StepSeriesPanel } from './step-series-panel';
 type Editor = ReturnType<typeof independentAssessment>;
 type Row = {
@@ -72,13 +73,20 @@ export function CadControl({
   doc,
   study,
   values: strength,
+  solved,
 }: {
   doc: SimulationDocument;
   study: SimulationStaticStudy;
   values: Allowables;
+  /** The base study's own run, kept with the series so that a reload needs no solve. */
+  solved?: StudyEntry;
   frames: StudyFrame[];
   editor: Editor;
-  post: (path: 'variant' | 'audit', data: unknown, signal: AbortSignal) => Promise<unknown>;
+  post: (
+    path: 'variant' | 'audit' | 'versions',
+    data: unknown,
+    signal: AbortSignal,
+  ) => Promise<unknown>;
 }) {
   const [report, saveReport] = useState<string>();
   const [independent, show] = useState<StudyFrame>();
@@ -326,7 +334,14 @@ export function CadControl({
   return (
     <details>
       <summary>79.60% 独立CAD比較</summary>
-      <StepSeriesPanel doc={doc} study={study} values={strength} editor={editor} post={post} />
+      <StepSeriesPanel
+        doc={doc}
+        study={study}
+        values={strength}
+        solved={solved}
+        editor={editor}
+        post={post}
+      />
       {!!frames.length && !active.current && (
         <>
           <select

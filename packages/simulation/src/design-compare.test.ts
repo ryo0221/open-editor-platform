@@ -149,3 +149,40 @@ it('replays on the shared result timeline controls, with no transport or speed o
   expect(replay).toContain('aria-label="世代の位置"');
   for (const own of ['前の世代', '次の世代', '再生の操作']) expect(replay).not.toContain(own);
 });
+
+describe('the changed dimensions as a way into the 3D (#374)', () => {
+  const source = (variant: boolean) => ({
+    shape: () => new Promise<never>(() => {}),
+    fields: () => new Promise<never>(() => {}),
+    ...(variant ? { variant: () => new Promise<never>(() => {}) } : {}),
+  });
+  const render = (variant: boolean) => {
+    const { record, resolved } = designRecordFixtures();
+    return renderToStaticMarkup(
+      createElement(DesignCompare, {
+        record,
+        resolved,
+        selection: { leaf: 'G1', a: 'G0', b: 'G1' },
+        view3d: { recordId: 'record', recordVersion: 'v1', source: source(variant) },
+      }),
+    );
+  };
+
+  it('offers each changed dimension of the generation only when the Host can make its shape', () => {
+    const { record } = designRecordFixtures();
+    const changed = record.generations.find((g) => g.id === 'G1')!.changes;
+    expect(changed.length).toBeGreaterThan(0);
+    const offered = render(true);
+    for (const c of changed) {
+      const name = record.variables.find((v) => v.parameterId === c.parameterId)!.name;
+      expect(offered).toContain(`aria-label="${name} が動かす面を3Dで示す"`);
+    }
+    expect(offered.match(/class="design-replay-change"/g)).toHaveLength(changed.length);
+    // Nothing is chosen at first, and nothing is marked.
+    expect(offered.match(/class="design-replay-change" aria-pressed="false"/g)).toHaveLength(
+      changed.length,
+    );
+    expect(offered).not.toContain('data-change-focus');
+    expect(render(false)).not.toContain('class="design-replay-change"');
+  });
+});
