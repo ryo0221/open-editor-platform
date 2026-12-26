@@ -2,7 +2,7 @@ import type { ChangePolicy, SimulationDocument } from '@editor-platform/simulati
 import { editorTransfer } from './step-transfer';
 import { standing, shapeStanding } from './load-case-series';
 import { pairStage } from './pair-stage';
-import { assessPairRows, stepSeriesGrid, type StepAnswer } from './step-series';
+import { assessPairRows, comparePairRows, stepSeriesGrid, type StepAnswer } from './step-series';
 import type { SimulationRunner } from './run-panel';
 import type { Allowables } from './independent';
 
@@ -27,6 +27,7 @@ export async function solvePair(
   );
   const ids = [id, ...extra.map((e) => e.id)];
   const stages = [];
+  const reference: ReturnType<typeof assessPairRows>[] = [];
   for (const side of ['before', 'after'] as const) {
     const levels: Awaited<ReturnType<typeof pairStage>>[] = [];
     for (let i = 0; i < stepSeriesGrid.length; i++) {
@@ -50,16 +51,21 @@ export async function solvePair(
       );
       levels.push(level);
     }
-    const cases = plan.cases.map((c, j) => ({
-      id: c.id,
-      ...assessPairRows(
+    const cases = plan.cases.map((c, j) => {
+      const current = assessPairRows(
         doc,
         ids[j]!,
         policy.inputs[side],
         levels.map((l) => l.rows[j]!),
         editor.strength,
-      ),
-    }));
+      );
+      if (side === 'before') reference.push(current);
+      return {
+        id: c.id,
+        ...current.result,
+        ...(side === 'after' && { comparison: comparePairRows(reference[j]!, current) }),
+      };
+    });
     const ranking = shapeStanding(
       cases.map((c, i) => standing(plan.cases[i]!, c, editor.strength)),
     );

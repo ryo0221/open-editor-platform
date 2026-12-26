@@ -10,6 +10,8 @@ import { discretisationRange, measureOf } from './step-errors';
 import { stepLoadCases } from './load-cases';
 import {
   compareStepSeries,
+  assessPairRows,
+  comparePairRows,
   forLoadCase,
   solveStepSeries,
   type StepSeriesAnswers,
@@ -288,4 +290,20 @@ it('asks for a new STEP per shape, a mesh per size, and stops when cancelled', a
   await expect(
     solveStepSeries(post, editor, job.signal, (t) => t.includes('2 mm') && job.abort()),
   ).rejects.toThrow();
+});
+
+it('keeps a within-range comparison separate from a local stress guarantee', () => {
+  const { doc } = optimizationFixture();
+  const data = forLoadCase(
+    structuredClone(solved) as unknown as StepSeriesAnswers,
+    stepLoadCases[0],
+  );
+  const run = (s: StepSeriesData['reference']) =>
+    assessPairRows(doc, doc.studies[0]!.id, s.hash, s.rows, strength);
+  const result = comparePairRows(run(data.reference), run(data.variants[balanced]!.series));
+  for (const row of Object.values(result.errors)) {
+    expect(row.verdict).toBe('within');
+    expect(row.shape).toBeNull();
+  }
+  expect(result.adoption).toBe('判定保留');
 });
