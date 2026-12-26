@@ -1007,6 +1007,9 @@ def uv_exclusion(
                 # alone cannot justify narrowing a multiple-solution guard.
             key = (face_id, wire_id)
             order = (verified_orders or {}).get(key)
+            adjacency = getattr(verified_orders, "adjacency", {}).get(key)
+            if adjacency:
+                record["adjacency"] = adjacency
             if key in getattr(verified_orders, "from_bounds", ()):
                 record["boundOrder"] = True
             slots = getattr(verified_orders, "partial", {}).get(key)

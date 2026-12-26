@@ -208,7 +208,9 @@ def diagonal(net):
             (net[i][h - i], Q(comb(m, i) * comb(n, h - i), comb(m + n, h)))
             for i in range(max(0, h - n), min(m, h) + 1)
         ]
-        row.append(tuple(sum(pt[k] * w for pt, w in weights) for k in range(4)))
+        row.append(
+            tuple(sum(pt[k] * w for pt, w in weights) for k in range(len(net[0][0])))
+        )
     return row
 
 
@@ -364,7 +366,7 @@ def graph_contact(p, a, b):
                         **hit,
                         factorMultiplicity=mult,
                         levelMm=str(level),
-                        factorIntervals=[list(map(str, s)) for s in sides]
+                        factorIntervals=[list(map(str, s)) for s in sides],
                     )
     return None
 
@@ -435,8 +437,8 @@ def graph_miss(p, a, b):
     return None
 
 
-def repeated_graphs(net, k, left, right):
-    """Candidate graphs from repeated factors of extremal chord equations.
+def extremal_factors(net, k, left, right):
+    """Factors of extremal chord equations.
 
     These are search hints. The edge bounds for *all* chords are still required.
     """
@@ -461,14 +463,19 @@ def repeated_graphs(net, k, left, right):
             ):
                 continue
             for f, mult in factors(residual):
-                if mult < 2:
-                    continue
-                for flip, coeff in ((False, f), (True, list(zip(*f)))):
-                    if len(coeff) != 2:
-                        continue
-                    # f(0,v) + u (f(1,v) - f(0,v)) = 0. Move the
-                    # dependent parameter along the rational graph P/W.
-                    yield flip, tuple((-x, y - x) for x, y in zip(*coeff))
+                yield d, h, f, mult
+
+
+def repeated_graphs(decomposed):
+    for _, _, f, mult in decomposed:
+        if mult < 2:
+            continue
+        for flip, coeff in ((False, f), (True, list(zip(*f)))):
+            if len(coeff) != 2:
+                continue
+            # f(0,v) + u (f(1,v) - f(0,v)) = 0. Move the
+            # dependent parameter along the rational graph P/W.
+            yield flip, tuple((-x, y - x) for x, y in zip(*coeff))
 
 
 def graph_controls(net, graph, start, end):
@@ -531,7 +538,7 @@ def graph_edges(net, graphs, flip, lo, hi, start, end):
         )
 
 
-def projected_regions(net, left, right, k):
+def projected_frames(net, left, right, k):
     """Search hints from the endpoint footprint in a corner frame.
 
     Invert the 2D corner chord map (also useful on non-affine patches).
@@ -559,7 +566,11 @@ def projected_regions(net, left, right, k):
                 for x, y in [(r - origin[k], s - origin[d])]
             ]
 
-        L, R = project(left), project(right)
+        yield d, project(left), project(right)
+
+
+def projected_regions(net, left, right, k):
+    for _, L, R in projected_frames(net, left, right, k):
         for direction in (0, 1):
             first, last = ([q[direction] for q in side] for side in (L, R))
             if max(last) < min(first):
@@ -578,9 +589,102 @@ def projected_regions(net, left, right, k):
             yield result[::-1] if direction else result
 
 
-def spatial_regions(net, left, right, k):
+def slanted_strips(net, left, right, k):
+    """Propose UV parallelograms following an oblique family of chords.
+
+    The corner frame is a search heuristic only. Signs are checked on
+    the real rational surface, with no injectivity or planarity assumption.
+    """
+    for d, start, end in projected_frames(net, left, right, k):
+        if not (left[d][1] < right[d][0] or right[d][1] < left[d][0]):
+            continue
+        centers = [
+            tuple((min(row) + max(row)) / 2 for row in zip(*group))
+            for group in (start, end)
+        ]
+        delta = [y - x for x, y in zip(*centers)]
+        if not all(delta):
+            continue
+        across = int(abs(delta[0]) >= abs(delta[1]))
+        for t, margin in ((Q(1, 4), Q(1, 8)), (Q(1, 8), Q(1, 16))):
+            quad = [
+                tuple(
+                    x + u * h + (v if j == across else 0)
+                    for j, (x, h) in enumerate(zip(centers[0], delta))
+                )
+                for u, v in (
+                    (t, -margin),
+                    (t, margin),
+                    (1 - t, margin),
+                    (1 - t, -margin),
+                )
+            ]
+            spans = tuple((min(row), max(row)) for row in zip(*quad))
+            if all(0 < l < h < 1 for l, h in spans):
+                yield spans, (d, quad)
+
+
+def strip_contact(k, left, right, strip, signs, decomposed):
+    """Miranda test including a movable zero of even multiplicity.
+
+    G changes sign across the long sides. On one end let F (or -F)
+    be nonnegative. Find a factor H changing sign between the ends
+    whose zero set implies F <= 0 for *every* chord in the open slab.
+    Orient H positive at the first end. Replace F on H < 0 by
+    min(F, 0) + H. This remains continuous across H=0 and is strictly
+    negative where changed. Thus a simultaneous zero with G exists,
+    and every such zero also solves the original equations.
+    """
+    d, quad = strip
+    e = 3 - k - d
+    a, b, c, f = quad
+    sides = [signs(d, a, f), signs(d, b, c)]
+    if not straddle(*sides):
+        return None
+    ends = [signs(e, a, b), signs(e, f, c)]
+    data = dict(
+        transverseAxis=d,
+        transverseBounds=[list(map(str, x)) for x in sides],
+        endBounds=[list(map(str, x)) for x in ends],
+    )
+    if straddle(*ends):
+        return data
+    for axis, h, factor, mult in decomposed:
+        if axis != e or not any(row[h] >= 0 if h == 0 else row[h] <= 0 for row in ends):
+            continue
+        # At any k in the open slab, the chosen support line must
+        # bound all chord heights on the correct side. Check every
+        # endpoint corner, including independent changes of k.
+        x, y = left[k][h], right[k][h]
+        u, v = left[e][h], right[e][h]
+        if any(
+            (1 - 2 * h) * ((y - x) * (s - u) - (v - u) * (r - x)) < 0
+            for group in (left, right)
+            for r, s in product(group[k], group[e])
+        ):
+            continue
+        tensor = [[(z,) for z in row] for row in factor]
+        intervals = []
+        for z, w in ((a, b), (f, c)):
+            values = [q[0] for q in line_controls(tensor, z, w)]
+            intervals.append((min(values), max(values)))
+        if straddle(*intervals):
+            return dict(
+                **data,
+                factorMultiplicity=mult,
+                factorIntervals=[list(map(str, x)) for x in intervals],
+                supportSide="upper" if h else "lower",
+                supportLine=[list(map(str, (x, u))), list(map(str, (y, v)))],
+            )
+    return None
+
+
+def spatial_regions(net, left, right, k, coplanar):
     from itertools import islice
 
+    yield from slanted_strips(net, left, right, k)
+    if coplanar:
+        return
     # Spend one trial on the projected location, keeping the same cap.
     hints = iter(projected_regions(net, left, right, k))
     yield from ((bounds, True) for bounds in islice(hints, 1))
@@ -597,9 +701,8 @@ def space_contact(p, a, b):
     Opposite weak signs imply a simultaneous zero by Poincare-Miranda.
     A slanted or curved edge lets an even contact root move in both parameters.
     """
-    if max(len(p.net), len(p.net[0])) > 26 or plane(
-        list(product(*a)) + list(product(*b))
-    ):
+    coplanar = plane(list(product(*a)) + list(product(*b)))
+    if max(len(p.net), len(p.net[0])) > 26:
         return None
     net = [[tuple(map(Q, pole)) for pole in row] for row in p.net]
     if any(q[3] <= 0 for row in net for q in row):
@@ -644,7 +747,7 @@ def space_contact(p, a, b):
             return h <= 0 <= u or v <= 0 <= l
 
         graphs = None
-        for spans, targeted in spatial_regions(net, left, right, k):
+        for spans, targeted in spatial_regions(net, left, right, k, coplanar):
             if checked >= max_checks:
                 return None
             (l, r), (s, t) = spans
@@ -660,11 +763,45 @@ def space_contact(p, a, b):
             poles = [Q(q[k]) / q[3] for row in sub for q in row]
             if not left[k][1] < min(poles) <= max(poles) < right[k][0]:
                 continue
+            if graphs is None:
+                decomposition = tuple(extremal_factors(net, k, left, right))
+                graphs = sorted(set(repeated_graphs(decomposition)))
+
+            def make_hit(quad):
+                t0 = (min(poles) - left[k][1]) / (right[k][1] - left[k][1])
+                t1 = (max(poles) - left[k][0]) / (right[k][0] - left[k][0])
+                if left is b:
+                    t0, t1 = 1 - t1, 1 - t0
+                hit = dict(
+                    proven=True,
+                    method="spatial-chords",
+                    face=p.face,
+                    projectionAxis=k,
+                    contactRange=[str(t0), str(t1)],
+                    parameterOpen=["0", "1"],
+                    uvRegions=[list(map(str, region))],
+                    uvCorners=[list(map(str, uv(*pt))) for pt in quad],
+                    rectangleIndex=checked,
+                )
+                return hit
+
+            if isinstance(targeted, tuple):
+                proof = strip_contact(k, left, right, targeted, signs, decomposition)
+                if proof:
+                    hit = make_hit(targeted[1])
+                    # Round only the displayed enclosure, and only outwards.
+                    l, h = map(Q, hit["contactRange"])
+                    scaled = [l * 10**6 // 1, -(-h * 10**6 // 1)]
+                    return dict(
+                        **hit,
+                        searchRegion="oblique-strip",
+                        displayRange=[f"{n//10**6}.{n%10**6:06}" for n in scaled],
+                        **proof,
+                    )
+                continue
             for flip in (False, True):
                 (lo, hi), (u, v) = spans[::-1] if flip else spans
                 mid = (lo + hi) / 2
-                if graphs is None:
-                    graphs = sorted(set(repeated_graphs(net, k, left, right)))
                 lines = [(lo, lo), (hi, hi), (mid, mid), (u, v), (1 - u, 1 - v)]
                 candidates = [(x, y, None, None) for x, y in lines]
                 candidates.extend(graph_edges(net, graphs, flip, lo, hi, u, v))
@@ -685,21 +822,7 @@ def space_contact(p, a, b):
                                 d, p0, p1, p2, p3, controls
                             ) or not spans_axis(e, p1, p2, p3, p0):
                                 continue
-                            t0 = (min(poles) - left[k][1]) / (right[k][1] - left[k][1])
-                            t1 = (max(poles) - left[k][0]) / (right[k][0] - left[k][0])
-                            if left is b:
-                                t0, t1 = 1 - t1, 1 - t0
-                            hit = dict(
-                                proven=True,
-                                method="spatial-chords",
-                                face=p.face,
-                                projectionAxis=k,
-                                contactRange=[str(t0), str(t1)],
-                                parameterOpen=["0", "1"],
-                                uvRegions=[list(map(str, region))],
-                                uvCorners=[list(map(str, uv(*pt))) for pt in quad],
-                                rectangleIndex=checked,
-                            )
+                            hit = make_hit(quad)
                             if targeted:
                                 hit["searchRegion"] = "endpoint-projection"
                             if graph:

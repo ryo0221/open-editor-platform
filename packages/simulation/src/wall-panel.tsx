@@ -19,8 +19,9 @@ type ChordCheck = {
     sectionInterval?: string[];
     sectionMultiplicity?: number;
     factorMultiplicity?: number;
-    searchRegion?: 'endpoint-projection';
+    searchRegion?: 'endpoint-projection' | 'oblique-strip';
     contactRange?: string[];
+    displayRange?: string[];
     uvCorners?: string[][];
     edgeGraph?: { dependent: 'u' | 'v'; interval: string[] };
     uvRegions?: string[][];
@@ -29,6 +30,7 @@ type ChordCheck = {
   }[];
 };
 type WallResult = {
+  normalDotMax: number;
   boundaryConflict?: {
     capFace: number;
     sideFace: number;
@@ -36,8 +38,20 @@ type WallResult = {
     offsetMm: number[];
     necessaryPerSideMm: number[];
     allowedPerSideMm: string;
+    inputSupports?: {
+      planesMm: number[];
+      circlesMm: number[];
+      offsetMm: number[];
+      fileUncertaintyMm: number | null;
+    };
     inputDecision: 'infeasible-at-declared-error';
     thicknessStatus: 'unresolved' | 'trim-shortfall';
+  };
+  trimThickness?: {
+    scope: 'imported-pcurves';
+    closedSolidVerified: false;
+    boundsMm?: [number, number];
+    proof: { complete: boolean; rootPairs: number; reason?: string };
   };
   trimWitness?: {
     scope: 'imported-pcurves';
@@ -94,6 +108,12 @@ type WallResult = {
       sourceOrder?: number[];
       orderEvidence?: 'inspected-step' | 'paired-steps' | 'vertex-cycle';
       boundOrder?: boolean;
+      adjacency?: {
+        splineCount?: number;
+        edgeCount: number;
+        recoveredEdges: number;
+        recoveredVertices: number;
+      };
       fixedSlots?: number;
       matchedCycles?: number;
       vertexOrder?: number[];
@@ -125,8 +145,22 @@ function RimEvidence({ report }: { report: WallResult }) {
   if (!check) return null;
   const conflict = report.boundaryConflict;
   const trace = report.trimWitness;
+  const thickness = report.trimThickness;
+  const source = conflict?.inputSupports;
   return (
     <>
+      {thickness &&
+        (thickness.proof.complete && thickness.boundsMm ? (
+          <p>
+            <strong>読込トリムの最小肉厚</strong>
+            <br />[{thickness.boundsMm.join(', ')}] mm
+            <br />
+            下限は全{thickness.proof.rootPairs}
+            組を再検査。上限は材料側を通る線分の長さです。元の閉じた立体には適用できません。
+          </p>
+        ) : (
+          <p>読込トリムの下限は未確定です（{thickness.proof.reason}）。</p>
+        ))}
       {trace && (
         <p>
           元STEPの面 {trace.faces.join(' / ')} のトリム間で必要厚さ未達。 側面 {trace.sideFace}{' '}
@@ -158,10 +192,22 @@ function RimEvidence({ report }: { report: WallResult }) {
       )}
       <details>
         <summary>平面と3D境界の間隔</summary>
+        {source && (
+          <p>
+            変換前のSTEPの十進座標でも、端面と円弧のずれは {source.offsetMm[0]} mm 以上です。
+            平面間隔 [{source.planesMm.join(', ')}] mm、円弧間隔 [{source.circlesMm.join(', ')}]
+            mm。
+            {source.fileUncertaintyMm !== null && (
+              <>
+                STEP記載の不確かさ {source.fileUncertaintyMm} mm は入力した許容差と分けて扱います。
+              </>
+            )}
+          </p>
+        )}
         {conflict && (
           <p>
             平面と円弧を一致させるには片側最大変位が少なくとも {conflict.necessaryPerSideMm[0]} mm
-            必要です。元CADで空洞の軸に座標系を合わせて再出力し、再検査してください。
+            必要です。元CADで端面と共有辺の接続を確認し、整合した形状を再検査してください。
           </p>
         )}
         <p>平面 [{check.planeSpanMm.join(', ')}] mm</p>
@@ -309,6 +355,7 @@ function WallView({ report, minimum }: { report: WallResult; minimum: number }) 
           <p>{certified ? '緑 · 入力公差と対向条件を満たす全域' : '灰 · 要求値での全域保証なし'}</p>
           <p>
             必要厚さ {Number(report.requiredStepMm.toPrecision(10))} mm
+            {report.normalDotMax === -0.25 && ' · 斜交も含む（法線の内積 ≤ −0.25）'}
             {!report.exactWitness && !conflict && (
               <> · 実測標本 {report.measuredUpperMm?.toPrecision(5) ?? '未取得'} mm</>
             )}
@@ -650,6 +697,22 @@ export function WallPanel({
                   {w.sourceOrder && <> · 辺の順序 {w.sourceOrder.join(' → ')}</>}
                   {w.orderEvidence === 'inspected-step' && <> · 検査STEP内の接続情報のみ</>}
                   {w.boundOrder && <> · STEP面の境界と照合</>}
+                  {w.adjacency && (
+                    <>
+                      {' '}
+                      · 隣接面の共有辺 {w.adjacency.edgeCount} 本を照合
+                      {w.adjacency.splineCount && (
+                        <> · Bスプライン {w.adjacency.splineCount} 本の制御点と節点が一致</>
+                      )}
+                      {!!(w.adjacency.recoveredEdges || w.adjacency.recoveredVertices) && (
+                        <>
+                          {' '}
+                          · 辺 {w.adjacency.recoveredEdges} 本と頂点 {w.adjacency.recoveredVertices}{' '}
+                          点の対応を復元
+                        </>
+                      )}
+                    </>
+                  )}
                   {w.fixedSlots !== undefined && <> · 順序位置を特定した辺 {w.fixedSlots} 本</>}
                   {w.matchedCycles !== undefined && <> · 照合後の閉路 {w.matchedCycles} 通り</>}
                   {w.vertexOrder && <> · 3D頂点から確定した順序 {w.vertexOrder.join(' → ')}</>}
@@ -724,7 +787,17 @@ export function WallPanel({
                       {a.method === 'graph-crossing' && a.contactRange && (
                         <small> · 交点の包含区間 [{a.contactRange.join(', ')}]</small>
                       )}
-                      {a.uvCorners && a.contactRange && (
+                      {a.searchRegion === 'oblique-strip' && a.displayRange && (
+                        <>
+                          <br />
+                          交点の包含区間 [{a.displayRange.join(', ')}]
+                          <br />
+                          <small>
+                            斜めのUV領域で両側の符号を確認。区間は外向きに丸めて表示。厳密値と四隅はJSONに記録。
+                          </small>
+                        </>
+                      )}
+                      {a.uvCorners && a.contactRange && !a.displayRange && (
                         <small>
                           {' '}
                           {a.searchRegion === 'endpoint-projection' && <>端点の投影から探索 · </>}

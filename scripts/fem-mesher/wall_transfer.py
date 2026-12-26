@@ -159,11 +159,184 @@ def partial_slots(raw, uses):
     return slots
 
 
+def matching_splines(edges, keys):
+    """Disambiguate a complete group by its exact nonperiodic spline data."""
+    from OCP.BRep import BRep_Tool as tool
+
+    if not 1 < len(edges) == len(keys) <= 128:
+        return []
+    raw = {}
+    for key in keys:
+        curve = key.EdgeGeometry()
+        if hasattr(curve, "Curve3d"):
+            curve = curve.Curve3d()
+        if (
+            not key.SameSense()
+            or curve.DynamicType().Name() != "StepGeom_BSplineCurveWithKnots"
+            or not 2 <= curve.NbControlPointsList() <= 512
+            or not 2 <= curve.NbKnots() <= 512
+            or curve.NbKnots() != curve.NbKnotMultiplicities()
+        ):
+            return []
+        signature = (
+            curve.Degree(),
+            tuple(
+                tuple(
+                    curve.ControlPointsListValue(i).CoordinatesValue(j)
+                    for j in (1, 2, 3)
+                )
+                for i in range(1, curve.NbControlPointsList() + 1)
+            ),
+            tuple(
+                (curve.KnotsValue(i), curve.KnotMultiplicitiesValue(i))
+                for i in range(1, curve.NbKnots() + 1)
+            ),
+        )
+        if signature in raw:
+            return []
+        raw[signature] = key
+    pairs = []
+    for edge in edges:
+        curve = tool.Curve_s(edge.wrapped, 0.0, 0.0)
+        if (
+            not curve
+            or curve.DynamicType().Name() != "Geom_BSplineCurve"
+            or curve.IsRational()
+            or curve.IsPeriodic()
+            or curve.NbPoles() > 512
+            or curve.NbKnots() > 512
+        ):
+            return []
+        signature = (
+            curve.Degree(),
+            tuple(curve.Pole(i).Coord() for i in range(1, curve.NbPoles() + 1)),
+            tuple(
+                (curve.Knot(i), curve.Multiplicity(i))
+                for i in range(1, curve.NbKnots() + 1)
+            ),
+        )
+        if signature not in raw:
+            return []
+        pairs.append((edge, raw.pop(signature)))
+    return pairs
+
+
+def incidence_bindings(body, entity, *, spline_edges=None):
+    """Rebind missing transfer records using both incident STEP faces.
+
+    An edge must be unique for that face pair or belong to a verified
+    spline bijection. Retain only forced vertex assignments. Never weld
+    near points or override a transfer conflict.
+    """
+    from collections import defaultdict
+
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopAbs import TopAbs_EDGE
+    from OCP.TopoDS import TopoDS
+    import cadquery as cq
+
+    source = defaultdict(list)
+    target = defaultdict(list)
+    faces = body.Faces()
+    if not 1 <= len(faces) <= 2048:
+        return {}
+    known = set()
+    for i, face in enumerate(faces):
+        raw = entity(face.wrapped)
+        if not raw or raw in known or not 1 <= raw.NbBounds() <= 32:
+            return {}
+        known.add(raw)
+        for j in range(1, raw.NbBounds() + 1):
+            loop = raw.BoundsValue(j).Bound()
+            if not hasattr(loop, "NbEdgeList") or not 1 <= loop.NbEdgeList() <= 128:
+                return {}
+            for k in range(1, loop.NbEdgeList() + 1):
+                edge = loop.EdgeListValue(k).EdgeElement()
+                if not edge:
+                    return {}
+                source[edge].append(i)
+        # Enumerate uses rather than unique edges, notably on a seam.
+        uses = TopExp_Explorer(face.wrapped, TopAbs_EDGE)
+        while uses.More():
+            target[cq.Edge(TopoDS.Edge_s(uses.Current()))].append(i)
+            uses.Next()
+        if max(len(source), len(target)) > 16384:
+            return {}
+
+    def pairs(records):
+        slots = defaultdict(list)
+        for edge, ids in records.items():
+            if len(ids) == 2 and ids[0] != ids[1]:
+                slots[tuple(ids)].append(edge)
+        return slots
+
+    from OCP.TopExp import TopExp
+
+    directed = {}
+    raw = pairs(source)
+    result = {}
+    candidates = {}
+    bindings = []
+    for pair, adjacent in pairs(target).items():
+        keys = raw.get(pair, ())
+        if len(adjacent) == len(keys) == 1:
+            bindings.append((adjacent[0], keys[0]))
+        elif len(adjacent) > 1:
+            spline_pairs = matching_splines(adjacent, keys)
+            for edge, key in spline_pairs:
+                # Identical ordered control nets with same_sense and both
+                # unscaled endpoints confirmed give the intrinsic direction.
+                for endpoint, raw_vertex in (
+                    (TopExp.FirstVertex_s(edge.wrapped), key.EdgeStart()),
+                    (TopExp.LastVertex_s(edge.wrapped), key.EdgeEnd()),
+                ):
+                    vertex = cq.Vertex(endpoint)
+                    pos = raw_vertex.VertexGeometry()
+                    if (
+                        pos.DynamicType().Name() != "StepGeom_CartesianPoint"
+                        or pos.NbCoordinates() != 3
+                        or tuple(pos.CoordinatesValue(i) for i in (1, 2, 3))
+                        != vertex.toTuple()
+                        or directed.setdefault(vertex, raw_vertex) != raw_vertex
+                    ):
+                        return {}
+            bindings.extend(spline_pairs)
+            if spline_edges is not None:
+                spline_edges.update(e for e, _ in spline_pairs)
+    for edge, key in bindings:
+        recorded = entity(edge.wrapped)
+        if recorded and recorded != key:
+            return {}
+        result[edge] = key
+        endpoints = {key.EdgeStart(), key.EdgeEnd()}
+        for vertex in edge.Vertices():
+            possible = candidates.setdefault(vertex, set(endpoints))
+            possible.intersection_update(endpoints)
+            if not possible:
+                return {}
+    for vertex, possible in candidates.items():
+        given = entity(vertex.wrapped)
+        if given and given not in possible:
+            return {}
+        if vertex in directed:
+            if directed[vertex] not in possible or (
+                given and given != directed[vertex]
+            ):
+                return {}
+            result[vertex] = directed[vertex]
+        if len(possible) == 1:
+            result[vertex] = next(iter(possible))
+    if len(set(result.values())) != len(result):
+        return {}
+    return result
+
+
 class InputOrders(dict):
     """Orders witnessed by the inspected STEP alone, without a separate reference."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.adjacency = {}
         self.partial = {}
         self.from_bounds = set()
 
@@ -171,13 +344,46 @@ class InputOrders(dict):
 def orders(body, reader, *, inspected_only=False):
     transfer = reader.WS().TransferReader()
 
-    def entity(shape):
+    import cadquery as cq
+    from OCP.TopAbs import TopAbs_EDGE, TopAbs_VERTEX
+
+    def direct(shape):
         return transfer.EntityFromShapeResult(shape, 1)
+
+    bindings = {}
+    spline_edges = set()
+    if inspected_only:
+        try:
+            bindings = incidence_bindings(body, direct, spline_edges=spline_edges)
+        except (ValueError, TypeError, AttributeError, RuntimeError):
+            pass
+
+    def entity(shape):
+        value = direct(shape)
+        if bindings and shape.ShapeType() in (TopAbs_EDGE, TopAbs_VERTEX):
+            matched = bindings.get(cq.Shape.cast(shape))
+            if matched and not value:
+                return matched
+        return value
 
     evidence = InputOrders() if inspected_only else {}
     for i, face in enumerate(body.Faces(), 1):
         for j, wire in enumerate(face.Wires(), 1):
             try:
+                if bindings:
+                    verified = [e for e in wire.Edges() if e in bindings]
+                    if verified:
+                        evidence.adjacency[i, j] = dict(
+                            edgeCount=len(verified),
+                            recoveredEdges=sum(not direct(e.wrapped) for e in verified),
+                            recoveredVertices=sum(
+                                v in bindings and not direct(v.wrapped)
+                                for v in wire.Vertices()
+                            ),
+                        )
+                        spline_count = sum(e in spline_edges for e in verified)
+                        if spline_count:
+                            evidence.adjacency[i, j]["splineCount"] = spline_count
                 partial = [] if inspected_only else None
                 raw = entity(face.wrapped)
                 recorded = entity(wire.wrapped)

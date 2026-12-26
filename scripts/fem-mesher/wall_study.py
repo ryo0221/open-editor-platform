@@ -246,7 +246,11 @@ def study(path, request, budget=50000):
                 if witness:
                     result.update(status="thin-sample", exactWitness=witness)
                 else:
-                    from wall_rim import check_rims, boundary_conflict
+                    from wall_rim import (
+                        check_rims,
+                        boundary_conflict,
+                        enclose_trim_thickness,
+                    )
 
                     rim = check_rims(patches, proof, threshold, budget, oblique)
                     if rim:
@@ -258,6 +262,22 @@ def study(path, request, budget=50000):
                         if conflict:
                             from wall_witness import trim_trace_counterexample
 
+                            from wall_step_input import input_supports
+
+                            try:
+                                raw = input_supports(path, patches, rim, conflict)
+                            except (
+                                ValueError,
+                                ArithmeticError,
+                                RuntimeError,
+                                AttributeError,
+                                IndexError,
+                                TypeError,
+                                OSError,
+                            ):
+                                raw = None
+                            if raw:
+                                conflict["inputSupports"] = raw
                             conflict["inputDecision"] = "infeasible-at-declared-error"
                             result.update(
                                 status="geometry-conflict", boundaryConflict=conflict
@@ -271,6 +291,14 @@ def study(path, request, budget=50000):
                                 result.update(
                                     status="trim-shortfall", trimWitness=trace
                                 )
+                                remaining = (
+                                    budget - proof["pairs"] - rim.get("recheckPairs", 0)
+                                )
+                                enclosure = enclose_trim_thickness(
+                                    patches, rim, trace, remaining, oblique
+                                )
+                                if enclosure:
+                                    result["trimThickness"] = enclosure
             result["unresolved"] = [
                 proof.get("reason", "unknown"),
                 "remaining surface pairs",

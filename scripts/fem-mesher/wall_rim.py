@@ -219,3 +219,64 @@ def check_rims(patches, proof, threshold, budget, oblique):
                 stoppedAt=lower.get("stoppedAt", []),
             )
     return report
+
+
+def enclose_trim_thickness(patches, rim, witness, remaining, oblique):
+    """Independently bound the infimum in the imported patch/trim model.
+
+    A short trace supplies only an upper bound.  Require its two endpoints
+    to belong to the very same plane patches on which we rerun the global
+    lower-bound check. Never reuse the other rim or the OCCT sample bound.
+    """
+    from wall_certificate import certify
+    from wall_frame import dot
+
+    if (
+        remaining <= 0
+        or witness["scope"] != "imported-pcurves"
+        or witness["faces"] != rim["faces"]
+    ):
+        return None
+    ends = [tuple(map(Q, p)) for p in witness["pointsMm"]]
+    for face, uv, point in zip(witness["faces"], witness["uv"], ends, strict=True):
+        roots = [p for p in patches if p.face == face]
+        if len(roots) != 1 or not roots[0].uv:
+            return None
+        root = roots[0]
+        l, h, s, t = root.uv
+        u, v = map(Q, uv)
+        if not l <= u <= h or not s <= v <= t:
+            return None
+        # The cap representation must be planar at precisely this height.
+        normal = tuple(x for x, y in root.normal if x == y)
+        if (
+            len(normal) != 3
+            or not any(normal)
+            or any(not a <= x <= b for x, (a, b) in zip(point, root.box))
+            or any(
+                dot(normal, q[:3]) != dot(normal, point) * q[3]
+                for row in root.net
+                for q in row
+            )
+        ):
+            return None
+    upper2 = sum((x - y) ** 2 for x, y in zip(*ends))
+    lower2 = Q(rim["planeSquaredMm"])
+    if upper2 != Q(witness["lengthSquaredMm"]) or not 0 < lower2 <= upper2:
+        return None
+    lo, hi = sqrt_interval(lower2)[0], sqrt_interval(upper2)[1]
+    check = certify(patches, lo, budget=remaining, material=True, oblique=oblique)
+    result = dict(scope="imported-pcurves", closedSolidVerified=False, proof=check)
+    if (
+        check["complete"]
+        and check["status"] == "certified"
+        and not check["conditionalOnOcctSide"]
+        and check["lowerMm"] == lo
+        and check["rootPairs"] == len(patches) * (len(patches) + 1) // 2
+    ):
+        result.update(
+            boundsMm=[lo, hi],
+            adjacentFloats=math.nextafter(lo, math.inf) == hi,
+            widthMm=hi - lo,
+        )
+    return result

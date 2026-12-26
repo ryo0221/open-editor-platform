@@ -48,7 +48,7 @@ def export_high(
     shifted=False,
     diagonal=False,
     max_degree=False,
-    parabola=False
+    parabola=False,
 ):
     # z is proportional to u(1-u)(2u-1)^16 v(1-v); all four edges are planar.
     from OCP.Geom import Geom_BezierSurface
@@ -285,8 +285,43 @@ class Families(unittest.TestCase):
             self.assertEqual(report["status"], "trim-shortfall")
             data = report["boundaryConflict"]
             self.assertEqual(data["thicknessStatus"], "trim-shortfall")
+            from wall_step_input import original_numbers
+
+            self.assertIsNone(original_numbers(b"0.2 0.20000000000000001", [0.2]))
+            self.assertIsNone(original_numbers(b"0.21", [0.2]))
+            self.assertEqual(original_numbers(b"0.20 2.E-1", [0.2]), {0.2: Q(1, 5)})
+            source = data["inputSupports"]
+            self.assertEqual(source["fileUncertaintyMm"], 1e-7)
+            self.assertFalse(source["coincidentAtZeroError"])
+            self.assertLess(Q(source["planesMm"][1]), Q(1, 5))
+            self.assertGreater(Q(source["circlesMm"][0]), Q(1, 5))
+            self.assertGreater(Q(source["offsetMm"][0]), 0)
+            for field, value in zip(
+                ("planesMm", "circlesMm", "offsetMm"), source["squaredMm"]
+            ):
+                l, h = map(Q, source[field])
+                self.assertLessEqual(l * l, Q(value))
+                self.assertGreaterEqual(h * h, Q(value))
             self.assertEqual(data["inputDecision"], "infeasible-at-declared-error")
             self.assertNotIn("exactWitness", report)
+            interval = report["trimThickness"]
+            self.assertEqual(interval["scope"], "imported-pcurves")
+            self.assertFalse(interval["closedSolidVerified"])
+            self.assertTrue(interval["proof"]["complete"])
+            self.assertEqual(interval["proof"]["rootPairs"], 210)
+            self.assertFalse(interval["proof"]["conditionalOnOcctSide"])
+            self.assertIsNone(report["conditionalLowerMm"])
+            self.assertTrue(report["unresolved"])
+            self.assertTrue(interval["adjacentFloats"])
+            self.assertEqual(
+                interval["boundsMm"], data_bounds := report["rimCheck"]["planeSpanMm"]
+            )
+            self.assertLess(Q(data_bounds[1]), Q(1, 5))
+            self.assertLessEqual(
+                sum(x["pairs"] for x in (report["proof"], interval["proof"]))
+                + report["rimCheck"]["recheckPairs"],
+                report["maxPairs"],
+            )
             local = report["trimWitness"]
             self.assertFalse(local["closedSolidVerified"])
             self.assertEqual(
@@ -308,6 +343,18 @@ class Families(unittest.TestCase):
             from OCP.gp import gp_Pnt
 
             patches = load_step(path)
+            from wall_rim import enclose_trim_thickness
+
+            rim = report["rimCheck"]
+            held = enclose_trim_thickness(patches, rim, local, 1, False)
+            self.assertEqual(held["proof"]["reason"], "pair budget")
+            self.assertNotIn("boundsMm", held)
+            self.assertIsNone(enclose_trim_thickness(patches, rim, local, 0, False))
+            self.assertIsNone(
+                enclose_trim_thickness(
+                    patches, rim, dict(local, faces=[7, 11]), 50000, False
+                )
+            )
             original = cq.Shape.cast(patches.solid).Faces()
             side = original[local["sideFace"] - 1]
             plane = BRep_Tool.Surface_s(side.wrapped)
@@ -533,7 +580,50 @@ class Families(unittest.TestCase):
             rebuilt = load_step(path, body=body, verified_orders=partial)
             item = rebuilt.trim_wires[-1]
             self.assertTrue(item["boundOrder"])
-            self.assertEqual(item["matchedCycles"], 1)
+            self.assertEqual(item["adjacency"]["recoveredEdges"], 1)
+            self.assertEqual(item["sourceOrder"], item["vertexOrder"])
+            # Suppress the corroborating face transfers to exercise the
+            # independent partial-loop fallback as well.
+            from unittest.mock import patch
+
+            with patch("wall_transfer.incidence_bindings", return_value={}):
+                slots = orders(body, partial_reader, inspected_only=True)
+                limited = load_step(path, body=body, verified_orders=slots)
+                self.assertEqual(limited.trim_wires[-1]["matchedCycles"], 1)
+            from OCP.TopAbs import TopAbs_FACE
+
+            def only_faces(shape, mode):
+                if shape.ShapeType() == TopAbs_FACE:
+                    return transfer.EntityFromShapeResult(shape, mode)
+
+            sparse = SimpleNamespace(
+                WS=lambda: SimpleNamespace(
+                    TransferReader=lambda: SimpleNamespace(
+                        EntityFromShapeResult=only_faces
+                    )
+                )
+            )
+            bindings = orders(body, sparse, inspected_only=True)
+            restored = load_step(path, body=body, verified_orders=bindings)
+            top = restored.trim_wires[-1]
+            self.assertEqual(
+                top["adjacency"],
+                dict(edgeCount=4, recoveredEdges=4, recoveredVertices=4),
+            )
+            self.assertEqual(top["sourceOrder"], item["sourceOrder"])
+            self.assertTrue(inspect(restored, a, b)["proven"])
+            from wall_transfer import incidence_bindings
+
+            other = transfer.EntityFromShapeResult(wire.Edges()[1].wrapped, 1)
+
+            def swapped(shape):
+                return (
+                    other
+                    if shape.IsSame(lost.wrapped)
+                    else transfer.EntityFromShapeResult(shape, 1)
+                )
+
+            self.assertEqual(incidence_bindings(body, swapped), {})
             self.assertTrue(inspect(rebuilt, a, b)["proven"])
             raw = load_step(path, body=body)
             # Without a transfer reader the 3D graph, four exact edge uses,
@@ -563,6 +653,45 @@ class Families(unittest.TestCase):
             trim = next(p.trim for p in patches if p.face == attempt["face"])
             guard = (Q(1, 2),) * 2 + (Q(1) - Q(1, 10**9),) * 2
             self.assertFalse(trim.inside(guard) or trim(guard))
+
+    def test_recover_shared_spline_boundary(self):
+        from wall_transfer import orders, traced_step, matching_splines
+        from types import SimpleNamespace
+        from OCP.TopAbs import TopAbs_FACE
+
+        path = (
+            Path(__file__).resolve().parents[2]
+            / "tests/e2e/fixtures/trimmed-wall/saddle0.step"
+        )
+        body, reader = traced_step(path)
+        transfer = reader.WS().TransferReader()
+
+        def faces_only(shape, mode):
+            if shape.ShapeType() == TopAbs_FACE:
+                return transfer.EntityFromShapeResult(shape, mode)
+
+        sparse = SimpleNamespace(
+            WS=lambda: SimpleNamespace(
+                TransferReader=lambda: SimpleNamespace(EntityFromShapeResult=faces_only)
+            )
+        )
+        expected = orders(body, reader, inspected_only=True)
+        rebuilt = orders(body, sparse, inspected_only=True)
+        self.assertEqual(rebuilt[7, 2], expected[7, 2])
+        self.assertEqual(
+            rebuilt.adjacency[7, 2],
+            dict(edgeCount=2, splineCount=2, recoveredEdges=2, recoveredVertices=2),
+        )
+        patches = load_step(path, body=body, verified_orders=rebuilt)
+        trace = next(t for t in patches.trim_wires if t["face"] == 7 and t["wire"] == 2)
+        self.assertEqual(trace["method"], "input-loop")
+        edges = body.Faces()[6].Wires()[1].Edges()
+        raw = [transfer.EntityFromShapeResult(e.wrapped, 1) for e in edges]
+        self.assertEqual(
+            matching_splines(edges[::-1], raw), list(zip(edges[::-1], raw[::-1]))
+        )
+        self.assertFalse(matching_splines(edges, [raw[0], raw[0]]))
+        self.assertFalse(matching_splines([edges[0], edges[0]], raw))
 
     def test_input_loop_requires_closed_order(self):
         import re
@@ -702,6 +831,82 @@ class Families(unittest.TestCase):
                 self.assertGreaterEqual(len(hit["edgeGraph"]["homogeneous"]), 2)
                 a[2] = b[2] = (-Q(1, 10**12), Q(1, 10**7))
                 self.assertIsNone(space_contact(patch, a, b))
+
+    def test_non_affine_slanted_strip(self):
+        from wall_family import inspect
+        from wall_contact import space_contact, straddle
+
+        with tempfile.TemporaryDirectory() as tmp:
+            for variant, degree in (("diagonal", 4), ("parabola", 2)):
+                path = Path(tmp) / (variant + ".step")
+                export_high(path, **{variant: True})
+                patches = load_step(path)
+                a, b = boxes(
+                    [[0.25, 9, 0, 0.75, 9.75, 1e-12], [9, 0.25, 0, 9.75, 0.75, 1e-12]]
+                )
+                for left, right in ((a, b), (b, a)):
+                    hit = inspect(patches, left, right)["attempts"][-1]
+                    self.assertTrue(hit["proven"])
+                    self.assertEqual(hit["searchRegion"], "oblique-strip")
+                    self.assertEqual(hit["factorMultiplicity"], degree)
+                    self.assertEqual(hit["rectangleIndex"], 1)
+                    self.assertEqual(hit["supportSide"], "lower")
+                    for key in ("transverseBounds", "factorIntervals"):
+                        self.assertTrue(straddle(*(tuple(map(Q, x)) for x in hit[key])))
+                    lo, hi = map(Q, hit["contactRange"])
+                    outer_lo, outer_hi = map(Q, hit["displayRange"])
+                    self.assertTrue(0 < lo <= hi < 1)
+                    self.assertTrue(outer_lo <= lo <= hi <= outer_hi)
+                    self.assertLess(max(lo - outer_lo, outer_hi - hi), Q(1, 10**6))
+                top = next(q for q in patches if q.face == hit["face"])
+                inside = top.trim.inside
+                top.trim.inside = lambda uv: False
+                self.assertIsNone(space_contact(top, a, b))
+                top.trim.inside = inside
+                # Some chords are entirely below the nonnegative surface.
+                # The support for the tangent then has the wrong sign.
+                a[2] = b[2] = (-Q(1, 10**12), Q(0))
+                self.assertIsNone(space_contact(top, a, b))
+
+    def test_rational_reparameterization_of_contact(self):
+        from wall_contact import space_contact
+
+        with tempfile.TemporaryDirectory() as tmp:
+            for variant, degree in (
+                ("diagonal", 4),
+                ("parabola", 2),
+                ("max_degree", 10),
+            ):
+                path = Path(tmp) / (variant + ".step")
+                export_high(path, **{variant: True})
+                top = load_step(path)[-1]
+                self.assertEqual(tuple(top.uv), (0, 1, 0, 1))
+                a, b = boxes(
+                    [[1, 23, 0, 2, 24, 1e-12], [23, 1, 0, 24, 2, 1e-12]]
+                    if degree == 10
+                    else [
+                        [0.25, 9, 0, 0.75, 9.75, 1e-12],
+                        [9, 0.25, 0, 9.75, 0.75, 1e-12],
+                    ]
+                )
+                # Scale homogeneous poles to reparameterize both
+                # coordinates by the same increasing fractional-linear map.
+                net = [
+                    [
+                        tuple(v * Q(33, 32) ** (i + j) for v in pt)
+                        for j, pt in enumerate(row)
+                    ]
+                    for i, row in enumerate(top.net)
+                ]
+
+                class MappedTrim:
+                    def inside(self, rect):
+                        return top.trim.inside(tuple(33 * v / (32 + v) for v in rect))
+
+                mapped = Patch(net, top.face, trim=MappedTrim(), uv=top.uv)
+                result = space_contact(mapped, a, b)
+                self.assertEqual(result["searchRegion"], "oblique-strip")
+                self.assertEqual(result["factorMultiplicity"], degree)
 
     def test_diagonal_contact(self):
         from wall_family import inspect

@@ -7837,20 +7837,27 @@ for (const [name, lower, upper] of [
       await view.getByText('線分群と曲面の接触を調べる（任意）').click();
     }
     const levels =
-      name === 'curved293'
-        ? [0.24997, 0.24998, 0.24999, lower, upper]
-        : affine
-          ? [0.24999, lower, upper]
-          : name === 'split293'
-            ? [lower, 0.625, upper]
-            : name === 'placement293'
-              ? [0.19999, lower, upper]
-              : name === 'maxDegree293'
-                ? [lower, upper, 1.98, 1.97, 1.96, 1.95, 1.94]
-                : name === 'diagonal293'
-                  ? [lower, upper, 1.98]
-                  : [lower, upper];
+      name === 'saddle0'
+        ? [lower, upper, 1.59]
+        : name === 'curved293'
+          ? [0.24997, 0.24998, 0.24999, lower, upper]
+          : affine
+            ? [0.24999, lower, upper]
+            : name === 'split293'
+              ? [lower, 0.625, upper]
+              : name === 'placement293'
+                ? [0.19999, lower, upper]
+                : name === 'maxDegree293'
+                  ? [lower, upper, 1.98, 1.97, 1.96, 1.95, 1.94]
+                  : name === 'diagonal293'
+                    ? [lower, upper, 1.98, 1.97]
+                    : name === 'parabola293'
+                      ? [lower, upper, 1.97]
+                      : [lower, upper];
     for (const value of levels) {
+      const strip = (name === 'diagonal293' || name === 'parabola293') && value === 1.97;
+      const directSaddle = name === 'saddle0' && value === 1.59;
+      if (directSaddle) await view.locator('input[type=file]').setInputFiles([]);
       const shiftedGraph = name === 'maxDegree293' && value === 1.94;
       const obliqueGraph =
         name === 'maxDegree293' && (value === 1.96 || value === 1.95 || shiftedGraph);
@@ -7859,7 +7866,10 @@ for (const [name, lower, upper] of [
         projected ||
         ((name === 'diagonal293' || name === 'maxDegree293' || name === 'parabola293') &&
           value === 1.98);
-      if (obliqueGraph) {
+      if (strip) {
+        await view.getByLabel('端点Aの範囲 (mm)').fill('0.25 9 0 0.75 9.75 1e-12');
+        await view.getByLabel('端点Bの範囲 (mm)').fill('9 0.25 0 9.75 0.75 1e-12');
+      } else if (obliqueGraph) {
         const height = value === 1.96 ? '0' : '1e-12';
         await view
           .getByLabel('端点Aの範囲 (mm)')
@@ -7946,6 +7956,24 @@ for (const [name, lower, upper] of [
               : '× 肉厚不足の標本',
       );
       if (conflictingCap) {
+        const thickness = data.trimThickness;
+        expect(thickness).toMatchObject({
+          closedSolidVerified: false,
+          scope: 'imported-pcurves',
+          adjacentFloats: true,
+          proof: { complete: true, rootPairs: 210, conditionalOnOcctSide: false },
+        });
+        expect(thickness.boundsMm).toEqual([
+          thickness.proof.lowerMm,
+          data.trimWitness.lengthBoundsMm[1],
+        ]);
+        expect(thickness.boundsMm[1]).toBeLessThan(value);
+        expect(
+          thickness.proof.pairs + data.rimCheck.recheckPairs + data.proof.pairs,
+        ).toBeLessThanOrEqual(data.maxPairs);
+        await expect(wall).toContainText('読込トリムの最小肉厚');
+        await expect(wall).toContainText('下限は全210組を再検査');
+        await expect(wall).toContainText('元の閉じた立体には適用できません');
         const { capFace, sideFace, displayArcMm } = data.boundaryConflict;
         expect(displayArcMm).toHaveLength(9);
         await expect(wall).toContainText('円弧を共有する面 ' + capFace + ' / ' + sideFace);
@@ -8004,6 +8032,16 @@ for (const [name, lower, upper] of [
         expect(data.status).toBe('trim-shortfall');
         const evidence = data.boundaryConflict;
         expect(evidence.thicknessStatus).toBe('trim-shortfall');
+        const src = evidence.inputSupports;
+        expect(src).toMatchObject({
+          scope: 'step-decimal-supports',
+          fileUncertaintyMm: 1e-7,
+          coincidentAtZeroError: false,
+        });
+        expect(src.planesMm[1]).toBeLessThan(value);
+        expect(src.circlesMm[0]).toBeGreaterThan(value);
+        await expect(view).toContainText('端面と円弧のずれは ' + src.offsetMm[0] + ' mm');
+        await expect(view).toContainText('STEP記載の不確かさ ' + src.fileUncertaintyMm + ' mm');
         expect(evidence.inputDecision).toBe('infeasible-at-declared-error');
         expect(data.exactWitness).toBeUndefined();
         const trace = data.trimWitness;
@@ -8067,7 +8105,24 @@ for (const [name, lower, upper] of [
         expect(data.status).toBe('conditional');
         expect(data.proof.complete).toBe(true);
         expect(data.proof.rootPairs).toBe((data.proof.patches * (data.proof.patches + 1)) / 2);
-        if (name === 'saddle0') {
+        if (directSaddle) {
+          expect(data.conversionCheck.mode).toBe('assumed');
+          expect(data.proof.trimWires).toContainEqual(
+            expect.objectContaining({
+              face: 7,
+              wire: 2,
+              method: 'input-loop',
+              adjacency: { edgeCount: 2, splineCount: 2, recoveredVertices: 0, recoveredEdges: 0 },
+            }),
+          );
+          const toggle = view.getByText(/トリムの接続根拠/);
+          if (!(await toggle.locator('..').evaluate((el) => (el as HTMLDetailsElement).open)))
+            await toggle.click();
+          const info = view.getByText(/Bスプライン 2 本の制御点と節点が一致/).last();
+          await info.scrollIntoViewIfNeeded();
+          await expect(info).toBeVisible();
+          await page.screenshot({ path: test.info().outputPath('edge-incidence.png') });
+        } else if (name === 'saddle0') {
           const confirmed = data.proof.trimWires.filter(
             (w: { method: string }) => w.method === 'source-loop',
           );
@@ -8089,7 +8144,35 @@ for (const [name, lower, upper] of [
           }
           await view.screenshot({ path: test.info().outputPath('source-loops.png') });
         }
-        if (obliqueGraph) {
+        if (directSaddle) {
+          await expect(view).toContainText('検査STEP内の接続情報のみ');
+        } else if (strip) {
+          const hit = data.chordCheck.attempts.find(
+            (x: { searchRegion?: string }) => x.searchRegion === 'oblique-strip',
+          );
+          const multiplicity = name === 'diagonal293' ? 4 : 2;
+          expect(hit).toMatchObject({
+            proven: true,
+            method: 'spatial-chords',
+            factorMultiplicity: multiplicity,
+            rectangleIndex: 1,
+            supportSide: 'lower',
+          });
+          expect(hit.factorIntervals).toHaveLength(2);
+          await expect(view).toContainText('斜めのUV領域で両側の符号を確認');
+          for (const i of [0, 1]) {
+            const [n, d] = hit.contactRange[i].split('/').map(BigInt);
+            const diff = BigInt(hit.displayRange[i].replace('.', '')) * d - n * 1000000n;
+            const offset = i === 0 ? -diff : diff;
+            expect(offset).toBeGreaterThanOrEqual(0n);
+            expect(offset).toBeLessThan(d);
+          }
+          await expect(view).toContainText('交点の包含区間 [' + hit.displayRange.join(', ') + ']');
+          await expect(view).toContainText('曲面と平面の共通因子の重複度 ' + multiplicity);
+          const line = view.getByText(/斜めのUV領域で両側の符号を確認/);
+          await line.scrollIntoViewIfNeeded();
+          await page.screenshot({ path: test.info().outputPath('oblique-strip.png') });
+        } else if (obliqueGraph) {
           const contactRange = shiftedGraph ? ['1/8', '7/8'] : ['1/4', '3/4'];
           expect(data.chordCheck.proven).toBe(true);
           expect(data.chordCheck.attempts).toContainEqual(
@@ -8146,6 +8229,13 @@ for (const [name, lower, upper] of [
             await view.getByText(/トリムの接続根拠/).click();
           await expect(view).toContainText('検査STEP内の接続情報のみ');
           if (projected) {
+            expect(data.proof.trimWires).toContainEqual(
+              expect.objectContaining({
+                method: 'spatial-interior',
+                adjacency: { edgeCount: 4, recoveredVertices: 0, recoveredEdges: 0 },
+              }),
+            );
+            await expect(view).toContainText('隣接面の共有辺 4 本を照合');
             expect(hit.searchRegion).toBe('endpoint-projection');
             expect(hit.rectangleIndex).toBe(1);
             expect(hit.contactRange).toEqual(['21/704', '683/704']);
@@ -8274,6 +8364,51 @@ for (const [name, lower, upper] of [
         expect(data.status).toBe('thin-sample');
         expect(data.measuredUpperMm).toBeLessThan(upper);
         expect(data.conditionalLowerMm).toBeNull();
+      }
+      // Re-run the same STEP and chord family with the wider set of opposing normals.
+      if (conflictingCap || directSaddle || (strip && name === 'diagonal293')) {
+        expect(data.normalDotMax).toBe(-0.5);
+        const checkbox = view.getByRole('checkbox', { name: /斜交も含む/ });
+        await checkbox.check();
+        await expect(view).toContainText('法線の内積 ≤ −0.25');
+        await expect(view.getByText('肉厚検査JSON')).toHaveCount(0);
+        await view.getByText('STEPを送信して肉厚を検査').click();
+        await expect(view.getByText('肉厚検査完了')).toBeVisible();
+        const encoded = await view.getByText('肉厚検査JSON').getAttribute('href');
+        const expanded = JSON.parse(decodeURIComponent(encoded!.split(',')[1]!));
+        expect(expanded).toMatchObject({
+          stepHash: data.stepHash,
+          minimumMm: value,
+          normalDotMax: -0.25,
+          status: data.status,
+          conditionalLowerMm: data.conditionalLowerMm,
+          proof: { complete: data.proof.complete, rootPairs: data.proof.rootPairs },
+        });
+        expect(expanded.chordCheck).toEqual(data.chordCheck);
+        if (conflictingCap) {
+          expect(expanded.trimThickness).toMatchObject({
+            closedSolidVerified: false,
+            boundsMm: data.trimThickness.boundsMm,
+            proof: { complete: true, rootPairs: 210, conditionalOnOcctSide: false },
+          });
+          expect(expanded.unresolved.length).toBeGreaterThan(0);
+          await expect(view).toContainText('元の閉じた立体には適用できません');
+        } else {
+          expect(expanded.unresolved).toEqual([]);
+          expect(expanded.proof.conditionalOnOcctSide).toBe(false);
+        }
+        await writeFile(test.info().outputPath('oblique-normals.json'), JSON.stringify(expanded));
+        await view.getByText('肉厚保証域を3Dで確認').click();
+        await expect(wall).toContainText('斜交も含む（法線の内積 ≤ −0.25）');
+        await expect(wall).toContainText(
+          conflictingCap ? '× 読込トリムで必要厚さ未達' : '○ 条件付き保証域',
+        );
+        await expect
+          .poll(async () => (await viewportPixels(wall.locator('canvas'))).count)
+          .toBeGreaterThan(50);
+        await page.screenshot({ path: test.info().outputPath('oblique-normals.png') });
+        await page.keyboard.press('Escape');
+        await expect(wall).toHaveCount(0);
       }
     }
   });
