@@ -49,6 +49,55 @@ export function stepTransfer(
   );
   return transfer(reviewStepChange(data, policy), fixed, load, placement, destination);
 }
+function checkSymmetry(
+  review: ReturnType<typeof reviewStepChange>,
+  placement: Pose,
+  destination: Pose,
+) {
+  const { boundaries, regions } = review.evidence;
+  requireTransfer(regions && boundaries?.after, 'missing solid boundaries');
+  // Reuse the local proof only if the changed placement maps each oriented
+  // protected rectangle onto itself, and permutes each edit set internally.
+  // Integer half-turns and bounded integer vertices keep world() exact.
+  const integer = (v: number) => Number.isSafeInteger(v) && Math.abs(v) <= 1e9;
+  const faces = boundaries.after;
+  requireTransfer(
+    Object.keys(faces).length === regions.faceCounts[1] &&
+      [placement, destination].every(
+        (p) => p.rotation.every(Number.isInteger) && p.translation.every(integer),
+      ),
+    'unsupported relative placement',
+  );
+  const key = (pose: Pose, id: number) => {
+    const f = faces[id];
+    requireTransfer(
+      f &&
+        f.edges.length === 4 &&
+        f.edges.every(
+          (e) => e.length === 2 && e.every((p) => p.length === 3 && p.every(integer)),
+        ) &&
+        f.normal.length === 3 &&
+        f.normal.every(integer) &&
+        Math.hypot(...f.normal) === 1,
+      'unsupported placement boundary',
+    );
+    const edges = f.edges.map((e) => e.map((p) => canonicalJson(world(pose, p))).sort());
+    return canonicalJson([world(pose, f.normal, true), edges.map((e) => canonicalJson(e)).sort()]);
+  };
+  const groups = [
+    ...regions.matches.flatMap((m) => m.after.map((i) => [i])),
+    ...review.edits.map((e) => e.after),
+  ];
+  for (const group of groups) {
+    const keys = (p: Pose) => group.map((i) => key(p, i)).sort();
+    const original = keys(placement);
+    requireTransfer(
+      new Set(original).size === group.length &&
+        canonicalJson(original) === canonicalJson(keys(destination)),
+      'placement changes protected or permitted region',
+    );
+  }
+}
 function transfer(
   review: ReturnType<typeof reviewStepChange>,
   fixed: Fixed,
@@ -140,51 +189,8 @@ function transfer(
   const support = group(fixed),
     loaded = group(load);
   if (canonicalJson(destination) !== canonicalJson(placement)) {
-    // Reuse the local proof only if the changed placement maps each oriented
-    // protected rectangle onto itself, and permutes each edit set internally.
-    // Integer half-turns and bounded integer vertices keep world() exact.
-    const integer = (v: number) => Number.isSafeInteger(v) && Math.abs(v) <= 1e9;
-    const faces = boundaries.after;
-    requireTransfer(
-      !loaded.carrier &&
-        Object.keys(faces).length === regions.faceCounts[1] &&
-        [placement, destination].every(
-          (p) => p.rotation.every(Number.isInteger) && p.translation.every(integer),
-        ),
-      'unsupported relative placement',
-    );
-    const key = (pose: Pose, id: number) => {
-      const f = faces[id];
-      requireTransfer(
-        f &&
-          f.edges.length === 4 &&
-          f.edges.every(
-            (e) => e.length === 2 && e.every((p) => p.length === 3 && p.every(integer)),
-          ) &&
-          f.normal.length === 3 &&
-          f.normal.every(integer) &&
-          Math.hypot(...f.normal) === 1,
-        'unsupported placement boundary',
-      );
-      const edges = f.edges.map((e) => e.map((p) => canonicalJson(world(pose, p))).sort());
-      return canonicalJson([
-        world(pose, f.normal, true),
-        edges.map((e) => canonicalJson(e)).sort(),
-      ]);
-    };
-    const groups = [
-      ...regions.matches.flatMap((m) => m.after.map((i) => [i])),
-      ...review.edits.map((e) => e.after),
-    ];
-    for (const group of groups) {
-      const keys = (p: Pose) => group.map((i) => key(p, i)).sort();
-      const original = keys(placement);
-      requireTransfer(
-        new Set(original).size === group.length &&
-          canonicalJson(original) === canonicalJson(keys(destination)),
-        'placement changes protected or permitted region',
-      );
-    }
+    requireTransfer(!loaded.carrier, 'unsupported relative placement');
+    checkSymmetry(review, placement, destination);
   }
   const { area } = loaded.before;
   const normal = world(placement, loaded.before.normal, true);
