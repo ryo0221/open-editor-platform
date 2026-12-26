@@ -578,7 +578,7 @@ def wire_joins(ends, audit=None):
     return joins
 
 
-def unique_cycle(uses, budget=4096):
+def cycle_consensus(uses, budget=4096):
     """Enumerate directed single-wire cycles up to rotation, never guess on exhaustion."""
     if not uses or len(uses) > 128:
         return None
@@ -597,7 +597,7 @@ def unique_cycle(uses, budget=4096):
         for _, b in ordered
     ]
     stack = [([0], {0})]
-    solution = None
+    solutions = []
     while stack:
         budget -= 1
         if budget < 0:
@@ -606,15 +606,46 @@ def unique_cycle(uses, budget=4096):
         successors = links[path[-1]]
         if len(path) == len(uses):
             if 0 in successors:
-                if solution is not None:
-                    return None
-                solution = path
+                solutions.append(path)
             continue
         for j in successors:
             if j not in seen:
                 stack.append((path + [j], seen | {j}))
-    if solution is not None:
-        return successor_joins([ordered[i] for i in solution])
+    if not solutions:
+        return None
+    joins = successor_joins([ordered[i] for i in solutions[0]])
+    if joins is None:
+        return None
+    if len(solutions) > 1:
+        # The symmetric difference of two closed walks has even degree.
+        # Bound each connected component of possible repairs separately.
+        # A zero-length representative could hide an entire component.
+        # Keep the original guard in that case.
+        points = [end[0] for pair in ordered for end in pair]
+        support = {p: {p} for p in points}
+        for path in solutions:
+            for i, j in zip(path, path[1:] + path[:1]):
+                a, b = ordered[i][1][0], ordered[j][0][0]
+                if support[a] is not support[b]:
+                    group = support[a] | support[b]
+                    for pt in group:
+                        support[pt] = group
+        # Repeated UV coordinates at ordinary, exactly connected vertices
+        # need no guard. A nontrivial component must have a representative.
+        represented = {id(support[edge[0]]) for edge in joins}
+        if any(
+            len(group) > 1 and id(group) not in represented
+            for group in support.values()
+        ):
+            return None
+        for edge in joins:
+            edge.support = support[edge[0]]
+    return joins, len(solutions)
+
+
+def unique_cycle(uses, budget=4096):
+    result = cycle_consensus(uses, budget)
+    return result[0] if result and result[1] == 1 else None
 
 
 def ordered_wire_joins(wire, face, uses):
@@ -796,15 +827,20 @@ def uv_exclusion(face, periods=(None, None), *, audit=None, face_id=None):
             if gaps is not None:
                 record["method"] = "common-guard" if gaps else "closed-uv"
             if gaps and any(len(pair.component) > 2 for pair in gaps):
-                ordered = ordered_wire_joins(wire, face, oriented_uses)
-                if ordered is not None:
-                    gaps = ordered
-                    record["method"] = "oriented-walk"
-                else:
-                    cycle = unique_cycle(oriented_uses)
-                    if cycle is not None:
-                        gaps = cycle
-                        record["method"] = "unique-cycle"
+                consensus = cycle_consensus(oriented_uses)
+                if consensus:
+                    gaps, count = consensus
+                    record["cycles"] = count
+                    record["method"] = (
+                        "unique-cycle" if count == 1 else "cycle-consensus"
+                    )
+                    if (
+                        count == 1
+                        and ordered_wire_joins(wire, face, oriented_uses) is not None
+                    ):
+                        record["method"] = "oriented-walk"
+                # WireExplorer may simply choose one branch. Its order
+                # alone cannot justify narrowing a multiple-solution guard.
             if gaps is None:
                 return None
             if audit is not None:
@@ -818,7 +854,8 @@ def uv_exclusion(face, periods=(None, None), *, audit=None, face_id=None):
                 if (
                     gaps
                     and record["candidates"] == 1
-                    and record["method"] not in ("oriented-walk", "unique-cycle")
+                    and record["method"]
+                    not in ("cycle-consensus", "unique-cycle", "oriented-walk")
                 ):
                     record["method"] = "unique-matching"
             joins.extend(gaps)
@@ -1877,21 +1914,36 @@ def proven_void(a, b, patches, threshold, remaining):
     return False
 
 
-def cover_void(a, b, patches, threshold, remaining, depth=5):
+def cover_void(a, b, patches, threshold, remaining, depth=5, *, trace=None):
     """Cover independent endpoint boxes by exterior sections at different t.
 
     No assumption on shell convexity. Each child covers a closed half of
     one endpoint interval. The closest-boundary test includes every shell.
     """
+    if remaining[0] <= 0:
+        return False
+    remaining[0] -= 1
+    if norm_lower([sub(x, y) for x, y in zip(a, b)]) >= square(threshold):
+        if trace is not None:
+            trace.append("distance")
+        return True
     for k in (4, 2, 6, 1, 7, 3, 5):
         if remaining[0] <= 0:
             return False
         if exterior_section(a, b, patches, threshold, remaining, Q(k, 8)):
+            if trace is not None:
+                trace.append(str(Q(k, 8)))
             return True
     if not depth:
         return False
     boxes = [*a, *b]
-    i = max(range(6), key=lambda j: boxes[j][1] - boxes[j][0])
+    # Prefer intervals that move the section along the chord instead of
+    # repeatedly splitting a broad tangential direction.
+    weight = [abs(sum(x) - sum(y)) for x, y in zip(a, b)]
+    i = max(
+        range(6),
+        key=lambda j: (boxes[j][1] - boxes[j][0]) * (weight[j % 3] + threshold / 8),
+    )
     l, r = boxes[i]
     if l == r:
         return False
@@ -1899,7 +1951,7 @@ def cover_void(a, b, patches, threshold, remaining, depth=5):
     for interval in ((l, mid), (mid, r)):
         boxes[i] = interval
         if not cover_void(
-            boxes[:3], boxes[3:], patches, threshold, remaining, depth - 1
+            boxes[:3], boxes[3:], patches, threshold, remaining, depth - 1, trace=trace
         ):
             return False
     return True
@@ -1936,6 +1988,8 @@ def certify(
     nearest_budget = [50000]
     cover_budget = [24000]
     covers = []
+    early_budget = [40000]
+    sections = []
     nearest = crossing = rings = projections = 0
     current_pair = None
     families = []
@@ -1947,6 +2001,7 @@ def certify(
             rootPairs=len(patches) * (len(patches) + 1) // 2,
             familyChecks=families,
             exteriorCovers=covers,
+            exteriorSections=sections,
             affineCavities=len(affine),
             trimWires=getattr(patches, "trim_wires", []),
         )
@@ -2047,6 +2102,26 @@ def certify(
                 excluded += 1
                 return
 
+        # Oblique bilinear faces have overlapping axis-aligned enclosures.
+        # Resolve the endpoint family before recursively cutting both surfaces.
+        if (
+            regular
+            and early_budget[0] > 0
+            and a.face != b.face
+            and a.depth + b.depth == 0
+            and all(
+                isinstance(q, Patch)
+                and len(q.net) == len(q.net[0]) == 2
+                and all(x < y for x, y in q.box)
+                for q in (a, b)
+            )
+        ):
+            trace = []
+            if cover_void(a.box, b.box, patches, threshold, early_budget, trace=trace):
+                covers.append([a.face, b.face])
+                sections.append(trace)
+                nearest += 1
+                return
         if (
             regular
             and cone_budget[0] > 0
@@ -2118,13 +2193,15 @@ def certify(
             if trial["proven"]:
                 intersections += 1
                 return
+        trace = []
         if (
             regular
             and a.depth >= 20
             and cover_budget[0] > 0
-            and cover_void(a.box, b.box, patches, threshold, cover_budget)
+            and cover_void(a.box, b.box, patches, threshold, cover_budget, trace=trace)
         ):
             covers.append([a.face, b.face])
+            sections.append(trace)
             nearest += 1
             return
         if a.depth >= 24:

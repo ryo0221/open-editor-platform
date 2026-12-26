@@ -28,12 +28,14 @@ type WallResult = {
     complete?: boolean;
     rootPairs?: number;
     affineCavities?: number;
+    exteriorSections?: string[][];
     exteriorCovers?: [number, number][];
     trimWires?: {
       face: number;
       wire: number;
       method: string;
       candidates: number | null;
+      cycles?: number;
       guardsUv?: string[][][];
     }[];
     familyChecks?: ChordCheck[];
@@ -380,8 +382,19 @@ export function WallPanel({
           {result.proof && (
             <p>
               全パッチ対の被覆 {result.proof.complete ? '完了' : '未完了'}（{result.proof.rootPairs}{' '}
-              組） · 斜交空洞 {result.proof.affineCavities} 件 · 線分群の分割で空隙通過を確認{' '}
-              {result.proof.exteriorCovers?.length ?? 0} 組
+              組） · 斜交空洞 {result.proof.affineCavities} 件 · 空隙通過を確認{' '}
+              {result.proof.exteriorCovers?.length ?? 0} 組 · うち端点範囲を分割{' '}
+              {result.proof.exteriorSections?.filter((parts) => parts.length > 1).length ?? 0} 組
+              {result.proof.exteriorSections?.map(
+                (parts, i) =>
+                  parts.length > 1 && (
+                    <small key={i}>
+                      {' '}
+                      面対 {result.proof?.exteriorCovers?.[i].join(' / ')} · 部分ごとの根拠{' '}
+                      {parts.map((v) => (v === 'distance' ? '距離下限' : 't=' + v)).join('、')}
+                    </small>
+                  ),
+              )}
             </p>
           )}
           {!!result.proof?.trimWires?.length && (
@@ -395,8 +408,10 @@ export function WallPanel({
                     'common-guard': '候補共通の範囲のみ',
                     'unique-matching': '一意の接続',
                     'oriented-walk': '有向順序で照合',
+                    'cycle-consensus': '全閉路で共通の範囲のみ',
                     'unique-cycle': '単一の閉路を確認',
                   }[w.method] ?? '未確定'}
+                  {w.cycles !== undefined && <> · 有向閉路 {w.cycles} 通り</>}
                   {w.guardsUv?.map((g, k) => (
                     <small key={k}>
                       {' '}
@@ -430,13 +445,15 @@ export function WallPanel({
                       面 {a.face} ·{' '}
                       {a.method === 'quantified-rational'
                         ? '全称判定'
-                        : a.method === 'swept-graph'
-                          ? '曲面上の共通断面で接触'
-                          : a.method === 'common-polynomial'
-                            ? '共通根'
-                            : a.method === 'continuous-graph'
-                              ? '連続交差'
-                              : '判定保留'}{' '}
+                        : a.method === 'retained-isocurve'
+                          ? 'トリム内の等パラメータ曲線で交差'
+                          : a.method === 'swept-graph'
+                            ? '曲面上の共通断面で接触'
+                            : a.method === 'common-polynomial'
+                              ? '共通根'
+                              : a.method === 'continuous-graph'
+                                ? '連続交差'
+                                : '判定保留'}{' '}
                       ·{' '}
                       {a.parameterOpen
                         ? '交点パラメータ t ∈ (' + a.parameterOpen.join(', ') + ')'

@@ -184,6 +184,92 @@ def swept_graph(p, a, b):
                     return result
 
 
+def retained_slice(p, a, b):
+    """Certify an open hit by a rational isocurve without solving for its roots.
+
+    When every chord is in a common plane, an isocurve
+    contained in that plane must cross each supporting line if its ends
+    straddle it. The signed area is multi-affine in the two endpoints, so
+    corner signs suffice. The whole curve must lie strictly between the
+    endpoint slabs and be retained by the trim.
+    """
+    from itertools import product
+    from wall_certificate import trim_interval
+
+    if len(p.net) * len(p.net[0]) > 4096:
+        return None
+    corners = list(product(*a)) + list(product(*b))
+    origin = corners[0]
+    direction = [y - x for x, y in zip(origin, corners[-1])]
+
+    def projection_axes(line):
+        # Project only along axes transverse to the exact common plane.
+        # The rational curve is inside the span of its Euclidean poles.
+        vectors = [tuple(x - o for x, o in zip(point, origin)) for point in corners]
+        vectors.extend(
+            tuple(Q(q[k]) / q[3] - origin[k] for k in range(3)) for q in line
+        )
+        for v in vectors:
+            n = [
+                direction[i] * v[j] - direction[j] * v[i]
+                for i, j in ((1, 2), (2, 0), (0, 1))
+            ]
+            if any(n):
+                if any(sum(x * y for x, y in zip(n, d)) for d in vectors):
+                    return []
+                return [i for i in range(3) if n[i]]
+        return range(3)  # all points on the supporting line
+
+    for flip in (False, True):
+        rows = p.net if flip else list(zip(*p.net))
+        if len(rows[0]) > 96:
+            continue
+        for h in (Q(1, 2), Q(1, 4), Q(3, 4)):
+            line = [trim_interval(row, Q(0), h)[-1] for row in rows]
+            if any(q[3] <= 0 for q in line):
+                continue
+            for level in projection_axes(line):
+                i, j = [k for k in range(3) if k != level]
+                for pad in (Q(0), Q(1, 128), Q(1, 8)):
+                    curve = trim_interval(line, pad, 1 - pad)
+                    if not any(
+                        all(s[k][1] * q[3] < q[k] < t[k][0] * q[3] for q in curve)
+                        for k in (i, j)
+                        for s, t in ((a, b), (b, a))
+                    ):
+                        continue
+
+                    def signs(q):
+                        x, y = Q(q[i]) / q[3], Q(q[j]) / q[3]
+                        return [
+                            (u - r) * (y - s) - (v - s) * (x - r)
+                            for r, s, u, v in product(a[i], a[j], b[i], b[j])
+                        ]
+
+                    left, right = signs(curve[0]), signs(curve[-1])
+                    if not (
+                        max(left) <= 0 <= min(right) or max(right) <= 0 <= min(left)
+                    ):
+                        continue
+                    spans = [(h, h), (pad, 1 - pad)]
+                    if flip:
+                        spans.reverse()
+                    uv = tuple(
+                        Q(p.uv[k]) + (Q(p.uv[k + 1]) - Q(p.uv[k])) * s
+                        for k, span in zip((0, 2), spans)
+                        for s in span
+                    )
+                    if p.trim.inside(uv):
+                        return dict(
+                            proven=True,
+                            method="retained-isocurve",
+                            face=p.face,
+                            uvRegions=[list(map(str, uv))],
+                            parameterOpen=["0", "1"],
+                        )
+    return None
+
+
 def prove(p, a, b, timeout=300):
     """A counterexample is one chord missing every retained witness.
 
@@ -205,7 +291,7 @@ def prove(p, a, b, timeout=300):
         if result:
             return result
     if len(p.net) * len(p.net[0]) > 100:
-        return dict(reason="degree budget")
+        return retained_slice(p, a, b) or dict(reason="degree budget")
     l, r, s, t = map(Q, p.uv)
 
     def retained():
@@ -357,7 +443,9 @@ def prove(p, a, b, timeout=300):
                 method="quantified-rational",
             )
         if result == z3.unknown:
-            return dict(method="quantified-rational", reason=solver.reason_unknown())
+            return retained_slice(p, a, b) or dict(
+                method="quantified-rational", reason=solver.reason_unknown()
+            )
     return dict(method="quantified-rational", reason="not universal in retained boxes")
 
 

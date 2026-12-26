@@ -41,7 +41,7 @@ def export_fixture(path, *, rounded=False):
     cq.exporters.export(body, str(path))
 
 
-def export_high(path):
+def export_high(path, *, warped=False):
     # z is proportional to u(1-u)(2u-1)^16 v(1-v); all four edges are planar.
     from OCP.Geom import Geom_BezierSurface
     from OCP.TColgp import TColgp_Array2OfPnt
@@ -52,7 +52,8 @@ def export_high(path):
     for i in range(19):
         for j in range(9):
             h = (-1) ** (i + 1) * i * (18 - i) * j * (8 - j) / 16384
-            grid.SetValue(i + 1, j + 1, gp_Pnt(i, j, h))
+            offset = j * (8 - j) / 32 if warped and 0 < i < 18 else 0
+            grid.SetValue(i + 1, j + 1, gp_Pnt(i + offset, j, h))
     face = cq.Face(BRepBuilderAPI_MakeFace(Geom_BezierSurface(grid), 1e-8).Face())
     stock = cq.Workplane().box(18, 8, 2, centered=False).translate((0, 0, -2))
     solid = cq.Solid.makeSolid(
@@ -62,7 +63,103 @@ def export_high(path):
     cq.exporters.export(solid, str(path))
 
 
+def export_split(path):
+    tilted = (
+        cq.Workplane()
+        .box(1, 1, 0.5)
+        .edges()
+        .fillet(0.15)
+        .rotate((0, 0, 0), (1, 0, 0), 23)
+    )
+    pocket = (
+        cq.Workplane()
+        .workplane(offset=-2.375)
+        .polyline([(-3, -3), (1, -3), (1, -1.5), (-1.5, -1.5), (-1.5, 1), (-3, 1)])
+        .close()
+        .extrude(1)
+        .edges()
+        .fillet(0.45)
+    )
+    stock = cq.Workplane().box(8, 8, 6)
+    cq.exporters.export(stock.cut(tilted).cut(pocket), str(path))
+
+
 class Families(unittest.TestCase):
+    def test_multiple_cycles_share_only_forced_repairs(self):
+        from wall_certificate import cycle_consensus, TRIM_JOIN_UV as h, guarded_trim
+
+        v = cq.Workplane().box(1, 1, 1).vertices().val().wrapped
+
+        def point(i, d):
+            return ((i * 85 * h / 100, (85 * i + (d < 0)) * h / 100), v, d)
+
+        uses = [(None, point(i, 1), point(j, -1)) for i, j in enumerate((1, 3, 2, 0))]
+        curves = [[a[0], b[0]] for _, a, b in uses]
+        self.assertIsNone(cycle_consensus(uses, budget=2))
+        # Split one use at a second, exactly coincident CAD vertex.
+        other = cq.Workplane().box(2, 2, 2).vertices().val().wrapped
+        _, a, b = uses[0]
+        same = (Q(1), Q(1))
+        chained = [(None, a, (same, other, -1)), (None, (same, other, 1), b), *uses[1:]]
+        edges, n = cycle_consensus(chained)
+        self.assertEqual(n, 2)
+        self.assertEqual(sorted(len(e.support) for e in edges), [2, 6, 6, 6])
+        for order in (uses, uses[::-1], uses[1:] + uses[:1]):
+            joins, count = cycle_consensus(order)
+            self.assertEqual(count, 2)
+            self.assertEqual(sorted(len(j.support) for j in joins), [2, 6, 6, 6])
+            test = guarded_trim(curves, (None, None), joins)
+            self.assertTrue(test((-h / 2, -h / 2, 2 * h, 2 * h)))
+            query = (h, h, h, h)
+            self.assertFalse(test(query))
+            self.assertFalse(test.inside(query))
+
+    def test_non_affine_step(self):
+        from wall_family import inspect
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "warp293.step"
+            export_high(p, warped=True)
+            patches = load_step(p)
+            a, b = boxes([[1, 2, 0, 5, 3, 0], [13, 5, 0, 17, 6, 0]])
+            proof = inspect(patches, a, b)
+            self.assertTrue(proof["proven"])
+            self.assertEqual(proof["attempts"][-1]["method"], "retained-isocurve")
+            # Shear the entire plane z=0 to z=x. Only y varies independently.
+            top = next(q for q in patches if len(q.net) == 19)
+            sheared = Patch(
+                [[(x, y, z + x, w) for x, y, z, w in row] for row in top.net],
+                top.face,
+                trim=top.trim,
+                uv=top.uv,
+            )
+            u = [(1, 1), a[1], (1, 1)]
+            v = [(17, 17), b[1], (17, 17)]
+            self.assertTrue(prove(sheared, u, v)["proven"])
+            self.assertFalse(prove(sheared, u, [*v[:2], (17, 18)]).get("proven"))
+            self.assertFalse(inspect(patches, a, [(Q(9), Q(17)), *b[1:]])["proven"])
+            for endpoint in (a, b):
+                endpoint[2] = (-Q(1, 10**12),) * 2
+            self.assertFalse(inspect(patches, a, b)["proven"])
+
+    def test_split_section_coverage(self):
+        from wall_certificate import cover_void
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "split293.step"
+            export_split(path)
+            patches = load_step(path)
+            result = certify(patches, 0.6, material=True)
+            self.assertTrue(result["complete"])
+            i = result["exteriorSections"].index(["3/8", "1/2", "5/8"])
+            pair = result["exteriorCovers"][i]
+            a, b = [next(p for p in patches if p.face == f) for f in pair]
+            self.assertFalse(
+                cover_void(a.box, b.box, patches, Q(0.6), [40000], depth=0)
+            )
+            self.assertFalse(cover_void(a.box, b.box, patches, Q(0.6), [1]))
+            self.assertFalse(certify(patches, 0.625, material=True)["complete"])
+
     def test_high_step_family(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "high293.step"

@@ -7754,13 +7754,14 @@ for (const [name, lower, upper] of [
   ['affine293', 0.25, 0.25001],
   ['curved293', 0.25, 0.25001],
   ['high293', 1.99, 2.01],
+  ['warp293', 1.99, 2.01],
+  ['split293', 0.62499, 0.62501],
 ] as const) {
   test('trimmed wall assessment ' + name, async ({ page }) => {
     const affine = name === 'affine293' || name === 'curved293';
-    const dir =
-      affine || name === 'high293'
-        ? process.env.CAD_AFFINE_WALL_DIR
-        : process.env.CAD_TRIM_WALL_DIR;
+    const dir = name.endsWith('293')
+      ? process.env.CAD_AFFINE_WALL_DIR
+      : process.env.CAD_TRIM_WALL_DIR;
     test.skip(!dir, 'Saddle STEP fixtures required');
     test.setTimeout(600000);
     const { writeFile } = await import('node:fs/promises');
@@ -7773,7 +7774,7 @@ for (const [name, lower, upper] of [
     const summary = surface.getByText('STEPの最小肉厚', { exact: true });
     await summary.click();
     const view = summary.locator('..');
-    if (affine || name === 'high293') {
+    if (name.endsWith('293')) {
       await view.getByLabel('数値誤差 (mm)').fill('0');
     }
     await view.locator('input[type=file]').setInputFiles(dir + '/' + name + '.step');
@@ -7781,14 +7782,20 @@ for (const [name, lower, upper] of [
       await view.getByText('線分群と曲面の接触を調べる（任意）').click();
       await view.getByLabel('端点Aの範囲 (mm)').fill('-3 3 2 -1 3 2');
       await view.getByLabel('端点Bの範囲 (mm)').fill('1 3 2 3 3 2');
-    } else if (name === 'high293') {
+    } else if (name === 'high293' || name === 'warp293') {
       await view.getByText('線分群と曲面の接触を調べる（任意）').click();
       await view.getByLabel('端点Aの範囲 (mm)').fill('1 2 0 5 3 0');
       await view.getByLabel('端点Bの範囲 (mm)').fill('13 5 0 17 6 0');
     } else if (name === 'curved293') {
       await view.getByText('線分群と曲面の接触を調べる（任意）').click();
     }
-    for (const value of affine ? [0.24999, lower, upper] : [lower, upper]) {
+    const levels = affine
+      ? [0.24999, lower, upper]
+      : name === 'split293'
+        ? [lower, 0.625, upper]
+        : [lower, upper];
+    for (const value of levels) {
+      const held = name === 'split293' && value === 0.625;
       if (name === 'curved293') {
         const [a, b] =
           value < lower ? [-3.96, -3.8] : value === lower ? [-3.75, -3.25] : [-4, -3.75];
@@ -7817,17 +7824,31 @@ for (const [name, lower, upper] of [
       await view.screenshot({ path: test.info().outputPath(name + '-' + value + '.png') });
       await view.getByText('肉厚保証域を3Dで確認').click();
       const wall = page.getByRole('dialog', { name: '肉厚検査' });
-      await expect(wall).toContainText(value <= lower ? '○ 条件付き保証域' : '× 肉厚不足の標本');
+      await expect(wall).toContainText(
+        held ? '△ 未保証' : value <= lower ? '○ 条件付き保証域' : '× 肉厚不足の標本',
+      );
       await expect(wall.locator('canvas')).toBeVisible();
       await expect
         .poll(async () => (await viewportPixels(wall.locator('canvas'))).count)
         .toBeGreaterThan(50);
       await page.screenshot({
-        path: test.info().outputPath(value <= lower ? 'certified.png' : 'thin.png'),
+        path: test
+          .info()
+          .outputPath(held ? 'held.png' : value <= lower ? 'certified.png' : 'thin.png'),
       });
       await page.keyboard.press('Escape');
       await expect(wall).toHaveCount(0);
-      if (value <= lower) {
+      if (held) {
+        expect(data.status).toBe('unresolved');
+        expect(data.conditionalLowerMm).toBeNull();
+        expect(data.proof.complete).toBe(false);
+        expect(data.proof.stoppedAt).toHaveLength(2);
+        for (const region of data.proof.stoppedAt) {
+          await expect(view).toContainText(
+            '検査停止位置 面 ' + region.face + '、分割深さ ' + region.depth,
+          );
+        }
+      } else if (value <= lower) {
         expect(data.status).toBe('conditional');
         expect(data.proof.complete).toBe(true);
         expect(data.proof.rootPairs).toBe((data.proof.patches * (data.proof.patches + 1)) / 2);
@@ -7838,6 +7859,15 @@ for (const [name, lower, upper] of [
             name === 'curved293' ? 'exact-trimmed-brep' : 'translated-polygons',
           );
           await expect(view).toContainText('斜交空洞 2 件');
+        } else if (name === 'split293') {
+          expect(data.proof.exteriorSections).toContainEqual(['3/8', '1/2', '5/8']);
+          await expect(view).toContainText('t=3/8、t=1/2、t=5/8');
+        } else if (name === 'warp293') {
+          expect(data.chordCheck.proven).toBe(true);
+          expect(data.chordCheck.attempts).toContainEqual(
+            expect.objectContaining({ method: 'retained-isocurve' }),
+          );
+          await expect(view).toContainText('トリム内の等パラメータ曲線で交差');
         } else if (name === 'high293') {
           expect(data.conversionCheck.mode).toBe('exact-trimmed-brep');
           expect(data.chordCheck.proven).toBe(true);
@@ -7860,7 +7890,7 @@ for (const [name, lower, upper] of [
           );
         }
         expect(data.proof.exteriorCovers).toBeInstanceOf(Array);
-        await expect(view).toContainText('線分群の分割で空隙通過を確認');
+        await expect(view).toContainText('空隙通過を確認');
         if (name === 'curved293') {
           expect(data.chordCheck.proven).toBe(false);
           await expect(view).toContainText('指定線分群 · 接触未確定');
