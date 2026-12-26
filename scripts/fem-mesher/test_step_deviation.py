@@ -50,13 +50,14 @@ class Deviation(unittest.TestCase):
         cls.folder = Path(tmp.name)
         fixtures(cls.folder)
 
-    def check(self, name, f, b, tol, status, budget=500):
+    def check(self, name, f, b, tol, status, budget=500, *, align=True):
         result = assess(
             self.folder / "flat",
             self.folder / name,
             accuracy_mm="0.001",
             tolerance_mm=tol,
             budget=budget,
+            align=align,
         )
         self.assertEqual(result["status"], status, str(result)[:450])
         for side, value in (("forward", f), ("reverse", b)):
@@ -80,7 +81,7 @@ class Deviation(unittest.TestCase):
         self.check("boss", 0.125, 0.75, 0.5, "exceeds")
 
     def test_budget(self):
-        r = self.check("skew", 0, 0, 10, "held", 1)
+        r = self.check("skew", 0, 0, 10, "held", 1, align=False)
         self.assertEqual(r["forward"]["reason"], "split budget")
         self.assertTrue(r["forward"]["unresolved"])
 
@@ -99,6 +100,7 @@ class Deviation(unittest.TestCase):
             self.folder / "flat",
             self.folder / "skew",
             accuracy_mm="0.31",
+            align=False,
             tolerance_mm="0.01",
             budget=100,
         )
@@ -123,6 +125,7 @@ class Deviation(unittest.TestCase):
                 self.folder / "flat",
                 self.folder / "skew",
                 accuracy_mm="0.0001",
+                align=False,
                 tolerance_mm=10,
                 budget=budget,
             )
@@ -135,3 +138,8 @@ class Deviation(unittest.TestCase):
                 d["coveredCells"], len(d["resolved"]) + len(d["unresolved"])
             )
             self.assertEqual(d["coveredCells"], budget + 1)
+
+    def test_target_aligned_split(self):
+        self.check("skew", 0, 0, 10, "held", 0)
+        r = self.check("skew", 0, 0, 0, "within", 1)
+        self.assertEqual(r["forward"]["splits"], 1)

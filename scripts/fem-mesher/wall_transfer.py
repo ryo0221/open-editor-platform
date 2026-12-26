@@ -1,17 +1,26 @@
 """Bind STEP EDGE_LOOP successors to the actual OCCT uses, before healing evidence is lost."""
 
 
-def traced_step(path):
-    import cadquery as cq
+def transfer_step(path, *, audit=None):
+    """Preserve the reader and reject incomplete roots before shape inspection."""
     from OCP.IFSelect import IFSelect_RetDone
     from OCP.STEPControl import STEPControl_Reader
 
     reader = STEPControl_Reader()
     if reader.ReadFile(str(path)) != IFSelect_RetDone:
         raise ValueError("STEP File could not be loaded")
+    if audit is not None:
+        audit(reader.StepModel())
     for i in range(reader.NbRootsForTransfer()):
         if not reader.TransferRoot(i + 1):
             raise ValueError("incomplete STEP transfer")
+    return reader
+
+
+def traced_step(path):
+    import cadquery as cq
+
+    reader = transfer_step(path)
     if reader.NbShapes() != 1:
         raise ValueError("single STEP root required")
     body = cq.Shape.cast(reader.Shape(1))
