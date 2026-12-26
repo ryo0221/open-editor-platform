@@ -28,3 +28,14 @@ Debian 13、Node 24。PASS 単体35件。行の削除・再作成、ID の不一
 読取専用、Undo/Redo、再読込、有理数の尺、採用重複と却下を確認した。
 Design のコマへの対応付け、台帳をまたぐ参照解決、固定版の差分、Video への
 Animatic 生成は NOT RUN。性能受入は実施していない。
+
+### 通常画面の確認
+
+2a793f27、Linux Chromium 151。台帳モジュールの型、変更ファイルの ESLint、
+容量検査 5,482 ファイルが PASS。開発サーバーは 5173・4180 に限定した。
+DFMEA とショット台帳の desktop 試験はビルド等の併走時に FAIL。
+前者は page.goto、後者は Export artifact の待機で45秒を超過した。
+ほかの検査を一時停止し、同じタイムアウトと console エラー監視で単独再実行し
+両方 PASS。Data の通常画面から作成、尺を 1001/30000 秒に変更、Undo、Redo、
+版保存、再読込を行い、同じ ST と尺を JSON と画面で確認した。
+Playwright の shot-ledger.png は Git 外。モバイル、オフラインは NOT RUN。
