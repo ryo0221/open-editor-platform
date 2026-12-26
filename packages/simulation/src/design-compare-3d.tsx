@@ -142,7 +142,6 @@ function useChangeFaces(
       }));
     };
     const failed: GenerationMissing = { missing: 'failed' };
-    const variant = source.variant;
     // Each comparison may start a kernel in the Host. They wait in the line of the source, with
     // everything else asked of it, and only once the generation has been looked at for a moment:
     // one passed over on the way to another asks for nothing, and one left while its requests
@@ -160,7 +159,10 @@ function useChangeFaces(
             before ??= source.shape({ recordId, generationId: parent }).catch(() => failed);
             const [was, is] = await Promise.all([
               before,
-              variant({ recordId, generationId, parameterId }).catch(() => failed),
+              // Asked of the source itself: its `variant` may be a method that reads `this`.
+              Promise.resolve()
+                .then(() => source.variant!({ recordId, generationId, parameterId }))
+                .catch(() => failed),
             ]);
             keep(parameterId, isMissing(was) ? was : isMissing(is) ? is : changedFaces(was, is));
           },

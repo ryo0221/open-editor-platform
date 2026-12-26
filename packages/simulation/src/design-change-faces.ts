@@ -32,6 +32,8 @@ interface FaceShape {
   plane?: { normal: [number, number, number]; offset: number };
   /** The points of the face's border: the ends of the triangle sides only one triangle has. */
   border: number[][];
+  /** Every point of a face that is not flat: its border says nothing of what lies inside it. */
+  inside?: number[][];
 }
 /** Every named face of a display mesh: where the kernel says it is, and its plane if it is flat. */
 export function faceShapes(mesh: FaceMesh): FaceShape[] {
@@ -43,6 +45,7 @@ export function faceShapes(mesh: FaceMesh): FaceShape[] {
   // are told by where their ends are, so a mesh that repeats its nodes reads the same.
   const sides: Map<string, { ends: number[][]; count: number }>[] = faces.map(() => new Map());
   const at = (node: number) => [point(node, 0), point(node, 1), point(node, 2)];
+  const all: Map<string, number[]>[] = faces.map(() => new Map());
   const side = (face: number, i: number, j: number) => {
     const ends = [at(i), at(j)];
     const key = ends
@@ -60,6 +63,10 @@ export function faceShapes(mesh: FaceMesh): FaceShape[] {
     side(face, a, b);
     side(face, b, c);
     side(face, c, a);
+    for (const node of [a, b, c]) {
+      const p = at(node);
+      all[face].set(p.join(','), p);
+    }
     if (planes[face] === null) continue;
     const u = [0, 1, 2].map((k) => point(b, k) - point(a, k));
     const v = [0, 1, 2].map((k) => point(c, k) - point(a, k));
@@ -84,7 +91,7 @@ export function faceShapes(mesh: FaceMesh): FaceShape[] {
             key: faceNameKey(face.name),
             centroid: face.centroid,
             area: face.area,
-            ...(planes[i] ? { plane: planes[i]! } : {}),
+            ...(planes[i] ? { plane: planes[i]! } : { inside: [...all[i].values()] }),
             border: borderOf(sides[i]),
           },
         ]
@@ -98,17 +105,26 @@ function borderOf(sides: Map<string, { ends: number[][]; count: number }>) {
     if (count === 1) for (const p of ends) points.set(p.join(','), p);
   return [...points.values()];
 }
-/** Every point of one border has its own point of the other within the tolerance. */
-function sameBorder(a: FaceShape, b: FaceShape) {
-  if (a.border.length !== b.border.length) return false;
-  const left = [...b.border];
-  for (const p of a.border) {
+/** Every point of one set has its own point of the other within the tolerance. */
+function samePoints(a: number[][], b: number[][]) {
+  if (a.length !== b.length) return false;
+  const left = [...b];
+  for (const p of a) {
     const i = left.findIndex((q) => Math.hypot(...p.map((x, k) => x - q[k])) <= borderTolerance);
     if (i < 0) return false;
     left.splice(i, 1);
   }
   return true;
 }
+
+/**
+ * The same border, and for a face that is not flat the same points inside it: a curved face may
+ * change within a border that stays, as large and centred as before.
+ */
+const sameBorder = (a: FaceShape, b: FaceShape) =>
+  samePoints(a.border, b.border) &&
+  !a.inside === !b.inside &&
+  (!a.inside || !b.inside || samePoints(a.inside, b.inside));
 
 const samePlace = (a: FaceShape, b: FaceShape) =>
   Math.hypot(...a.centroid.map((x, k) => x - b.centroid[k])) <= lengthTolerance &&

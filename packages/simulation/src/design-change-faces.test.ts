@@ -142,6 +142,22 @@ describe('the faces a changed dimension moved (#374)', () => {
       ]);
     expect([...changedFaces(bent(0.5), bent(-0.5)).values()]).toEqual(['reshaped']);
     expect(changedFaces(bent(0.5), bent(0.5)).size).toBe(0);
+    // A face that is not flat may change inside a border that stays, as large and centred as
+    // before: a tent over one square rim, its top up or down.
+    const tent = (h: number) => ({
+      origin: [0, 0, 0] as Point,
+      positions: new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0, 0, 0, h]),
+      indices: new Uint32Array([0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4]),
+      faceIds: new Uint32Array([101, 101, 101, 101]),
+      faceBase: 100,
+      topology: {
+        faces: [{ name: ['top'], centroid: [0, 0, 0] as Point, area: 5 }],
+        edges: [],
+        vertices: [],
+      },
+    });
+    expect([...changedFaces(tent(1), tent(-1)).values()]).toEqual(['reshaped']);
+    expect(changedFaces(tent(1), tent(1)).size).toBe(0);
     // The border is the outline, not the side two triangles of the face share.
     expect(faceShapes(top(4, 1))[0].border).toHaveLength(4);
   });
