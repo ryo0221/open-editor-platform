@@ -1,0 +1,173 @@
+import { reviewStepChange, type ChangePolicy } from '@editor-platform/simulation-core';
+import { appliedAsAsked, casesOnFaces, caseRows, type LoadCase } from './load-cases';
+import { stepChecks, type StepAnswer } from './step-series';
+
+function requireTransfer(ok: unknown, reason: string): asserts ok {
+  if (!ok) throw Error(reason);
+}
+type Fixed = Boundary & { kind: 'fixed'; dofs: 'xyz' };
+type Boundary = { id: string; faces: readonly number[] };
+type Loading = Boundary &
+  ({ kind: 'pressure'; pressure: number } | { kind: 'cases'; cases: readonly LoadCase[] });
+const same = (a: readonly number[], b: readonly number[]) =>
+  a.length === b.length && a.every((v, i) => v === b[i]);
+
+/** Live OCCT evidence only. Initial support: identical local and world frames,
+ * one fully fixed region and one uniformly loaded plane. */
+export function stepTransfer(data: unknown, policy: ChangePolicy, fixed: Fixed, load: Loading) {
+  requireTransfer(
+    fixed.kind === 'fixed' &&
+      fixed.dofs === 'xyz' &&
+      (load.kind === 'cases' || load.kind === 'pressure'),
+    'unsupported condition',
+  );
+  const review = reviewStepChange(data, policy);
+  requireTransfer(review.status === 'within', review.reason);
+  const { regions, boundaries, inputs } = review.evidence;
+  requireTransfer(regions && boundaries?.before && boundaries.after, 'missing solid boundaries');
+  requireTransfer(
+    fixed.id &&
+      load.id &&
+      fixed.id !== load.id &&
+      fixed.faces.every((i) => !load.faces.includes(i)),
+    'conflicting conditions',
+  );
+  function group(action: Boundary) {
+    const source = new Set(action.faces);
+    requireTransfer(
+      source.size && source.size === action.faces.length,
+      'missing or duplicate role',
+    );
+    const matches = regions!.matches.filter((m) => m.before.some((i) => source.has(i)));
+    const ids = matches.flatMap((m) => m.before);
+    requireTransfer(
+      ids.length === source.size && ids.every((i) => source.has(i)),
+      'partial or unprotected role',
+    );
+    function collect(side: 'before' | 'after') {
+      const faces = matches.flatMap((m) => m[side]).map((id) => boundaries![side]![id]);
+      requireTransfer(
+        faces.every(
+          (f) =>
+            f?.signature.length === 4 &&
+            f.edges.length >= 4 &&
+            f.signature.every(Number.isFinite) &&
+            f.signature[3]! > 0,
+        ),
+        'unsupported face',
+      );
+      const normal = faces[0]!.normal;
+      const axis = normal.findIndex((v) => Math.abs(v) === 1);
+      requireTransfer(
+        axis >= 0 &&
+          normal.length === 3 &&
+          Math.hypot(...normal) === 1 &&
+          faces.every(
+            (f) => same(normal, f!.normal) && f!.signature[axis] === faces[0]!.signature[axis],
+          ),
+        'nonplanar region',
+      );
+      const area = faces.reduce((a, f) => a + f!.signature[3]!, 0);
+      const centroid = [0, 1, 2].map(
+        (i) => faces.reduce((a, f) => a + f!.signature[i]! * f!.signature[3]!, 0) / area,
+      );
+      return { normal, area, centroid, faces: faces.map((f) => f!.signature), boundaries: faces };
+    }
+    const before = collect('before'),
+      after = collect('after');
+    requireTransfer(
+      same(before.normal, after.normal) &&
+        before.area === after.area &&
+        same(before.centroid, after.centroid),
+      'normal, area or lever arm changed',
+    );
+    return { before, after };
+  }
+  const support = group(fixed),
+    loaded = group(load);
+  const { area, normal, centroid } = loaded.before;
+  const cases: readonly LoadCase[] =
+    load.kind === 'pressure'
+      ? [
+          {
+            id: load.id,
+            label: load.id,
+            force: [
+              -normal[0]! * area * load.pressure,
+              -normal[1]! * area * load.pressure,
+              -normal[2]! * area * load.pressure,
+            ],
+            moment: [0, 0, 0],
+          },
+        ]
+      : load.cases;
+  requireTransfer(
+    cases.length &&
+      new Set(cases.map((c) => c.id)).size === cases.length &&
+      cases.every(
+        (c) =>
+          c.id &&
+          [c.force, c.moment].every((v) => v.length === 3 && v.every(Number.isFinite)) &&
+          Math.hypot(...c.force, ...c.moment) > 0,
+      ),
+    'invalid load cases',
+  );
+  return {
+    review,
+    cases,
+    stage(side: 'before' | 'after') {
+      const a = support[side],
+        b = loaded[side];
+      const actions = [
+        { id: fixed.id, kind: 'fixed', faces: a.faces, boundaries: a.boundaries },
+        { ...casesOnFaces(load.id, b.faces, cases), boundaries: b.boundaries },
+      ];
+      const hash = inputs[side];
+      return {
+        hash,
+        actions,
+        check(answer: StepAnswer, tolerance: number) {
+          requireTransfer(
+            answer.hash === hash &&
+              answer.mesh &&
+              !answer.trials &&
+              answer.deviation === 0 &&
+              answer.mapping.length === 2 &&
+              answer.mapping.every(
+                (m, i) =>
+                  m.owner === actions[i]!.id &&
+                  m.faces.every((v) => Number.isSafeInteger(v) && v > 0) &&
+                  m.faces.length === actions[i]!.faces.length,
+              ) &&
+              new Set(answer.mapping.flatMap((m) => m.faces)).size ===
+                a.faces.length + b.faces.length,
+            'mesh binding mismatch',
+          );
+          return caseRows<StepAnswer['cases'][number], StepAnswer>(answer, cases).map((row, i) => {
+            const c = cases[i]!;
+            const asked = appliedAsAsked(c, row, centroid);
+            const reaction = row.reactionMoment;
+            requireTransfer(
+              reaction &&
+                appliedAsAsked(
+                  c,
+                  { applied: row.reaction.map((x) => -x), appliedMoment: reaction.map((x) => -x) },
+                  centroid,
+                ),
+              'unbalanced reaction',
+            );
+            const checks = stepChecks({ ...row, asked }, hash, 2, tolerance);
+            requireTransfer(
+              checks.every((q) => q.pass),
+              checks
+                .filter((q) => !q.pass)
+                .map((q) => q.name)
+                .join(','),
+            );
+            return row;
+          });
+        },
+      };
+    },
+  };
+}

@@ -29,10 +29,16 @@ export const stepLoadCases = [
 ] as const satisfies readonly LoadCase[];
 
 /** The action the STEP solver is asked for: every case on the same face, on one stiffness matrix. */
-export const casesAction = (id: string, face: readonly number[], cases: readonly LoadCase[]) => ({
+export const casesAction = (id: string, face: readonly number[], cases: readonly LoadCase[]) =>
+  casesOnFaces(id, [face], cases);
+export const casesOnFaces = (
+  id: string,
+  faces: readonly (readonly number[])[],
+  cases: readonly LoadCase[],
+) => ({
   id,
   kind: 'cases' as const,
-  faces: [face],
+  faces,
   cases: cases.map(({ id, force, moment }) => ({ id, force, moment })),
 });
 

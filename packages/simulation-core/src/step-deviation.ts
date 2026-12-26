@@ -47,6 +47,10 @@ type Match = {
   reason: string | null;
 };
 export interface StepDeviation extends DeviationRequest {
+  boundaries?: Record<
+    Side,
+    Record<number, { signature: number[]; normal: number[]; edges: number[][][] }> | null
+  >;
   schema: 'step-face-deviation/2';
   status: Decision;
   reason: string;

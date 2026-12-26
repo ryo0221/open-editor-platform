@@ -34,6 +34,7 @@ interface SingularEdge {
 }
 /** What one load case answers, on the mesh it shares with the others. */
 interface CaseValues {
+  reactionMoment?: number[];
   residual: number;
   applied: number[];
   appliedMoment: number[];
@@ -489,14 +490,18 @@ export interface SeriesStages {
 }
 
 /** What one stage asks of the solver, beside the STEP it is given. */
+export const stepStageSettings = (stage: number) => ({
+  ...stepSeriesGrid[stage]!,
+  displacementOrder: 3,
+  tolerance: 1e-9,
+  iterations: 10000,
+});
+
 export function stageRequest(input: ReturnType<typeof stepControlInput>, stage: number) {
   return {
     material: input.material,
     placement: input.placement,
-    ...stepSeriesGrid[stage]!,
-    displacementOrder: 3,
-    tolerance: 1e-9,
-    iterations: 10000,
+    ...stepStageSettings(stage),
     // The faces of the base study, and every load case on the one it loads.
     actions: input.actions.map((a) =>
       a.kind === 'force' ? casesAction(a.id, a.faces[0]!, stepLoadCases) : a,

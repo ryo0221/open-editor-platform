@@ -172,7 +172,7 @@ describe.runIf(process.env.CAD_CONTROL_PYTHON)('STEP evidence across tracks B/C/
     for (const name of ['split', 'merge']) expect(check(name, [], []).status).toBe('within');
     const sides = [2, 3, 4, 5, 6, 7, 8, 9, 11];
     for (const r of [
-      check('prism', [2, 3, 4, 5], [2, 5, 6, 8, 9, 10]),
+      check('prism', [3, 4, 5, 6], [2, 3, 5, 7, 8, 9]),
       check('shoulder', sides, sides, '1'),
     ]) {
       expect(r.status).toBe('within');

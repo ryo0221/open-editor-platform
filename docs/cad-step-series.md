@@ -353,3 +353,8 @@ npx playwright test simulation-playground -g "NGSolve edited SIMP independent an
 ### 再現
 
 CAD環境で scripts/fem-mesher/test_pair_study.py に新しい出力ディレクトリを渡す。FEM_STEP_SERVICE=1、CAD_CONTROL_PYTHON と求解用Pythonを設定し、CAD_CONTROL_DIR を外して開発Hostを起動する。CAD_PAIR_DIR に生成先を指定し Playwright の generic STEP pair を両画面で実行する。別途、基準経路のみ従来の CAD_CONTROL_DIR を設定して cad-variant.py で reference、shrink30、balanced の生成と対応を確認する。
+
+### 保護面から独立メッシュへの転送（#461）
+- `stepTransfer` は同一座標系 mm の単一立体、軸平行な平面、全並進固定1領域、面荷重1領域を対象とする。変更前の面番号は原本ハッシュに結び付いた明示選択とする。試験Aでは1と2が端面で、6は上面。旧分割試験の1と6では荷重端を検査できなかった。
+- OCCTの保護証明に加え、各段でGmshの直線辺端点集合と外向き法線を照合。NGSolveの無拘束空間で有効な自由度から固定面の自由度だけが除外されたか検査。圧力は平面全体に対する −p n A、複数荷重はDの重心まわりの力・モーメントを一括組立する。面別に総荷重を複製しない。非対応は例外で中止する。
+- CAD_CONTROL_DIR を外し、CAD_CONTROL_PYTHON をCadQueryのPython、PATHのpython3をGmsh/NGSolve、FEM_STEP_SERVICE=1として `node_modules/.bin/vitest run packages/simulation/src/step-transfer.kernel.test.ts` を実行。STEP_PAIR_EVIDENCE に既存ディレクトリを指定すると入力原本を含むJSONを出力する。A/Bの前後を各3段、引張480 N、曲げ2400 N·mm、せん断120 Nで比較。求解と採用は別で、段差のピーク応力に安全率を付けない。
