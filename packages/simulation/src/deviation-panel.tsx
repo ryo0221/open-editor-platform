@@ -618,6 +618,12 @@ export function DeviationPanel({
       {report && (
         <section data-testid="deviation-result">
           <strong>{summary(report)}</strong>
+          {report.sectionBound && (
+            <p>
+              再構成した全{report.sectionBound.pairs.length}面の双方向偏差上界{' '}
+              {report.sectionBound.upperExactMm} mm。保護対象の同一性・応力誤差は未保証です。
+            </p>
+          )}
           {(['forward', 'reverse'] as const).map((k) => {
             const d = report[k];
             return (

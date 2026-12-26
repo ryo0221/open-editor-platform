@@ -184,6 +184,11 @@ def assess(before, after, *, protected=(), display=False, **options):
         result.update(reason=str(error), side=side)
         left, right = (shape.Faces() for shape in shapes)
         if len(left) * len(right) <= 1024:
+            from section_bound import section_bound
+
+            bound = section_bound(*shapes)
+            if bound:
+                result["sectionBound"] = bound
             result["localPairs"] = [
                 [i, j]
                 for i, f in enumerate(left, 1)

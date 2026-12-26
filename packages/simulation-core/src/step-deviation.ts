@@ -48,6 +48,14 @@ type Match = {
 };
 export interface StepDeviation extends DeviationRequest {
   /** Oriented geometric matches only. May be many-to-many, never proof of identity. */
+  /** Both directions on reconstructed trims only. No mechanical or identity claim. */
+  sectionBound?: {
+    axis: number;
+    knots: [string, string][];
+    pairs: [number, number][];
+    upperExactMm: string;
+    upperMm: number;
+  };
   localPairs?: [number, number][];
   boundaries?: Record<
     Side,
@@ -111,6 +119,43 @@ export function readStepDeviation(data: unknown, expected: DeviationRequest): St
       r.budgetPerDirection >= 0 &&
       r.budgetPerDirection === expected.budgetPerDirection,
   );
+  if (r.sectionBound !== undefined) {
+    const { axis, knots, pairs, upperExactMm, upperMm } = r.sectionBound;
+    requireValue(
+      r.status === 'held' &&
+        !r.forward &&
+        !r.reverse &&
+        !r.regions &&
+        [0, 1, 2].includes(axis) &&
+        Array.isArray(knots) &&
+        knots.length >= 2 &&
+        knots.length <= 128 &&
+        Array.isArray(pairs) &&
+        pairs.length > 0 &&
+        pairs.length <= 32 &&
+        pairs.every((p) => Array.isArray(p) && p.length === 2),
+    );
+    for (const side of [0, 1] as const)
+      partition(
+        pairs.length,
+        pairs.map((p) => p[side]),
+      );
+    const limit = parseRatio(upperExactMm);
+    requireValue(limit.n > 0n && Number.isFinite(upperMm) && binary64(limit, 'upper') === upperMm);
+    let tight = false;
+    for (const [i, knot] of knots.entries()) {
+      requireValue(Array.isArray(knot) && knot.length === 2);
+      const [a, b] = knot.map(parseRatio);
+      if (i)
+        for (const side of [0, 1] as const)
+          requireValue(compareRatios(parseRatio(knots[i - 1]![side]), parseRatio(knot[side])) < 0n);
+      const delta = compareRatios(a, b);
+      const cmp = compareRatios({ n: delta < 0n ? -delta : delta, d: a.d * b.d }, limit);
+      requireValue(cmp <= 0n);
+      tight ||= cmp === 0n;
+    }
+    requireValue(tight);
+  }
   if (r.localPairs !== undefined)
     requireValue(
       !r.forward &&
@@ -235,6 +280,7 @@ export function designDeviationEvidence(r: StepDeviation) {
     status: r.status,
     reason: r.reason,
     regions: r.regions,
+    sectionBound: r.sectionBound,
     toleranceMm: r.toleranceMm,
     accuracyMm: r.accuracyMm,
     changes: [r.forward, r.reverse].flatMap((v) =>
