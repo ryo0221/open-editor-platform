@@ -4,12 +4,30 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { URL, fileURLToPath } from 'node:url';
-import { areaCrossings, checkBoundaries, officeKindImports } from '../check-area-boundaries.mjs';
+import {
+  areaCrossings,
+  checkBoundaries,
+  officeKindImports,
+  packageCycles,
+} from '../check-area-boundaries.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
-test('the repository has no area crossings beyond the known list', () => {
-  assert.deepEqual(checkBoundaries(root), { unexpected: [], resolved: [] });
+test('the repository has no area crossings or cycles beyond the known lists', () => {
+  assert.deepEqual(checkBoundaries(root), { unexpected: [], cycles: [], resolved: [] });
+});
+
+test('packages that reach each other are reported as one group', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'package-cycles-'));
+  const dependsOn = { a: ['b'], b: ['c'], c: ['b', 'd'], d: [], e: ['b', 'f'], f: ['e'] };
+  for (const [name, names] of Object.entries(dependsOn)) {
+    mkdirSync(join(dir, 'packages', name), { recursive: true });
+    const dependencies = Object.fromEntries(names.map((to) => [`@editor-platform/${to}`, '*']));
+    writeFileSync(join(dir, 'packages', name, 'package.json'), JSON.stringify({ dependencies }));
+  }
+  assert.deepEqual(packageCycles(dir), ['b <-> c', 'e <-> f']);
+  const { cycles, resolved } = checkBoundaries(dir, [], ['b <-> c', 'a <-> d']);
+  assert.deepEqual([cycles, resolved], [['e <-> f'], ['a <-> d']]);
 });
 
 test('a crossing is reported, and a resolved known crossing too', () => {
@@ -28,7 +46,7 @@ test('a crossing is reported, and a resolved known crossing too', () => {
     areaCrossings(dir).map((entry) => entry.edge),
     ['document -> cad-core'],
   );
-  const result = checkBoundaries(dir, ['cad-core -> slide']);
+  const result = checkBoundaries(dir, ['cad-core -> slide'], []);
   assert.deepEqual(
     result.unexpected.map((entry) => entry.edge),
     ['document -> cad-core'],
@@ -40,10 +58,10 @@ test('a crossing is reported, and a resolved known crossing too', () => {
     '@editor-platform/collaboration-office': '*',
   });
   manifest('templates', { '@editor-platform/collaboration-adapters': '*' });
-  assert.deepEqual(areaCrossings(dir).map((entry) => entry.edge), [
-    'document -> cad-core',
-    'templates -> collaboration-adapters',
-  ]);
+  assert.deepEqual(
+    areaCrossings(dir).map((entry) => entry.edge),
+    ['document -> cad-core', 'templates -> collaboration-adapters'],
+  );
 });
 
 test('office kinds import no engineering code', () => {

@@ -1,5 +1,6 @@
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
+import { qualityRules } from './scripts/quality/rules.mjs';
 export default tseslint.config(
   {
     ignores: [
@@ -181,4 +182,5 @@ export default tseslint.config(
       ],
     },
   },
+  ...qualityRules,
 );

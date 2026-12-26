@@ -1,174 +1,163 @@
+import { spawnSync } from 'node:child_process';
 import console from 'node:console';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import {
-  compareBaselines,
-  compareChange,
-  compareTotals,
-  readBaseline,
-  withoutReviewed,
-} from './compare.mjs';
-import { findCycles } from './cycles.mjs';
-import { findDuplicates } from './duplicates.mjs';
-import { changedFiles, linkedFiles, mergeBase, textAt, workingFiles } from './files.mjs';
-import { measureFile, summarize } from './measure.mjs';
-import { unusedClasses, unusedDependencies } from './unused-parts.mjs';
-import { unusedDeclarations } from './unused.mjs';
+import { findingsOf, git, readChange } from './change.mjs';
+import { addedFindings, matchMoves } from './moves.mjs';
 
-// Fails when the code gets worse, over the whole repository or in this change alone.
+// Fails when this change makes the code worse: `npm run lint` keeps every file from gaining
+// findings, this looks at what moved, at what ESLint cannot see (knip, jscpd) and at the records.
 // See docs/quality/quality-check.md.
 //
-//   npm run check:quality -- [--base <ref>] [--update] [--json <file>]
+//   npm run check:quality -- [--base <ref>]
 
-const baselinePath = 'scripts/quality/baseline.json';
+const reviewedFile = 'scripts/quality/reviewed.json';
+const knipRecord = '.knip-suppressions.json';
 
-function manifests(root) {
-  const found = new Map();
-  for (const group of ['apps', 'packages'])
-    for (const name of readdirSync(join(root, group))) {
-      const path = join(root, group, name, 'package.json');
-      if (!existsSync(path)) continue;
-      const manifest = JSON.parse(readFileSync(path, 'utf8'));
-      found.set(manifest.name, { ...manifest, dir: `${group}/${name}` });
-    }
-  return found;
+/** The JSON of a file in the working tree or, with a commit, at that commit. */
+function readJson(root, file, commit) {
+  if (!commit)
+    return existsSync(join(root, file))
+      ? JSON.parse(readFileSync(join(root, file), 'utf8'))
+      : undefined;
+  const known = git(root, 'ls-tree', '--name-only', commit, '--', file).trim();
+  return known ? JSON.parse(git(root, 'show', `${commit}:${file}`)) : undefined;
 }
 
-/** Every figure of the working tree. */
-export function measureRepository(root) {
-  const files = workingFiles(root);
-  const measured = new Map([...files].map(([path, text]) => [path, measureFile(path, text)]));
-  const { limits, trends } = summarize(measured);
-  const duplicates = findDuplicates(files);
-  const cycles = findCycles(files, manifests(root));
-  const linked = linkedFiles(root);
-  const unused = {
-    unusedDeclarations: unusedDeclarations(linked),
-    unusedDependencies: unusedDependencies(linked),
-    unusedClasses: unusedClasses(linked),
-  };
-  const members = (groups) => groups.reduce((sum, group) => sum + group.length, 0);
-  return {
-    measured,
-    duplicates,
-    cycles,
-    unused,
-    limits: {
-      ...limits,
-      duplicatesPer10000: duplicates.per10000,
-      copiedFunctionGroups: duplicates.copies.length,
-      filesInCycles: members(cycles.files),
-      packagesInCycles: members(cycles.packages),
-      ...Object.fromEntries(Object.entries(unused).map(([metric, list]) => [metric, list.length])),
-    },
-    trends,
-  };
+/** The exceptions this change adds: those of earlier changes have done their work. */
+export function newExceptions(before = [], after = []) {
+  const known = new Set(before.map((entry) => JSON.stringify(entry)));
+  const added = after.filter((entry) => !known.has(JSON.stringify(entry)));
+  const isComplete = ({ rule, file, by, reason, issue }) =>
+    [rule, file, reason, issue].every((text) => typeof text === 'string' && text.trim()) &&
+    Number.isSafeInteger(by) &&
+    by > 0;
+  return { added: added.filter(isComplete), wrong: added.filter((entry) => !isComplete(entry)) };
 }
 
-/** The change since `commit`, each file measured on both sides. */
-function measureChange(root, commit, measured) {
-  return changedFiles(root, commit).map(({ from, to }) => {
-    const text = from && textAt(root, commit, from);
-    return {
-      from,
-      to,
-      before: text === undefined ? undefined : measureFile(from, text),
-      after: to && measured.get(to),
-    };
-  });
-}
-
-const describe = (f) => {
-  if (f.by) return `${f.metric}: +${f.by} (${f.file}:${f.lines.join(',')})`;
-  const place = f.file
-    ? ` ${f.file}${f.line ? `:${f.line}` : ''}${f.name ? ` ${f.name}` : ''}`
-    : '';
-  return `${f.metric}${place}: ${f.was === undefined ? '' : `${f.was} -> `}${f.value} (limit ${f.limit ?? f.reason})`;
-};
-
-export function check(root, { base = 'origin/main', update = false } = {}) {
-  const file = join(root, baselinePath);
-  const { baseline, problems: wrong } = readBaseline(readFileSync(file, 'utf8'));
-  const commit = mergeBase(root, base);
-  const old = textAt(root, commit, baselinePath);
-  const before = old && readBaseline(old).baseline;
-  const result = measureRepository(root);
-  const totals = compareTotals(result.limits, baseline.limits);
-  const { added, problems } = compareBaselines(before, baseline);
-  const changes = measureChange(root, commit, result.measured);
-  const change = withoutReviewed(compareChange(changes), added, before, baseline);
-  // Only ever lower: raising a limit is an edit by hand, with its reviewed entry.
-  if (update && !wrong.length && totals.better.length) {
-    for (const { metric, value } of totals.better) baseline.limits[metric] = value;
-    writeFileSync(file, `${JSON.stringify(baseline, null, 2)}\n`);
-  }
-  return { ...result, commit, changes, totals, change, added, problems: [...wrong, ...problems] };
-}
-
-function report(result) {
-  const { limits, trends, commit, changes, totals, change, added, problems } = result;
-  console.log(`Quality: ${changes.length} changed files since ${commit.slice(0, 7)}`);
-  for (const [name, value] of Object.entries({ ...limits, ...trends }))
-    console.log(`  ${name} ${value}`);
-  const list = (title, items) => {
-    if (!items.length) return;
-    console.log(`\n${title}`);
-    for (const item of items) console.log(`  ${item}`);
-  };
-  list('Worse over the whole repository:', totals.worse.map(describe));
-  const changed = new Set(changes.map((c) => c.to));
-  if (totals.worse.some((w) => w.metric === 'copiedFunctionGroups'))
-    list(
-      'Copied functions in the changed files:',
-      result.duplicates.copies
-        .filter((group) => group.some((f) => changed.has(f.path)))
-        .map((group) => group.map((f) => `${f.path}:${f.line} ${f.name}`).join(' = ')),
+/** What the record of knip holds more than before; the same name in another file has moved. */
+export function addedToRecord(before, after, renamed = new Map()) {
+  const now = (path) => renamed.get(path) ?? path;
+  // The name of a file or a cycle is made of paths, and a cycle starts at the first of them.
+  const entries = (record, pathOf = (path) => path) =>
+    Object.entries(record?.suppressions ?? {}).flatMap(([file, byRule]) =>
+      Object.entries(byRule).flatMap(([rule, names]) =>
+        Object.keys(names).map((name) => {
+          const paths = name.split(' → ').map(pathOf).sort();
+          return rule === 'cycles'
+            ? { rule, file: paths[0], name: paths.join(' → ') }
+            : { rule, file: pathOf(file), name: paths[0] };
+        }),
+      ),
     );
-  if (totals.worse.some((w) => w.metric.endsWith('InCycles')))
-    list(
-      'Cycles through the changed files:',
-      result.cycles.files
-        .filter((group) => group.some((path) => changed.has(path)))
-        .map((group) => group.join(', ')),
-    );
-  for (const [metric, found] of Object.entries(result.unused))
-    if (totals.worse.some((w) => w.metric === metric))
-      list(
-        `Nothing uses (${metric}):`,
-        found.map((f) => `${f.path}${f.line ? `:${f.line}` : ''} ${f.name}`),
-      );
-  list('Worse in this change:', change.map(describe));
-  list(
-    'Baseline:',
-    problems.map((p) => `${p.metric ?? JSON.stringify(p.entry)}: ${p.reason}`),
-  );
-  list(
-    'REVIEW NEEDED, raised on purpose by this change:',
-    added.map(
-      (e) => `${e.metric}${e.file ? ` ${e.file}` : ''} to ${e.to} (${e.issue}): ${e.reason}`,
-    ),
-  );
-  list(
-    'Better than recorded (npm run check:quality -- --update lowers the limits):',
-    totals.better.map((b) => `${b.metric}: ${b.limit} -> ${b.value}`),
-  );
-  const failed = totals.worse.length + change.length + problems.length > 0;
-  console.log(failed ? '\nFAIL: see docs/quality/quality-check.md' : '\nPASS');
-  return failed;
+  const without = (list, others, keyOf) => {
+    const left = Map.groupBy(others, keyOf);
+    return list.filter((entry) => !left.get(keyOf(entry))?.pop());
+  };
+  const here = ({ rule, file, name }) => `${rule}\n${file}\n${name}`;
+  const anywhere = ({ rule, name }) => `${rule}\n${name}`;
+  const [old, current] = [entries(before, now), entries(after)];
+  const added = without(without(current, old, here), without(old, current, here), anywhere);
+  return [...Map.groupBy(added, ({ rule, file }) => `${rule}\n${file}`).values()].map((group) => ({
+    rule: group[0].rule,
+    file: group[0].file,
+    by: group.length,
+    names: group.map(({ name }) => name),
+  }));
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { values } = parseArgs({
-    options: { base: { type: 'string' }, update: { type: 'boolean' }, json: { type: 'string' } },
-  });
-  const result = check(process.cwd(), values);
-  if (values.json) {
-    const { commit, limits, trends, totals, change, problems, unused } = result;
-    const kept = { commit, limits, trends, worse: totals.worse, change, problems, unused };
-    writeFileSync(values.json, `${JSON.stringify(kept, null, 2)}\n`);
+/** Runs a tool of this repository. */
+const run = (root, tool, ...args) =>
+  spawnSync('npx', ['--no-install', tool, ...args], { cwd: root, encoding: 'utf8' });
+
+/** All the copied code jscpd finds. */
+function readClones(root) {
+  const folder = mkdtempSync(join(tmpdir(), 'clones-'));
+  try {
+    const { status, stderr } = run(root, 'jscpd', '--reporters', 'json', '--output', folder);
+    if (status !== 0) throw new Error(`jscpd: ${stderr}`);
+    return JSON.parse(readFileSync(join(folder, 'jscpd-report.json'), 'utf8')).duplicates;
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
-  process.exitCode = report(result) ? 1 : 0;
 }
+
+/**
+ * The clones a change wrote: more than half of the rows on one side are new and moved from nowhere.
+ * One that is new to jscpd may only be what is left of a longer one.
+ */
+export function writtenClones(clones, addedRows, pairs) {
+  const placeOf = ({ file, line }) => `${file}\n${line}`;
+  const written = new Set(addedRows.map(placeOf));
+  for (const { now } of pairs) written.delete(placeOf(now));
+  const isWritten = ({ name: file, start, end }) => {
+    let rows = 0;
+    for (let line = start; line <= end; line++) if (written.has(placeOf({ file, line }))) rows++;
+    return rows > (end - start + 1) / 2;
+  };
+  const found = clones.flatMap(({ firstFile, secondFile }) => {
+    const [side, other] = isWritten(firstFile) ? [firstFile, secondFile] : [secondFile, firstFile];
+    return isWritten(side)
+      ? [{ file: side.name, name: `line ${side.start} as ${other.name}:${other.start}` }]
+      : [];
+  });
+  return [...Map.groupBy(found, ({ file }) => file)].map(([file, group]) => ({
+    rule: 'clones',
+    file,
+    by: group.length,
+    names: group.map(({ name }) => name),
+  }));
+}
+
+/** What this change adds, by the rules of ESLint, the record of knip and `clones`, less its exceptions. */
+export async function checkChange(root, commit, clones = []) {
+  const change = readChange(root, commit);
+  const [before, after] = await Promise.all([
+    findingsOf(root, change.before),
+    findingsOf(root, change.after),
+  ]);
+  const { added, wrong } = newExceptions(
+    readJson(root, reviewedFile, commit),
+    readJson(root, reviewedFile),
+  );
+  const allowed = ({ rule, file, by }) =>
+    added.some((entry) => entry.rule === rule && entry.file === file && entry.by >= by);
+  const record = readJson(root, knipRecord, commit);
+  const pairs = matchMoves(change.removed, change.added);
+  const found = [
+    ...addedFindings(before, after, pairs, change.renamed),
+    ...writtenClones(clones, change.added, pairs),
+    // Nothing to compare with in the change that starts the record.
+    ...(record ? addedToRecord(record, readJson(root, knipRecord), change.renamed) : []),
+  ];
+  return { worse: found.filter((entry) => !allowed(entry)), exceptions: added, wrong };
+}
+
+async function main() {
+  const { values } = parseArgs({ options: { base: { type: 'string', default: 'origin/main' } } });
+  const root = process.cwd();
+  const commit = git(root, 'merge-base', values.base, 'HEAD').trim();
+  const { worse, exceptions, wrong } = await checkChange(root, commit, readClones(root));
+  for (const { rule, file, by, lines, names } of worse)
+    console.log(
+      `WORSE ${rule} +${by} ${file}: ${names?.join(', ') ?? `lines ${lines.join(', ')}`}`,
+    );
+  for (const entry of wrong)
+    console.log(
+      `WRONG ${reviewedFile} ${JSON.stringify(entry)}: needs rule, file, by, reason, issue`,
+    );
+  for (const { rule, file, by, reason, issue } of exceptions)
+    console.log(`REVIEW NEEDED ${rule} +${by} ${file} (${issue}): ${reason}`);
+  // Its report says what to remove, or that the record holds more than there is.
+  const knip = run(root, 'knip', '--no-progress', '--check-suppressions');
+  if (knip.status !== 0) console.log(knip.stdout + knip.stderr);
+  const passed = !worse.length && !wrong.length && knip.status === 0;
+  console.log(passed ? 'PASS' : 'FAIL: see docs/quality/quality-check.md');
+  return passed ? 0 : 1;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = await main();

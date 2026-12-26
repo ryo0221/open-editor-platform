@@ -1,88 +1,93 @@
 import console from 'node:console';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { changedFiles, git, isTest, isTypeScript, mergeBase, textAt } from './files.mjs';
-import { large, measureFile } from './measure.mjs';
+import { findingsOf, git, readChange } from './change.mjs';
+import { matchMoves } from './moves.mjs';
+import { qualityRules } from './rules.mjs';
 
 // What a pull request reports: lines, functions, types, dependencies and complexity before and
 // after, over the files it changed. Lines that only moved to another file are told apart.
-// Commit first: a file Git does not know yet has no lines in the diff.
 //
 //   npm run quality:report -- [--base <ref>]
 
-const sum = (list, of) => list.reduce((total, item) => total + of(item), 0);
+const large = { complexity: 20, lines: 100 };
+const sum = (numbers) => numbers.reduce((total, number) => total + number, 0);
 const isManifest = (path) => /(^|\/)package\.json$/.test(path);
 /** Tests and what only tests use: fixtures and `testing` entries. */
-const isTestCode = (path) => isTest(path) || /[/.-](testing|fixtures?)\b/.test(path);
+const isTestCode = (path) => /\.(test|spec)\.|(^|\/)tests?\/|[/.-](testing|fixtures?)\b/.test(path);
 const kindOf = (path) => {
   if (isTestCode(path)) return 'test';
   if (/^(apps|packages)\/.*\.([mc]?[tj]s|[tj]sx|css)$/.test(path)) return 'product';
   return /^scripts\/.*\.m?js$|\.py$/.test(path) ? 'tools' : 'other';
 };
 
-/** Added and removed lines, each side also without those the other side holds unchanged. */
-export function changedLines(patch) {
+/** Added and removed lines of each kind of file; `moved` are the added ones that were elsewhere. */
+export function changedLines({ removed, added }) {
   const lines = {};
-  let kind;
-  for (const line of patch.split('\n')) {
-    const header = /^diff --git a\/.* b\/(.*)$/.exec(line);
-    if (header) kind = lines[kindOf(header[1])] ??= { added: [], removed: [] };
-    else if (/^\+(?!\+\+ )/.test(line)) kind.added.push(line.slice(1).trim());
-    else if (/^-(?!-- )/.test(line)) kind.removed.push(line.slice(1).trim());
-  }
-  const all = Object.values(lines);
-  const left = new Map();
-  // Short lines (braces, `return;`) are everywhere: they tell nothing about a move.
-  for (const { removed } of all)
-    for (const line of removed) if (line.length > 8) left.set(line, (left.get(line) ?? 0) + 1);
-  return Object.fromEntries(
-    Object.entries(lines).map(([name, { added, removed }]) => {
-      const moved = added.filter((line) => {
-        const count = left.get(line) ?? 0;
-        if (count) left.set(line, count - 1);
-        return count > 0;
-      }).length;
-      return [name, { added: added.length, removed: removed.length, moved }];
-    }),
+  const count = (rows, side) => {
+    for (const { file } of rows)
+      (lines[kindOf(file)] ??= { added: 0, removed: 0, moved: 0 })[side]++;
+  };
+  count(added, 'added');
+  count(removed, 'removed');
+  count(
+    matchMoves(removed, added).map(({ now }) => now),
+    'moved',
   );
+  return lines;
 }
 
 const dependenciesOf = (text) => {
-  const { dependencies, devDependencies } = text ? JSON.parse(text) : {};
+  const { dependencies, devDependencies } = JSON.parse(text);
   return Object.keys({ ...dependencies, ...devDependencies }).length;
 };
 
+/** Every function with its complexity, and every type: rules that allow none report them all. */
+const counting = [
+  {
+    ...qualityRules[0],
+    files: ['**/*.{ts,tsx}'],
+    rules: {
+      'quality/complexity-20': ['error', 0],
+      'quality/function-100-lines': ['error', { max: large.lines, IIFEs: true }],
+      'no-restricted-syntax': [
+        'error',
+        ':matches(TSInterfaceDeclaration, TSTypeAliasDeclaration, ClassDeclaration, TSEnumDeclaration)',
+      ],
+    },
+  },
+];
+
 /** The figures of one side: `texts` holds the changed files as they are there. */
-function figures(texts) {
-  const measured = texts
-    .filter(([path]) => isTypeScript(path) && !isTestCode(path))
-    .map(([path, text]) => measureFile(path, text));
-  const functions = measured.flatMap((file) => file.functions);
+async function figures(root, texts) {
+  const files = [...texts];
+  const product = new Map(
+    files.filter(([file]) => /\.tsx?$/.test(file) && kindOf(file) === 'product'),
+  );
+  const found = Map.groupBy(await findingsOf(root, product, counting), ({ rule }) => rule);
+  const complexities = (found.get('quality/complexity-20') ?? []).map(({ message }) =>
+    Number(/complexity of (\d+)/.exec(message)[1]),
+  );
   return {
-    functions: functions.length,
-    types: sum(measured, (file) => file.types),
-    dependencies: sum(texts, ([path, text]) => (isManifest(path) ? dependenciesOf(text) : 0)),
-    complexity: sum(functions, (f) => f.complexity),
-    complexFunctions: functions.filter((f) => f.complexity > large.complexity).length,
-    longFunctions: functions.filter((f) => f.lines > large.functionLines).length,
+    functions: complexities.length,
+    types: found.get('no-restricted-syntax')?.length ?? 0,
+    dependencies: sum(
+      files.filter(([file]) => isManifest(file)).map(([, text]) => dependenciesOf(text)),
+    ),
+    complexity: sum(complexities),
+    complexFunctions: complexities.filter((complexity) => complexity > large.complexity).length,
+    longFunctions: found.get('quality/function-100-lines')?.length ?? 0,
   };
 }
 
-export function changeReport(root, { base = 'origin/main' } = {}) {
-  const commit = mergeBase(root, base);
-  const changes = changedFiles(root, commit, (path) => isTypeScript(path) || isManifest(path));
-  const before = changes.filter((c) => c.from).map((c) => [c.from, textAt(root, commit, c.from)]);
-  const after = changes
-    .filter((c) => c.to)
-    .map((c) => [c.to, readFileSync(join(root, c.to), 'utf8')]);
-  return {
-    lines: changedLines(git(root, 'diff', '-M', '--unified=0', commit)),
-    before: figures(before),
-    after: figures(after),
-  };
+export async function changeReport(root, base) {
+  const change = readChange(root, git(root, 'merge-base', base, 'HEAD').trim());
+  const [before, after] = await Promise.all([
+    figures(root, change.before),
+    figures(root, change.after),
+  ]);
+  return { lines: changedLines(change), before, after };
 }
 
 const signed = (n) => (n > 0 ? `+${n}` : `${n}`).replace('-', '−');
@@ -95,7 +100,7 @@ export function toMarkdown({ lines, before, after }) {
     dependencies: 'package.json の依存の数',
     complexity: '循環的複雑度の合計',
     complexFunctions: `複雑度が ${large.complexity} を超える関数`,
-    longFunctions: `${large.functionLines} 行を超える関数`,
+    longFunctions: `${large.lines} 行を超える関数`,
   };
   return [
     '| 行数 | 追加 | 削除 | 純増減 | 追加のうち移しただけの行 |',
@@ -115,6 +120,6 @@ export function toMarkdown({ lines, before, after }) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { values } = parseArgs({ options: { base: { type: 'string' } } });
-  console.log(toMarkdown(changeReport(process.cwd(), values)));
+  const { values } = parseArgs({ options: { base: { type: 'string', default: 'origin/main' } } });
+  console.log(toMarkdown(await changeReport(process.cwd(), values.base)));
 }
