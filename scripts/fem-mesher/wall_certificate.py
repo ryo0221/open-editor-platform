@@ -944,10 +944,16 @@ def uv_exclusion(
                 # alone cannot justify narrowing a multiple-solution guard.
             order = (verified_orders or {}).get((face_id, wire_id))
             if order is not None:
+                from wall_transfer import InputOrders
+
+                standalone = isinstance(verified_orders, InputOrders)
+                record["orderEvidence"] = (
+                    "inspected-step" if standalone else "paired-steps"
+                )
                 exact = source_joins(oriented_uses, order)
                 if exact is not None:
                     record["sourceOrder"] = order
-                    record["method"] = "source-loop"
+                    record["method"] = "input-loop" if standalone else "source-loop"
                     gaps = exact
                 else:
                     record["sourceConflict"] = True
@@ -981,6 +987,7 @@ def uv_exclusion(
                         "unique-cycle",
                         "oriented-walk",
                         "source-loop",
+                        "input-loop",
                     )
                 ):
                     record["method"] = "unique-matching"
@@ -3010,31 +3017,30 @@ def exact_spline_patches(surface):
 
 
 def load_step(path, *, body=None, verified_orders=None):
-    import cadquery as cq
     from OCP.GeomConvert import GeomConvert, GeomConvert_BSplineSurfaceToBezierSurface
     from OCP.Geom import Geom_RectangularTrimmedSurface
     from OCP.BRep import BRep_Tool
     from OCP.BRepTools import BRepTools
     from OCP.TopAbs import TopAbs_FORWARD, TopAbs_REVERSED
 
-    solids = (
-        [body]
-        if body is not None
-        else cq.importers.importStep(str(path)).solids().vals()
-    )
-    if len(solids) != 1 or not solids[0].isValid():
+    if body is None:
+        from wall_transfer import InputOrders, orders, traced_step
+
+        body, reader = traced_step(path)
+        verified_orders = InputOrders(orders(body, reader))
+    if not body.isValid():
         raise ValueError("one valid solid required")
     patches = StepPatches()
-    patches.solid = solids[0].wrapped
+    patches.solid = body.wrapped
     grids = {}
-    faces = solids[0].Faces()
-    for i, shell in enumerate(solids[0].Shells()):
-        if not shell.isSame(solids[0].outerShell()) and convex_cavity(shell):
+    faces = body.Faces()
+    for i, shell in enumerate(body.Shells()):
+        if not shell.isSame(body.outerShell()) and convex_cavity(shell):
             for member in shell.Faces():
                 for j, f in enumerate(faces, 1):
                     if member.isSame(f):
                         patches.voids[j] = i
-        elif not shell.isSame(solids[0].outerShell()):
+        elif not shell.isSame(body.outerShell()):
             members = shell.Faces()
             dims = annulus(shell)
             if dims:

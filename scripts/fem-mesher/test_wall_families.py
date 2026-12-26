@@ -41,14 +41,22 @@ def export_fixture(path, *, rounded=False):
     cq.exporters.export(body, str(path))
 
 
-def export_high(path, *, warped=False, shifted=False, diagonal=False, max_degree=False):
+def export_high(
+    path,
+    *,
+    warped=False,
+    shifted=False,
+    diagonal=False,
+    max_degree=False,
+    parabola=False
+):
     # z is proportional to u(1-u)(2u-1)^16 v(1-v); all four edges are planar.
     from OCP.Geom import Geom_BezierSurface
     from OCP.TColgp import TColgp_Array2OfPnt
     from OCP.gp import gp_Pnt
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
 
-    m, n = (10, 10) if shifted or diagonal else (18, 8)
+    m, n = (10, 10) if shifted or diagonal or parabola else (18, 8)
     if max_degree:
         # u^7 v^7 (1-u)^8 (1-v)^8 (u-v)^10 in degree 25,25.
         # Integer-scaled Bernstein coefficients survive a STEP roundtrip.
@@ -65,7 +73,7 @@ def export_high(path, *, warped=False, shifted=False, diagonal=False, max_degree
         for j in range(n + 1):
             h = (-1) ** (i + 1) * i * (18 - i) * j * (8 - j) / 16384
             offset = j * (8 - j) / 32 if warped and 0 < i < 18 else 0
-            if shifted or diagonal:
+            if shifted or diagonal or parabola:
                 # u(1-u)(1-3u)^8 B_5^10(v), exact binary controls.
                 h = ((-2) ** (i - 1) * i * (10 - i) / 4096) if j == 5 and i else 0
                 offset = j * (10 - j) / 64 if 0 < i < 10 else 0
@@ -76,6 +84,14 @@ def export_high(path, *, warped=False, shifted=False, diagonal=False, max_degree
                         if i + j == 10 and 3 <= i <= 7
                         else 0
                     )
+                if parabola:
+                    # Positive multiple of [u(1-u)]^4 [v(1-v)]^3 (u-v²-1/4)^2.
+                    rows = [
+                        [63, 144, 420, 720, 1575],
+                        [-315, -720, -1300, -1680, 525],
+                        [567, 1296, 900, -432, 63],
+                    ]
+                    h = rows[i - 4][j - 3] / 4096 if 4 <= i <= 6 and 3 <= j <= 7 else 0
             if max_degree:
                 h = (
                     float(z[i - 7] * scale / 1024)
@@ -215,6 +231,145 @@ class Families(unittest.TestCase):
             trim = next(p.trim for p in patches if p.face == attempt["face"])
             guard = (Q(1, 2),) * 2 + (Q(1) - Q(1, 10**9),) * 2
             self.assertFalse(trim.inside(guard) or trim(guard))
+
+    def test_input_loop_requires_closed_order(self):
+        import re
+        from wall_family import inspect
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "maxDegree293.step"
+            export_high(path, max_degree=True)
+            source = path.read_text()
+            a, b = boxes([[1, 11, 0, 2, 13, 1e-12], [23, 11, 0, 24, 13, 1e-12]])
+            original = load_step(path).trim_wires[-1]
+            self.assertEqual(original["orderEvidence"], "inspected-step")
+            for permutation in ((1, 2, 3, 0), (1, 0, 2, 3)):
+
+                def reorder(match):
+                    edges = match[1].split(",")
+                    return match[0].replace(
+                        match[1], ",".join(edges[i] for i in permutation)
+                    )
+
+                # Rotating the starting use preserves a loop. Swapping
+                # consecutive uses breaks it, even if OCCT heals the face.
+                changed = re.sub(r"EDGE_LOOP\('',\((#[\d,#]+)\)\)", reorder, source)
+                self.assertNotEqual(changed, source)
+                path.write_text(changed)
+                patches = load_step(path)
+                wire = patches.trim_wires[-1]
+                if permutation[1] == 2:
+                    self.assertEqual(wire["interiorUv"], original["interiorUv"])
+                    self.assertTrue(inspect(patches, a, b)["proven"])
+                else:
+                    self.assertEqual(wire["method"], "unresolved")
+                    self.assertNotIn("orderEvidence", wire)
+                    self.assertFalse(inspect(patches, a, b)["proven"])
+
+    def test_plane_miss_only_refutes_universal_contact(self):
+        from wall_contact import plane_miss
+
+        net = [[(Q(i), Q(j), Q(i + j), Q(1)) for j in range(2)] for i in range(2)]
+        a, b = boxes([[0.5, 0.5, 1, 0.5, 0.5, 1], [0.5, 0.5, 2, 0.5, 0.5, 2]])
+        self.assertEqual(plane_miss(net, a, b)["method"], "plane-separation")
+        a[2] = (Q(0), Q(1, 2))
+        self.assertIsNone(plane_miss(net, a, b))
+        # Only the upper corner of A misses the plane. This must
+        # not be promoted to clearance of the rest of the family.
+        a[2] = (Q(0), 1 + Q(1, 10**12))
+        missed = plane_miss(net, a, b)
+        self.assertFalse(missed.get("proven"))
+        self.assertEqual(Q(missed["missedChordMm"][0][2]), a[2][1])
+        net[-1][-1] = (Q(1), Q(1), 2 + Q(1, 10**15), Q(1))
+        self.assertIsNone(plane_miss(net, a, b))
+
+    def test_space_family(self):
+        from wall_family import inspect
+        from wall_contact import space_contact
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "diagonal293.step"
+            export_high(path, diagonal=True)
+            patches = load_step(path)
+            self.assertEqual(patches.trim_wires[-1]["method"], "input-loop")
+            self.assertEqual(patches.trim_wires[-1]["orderEvidence"], "inspected-step")
+            a, b = boxes(
+                [[0.25, 4.5, 0, 0.75, 5.5, 1e-10], [9, 4.5, 0, 9.75, 5.5, 1e-10]]
+            )
+            forward = inspect(patches, a, b)["attempts"][-1]
+            self.assertEqual(forward["method"], "spatial-chords")
+            self.assertTrue(forward["proven"])
+            patch = next(p for p in patches if p.face == forward["face"])
+            backward = space_contact(patch, b, a)
+            l, h = map(Q, forward["contactRange"])
+            self.assertTrue(0 < l < h < 1)
+            self.assertEqual(list(map(Q, backward["contactRange"])), [1 - h, 1 - l])
+            # The z=0 subfamily has an even root along u=v. Moving a
+            # corner below the surface by 10^-12 mm creates a missing chord.
+            a[2] = b[2] = (-Q(1, 10**12), Q(1, 10**10))
+            self.assertFalse(inspect(patches, a, b)["proven"])
+
+    def test_sloping_moving_tangent(self):
+        from wall_contact import space_contact, transform, bernstein
+
+        def trim(_):
+            return False
+
+        trim.inside = lambda uv: True
+        # z=(u-v/2-3/16)^2. A fixed rectangle cannot put one entire
+        # side on the moving tangent locus.
+        c = Q(3, 16)
+        values = transform([[c * c, c, Q(1, 4)], [-2 * c, -1, 0], [1, 0, 0]], bernstein)
+        patch = Patch(
+            [
+                [(Q(i, 2), Q(j, 2), z, Q(1)) for j, z in enumerate(row)]
+                for i, row in enumerate(values)
+            ],
+            1,
+            trim=trim,
+            uv=(0, 1, 0, 1),
+        )
+        a, b = boxes([[0, 0.45, 0, 0.05, 0.55, 1e-6], [0.95, 0.45, 0, 1, 0.55, 1e-6]])
+        hit = space_contact(patch, a, b)
+        self.assertTrue(hit["proven"])
+        self.assertEqual(sum(Q(u) == Q(v) / 2 + c for u, v in hit["uvCorners"]), 2)
+        trim.inside = lambda uv: False
+        self.assertIsNone(space_contact(patch, a, b))
+
+    def test_curved_moving_tangent(self):
+        from wall_contact import space_contact, transform, bernstein
+
+        def trim(_):
+            return False
+
+        trim.inside = lambda uv: True
+        for tangent in (
+            # z=(u-1/4-v²/2)^2 and z=((1+v/2)u-1/4-v/2)^2.
+            {(1, 0): 1, (0, 0): -Q(1, 4), (0, 2): -Q(1, 2)},
+            {(1, 0): 1, (1, 1): Q(1, 2), (0, 0): -Q(1, 4), (0, 1): -Q(1, 2)},
+        ):
+            n = max(j for i, j in tangent) * 2
+            coeff = [[Q(0)] * (n + 1) for _ in range(3)]
+            for (i, j), x in tangent.items():
+                for (k, l), y in tangent.items():
+                    coeff[i + k][j + l] += x * y
+            net = [
+                [(Q(i, 2), Q(j, n), z, Q(1)) for j, z in enumerate(row)]
+                for i, row in enumerate(transform(coeff, bernstein))
+            ]
+            for flip in (False, True):
+                patch = Patch(
+                    list(zip(*net)) if flip else net, 1, trim=trim, uv=(0, 1, 0, 1)
+                )
+                a, b = boxes(
+                    [[0, 0.45, 0, 0.05, 0.55, 1e-7], [0.95, 0.45, 0, 1, 0.55, 1e-7]]
+                )
+                hit = space_contact(patch, a, b)
+                self.assertTrue(hit["proven"])
+                self.assertEqual(hit["edgeGraph"]["dependent"], "v" if flip else "u")
+                self.assertGreaterEqual(len(hit["edgeGraph"]["homogeneous"]), 2)
+                a[2] = b[2] = (-Q(1, 10**12), Q(1, 10**7))
+                self.assertIsNone(space_contact(patch, a, b))
 
     def test_diagonal_contact(self):
         from wall_family import inspect
@@ -639,6 +794,30 @@ class Families(unittest.TestCase):
             self.assertEqual(len(planes), 2)
             self.assertTrue(all(p.uv for p in planes))
             self.assertTrue(certify(patches, 0.19999, material=True)["complete"])
+            from wall_rim import check_rims, rim_interval
+
+            ids = [p.face for p in planes]
+            self.assertIsNone(rim_interval(patches, ids, 0.19999))
+            self.assertIsNone(rim_interval(patches, ids, 0.20001))
+            limit = Q(0.2) ** 2
+            blocked = certify(patches, 0.2, material=True)
+            self.assertFalse(blocked["complete"])
+            self.assertNotIn(
+                "verifiedStepLowerMm",
+                check_rims(patches, blocked, 0.2, blocked["pairs"], False),
+            )
+            partial = check_rims(patches, blocked, 0.2, blocked["pairs"] + 1, False)
+            self.assertNotIn("verifiedStepLowerMm", partial)
+            self.assertEqual(partial["reason"], "pair budget")
+            report = check_rims(patches, blocked, 0.2, 50000, False)
+            self.assertLess(Q(report["planeSquaredMm"]), limit)
+            for arc in report["oppositeArcs"]:
+                self.assertGreater(Q(arc["squaredMm"]), limit)
+            self.assertTrue(0.19999999999 < report["verifiedStepLowerMm"] < 0.2)
+            self.assertLessEqual(
+                Q(report["verifiedStepLowerMm"]) ** 2, Q(report["envelopeSquaredMm"])
+            )
+            self.assertEqual(report["rootPairs"], blocked["rootPairs"])
 
     def test_mixed_voids(self):
         with tempfile.TemporaryDirectory() as tmp:

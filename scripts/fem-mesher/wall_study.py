@@ -238,6 +238,12 @@ def study(path, request, budget=50000):
                 witness = cylinder_counterexample(patches, minimum)
                 if witness:
                     result.update(status="thin-sample", exactWitness=witness)
+                else:
+                    from wall_rim import check_rims
+
+                    rim = check_rims(patches, proof, threshold, budget, oblique)
+                    if rim:
+                        result["rimCheck"] = rim
             result["unresolved"] = [
                 proof.get("reason", "unknown"),
                 "remaining surface pairs",

@@ -7756,6 +7756,7 @@ for (const [name, lower, upper] of [
   ['high293', 1.99, 2.01],
   ['warp293', 1.99, 2.01],
   ['diagonal293', 1.99, 2.01],
+  ['parabola293', 1.98, 2.01],
   ['shift293', 1.99, 2.01],
   ['splitB293', 0.19999, 0.2],
   ['split293', 0.62499, 0.62501],
@@ -7823,7 +7824,7 @@ for (const [name, lower, upper] of [
       await view.getByText('線分群と曲面の接触を調べる（任意）').click();
       await view.getByLabel('端点Aの範囲 (mm)').fill('1 11 0 2 13 0');
       await view.getByLabel('端点Bの範囲 (mm)').fill('23 11 0 24 13 0');
-    } else if (name === 'diagonal293') {
+    } else if (name === 'diagonal293' || name === 'parabola293') {
       await view.getByText('線分群と曲面の接触を調べる（任意）').click();
       await view.getByLabel('端点Aの範囲 (mm)').fill('0.25 4.5 0 0.75 5.5 0');
       await view.getByLabel('端点Bの範囲 (mm)').fill('9 4.5 0 9.75 5.5 0');
@@ -7841,8 +7842,22 @@ for (const [name, lower, upper] of [
           ? [0.24999, lower, upper]
           : name === 'split293'
             ? [lower, 0.625, upper]
-            : [lower, upper];
+            : name === 'diagonal293' || name === 'maxDegree293'
+              ? [lower, upper, 1.98]
+              : [lower, upper];
     for (const value of levels) {
+      const spatial =
+        (name === 'diagonal293' || name === 'maxDegree293' || name === 'parabola293') &&
+        value === 1.98;
+      if (spatial) {
+        await view.locator('input[type=file]').setInputFiles([]);
+        await view
+          .getByLabel('端点Aの範囲 (mm)')
+          .fill(name !== 'maxDegree293' ? '0.25 4.5 0 0.75 5.5 1e-10' : '1 11 0 2 13 1e-12');
+        await view
+          .getByLabel('端点Bの範囲 (mm)')
+          .fill(name !== 'maxDegree293' ? '9 4.5 0 9.75 5.5 1e-10' : '23 11 0 24 13 1e-12');
+      }
       const heldCap = name === 'splitB293' && value > lower;
       const binaryShortfall = name === 'split293' && value === 0.625;
       const gap = name === 'curved293' && value < 0.24999;
@@ -7913,6 +7928,32 @@ for (const [name, lower, upper] of [
       await page.keyboard.press('Escape');
       await expect(wall).toHaveCount(0);
       if (heldCap) {
+        expect(data.rimCheck.planeSpanMm[1]).toBeLessThan(value);
+        expect(data.proof.familyChecks.length).toBeGreaterThan(0);
+        for (const family of data.proof.familyChecks) {
+          expect(family.proven).toBe(false);
+          for (const face of data.rimCheck.faces)
+            expect(family.attempts).toContainEqual(
+              expect.objectContaining({ face, method: 'plane-separation' }),
+            );
+        }
+        await expect(view).toContainText('端点を除いて平面と交わらない線分あり');
+        expect(data.rimCheck.oppositeArcs).toHaveLength(6);
+        for (const arc of data.rimCheck.oppositeArcs) expect(arc.spanMm[0]).toBeGreaterThan(value);
+        expect(data.rimCheck.verifiedStepLowerMm).toBeGreaterThan(0.19999999999);
+        expect(data.rimCheck.verifiedStepLowerMm).toBeLessThan(value);
+        expect(data.rimCheck.rootPairs).toBe(data.proof.rootPairs);
+        expect(data.rimCheck.recheckPairs + data.proof.pairs).toBeLessThanOrEqual(data.maxPairs);
+        await expect(view).toContainText(
+          '別途確認したSTEP上の下限 ' + data.rimCheck.verifiedStepLowerMm + ' mm',
+        );
+        await view.getByText('平面と3D境界の間隔').click();
+        await expect(view).toContainText('平面 [' + data.rimCheck.planeSpanMm.join(', ') + '] mm');
+        for (const arc of data.rimCheck.oppositeArcs)
+          await expect(view).toContainText(
+            '側面 ' + arc.sideFace + ' の円弧 [' + arc.spanMm.join(', ') + '] mm',
+          );
+        await view.screenshot({ path: test.info().outputPath('rim-intervals.png') });
         expect(data.status).toBe('unresolved');
         expect(data.conditionalLowerMm).toBeNull();
         expect(data.proof.complete).toBe(false);
@@ -7963,7 +8004,39 @@ for (const [name, lower, upper] of [
           }
           await view.screenshot({ path: test.info().outputPath('source-loops.png') });
         }
-        if (affine) {
+        if (spatial) {
+          expect(data.conversionCheck.mode).toBe('assumed');
+          const hit = data.chordCheck.attempts.find(
+            (a: { method: string }) => a.method === 'spatial-chords',
+          );
+          expect(hit.proven).toBe(true);
+          expect(hit.uvCorners).toHaveLength(4);
+          if (name === 'parabola293') {
+            expect(hit.edgeGraph).toEqual({
+              dependent: 'u',
+              interval: ['3/8', '5/8'],
+              homogeneous: [
+                ['25/64', '1'],
+                ['31/64', '1'],
+                ['41/64', '1'],
+              ],
+            });
+            await expect(view).toContainText('曲線境界（正規化したv ∈ [3/8, 5/8]）');
+          }
+          expect(data.proof.trimWires).toContainEqual(
+            expect.objectContaining({
+              orderEvidence: 'inspected-step',
+              method: name === 'maxDegree293' ? 'spatial-interior' : 'input-loop',
+            }),
+          );
+          await expect(view).toContainText('非共面の線分群で接触');
+          await expect(view).toContainText('交点の包含区間 [' + hit.contactRange.join(', ') + ']');
+          const info = view.getByText(/トリムの接続根拠/).locator('..');
+          if (!(await info.evaluate((el) => (el as HTMLDetailsElement).open)))
+            await view.getByText(/トリムの接続根拠/).click();
+          await expect(view).toContainText('検査STEP内の接続情報のみ');
+          await view.screenshot({ path: test.info().outputPath('spatial-chords.png') });
+        } else if (affine) {
           expect(data.proof.affineCavities).toBe(2);
           expect(data.proof.nonconvexExclusions).toBeGreaterThan(0);
           expect(data.conversionCheck.mode).toBe(

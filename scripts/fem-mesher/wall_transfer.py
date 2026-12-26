@@ -117,6 +117,10 @@ def loop_order(face, wire, entity):
     return result
 
 
+class InputOrders(dict):
+    """Orders witnessed by the inspected STEP alone, without a separate reference."""
+
+
 def orders(body, reader):
     transfer = reader.WS().TransferReader()
 

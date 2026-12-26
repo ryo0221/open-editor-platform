@@ -345,6 +345,11 @@ def prove(p, a, b, timeout=300):
         return dict(reason="possible zero length chord")
     if not p.trim or not hasattr(p.trim, "inside") or not p.uv:
         return dict(reason="unknown trim")
+    from wall_contact import bivariate_contact, plane_miss, space_contact
+
+    missed = plane_miss(p.net, a, b)
+    if missed:
+        return missed
     if (
         len(p.net) * len(p.net[0]) > 100
         or len(p.net) + len(p.net[0]) > 26
@@ -353,13 +358,13 @@ def prove(p, a, b, timeout=300):
         result = swept_graph(p, a, b)
         if result:
             return result
-    from wall_contact import bivariate_contact
 
     if len(p.net) * len(p.net[0]) > 100:
         return (
             retained_slice(p, a, b)
             or bivariate_contact(p, a, b)
-            or dict(reason="degree budget")
+            or space_contact(p, a, b)
+            or dict(reason="degree budget or no retained contact enclosure")
         )
     l, r, s, t = map(Q, p.uv)
 
@@ -389,7 +394,7 @@ def prove(p, a, b, timeout=300):
     try:
         import z3
     except ImportError:
-        return dict(reason="solver unavailable")
+        return space_contact(p, a, b) or dict(reason="solver unavailable")
     from wall_certificate import power_coefficients
 
     u, v, h = z3.Reals("u v h")
@@ -515,9 +520,14 @@ def prove(p, a, b, timeout=300):
             return (
                 retained_slice(p, a, b)
                 or bivariate_contact(p, a, b)
+                or space_contact(p, a, b)
                 or dict(method="quantified-rational", reason=solver.reason_unknown())
             )
-    return dict(method="quantified-rational", reason="not universal in retained boxes")
+    # SAT only refutes universality on the selected witness boxes. A
+    # different retained region may still contain all moving contacts.
+    return space_contact(p, a, b) or dict(
+        method="quantified-rational", reason="not universal in retained boxes"
+    )
 
 
 def inspect(patches, a, b, limit=8):

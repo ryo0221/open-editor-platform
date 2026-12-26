@@ -19,12 +19,23 @@ type ChordCheck = {
     sectionInterval?: string[];
     sectionMultiplicity?: number;
     factorMultiplicity?: number;
+    contactRange?: string[];
+    uvCorners?: string[][];
+    edgeGraph?: { dependent: 'u' | 'v'; interval: string[] };
     uvRegions?: string[][];
     roots?: { interval: string[]; multiplicity: number }[];
     reason?: string;
   }[];
 };
 type WallResult = {
+  rimCheck?: {
+    faces: number[];
+    planeSpanMm: number[];
+    oppositeArcs: { sideFace: number; spanMm: number[] }[];
+    verifiedStepLowerMm?: number;
+    rootPairs?: number;
+    recheckPairs?: number;
+  };
   exactWitness?: { faces: number[]; displayShortfallMm: number; displayPointsMm: number[][] };
   chordCheck?: ChordCheck;
   preview?: Geometry;
@@ -47,6 +58,7 @@ type WallResult = {
       candidates: number | null;
       cycles?: number;
       sourceOrder?: number[];
+      orderEvidence?: 'inspected-step' | 'paired-steps';
       interiorUv?: string[];
       seamUses?: number;
       degenerateUses?: number;
@@ -68,6 +80,35 @@ type WallResult = {
     faces?: unknown[];
   };
 };
+
+function RimEvidence({ report }: { report: WallResult }) {
+  const check = report.rimCheck;
+  if (!check) return null;
+  return (
+    <>
+      <p>
+        面 {check.faces.join(' / ')}{' '}
+        の平面間隔と円弧の軸方向間隔がSTEP上の必要厚さを挟んでいます。どちらも材料を通る肉厚としては未確定です。
+      </p>
+      {check.verifiedStepLowerMm !== undefined && (
+        <p>
+          別途確認したSTEP上の下限 {check.verifiedStepLowerMm} mm（全{check.rootPairs}
+          組を被覆）。要求値の判定は保留です。
+        </p>
+      )}
+      <details>
+        <summary>平面と3D境界の間隔</summary>
+        <p>平面 [{check.planeSpanMm.join(', ')}] mm</p>
+        {check.oppositeArcs.map((arc) => (
+          <p key={arc.sideFace}>
+            側面 {arc.sideFace} の円弧 [{arc.spanMm.join(', ')}] mm
+          </p>
+        ))}
+        {check.recheckPairs !== undefined && <p>再検査の比較 {check.recheckPairs} 組</p>}
+      </details>
+    </>
+  );
+}
 
 export type WallSummary = ReturnType<typeof wallSummary>;
 function wallSummary(report: WallResult, minimum: number) {
@@ -131,7 +172,11 @@ function WallView({ report, minimum }: { report: WallResult; minimum: number }) 
           close={() => show(false)}
           frame={{
             title: label,
-            value: certified ? '保証下限 ' + minimum + ' mm' : '保証下限なし',
+            value: certified
+              ? '保証下限 ' + minimum + ' mm'
+              : report.rimCheck
+                ? '要求値での全域保証は保留'
+                : '保証下限なし',
             note: '色は証明の適用範囲 · 最短標本は局所下限ではありません',
             surface: solid,
             color,
@@ -151,12 +196,13 @@ function WallView({ report, minimum }: { report: WallResult; minimum: number }) 
             radius: Math.max(0.02, report.requiredStepMm * 0.12),
           }}
         >
-          <p>{certified ? '緑 · 入力公差と対向条件を満たす全域' : '灰 · 全域保証なし'}</p>
+          <p>{certified ? '緑 · 入力公差と対向条件を満たす全域' : '灰 · 要求値での全域保証なし'}</p>
           <p>
             必要厚さ {Number(report.requiredStepMm.toPrecision(10))} mm · 実測標本{' '}
             {report.measuredUpperMm?.toPrecision(5) ?? '未取得'} mm
           </p>
           <Witness report={report} />
+          <RimEvidence report={report} />
           <p>
             対象面{' '}
             {(report.exactWitness?.faces ?? report.samples?.shortest?.faces)?.join(' / ') ?? '不明'}
@@ -416,6 +462,7 @@ export function WallPanel({
             <p>参照STEPとトリム付き面・有向辺・頂点の対応が一致</p>
           )}
           <Witness report={result} />
+          <RimEvidence report={result} />
           <p>STEP上の必要厚さ {result.requiredStepMm} mm</p>
           <p>
             {result.status === 'conditional' &&
@@ -426,7 +473,9 @@ export function WallPanel({
                 ? '必要肉厚を下回る線分を検出'
                 : result.status === 'allowance-not-met'
                   ? '公差を含む必要厚さに不足'
-                  : '全域の保証下限は未確定'}
+                  : result.rimCheck
+                    ? '要求値での全域保証は保留'
+                    : '全域の保証下限は未確定'}
           </p>
           <p>
             実測上限{' '}
@@ -469,6 +518,7 @@ export function WallPanel({
                     'common-guard': '候補共通の範囲のみ',
                     'unique-matching': '一意の接続',
                     'spatial-interior': '3Dの四辺と曲面を照合し、内側だけを確認',
+                    'input-loop': '検査STEPの有向閉路を確認',
                     'source-loop': '参照STEPと検査STEPの有向閉路が一致',
                     'oriented-walk': '有向順序で照合',
                     'cycle-consensus': '全閉路で共通の範囲のみ',
@@ -476,7 +526,8 @@ export function WallPanel({
                   }[w.method] ?? '未確定'}
                   {w.interiorUv && <> · 内側のUV範囲（境界を除く） {w.interiorUv.join(' / ')}</>}
                   {w.sourceOrder && <> · 辺の順序 {w.sourceOrder.join(' → ')}</>}
-                  {w.sourceConflict && <> · 参照順序をUV端点で確認できず</>}
+                  {w.orderEvidence === 'inspected-step' && <> · 検査STEP内の接続情報のみ</>}
+                  {w.sourceConflict && <> · 有向順序をUV端点で確認できず</>}
                   {!!w.seamUses && <> · 継ぎ目 {w.seamUses} 辺</>}
                   {!!w.degenerateUses && <> · 縮退辺 {w.degenerateUses} 本</>}
                   {w.cycles !== undefined && <> · 有向閉路 {w.cycles} 通り</>}
@@ -518,21 +569,39 @@ export function WallPanel({
                       面 {a.face} ·{' '}
                       {a.method === 'quantified-rational'
                         ? '全称判定'
-                        : a.method === 'bivariate-factor'
-                          ? 'トリム内の二変数因子で接触'
-                          : a.method === 'retained-isocurve'
-                            ? 'トリム内の等パラメータ曲線で交差'
-                            : a.method === 'swept-graph'
-                              ? '曲面上の共通断面で接触'
-                              : a.method === 'common-polynomial'
-                                ? '共通根'
-                                : a.method === 'continuous-graph'
-                                  ? '連続交差'
-                                  : '判定保留'}{' '}
+                        : a.method === 'spatial-chords'
+                          ? '非共面の線分群で接触'
+                          : a.method === 'bivariate-factor'
+                            ? 'トリム内の二変数因子で接触'
+                            : a.method === 'retained-isocurve'
+                              ? 'トリム内の等パラメータ曲線で交差'
+                              : a.method === 'swept-graph'
+                                ? '曲面上の共通断面で接触'
+                                : a.method === 'common-polynomial'
+                                  ? '共通根'
+                                  : a.method === 'continuous-graph'
+                                    ? '連続交差'
+                                    : '判定保留'}{' '}
                       ·{' '}
                       {a.parameterOpen
                         ? '交点パラメータ t ∈ (' + a.parameterOpen.join(', ') + ')'
-                        : a.reason}
+                        : a.method === 'plane-separation'
+                          ? '端点を除いて平面と交わらない線分あり'
+                          : a.reason}
+                      {a.uvCorners && a.contactRange && (
+                        <small>
+                          {' '}
+                          交点の包含区間 [{a.contactRange.join(', ')}] · UV領域の四隅{' '}
+                          {a.uvCorners.map((pt) => pt.join(' / ')).join('、')}
+                          {a.edgeGraph && (
+                            <>
+                              {' '}
+                              · 曲線境界（正規化した{a.edgeGraph.dependent === 'u' ? 'v' : 'u'} ∈ [
+                              {a.edgeGraph.interval.join(', ')}]）
+                            </>
+                          )}
+                        </small>
+                      )}
                       {a.factorMultiplicity && (
                         <small>
                           {' '}
