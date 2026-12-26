@@ -190,6 +190,21 @@ with tempfile.TemporaryDirectory() as folder:
               (await pairStage(plan, side, i, material, environment, miss, signal, storage()))
                 .reused,
             ).toBe(true);
+            const unavailable = resultStore(stepSeriesStoreOptions, async () => {
+              throw Error('no Cache API');
+            });
+            const unsaved = await pairStage(
+              plan,
+              side,
+              i,
+              material,
+              environment,
+              async () => answer,
+              signal,
+              unavailable,
+            );
+            expect(unsaved.saveError).toBe('no Cache API');
+            expect(unsaved.rows).toEqual(rows);
             const stopped = new AbortController();
             stopped.abort();
             await expect(

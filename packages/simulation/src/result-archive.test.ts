@@ -202,3 +202,24 @@ test('an entry stored before the shared core is read, replaced and deleted in pl
   await store.remove();
   expect(held.size).toBe(0);
 });
+
+test('cancel inside Cache.put rolls back a new key or replacement before another reader', async () => {
+  const cache = await fakeCache().open();
+  const options = { prefix: '/cancel/', cap: 1000 };
+  const reader = resultStore(options, async () => cache);
+  await reader.put('old', 'completed');
+  for (const key of ['new', 'old']) {
+    const controller = new AbortController();
+    const writer = resultStore(options, async () => ({
+      ...cache,
+      put: async (k, r) => {
+        await cache.put(k, r);
+        controller.abort();
+      },
+    }));
+    expect(await writer.put(key, 'cancelled', { cancelled: () => controller.signal.aborted })).toBe(
+      0,
+    );
+    expect(await reader.read(key)).toBe(key === 'old' ? 'completed' : undefined);
+  }
+});

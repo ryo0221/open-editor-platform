@@ -65,7 +65,7 @@ export async function pairStage(
     if (previous?.version === 1 && !changedParts(previous.context, context, false).length) {
       const result = checked(previous.value);
       signal.throwIfAborted();
-      return { ...result, reused: true };
+      return { ...result, reused: true, saveError: undefined };
     }
   } catch {
     // A damaged stage is a cache miss. Never fall back to an older verdict.
@@ -74,9 +74,14 @@ export async function pairStage(
   const answer = await solve({ ...mesh, material, hash, actions }, signal);
   signal.throwIfAborted();
   const result = checked(answer);
-  await store.put(key, { version: 1, context, value: answer } satisfies Kept<StepAnswer>, {
-    cancelled: () => signal.aborted,
-  });
+  let saveError: string | undefined;
+  try {
+    await store.put(key, { version: 1, context, value: answer } satisfies Kept<StepAnswer>, {
+      cancelled: () => signal.aborted,
+    });
+  } catch (error) {
+    saveError = error instanceof Error ? error.message : String(error);
+  }
   signal.throwIfAborted();
-  return { ...result, reused: false };
+  return { ...result, reused: false, saveError };
 }
