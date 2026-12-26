@@ -345,7 +345,13 @@ def prove(p, a, b, timeout=300):
         return dict(reason="possible zero length chord")
     if not p.trim or not hasattr(p.trim, "inside") or not p.uv:
         return dict(reason="unknown trim")
-    from wall_contact import bivariate_contact, plane_miss, space_contact, graph_miss
+    from wall_contact import (
+        bivariate_contact,
+        plane_miss,
+        space_contact,
+        graph_miss,
+        graph_contact,
+    )
 
     missed = plane_miss(p.net, a, b)
     if missed:
@@ -362,6 +368,7 @@ def prove(p, a, b, timeout=300):
     if len(p.net) * len(p.net[0]) > 100:
         return (
             retained_slice(p, a, b)
+            or graph_contact(p, a, b)
             or bivariate_contact(p, a, b)
             or space_contact(p, a, b)
             or graph_miss(p, a, b)
@@ -522,7 +529,8 @@ def prove(p, a, b, timeout=300):
             )
         if result == z3.unknown:
             return (
-                retained_slice(p, a, b)
+                graph_contact(p, a, b)
+                or retained_slice(p, a, b)
                 or bivariate_contact(p, a, b)
                 or space_contact(p, a, b)
                 or dict(method="quantified-rational", reason=solver.reason_unknown())

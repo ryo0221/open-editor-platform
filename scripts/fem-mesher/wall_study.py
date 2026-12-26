@@ -256,9 +256,21 @@ def study(path, request, budget=50000):
                             rim, Q(fields["numericalMm"]) + Q(fields["conversionMm"])
                         )
                         if conflict:
+                            from wall_witness import trim_trace_counterexample
+
+                            conflict["inputDecision"] = "infeasible-at-declared-error"
                             result.update(
                                 status="geometry-conflict", boundaryConflict=conflict
                             )
+                            # Independently test the original p-curves. A
+                            # discrepancy alone is not a short wall, and
+                            # a trace witness cannot validate the shell.
+                            trace = trim_trace_counterexample(patches, minimum, stopped)
+                            if trace:
+                                conflict["thicknessStatus"] = "trim-shortfall"
+                                result.update(
+                                    status="trim-shortfall", trimWitness=trace
+                                )
             result["unresolved"] = [
                 proof.get("reason", "unknown"),
                 "remaining surface pairs",

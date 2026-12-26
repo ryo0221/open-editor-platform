@@ -36,7 +36,19 @@ type WallResult = {
     offsetMm: number[];
     necessaryPerSideMm: number[];
     allowedPerSideMm: string;
-    thicknessStatus: 'unresolved';
+    inputDecision: 'infeasible-at-declared-error';
+    thicknessStatus: 'unresolved' | 'trim-shortfall';
+  };
+  trimWitness?: {
+    scope: 'imported-pcurves';
+    occt: {
+      toleranceMm: number;
+      samples: { parameter: string; state: 'TopAbs_ON' | 'TopAbs_IN' }[];
+    };
+    sideFace: number;
+    faces: number[];
+    lengthBoundsMm: number[];
+    displayPointsMm: number[][];
   };
   rimCheck?: {
     faces: number[];
@@ -55,7 +67,13 @@ type WallResult = {
   };
   chordCheck?: ChordCheck;
   preview?: Geometry;
-  status: 'conditional' | 'thin-sample' | 'geometry-conflict' | 'allowance-not-met' | 'unresolved';
+  status:
+    | 'conditional'
+    | 'trim-shortfall'
+    | 'thin-sample'
+    | 'geometry-conflict'
+    | 'allowance-not-met'
+    | 'unresolved';
   conditionalLowerMm: number | null;
   measuredUpperMm: number | null;
   requiredStepMm: number;
@@ -75,6 +93,9 @@ type WallResult = {
       cycles?: number;
       sourceOrder?: number[];
       orderEvidence?: 'inspected-step' | 'paired-steps' | 'vertex-cycle';
+      boundOrder?: boolean;
+      fixedSlots?: number;
+      matchedCycles?: number;
       vertexOrder?: number[];
       connectionCheck?: 'cycle-parity';
       interiorUv?: string[];
@@ -103,18 +124,31 @@ function RimEvidence({ report }: { report: WallResult }) {
   const check = report.rimCheck;
   if (!check) return null;
   const conflict = report.boundaryConflict;
+  const trace = report.trimWitness;
   return (
     <>
+      {trace && (
+        <p>
+          元STEPの面 {trace.faces.join(' / ')} のトリム間で必要厚さ未達。 側面 {trace.sideFace}{' '}
+          の材料側を通る線分は [{trace.lengthBoundsMm.join(', ')}] mm。 OCCT（許容差{' '}
+          {trace.occt.toleranceMm} mm）では{' '}
+          {trace.occt.samples
+            .map((s) => s.parameter + ' ' + (s.state === 'TopAbs_ON' ? '境界上' : '内部'))
+            .join('、')}
+          。 読み込んだ面の境界曲線に限る判定です。元CADや製造品の肉厚不足は未確定です。
+        </p>
+      )}
       {conflict && (
         <p>
-          面 {conflict.capFace} と側面 {conflict.sideFace} の円弧は {conflict.offsetMm[0]} mm
-          以上ずれています。 入力誤差（片側 {conflict.allowedPerSideMm}{' '}
-          mm）では一致しません。肉厚不足は未確定です。
+          指定誤差では境界を接続できないため、保証要求を棄却しました。 面 {conflict.capFace} と側面{' '}
+          {conflict.sideFace} の円弧は {conflict.offsetMm[0]} mm 以上ずれています。 入力誤差（片側{' '}
+          {conflict.allowedPerSideMm} mm）では一致しません。
+          {!trace && '肉厚不足は未確定です。'}
         </p>
       )}
       <p>
         面 {check.faces.join(' / ')}{' '}
-        の平面間隔と円弧の軸方向間隔がSTEP上の必要厚さを挟んでいます。どちらも材料を通る肉厚としては未確定です。
+        の平面間隔と円弧の軸方向間隔がSTEP上の必要厚さを挟んでいます。この間隔だけでは肉厚を判定できません。
       </p>
       {check.verifiedStepLowerMm !== undefined && (
         <p>
@@ -156,9 +190,11 @@ function wallSummary(report: WallResult, minimum: number) {
       ? report.exactWitness
         ? '× 読込後の形状で肉厚不足'
         : '× 肉厚不足の標本'
-      : report.status === 'geometry-conflict'
-        ? '× STEP境界の不整合'
-        : '△ 未保証';
+      : report.status === 'trim-shortfall'
+        ? '× 読込トリムで必要厚さ未達'
+        : report.status === 'geometry-conflict'
+          ? '× STEP境界の不整合'
+          : '△ 未保証';
   const color = certified ? '#009781' : '#8a99ae';
 
   return {
@@ -196,16 +232,22 @@ function WallView({ report, minimum }: { report: WallResult; minimum: number }) 
   if (!solid) return <p>形状表示用の外皮が未取得です</p>;
   const { certified, thin, label, color } = wallSummary(report, minimum);
   const conflict = report.boundaryConflict;
+  const trace = report.trimWitness;
   const points =
-    conflict?.displayArcMm ??
+    (conflict && trace
+      ? [...conflict.displayArcMm, ...trace.displayPointsMm]
+      : conflict?.displayArcMm) ??
     report.exactWitness?.displayPointsMm ??
     report.samples?.shortest?.pointsMm;
   // Show a connected row of markers along an arc, but keep the two
   // endpoints of a material chord distinct. Only the glyph size changes.
   const radius =
-    (conflict || report.exactWitness) && points && points.length > 1
-      ? Math.hypot(...points[1].map((x, i) => x - points[0][i])) * (conflict ? 1.8 : 0.36)
-      : Math.max(0.02, report.requiredStepMm * 0.12);
+    trace && conflict
+      ? Math.hypot(...trace.displayPointsMm[1].map((x, i) => x - trace.displayPointsMm[0][i])) *
+        0.38
+      : (conflict || report.exactWitness) && points && points.length > 1
+        ? Math.hypot(...points[1].map((x, i) => x - points[0][i])) * (conflict ? 1.8 : 0.36)
+        : Math.max(0.02, report.requiredStepMm * 0.12);
   return (
     <>
       <button type="button" onClick={() => show(true)}>
@@ -229,26 +271,36 @@ function WallView({ report, minimum }: { report: WallResult; minimum: number }) 
                 : report.rimCheck
                   ? '要求値での全域保証は保留'
                   : '保証下限なし',
-            note: conflict
-              ? '橙は不整合のある円弧の位置 · ずれ量は拡大表示していません'
-              : '色は証明の適用範囲 · 最短標本は局所下限ではありません',
+            note: trace
+              ? '赤はトリム間の短い線分の両端 · 橙は不整合のある円弧'
+              : conflict
+                ? '橙は不整合のある円弧の位置 · ずれ量は拡大表示していません'
+                : '色は証明の適用範囲 · 最短標本は局所下限ではありません',
             surface: solid,
             color,
             samples:
               points && (conflict ? points.length > 0 : points.length === 2)
                 ? {
                     points,
-                    values: points.map(() => 0),
-                    classes: [
-                      {
-                        label: conflict
-                          ? '不整合のある円弧'
-                          : report.exactWitness
-                            ? '不足を証明した線分の両端'
-                            : '最短標本の両端',
-                        color: thin ? [0.95, 0.02, 0.03] : [0.96, 0.43, 0.04],
-                      },
-                    ],
+                    values: points.map((_, i) =>
+                      trace && conflict && i >= conflict.displayArcMm.length ? 1 : 0,
+                    ),
+                    classes:
+                      trace && conflict
+                        ? [
+                            { label: '不整合のある円弧', color: [0.96, 0.43, 0.04] },
+                            { label: 'トリム間の線分の両端', color: [0.95, 0.02, 0.03] },
+                          ]
+                        : [
+                            {
+                              label: conflict
+                                ? '不整合のある円弧'
+                                : report.exactWitness
+                                  ? '不足を証明した線分の両端'
+                                  : '最短標本の両端',
+                              color: thin ? [0.95, 0.02, 0.03] : [0.96, 0.43, 0.04],
+                            },
+                          ],
                   }
                 : undefined,
             radius,
@@ -587,6 +639,7 @@ export function WallPanel({
                     'common-guard': '候補共通の範囲のみ',
                     'unique-matching': '一意の接続',
                     'spatial-interior': '3Dの四辺と曲面を照合し、内側だけを確認',
+                    'partial-loop': 'STEPで確認できた辺の順序で候補を限定',
                     'input-loop': '検査STEPの有向閉路を確認',
                     'source-loop': '参照STEPと検査STEPの有向閉路が一致',
                     'oriented-walk': '有向順序で照合',
@@ -596,6 +649,9 @@ export function WallPanel({
                   {w.interiorUv && <> · 内側のUV範囲（境界を除く） {w.interiorUv.join(' / ')}</>}
                   {w.sourceOrder && <> · 辺の順序 {w.sourceOrder.join(' → ')}</>}
                   {w.orderEvidence === 'inspected-step' && <> · 検査STEP内の接続情報のみ</>}
+                  {w.boundOrder && <> · STEP面の境界と照合</>}
+                  {w.fixedSlots !== undefined && <> · 順序位置を特定した辺 {w.fixedSlots} 本</>}
+                  {w.matchedCycles !== undefined && <> · 照合後の閉路 {w.matchedCycles} 通り</>}
                   {w.vertexOrder && <> · 3D頂点から確定した順序 {w.vertexOrder.join(' → ')}</>}
                   {w.connectionCheck === 'cycle-parity' && (
                     <> · 接続候補の全閉路で交差の偶奇を照合</>
@@ -640,21 +696,23 @@ export function WallPanel({
                   {check.attempts.map((a, j) => (
                     <p key={j}>
                       面 {a.face} ·{' '}
-                      {a.method === 'quantified-rational'
-                        ? '全称判定'
-                        : a.method === 'spatial-chords'
-                          ? '非共面の線分群で接触'
-                          : a.method === 'bivariate-factor'
-                            ? 'トリム内の二変数因子で接触'
-                            : a.method === 'retained-isocurve'
-                              ? 'トリム内の等パラメータ曲線で交差'
-                              : a.method === 'swept-graph'
-                                ? '曲面上の共通断面で接触'
-                                : a.method === 'common-polynomial'
-                                  ? '共通根'
-                                  : a.method === 'continuous-graph'
-                                    ? '連続交差'
-                                    : '判定保留'}{' '}
+                      {a.method === 'graph-crossing'
+                        ? '投影線分上の2断面で接触を確認'
+                        : a.method === 'quantified-rational'
+                          ? '全称判定'
+                          : a.method === 'spatial-chords'
+                            ? '非共面の線分群で接触'
+                            : a.method === 'bivariate-factor'
+                              ? 'トリム内の二変数因子で接触'
+                              : a.method === 'retained-isocurve'
+                                ? 'トリム内の等パラメータ曲線で交差'
+                                : a.method === 'swept-graph'
+                                  ? '曲面上の共通断面で接触'
+                                  : a.method === 'common-polynomial'
+                                    ? '共通根'
+                                    : a.method === 'continuous-graph'
+                                      ? '連続交差'
+                                      : '判定保留'}{' '}
                       ·{' '}
                       {a.parameterOpen
                         ? '交点パラメータ t ∈ (' + a.parameterOpen.join(', ') + ')'
@@ -663,6 +721,9 @@ export function WallPanel({
                           : a.method === 'graph-separation'
                             ? '端点を除いて曲面と交わらない線分あり'
                             : a.reason}
+                      {a.method === 'graph-crossing' && a.contactRange && (
+                        <small> · 交点の包含区間 [{a.contactRange.join(', ')}]</small>
+                      )}
                       {a.uvCorners && a.contactRange && (
                         <small>
                           {' '}

@@ -301,3 +301,190 @@ def reentrant_rim_counterexample(patches, minimum, stopped):
             anchorMm=list(map(str, anchor)),
         )
     return None
+
+
+def trim_trace_counterexample(patches, minimum, stopped):
+    """A short material segment between *unmodified* planar OCCT p-curves.
+
+    At an inconsistent junction a planar trim can extend past the adjacent
+    side, even when the associated space edge does not. Test the two actual
+    parameter traces without snapping them to either the edge or the side.
+    The result is specific to the face trims. It cannot certify a watertight
+    solid or say which representation the designer intended.
+    """
+    import cadquery as cq
+    from OCP.BRep import BRep_Tool as tool
+    from wall_frame import dot
+    from wall_rim import sqrt_interval
+
+    def vec(direction):
+        return tuple(map(Q, direction.Coord()))
+
+    def sub(a, b):
+        return tuple(x - y for x, y in zip(a, b))
+
+    def frame(face):
+        geom = tool.Surface_s(face.wrapped)
+        if geom.DynamicType().Name() != "Geom_Plane":
+            return None
+        pos = geom.Position()
+        origin, x, y, n = map(
+            vec, (pos.Location(), pos.XDirection(), pos.YDirection(), pos.Direction())
+        )
+        if dot(x, y) or dot(y, n) or dot(x, n) or not all(dot(q, q) for q in (x, y, n)):
+            return None
+        return origin, x, y, n
+
+    def value(plane, xyz):
+        return dot(sub(xyz, plane[0]), plane[3])
+
+    def trace(f, e, plane):
+        # No endpoint samples, seam use, or degenerate edge. Take the
+        # rational midpoint parameter of a regular, shared trim edge.
+        edge = e.wrapped
+        if tool.IsClosed_s(edge, f.wrapped) or tool.Degenerated_s(edge):
+            return None
+        c = tool.CurveOnSurface_s(edge, f.wrapped, 0.0, 0.0)
+        if not c or c.DynamicType().Name() != "Geom2d_Line":
+            return None
+        l, h = map(Q, tool.Range_s(edge, f.wrapped))
+        if l >= h:
+            return None
+        t = (l + h) / 2
+        u, v = (x + t * y for x, y in zip(vec(c.Location()), vec(c.Direction())))
+        pt = tuple(a + u * x + v * y for a, x, y in zip(*plane[:3]))
+        return t, (u, v), pt
+
+    ids = sorted(q["face"] for q in stopped)
+    if len(ids) != 2 or ids[0] == ids[1]:
+        return None
+    faces = cq.Shape.cast(patches.solid).Faces()
+    caps = [faces[i - 1] for i in ids]
+    planes = [frame(f) for f in caps]
+    if not all(planes) or not all(len(f.Wires()) == 1 for f in caps):
+        return None
+    roots = sorted((q for q in patches if q.face in ids), key=lambda q: q.face)
+    if len(roots) != 2 or not all(isinstance(q, Patch) and q.trim for q in roots):
+        return None
+    normals = [tuple(a for a, b in q.normal if a == b) for q in roots]
+    if (
+        any(
+            len(n) != 3 or not any(n) or dot(n, f[1]) or dot(n, f[2])
+            for n, f in zip(normals, planes)
+        )
+        or dot(*normals) >= 0
+        or dot(planes[0][3], planes[1][1])
+        or dot(planes[0][3], planes[1][2])
+    ):
+        return None
+    boundaries = [[e for e in f.Edges() if e.geomType() == "LINE"] for f in caps]
+    if max(map(len, boundaries)) > 128:
+        return None
+    for side in patches:
+        if side in roots or not isinstance(side, Patch):
+            continue
+        f = faces[side.face - 1]
+        support = frame(f)
+        if not support or len(f.Wires()) != 1:
+            continue
+        origin, x, y, n = support
+        if dot(n, planes[0][3]):
+            continue
+        if side.reverse:
+            n = tuple(-i for i in n)
+        edges = f.Edges()
+        hits = [
+            [e for e in group if any(e.isSame(s) for s in edges)]
+            for group in boundaries
+        ]
+        if any(len(group) != 1 for group in hits):
+            continue
+        traces = [
+            trace(cap, group[0], plane) for cap, group, plane in zip(caps, hits, planes)
+        ]
+        if not all(traces):
+            continue
+        first, second = [row[2] for row in traces]
+        d = sub(first, second)
+        length2 = dot(d, d)
+        if length2 >= Q(minimum) ** 2:
+            continue
+        interval = sqrt_interval(length2)
+        if not interval or Q(interval[1]) >= Q(minimum):
+            continue
+        # Both points must lie strictly on the material side of the
+        # analytic plane AND the converted patch's supporting plane.
+        margins = [-dot(sub(p, origin), n) for p in (first, second)]
+        normal = tuple(l for l, h in side.normal if l == h)
+        if min(margins) <= 0 or len(normal) != 3 or dot(n, normal) <= 0:
+            continue
+        if any(
+            dot(normal, sub(q[:3], [w * q[3] for w in point])) <= 0
+            for row in side.net
+            for q in row
+            for point in (first, second)
+        ):
+            continue
+        mid = tuple((a + b) / 2 for a, b in zip(first, second))
+        u, v = (dot(sub(mid, origin), q) / dot(q, q) for q in (x, y))
+        anchor = tuple(a + u * b + v * c for a, b, c in zip(origin, x, y))
+        inside = uv_exclusion(f)
+        if (
+            not inside
+            or not hasattr(inside, "inside")
+            or not inside.inside((u, u, v, v))
+        ):
+            continue
+        # From the retained anchor travel straight inward along -n.
+        # The entire open chord and this connection stay strictly
+        # between the two caps and miss every other patch enclosure.
+        if any(
+            value(pl, first if i == 0 else second) != 0
+            or not value(pl, anchor)
+            or value(pl, anchor) * value(pl, second if i == 0 else first) <= 0
+            for i, pl in enumerate(planes)
+        ):
+            continue
+        box = [(min(vs), max(vs)) for vs in zip(first, second, anchor)]
+        if any(
+            not any(hi < l or lo > h for (lo, hi), (l, h) in zip(q.box, box))
+            for q in patches
+            if q not in roots and q is not side
+        ):
+            continue
+        # OCCT's tolerant classification is independent of the exact
+        # p-curve calculation. ON must never be presented as interior.
+        from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+        from OCP.gp import gp_Pnt
+        from OCP.TopAbs import TopAbs_IN, TopAbs_ON
+
+        classifier = BRepClass3d_SolidClassifier(patches.solid)
+        tolerance = tool.Tolerance_s(f.wrapped)
+        states = []
+        for t in (Q(1, 4), Q(1, 2), Q(3, 4)):
+            xyz = [(1 - t) * a + t * b for a, b in zip(first, second)]
+            classifier.Perform(gp_Pnt(*map(float, xyz)), tolerance)
+            state = classifier.State()
+            if state not in (TopAbs_IN, TopAbs_ON):
+                break
+            states.append(dict(parameter=str(t), state=state.name))
+        if len(states) != 3:
+            continue
+        return dict(
+            method="planar-trim-traces",
+            scope="imported-pcurves",
+            closedSolidVerified=False,
+            occt=dict(toleranceMm=tolerance, samples=states),
+            faces=ids,
+            sideFace=side.face,
+            parameters=list(map(str, (q[0] for q in traces))),
+            uv=[list(map(str, q[1])) for q in traces],
+            pointsMm=[list(map(str, q[2])) for q in traces],
+            displayPointsMm=[list(map(float, q[2])) for q in traces],
+            anchorMm=list(map(str, anchor)),
+            anchorUv=list(map(str, (u, v))),
+            sideDistanceSquaredMm=[str(q * q / dot(n, n)) for q in margins],
+            lengthBoundsMm=interval,
+            lengthSquaredMm=str(length2),
+        )
+    return None

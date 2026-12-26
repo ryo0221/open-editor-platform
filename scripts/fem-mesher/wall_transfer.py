@@ -28,14 +28,14 @@ def canonical(order):
     return order[pivot:] + order[:pivot]
 
 
-def loop_order(face, wire, entity):
+def loop_order(face, wire, entity, *, partial=None, bound_loop=None):
     from OCP.BRep import BRep_Tool
     from OCP.TopAbs import TopAbs_EDGE, TopAbs_FORWARD, TopAbs_REVERSED
     from OCP.TopExp import TopExp, TopExp_Explorer
     from OCP.TopoDS import TopoDS
 
     raw_face = entity(face.wrapped)
-    loop = entity(wire.wrapped)
+    loop = bound_loop if bound_loop is not None else entity(wire.wrapped)
     if (
         not raw_face
         or not loop
@@ -69,13 +69,9 @@ def loop_order(face, wire, entity):
         )
         if not row[1] or not row[2] or len(uses) >= 128:
             return None
-        if not row[0]:
-            if (
-                not BRep_Tool.Degenerated_s(edge)
-                or row[1] != row[2]
-                or not TopExp.FirstVertex_s(edge, True).IsSame(
-                    TopExp.LastVertex_s(edge, True)
-                )
+        if not row[0] and BRep_Tool.Degenerated_s(edge):
+            if row[1] != row[2] or not TopExp.FirstVertex_s(edge, True).IsSame(
+                TopExp.LastVertex_s(edge, True)
             ):
                 return None
             poles.append(len(uses) + 1)
@@ -83,6 +79,7 @@ def loop_order(face, wire, entity):
     if len(uses) - len(poles) != loop.NbEdgeList():
         return None
     ordered = []
+    raw = []
     for i in range(1, loop.NbEdgeList() + 1):
         oe = loop.EdgeListValue(i)
         if not oe:
@@ -91,12 +88,21 @@ def loop_order(face, wire, entity):
         if not forward:
             a, b = b, a
         key = (oe.EdgeElement(), a, b, oe.Orientation() == forward)
+        if not key[0] or not a or not b:
+            return None
+        raw.append(key)
+    if not forward:
+        raw.reverse()
+    if any(not e for e, *_ in uses) and not poles and partial is not None:
+        slots = partial_slots(raw, uses)
+        if slots:
+            partial.extend(slots)
+        return None
+    for key in raw:
         hits = [k for k, use in enumerate(uses, 1) if use == key]
         if len(hits) != 1:
             return None
         ordered.extend(hits)
-    if not forward:
-        ordered.reverse()
     # OCCT inserts a zero-length use at a pole, absent from EDGE_LOOP.
     # Only a unique occurrence of its source vertex permits insertion.
     for idx in poles:
@@ -117,8 +123,49 @@ def loop_order(face, wire, entity):
     return result
 
 
+def partial_slots(raw, uses):
+    """Necessary constraints from a closed STEP loop with lost edge bindings.
+
+    Keep every possible location for an unbound use. A mapped edge has to
+    match the directed raw use, including its two vertices. Never narrow a
+    guard from an incomplete walk, or select one of several legal cycles.
+    """
+    if not raw or len(raw) != len(uses) or len(raw) > 128:
+        return None
+    if any(a[2] != b[1] for a, b in zip(raw, raw[1:] + raw[:1])):
+        return None
+    occupied = set()
+    slots = []
+    for key in raw:
+        hits = [j for j, use in enumerate(uses) if use == key]
+        if len(hits) > 1:
+            return None
+        if hits:
+            if hits[0] in occupied:
+                return None
+            occupied.add(hits[0])
+            slots.append(frozenset(hits))
+        else:
+            # A generated edge can have a different intrinsic direction.
+            # Only the directed STEP vertices constrain its placement.
+            loose = frozenset(
+                j for j, use in enumerate(uses) if not use[0] and use[1:3] == key[1:3]
+            )
+            if not loose:
+                return None
+            slots.append(loose)
+    if not occupied or any(use[0] and j not in occupied for j, use in enumerate(uses)):
+        return None
+    return slots
+
+
 class InputOrders(dict):
     """Orders witnessed by the inspected STEP alone, without a separate reference."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.partial = {}
+        self.from_bounds = set()
 
 
 def orders(body, reader, *, inspected_only=False):
@@ -131,11 +178,57 @@ def orders(body, reader, *, inspected_only=False):
     for i, face in enumerate(body.Faces(), 1):
         for j, wire in enumerate(face.Wires(), 1):
             try:
-                if inspected_only and not entity(wire.wrapped):
-                    # No transfer record: a unique OCCT vertex cycle may
-                    # still supply independent evidence of the interior.
+                partial = [] if inspected_only else None
+                raw = entity(face.wrapped)
+                recorded = entity(wire.wrapped)
+                if (
+                    inspected_only
+                    and raw
+                    and hasattr(raw, "NbBounds")
+                    and raw.NbBounds() == 1
+                ):
+                    # The one FACE_BOUND supplies the slot sequence even
+                    # if the wire was not transferred. Never override a
+                    # contradictory transfer or infer from OCCT iteration.
+                    loop = raw.BoundsValue(1).Bound()
+                    if (
+                        not loop
+                        or recorded
+                        and loop != recorded
+                        or len(face.Wires()) != 1
+                    ):
+                        evidence[i, j] = None
+                        continue
+                    evidence[i, j] = loop_order(
+                        face, wire, entity, partial=partial, bound_loop=loop
+                    )
+                    if evidence[i, j] or partial:
+                        evidence.from_bounds.add((i, j))
+                elif inspected_only and not recorded:
+                    if not raw or not hasattr(raw, "NbBounds"):
+                        continue
+                    evidence[i, j] = None
+                    if 0 < raw.NbBounds() <= 32:
+                        matched = [
+                            path
+                            for k in range(1, raw.NbBounds() + 1)
+                            if (
+                                path := loop_order(
+                                    face,
+                                    wire,
+                                    entity,
+                                    bound_loop=raw.BoundsValue(k).Bound(),
+                                )
+                            )
+                        ]
+                        if len(matched) == 1:
+                            evidence[i, j] = matched[0]
+                            evidence.from_bounds.add((i, j))
                     continue
-                evidence[i, j] = loop_order(face, wire, entity)
+                else:
+                    evidence[i, j] = loop_order(face, wire, entity, partial=partial)
+                if partial:
+                    evidence.partial[i, j] = partial
             except (RuntimeError, ValueError, AttributeError, TypeError):
                 # A generated or repaired edge can have no source entity.
                 evidence[i, j] = None

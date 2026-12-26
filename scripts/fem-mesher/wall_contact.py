@@ -228,18 +228,10 @@ def line_controls(net, start, end):
     return diagonal(net)
 
 
-def graph_miss(p, a, b):
-    """Certify a missing member of an independent chord family on a graph.
-
-    With two exactly affine coordinates the UV preimage of a segment is
-    a single line. Restrict the height residual to that line and prove a
-    strict sign on its open interval. This refutes universal contact only.
-    """
+def affine_frames(p):
+    """Exact inverses of the affine coordinate pairs on a polynomial graph."""
     from itertools import combinations
-    from wall_certificate import halve
 
-    if not any(l != r for l, r in (*a, *b)):
-        return None
     m, n = len(p.net) - 1, len(p.net[0]) - 1
     if min(m, n) < 1 or max(m, n) > 25:
         return None
@@ -259,6 +251,135 @@ def graph_miss(p, a, b):
             for j, pt in enumerate(row)
         )
     ]
+
+    for i, j in combinations(axes, 2):
+        det = x[i] * y[j] - x[j] * y[i]
+        if not det:
+            continue
+        k = 3 - i - j
+
+        def project(point, i=i, j=j, det=det):
+            s, t = point[i] * w - o[i], point[j] * w - o[j]
+            return ((s * y[j] - t * y[i]) / det, (t * x[i] - s * x[j]) / det)
+
+        yield net, w, k, project
+
+
+def graph_contact(p, a, b):
+    """Bound moving roots along an oblique pencil of projected chords.
+
+    Two affine coordinates turn every open chord into a straight UV path.
+    At two interior stations bound the surface height over the entire
+    endpoint boxes. Either residuals straddle zero directly, or a factor of
+    the limiting height crosses between the stations. In the latter case
+    every chord reaches the opposite weak sign somewhere on its own path.
+    No common parameter or rectangular projected slab is necessary.
+    """
+
+    def bounds(row, box):
+        if any(l == h for l, h in box):
+            poles = line_controls(row, *zip(*box))
+        else:
+            poles = [v for line in clip(row, box) for v in line]
+        return min(x[0] for x in poles), max(x[0] for x in poles)
+
+    for net, w, k, project in affine_frames(p):
+
+        def footprint(t):
+            corners = [
+                project(point)
+                for point in product(
+                    *[[(1 - t) * l + t * r for l, r in zip(u, v)] for u, v in zip(a, b)]
+                )
+            ]
+            return [(min(row), max(row)) for row in zip(*corners)]
+
+        left, right = footprint(Q(0)), footprint(Q(1))
+        # Axis-aligned strips already have dedicated lower-cost certificates.
+        if any(max(l, s) <= min(r, t) for (l, r), (s, t) in zip(left, right)):
+            continue
+        height = [[(point[k] / w,) for point in line] for line in net]
+        factored_level = None
+        decomposition = ()
+        for attempt, t in enumerate((Q(1, 4), Q(1, 8)), 1):
+            times = (t, 1 - t)
+            strips = [footprint(s) for s in times]
+            region = [(min(l, s), max(r, h)) for (l, r), (s, h) in zip(*strips)]
+            if any(l < 0 or h > 1 for l, h in region):
+                continue
+            uv = tuple(
+                Q(p.uv[i]) + x * (Q(p.uv[i + 1]) - Q(p.uv[i]))
+                for i, span in zip((0, 2), region)
+                for x in span
+            )
+            if not p.trim.inside(uv):
+                continue
+            residuals = []
+            for s, box in zip(times, strips):
+                lo, hi = bounds(height, box)
+                residuals.append(
+                    (
+                        lo - (1 - s) * a[k][1] - s * b[k][1],
+                        hi - (1 - s) * a[k][0] - s * b[k][0],
+                    )
+                )
+            hit = dict(
+                proven=True,
+                face=p.face,
+                method="graph-crossing",
+                projectionAxis=k,
+                parameterOpen=["0", "1"],
+                contactRange=list(map(str, times)),
+                uvRegions=[list(map(str, uv))],
+                sectionResidualMm=[list(map(str, x)) for x in residuals],
+                rectangleIndex=attempt,
+            )
+            positive = any(lo >= 0 for lo, hi in residuals)
+            negative = any(hi <= 0 for lo, hi in residuals)
+            if positive and negative:
+                return hit
+            if not (positive or negative):
+                continue
+            level = min(a[k][0], b[k][0]) if positive else max(a[k][1], b[k][1])
+            # One square-free decomposition per projection. Roots can
+            # lie outside the first strip even when both residuals are
+            # strictly positive. Reuse the factors on the wider strip.
+            if factored_level is None:
+                controls = [[pt[0] - level for pt in row] for row in height]
+                if any(
+                    max(x.numerator.bit_length(), x.denominator.bit_length()) > 256
+                    for row in controls
+                    for x in row
+                ):
+                    continue
+                decomposition = tuple(factors(controls))
+                factored_level = level
+            if level != factored_level:
+                continue
+            for factor, mult in decomposition:
+                tensor = [[(q,) for q in row] for row in factor]
+                sides = [bounds(tensor, box) for box in strips]
+                if straddle(*sides):
+                    return dict(
+                        **hit,
+                        factorMultiplicity=mult,
+                        levelMm=str(level),
+                        factorIntervals=[list(map(str, s)) for s in sides]
+                    )
+    return None
+
+
+def graph_miss(p, a, b):
+    """Certify a missing member of an independent chord family on a graph.
+
+    With two exactly affine coordinates the UV preimage of a segment is
+    a single line. Restrict the height residual to that line and prove a
+    strict sign on its open interval. This refutes universal contact only.
+    """
+    from wall_certificate import halve
+
+    if not any(l != r for l, r in (*a, *b)):
+        return None
 
     def separated(co):
         # A weak sign on all controls and a strict sign on one imply
@@ -286,16 +407,7 @@ def graph_miss(p, a, b):
             todo.extend((left, right))
         return count
 
-    for i, j in combinations(axes, 2):
-        det = x[i] * y[j] - x[j] * y[i]
-        if not det:
-            continue
-        k = 3 - i - j
-
-        def project(point):
-            s, t = point[i] * w - o[i], point[j] * w - o[j]
-            return ((s * y[j] - t * y[i]) / det, (t * x[i] - s * x[j]) / det)
-
+    for net, w, k, project in affine_frames(p):
         for corner in (0, 1):
             A, B = [[Q(span[corner]) for span in box] for box in (a, b)]
             u, v = project(A), project(B)

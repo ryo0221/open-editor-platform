@@ -610,7 +610,7 @@ def wire_joins(ends, audit=None):
     return joins
 
 
-def cycle_consensus(uses, budget=4096):
+def cycle_consensus(uses, budget=4096, *, slots=None):
     """Enumerate directed single-wire cycles up to rotation, never guess on exhaustion."""
     if not uses or len(uses) > 128:
         return None
@@ -628,7 +628,18 @@ def cycle_consensus(uses, budget=4096):
         ]
         for _, b in ordered
     ]
-    stack = [([0], {0})]
+    pivot = 0
+    if slots is not None:
+        if len(slots) != len(uses):
+            return None
+        fixed = next((i for i, group in enumerate(slots) if len(group) == 1), None)
+        if fixed is None:
+            return None
+        slots = slots[fixed:] + slots[:fixed]
+        pivot = next(iter(slots[0]))
+        if not 0 <= pivot < len(uses):
+            return None
+    stack = [([pivot], {pivot})]
     solutions = []
     while stack:
         budget -= 1
@@ -637,11 +648,11 @@ def cycle_consensus(uses, budget=4096):
         path, seen = stack.pop()
         successors = links[path[-1]]
         if len(path) == len(uses):
-            if 0 in successors:
+            if pivot in successors:
                 solutions.append(path)
             continue
         for j in successors:
-            if j not in seen:
+            if j not in seen and (slots is None or j in slots[len(path)]):
                 stack.append((path + [j], seen | {j}))
     if not solutions:
         return None
@@ -996,6 +1007,16 @@ def uv_exclusion(
                 # alone cannot justify narrowing a multiple-solution guard.
             key = (face_id, wire_id)
             order = (verified_orders or {}).get(key)
+            if key in getattr(verified_orders, "from_bounds", ()):
+                record["boundOrder"] = True
+            slots = getattr(verified_orders, "partial", {}).get(key)
+            if slots and gaps and not seams and not record["degenerateUses"]:
+                record["fixedSlots"] = sum(len(group) == 1 for group in slots)
+                matched = cycle_consensus(oriented_uses, slots=slots)
+                if matched:
+                    gaps, count = matched
+                    record["matchedCycles"] = count
+                    record["method"] = "partial-loop"
             # A missing transfer map is different from a rejected STEP loop.
             # The latter cannot silently regain authority through a healed walk.
             if (
@@ -1011,7 +1032,22 @@ def uv_exclusion(
                     and key not in verified_orders
                 )
                 derived = vertex_cycle(oriented_uses)
-                if derived and (order == derived or absent):
+                compatible = bool(
+                    derived
+                    and slots
+                    and len(slots) == len(derived)
+                    and any(
+                        all(
+                            (j - 1) in slots[(i + offset) % len(slots)]
+                            for i, j in enumerate(derived)
+                        )
+                        for offset in range(len(slots))
+                    )
+                )
+                if derived and (order == derived or absent or compatible):
+                    if compatible:
+                        record["fixedSlots"] = sum(len(group) == 1 for group in slots)
+                        record["matchedCycles"] = 1
                     record["vertexOrder"] = derived
                     if order is None:
                         return spatial_interior(
@@ -1064,6 +1100,7 @@ def uv_exclusion(
                         "oriented-walk",
                         "source-loop",
                         "input-loop",
+                        "partial-loop",
                     )
                 ):
                     record["method"] = "unique-matching"

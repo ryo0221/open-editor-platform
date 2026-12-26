@@ -207,6 +207,46 @@ class Families(unittest.TestCase):
             self.assertFalse(missed["proven"])
             self.assertEqual(missed["attempts"][-1]["method"], "graph-separation")
 
+    def test_crossing_between_moving_sections(self):
+        from wall_family import inspect
+        from wall_contact import graph_contact
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "slant.step"
+            export_high(path, max_degree=True)
+            patches = load_step(path)
+            a, b = boxes([[1, 23, 0, 2, 24, 1e-12], [23, 1, 0, 24, 2, 1e-12]])
+            for l, r in ((a, b), (b, a)):
+                outcome = inspect(patches, l, r)
+                hit = outcome["attempts"][-1]
+                self.assertTrue(outcome["proven"])
+                self.assertEqual(hit["method"], "graph-crossing")
+                self.assertEqual(hit["contactRange"], ["1/4", "3/4"])
+                self.assertEqual(hit["factorMultiplicity"], 10)
+                self.assertEqual(hit["levelMm"], "0")
+            top = next(p for p in patches if p.face == hit["face"])
+            # All u=v roots occur before 1/4. A second interval is
+            # necessary, but not a second polynomial decomposition.
+            from unittest.mock import patch
+            from wall_contact import factors
+
+            off, end = boxes([[1, 7, 0, 2, 7.5, 1e-12], [23, 1, 0, 24, 2, 1e-12]])
+            with patch("wall_contact.factors", wraps=factors) as decompose:
+                shifted = graph_contact(top, off, end)
+                decompose.assert_called_once()
+            self.assertEqual(shifted["factorMultiplicity"], 10)
+            self.assertEqual(shifted["contactRange"], ["1/8", "7/8"])
+            self.assertEqual(shifted["rectangleIndex"], 2)
+            a[2] = b[2] = (Q(0), Q(0))
+            self.assertEqual(graph_contact(top, a, b)["factorMultiplicity"], 10)
+            # Do not cross outside the retained trim.
+            keep = top.trim.inside
+            top.trim.inside = lambda uv: False
+            self.assertIsNone(graph_contact(top, a, b))
+            top.trim.inside = keep
+            a[2] = b[2] = (-Q(1, 10**12), Q(0))
+            self.assertIsNone(graph_contact(top, a, b))
+
     def test_graph_separation_preserves_tangent_and_endpoint(self):
         from wall_contact import graph_miss
 
@@ -242,9 +282,95 @@ class Families(unittest.TestCase):
                 oblique=False,
             )
             report = study(path, params)
-            self.assertEqual(report["status"], "geometry-conflict")
+            self.assertEqual(report["status"], "trim-shortfall")
             data = report["boundaryConflict"]
-            self.assertEqual(data["thicknessStatus"], "unresolved")
+            self.assertEqual(data["thicknessStatus"], "trim-shortfall")
+            self.assertEqual(data["inputDecision"], "infeasible-at-declared-error")
+            self.assertNotIn("exactWitness", report)
+            local = report["trimWitness"]
+            self.assertFalse(local["closedSolidVerified"])
+            self.assertEqual(
+                [s["state"] for s in local["occt"]["samples"]], ["TopAbs_ON"] * 3
+            )
+            self.assertEqual(local["scope"], "imported-pcurves")
+            a, b = local["pointsMm"]
+            d2 = sum((Q(x) - Q(y)) ** 2 for x, y in zip(a, b))
+            self.assertEqual(d2, Q(local["lengthSquaredMm"]))
+            l, h = map(Q, local["lengthBoundsMm"])
+            self.assertLessEqual(l * l, d2)
+            self.assertGreaterEqual(h * h, d2)
+            self.assertLess(h, Q(0.2))
+            from wall_frame import dot
+            from OCP.BRep import BRep_Tool
+            from wall_witness import trim_trace_counterexample
+            from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+            from OCP.TopAbs import TopAbs_IN
+            from OCP.gp import gp_Pnt
+
+            patches = load_step(path)
+            original = cq.Shape.cast(patches.solid).Faces()
+            side = original[local["sideFace"] - 1]
+            plane = BRep_Tool.Surface_s(side.wrapped)
+            normal = tuple(map(Q, side.normalAt().toTuple()))
+            # Independent point evaluation at the actual parameter on
+            # each shared edge. Recompute the signed gap as a rational.
+            for k, point, t, uv, squared in zip(
+                local["faces"],
+                (a, b),
+                local["parameters"],
+                local["uv"],
+                local["sideDistanceSquaredMm"],
+            ):
+                cap = original[k - 1]
+                (edge,) = [
+                    e for e in cap.Edges() if any(e.isSame(e2) for e2 in side.Edges())
+                ]
+                c = BRep_Tool.CurveOnSurface_s(edge.wrapped, cap.wrapped, 0.0, 0.0)
+                xyz = (
+                    BRep_Tool.Surface_s(cap.wrapped)
+                    .Value(*c.Value(float(Q(t))).Coord())
+                    .Coord()
+                )
+                self.assertLess(
+                    max(abs(x - float(Q(y))) for x, y in zip(xyz, point)), 1e-14
+                )
+                self.assertEqual(
+                    tuple(map(Q, uv)),
+                    tuple(
+                        Q(x) + Q(t) * Q(d)
+                        for x, d in zip(c.Location().Coord(), c.Direction().Coord())
+                    ),
+                )
+                delta = [Q(x) - Q(y) for x, y in zip(point, plane.Location().Coord())]
+                self.assertLess(dot(delta, normal), 0)
+                self.assertEqual(
+                    dot(delta, normal) ** 2 / dot(normal, normal), Q(squared)
+                )
+            from OCP.TopAbs import TopAbs_ON, TopAbs_OUT
+
+            classifier = BRepClass3d_SolidClassifier(patches.solid)
+            for t in (Q(1, 4), Q(1, 2), Q(3, 4)):
+                for delta, expected in (
+                    (0, TopAbs_ON),
+                    (Q(1, 8), TopAbs_IN),
+                    (-Q(1, 32), TopAbs_OUT),
+                ):
+                    pt = [
+                        (1 - t) * Q(x) + t * Q(y) - n * delta
+                        for x, y, n in zip(a, b, normal)
+                    ]
+                    classifier.Perform(gp_Pnt(*map(float, pt)), 1e-9)
+                    self.assertEqual(classifier.State(), expected)
+            stopped = report["proof"]["stoppedAt"]
+            self.assertIsNone(trim_trace_counterexample(patches, 0.19999, stopped))
+            self.assertIsNone(trim_trace_counterexample(patches, 0.2, stopped[:1]))
+            self.assertEqual(
+                trim_trace_counterexample(patches, 0.2, stopped[::-1]), local
+            )
+            self.assertEqual(
+                boundary_conflict(report["rimCheck"], 0)["thicknessStatus"],
+                "unresolved",
+            )
             self.assertIsNone(report["conditionalLowerMm"])
             faces = cq.Shape.cast(load_step(path).solid).Faces()
             cap, side = [faces[data[k] - 1] for k in ("capFace", "sideFace")]
@@ -258,6 +384,9 @@ class Families(unittest.TestCase):
             self.assertIsNone(boundary_conflict(report["rimCheck"], hi))
             control = Path(tmp) / "placement293.step"
             export_tilted(control, cavity_frame=True)
+            self.assertIsNone(
+                trim_trace_counterexample(load_step(control), 0.20001, stopped)
+            )
             same_design = study(control, params)
             self.assertNotEqual(same_design["stepHash"], report["stepHash"])
             self.assertEqual(same_design["conditionalLowerMm"], 0.2)
@@ -344,6 +473,31 @@ class Families(unittest.TestCase):
                 self.assertEqual(check(center), step == 2)
                 guard = (h, h, 0, 0)
                 self.assertFalse(check.inside(guard) or check(guard))
+        # All edges share a vertex. Even if 13 of 15 edge transfers
+        # are missing, two consecutive bound slots can fix the winding.
+        from wall_transfer import partial_slots
+
+        for step in (1, 2):
+            raw = [(j * step % 15 + 1, v, v, True) for j in range(15)]
+            for group in (uses, uses[::-1]):
+                linked = [(uses.index(u) + 1, v, v, True) for u in group]
+                sparse = [
+                    row if row[0] in (1, step + 1) else (None, *row[1:])
+                    for row in linked
+                ]
+                slots = partial_slots(raw[4:] + raw[:4], sparse)
+                selected = cycle_consensus(group, slots=slots)
+                self.assertEqual(selected[1], 1)
+                trim = guarded_trim(curves, (None, None), selected[0])
+                self.assertEqual(trim.inside(center), step == 1)
+                self.assertEqual(trim(center), step == 2)
+                single = [row if row[0] == 1 else (None, *row[1:]) for row in linked]
+                left = cycle_consensus(group, slots=partial_slots(raw, single))
+                self.assertEqual(left[1], 2)
+                trim = guarded_trim(curves, (None, None), left[0])
+                self.assertFalse(trim(center) or trim.inside(center))
+                self.assertIsNone(cycle_consensus(group, slots=slots, budget=1))
+                self.assertIsNone(partial_slots([raw[0], *raw[:-1]], sparse))
         self.assertIsNone(source_joins(uses, [1] * 15))
         self.assertIsNone(source_joins(uses, list(range(15, 0, -1))))
 
@@ -356,6 +510,31 @@ class Families(unittest.TestCase):
             export_high(path, max_degree=True)
             a, b = boxes([[1, 11, 0, 2, 13, 0], [23, 11, 0, 24, 13, 0]])
             body, reader = traced_step(path)
+            from OCP.TopAbs import TopAbs_WIRE, TopAbs_EDGE
+            from types import SimpleNamespace
+
+            transfer = reader.WS().TransferReader()
+            wire = body.Faces()[-1].Wires()[0]
+            lost = wire.Edges()[0]
+
+            def trace(shape, mode):
+                if shape.ShapeType() == TopAbs_WIRE or (
+                    shape.ShapeType() == TopAbs_EDGE and shape.IsSame(lost.wrapped)
+                ):
+                    return None
+                return transfer.EntityFromShapeResult(shape, mode)
+
+            partial_reader = SimpleNamespace(
+                WS=lambda: SimpleNamespace(
+                    TransferReader=lambda: SimpleNamespace(EntityFromShapeResult=trace)
+                )
+            )
+            partial = orders(body, partial_reader, inspected_only=True)
+            rebuilt = load_step(path, body=body, verified_orders=partial)
+            item = rebuilt.trim_wires[-1]
+            self.assertTrue(item["boundOrder"])
+            self.assertEqual(item["matchedCycles"], 1)
+            self.assertTrue(inspect(rebuilt, a, b)["proven"])
             raw = load_step(path, body=body)
             # Without a transfer reader the 3D graph, four exact edge uses,
             # vertices and oriented incidence must suffice on their own.
