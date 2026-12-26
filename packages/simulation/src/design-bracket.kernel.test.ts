@@ -122,6 +122,20 @@ describe.skipIf(!available)('the bracket example on the kernel (#305)', () => {
       );
       const evidence = readStepDeviation(JSON.parse(raw), request);
       if (t === 4) {
+        expect(evidence.sectionBound).toMatchObject({ axis: 1, upperExactMm: '1/2', upperMm: 0.5 });
+        expect(evidence.sectionBound!.pairs).toHaveLength(15);
+        expect(reanalysisDeviation(evidence, inputs.before, inputs.after).sectionBound).toEqual(
+          evidence.sectionBound,
+        );
+        expect(() =>
+          readStepDeviation(
+            {
+              ...evidence,
+              sectionBound: { ...evidence.sectionBound, upperExactMm: '1/4', upperMm: 0.25 },
+            },
+            request,
+          ),
+        ).toThrow();
         // Unchanged seven-edge side profiles, both bores and the two-hole base.
         expect(evidence.localPairs).toEqual(
           expect.arrayContaining([
@@ -134,7 +148,9 @@ describe.skipIf(!available)('the bracket example on the kernel (#305)', () => {
         );
         expect(evidence.localPairs?.some(([face]) => face === 5)).toBe(false);
       }
+      if (t !== 4) expect(evidence.sectionBound).toBeUndefined();
       const design = designDeviationEvidence(evidence);
+      expect(design.sectionBound).toEqual(evidence.sectionBound);
       expect(design.status).toBe('held');
       expect(design.reason).toMatch(/face .*unsupported|face .*perimeter|face .*axial/);
       expect(deviationOverlay(evidence, 'forward')).toBeUndefined();
