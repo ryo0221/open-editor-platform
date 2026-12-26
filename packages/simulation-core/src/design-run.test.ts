@@ -439,5 +439,20 @@ describe('the transitions of a design run (#306)', () => {
     expect([row.status, row.verdict, row.reasons]).toEqual(['held', 'hold', [note]]);
     expect(row.measures['yield-safety-factor'].value).toBeNull();
     expect(row.measures['max-von-mises'].value).toBe(60);
+    // Nor from a study missing a level it asked for, however well the solved ones agree.
+    const c = begin(started([4, 3, 2]), 'G0');
+    const short = finishDesignAttempt(c.record, base, c.evaluationId, {
+      status: 'held',
+      run: {
+        ...run(c.record, 'G0', 0.3, 60),
+        status: 'reference' as const,
+        reasons: ['mesh-too-large: level 3 has 40000 nodes, 20000 elements'],
+      },
+    });
+    valid(short);
+    const cut = short.generations[0]!.evaluations.at(-1)!;
+    expect([cut.status, cut.verdict]).toEqual(['held', 'hold']);
+    expect(cut.measures['yield-safety-factor'].value).toBeNull();
+    expect(cut.measures['max-von-mises'].value).toBe(60);
   });
 });

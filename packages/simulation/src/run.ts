@@ -1180,6 +1180,17 @@ export async function runStudy(
           return failed('mesh-quality', 'no admissible refinement of facet mesh', level);
       } else report = original!;
     } catch (e) {
+      // Judgement 2 (#395): the facet refinement's own limit holds the levels solved so far too.
+      if (
+        e instanceof Error &&
+        e.message === 'facet-mesh-limit' &&
+        judgement === 2 &&
+        level > 0 &&
+        study.kind === 'linear-static'
+      ) {
+        unsolved = `mesh-too-large: level ${level + 1} is over ${limits.elements} elements`;
+        break;
+      }
       return failed('mesh', e instanceof Error ? e.message : String(e), level);
     }
     const mesh = report.mesh;

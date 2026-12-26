@@ -120,6 +120,8 @@ export function peakStep(before: PeakSample, after: PeakSample): PeakStep {
 export const unrefinedPeakReasons = ['peak-not-refined', 'peak-moved', 'peak-unknown'] as const;
 export const isUnrefinedPeakReason = (reason: string) =>
   unrefinedPeakReasons.some((code) => reason === code || reason.startsWith(`${code}: `));
+/** A level the study asked for was not solved (judgement 2 keeps the earlier ones, held). */
+export const isUnsolvedLevelReason = (reason: string) => reason.startsWith('mesh-too-large');
 /** The notes of the last two levels' peaks, coarse first; none with fewer than two. */
 export function peakNotes(peaks: readonly (PeakSample | undefined)[]): string[] {
   if (peaks.length < 2) return [];
