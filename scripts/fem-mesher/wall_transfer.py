@@ -121,16 +121,20 @@ class InputOrders(dict):
     """Orders witnessed by the inspected STEP alone, without a separate reference."""
 
 
-def orders(body, reader):
+def orders(body, reader, *, inspected_only=False):
     transfer = reader.WS().TransferReader()
 
     def entity(shape):
         return transfer.EntityFromShapeResult(shape, 1)
 
-    evidence = {}
+    evidence = InputOrders() if inspected_only else {}
     for i, face in enumerate(body.Faces(), 1):
         for j, wire in enumerate(face.Wires(), 1):
             try:
+                if inspected_only and not entity(wire.wrapped):
+                    # No transfer record: a unique OCCT vertex cycle may
+                    # still supply independent evidence of the interior.
+                    continue
                 evidence[i, j] = loop_order(face, wire, entity)
             except (RuntimeError, ValueError, AttributeError, TypeError):
                 # A generated or repaired edge can have no source entity.
@@ -155,6 +159,30 @@ def bind_orders(rows, source, target):
                 wire["orderStatus"] = "matched"
                 matched[key] = right
     return matched
+
+
+def vertex_cycle(uses):
+    """A single directed cycle from OCCT vertex identity alone.
+
+    Do not depend on the enumeration order or choose between branches.
+    In particular, a CAD vertex repeated in a seam is not a unique successor.
+    """
+    if not 0 < len(uses) <= 128:
+        return None
+    edges = []
+    for _, a, b in uses:
+        if a[2] not in (-1, 1) or a[2] != -b[2] or a[1].IsNull() or b[1].IsNull():
+            return None
+        edges.append((a[1], b[1]) if a[2] > 0 else (b[1], a[1]))
+    path = []
+    i = 0
+    while i + 1 not in path:
+        path.append(i + 1)
+        matches = [j for j, (start, _) in enumerate(edges) if edges[i][1].IsSame(start)]
+        if len(matches) != 1:
+            return None
+        i = matches[0]
+    return path if i == 0 and len(path) == len(uses) else None
 
 
 def spatial_interior(patch, uses, order, arcs, record):
@@ -254,7 +282,9 @@ def spatial_interior(patch, uses, order, arcs, record):
         return False
 
     outside.inside = lambda box: l < box[0] <= box[1] < r and s < box[2] <= box[3] < t
-    record.update(
-        method="spatial-interior", sourceOrder=order, interiorUv=list(map(str, limits))
-    )
+    record.update(method="spatial-interior", interiorUv=list(map(str, limits)))
+    if "orderEvidence" in record:
+        record["sourceOrder"] = order
+    else:
+        record["orderEvidence"] = "vertex-cycle"
     return outside

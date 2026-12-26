@@ -233,17 +233,32 @@ def study(path, request, budget=50000):
             if result["status"] == "unresolved" and proof.get("reason", "").startswith(
                 "unresolved faces"
             ):
-                from wall_witness import cylinder_counterexample
+                from wall_witness import (
+                    cylinder_counterexample,
+                    reentrant_rim_counterexample,
+                )
 
-                witness = cylinder_counterexample(patches, minimum)
+                witness = cylinder_counterexample(
+                    patches, minimum
+                ) or reentrant_rim_counterexample(
+                    patches, minimum, proof.get("stoppedAt", [])
+                )
                 if witness:
                     result.update(status="thin-sample", exactWitness=witness)
                 else:
-                    from wall_rim import check_rims
+                    from wall_rim import check_rims, boundary_conflict
 
                     rim = check_rims(patches, proof, threshold, budget, oblique)
                     if rim:
                         result["rimCheck"] = rim
+                        # Manufacturing allowance does not repair a STEP model.
+                        conflict = boundary_conflict(
+                            rim, Q(fields["numericalMm"]) + Q(fields["conversionMm"])
+                        )
+                        if conflict:
+                            result.update(
+                                status="geometry-conflict", boundaryConflict=conflict
+                            )
             result["unresolved"] = [
                 proof.get("reason", "unknown"),
                 "remaining surface pairs",

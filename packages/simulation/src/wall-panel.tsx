@@ -19,6 +19,7 @@ type ChordCheck = {
     sectionInterval?: string[];
     sectionMultiplicity?: number;
     factorMultiplicity?: number;
+    searchRegion?: 'endpoint-projection';
     contactRange?: string[];
     uvCorners?: string[][];
     edgeGraph?: { dependent: 'u' | 'v'; interval: string[] };
@@ -28,6 +29,15 @@ type ChordCheck = {
   }[];
 };
 type WallResult = {
+  boundaryConflict?: {
+    capFace: number;
+    sideFace: number;
+    displayArcMm: number[][];
+    offsetMm: number[];
+    necessaryPerSideMm: number[];
+    allowedPerSideMm: string;
+    thicknessStatus: 'unresolved';
+  };
   rimCheck?: {
     faces: number[];
     planeSpanMm: number[];
@@ -36,10 +46,16 @@ type WallResult = {
     rootPairs?: number;
     recheckPairs?: number;
   };
-  exactWitness?: { faces: number[]; displayShortfallMm: number; displayPointsMm: number[][] };
+  exactWitness?: {
+    lengthBoundsMm?: number[];
+    sideFace?: number;
+    faces: number[];
+    displayShortfallMm: number;
+    displayPointsMm: number[][];
+  };
   chordCheck?: ChordCheck;
   preview?: Geometry;
-  status: 'conditional' | 'thin-sample' | 'allowance-not-met' | 'unresolved';
+  status: 'conditional' | 'thin-sample' | 'geometry-conflict' | 'allowance-not-met' | 'unresolved';
   conditionalLowerMm: number | null;
   measuredUpperMm: number | null;
   requiredStepMm: number;
@@ -58,7 +74,9 @@ type WallResult = {
       candidates: number | null;
       cycles?: number;
       sourceOrder?: number[];
-      orderEvidence?: 'inspected-step' | 'paired-steps';
+      orderEvidence?: 'inspected-step' | 'paired-steps' | 'vertex-cycle';
+      vertexOrder?: number[];
+      connectionCheck?: 'cycle-parity';
       interiorUv?: string[];
       seamUses?: number;
       degenerateUses?: number;
@@ -84,8 +102,16 @@ type WallResult = {
 function RimEvidence({ report }: { report: WallResult }) {
   const check = report.rimCheck;
   if (!check) return null;
+  const conflict = report.boundaryConflict;
   return (
     <>
+      {conflict && (
+        <p>
+          面 {conflict.capFace} と側面 {conflict.sideFace} の円弧は {conflict.offsetMm[0]} mm
+          以上ずれています。 入力誤差（片側 {conflict.allowedPerSideMm}{' '}
+          mm）では一致しません。肉厚不足は未確定です。
+        </p>
+      )}
       <p>
         面 {check.faces.join(' / ')}{' '}
         の平面間隔と円弧の軸方向間隔がSTEP上の必要厚さを挟んでいます。どちらも材料を通る肉厚としては未確定です。
@@ -93,11 +119,17 @@ function RimEvidence({ report }: { report: WallResult }) {
       {check.verifiedStepLowerMm !== undefined && (
         <p>
           別途確認したSTEP上の下限 {check.verifiedStepLowerMm} mm（全{check.rootPairs}
-          組を被覆）。要求値の判定は保留です。
+          組を被覆）。要求値は未保証です。
         </p>
       )}
       <details>
         <summary>平面と3D境界の間隔</summary>
+        {conflict && (
+          <p>
+            平面と円弧を一致させるには片側最大変位が少なくとも {conflict.necessaryPerSideMm[0]} mm
+            必要です。元CADで空洞の軸に座標系を合わせて再出力し、再検査してください。
+          </p>
+        )}
         <p>平面 [{check.planeSpanMm.join(', ')}] mm</p>
         {check.oppositeArcs.map((arc) => (
           <p key={arc.sideFace}>
@@ -124,7 +156,9 @@ function wallSummary(report: WallResult, minimum: number) {
       ? report.exactWitness
         ? '× 読込後の形状で肉厚不足'
         : '× 肉厚不足の標本'
-      : '△ 未保証';
+      : report.status === 'geometry-conflict'
+        ? '× STEP境界の不整合'
+        : '△ 未保証';
   const color = certified ? '#009781' : '#8a99ae';
 
   return {
@@ -144,6 +178,12 @@ function Witness({ report }: { report: WallResult }) {
   if (!witness) return null;
   return (
     <p>
+      {witness.lengthBoundsMm && (
+        <>
+          入り隅の側面 {witness.sideFace} で確認した材料内の線分 [
+          {witness.lengthBoundsMm.join(', ')}] mm。{' '}
+        </>
+      )}
       読込後の二進座標での不足量 約 {witness.displayShortfallMm.toExponential(3)} mm（面{' '}
       {witness.faces.join(' / ')}
       ）。元の十進設計値や製造品の不足は判定していません。厳密な分数はJSONに記録しています。
@@ -155,7 +195,17 @@ function WallView({ report, minimum }: { report: WallResult; minimum: number }) 
   const solid = report.preview;
   if (!solid) return <p>形状表示用の外皮が未取得です</p>;
   const { certified, thin, label, color } = wallSummary(report, minimum);
-  const points = report.exactWitness?.displayPointsMm ?? report.samples?.shortest?.pointsMm;
+  const conflict = report.boundaryConflict;
+  const points =
+    conflict?.displayArcMm ??
+    report.exactWitness?.displayPointsMm ??
+    report.samples?.shortest?.pointsMm;
+  // Show a connected row of markers along an arc, but keep the two
+  // endpoints of a material chord distinct. Only the glyph size changes.
+  const radius =
+    (conflict || report.exactWitness) && points && points.length > 1
+      ? Math.hypot(...points[1].map((x, i) => x - points[0][i])) * (conflict ? 1.8 : 0.36)
+      : Math.max(0.02, report.requiredStepMm * 0.12);
   return (
     <>
       <button type="button" onClick={() => show(true)}>
@@ -174,39 +224,56 @@ function WallView({ report, minimum }: { report: WallResult; minimum: number }) 
             title: label,
             value: certified
               ? '保証下限 ' + minimum + ' mm'
-              : report.rimCheck
-                ? '要求値での全域保証は保留'
-                : '保証下限なし',
-            note: '色は証明の適用範囲 · 最短標本は局所下限ではありません',
+              : report.boundaryConflict
+                ? '入力誤差内で境界が一致しません'
+                : report.rimCheck
+                  ? '要求値での全域保証は保留'
+                  : '保証下限なし',
+            note: conflict
+              ? '橙は不整合のある円弧の位置 · ずれ量は拡大表示していません'
+              : '色は証明の適用範囲 · 最短標本は局所下限ではありません',
             surface: solid,
             color,
             samples:
-              points?.length === 2
+              points && (conflict ? points.length > 0 : points.length === 2)
                 ? {
                     points,
-                    values: [0, 0],
+                    values: points.map(() => 0),
                     classes: [
                       {
-                        label: report.exactWitness ? '不足を証明した線分の両端' : '最短標本の両端',
+                        label: conflict
+                          ? '不整合のある円弧'
+                          : report.exactWitness
+                            ? '不足を証明した線分の両端'
+                            : '最短標本の両端',
                         color: thin ? [0.95, 0.02, 0.03] : [0.96, 0.43, 0.04],
                       },
                     ],
                   }
                 : undefined,
-            radius: Math.max(0.02, report.requiredStepMm * 0.12),
+            radius,
           }}
         >
           <p>{certified ? '緑 · 入力公差と対向条件を満たす全域' : '灰 · 要求値での全域保証なし'}</p>
           <p>
-            必要厚さ {Number(report.requiredStepMm.toPrecision(10))} mm · 実測標本{' '}
-            {report.measuredUpperMm?.toPrecision(5) ?? '未取得'} mm
+            必要厚さ {Number(report.requiredStepMm.toPrecision(10))} mm
+            {!report.exactWitness && !conflict && (
+              <> · 実測標本 {report.measuredUpperMm?.toPrecision(5) ?? '未取得'} mm</>
+            )}
           </p>
           <Witness report={report} />
           <RimEvidence report={report} />
-          <p>
-            対象面{' '}
-            {(report.exactWitness?.faces ?? report.samples?.shortest?.faces)?.join(' / ') ?? '不明'}
-          </p>
+          {conflict ? (
+            <p>
+              円弧を共有する面 {conflict.capFace} / {conflict.sideFace}
+            </p>
+          ) : (
+            <p>
+              対象面{' '}
+              {(report.exactWitness?.faces ?? report.samples?.shortest?.faces)?.join(' / ') ??
+                '不明'}
+            </p>
+          )}
           <p>{report.unresolved.join(' / ')}</p>
         </HistoryView>
       )}
@@ -473,9 +540,11 @@ export function WallPanel({
                 ? '必要肉厚を下回る線分を検出'
                 : result.status === 'allowance-not-met'
                   ? '公差を含む必要厚さに不足'
-                  : result.rimCheck
-                    ? '要求値での全域保証は保留'
-                    : '全域の保証下限は未確定'}
+                  : result.boundaryConflict
+                    ? '入力誤差内で境界が一致しません'
+                    : result.rimCheck
+                      ? '要求値での全域保証は保留'
+                      : '全域の保証下限は未確定'}
           </p>
           <p>
             実測上限{' '}
@@ -527,6 +596,10 @@ export function WallPanel({
                   {w.interiorUv && <> · 内側のUV範囲（境界を除く） {w.interiorUv.join(' / ')}</>}
                   {w.sourceOrder && <> · 辺の順序 {w.sourceOrder.join(' → ')}</>}
                   {w.orderEvidence === 'inspected-step' && <> · 検査STEP内の接続情報のみ</>}
+                  {w.vertexOrder && <> · 3D頂点から確定した順序 {w.vertexOrder.join(' → ')}</>}
+                  {w.connectionCheck === 'cycle-parity' && (
+                    <> · 接続候補の全閉路で交差の偶奇を照合</>
+                  )}
                   {w.sourceConflict && <> · 有向順序をUV端点で確認できず</>}
                   {!!w.seamUses && <> · 継ぎ目 {w.seamUses} 辺</>}
                   {!!w.degenerateUses && <> · 縮退辺 {w.degenerateUses} 本</>}
@@ -587,10 +660,13 @@ export function WallPanel({
                         ? '交点パラメータ t ∈ (' + a.parameterOpen.join(', ') + ')'
                         : a.method === 'plane-separation'
                           ? '端点を除いて平面と交わらない線分あり'
-                          : a.reason}
+                          : a.method === 'graph-separation'
+                            ? '端点を除いて曲面と交わらない線分あり'
+                            : a.reason}
                       {a.uvCorners && a.contactRange && (
                         <small>
                           {' '}
+                          {a.searchRegion === 'endpoint-projection' && <>端点の投影から探索 · </>}
                           交点の包含区間 [{a.contactRange.join(', ')}] · UV領域の四隅{' '}
                           {a.uvCorners.map((pt) => pt.join(' / ')).join('、')}
                           {a.edgeGraph && (

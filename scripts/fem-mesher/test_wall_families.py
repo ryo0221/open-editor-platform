@@ -108,18 +108,17 @@ def export_high(
     cq.exporters.export(solid, str(path))
 
 
-def export_tilted(path):
+def export_tilted(path, *, cavity_frame=False):
     outline = [(-2, -2), (2, -2), (2, -1), (-1, -1), (-1, 2), (-2, 2)]
-    void = (
-        cq.Workplane()
-        .polyline(outline)
-        .close()
-        .extrude(0.2)
-        .edges("|Z")
-        .fillet(0.4)
-        .rotate((0, 0, 0), (1, 0, 0), 15)
-    )
-    cq.exporters.export(cq.Workplane().box(8, 8, 6).cut(void), str(path))
+    void = cq.Workplane().polyline(outline).close().extrude(0.2).edges("|Z").fillet(0.4)
+    stock = cq.Workplane().box(8, 8, 6)
+    # Preserve the relative angle. The two STEP exports are separate
+    # controls, never substituted for one another when testing a model.
+    if cavity_frame:
+        stock = stock.rotate((0, 0, 0), (1, 0, 0), -15)
+    else:
+        void = void.rotate((0, 0, 0), (1, 0, 0), 15)
+    cq.exporters.export(stock.cut(void), str(path))
 
 
 def export_split(path):
@@ -144,6 +143,145 @@ def export_split(path):
 
 
 class Families(unittest.TestCase):
+    def test_parity_graph_without_a_unique_cycle(self):
+        from wall_certificate import (
+            TRIM_JOIN_UV as h,
+            repair_graph_side,
+            guarded_trim,
+            cycle_consensus,
+        )
+
+        v = cq.Workplane().box(1, 1, 1).vertices().val().wrapped
+
+        # Exponentially many local matchings on a diagonal strip.
+        # The query lies inside their aggregate box, away from the strip.
+        def point(i, d):
+            return ((i * 4 * h / 5, (i * 80 + (d < 0)) * h / 100), v, d)
+
+        uses = [(None, point(i, 1), point((i + 1) % 24, -1)) for i in range(24)]
+        self.assertIsNone(cycle_consensus(uses))
+        for group in (uses, uses[::-1]):
+            ends = [p for _, a, b in group for p in (a, b)]
+            joins = wire_joins(ends)
+            self.assertTrue(joins)
+            graph = joins[0].repair_graph
+            query = (2 * h, 3 * h, 13 * h, 14 * h)
+            self.assertTrue(repair_graph_side(query, graph))
+            self.assertFalse(repair_graph_side((0, h, 0, h), graph))
+            check = guarded_trim(
+                [[a[0], b[0]] for _, a, b in group], (None, None), joins
+            )
+            self.assertTrue(check(query))
+            self.assertFalse(check.inside(query))
+        # A choice that changes winding cannot be pruned.
+        square = [
+            (x * h, y * h)
+            for x, y in [
+                *((i, -3) for i in range(-3, 3)),
+                *((3, i) for i in range(-3, 3)),
+                *((-i, 3) for i in range(-3, 3)),
+                *((-3, -i) for i in range(-3, 3)),
+            ]
+        ]
+        graph = {
+            p: {square[i - 1], square[(i + 1) % len(square)]}
+            for i, p in enumerate(square)
+        }
+        self.assertFalse(repair_graph_side((-h, h, -h, h), graph))
+
+    def test_endpoint_projection_on_an_off_center_strip(self):
+        from wall_family import inspect
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "maxDegree293.step"
+            export_high(path, max_degree=True)
+            patches = load_step(path)
+            a, b = boxes([[1, 4.5, 0, 2, 5.5, 1e-12], [23, 4.5, 0, 24, 5.5, 1e-12]])
+            hit = inspect(patches, a, b)["attempts"][-1]
+            self.assertEqual(hit["searchRegion"], "endpoint-projection")
+            self.assertEqual(hit["rectangleIndex"], 1)
+            self.assertTrue(hit["proven"])
+            self.assertLess(Q(hit["uvRegions"][0][3]), Q(1, 4))
+            a[2] = b[2] = (-Q(1, 10**12), Q(1, 10**12))
+            missed = inspect(patches, a, b)
+            self.assertFalse(missed["proven"])
+            self.assertEqual(missed["attempts"][-1]["method"], "graph-separation")
+
+    def test_graph_separation_preserves_tangent_and_endpoint(self):
+        from wall_contact import graph_miss
+
+        # z=(2u-1)^2 and y=v. The split point u=1/2 must not be lost.
+        net = [
+            [(Q(i, 2), Q(j), Q(z), Q(1)) for j in range(2)]
+            for i, z in enumerate([1, -1, 1])
+        ]
+        patch = Patch(net, 1)
+        a, b = boxes([[0, 0, 0, 0, 1, 0], [1, 0, 0, 1, 1, 0]])
+        self.assertIsNone(graph_miss(patch, a, b))
+        a[2] = b[2] = (-Q(1, 10**12), Q(0))
+        miss = graph_miss(patch, a, b)
+        self.assertEqual(miss["method"], "graph-separation")
+        self.assertGreater(miss["checkedIntervals"], 1)
+        self.assertFalse(miss.get("proven"))
+        # First contact at t=1 does not count as an interior contact.
+        a[2] = b[2] = (Q(0), Q(0))
+        b[0] = (Q(1, 2),) * 2
+        self.assertIsNotNone(graph_miss(patch, a, b))
+
+    def test_consistency_is_not_a_thickness_result(self):
+        from wall_rim import boundary_conflict
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "splitB293.step"
+            export_tilted(path)
+            params = dict(
+                minimumMm=0.2,
+                conversionMm=0,
+                numericalMm=0,
+                manufacturingMm=0,
+                oblique=False,
+            )
+            report = study(path, params)
+            self.assertEqual(report["status"], "geometry-conflict")
+            data = report["boundaryConflict"]
+            self.assertEqual(data["thicknessStatus"], "unresolved")
+            self.assertIsNone(report["conditionalLowerMm"])
+            faces = cq.Shape.cast(load_step(path).solid).Faces()
+            cap, side = [faces[data[k] - 1] for k in ("capFace", "sideFace")]
+            (arc,) = [e for e in cap.Edges() if any(e.isSame(s) for s in side.Edges())]
+            self.assertEqual(arc.geomType(), "CIRCLE")
+            for i, pt in enumerate(data["displayArcMm"]):
+                self.assertLess((cq.Vector(*pt) - arc.positionAt(i / 8)).Length, 1e-10)
+            lo, hi = map(Q, data["necessaryPerSideMm"])
+            self.assertLessEqual(4 * lo**2, Q(data["offsetSquaredMm"]))
+            self.assertGreaterEqual(4 * hi**2, Q(data["offsetSquaredMm"]))
+            self.assertIsNone(boundary_conflict(report["rimCheck"], hi))
+            control = Path(tmp) / "placement293.step"
+            export_tilted(control, cavity_frame=True)
+            same_design = study(control, params)
+            self.assertNotEqual(same_design["stepHash"], report["stepHash"])
+            self.assertEqual(same_design["conditionalLowerMm"], 0.2)
+            self.assertTrue(same_design["proof"]["complete"])
+            self.assertEqual(same_design["proof"]["rootPairs"], 210)
+            self.assertEqual(same_design["unresolved"], [])
+            above = study(control, dict(params, minimumMm=0.20001))
+            witness = above["exactWitness"]
+            self.assertEqual(witness["method"], "reentrant-rim")
+            self.assertIsNone(above["conditionalLowerMm"])
+            d2 = Q(witness["lengthSquaredMm"])
+            self.assertLess(Q(0.2) ** 2, d2)
+            self.assertLess(d2, Q(0.20001) ** 2)
+            # Independent OCCT classification along the open chord.
+            from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+            from OCP.TopAbs import TopAbs_IN
+            from OCP.gp import gp_Pnt
+
+            classifier = BRepClass3d_SolidClassifier(load_step(control).solid)
+            for t in (Q(1, 4), Q(1, 2), Q(3, 4)):
+                xyz = [(1 - t) * Q(a) + t * Q(b) for a, b in zip(*witness["pointsMm"])]
+                classifier.Perform(gp_Pnt(*map(float, xyz)), 1e-9)
+                self.assertEqual(classifier.State(), TopAbs_IN)
+
     def test_different_repair_parity(self):
         from wall_certificate import common_repair_side, TRIM_JOIN_UV as h
 
@@ -219,8 +357,23 @@ class Families(unittest.TestCase):
             a, b = boxes([[1, 11, 0, 2, 13, 0], [23, 11, 0, 24, 13, 0]])
             body, reader = traced_step(path)
             raw = load_step(path, body=body)
-            # The transferred UV wire alone does not close at 1e-10.
-            self.assertFalse(inspect(raw, a, b)["proven"])
+            # Without a transfer reader the 3D graph, four exact edge uses,
+            # vertices and oriented incidence must suffice on their own.
+            self.assertTrue(inspect(raw, a, b)["proven"])
+            recovered = raw.trim_wires[-1]
+            self.assertEqual(recovered["orderEvidence"], "vertex-cycle")
+            self.assertNotIn("sourceOrder", recovered)
+            self.assertEqual(len(recovered["vertexOrder"]), 4)
+            from wall_transfer import InputOrders
+
+            missing = load_step(path, body=body, verified_orders=InputOrders())
+            self.assertEqual(missing.trim_wires[-1]["orderEvidence"], "vertex-cycle")
+            # Explicit rejection and an unverified reference are not missing data.
+            key = (recovered["face"], recovered["wire"])
+            for mapping in (InputOrders({key: None}), {}):
+                held = load_step(path, body=body, verified_orders=mapping)
+                self.assertNotIn("orderEvidence", held.trim_wires[-1])
+                self.assertFalse(inspect(held, a, b)["proven"])
             patches = load_step(path, body=body, verified_orders=orders(body, reader))
             attempt = inspect(patches, a, b)["attempts"][-1]
             self.assertEqual(attempt["factorMultiplicity"], 10)

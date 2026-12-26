@@ -228,6 +228,101 @@ def line_controls(net, start, end):
     return diagonal(net)
 
 
+def graph_miss(p, a, b):
+    """Certify a missing member of an independent chord family on a graph.
+
+    With two exactly affine coordinates the UV preimage of a segment is
+    a single line. Restrict the height residual to that line and prove a
+    strict sign on its open interval. This refutes universal contact only.
+    """
+    from itertools import combinations
+    from wall_certificate import halve
+
+    if not any(l != r for l, r in (*a, *b)):
+        return None
+    m, n = len(p.net) - 1, len(p.net[0]) - 1
+    if min(m, n) < 1 or max(m, n) > 25:
+        return None
+    net = [[tuple(map(Q, pt)) for pt in row] for row in p.net]
+    w = net[0][0][3]
+    if w <= 0 or any(pt[3] != w for row in net for pt in row):
+        return None
+    o = net[0][0]
+    x = [v - u for v, u in zip(net[-1][0], o)]
+    y = [v - u for v, u in zip(net[0][-1], o)]
+    axes = [
+        k
+        for k in range(3)
+        if all(
+            pt[k] == o[k] + x[k] * Q(i, m) + y[k] * Q(j, n)
+            for i, row in enumerate(net)
+            for j, pt in enumerate(row)
+        )
+    ]
+
+    def separated(co):
+        # A weak sign on all controls and a strict sign on one imply
+        # strict separation on the open interval. Check internal split
+        # points explicitly so that even a tangency exactly at 1/2 fails.
+        todo = [[(c,) for c in co]]
+        count = 0
+        while todo:
+            count += 1
+            if count > 48:
+                return False
+            row = todo.pop()
+            if (
+                min(row) >= (0,)
+                and max(row) > (0,)
+                or max(row) <= (0,)
+                and min(row) < (0,)
+            ):
+                continue
+            if row[0][0] * row[-1][0] < 0:
+                return False
+            left, right = halve(row)
+            if left[-1][0] == 0:
+                return False
+            todo.extend((left, right))
+        return count
+
+    for i, j in combinations(axes, 2):
+        det = x[i] * y[j] - x[j] * y[i]
+        if not det:
+            continue
+        k = 3 - i - j
+
+        def project(point):
+            s, t = point[i] * w - o[i], point[j] * w - o[j]
+            return ((s * y[j] - t * y[i]) / det, (t * x[i] - s * x[j]) / det)
+
+        for corner in (0, 1):
+            A, B = [[Q(span[corner]) for span in box] for box in (a, b)]
+            u, v = project(A), project(B)
+            if A == B or not all(0 <= q <= 1 for q in u + v):
+                continue
+            row = line_controls(net, u, v)
+            degree = len(row) - 1
+            co = (
+                [
+                    point[k] - w * (A[k] + (B[k] - A[k]) * Q(r, degree))
+                    for r, point in enumerate(row)
+                ]
+                if degree
+                else [row[0][k] - w * end[k] for end in (A, B)]
+            )
+            count = separated(co)
+            if count:
+                return dict(
+                    method="graph-separation",
+                    reason="one open chord misses the supporting graph",
+                    missedChordMm=[list(map(str, pt)) for pt in (A, B)],
+                    residualAxis=k,
+                    checkedIntervals=count,
+                )
+    return None
+
+
 def repeated_graphs(net, k, left, right):
     """Candidate graphs from repeated factors of extremal chord equations.
 
@@ -324,6 +419,62 @@ def graph_edges(net, graphs, flip, lo, hi, start, end):
         )
 
 
+def projected_regions(net, left, right, k):
+    """Search hints from the endpoint footprint in a corner frame.
+
+    Invert the 2D corner chord map (also useful on non-affine patches).
+    It never supplies a proof. A candidate must pass the full trim, slab
+    and edge sign tests on the actual homogeneous tensor net.
+    """
+
+    def point(p):
+        return [Q(t) / p[3] for t in p[:3]]
+
+    origin, u, v = map(point, (net[0][0], net[-1][0], net[0][-1]))
+    for d in range(3):
+        if d == k:
+            continue
+        a, b = u[k] - origin[k], v[k] - origin[k]
+        c, e = u[d] - origin[d], v[d] - origin[d]
+        det = a * e - b * c
+        if not det:
+            continue
+
+        def project(box):
+            return [
+                ((e * x - b * y) / det, (a * y - c * x) / det)
+                for r, s in product(box[k], box[d])
+                for x, y in [(r - origin[k], s - origin[d])]
+            ]
+
+        L, R = project(left), project(right)
+        for direction in (0, 1):
+            first, last = ([q[direction] for q in side] for side in (L, R))
+            if max(last) < min(first):
+                first, last = last, first
+            l, r = max(Q(0), max(first)), min(Q(1), min(last))
+            cross = [q[1 - direction] for q in L + R]
+            h, j = min(cross), max(cross)
+            if not (l < r and 0 < h <= j < 1):
+                continue
+            # Keep the standard central rectangle for centered strips.
+            if h <= Q(1, 2) <= j and l < Q(1, 4) and r > Q(3, 4):
+                continue
+            pad = (r - l) / 32
+            margin = min(h, 1 - j, Q(1, 4)) / 32
+            result = ((l + pad, r - pad), (h - margin, j + margin))
+            yield result[::-1] if direction else result
+
+
+def spatial_regions(net, left, right, k):
+    from itertools import islice
+
+    # Spend one trial on the projected location, keeping the same cap.
+    hints = iter(projected_regions(net, left, right, k))
+    yield from ((bounds, True) for bounds in islice(hints, 1))
+    yield from ((bounds, False) for bounds in regions())
+
+
 def space_contact(p, a, b):
     """Certify even the limiting tangent of a non-coplanar chord family.
 
@@ -381,7 +532,7 @@ def space_contact(p, a, b):
             return h <= 0 <= u or v <= 0 <= l
 
         graphs = None
-        for spans in regions():
+        for spans, targeted in spatial_regions(net, left, right, k):
             if checked >= max_checks:
                 return None
             (l, r), (s, t) = spans
@@ -437,6 +588,8 @@ def space_contact(p, a, b):
                                 uvCorners=[list(map(str, uv(*pt))) for pt in quad],
                                 rectangleIndex=checked,
                             )
+                            if targeted:
+                                hit["searchRegion"] = "endpoint-projection"
                             if graph:
                                 # Normalized patch coordinates, from p3 to p2.
                                 hit["edgeGraph"] = dict(

@@ -599,6 +599,12 @@ def wire_joins(ends, audit=None):
                 join.support = {
                     p for j in reachable[i] if i in reachable[j] for p in pairs[j]
                 }
+        if len(component) > 2 and len(singles) == len(ends):
+            # All candidate endpoints are represented, including connections
+            # excluded later by ordering. A superset remains conservative.
+            graph = {point: links[point] for point in component}
+            for join in local:
+                join.repair_graph = graph
         joins.extend(local)
         pending -= component
     return joins
@@ -733,6 +739,47 @@ def successor_joins(ordered):
     return result
 
 
+def repair_graph_side(uv, links):
+    """Prove equal winding without enumerating endpoint permutations.
+
+    The difference of any two perfect matchings is a union of cycles.
+    Assign each vertex a bit such that the XOR across a connector equals
+    its ray crossing parity. A consistent assignment forces even parity
+    around every cycle. We check a superset of admissible connectors and
+    protect the full uncertainty rectangle of each, not just its center.
+    """
+    l, r, b, t = map(Q, uv)
+    x, y = (l + r) / 2, (b + t) / 2
+    h = TRIM_JOIN_UV
+    bits = {}
+    for start in links:
+        if start in bits:
+            continue
+        bits[start] = False
+        stack = [start]
+        while stack:
+            p = stack.pop()
+            u, v = p
+            for q in links[p]:
+                s, w = q
+                if not (
+                    r < min(u, s) - h
+                    or l > max(u, s) + h
+                    or t < min(v, w) - h
+                    or b > max(v, w) + h
+                ):
+                    return False
+                crossed = (v > y) != (w > y) and x < u + (s - u) * (y - v) / (w - v)
+                bit = bits[p] != crossed
+                if q in bits:
+                    if bits[q] != bit:
+                        return False
+                else:
+                    stack.append(q)
+                    bits[q] = bit
+    return bool(bits)
+
+
 def common_repair_side(uv, alternatives):
     """Prove winding equality off all possible local connector repairs.
 
@@ -786,12 +833,17 @@ def guarded_trim(curves, periods, joins, *, verified_wire=False):
             if r < x or l > y or t < u or b > v:
                 continue
             alternatives = getattr(pair, "alternatives", None)
-            if not alternatives:
+            graph = getattr(pair, "repair_graph", None)
+            evidence = alternatives or graph
+            if not evidence:
                 return False
-            if id(alternatives) in checked:
+            if id(evidence) in checked:
                 continue
-            checked.add(id(alternatives))
-            if not common_repair_side(uv, alternatives):
+            checked.add(id(evidence))
+            if alternatives:
+                if not common_repair_side(uv, alternatives):
+                    return False
+            elif not repair_graph_side(uv, graph):
                 return False
         return True
 
@@ -942,7 +994,29 @@ def uv_exclusion(
                         record["method"] = "oriented-walk"
                 # WireExplorer may simply choose one branch. Its order
                 # alone cannot justify narrowing a multiple-solution guard.
-            order = (verified_orders or {}).get((face_id, wire_id))
+            key = (face_id, wire_id)
+            order = (verified_orders or {}).get(key)
+            # A missing transfer map is different from a rejected STEP loop.
+            # The latter cannot silently regain authority through a healed walk.
+            if (
+                graph is not None
+                and gaps is None
+                and not seams
+                and not record["degenerateUses"]
+            ):
+                from wall_transfer import InputOrders, vertex_cycle, spatial_interior
+
+                absent = verified_orders is None or (
+                    isinstance(verified_orders, InputOrders)
+                    and key not in verified_orders
+                )
+                derived = vertex_cycle(oriented_uses)
+                if derived and (order == derived or absent):
+                    record["vertexOrder"] = derived
+                    if order is None:
+                        return spatial_interior(
+                            graph, oriented_uses, derived, arcs_by_use, record
+                        )
             if order is not None:
                 from wall_transfer import InputOrders
 
@@ -971,6 +1045,8 @@ def uv_exclusion(
             if gaps is None:
                 return None
             if audit is not None:
+                if any(hasattr(pair, "repair_graph") for pair in gaps):
+                    record["connectionCheck"] = "cycle-parity"
                 record["guardsUv"] = [
                     [
                         [str(a - TRIM_JOIN_UV), str(b + TRIM_JOIN_UV)]
@@ -3024,10 +3100,10 @@ def load_step(path, *, body=None, verified_orders=None):
     from OCP.TopAbs import TopAbs_FORWARD, TopAbs_REVERSED
 
     if body is None:
-        from wall_transfer import InputOrders, orders, traced_step
+        from wall_transfer import orders, traced_step
 
         body, reader = traced_step(path)
-        verified_orders = InputOrders(orders(body, reader))
+        verified_orders = orders(body, reader, inspected_only=True)
     if not body.isValid():
         raise ValueError("one valid solid required")
     patches = StepPatches()
@@ -3153,8 +3229,7 @@ def load_step(path, *, body=None, verified_orders=None):
             )
             graph = None
             if (
-                verified_orders
-                and not any(periods)
+                not any(periods)
                 and geom.NbUKnots() == geom.NbVKnots() == 2
                 and len(face.Wires()) == 1
             ):

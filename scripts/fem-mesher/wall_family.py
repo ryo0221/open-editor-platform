@@ -345,7 +345,7 @@ def prove(p, a, b, timeout=300):
         return dict(reason="possible zero length chord")
     if not p.trim or not hasattr(p.trim, "inside") or not p.uv:
         return dict(reason="unknown trim")
-    from wall_contact import bivariate_contact, plane_miss, space_contact
+    from wall_contact import bivariate_contact, plane_miss, space_contact, graph_miss
 
     missed = plane_miss(p.net, a, b)
     if missed:
@@ -364,6 +364,7 @@ def prove(p, a, b, timeout=300):
             retained_slice(p, a, b)
             or bivariate_contact(p, a, b)
             or space_contact(p, a, b)
+            or graph_miss(p, a, b)
             or dict(reason="degree budget or no retained contact enclosure")
         )
     l, r, s, t = map(Q, p.uv)
@@ -493,6 +494,9 @@ def prove(p, a, b, timeout=300):
                 return dict(proven=True, face=p.face, uvRegions=witnesses, **common)
         elif common and "reason" in common:
             return dict(proven=False, face=p.face, method="common-polynomial", **common)
+    missed = graph_miss(p, a, b)
+    if missed:
+        return missed
     if not regions:
         regions = list(islice(retained(), 32))
     if not regions:

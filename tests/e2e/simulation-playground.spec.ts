@@ -7759,6 +7759,7 @@ for (const [name, lower, upper] of [
   ['parabola293', 1.98, 2.01],
   ['shift293', 1.99, 2.01],
   ['splitB293', 0.19999, 0.2],
+  ['placement293', 0.2, 0.20001],
   ['split293', 0.62499, 0.62501],
   ['maxDegree293', 1.99, 2.01],
 ] as const) {
@@ -7842,24 +7843,43 @@ for (const [name, lower, upper] of [
           ? [0.24999, lower, upper]
           : name === 'split293'
             ? [lower, 0.625, upper]
-            : name === 'diagonal293' || name === 'maxDegree293'
-              ? [lower, upper, 1.98]
-              : [lower, upper];
+            : name === 'placement293'
+              ? [0.19999, lower, upper]
+              : name === 'maxDegree293'
+                ? [lower, upper, 1.98, 1.97]
+                : name === 'diagonal293'
+                  ? [lower, upper, 1.98]
+                  : [lower, upper];
     for (const value of levels) {
+      const projected = name === 'maxDegree293' && value === 1.97;
       const spatial =
-        (name === 'diagonal293' || name === 'maxDegree293' || name === 'parabola293') &&
-        value === 1.98;
+        projected ||
+        ((name === 'diagonal293' || name === 'maxDegree293' || name === 'parabola293') &&
+          value === 1.98);
       if (spatial) {
         await view.locator('input[type=file]').setInputFiles([]);
         await view
           .getByLabel('端点Aの範囲 (mm)')
-          .fill(name !== 'maxDegree293' ? '0.25 4.5 0 0.75 5.5 1e-10' : '1 11 0 2 13 1e-12');
+          .fill(
+            projected
+              ? '1 4.5 0 2 5.5 1e-12'
+              : name !== 'maxDegree293'
+                ? '0.25 4.5 0 0.75 5.5 1e-10'
+                : '1 11 0 2 13 1e-12',
+          );
         await view
           .getByLabel('端点Bの範囲 (mm)')
-          .fill(name !== 'maxDegree293' ? '9 4.5 0 9.75 5.5 1e-10' : '23 11 0 24 13 1e-12');
+          .fill(
+            projected
+              ? '23 4.5 0 24 5.5 1e-12'
+              : name !== 'maxDegree293'
+                ? '9 4.5 0 9.75 5.5 1e-10'
+                : '23 11 0 24 13 1e-12',
+          );
       }
-      const heldCap = name === 'splitB293' && value > lower;
-      const binaryShortfall = name === 'split293' && value === 0.625;
+      const conflictingCap = name === 'splitB293' && value > lower;
+      const binaryShortfall =
+        (name === 'split293' && value === 0.625) || (name === 'placement293' && value === upper);
       const gap = name === 'curved293' && value < 0.24999;
       if (gap) {
         const [y, z] = value === 0.24997 ? [1, 1] : [-2, -3.5];
@@ -7895,19 +7915,34 @@ for (const [name, lower, upper] of [
           }[expected],
         );
       }
+      if (name === 'saddle0' && value === upper) {
+        expect(data.proof.familyChecks.length).toBeGreaterThan(0);
+        for (const check of data.proof.familyChecks)
+          expect(check.attempts).toContainEqual(
+            expect.objectContaining({ method: 'graph-separation', face: 7 }),
+          );
+        await expect(view).toContainText('端点を除いて曲面と交わらない線分あり');
+      }
       await writeFile(test.info().outputPath(name + '-' + value + '.json'), JSON.stringify(data));
       await view.screenshot({ path: test.info().outputPath(name + '-' + value + '.png') });
       await view.getByText('肉厚保証域を3Dで確認').click();
       const wall = page.getByRole('dialog', { name: '肉厚検査' });
       await expect(wall).toContainText(
-        heldCap
-          ? '△ 未保証'
+        conflictingCap
+          ? '× STEP境界の不整合'
           : binaryShortfall
             ? '× 読込後の形状で肉厚不足'
             : value <= lower
               ? '○ 条件付き保証域'
               : '× 肉厚不足の標本',
       );
+      if (conflictingCap) {
+        const { capFace, sideFace, displayArcMm } = data.boundaryConflict;
+        expect(displayArcMm).toHaveLength(9);
+        await expect(wall).toContainText('円弧を共有する面 ' + capFace + ' / ' + sideFace);
+        await expect(wall).toContainText('不整合のある円弧');
+        await expect(wall).not.toContainText('最短標本の両端');
+      }
       await expect(wall.locator('canvas')).toBeVisible();
       await expect
         .poll(async () => (await viewportPixels(wall.locator('canvas'))).count)
@@ -7916,8 +7951,8 @@ for (const [name, lower, upper] of [
         path: test
           .info()
           .outputPath(
-            heldCap
-              ? 'held-cap.png'
+            conflictingCap
+              ? 'conflicting-cap.png'
               : binaryShortfall
                 ? 'binaryShortfall.png'
                 : value <= lower
@@ -7927,7 +7962,7 @@ for (const [name, lower, upper] of [
       });
       await page.keyboard.press('Escape');
       await expect(wall).toHaveCount(0);
-      if (heldCap) {
+      if (conflictingCap) {
         expect(data.rimCheck.planeSpanMm[1]).toBeLessThan(value);
         expect(data.proof.familyChecks.length).toBeGreaterThan(0);
         for (const family of data.proof.familyChecks) {
@@ -7954,7 +7989,13 @@ for (const [name, lower, upper] of [
             '側面 ' + arc.sideFace + ' の円弧 [' + arc.spanMm.join(', ') + '] mm',
           );
         await view.screenshot({ path: test.info().outputPath('rim-intervals.png') });
-        expect(data.status).toBe('unresolved');
+        expect(data.status).toBe('geometry-conflict');
+        const evidence = data.boundaryConflict;
+        expect(evidence.thicknessStatus).toBe('unresolved');
+        expect(evidence.offsetMm[0]).toBeGreaterThan(1e-12);
+        expect(evidence.allowedPerSideMm).toBe('0');
+        await expect(view).toContainText('少なくとも ' + evidence.necessaryPerSideMm[0] + ' mm');
+        await expect(view).toContainText('肉厚不足は未確定');
         expect(data.conditionalLowerMm).toBeNull();
         expect(data.proof.complete).toBe(false);
         expect(data.proof.stoppedAt).toHaveLength(2);
@@ -7966,8 +8007,16 @@ for (const [name, lower, upper] of [
       } else if (binaryShortfall) {
         expect(data.status).toBe('thin-sample');
         expect(data.exactWitness.scope).toBe('imported-binary');
-        const [n, d] = data.exactWitness.lengthMm.split('/').map(BigInt);
-        expect(n * 8n).toBeLessThan(d * 5n);
+        if (name === 'placement293') {
+          expect(data.exactWitness.method).toBe('reentrant-rim');
+          const bounds = data.exactWitness.lengthBoundsMm;
+          expect(bounds[0]).toBeGreaterThan(lower);
+          expect(bounds[1]).toBeLessThan(upper);
+          await expect(view).toContainText('材料内の線分 [' + bounds.join(', ') + '] mm');
+        } else {
+          const [n, d] = data.exactWitness.lengthMm.split('/').map(BigInt);
+          expect(n * 8n).toBeLessThan(d * 5n);
+        }
         expect(data.exactWitness.displayShortfallMm).toBeGreaterThan(0);
         await expect(view).toContainText('読込後の二進座標での不足量');
         expect(data.conditionalLowerMm).toBeNull();
@@ -8035,7 +8084,16 @@ for (const [name, lower, upper] of [
           if (!(await info.evaluate((el) => (el as HTMLDetailsElement).open)))
             await view.getByText(/トリムの接続根拠/).click();
           await expect(view).toContainText('検査STEP内の接続情報のみ');
-          await view.screenshot({ path: test.info().outputPath('spatial-chords.png') });
+          if (projected) {
+            expect(hit.searchRegion).toBe('endpoint-projection');
+            expect(hit.rectangleIndex).toBe(1);
+            expect(hit.contactRange).toEqual(['21/704', '683/704']);
+            await expect(view).toContainText('端点の投影から探索');
+            await expect(view).toContainText('3D頂点から確定した順序');
+          }
+          await view.screenshot({
+            path: test.info().outputPath(projected ? 'projected.png' : 'spatial-chords.png'),
+          });
         } else if (affine) {
           expect(data.proof.affineCavities).toBe(2);
           expect(data.proof.nonconvexExclusions).toBeGreaterThan(0);
@@ -8043,6 +8101,10 @@ for (const [name, lower, upper] of [
             name === 'curved293' ? 'exact-trimmed-brep' : 'translated-polygons',
           );
           await expect(view).toContainText('斜交空洞 2 件');
+        } else if (name === 'placement293') {
+          expect(data.proof.rootPairs).toBe(210);
+          expect(data.boundaryConflict).toBeUndefined();
+          await expect(view).toContainText('条件付き保証下限 ' + value + ' mm');
         } else if (name === 'splitB293') {
           expect(data.chordCheck.side).toMatchObject({
             status: 'material',

@@ -71,6 +71,8 @@ def rim_interval(patches, indices, threshold):
     if len(sides) > 128:
         return None
 
+    markers = {}
+
     def rim(p, h):
         f = faces[p.face - 1]
         values = [h, *[dot(v.toTuple()) for v in f.Vertices()]]
@@ -96,6 +98,7 @@ def rim_interval(patches, indices, threshold):
                 if len(adjacent) != 1 or adjacent[0] in circles:
                     return None
                 circles[adjacent[0]] = z
+                markers[p.face, adjacent[0]] = (curve, BRep_Tool.Range_s(edge.wrapped))
             values.append(z)
         return min(values), max(values), circles
 
@@ -112,6 +115,10 @@ def rim_interval(patches, indices, threshold):
             arcs.append(
                 dict(
                     sideFace=face,
+                    offsetSquaredMm=[
+                        str((left[2][face] - start) ** 2 / length2),
+                        str((right[2][face] - end) ** 2 / length2),
+                    ],
                     squaredMm=str(distance),
                     spanMm=sqrt_interval(distance),
                 )
@@ -122,6 +129,15 @@ def rim_interval(patches, indices, threshold):
     bound = sqrt_interval(floor2)
     if not bound:
         return None
+    # Mark the actual shared edge in the viewport, never a different
+    # thickness sample. Display coordinates play no part in the proof.
+    for row in arcs:
+        row["displayArcsMm"] = []
+        for face in (a.face, b.face):
+            curve, (l, r) = markers[face, row["sideFace"]]
+            row["displayArcsMm"].append(
+                [list(curve.Value(l + (r - l) * i / 8).Coord()) for i in range(9)]
+            )
     return dict(
         faces=[a.face, b.face],
         planeSquaredMm=str(gap2),
@@ -129,6 +145,43 @@ def rim_interval(patches, indices, threshold):
         oppositeArcs=arcs,
         envelopeSquaredMm=str(floor2),
         envelopeLowerMm=bound[0],
+    )
+
+
+def boundary_conflict(report, allowance):
+    """Necessary displacement to make each edge incident on its cap plane.
+
+    Each circular edge has constant axial coordinate. If the plane and
+    edge are each displaced at most e, the axial discrepancy can shrink
+    by at most 2e (triangle inequality). A violation rejects consistency
+    of the representations at that budget. It cannot prove a thin wall.
+    """
+    worst = max(
+        (
+            (Q(value), face, row["sideFace"])
+            for row in report["oppositeArcs"]
+            for value, face in zip(row["offsetSquaredMm"], report["faces"])
+        ),
+        default=None,
+    )
+    if not worst or worst[0] <= (2 * Q(allowance)) ** 2:
+        return None
+    value, cap, side = worst
+    offset = sqrt_interval(value)
+    required = sqrt_interval(value / 4)
+    if not offset or not required:
+        return None
+    row = next(r for r in report["oppositeArcs"] if r["sideFace"] == side)
+    return dict(
+        method="plane-circle-offset",
+        capFace=cap,
+        sideFace=side,
+        displayArcMm=row["displayArcsMm"][report["faces"].index(cap)],
+        offsetSquaredMm=str(value),
+        offsetMm=offset,
+        necessaryPerSideMm=required,
+        allowedPerSideMm=str(allowance),
+        thicknessStatus="unresolved",
     )
 
 
