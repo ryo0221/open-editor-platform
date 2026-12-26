@@ -14,7 +14,6 @@ import {
   type PlayableAnimationEmbed,
 } from '@editor-platform/animation-core/v2';
 import { ANIMATION_REACT_NATIVE_BYTES, assertAnimationReactNativeBytes } from './registered-native';
-export { ANIMATION_REACT_NATIVE_BYTES } from './registered-native';
 export const animationReactEnvironment = sealReactEnvironment({
   schemaVersion: 1,
   ref: { id: 'animation-reference', version: '2.0.1' },

@@ -1,4 +1,4 @@
-import {fitFacets} from './surface-fit';
+import { fitFacets } from './surface-fit';
 import { facetProblem, type FacetShell } from './facets';
 import {
   geometryMaterialPreset,
@@ -49,7 +49,6 @@ import {
   evaluationOrder,
   featureKind,
   upstreamFeatures,
-  type ParameterValues,
 } from './graph';
 import {
   cadAssetMediaTypes,
@@ -1419,8 +1418,7 @@ function validateFeature(
       const problem = facetProblem(shell, true);
       if (problem) return void c.error(problem, ap);
       if (a.fit !== undefined) {
-        if (!Array.isArray(a.fit) || a.fit.length !== 2)
-          return void c.error('fit-tolerance', ap);
+        if (!Array.isArray(a.fit) || a.fit.length !== 2) return void c.error('fit-tolerance', ap);
         try {
           fitFacets(shell, a.fit[0], a.fit[1]);
         } catch {
@@ -2605,7 +2603,6 @@ export function assertCad(value: unknown): asserts value is CadDocument {
   const errors = validateCad(value).filter((d) => d.severity === 'error');
   if (errors.length) throw new CadValidationError(errors);
 }
-export type { ParameterValues };
 
 /**
  * The limit a `*-range` refusal (#589) broke, in words, so a refusal never fails silently:

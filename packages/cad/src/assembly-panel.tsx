@@ -54,7 +54,6 @@ import {
   validPlacement,
   type CadMirrorPlane,
 } from './placement';
-export { editedPlacement, placementFields } from './placement';
 
 /** Draws every placed part from the shared part meshes, at its solved pose. */
 export function AssemblyLayer({

@@ -18,9 +18,9 @@ import {
   type MissingReason,
   type SeriesPoint,
 } from '@editor-platform/simulation-core';
-import { measureLabels, verdictMark, verdictMarks } from './design-words';
+import { measureLabels, verdictMark } from './design-words';
 
-export { measureLabels, verdictMark, verdictMarks };
+export { measureLabels, verdictMark };
 
 export const missingLabels: Record<MissingReason, string> = {
   'no-value': '欠測',
