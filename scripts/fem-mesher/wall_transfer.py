@@ -1,23 +1,55 @@
 """Bind STEP EDGE_LOOP successors to the actual OCCT uses, before healing evidence is lost."""
 
 
-def traced_step(path):
-    import cadquery as cq
+def transfer_step(path, *, audit=None):
+    """Preserve the reader and reject incomplete roots before shape inspection."""
     from OCP.IFSelect import IFSelect_RetDone
     from OCP.STEPControl import STEPControl_Reader
 
     reader = STEPControl_Reader()
     if reader.ReadFile(str(path)) != IFSelect_RetDone:
         raise ValueError("STEP File could not be loaded")
+    if audit is not None:
+        audit(reader.StepModel())
     for i in range(reader.NbRootsForTransfer()):
         if not reader.TransferRoot(i + 1):
             raise ValueError("incomplete STEP transfer")
+    return reader
+
+
+def millimetres(reader):
+    from OCP.TColStd import TColStd_SequenceOfAsciiString as Strings
+
+    units = Strings()
+    reader.FileUnits(units, Strings(), Strings())
+    return (
+        reader.SystemLengthUnit() == 1
+        and units.Size() == 1
+        and units.Value(1).ToCString() == "millimetre"
+    )
+
+
+def traced_step(path, *, audit=None, strict=False):
+    import cadquery as cq
+
+    reader = transfer_step(path, audit=audit)
+    if strict and not millimetres(reader):
+        raise ValueError("STEP millimetres required")
     if reader.NbShapes() != 1:
         raise ValueError("single STEP root required")
     body = cq.Shape.cast(reader.Shape(1))
     solids = body.Solids()
     if len(solids) != 1 or not body.isValid():
         raise ValueError("one valid solid required")
+    if strict:
+        # Don't silently drop stray sheets, wires, points or repeated bodies.
+        while body.ShapeType() == "Compound":
+            children = list(body)
+            if len(children) != 1:
+                raise ValueError("one solid without loose geometry required")
+            body = children[0]
+        if body.ShapeType() != "Solid" or not body.Volume() > 0:
+            raise ValueError("positive solid volume required")
     return solids[0], reader
 
 

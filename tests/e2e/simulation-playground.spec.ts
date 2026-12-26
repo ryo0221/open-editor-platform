@@ -1,3 +1,5 @@
+import { checkPair } from './step-pair';
+import { checkDeviation } from './step-deviation';
 import { verifyWallAssessment } from './wall-assessment';
 import { offsetStep } from './wall-phase';
 import { verifyStepSeries } from './step-series';
@@ -3192,7 +3194,12 @@ for (const row of roundedCases) {
 async function setupEndStudy(
   page: Page,
   dir: string,
-  [name, size, fixed, tip]: (typeof roundedCases)[number],
+  [name, size, fixed, tip]: readonly [
+    string,
+    number,
+    readonly [number, number, number, number],
+    readonly [number, number, number, number],
+  ],
 ) {
   const { cad } = await openRoundedStudy(page, dir!, name);
   const empty = await nativeArtifact(page);
@@ -3419,7 +3426,7 @@ for (const native of [false, true])
           'SIMP or L STEP and configured solver required',
         );
         test.setTimeout(
-          process.env.CAD_CUBIC_CONTROL || process.env.CAD_STEP_SERIES ? 3400000 : 1200000,
+          process.env.CAD_STEP_SERIES ? 5400000 : process.env.CAD_CUBIC_CONTROL ? 3400000 : 1200000,
         );
         const { cad } = await openRoundedStudy(page, dir!, compare ? 'bar' : shape);
         const empty = await nativeArtifact(page);
@@ -8423,3 +8430,28 @@ for (const [name, lower, upper] of [
     await verifyWallAssessment(page, surface, dir!, name, lower, upper);
   });
 }
+
+test('STEP directed deviation real kernel', async ({ page }) => {
+  const dir = process.env.CAD_DEVIATION_DIR;
+  test.skip(!dir, 'STEP deviation fixtures required');
+  test.setTimeout(600000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await openRoundedStudy(page, 'tests/e2e/fixtures/trimmed-wall', 'saddle0');
+  const empty = await nativeArtifact(page);
+  const { doc } = optimizationFixture();
+  doc.source = (empty.draft.content as SimulationDocument).source;
+  await checkDeviation(page, await saveEndStudy(page, doc, empty), dir!);
+  expect(errors).toEqual([]);
+});
+
+for (const row of [
+  ['prism', 3, [0, 4, 3, 48], [32, 4, 3, 48]],
+  ['shoulder', 3, [0, 6, 4, 96], [42, 6, 2.5, 60]],
+] as const)
+  test('generic STEP pair ' + row[0], async ({ page }) => {
+    const dir = process.env.CAD_PAIR_DIR;
+    test.skip(!dir, 'generated STEP pairs required');
+    test.setTimeout(300000);
+    await checkPair(page, await setupEndStudy(page, dir!, row), dir!, row[0]);
+  });

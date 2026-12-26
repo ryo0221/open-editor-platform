@@ -1,11 +1,14 @@
 import { rotateVector } from '@editor-platform/cad-core';
 import {
+  isUnrefinedPeakReason,
   runCheckNames,
   simulationInputHash,
   type SimulationDocument,
   type SimulationStaticStudy,
 } from '@editor-platform/simulation-core';
+import { resultReasonText } from './design-words';
 import { assess, compareBoundaries, trend, type Strength } from './assessment';
+import { stepLoadCases } from './load-cases';
 import type { StudyRun } from './run';
 import {
   discretisationRange,
@@ -142,6 +145,8 @@ export function evaluate(
       ))
   )
     holds.push('独立STEPで連続2段の収束未確認');
+  // Two meshes that are alike at the peak agree whatever the stress there is (#395).
+  if (series) holds.push(...run.status.reasons.filter(isUnrefinedPeakReason).map(resultReasonText));
   if (
     reference &&
     JSON.stringify(reference.supportOverride) !== JSON.stringify(run.supportOverride)
@@ -594,7 +599,7 @@ export function stepControlInput(editor: ReturnType<typeof independentAssessment
   ];
   const actions = [
     { id: 'support', kind: 'fixed', faces: [face(0)] },
-    { id: 'pull', kind: 'force', faces: [face(60)], value: [620, 0, 0] },
+    { id: 'pull', kind: 'force', faces: [face(60)], value: stepLoadCases[0].force },
   ];
   return {
     builds,

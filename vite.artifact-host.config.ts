@@ -33,8 +33,9 @@ export default defineConfig({
     ],
   },
   define: { __ARTIFACT_PREVIEW_DOCUMENT__: JSON.stringify(preview) },
-  server: { host: '0.0.0.0', port: 5177, strictPort: true },
-  preview: { host: '0.0.0.0', port: 4177, strictPort: true },
+  // This machine only; expose on the LAN with --host 0.0.0.0 when asked.
+  server: { host: '127.0.0.1', port: 5177, strictPort: true },
+  preview: { host: '127.0.0.1', port: 4177, strictPort: true },
   build: {
     outDir: '../../dist/artifact-host',
     emptyOutDir: true,

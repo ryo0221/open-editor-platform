@@ -1,3 +1,4 @@
+import { stepFile } from './step-file';
 import { HistoryView } from './history-view';
 import type { Geometry } from './history-geometry';
 import { useEffect, useRef, useState } from 'react';
@@ -451,13 +452,8 @@ export function WallPanel({
     try {
       let sourceStep: string | undefined;
       if (reference) {
-        if (!reference.size || reference.size > 4500000) throw Error();
-        const bytes = new Uint8Array(await reference.arrayBuffer());
+        sourceStep = (await stepFile(reference)).encoded;
         if (controller.signal.aborted) return;
-        const chunks = [];
-        for (let i = 0; i < bytes.length; i += 8192)
-          chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
-        sourceStep = btoa(chunks.join(''));
       }
       const response = (await run(
         selected,

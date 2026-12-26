@@ -27,7 +27,10 @@ npm run fonts:fetch
 npm run dev
 ```
 
-Open the URL printed by Vite (normally http://localhost:5173).
+Open the URL printed by Vite (normally http://127.0.0.1:5173).
+The development servers listen on this machine only. To open them from another device
+on your network, ask for it explicitly, for example `npm run dev -- --host 0.0.0.0`, and only
+on a network you trust: anyone who can reach a Vite development server can read its files.
 Local drafts and immutable versions live in this browser's IndexedDB.
 Export native JSON for a portable backup; clearing browser storage removes local data.
 See [assets and environment setup](docs/repository-assets.md) for font preparation.

@@ -13,7 +13,7 @@ import { resultStore, type ResultStore } from './result-archive';
 import type { ResultSource } from './results';
 import { stepSurface } from './step-surface';
 import {
-  finiteRow,
+  finiteAnswer,
   seriesShapes,
   stageRequest,
   stepSeriesGrid,
@@ -22,7 +22,7 @@ import {
   type SeriesShape,
   type SeriesStages,
   type SkinName,
-  type StepRow,
+  type StepAnswer,
 } from './step-series';
 import { hostSurfacePage, type SurfacePageReader } from './surface-page';
 
@@ -65,14 +65,18 @@ export function stageContext(
   };
 }
 /** The parts that differ. The STEP of a shape serves every stage, whatever its mesh. */
-function changedParts(kept: Partial<StageContext> | undefined, now: StageContext, step: boolean) {
+export function changedParts(
+  kept: Partial<StageContext> | undefined,
+  now: StageContext,
+  step: boolean,
+) {
   return (Object.keys(parts) as Part[]).filter(
     (k) => !(step && k === 'mesh') && kept?.[k] !== now[k],
   );
 }
 
 /** The versions the STEP service answers with; without all of them nothing is reused. */
-export function solverVersions(answer: unknown) {
+export function solverVersions(answer: unknown, source: 'control' | 'pair' = 'control') {
   const v = answer as Record<'cad' | 'solver', Record<string, unknown>> & {
     programs?: unknown;
     model?: unknown;
@@ -82,7 +86,10 @@ export function solverVersions(answer: unknown) {
   if (
     !named(['cadquery'], v?.cad) ||
     !named(['ngsolve', 'gmsh'], v?.solver) ||
-    !named(['programs', 'model'], v)
+    !named(['programs'], v) ||
+    (source === 'control'
+      ? !named(['model'], v)
+      : !named(['cadquery-ocp'], v.cad) || v.model !== undefined)
   )
     throw Error('解析器の版を確認できません');
   return { cad: v.cad, solver: v.solver, programs: v.programs, model: v.model };
@@ -96,15 +103,15 @@ interface KeptSkin {
   of: string;
   skin: { preview?: Preview; owners?: number[] };
 }
-const skinOf = (row: StepRow) => canonicalJson(row);
-function pairSkins(row: StepRow, skins: Parameters<SeriesStages['keepRow']>[3]) {
+const skinOf = (row: StepAnswer) => canonicalJson(row);
+function pairSkins(row: StepAnswer, skins: Parameters<SeriesStages['keepRow']>[3]) {
   return (Object.entries(skins) as [SkinName, KeptSkin['skin']][]).flatMap(([name, skin]) => {
     const own = name === 'own' ? row : trialsOf(row.trials, name)[0];
     return own ? [{ name, kept: { of: skinOf(own), skin } satisfies KeptSkin }] : [];
   });
 }
 
-interface Kept<T> {
+export interface Kept<T> {
   version: 1;
   context: StageContext;
   value: T;
@@ -112,7 +119,7 @@ interface Kept<T> {
 /** What is kept of one analysis, sorted into what may be used and why the rest may not. */
 export interface KeptStages {
   steps: Map<SeriesShape, MadeStep>;
-  rows: Map<string, StepRow>;
+  rows: Map<string, StepAnswer>;
   /** Stages found, usable or not. */
   found: number;
   /** Names of what changed since the unusable ones were solved. */
@@ -177,8 +184,8 @@ export function stepSeriesStore(
         const made = await take<MadeStep>(at(shape), stageContext(input, 0, versions), true);
         if (made) kept.steps.set(shape, made);
         for (const i of stepSeriesGrid.keys()) {
-          const row = await take<StepRow>(at(shape, i), stageContext(input, i, versions), false);
-          if (row && made && row.hash === made.hash && finiteRow(row))
+          const row = await take<StepAnswer>(at(shape, i), stageContext(input, i, versions), false);
+          if (row && made && row.hash === made.hash && finiteAnswer(row))
             kept.rows.set(shape + i, row);
         }
       }
@@ -260,7 +267,7 @@ export function stepSeriesStore(
       };
     },
     /** One skin of the finest stage, checked against the row it belongs to. */
-    async skin(shape: SeriesShape, name: SkinName, row: StepRow | undefined) {
+    async skin(shape: SeriesShape, name: SkinName, row: StepAnswer | undefined) {
       const key = at(shape, stepSeriesGrid.length - 1, name);
       const unwritten = loose.get(key);
       const entry = unwritten ?? ((await store.read(key)) as KeptSkin | undefined);

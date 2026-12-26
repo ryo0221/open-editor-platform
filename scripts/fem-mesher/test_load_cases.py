@@ -118,11 +118,52 @@ class LoadCases(unittest.TestCase):
 
     def test_one_skin(self):
         row = json.loads(solve(self.data, CASES, displaySurface=True, displayCase="torsion").stdout)
-        self.assertEqual([c["id"] for c in row["cases"] if "surface" in c], ["torsion"])
+        self.assertFalse([c["id"] for c in row["cases"] if "surface" in c])
+        self.assertAlmostEqual(max(row["surface"]["mises"]) / self.by["torsion"]["vm"], 1, delta=0.05)
+
+    def test_peak_at_clamp(self):
+        # A transverse load bends the bar most at its clamped end, where stress has no limit.
+        edge = self.by["shear-y"]["edges"]["mises"]
+        self.assertEqual(edge["kind"], "clamp")
+        self.assertLess(edge["distanceMm"], 1e-6)
+        self.assertAlmostEqual(edge["angleDeg"], 90, delta=1e-6)
+        self.assertTrue(1 < self.by["shear-y"]["trace"][3] < 4 * 3)
 
     def test_refused(self):
         for cases in ({}, {"zero": ([0, 0, 0], [0, 0, 0])}, {"nan": ([float("nan"), 0, 0], [0, 0, 0])}):
             self.assertNotEqual(solve(self.data, cases).returncode, 0)
+
+
+class SingularEdges(unittest.TestCase):
+    def test_step_corner(self):
+        """An L shape folds in along one edge; a tenth of a millimetre off it is measured."""
+        from graded import read
+        from peak_edges import nearest, singular_edges
+
+        with tempfile.TemporaryDirectory() as temp:
+            g.initialize()
+            g.option.setNumber("General.Terminal", 0)
+            try:
+                occ = g.model.occ
+                occ.cut([(3, occ.addBox(0, 0, 0, 10, 10, 4))], [(3, occ.addBox(5, 5, -1, 6, 6, 6))])
+                occ.synchronize()
+                g.option.setNumber("Mesh.MeshSizeMax", 3)
+                g.option.setNumber("Mesh.MshFileVersion", 2.2)
+                for _, t in g.model.getEntities(2):
+                    g.model.addPhysicalGroup(2, [t])
+                g.model.addPhysicalGroup(3, [t for _, t in g.model.getEntities(3)])
+                g.model.mesh.generate(3)
+                g.model.mesh.setOrder(2)
+                path = Path(temp) / "l.msh"
+                g.write(str(path))
+            finally:
+                g.finalize()
+            edges = singular_edges(path, *read(path), fixed=set())
+        self.assertTrue(np.allclose(edges[0][:, :, :2], 5))
+        at = nearest(edges, np.array([4.9, 5, 2]))
+        self.assertEqual(at["kind"], "re-entrant")
+        self.assertAlmostEqual(at["angleDeg"], 270, delta=1e-6)
+        self.assertAlmostEqual(at["distanceMm"], 0.1, delta=1e-9)
 
 
 if __name__ == "__main__":

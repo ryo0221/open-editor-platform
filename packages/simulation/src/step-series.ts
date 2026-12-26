@@ -5,6 +5,7 @@
  * decided by `evaluate` and `assess`, as for every other study.
  */
 import {
+  currentConvergenceJudgement,
   simulationInputHash,
   studyStatus,
   type RunCheck,
@@ -17,15 +18,38 @@ import {
   type Allowables,
   type independentAssessment,
 } from './independent';
+import { appliedAsAsked, caseRows, casesAction, stepLoadCases, type LoadCase } from './load-cases';
 import { errorMeasures, measureOf, type StepBoundary } from './step-errors';
 import type { ResultSource } from './results';
-import { peakSample, type RunLevel, type StudyRun } from './run';
+import type { RunLevel, StudyRun } from './run';
 import { studyFrame } from './study-frame';
 import type { StudyFrame } from './result-workspace';
 
-/** One answer of scripts/fem-mesher/study-step.py. */
-export interface StepRow {
-  trials?: (StepRow & { shear: boolean; balanced?: boolean; error?: string })[];
+type Moved<T> = T & { shear: boolean; balanced?: boolean; error?: string };
+/** Where stress may have no finite limit: a fold into the solid, or the rim of the clamped face. */
+interface SingularEdge {
+  angleDeg: number;
+  distanceMm: number;
+  kind: 're-entrant' | 'clamp';
+}
+/** What one load case answers, on the mesh it shares with the others. */
+interface CaseValues {
+  reactionMoment?: number[];
+  residual: number;
+  applied: number[];
+  appliedMoment: number[];
+  reaction: number[];
+  /** x, y, z of the peak, longest edge of the elements that share it, principals, displacement. */
+  trace: number[];
+  principalPoint: number[];
+  displacementPoint: number[];
+  /** The singular edge nearest to each peak; null on a shape without any. */
+  edges: { mises: SingularEdge | null; principal: SingularEdge | null };
+  vm: number;
+  disp: number;
+}
+/** What the mesh and the STEP of one solve are, whatever the load. */
+interface MeshValues {
   hash: string;
   mesh: string;
   original: string;
@@ -37,19 +61,22 @@ export interface StepRow {
   volume: number;
   baseVolume: number;
   cadVolume: number;
-  residual: number;
-  applied: number[];
-  reaction: number[];
-  mapping: { owner: string; faces: number[]; area: number }[];
-  trace: number[];
-  principalPoint: number[];
-  displacementPoint: number[];
-  vm: number;
-  disp: number;
+  mapping: { owner: string; faces: number[]; area: number; centroid?: number[] }[];
   solver: string;
   mesher: string;
   /** The sampled skin of the finest level. It is kept apart from the row (step-series-store.ts). */
   surface?: unknown;
+}
+/** One answer of scripts/fem-mesher/study-step.py: one mesh, every load case. */
+export interface StepAnswer extends MeshValues {
+  trials?: Moved<StepAnswer>[];
+  cases: (CaseValues & { id: string })[];
+}
+/** The answer to one load case. This is what is judged. */
+export interface StepRow extends MeshValues, CaseValues {
+  trials?: Moved<StepRow>[];
+  /** Whether the solver applied the force and the moment that were asked for. */
+  asked: boolean;
 }
 
 /** The checks every STEP level passes, for the study and for the series alike. */
@@ -57,7 +84,7 @@ export function stepChecks(
   r: Pick<
     StepRow,
     'mapping' | 'applied' | 'reaction' | 'quality' | 'baseVolume' | 'cadVolume' | 'residual'
-  >,
+  > & { asked?: boolean },
   hash: string,
   targets: number,
   tolerance: number,
@@ -68,7 +95,7 @@ export function stepChecks(
     { name: 'mapping', pass: r.mapping.length === targets, detail: hash },
     {
       name: 'load',
-      pass: r.applied.length === 3,
+      pass: r.applied.length === 3 && r.asked !== false,
       detail: JSON.stringify({ resultant: r.applied, reaction: r.reaction }),
     },
     {
@@ -103,31 +130,72 @@ export const stepSeriesVariants = {
 } as const;
 export type StepVariant = keyof typeof stepSeriesVariants;
 
-export interface StepSeries {
+interface Series<Row> {
   hash: string;
-  rows: StepRow[];
+  rows: Row[];
 }
-export interface StepSeriesData {
-  reference: StepSeries;
-  variants: { variant: StepVariant; boundary: StepBoundary; series: StepSeries }[];
+interface SeriesData<Row> {
+  reference: Series<Row>;
+  variants: { variant: StepVariant; boundary: StepBoundary; series: Series<Row> }[];
+}
+/** Three series as they were solved, every load case at once. */
+export type StepSeriesAnswers = SeriesData<StepAnswer>;
+/** The same three series read for one load case. */
+export type StepSeriesData = SeriesData<StepRow>;
+
+/** The answers to one load case, each with the mesh it was solved on. */
+export function forLoadCase(solved: StepSeriesAnswers, load: LoadCase): StepSeriesData {
+  const one = ({ trials, ...answer }: StepAnswer): StepRow => {
+    const rows = caseRows<StepAnswer['cases'][number], typeof answer>(answer, stepLoadCases);
+    const { id: _id, ...row } = rows.find((r) => r.id === load.id)!;
+    const centroid = answer.mapping.find((m) => m.centroid)?.centroid ?? [];
+    return {
+      ...row,
+      asked: appliedAsAsked(load, row, centroid),
+      ...(trials && {
+        trials: trials.map((t) => {
+          const { shear, balanced, error } = t;
+          // A trial that failed has no answer to any load.
+          return error ? (t as unknown as Moved<StepRow>) : { ...one(t), shear, balanced };
+        }),
+      }),
+    };
+  };
+  const series = ({ hash, rows }: Series<StepAnswer>) => ({ hash, rows: rows.map(one) });
+  return {
+    reference: series(solved.reference),
+    variants: solved.variants.map((v) => ({ ...v, series: series(v.series) })),
+  };
 }
 
 const solverTolerance = 1e-8;
 
 /** Every number a row is judged by is there and finite. */
-export function finiteRow(r: StepRow) {
-  return (
-    [r.trace, r.principalPoint, r.displacementPoint, r.applied, r.reaction].every(
-      (a) => Array.isArray(a) && a.length >= 3 && a.every(Number.isFinite),
-    ) &&
-    r.trace.length >= 6 &&
-    [r.vm, r.disp, r.volume, r.baseVolume, r.cadVolume, r.residual].every(Number.isFinite) &&
-    !!r.mesh &&
-    !!r.original &&
-    !!r.solver &&
-    !!r.mesher
-  );
-}
+const finiteCase = (r: CaseValues) =>
+  [r.trace, r.principalPoint, r.displacementPoint, r.applied, r.appliedMoment, r.reaction].every(
+    (a) => Array.isArray(a) && a.length >= 3 && a.every(Number.isFinite),
+  ) &&
+  r.trace.length >= 6 &&
+  [r.edges?.mises, r.edges?.principal].every(
+    (e) => e === null || (!!e && [e.angleDeg, e.distanceMm].every(Number.isFinite)),
+  ) &&
+  [r.vm, r.disp, r.residual].every(Number.isFinite);
+const finiteMesh = (r: MeshValues) =>
+  [r.volume, r.baseVolume, r.cadVolume].every(Number.isFinite) &&
+  !!r.mesh &&
+  !!r.original &&
+  !!r.solver &&
+  !!r.mesher;
+export const finiteAnswer = (r: StepAnswer, loads: readonly LoadCase[] = stepLoadCases): boolean =>
+  finiteMesh(r) &&
+  Array.isArray(r.cases) &&
+  r.cases.length === loads.length &&
+  r.cases.every((c, i) => c.id === loads[i]!.id && finiteCase(c));
+/** A resultant below what the equilibrium check lets pass is none, as under pure bending. */
+const resultant = (force: number[]) => {
+  const size = Math.hypot(...force);
+  return size < 1e-6 ? 0 : size;
+};
 
 function toRun(
   doc: SimulationDocument,
@@ -138,7 +206,7 @@ function toRun(
   surface?: ResultSource,
 ): StudyRun {
   const levels = rows.map((r, i): RunLevel => {
-    if (r.hash !== hash || r.displacementOrder !== 3 || !finiteRow(r))
+    if (r.hash !== hash || r.displacementOrder !== 3 || !finiteMesh(r) || !finiteCase(r))
       throw Error('独立STEPの解析応答が不正です');
     const limit = boundary?.limit ?? 0;
     return {
@@ -157,9 +225,11 @@ function toRun(
         principalPoint: r.principalPoint,
         displacementPoint: r.displacementPoint,
         targets: r.mapping,
+        misesEdge: r.edges.mises ?? undefined,
+        principalEdge: r.edges.principal ?? undefined,
       },
       metrics: {
-        'reaction-force': Math.hypot(...r.reaction),
+        'reaction-force': resultant(r.reaction),
         'max-von-mises': r.vm,
         'max-displacement': r.disp,
       },
@@ -196,7 +266,12 @@ function toRun(
       checks: levels.flatMap((l) => l.checks),
       levels: levels.map((l) => l.metrics),
       // #395: the peak of each level, so judgement 2 can confirm it was refined in place.
-      peaks: levels.map(peakSample),
+      peaks: rows.map(({ trace: [x, y, z, sizeMm], edges }) => ({
+        at: [x!, y!, z!],
+        sizeMm: sizeMm!,
+        // The rim of the clamp is no re-entrant edge; `trend` reads it from the level instead.
+        edge: edges.mises?.kind === 're-entrant' ? edges.mises : undefined,
+      })),
     }),
   };
 }
@@ -210,6 +285,8 @@ function seriesDocument(doc: SimulationDocument, id: string) {
   const c = study.convergence;
   c.levels = stepSeriesGrid.length;
   c.tolerance = Math.min(0.02, c.tolerance);
+  // Agreement between two meshes counts only where the mesh at the peak became finer (#395).
+  c.judgement = currentConvergenceJudgement;
   c.metrics = [...new Set([...c.metrics, 'max-von-mises' as const, 'max-displacement' as const])];
   return { copy, study };
 }
@@ -225,6 +302,7 @@ const summary = (assessment: ReturnType<typeof evaluate>) => ({
       number | null
     >),
     vonMisesPoint: l.trace!.slice(0, 3),
+    peakSizeMm: l.trace![3]!,
     principalPoint: l.boundaryAudit!.principalPoint!,
     displacementPoint: l.boundaryAudit!.displacementPoint!,
     checks: l.checks,
@@ -238,7 +316,10 @@ const summary = (assessment: ReturnType<typeof evaluate>) => ({
 export type SeriesSummary = ReturnType<typeof summary>;
 
 /** The solved node-moved runs of one change. */
-export const trialsOf = (trials: StepRow['trials'], variant: StepVariant) =>
+export const trialsOf = <T extends Moved<MeshValues>>(
+  trials: readonly T[] | undefined,
+  variant: StepVariant,
+): T[] =>
   (trials ?? []).filter(
     (t) =>
       !t.error &&
@@ -397,32 +478,39 @@ export type SkinName = 'own' | StepVariant;
 /** Finished stages of an earlier run, and where new ones go (step-series-store.ts). */
 export interface SeriesStages {
   step(shape: SeriesShape): MadeStep | undefined;
-  row(shape: SeriesShape, stage: number): StepRow | undefined;
+  row(shape: SeriesShape, stage: number): StepAnswer | undefined;
   keepStep(shape: SeriesShape, made: MadeStep): Promise<void>;
   keepRow(
     shape: SeriesShape,
     stage: number,
-    row: StepRow,
+    row: StepAnswer,
     skins: Partial<Record<SkinName, unknown>>,
     signal: AbortSignal,
   ): Promise<void>;
 }
 
 /** What one stage asks of the solver, beside the STEP it is given. */
+export const stepStageSettings = (stage: number) => ({
+  ...stepSeriesGrid[stage]!,
+  displacementOrder: 3,
+  tolerance: 1e-9,
+  iterations: 10000,
+});
+
 export function stageRequest(input: ReturnType<typeof stepControlInput>, stage: number) {
   return {
     material: input.material,
     placement: input.placement,
-    ...stepSeriesGrid[stage]!,
-    displacementOrder: 3,
-    tolerance: 1e-9,
-    iterations: 10000,
-    actions: input.actions,
+    ...stepStageSettings(stage),
+    // The faces of the base study, and every load case on the one it loads.
+    actions: input.actions.map((a) =>
+      a.kind === 'force' ? casesAction(a.id, a.faces[0]!, stepLoadCases) : a,
+    ),
   };
 }
 
 /** Takes the skins out of an answer: rows stay small, a skin is read when it is looked at. */
-function splitSkins(row: StepRow) {
+function splitSkins(row: StepAnswer) {
   const { surface, trials, ...rest } = row;
   const skins: Partial<Record<SkinName, unknown>> = {};
   if (surface) skins.own = surface;
@@ -434,7 +522,7 @@ function splitSkins(row: StepRow) {
     row: {
       ...rest,
       ...(trials && { trials: trials.map(({ surface: _skin, ...trial }) => trial) }),
-    } as StepRow,
+    } as StepAnswer,
     skins,
   };
 }
@@ -449,7 +537,7 @@ export async function solveStepSeries(
   signal: AbortSignal,
   progress: (text: string) => void,
   stages?: SeriesStages,
-): Promise<StepSeriesData> {
+): Promise<StepSeriesAnswers> {
   // One placement, face centres and world forces for every shape and every mesh.
   const input = stepControlInput(editor);
   const solve = async (shape: SeriesShape) => {
@@ -460,7 +548,7 @@ export async function solveStepSeries(
       made = (await post('variant', { editor: input, variant: shape }, signal)) as MadeStep;
       await stages?.keepStep(shape, made);
     }
-    const rows: StepRow[] = [];
+    const rows: StepAnswer[] = [];
     for (const [i, grid] of stepSeriesGrid.entries()) {
       signal.throwIfAborted();
       const kept = stages?.row(shape, i);
@@ -469,30 +557,44 @@ export async function solveStepSeries(
         rows.push(kept);
         continue;
       }
-      progress(label + ' · ' + grid.size + ' mm · ' + (i + 1) + ' / ' + stepSeriesGrid.length);
       const finest = i === stepSeriesGrid.length - 1;
-      const { row, skins } = splitSkins(
-        (await post(
+      const at = `${grid.size} mm · ${i + 1} / ${stepSeriesGrid.length}`;
+      const ask = async (what: string, moved?: { limit: number; balanced: boolean }) => {
+        progress(what + ' · ' + at);
+        const answer = await post(
           'audit',
           {
             bytes: made.bytes,
             hash: made.hash,
             ...stageRequest(input, i),
-            compare: shape === 'reference',
-            compareCases: '0.3-pair',
+            ...(moved && { moved }),
             ...(finest && { displaySurface: true, displayLimit: 0.3 }),
           },
           signal,
-        )) as StepRow,
-      );
-      signal.throwIfAborted();
+        );
+        signal.throwIfAborted();
+        return answer;
+      };
+      const answer = (await ask(label)) as StepAnswer;
+      if (shape === 'reference') {
+        // One shape in one request: a stage of three does not fit the time the Host gives.
+        answer.trials = [];
+        for (const { label, limitMm, balanced } of Object.values(stepSeriesVariants))
+          answer.trials.push(
+            (await ask(`基準 · 節点移動 ${label}`, {
+              limit: limitMm,
+              balanced,
+            })) as Moved<StepAnswer>,
+          );
+      }
+      const { row, skins } = splitSkins(answer);
       await stages?.keepRow(shape, i, row, skins, signal);
       rows.push(row);
     }
     return { made, rows };
   };
   const reference = await solve('reference');
-  const variants: StepSeriesData['variants'] = [];
+  const variants: StepSeriesAnswers['variants'] = [];
   for (const variant of Object.keys(stepSeriesVariants) as StepVariant[]) {
     const { made, rows } = await solve(variant);
     variants.push({

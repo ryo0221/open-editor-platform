@@ -1,3 +1,4 @@
+import { DeviationPanel } from './deviation-panel';
 import { StudyArchive } from './study-archive';
 import { stepSeriesStore } from './step-series-store';
 import { simulationInputHash } from '@editor-platform/simulation-core';
@@ -333,6 +334,17 @@ export function IndependentPanel({
           </button>
         )}
       </div>
+      {runner.cadControl && !job.current && (
+        <DeviationPanel
+          key={'deviation-' + JSON.stringify([simulationInputHash(doc), study.id, values])}
+          conditions={
+            runner.stepConditions
+              ? (before) => ({ ...runner.stepConditions!(study.id, before), strength: values })
+              : undefined
+          }
+          post={runner.cadControl}
+        />
+      )}
       {runner.wallCheck && !job.current && (
         <WallPanel
           key={'wall-' + JSON.stringify([doc.source, doc.bodies])}

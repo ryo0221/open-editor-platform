@@ -65,20 +65,13 @@ def declared_uncertainty(reader):
 def input_supports(path, patches, rim, conflict):
     """Compare actual transferred face/edge entities before BRep conversion."""
     import cadquery as cq
-    from OCP.TColStd import TColStd_SequenceOfAsciiString as Strings
     from OCP.BRep import BRep_Tool
-    from wall_transfer import traced_step
+    from wall_transfer import traced_step, millimetres
 
     if path.stat().st_size > 6_000_000:
         return None
     body, reader = traced_step(path)
-    units = Strings()
-    reader.FileUnits(units, Strings(), Strings())
-    if (
-        reader.SystemLengthUnit() != 1
-        or units.Size() != 1
-        or units.Value(1).ToCString() != "millimetre"
-    ):
+    if not millimetres(reader):
         return None
     transfer = reader.WS().TransferReader()
 

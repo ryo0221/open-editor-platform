@@ -141,9 +141,9 @@ export function StrengthPanel({
                 (edge, k) =>
                   edge && (
                     <p key={k}>
-                      {k ? '最大主応力' : 'ミーゼス応力'}のピークから入り隅（辺{' '}
-                      {edge.vertices.join('–')}、内角 {edge.angleDeg.toFixed(2)}°）まで{' '}
-                      {edge.distanceMm.toPrecision(4)} mm
+                      {k ? '最大主応力' : 'ミーゼス応力'}のピークから入り隅（
+                      {edge.vertices && `辺 ${edge.vertices.join('–')}、`}内角{' '}
+                      {edge.angleDeg.toFixed(2)}°）まで {edge.distanceMm.toPrecision(4)} mm
                     </p>
                   ),
               )}
