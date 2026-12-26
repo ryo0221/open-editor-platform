@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { findingsOf, git, readChange } from './change.mjs';
+import { declarationIn, findingsOf, git, readChange } from './change.mjs';
 import { addedFindings, matchMoves } from './moves.mjs';
 
 // Fails when this change makes the code worse: `npm run lint` keeps every file from gaining
@@ -39,29 +39,37 @@ export function newExceptions(before = [], after = []) {
   return { added: added.filter(isComplete), wrong: added.filter((entry) => !isComplete(entry)) };
 }
 
-/** What the record of knip holds more than before; the same name in another file has moved. */
-export function addedToRecord(before, after, renamed = new Map()) {
-  const now = (path) => renamed.get(path) ?? path;
-  // The name of a file or a cycle is made of paths, and a cycle starts at the first of them.
-  const entries = (record, pathOf = (path) => path) =>
-    Object.entries(record?.suppressions ?? {}).flatMap(([file, byRule]) =>
-      Object.entries(byRule).flatMap(([rule, names]) =>
-        Object.keys(names).map((name) => {
-          const paths = name.split(' → ').map(pathOf).sort();
-          return rule === 'cycles'
-            ? { rule, file: paths[0], name: paths.join(' → ') }
-            : { rule, file: pathOf(file), name: paths[0] };
-        }),
-      ),
-    );
-  const without = (list, others, keyOf) => {
-    const left = Map.groupBy(others, keyOf);
-    return list.filter((entry) => !left.get(keyOf(entry))?.pop());
-  };
-  const here = ({ rule, file, name }) => `${rule}\n${file}\n${name}`;
-  const anywhere = ({ rule, name }) => `${rule}\n${name}`;
-  const [old, current] = [entries(before, now), entries(after)];
-  const added = without(without(current, old, here), without(old, current, here), anywhere);
+/**
+ * The entries of the record of knip as findings, each name by its own rule: another name in the
+ * same file is not the same finding. Without a declaration it has no lines, so it cannot move.
+ */
+function recordedFindings(record, texts, pathOf = (path) => path) {
+  return Object.entries(record?.suppressions ?? {}).flatMap(([file, byRule]) =>
+    Object.entries(byRule).flatMap(([rule, names]) =>
+      Object.keys(names).map((name) => {
+        // A file or a cycle is named by its paths; a cycle starts at the first of them.
+        const paths = name.split(' → ').sort((a, b) => (pathOf(a) < pathOf(b) ? -1 : 1));
+        return {
+          rule: `${rule} ${paths.map(pathOf).join(' → ')}`,
+          file: rule === 'cycles' ? paths[0] : file,
+          ...declarationIn(file, texts.get(file), name),
+        };
+      }),
+    ),
+  );
+}
+
+/** What the record of knip holds more than before, less the declarations that moved. */
+function addedToRecord(before, after, { before: old, after: now, renamed }, pairs) {
+  const added = addedFindings(
+    recordedFindings(before, old, (path) => renamed.get(path) ?? path),
+    recordedFindings(after, now),
+    pairs,
+    renamed,
+  ).map(({ rule: key, file }) => {
+    const end = key.indexOf(' ');
+    return { rule: key.slice(0, end), file, name: key.slice(end + 1) };
+  });
   return [...Map.groupBy(added, ({ rule, file }) => `${rule}\n${file}`).values()].map((group) => ({
     rule: group[0].rule,
     file: group[0].file,
@@ -132,7 +140,7 @@ export async function checkChange(root, commit, clones = []) {
     ...addedFindings(before, after, pairs, change.renamed),
     ...writtenClones(clones, change.added, pairs),
     // Nothing to compare with in the change that starts the record.
-    ...(record ? addedToRecord(record, readJson(root, knipRecord), change.renamed) : []),
+    ...(record ? addedToRecord(record, readJson(root, knipRecord), change, pairs) : []),
   ];
   return { worse: found.filter((entry) => !allowed(entry)), exceptions: added, wrong };
 }

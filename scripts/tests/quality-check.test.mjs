@@ -8,7 +8,7 @@ import { fileURLToPath, URL } from 'node:url';
 import { ESLint } from 'eslint';
 import { changeReport } from '../quality/change-report.mjs';
 import { findingsOf } from '../quality/change.mjs';
-import { addedToRecord, checkChange, newExceptions, writtenClones } from '../quality/check.mjs';
+import { checkChange, newExceptions, writtenClones } from '../quality/check.mjs';
 
 const here = fileURLToPath(new URL('../..', import.meta.url));
 const calls = (count, name = 'step') =>
@@ -215,21 +215,108 @@ test('an exception is complete, holds for one file and rule, and only in the cha
   assert.deepEqual(newExceptions([], wrong), { added: [], wrong });
 });
 
-test('the record of knip gains nothing but what moved, once for each name', () => {
-  const record = (suppressions) => ({ version: 1, suppressions });
-  const names = (...list) => ({ exports: Object.fromEntries(list.map((name) => [name, {}])) });
-  const cycle = (name) => ({ cycles: { [name]: {} } });
-  const before = record({ 'a.ts': names('x', 'y'), 'b.ts': cycle('b.ts → c.ts') });
-  const added = (suppressions, renamed) =>
-    addedToRecord(before, record(suppressions), renamed).map(({ file, by }) => `${file} +${by}`);
-  assert.deepEqual(added({ 'a.ts': names('x') }), []);
-  assert.deepEqual(added({ 'a.ts': names('y'), 'z.ts': names('x') }), []);
-  assert.deepEqual(added({ 'a.ts': names('x', 'y'), 'z.ts': names('x') }), ['z.ts +1']);
-  assert.deepEqual(added({ 'a.ts': names('p', 'q') }), ['a.ts +2']);
-  const renamed = new Map([['b.ts', 'z.ts']]);
-  assert.deepEqual(added({ 'c.ts': cycle('c.ts → z.ts') }, renamed), []);
-  assert.deepEqual(added({ 'c.ts': cycle('c.ts → z.ts') }), ['c.ts +1']);
-  assert.equal(addedToRecord(before, undefined).length, 0);
+const recordFile = '.knip-suppressions.json';
+/** The record of knip: file → rule → names. */
+const knipRecord = (byFile) => {
+  const named = (names) => Object.fromEntries(names.map((name) => [name, {}]));
+  const suppressions = Object.fromEntries(
+    Object.entries(byFile).map(([file, byRule]) => [
+      file,
+      Object.fromEntries(Object.entries(byRule).map(([rule, names]) => [rule, named(names)])),
+    ]),
+  );
+  return JSON.stringify({ version: 1, suppressions });
+};
+
+test('an unused name in another file is no increase only where its code moved there', async (t) => {
+  const [a, b, c] = ['a', 'b', 'c'].map((name) => `packages/a/src/${name}.ts`);
+  const helper = (step, count = 8) => long('helper', count).replaceAll('helper(', `${step}(`);
+  const types = (field) =>
+    `export interface Kept {\n  ${field}One: string;\n  ${field}Two: string;\n}\n`;
+  const { edit, worse } = repository(t, {
+    [a]: `export const a = 1;\n${long('helper', 8)}${types('kept')}`,
+    [b]: 'export const b = 1;\n',
+    [recordFile]: knipRecord({ [a]: { exports: ['helper'], types: ['Kept'] } }),
+  });
+  assert.deepEqual(await worse(), []);
+
+  // Another declaration of the name, while the old one goes away.
+  edit({
+    [a]: `export const a = 1;\n${types('kept')}`,
+    [b]: `export const b = 1;\n${helper('other')}`,
+    [recordFile]: knipRecord({ [a]: { types: ['Kept'] }, [b]: { exports: ['helper'] } }),
+  });
+  assert.deepEqual(await worse(), [`exports +1 ${b}`]);
+
+  // The declarations themselves, and then a second one of the name.
+  const moved = `export const b = 1;\n${long('helper', 8)}${types('kept')}`;
+  const both = { exports: ['helper'], types: ['Kept'] };
+  edit({ [a]: 'export const a = 1;\n', [b]: moved, [recordFile]: knipRecord({ [b]: both }) });
+  assert.deepEqual(await worse(), []);
+  edit({
+    [c]: helper('other'),
+    [recordFile]: knipRecord({ [b]: both, [c]: { exports: ['helper'] } }),
+  });
+  assert.deepEqual(await worse(), [`exports +1 ${c}`]);
+
+  // Only the code beside it moved.
+  edit({
+    [a]: `export const a = 1;\n${types('kept')}`,
+    [b]: `export const b = 1;\n${long('helper', 8).replace('helper()', 'used()')}${helper('other')}`,
+    [c]: null,
+    [recordFile]: knipRecord({ [a]: { types: ['Kept'] }, [b]: { exports: ['helper'] } }),
+  });
+  assert.deepEqual(await worse(), [`exports +1 ${b}`]);
+});
+
+test('a name without a declaration to compare is an increase in another file', async (t) => {
+  const [a, b] = ['packages/a/package.json', 'packages/b/package.json'];
+  const manifest = (...names) =>
+    JSON.stringify({ dependencies: Object.fromEntries(names.map((name) => [name, '1'])) }, null, 2);
+  const list = (...names) => `export { ${names.join(', ')} } from './x';\n`;
+  const [c, d] = ['packages/a/src/c.ts', 'packages/a/src/d.ts'];
+  const { edit, worse } = repository(t, {
+    [a]: manifest('x', 'y', 'z'),
+    [b]: manifest('y', 'z'),
+    [c]: list('one', 'two'),
+    [d]: list('three'),
+    [recordFile]: knipRecord({ [a]: { dependencies: ['x'] }, [c]: { exports: ['one'] } }),
+  });
+  edit({
+    [a]: manifest('y', 'z'),
+    [b]: manifest('x', 'y', 'z'),
+    [c]: list('two'),
+    [d]: list('one', 'three'),
+    [recordFile]: knipRecord({ [b]: { dependencies: ['x'] }, [d]: { exports: ['one'] } }),
+  });
+  assert.deepEqual(await worse(), [`dependencies +1 ${b}`, `exports +1 ${d}`]);
+});
+
+test('another name in the same file, a file and a cycle: only a new path is the same one', async (t) => {
+  const [a, b, c] = ['a', 'b', 'c'].map((name) => `packages/a/src/${name}.ts`);
+  const { git, edit, worse } = repository(t, {
+    [a]: `${long('one', 8)}${long('two', 8)}`,
+    [b]: long('three', 8),
+    [recordFile]: knipRecord({
+      [a]: { exports: ['one'], cycles: [`${a} → ${b}`] },
+      [b]: { files: [b] },
+    }),
+  });
+  edit({ [recordFile]: knipRecord({ [a]: { exports: ['two'] } }) });
+  assert.deepEqual(await worse(), [`exports +1 ${a}`]);
+
+  const z = 'packages/a/src/0.ts';
+  git('mv', b, z);
+  const renamed = { [z]: { files: [z], cycles: [`${z} → ${a}`] } };
+  edit({ [recordFile]: knipRecord({ [a]: { exports: ['one'] }, ...renamed }) });
+  assert.deepEqual(await worse(), []);
+  edit({
+    [recordFile]: knipRecord({
+      [z]: { ...renamed[z], cycles: [`${z} → ${a}`, `${z} → ${c}`] },
+      [c]: { files: [c] },
+    }),
+  });
+  assert.deepEqual(await worse(), [`cycles +1 ${z}`, `files +1 ${c}`]);
 });
 
 test('a clone counts where the change wrote more than half of a side', () => {

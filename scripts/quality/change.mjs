@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ESLint } from 'eslint';
+import ts from 'typescript';
 import tseslint from 'typescript-eslint';
 import { code, longestFile, qualityRules } from './rules.mjs';
 
@@ -106,4 +107,18 @@ export async function findingsOf(root, texts, rules = qualityRules) {
     }
   }
   return findings;
+}
+
+/** The lines of the declaration of `name` in a file; none for a name that is only passed on. */
+export function declarationIn(file, text, name) {
+  if (text === undefined || !isLinted(file) || file.endsWith('.py')) return undefined;
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const found = source.statements.find((statement) =>
+    (statement.declarationList?.declarations ?? [statement]).some(
+      (declaration) => declaration.name?.getText(source) === name,
+    ),
+  );
+  if (!found) return undefined;
+  const lineAt = (position) => source.getLineAndCharacterOfPosition(position).line + 1;
+  return { line: lineAt(found.getStart(source)), endLine: lineAt(found.end) };
 }
