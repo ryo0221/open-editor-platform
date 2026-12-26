@@ -22,9 +22,12 @@ import {
 import { evaluateCad } from '@editor-platform/cad-kernel-occt';
 import { cadKernelBuild as build } from '../../scripts/cad-kernel/build.mjs';
 
-const [root, file, sequence, subset] = process.argv.slice(2);
+const [root, file, sequence, subset, divisions = '4'] = process.argv.slice(2);
+const steps = Number(divisions);
+if (!Number.isSafeInteger(steps) || steps < 1 || steps > 100)
+  throw Error('Expected 1–100 intervals per transition');
 if (!root || !file || !sequence)
-  throw Error('root assembly.json form1,form2,... [part1,part2,...]');
+  throw Error('root assembly.json form1,form2,... [part1,part2,...] [intervals]');
 const base = realpathSync(root);
 function read(name) {
   const path = realpathSync(resolve(base, name));
@@ -137,8 +140,8 @@ function candidates(poses) {
     }
   return pairs;
 }
-for (let i = 0; i <= motion.steps.length * 4; i++) {
-  const state = motionStateAt(doc, motion, i * 250);
+for (let i = 0; i <= motion.steps.length * steps; i++) {
+  const state = motionStateAt(doc, motion, (i * 1000) / steps);
   if (!state) throw Error('Stale form');
   const result = checkCadInterference({
     doc,

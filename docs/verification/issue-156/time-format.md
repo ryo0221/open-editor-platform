@@ -149,6 +149,8 @@ FFmpeg/ffprobe 7.1.5、mkvtoolnix 92.0、libopus 1.5.2。
 |ファイル容量|PASS|5462件、上限1000000 bytes。Git を起動できる環境で再実行|
 |広域単体|FAIL|C1 追加前 1475/1547。CAD Core 19、Video Metadata 52、Playground 素材 Host の4 GiB 試験1件で時間切れ。main での同条件比較は NOT RUN。個別成功で置換しない|
 |共通ツール|FAIL|237/238。親と同じ simulation の step-series-store.ts で artifact-core 宣言漏れ。ファイル制限は変更なし|
+|本番ビルド|PASS|npm run build の終了コード0。Playground、React UI、Artifact Host、Animation Host。分割サイズと three-mesh-bvh の再エクスポート警告あり。tsc 開始後に C1 を追加したため、C1 の型は別途対象検査した。Vite は C1 追加後に開始|
+|Animation E2E|PASS|animation-2d の native roundtrip。desktop、mobile の2件。マスク、motion、入れ子時間、graph、複数キーの編集を確認|
 |CAD Motion E2E|PASS|既存 #18 のカメラ付き動画出力。CAD_OCCT_DIST は work/cad-kernel。原本は変更しない|
 |モバイル E2E|PASS|collaboration-mobile の既存共同編集・出力。Video 専用の操作認定には使わない|
 
@@ -156,6 +158,8 @@ FFmpeg/ffprobe 7.1.5、mkvtoolnix 92.0、libopus 1.5.2。
 サーバー（5173、4180）に絞り、既存のテストファイル、Playwright 設定の端末・
 制限時間・console 監視を維持した。初回の Video 共同編集は確認待ちで45秒の
 時間切れ。失敗画像は空白。単独再試験でも同じ位置で FAIL。事前起動した開発サーバーで confirmed r0 の画面は確認できたが、同じ E2E は時間切れ。
+本番プレビュー（4173、4180）に切り替えた追加試験も FAIL。ライブラリーが
+表示され「デモを始める」は表示されなかった。開発限定の導線は有効化していない。
 
 ```sh
 npm run typecheck
@@ -165,9 +169,13 @@ npm run test:tooling
 npm test -- packages/video-core/src/time.test.ts packages/video-core/src/film-json.test.ts packages/video-core/src/v4/migration.test.ts
 npm test -- packages/video-metadata/host-animation packages/video-core
 npm test -- packages/video-core packages/video-metadata packages/animation-core packages/editor-host/src/asset-port apps/playground/src/film-asset-port packages/cad-core
-npm run build
+NODE_OPTIONS=--max-old-space-size=8192 npm run build
+E2E_SUITE=animation-2d npm run test:e2e -- -g "2D authoring keeps mask" --workers=1
 CAD_OCCT_DIST="$PWD/work/cad-kernel" npm run test:e2e -- --workers=1 -g 'independent Video participants|#18 a form-to-form|mobile collaboration reference'
 ```
 
 NOT RUN 製品の音声付き出力、オフライン再起動、権限失効、素材の再リンク。
 実験から通常画面への登録なし。性能・Actions は停止を維持する。
+
+追加の単独 Video 共同編集試験は自動承認の時間切れで BLOCKED。
+実行済みの FAIL を置き換えない。性能計測と CI dispatch は実施していない。
