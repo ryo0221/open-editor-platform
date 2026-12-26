@@ -1,11 +1,33 @@
 import { useState, useRef } from 'react';
 import {
+  currentConfigurationValues,
   configurationReviewBytes,
+  type CadJointValues,
   reviewConfigurations,
   type ConfigurationReview,
 } from '@editor-platform/cad-core';
 import type { CadSnapshot } from './controller';
 import type { CadAssembly } from './assembly';
+
+function jointValues(values?: CadJointValues) {
+  if (!values) return '未指定';
+  return Object.entries(values)
+    .map(([axis, value]) => {
+      if ('literalRad' in value)
+        return (
+          axis +
+          ' ' +
+          Number(((value.literalRad * 180) / Math.PI).toFixed(6)) +
+          '° (' +
+          value.literalRad +
+          ' rad)'
+        );
+      if ('literalMm' in value) return axis + ' ' + value.literalMm + ' mm';
+      if ('parameterId' in value) return axis + ' ' + value.parameterId;
+      return axis + ' ' + JSON.stringify(value);
+    })
+    .join(' / ');
+}
 
 export function FormReview({
   assembly,
@@ -51,6 +73,9 @@ export function FormReview({
   const row = review?.rows.find((r) => r.id === id);
   const stale = review && review.hash !== snapshot.contentHash;
   const candidate = row?.candidate;
+  const baseline =
+    row?.current?.values ??
+    (row && !stale ? currentConfigurationValues(snapshot.content) : undefined);
   return (
     <details className="cad-form cad-form-review">
       <summary>姿勢ファイルと比較</summary>
@@ -106,8 +131,8 @@ export function FormReview({
               {row.changes.map((key) => (
                 <details key={key}>
                   <summary>{key}</summary>
-                  <p>組立 {JSON.stringify(row.current?.values[key] ?? null)}</p>
-                  <p>候補 {JSON.stringify(row.incoming?.values[key])}</p>
+                  <p>組立 {jointValues(baseline?.[key])}</p>
+                  <p>候補 {jointValues(row.incoming?.values[key])}</p>
                 </details>
               ))}
               {candidate && (
@@ -116,7 +141,7 @@ export function FormReview({
                     <summary>引き継ぐ関節 {row.inherited.length} 件</summary>
                     {row.inherited.map((key) => (
                       <p key={key}>
-                        {key} {JSON.stringify(candidate.values[key])}
+                        {key} {jointValues(candidate.values[key])}
                       </p>
                     ))}
                   </details>

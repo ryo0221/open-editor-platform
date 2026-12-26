@@ -74,6 +74,7 @@ describe('MR3 interference jobs (TS-1709)', () => {
     const here = new CadInterferenceJobs(() => {
       throw new Error('no worker');
     });
+    await expect(here.run(request(), true)).rejects.toThrow('interference-worker-failed');
     expect((await here.run(request())).status).toBe('ok');
     // A worker stand-in that runs the request as the worker script does.
     const fake = {

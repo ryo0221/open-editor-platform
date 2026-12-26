@@ -5877,6 +5877,7 @@ test('CAD form comparison only adds an explicitly confirmed copy', async ({ page
   const adopt=forms.getByRole('button',{name:'別姿勢として採用'});
   await expect(adopt).toBeDisabled();
   await forms.getByText('j-elbow',{exact:true}).click();
+  await expect(forms.getByText(/候補 angle .*0.2 rad/)).toBeVisible();
   await forms.getByRole('checkbox').check();
   await forms.screenshot({path:info.outputPath('configuration-review.png')});
   await adopt.click();
@@ -5892,4 +5893,12 @@ test('CAD form comparison only adds an explicitly confirmed copy', async ({ page
   await page.reload();
   await ready(page);
   await expect(forms.getByTestId('cad-form')).toHaveCount(3);
+  await expect(page.getByTestId('cad-parts-progress')).toHaveCount(0);
+  const motions=page.getByTestId('cad-motions');
+  await motions.getByRole('button',{name:'New motion'}).click();
+  await motions.getByText('補間中の干渉').click();
+  await motions.getByRole('button',{name:'5 時点を検査'}).click();
+  await expect(motions.getByText(/5 時点 ・ 所見/)).toBeVisible();
+  await motions.getByLabel('区間の分割数').selectOption('1');
+  await expect(motions.getByText(/5 時点 ・ 所見/)).toHaveCount(0);
 });

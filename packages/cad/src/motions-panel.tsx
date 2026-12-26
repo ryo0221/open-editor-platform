@@ -22,6 +22,7 @@ import { browserVideoEncoding, encodeMp4, videoSizes } from '@editor-platform/ch
 import { useEditorInput } from '@editor-platform/editor-ui';
 import type { CadAssembly } from './assembly';
 import type { CadSnapshot } from './controller';
+import { MotionInspection } from './motion-inspection';
 import type { CadViewport } from './viewport';
 
 const fps = 30;
@@ -428,6 +429,16 @@ export function MotionsSection({
               {seconds(Math.min(timeMs, total))} / {seconds(total)}
             </output>
           </div>
+          <MotionInspection
+            assembly={assembly}
+            doc={doc}
+            draft={draft}
+            disabled={!!recording || draftStale || !joints || !!partsLeft}
+            seek={(ms) => {
+              setPlaying(false);
+              setTimeMs(ms);
+            }}
+          />
           <div className="cad-row">
             <button
               type="button"

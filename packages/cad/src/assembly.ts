@@ -2644,9 +2644,10 @@ export class CadAssembly {
       /** MR7: each mount's joint in effect then (the document's own where left out). */
       mounts?: Record<string, string>;
     }[],
-  ): Promise<{ content: CadDocument; report: CadSweepReport } | { error: string }> {
-    const r = await this.runInterference({ samples });
-    return 'error' in r ? r : { content: r.content, report: r.report as CadSweepReport };
+    signal?: AbortSignal,
+  ): Promise<{ content: CadDocument; report: CadSweepReport; coarse: boolean } | { error: string }> {
+    const r = await this.runInterference({ samples }, signal);
+    return 'error' in r ? r : { content: r.content, report: r.report as CadSweepReport, coarse: r.coarse };
   }
   /**
    * CR7c: the MR5 check at each of `steps` values of one joint value through its limits (both
@@ -2693,7 +2694,8 @@ export class CadAssembly {
   }
   private async runInterference(
     target: Pick<CadInterferenceRequest, 'form' | 'samples' | 'clearance' | 'coverage'>,
-  ): Promise<{ content: CadDocument; report: CadInterferenceJobReport } | { error: string }> {
+    signal?: AbortSignal,
+  ): Promise<{ content: CadDocument; report: CadInterferenceJobReport; coarse: boolean } | { error: string }> {
     const { controller } = this.options;
     const s = controller.getSnapshot();
     const evaluated = s.evaluation?.status === 'ok' ? s.evaluation : undefined;
@@ -2730,19 +2732,29 @@ export class CadAssembly {
       if (found) meshes[hash] = plain(found);
     }
     const own = s.meshes?.current && !s.meshes.preview ? plain(s.meshes.meshes) : undefined;
-    this.interferenceJobs ??= new CadInterferenceJobs(this.options.interferenceWorker);
+    if (signal?.aborted) return { error: 'interference-cancelled' };
+    // An abortable sweep owns its worker. Stopping it must not cancel other inspections.
+    const jobs = signal
+      ? new CadInterferenceJobs(this.options.interferenceWorker)
+      : (this.interferenceJobs ??= new CadInterferenceJobs(this.options.interferenceWorker));
+    const cancel = () => jobs.dispose();
+    signal?.addEventListener('abort', cancel, { once: true });
     try {
-      const report = await this.interferenceJobs.run({
+      const report = await jobs.run({
         doc: content,
         parts,
         meshes,
         ...(own?.length ? { ownMeshes: own } : {}),
         joints: evaluated.assembly?.joints ?? {},
         ...target,
-      });
-      return { content, report };
+      }, !!signal);
+      const coarse = [...Object.values(meshes),own ?? []].some(list => list.some(mesh=>mesh.lod === 'coarse'));
+      return { content, report, coarse };
     } catch (e) {
       return { error: e instanceof Error ? e.message : String(e) };
+    } finally {
+      signal?.removeEventListener('abort', cancel);
+      if (signal) jobs.dispose();
     }
   }
   /** MR3: an explicit allowance for a pair, whole or near a joint (one edit). */
