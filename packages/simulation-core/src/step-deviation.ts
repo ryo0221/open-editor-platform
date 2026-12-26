@@ -56,6 +56,15 @@ export interface StepDeviation extends DeviationRequest {
     upperExactMm: string;
     upperMm: number;
   };
+  /** Geometric cover only; never substitutes for the directed transfer contract. */
+  trimCover?: Record<
+    StepDirection,
+    DirectedDeviation['lowerWitness'] & { lowerExactMm: string }
+  > & {
+    upperMm: number;
+    upperExactMm: string;
+    pairs: [number, number, string][];
+  };
   localPairs?: [number, number][];
   boundaries?: Record<
     Side,
@@ -155,6 +164,48 @@ export function readStepDeviation(data: unknown, expected: DeviationRequest): St
       tight ||= cmp === 0n;
     }
     requireValue(tight);
+  }
+  if (r.trimCover !== undefined) {
+    const cover = r.trimCover;
+    const { pairs, upperMm, upperExactMm } = cover;
+    const upper = parseRatio(upperExactMm);
+    requireValue(
+      !r.sectionBound &&
+        !r.forward &&
+        !r.reverse &&
+        !r.regions &&
+        r.status === 'held' &&
+        Array.isArray(pairs) &&
+        pairs.length > 0 &&
+        pairs.length <= 32 &&
+        pairs.every((p) => Array.isArray(p) && p.length === 3) &&
+        Number.isFinite(upperMm) &&
+        binary64(upper, 'upper') === upperMm,
+    );
+    for (const side of [0, 1] as const)
+      partition(
+        pairs.length,
+        pairs.map((p) => p[side]),
+      );
+    let tight = false;
+    for (const [, , bound] of pairs) {
+      const u = parseRatio(bound);
+      requireValue(u.n >= 0n && compareRatios(u, upper) <= 0n);
+      tight ||= compareRatios(u, upper) === 0n;
+    }
+    requireValue(tight);
+    for (const k of ['forward', 'reverse'] as const) {
+      const w = cover[k],
+        lo = parseRatio(w.lowerExactMm);
+      requireValue(
+        lo.n >= 0n &&
+          compareRatios(lo, upper) <= 0n &&
+          id(w.face) &&
+          w.face <= pairs.length &&
+          w.pointExactMm.length === 3,
+      );
+      w.pointExactMm.forEach(displayRatio);
+    }
   }
   if (r.localPairs !== undefined)
     requireValue(
@@ -281,6 +332,7 @@ export function designDeviationEvidence(r: StepDeviation) {
     reason: r.reason,
     regions: r.regions,
     sectionBound: r.sectionBound,
+    trimCover: r.trimCover,
     toleranceMm: r.toleranceMm,
     accuracyMm: r.accuracyMm,
     changes: [r.forward, r.reverse].flatMap((v) =>

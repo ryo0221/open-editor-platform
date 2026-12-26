@@ -227,6 +227,12 @@ def assess(before, after, *, protected=(), display=False, **options):
                 and f.geomType() == g.geomType()
                 and proven_face_pairs(f, g)
             ]
+            if not bound:
+                from trim_cover import cover
+
+                enclosure = cover(left, right)
+                if enclosure:
+                    result["trimCover"] = enclosure
             if protected and bound:
                 try:
                     details = section_protection(

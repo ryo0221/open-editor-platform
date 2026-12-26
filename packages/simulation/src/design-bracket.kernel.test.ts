@@ -207,7 +207,19 @@ describe.skipIf(!available)('the bracket example on the kernel (#305)', () => {
         );
         expect(evidence.localPairs?.some(([face]) => face === 5)).toBe(false);
       }
-      if (t !== 4) expect(evidence.sectionBound).toBeUndefined();
+      if (t !== 4) {
+        expect(evidence.sectionBound).toBeUndefined();
+        expect(evidence.trimCover?.pairs).toHaveLength(15);
+        expect(evidence.trimCover?.upperMm).toBeCloseTo(4.070714214271425, 10);
+        for (const k of ['forward', 'reverse'] as const)
+          expect(evidence.trimCover?.[k].lowerExactMm).toBe('2');
+        expect(() =>
+          readStepDeviation(
+            { ...evidence, trimCover: { ...evidence.trimCover, upperExactMm: '1', upperMm: 1 } },
+            request,
+          ),
+        ).toThrow();
+      }
       const design = designDeviationEvidence(evidence);
       expect(design.sectionBound).toEqual(evidence.sectionBound);
       expect(design.status).toBe('held');
