@@ -24,6 +24,7 @@ export type Samples = {
   classes?: ResultClass[];
   range?: [number, number];
   front?: number[][][];
+  lineClass?: number;
 };
 export function historySource(
   g: Geometry,
@@ -81,7 +82,7 @@ export function pointSource(s: Samples, r: number) {
     for (let j = 0; j <= n; j++)
       add(
         a.map((x, i) => x + ((b[i] - x) * j) / n),
-        8,
+        s.lineClass ?? 8,
         r * 0.65,
       );
   }

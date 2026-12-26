@@ -97,7 +97,7 @@ def read(path):
     return shape, domains
 
 
-def assess(before, after, *, protected=(), **options):
+def assess(before, after, *, protected=(), display=False, **options):
     payloads = {"before": Path(before).read_bytes(), "after": Path(after).read_bytes()}
     if any(type(i) is not int or i < 1 for i in protected) or len(
         set(protected)
@@ -157,4 +157,8 @@ def assess(before, after, *, protected=(), **options):
                 if data["status"] == "within"
                 else "tolerance exceeded"
             )
+    if display:
+        from step_preview import preview
+
+        result["preview"] = {"before": preview(a), "after": preview(b)}
     return {**result, **data, "regions": policy}

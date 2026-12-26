@@ -72,7 +72,7 @@ describe.runIf(process.env.CAD_CONTROL_PYTHON)('STEP evidence across tracks B/C/
     const r = reports.split;
     expect(() => reanalysisDeviation(r, r.inputs.after, r.inputs.before)).toThrow();
     for (const change of [
-      { status: 'within' },
+      { status: 'within' as const },
       { reason: 'within tolerance' },
       { forward: undefined },
       { regions: r.regions },
