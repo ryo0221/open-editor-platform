@@ -260,6 +260,8 @@ export function addDesignGeneration(
     evaluations: [],
   };
   if (isDesignGenerationOutOfRange(record, generation)) throw Error('design-generation-range');
+  const reasonOf = (id: string) =>
+    input.reasons && Object.hasOwn(input.reasons, id) ? input.reasons[id]! : '';
   const from = parent?.values ?? record.variables.map((v) => v.initial);
   generation.changes = record.variables.flatMap((v, i) =>
     from[i] === input.values[i]
@@ -270,7 +272,7 @@ export function addDesignGeneration(
             from: from[i]!,
             to: input.values[i]!,
             unit: 'mm' as const,
-            reason: input.reasons?.[v.parameterId] ?? '',
+            reason: reasonOf(v.parameterId),
           },
         ],
   );

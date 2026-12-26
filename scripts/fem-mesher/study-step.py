@@ -11,6 +11,7 @@ import numpy as np
 import ngsolve as n
 from netgen.read_gmsh import ReadGmsh
 from step_placement import placement
+from load_cases import read_cases, traction as case_traction, usable_cpus
 from graded import check, digest
 from shell_clearance import shell_gap
 
@@ -25,6 +26,21 @@ AUDIT_CUBIC_TETS = 48000
 def require(ok, reason):
     if not ok:
         raise ValueError(reason)
+
+
+def has_cases(request):
+    return any(a.get("kind") == "cases" for a in request.get("actions", []))
+
+
+def threads(request):
+    """Two for load cases on a machine with room for them: the Host runs up to two solves."""
+    return 2 if has_cases(request) and usable_cpus() >= 4 else 1
+
+
+def parallel(request):
+    count = threads(request)
+    n.SetNumThreads(count)
+    return n.TaskManager() if count > 1 else contextlib.nullcontext()
 
 
 def vector(x):
@@ -185,6 +201,17 @@ def mesh_volume(m, solids, h, minimum, msh, smooth=False, budget=CUBIC_TETS):
     M.setOrder(2)
     M.optimize("HighOrder")
     g.write(str(msh))
+
+
+def settle(msh):
+    """Round the nodes to 1e-9 mm. Gmsh repeats a mesh only to about 1e-14 mm, and shapes
+    solved in separate requests are paired by the digest of the mesh they start from."""
+    lines = msh.read_text().splitlines()
+    start = lines.index("$Nodes") + 2
+    for i in range(start, start + int(lines[start - 1])):
+        tag, *xyz = lines[i].split()
+        lines[i] = " ".join([tag, *(repr(round(float(x), 9) + 0.0) for x in xyz)])
+    msh.write_text("\n".join(lines) + "\n")
 
 
 def run(request, root, audit=False):
@@ -506,6 +533,8 @@ def run(request, root, audit=False):
 
         samples = sample()
     g.finalize()
+    if has_cases(request):
+        settle(msh)
     original = digest(msh)
     def trial(limit, base_volume=None, shear=False, balance=False):
         path = root / f"trial-{limit}.msh"
@@ -564,6 +593,16 @@ def run(request, root, audit=False):
             )
         return result
 
+    if "moved" in request:
+        # One node-moved shape on its own, so that each solve of a long stage stays short.
+        moved = request["moved"]
+        balance = moved.get("balanced") is True
+        require(audit and joint is None and not request.get("compare"), "moved shape request")
+        base = n.Integrate(1, n.Mesh(ReadGmsh(str(msh))), order=6)
+        require(abs(base / volume - 1) < 0.001, "CAD volume mismatch")
+        return dict(
+            trial(moved["limit"], base, balance=balance), balanced=balance, shear=False
+        )
     ref = trial(0)
     if audit:
         ref["cadSamples"] = samples
@@ -677,6 +716,8 @@ def solve(
                 )
         spring.Assemble()
     F = n.LinearForm(space)
+    # Load cases are right-hand sides of one system. Without them there is one, unnamed.
+    cases = {}
     rotation, origin = placement(request)
     mapping = []
     for a, ids in groups:
@@ -700,56 +741,41 @@ def solve(
             traction = n.CF(tuple((rotation.T @ vector(a["value"])) / area))
         elif kind == "pressure":
             traction = -float(a["value"]) * n.specialcf.normal(3)
+        elif kind == "cases":
+            require(
+                not cases and len(groups) == 2 and collar is None and seam_points is None,
+                "one loaded action required",
+            )
+            for key, (force, moment) in read_cases(a).items():
+                cases[key] = n.LinearForm(space)
+                cases[key] += (
+                    n.InnerProduct(
+                        case_traction(
+                            (n.x, n.y, n.z),
+                            lambda f: n.Integrate(
+                                f, mesh, definedon=mesh.Boundaries(reg), order=8
+                            ),
+                            rotation.T @ force,
+                            rotation.T @ moment,
+                        ),
+                        v,
+                    )
+                    * n.ds(reg, bonus_intorder=2)
+                )
+            continue
         else:
             raise ValueError("unsupported action")
         F += n.InnerProduct(traction, v) * n.ds(reg)
     pre = n.Preconditioner(K, "bddc")
-    K.Assemble()
-    F.Assemble()
-    field = n.GridFunction(space)
+    with parallel(request):
+        K.Assemble()
     inv = n.CGSolver(
         K.mat,
         pre.mat,
         tol=min(1e-11, request["tolerance"]),
         maxiter=min(10000, request["iterations"]),
     )
-    field.vec.data = inv * F.vec
-    R = F.vec.CreateVector()
-    R.data = K.mat * field.vec - F.vec
     free = np.array(list(space.FreeDofs()), dtype=bool)
-    res = np.linalg.norm(R.FV().NumPy()[free]) / n.Norm(F.vec)
-    require(res <= min(1e-8, request["tolerance"]), "residual")
-    if collar is not None:
-        R.data = -1 * (spring.mat * field.vec)
-    applied = []
-    reaction = []
-    test = n.GridFunction(space)
-    for axis in range(3):
-        test.Set(n.CF(tuple(int(i == axis) for i in range(3))))
-        applied.append(n.InnerProduct(test.vec, F.vec))
-        reaction.append(n.InnerProduct(test.vec, R))
-    require(
-        np.linalg.norm(np.add(applied, reaction))
-        < 1e-6 * max(1, np.linalg.norm(applied)),
-        "equilibrium",
-    )
-    moments = []
-    for field_test in [(0, -n.z, n.y), (n.z, 0, -n.x), (-n.y, n.x, 0)]:
-        test.Set(n.CF(field_test))
-        moments.append([n.InnerProduct(test.vec, vec) for vec in (F.vec, R)])
-    moments = rotation @ np.asarray(moments)
-    applied = rotation @ applied
-    reaction = rotation @ reaction
-    require(
-        np.linalg.norm(moments.sum(axis=1))
-        < 1e-6
-        * max(
-            1,
-            np.linalg.norm(applied) * np.linalg.norm(np.ptp(xyz, axis=0)),
-            np.linalg.norm(moments),
-        ),
-        "moment equilibrium",
-    )
     pts = [
         (i / degree, j / degree, k / degree)
         for i in range(degree+1)
@@ -762,111 +788,196 @@ def solve(
         pts.extend((i/2,j/2,k/2) for i in range(3) for j in range(3-i)
                    for k in range(3-i-j) if (i+j+k in (1,2) and max(i,j,k)==1))
     mp = mesh.MapToAllElements(n.IntegrationRule(pts, [1] * len(pts)), n.VOL)
-    stress = sigma(field)(mp).reshape(-1, 3, 3)
-    eig = np.linalg.eigvalsh(stress)
-    vm = np.sqrt(0.5 * np.sum((eig - np.roll(eig, 1, axis=1)) ** 2, axis=1))
-    disp = np.linalg.norm(field(mp).reshape(-1, 3), axis=1).max()
     coords = n.CF((n.x, n.y, n.z))(mp).reshape(-1, 3)
-    interface_values = {}
-    if seam_points is not None:
-        from scipy.spatial import cKDTree
+    world = coords @ rotation.T + origin
 
-        owner = mesh.MaterialCF({f"body{i}": i for i in range(len(mats))})(mp).ravel()
-        require(len(owner) == len(vm), "owner sampling")
+    # Rigid motions read the resultants of every right-hand side.
+    rigid = []
+    for motion in (
+        *(tuple(int(i == axis) for i in range(3)) for axis in range(3)),
+        (0, -n.z, n.y),
+        (n.z, 0, -n.x),
+        (-n.y, n.x, 0),
+    ):
+        rigid.append(n.GridFunction(space))
+        rigid[-1].Set(n.CF(motion))
 
-        def extrema(mask):
-            require(mask.any(), "missing material samples")
-            return dict(
-                vm=float(vm[mask].max()),
-                principal=float(eig[mask, 2].max()),
-                minimum=float(eig[mask, 0].min()),
-            )
-
-        interface = np.zeros(len(vm), dtype=bool)
-        peaks = []
-        tree = cKDTree(coords)
-        from interface_resultants import integrate
-        for points, normals, sides, topology_data in seam_points:
-            matched = tree.query_ball_point(points, 1e-7)
-            require(all(len(ids) >= 2 for ids in matched), "interface sampling")
-            on = np.concatenate(matched)
-            normal = np.repeat(normals, [len(ids) for ids in matched], axis=0)
-            require(
-                all(set(owner[ids]) == set(sides) for ids in matched),
-                "interface ownership",
-            )
-            traction = np.einsum("ijk,ik->ij", stress[on], normal)
-            normal_stress = np.sum(traction * normal, axis=1)
-            shear_stress = np.linalg.norm(
-                traction - normal_stress[:, None] * normal, axis=1
-            )
-            interface[on] = True
-            peaks.append(
-                dict(
-                    resultant=integrate(
-                        field, sigma, mp, owner, points, normals, sides,
-                        topology_data, matched, rotation,
-                    ),
-                    vm=float(vm[on].max()),
-                    principal=float(eig[on, 2].max()),
-                    normalMPa=float(normal_stress.max()),
-                    shearMPa=float(shear_stress.max()),
-                    normalPoint=(
-                        rotation @ coords[on[normal_stress.argmax()]] + origin
-                    ).tolist(),
-                    shearPoint=(
-                        rotation @ coords[on[shear_stress.argmax()]] + origin
-                    ).tolist(),
-                )
-            )
-        interface_values = dict(
-            domains=[
-                dict(bulk=extrema(owner == i), seam=extrema((owner == i) & interface))
-                for i in range(len(mats))
-            ],
-            peaks=peaks,
-            **{k: max(p[k] for p in peaks) for k in ("vm", "principal")},
+    def respond(F, display):
+        """Solve one right-hand side, check it and read its peaks."""
+        field = n.GridFunction(space)
+        with parallel(request):
+            field.vec.data = inv * F.vec
+        iterations = inv.GetSteps()
+        R = F.vec.CreateVector()
+        R.data = K.mat * field.vec - F.vec
+        res = np.linalg.norm(R.FV().NumPy()[free]) / n.Norm(F.vec)
+        require(res <= min(1e-8, request["tolerance"]), "residual")
+        if collar is not None:
+            R.data = -1 * (spring.mat * field.vec)
+        applied = []
+        reaction = []
+        for shift in rigid[:3]:
+            applied.append(n.InnerProduct(shift.vec, F.vec))
+            reaction.append(n.InnerProduct(shift.vec, R))
+        require(
+            np.linalg.norm(np.add(applied, reaction))
+            < 1e-6 * max(1, np.linalg.norm(applied)),
+            "equilibrium",
         )
-    presentation = {}
-    if request.get("displaySurface") is True and seam_points is None:
-        from display_surface import surface
+        moments = [[n.InnerProduct(turn.vec, vec) for vec in (F.vec, R)] for turn in rigid[3:]]
+        moments = rotation @ np.asarray(moments)
+        applied = rotation @ applied
+        reaction = rotation @ reaction
+        require(
+            np.linalg.norm(moments.sum(axis=1))
+            < 1e-6
+            * max(
+                1,
+                np.linalg.norm(applied) * np.linalg.norm(np.ptp(xyz, axis=0)),
+                np.linalg.norm(moments),
+            ),
+            "moment equilibrium",
+        )
+        stress = sigma(field)(mp).reshape(-1, 3, 3)
+        eig = np.linalg.eigvalsh(stress)
+        vm = np.sqrt(0.5 * np.sum((eig - np.roll(eig, 1, axis=1)) ** 2, axis=1))
+        disp = np.linalg.norm(field(mp).reshape(-1, 3), axis=1).max()
+        interface_values = {}
+        if seam_points is not None:
+            from scipy.spatial import cKDTree
 
-        if degree == 2:
-            shown = (pts, coords, field(mp).reshape(-1, 3), vm, eig[:, 2])
-        else:
-            # The skin has linear corners and edge midpoints. Sample the cubic
-            # field there; the reported peaks keep their own, denser points.
-            skin_pts = [
-                (i / 2, j / 2, k / 2)
-                for i in range(3) for j in range(3 - i) for k in range(3 - i - j)
+            owner = mesh.MaterialCF({f"body{i}": i for i in range(len(mats))})(mp).ravel()
+            require(len(owner) == len(vm), "owner sampling")
+
+            def extrema(mask):
+                require(mask.any(), "missing material samples")
+                return dict(
+                    vm=float(vm[mask].max()),
+                    principal=float(eig[mask, 2].max()),
+                    minimum=float(eig[mask, 0].min()),
+                )
+
+            interface = np.zeros(len(vm), dtype=bool)
+            peaks = []
+            tree = cKDTree(coords)
+            from interface_resultants import integrate
+            for points, normals, sides, topology_data in seam_points:
+                matched = tree.query_ball_point(points, 1e-7)
+                require(all(len(ids) >= 2 for ids in matched), "interface sampling")
+                on = np.concatenate(matched)
+                normal = np.repeat(normals, [len(ids) for ids in matched], axis=0)
+                require(
+                    all(set(owner[ids]) == set(sides) for ids in matched),
+                    "interface ownership",
+                )
+                traction = np.einsum("ijk,ik->ij", stress[on], normal)
+                normal_stress = np.sum(traction * normal, axis=1)
+                shear_stress = np.linalg.norm(
+                    traction - normal_stress[:, None] * normal, axis=1
+                )
+                interface[on] = True
+                peaks.append(
+                    dict(
+                        resultant=integrate(
+                            field, sigma, mp, owner, points, normals, sides,
+                            topology_data, matched, rotation,
+                        ),
+                        vm=float(vm[on].max()),
+                        principal=float(eig[on, 2].max()),
+                        normalMPa=float(normal_stress.max()),
+                        shearMPa=float(shear_stress.max()),
+                        normalPoint=(
+                            rotation @ coords[on[normal_stress.argmax()]] + origin
+                        ).tolist(),
+                        shearPoint=(
+                            rotation @ coords[on[shear_stress.argmax()]] + origin
+                        ).tolist(),
+                    )
+                )
+            interface_values = dict(
+                domains=[
+                    dict(bulk=extrema(owner == i), seam=extrema((owner == i) & interface))
+                    for i in range(len(mats))
+                ],
+                peaks=peaks,
+                **{k: max(p[k] for p in peaks) for k in ("vm", "principal")},
+            )
+        presentation = {}
+        if display and seam_points is None:
+            from display_surface import surface
+
+            if degree == 2:
+                shown = (pts, coords, field(mp).reshape(-1, 3), vm, eig[:, 2])
+            else:
+                # The skin has linear corners and edge midpoints. Sample the cubic
+                # field there; the reported peaks keep their own, denser points.
+                skin_pts = [
+                    (i / 2, j / 2, k / 2)
+                    for i in range(3) for j in range(3 - i) for k in range(3 - i - j)
+                ]
+                at = mesh.MapToAllElements(
+                    n.IntegrationRule(skin_pts, [1] * len(skin_pts)), n.VOL
+                )
+                tensor = sigma(field)(at).reshape(-1, 3, 3)
+                main = np.linalg.eigvalsh(tensor)
+                shown = (
+                    skin_pts,
+                    n.CF((n.x, n.y, n.z))(at).reshape(-1, 3),
+                    field(at).reshape(-1, 3),
+                    np.sqrt(0.5 * np.sum((main - np.roll(main, 1, axis=1)) ** 2, axis=1)),
+                    main[:, 2],
+                )
+            skin = surface(mesh, *shown)
+            if skin is not None:
+                for key in ("nodes", "displacement"):
+                    points = np.asarray(skin[key]).reshape(-1, 3) @ rotation.T
+                    if key == "nodes":
+                        points += origin
+                    skin[key] = points.ravel().tolist()
+                presentation["surface"] = skin
+        amount = np.linalg.norm(field(mp).reshape(-1, 3), axis=1)
+        peak = world[vm.argmax()]
+        local = world.reshape(-1, len(pts), 3)[vm.argmax() // len(pts)]
+        radius = np.linalg.norm(local - peak, axis=1).max()
+        return dict(
+            **presentation,
+            **(dict(interfaceValues=interface_values) if seam_points is not None else {}),
+            applied=applied.tolist(),
+            reaction=reaction.tolist(),
+            appliedMoment=(moments[:, 0] + np.cross(origin, applied)).tolist(),
+            reactionMoment=(moments[:, 1] + np.cross(origin, reaction)).tolist(),
+            displacementPoint=world[amount.argmax()].tolist(),
+            residual=res,
+            iterations=iterations,
+            trace=[
+                *peak,
+                radius,
+                eig.max(),
+                eig.min(),
+                amount[vm.argmax()],
+            ],
+            principalPoint=world[eig[:, 2].argmax()].tolist(),
+            vm=vm.max(),
+            disp=disp,
+        )
+
+    shown = request.get("displaySurface") is True
+    if cases:
+        wanted = request.get("displayCase", next(iter(cases)))
+        require(wanted in cases, "unknown display case")
+        for form in cases.values():
+            form.Assemble()
+        answers = dict(
+            cases=[
+                dict(id=key, **respond(form, shown and key == wanted))
+                for key, form in cases.items()
             ]
-            at = mesh.MapToAllElements(
-                n.IntegrationRule(skin_pts, [1] * len(skin_pts)), n.VOL
-            )
-            tensor = sigma(field)(at).reshape(-1, 3, 3)
-            main = np.linalg.eigvalsh(tensor)
-            shown = (
-                skin_pts,
-                n.CF((n.x, n.y, n.z))(at).reshape(-1, 3),
-                field(at).reshape(-1, 3),
-                np.sqrt(0.5 * np.sum((main - np.roll(main, 1, axis=1)) ** 2, axis=1)),
-                main[:, 2],
-            )
-        skin = surface(mesh, *shown)
-        if skin is not None:
-            for key in ("nodes", "displacement"):
-                points = np.asarray(skin[key]).reshape(-1, 3) @ rotation.T
-                if key == "nodes":
-                    points += origin
-                skin[key] = points.ravel().tolist()
-            presentation["surface"] = skin
-    coords = coords @ rotation.T + origin
-    peak = coords[vm.argmax()]
-    local = coords.reshape(-1, len(pts), 3)[vm.argmax() // len(pts)]
-    radius = np.linalg.norm(local - peak, axis=1).max()
+        )
+    else:
+        F.Assemble()
+        answers = respond(F, shown)
     return dict(
-        **presentation,
-        **(dict(interfaceValues=interface_values) if seam_points is not None else {}),
+        **answers,
         displacementOrder=degree,
         collar=collar,
         collarSpans=request.get("collarSpans") if collar is not None else None,
@@ -881,24 +992,6 @@ def solve(
         volume=measured,
         cadVolume=volume,
         mapping=mapping,
-        applied=applied.tolist(),
-        reaction=reaction.tolist(),
-        appliedMoment=(moments[:, 0] + np.cross(origin, applied)).tolist(),
-        reactionMoment=(moments[:, 1] + np.cross(origin, reaction)).tolist(),
-        displacementPoint=coords[
-            np.linalg.norm(field(mp).reshape(-1, 3), axis=1).argmax()
-        ].tolist(),
-        residual=res,
-        trace=[
-            *peak,
-            radius,
-            eig.max(),
-            eig.min(),
-            np.linalg.norm(field(mp).reshape(-1, 3)[vm.argmax()]),
-        ],
-        principalPoint=coords[eig[:, 2].argmax()].tolist(),
-        vm=vm.max(),
-        disp=disp,
         solver=n.__version__,
         mesher=g.__version__,
     )

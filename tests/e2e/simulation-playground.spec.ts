@@ -1,3 +1,5 @@
+import { verifyWallAssessment } from './wall-assessment';
+import { offsetStep } from './wall-phase';
 import { verifyStepSeries } from './step-series';
 import { viewportPixels } from './viewport-pixels';
 import { inspectWorkspace } from './analysis-workspace';
@@ -8368,58 +8370,33 @@ test('a base CAD with an imported body is run and shown from the bytes the Host 
 });
 
 for (const [name, lower, upper] of [
+  ['offset', 0, 0],
   ['saddle0', 1.5999, 1.61],
   ['saddle1', 0.64, 0.7],
+  ['affine293', 0.25, 0.25001],
+  ['curved293', 0.25, 0.25001],
+  ['high293', 1.99, 2.01],
+  ['warp293', 1.99, 2.01],
+  ['diagonal293', 1.99, 2.01],
+  ['parabola293', 1.98, 2.01],
+  ['shift293', 1.99, 2.01],
+  ['splitB293', 0.19999, 0.2],
+  ['placement293', 0.2, 0.20001],
+  ['split293', 0.62499, 0.62501],
+  ['maxDegree293', 1.99, 2.01],
 ] as const) {
   test('trimmed wall assessment ' + name, async ({ page }) => {
-    const dir = process.env.CAD_TRIM_WALL_DIR;
+    const dir = name.endsWith('293')
+      ? process.env.CAD_AFFINE_WALL_DIR
+      : process.env.CAD_TRIM_WALL_DIR;
     test.skip(!dir, 'Saddle STEP fixtures required');
     test.setTimeout(600000);
-    const { writeFile } = await import('node:fs/promises');
-    await openRoundedStudy(page, dir!, name);
+    const sourceDir = name === 'offset' ? await offsetStep(dir!, test.info()) : dir!;
+    await openRoundedStudy(page, sourceDir, name);
     const empty = await nativeArtifact(page);
     const { doc } = optimizationFixture();
     doc.source = (empty.draft.content as SimulationDocument).source;
     const surface = await saveEndStudy(page, doc, empty);
-    await surface.getByText('現在の条件で独立再メッシュ・安全率', { exact: true }).click();
-    const summary = surface.getByText('STEPの最小肉厚', { exact: true });
-    await summary.click();
-    const view = summary.locator('..');
-    for (const value of [lower, upper]) {
-      await view.getByLabel('必要肉厚 (mm)').fill(String(value));
-      await expect(view.getByText('肉厚検査JSON')).toHaveCount(0);
-      await view.getByText('STEPを送信して肉厚を検査').click();
-      await expect(view.getByText('肉厚検査完了')).toBeVisible();
-      const url = await view.getByText('肉厚検査JSON').getAttribute('href');
-      const data = JSON.parse(decodeURIComponent(url!.split(',')[1]!));
-      await writeFile(test.info().outputPath(name + '-' + value + '.json'), JSON.stringify(data));
-      await view.screenshot({ path: test.info().outputPath(name + '-' + value + '.png') });
-      await view.getByText('肉厚保証域を3Dで確認').click();
-      const wall = page.getByRole('dialog', { name: '肉厚検査' });
-      await expect(wall).toContainText(value === lower ? '○ 条件付き保証域' : '× 肉厚不足の標本');
-      await expect(wall.locator('canvas')).toBeVisible();
-      await expect
-        .poll(async () => (await viewportPixels(wall.locator('canvas'))).count)
-        .toBeGreaterThan(50);
-      await page.screenshot({
-        path: test.info().outputPath(value === lower ? 'certified.png' : 'thin.png'),
-      });
-      await page.keyboard.press('Escape');
-      await expect(wall).toHaveCount(0);
-      if (value === lower) {
-        expect(data.status).toBe('conditional');
-        expect(data.proof.guardedTrimJoins).toBeGreaterThan(0);
-        expect(data.proof.trimJoinGuardUv).toBe(1e-10);
-        await expect(view).toContainText('トリム端点の接続 ' + data.proof.guardedTrimJoins + ' 件');
-        expect(data.proof.status).toBe('certified');
-        expect(data.proof.conditionalOnOcctSide).toBe(false);
-        expect(data.unresolved).toEqual([]);
-        expect(data.conditionalLowerMm).toBe(lower);
-      } else {
-        expect(data.status).toBe('thin-sample');
-        expect(data.measuredUpperMm).toBeLessThan(upper);
-        expect(data.conditionalLowerMm).toBeNull();
-      }
-    }
+    await verifyWallAssessment(page, surface, dir!, name, lower, upper);
   });
 }
