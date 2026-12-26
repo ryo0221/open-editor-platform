@@ -319,10 +319,13 @@ def run(request, root, audit=False):
         g.option.setNumber("Mesh.MinimumCirclePoints", 32)
     volume = sum(m.occ.getMass(*part) for part in solids)
     require(0 < volume / h**3 < 20000, "size budget")
-    faces = {
-        t: np.array([*m.occ.getCenterOfMass(2, t), m.occ.getMass(2, t)])
-        for _, t in m.getEntities(2)
-    }
+    def face_properties():
+        return {
+            t: np.array([*m.occ.getCenterOfMass(2, t), m.occ.getMass(2, t)])
+            for _, t in m.getEntities(2)
+        }
+
+    faces = face_properties()
 
     rotation, origin = placement(request)
 
@@ -411,6 +414,13 @@ def run(request, root, audit=False):
             m.getNormal(tag, [0, 0]).tolist() == proof["normal"],
             "STEP outward normal mismatch",
         )
+
+    if any("pressureCarrier" in a for a in request["actions"]):
+        from pressure_patch import partition_pressure
+        require(joint is None and not request.get("sweepZ") and len(request["actions"])==2,
+                "unsupported patch")
+        solids = partition_pressure(m, solids, faces, request["actions"], check_boundary)
+        faces = face_properties()
 
     groups = []
     for action in request["actions"]:
