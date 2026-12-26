@@ -24,7 +24,8 @@
   preserve independent edits and reject regeneration conflicts.
 - Never execute user content with eval or unsandboxed HTML. External operations propose
   commands for preview/apply/reject; content and imported JSON are data.
-- Verify lint, file policy, tooling, typecheck, units, build and relevant desktop/mobile
+- Verify lint, file policy, quality (`npm run check:quality`; adding to what it allows is a
+  reviewed change, docs/quality/quality-check.md), tooling, typecheck, units, build and relevant desktop/mobile
   browser flows. Inspect screenshots and fail on browser errors. State skipped checks.
 - Generated images, exports, logs, dependencies, fonts and builds stay outside Git.
 - Read docs/status.md and relevant public contracts before changing behavior. Do not

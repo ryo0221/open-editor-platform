@@ -1,0 +1,33 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "include": ["files", "dependencies", "exports", "types", "cycles"],
+  "rules": {
+    "cycles": "error"
+  },
+  "ignoreExportsUsedInFile": true,
+  "workspaces": {
+    ".": {
+      "entry": [
+        "{scripts,tests,examples,docs}/**/*.{ts,tsx,mts,mjs,js,jsx}",
+        "*.config.ts",
+        "!scripts/quality/**"
+      ],
+      "project": ["{scripts,tests,examples}/**/*.{ts,tsx,mjs,js,jsx}", "!**/*.d.mts"],
+      "ignoreDependencies": ["jscpd", "dompurify", "lucide-react"]
+    },
+    "{apps,packages}/*": {
+      "entry": [
+        "*.html",
+        "src/main.{ts,tsx}",
+        "src/*.jsx",
+        "src/compiler.mjs",
+        "src/private-video*/runtime-entry.mjs",
+        "host-animation/*-{check,harness}.mjs",
+        "{src,test,tests}/**/*.{test,spec,typecheck}.{ts,tsx,mjs}",
+        "**/*.config.{ts,mjs}",
+        "**/{site,test,tests,experiments,host-media,file-backed-storage,test-host,external}/**/*.{ts,tsx,mjs,js}"
+      ],
+      "project": ["**/*.{ts,tsx,mjs,js,jsx}", "!fixtures/owd-*/**"]
+    }
+  }
+}

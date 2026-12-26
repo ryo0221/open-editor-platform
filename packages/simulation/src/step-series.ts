@@ -26,7 +26,7 @@ import {
   stepLoadCases,
   type LoadCase,
 } from './load-cases';
-import { errorMeasures, measureOf, type StepBoundary } from './step-errors';
+import { errorMeasures, measureOf, separateErrors, type StepBoundary } from './step-errors';
 import type { ResultSource } from './results';
 import type { RunLevel, StudyRun } from './run';
 import { studyFrame } from './study-frame';
@@ -644,4 +644,55 @@ export async function solveStepSeries(
     });
   }
   return { reference: { hash: reference.made.hash, rows: reference.rows }, variants };
+}
+
+/** Mechanical assessment of a single independently meshed shape. A distance
+ * between STEP sets does not certify a pointwise sensitivity experiment. */
+export function assessPairRows(
+  doc: SimulationDocument,
+  id: string,
+  hash: string,
+  rows: StepRow[],
+  values: Allowables,
+) {
+  const { copy, study } = seriesDocument(doc, id);
+  if (
+    rows.length !== stepSeriesGrid.length ||
+    new Set(rows.map((r) => r.mesh)).size !== rows.length
+  )
+    throw Error('独立メッシュ不足');
+  const run = toRun(copy, study, hash, rows);
+  const assessment = evaluate(copy, study, run, values, undefined, {});
+  return {
+    run,
+    result: summary(assessment),
+    tolerance: Math.min(study.convergence.tolerance, 0.02),
+  };
+}
+
+/** D's observed mesh ranges are not a bound on the local stress error.
+ * Never invent a moved-node series or promote a Hausdorff distance to a
+ * material point correspondence. */
+export function comparePairRows(
+  before: ReturnType<typeof assessPairRows>,
+  after: ReturnType<typeof assessPairRows>,
+) {
+  if (before.run.studyId !== after.run.studyId || before.tolerance !== after.tolerance)
+    throw Error('解析条件不一致');
+  const errors = separateErrors(before.run, after.run, undefined, before.tolerance);
+  const unsettled = [before, after].some((s) => s.result.holds.length > 0);
+  const exceeded = errorMeasures.some((m) => errors[m].verdict === 'exceeded');
+  return {
+    errors,
+    tolerance: before.tolerance,
+    observed: unsettled
+      ? '未収束・評価保留'
+      : exceeded
+        ? '許容差超過'
+        : errorMeasures.every((m) => errors[m].verdict === 'within')
+          ? '観測幅内'
+          : '判定保留',
+    adoption: '判定保留',
+    reason: '局所応力・変位の境界誤差上界が未保証',
+  };
 }

@@ -15,7 +15,7 @@ from surface_deviation import Rectangle, compare
 from deviation_spline import Spline, spline
 
 
-def rectangle(face, index):
+def outer_rectangle(face, index):
     if face.geomType() != "PLANE" or not face.isValid():
         raise ValueError("unsupported surface")
     outer = face.outerWire()
@@ -53,19 +53,50 @@ def rectangle(face, index):
             cursor = hi
         if cursor != end:
             raise ValueError("incomplete perimeter")
+    return rect
+
+
+def rectangle(face, index):
+    rect = outer_rectangle(face, index)
     if len(face.Wires()) == 1:
         return rect
     holes = face.innerWires()
     if len(holes) != 1 or len(holes[0].Edges()) != 1:
         raise ValueError("unsupported trims")
-    edge = holes[0].Edges()[0]
+    return Rectangle(index, rect.box, circular_trim(holes[0], rect))
+
+
+def circular_trim(wire, rect):
+    if len(wire.Edges()) != 1:
+        raise ValueError("split circle")
+    edge = wire.Edges()[0]
     if edge.geomType() != "CIRCLE" or not edge.IsClosed():
         raise ValueError("expected full circle")
     circle = edge._geomAdaptor().Circle()
     if any(circle.Axis().Direction().Coord()[i] != 0 for i in rect.axes):
         raise ValueError("tilted circle")
-    return Rectangle(
-        index, box, (tuple(map(Q, circle.Location().Coord())), Q(circle.Radius()))
+    return tuple(map(Q, circle.Location().Coord())), Q(circle.Radius())
+
+
+def planar_boundary(face, index):
+    """The floating signature only locates a candidate. Check all loops separately."""
+    rect = outer_rectangle(face, index)
+    circles = []
+    for wire in face.innerWires():
+        c, r = circular_trim(wire, rect)
+        Rectangle(index, rect.box, (c, r))
+        if any(
+            sum((a - b) ** 2 for a, b in zip(c, d)) <= (r + q) ** 2 for d, q in circles
+        ):
+            raise ValueError("overlapping holes")
+        circles.append((c, r))
+    return dict(
+        signature=[*face.Center().toTuple(), face.Area()],
+        normal=face.normalAt().toTuple(),
+        edges=sorted(
+            sorted(v.toTuple() for v in e.Vertices()) for e in face.outerWire().Edges()
+        ),
+        circles=sorted([*map(float, c), float(r)] for c, r in circles),
     )
 
 
@@ -90,13 +121,22 @@ def check_weights(model):
             raise ValueError(f"invalid STEP weight at entity {i}")
 
 
-def read(path):
+def read_shape(path):
     reader = transfer_step(path, audit=check_weights)
     shapes = [cq.Shape.cast(reader.Shape(i)) for i in range(1, reader.NbShapes() + 1)]
     shape = cq.Compound.makeCompound(shapes)
     faces = shape.Faces()
     if not faces or not shape.isValid():
         raise ValueError("invalid face set")
+    return shape
+
+
+def read(path):
+    return reconstruct(read_shape(path))
+
+
+def reconstruct(shape):
+    faces = shape.Faces()
     domains = []
     for i, face in enumerate(faces, 1):
         try:
@@ -151,12 +191,12 @@ def assess(before, after, *, protected=(), display=False, **options):
         requestedProtection=sorted(protected),
     )
     with TemporaryDirectory() as directory:
-        models = []
+        shapes = []
         for side, data in payloads.items():
             tmp = Path(directory) / (side + ".step")
             tmp.write_bytes(data)
             try:
-                models.append(read(tmp))
+                shapes.append(read_shape(tmp))
             except (
                 ValueError,
                 RuntimeError,
@@ -165,6 +205,62 @@ def assess(before, after, *, protected=(), display=False, **options):
                 ArithmeticError,
             ) as error:
                 return dict(result, reason=str(error), side=side)
+    try:
+        models = []
+        for side, shape in zip(("before", "after"), shapes, strict=True):
+            models.append(reconstruct(shape))
+    except (ValueError, RuntimeError, TypeError, IndexError, ArithmeticError) as error:
+        # Local pairs alone never authorize transfer.
+        result.update(reason=str(error), side=side)
+        left, right = (shape.Faces() for shape in shapes)
+        if len(left) * len(right) <= 1024:
+            from section_bound import section_bound
+
+            bound = section_bound(*shapes)
+            if bound:
+                result["sectionBound"] = bound
+            result["localPairs"] = [
+                [i, j]
+                for i, f in enumerate(left, 1)
+                for j, g in enumerate(right, 1)
+                if f.geomType() in ("PLANE", "CYLINDER")
+                and f.geomType() == g.geomType()
+                and proven_face_pairs(f, g)
+            ]
+            if not bound:
+                from trim_cover import cover
+
+                enclosure = cover(left, right)
+                if enclosure:
+                    result["trimCover"] = enclosure
+            if protected and bound:
+                try:
+                    details = section_protection(
+                        shapes,
+                        bound,
+                        protected,
+                        result["localPairs"],
+                        Q(options["tolerance_mm"]),
+                    )
+                except (
+                    ValueError,
+                    KeyError,
+                    RuntimeError,
+                    IndexError,
+                    ArithmeticError,
+                    TypeError,
+                ):
+                    return result
+                if display:
+                    from step_preview import preview
+
+                    details["preview"] = dict(
+                        before=preview(shapes[0]), after=preview(shapes[1])
+                    )
+                # The directed contract replaces the upper-only diagnostic.
+                del result["localPairs"], result["sectionBound"]
+                result.update(details)
+        return result
     (a, x), (b, y) = models
     result["splineDomains"] = [
         [face.audit() for face in faces if isinstance(face, Spline)] for faces in (x, y)
@@ -197,3 +293,58 @@ def assess(before, after, *, protected=(), display=False, **options):
 
         result["preview"] = {"before": preview(a), "after": preview(b)}
     return {**result, **data, "regions": policy}
+
+
+def section_protection(shapes, bound, protected, exact, tolerance):
+    from section_bound import tight_direction, require
+
+    src, dst = (s.Faces() for s in shapes)
+    require(
+        all(
+            len(s.Solids()) == 1 and len(s.Solids()[0].Faces()) == len(s.Faces())
+            for s in shapes
+        )
+    )
+    pairs = dict(bound["pairs"])
+    before, after = {}, {}
+    matches = []
+    for i in sorted(protected):
+        j = pairs[i]
+        require([i, j] in exact and sum(x == i or y == j for x, y in exact) == 1)
+        for faces, index, out in ((src, i, before), (dst, j, after)):
+            f = faces[index - 1]
+            proof = planar_boundary(f, index)
+            k = next(k for k, n in enumerate(proof["normal"]) if abs(n) == 1)
+            z = f.Vertices()[0].toTuple()[k]
+            # Reject other coplanar candidates, including split ownership.
+            require(
+                sum(
+                    g.geomType() == "PLANE"
+                    and all(v.toTuple()[k] == z for v in g.Vertices())
+                    for g in faces
+                )
+                == 1
+            )
+            out[index] = proof
+        require(before[i] == after[j])
+        matches.append(dict(before=[i], after=[j], kind="same", reason=None))
+    regions = dict(
+        faceCounts=[len(src), len(dst)],
+        matches=matches,
+        verified=True,
+        protectedBefore=sorted(before),
+        allowedBefore=sorted(set(pairs) - before.keys()),
+        allowedAfter=sorted(set(pairs.values()) - after.keys()),
+    )
+    within = Q(bound["upperExactMm"]) <= tolerance
+    status = "within" if within else "exceeds"
+    return dict(
+        forward=tight_direction(src, dst, bound, "forward"),
+        reverse=tight_direction(dst, src, bound, "reverse"),
+        regions=regions,
+        boundaries=dict(before=before, after=after),
+        status=status,
+        geometryStatus=status,
+        domain="reconstructed axial sections and circular trims (mm)",
+        reason="within tolerance" if within else "tolerance exceeded",
+    )

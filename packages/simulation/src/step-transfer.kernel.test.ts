@@ -1,8 +1,9 @@
+import { rotateVector } from '@editor-platform/cad-core';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import { it, expect } from 'vitest';
-import { stepTransfer } from './step-transfer';
+import { editorTransfer, stepTransfer } from './step-transfer';
 import { stepStageSettings, stepSeriesGrid } from './step-series';
 import { writeFileSync } from 'node:fs';
 import type { LoadCase } from './load-cases';
@@ -37,7 +38,7 @@ for (const [name, tip, before, after] of [
       );
       const cache = fakeCache();
       const storage = () => resultStore(stepSeriesStoreOptions, cache.open);
-      const { report, bytes } = JSON.parse(
+      const { report, bytes, merge } = JSON.parse(
         execFileSync(
           process.env.CAD_CONTROL_PYTHON!,
           [
@@ -50,7 +51,7 @@ with tempfile.TemporaryDirectory() as folder:
  d=Path(folder)
  fixtures(d)
  p=[d/("${name}"+s+".step") for s in ("","After")]
- print(json.dumps(dict(report=assess(*p,protected=[1,${tip}],tolerance_mm="1",accuracy_mm="0.001",budget=100),bytes=[base64.b64encode(q.read_bytes()).decode() for q in p])))
+ print(json.dumps(dict(merge=assess(*p[::-1],protected=[1,4,6,10],tolerance_mm="1",accuracy_mm="0.001",budget=100) if "${name}"=="prism" else None,report=assess(*p,protected=[1,${tip}],tolerance_mm="1",accuracy_mm="0.001",budget=100),bytes=[base64.b64encode(q.read_bytes()).decode() for q in p])))
 `,
           ],
           { cwd, encoding: 'utf8' },
@@ -65,8 +66,104 @@ with tempfile.TemporaryDirectory() as folder:
         edits: [{ id: 'body', before: [...before], after: [...after] }],
       };
       const fixed = { kind: 'fixed', dofs: 'xyz', id: 'base', faces: [1] } as const;
-      const load = { id: 'tip', kind: 'cases' as const, faces: [tip], cases: loads };
-      const plan = stepTransfer(report, policy, fixed, load);
+      const pose = { rotation: [0.2, -0.4, 0.4, 0.8] as const, translation: [4, -6, 3] };
+      const load = {
+        id: 'tip',
+        kind: 'cases' as const,
+        faces: [tip],
+        cases: loads.map((c) => ({
+          ...c,
+          force: rotateVector([...pose.rotation], [...c.force]),
+          moment: rotateVector([...pose.rotation], [...c.moment]),
+        })),
+      };
+      const plan = stepTransfer(report, policy, fixed, load, pose);
+      if (merge) {
+        const merged = {
+          ...policy,
+          inputs: merge.inputs,
+          requestedProtection: [1, 4, 6, 10],
+          edits: [{ id: 'reverse', before: [...after], after: [...before] }],
+        };
+        const parts = (second: number) =>
+          editorTransfer(merge, merged, {
+            placement: { rotation: [0, 0, 0, 1], translation: [0, 0, 0] },
+            material: {
+              id: 'm',
+              name: 'm',
+              model: 'linear-elastic-isotropic',
+              youngsModulus: 210000,
+              poissonsRatio: 0,
+              density: 7.85e-9,
+            },
+            actions: [1, 4, 6, 10].map((i) => {
+              const faces = [merge.boundaries.before[i].signature];
+              const id = 'face-' + i;
+              return i < 6
+                ? { id, kind: 'fixed' as const, value: null, faces }
+                : { id, kind: 'pressure' as const, value: i === 6 ? 2 : second, faces };
+            }),
+          });
+        expect(parts(2).cases[0]!.force[0]).toBe(-96);
+        expect(() => parts(3)).toThrow('異なる条件');
+        const support = { ...fixed, faces: [1, 4] };
+        const flip = { rotation: [1, 0, 0, 0], translation: [0, 8, 6] };
+        const full = { id: 'pressure', kind: 'pressure' as const, pressure: 2, faces: [6, 10] };
+        const rotated = stepTransfer(merge, merged, support, full, undefined, flip);
+        expect(() =>
+          stepTransfer(merge, merged, support, full, undefined, {
+            ...flip,
+            translation: [0, 8, 7],
+          }),
+        ).toThrow('placement');
+        const partial = stepTransfer(merge, merged, support, {
+          kind: 'pressure',
+          pressure: 2,
+          id: 'p',
+          faces: [6],
+        });
+        for (const [stage, area] of [
+          [partial.stage('before'), 24],
+          [partial.stage('after'), 24],
+          [rotated.stage('after'), 48],
+        ] as const) {
+          const { hash, placement, actions } = stage;
+          const request = {
+            ...stepStageSettings(0),
+            hash,
+            placement,
+            actions,
+            material: {
+              model: 'linear-elastic-isotropic',
+              youngsModulus: 210000,
+              poissonsRatio: 0,
+              density: 7.85e-9,
+            },
+            bytes: bytes[stage.hash === merge.inputs.before ? 1 : 0],
+          };
+          const answer = JSON.parse(
+            execFileSync('python3', ['study-step.py'], {
+              cwd,
+              input: JSON.stringify(request),
+              encoding: 'utf8',
+            }),
+          );
+          const row = stage.check(answer, request.tolerance)[0]!;
+          expect(row.applied[0]).toBeCloseTo(-2 * area, 6);
+          expect(row.reaction[0]).toBeCloseTo(2 * area, 6);
+          expect(row.mapping[1]!.area).toBeCloseTo(area, 6);
+        }
+        expect(
+          stepTransfer(merge, merged, support, { ...load, faces: [6, 10] }).stage('after')
+            .actions[1]!.faces,
+        ).toEqual([[32, 4, 3, 48]]);
+        expect(() => stepTransfer(merge, merged, support, { ...load, faces: [6] })).toThrow(
+          'partial',
+        );
+        expect(() =>
+          stepTransfer(merge, merged, { ...fixed, faces: [1, 4, 6] }, { ...load, faces: [10] }),
+        ).toThrow('partial');
+      }
       expect(() => stepTransfer(report, policy, fixed, { ...load, faces: [1] })).toThrow();
       const pressure = stepTransfer(report, policy, fixed, {
         kind: 'pressure',
@@ -145,23 +242,37 @@ with tempfile.TemporaryDirectory() as folder:
               { ...policy, edits: [{ ...policy.edits[0]!, id: 'new-approval' }] },
               fixed,
               load,
+              pose,
             );
             expect(
               (await pairStage(revised, side, i, material, environment, miss, signal, storage()))
                 .reused,
             ).toBe(true);
-            expect(() => stepTransfer(report, { ...policy, edits: [] }, fixed, load)).toThrow();
-            const changedLoad = stepTransfer(report, policy, fixed, {
-              ...load,
-              cases: loads.slice(1),
-            });
+            expect(() =>
+              stepTransfer(report, { ...policy, edits: [] }, fixed, load, pose),
+            ).toThrow();
+            const changedLoad = stepTransfer(
+              report,
+              policy,
+              fixed,
+              {
+                ...load,
+                cases: load.cases.slice(1),
+              },
+              pose,
+            );
             const changedRoles = stepTransfer(
               report,
               policy,
               { ...fixed, faces: [tip] },
               { ...load, faces: [1] },
+              pose,
             );
-            for (const changed of [changedLoad, changedRoles]) {
+            for (const changed of [
+              changedLoad,
+              changedRoles,
+              stepTransfer(report, policy, fixed, load),
+            ]) {
               await expect(
                 pairStage(changed, side, i, material, environment, miss, signal, storage()),
               ).rejects.toThrow('cache miss');
@@ -215,9 +326,11 @@ with tempfile.TemporaryDirectory() as folder:
             ...stepStageSettings(i),
             hash: stage.hash,
             actions: stage.actions,
+            placement: stage.placement,
             material,
             bytes: bytes[side === 'before' ? 0 : 1],
           };
+          expect(rows.map((row) => row.asked)).toEqual(loads.map(() => true));
           const r = rows[0]!;
           expect(new Set(answer.mapping.flatMap((m) => m.faces)).size).toBe(
             name === 'prism' && side === 'after' ? 4 : 2,

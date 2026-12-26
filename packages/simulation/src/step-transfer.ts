@@ -1,6 +1,25 @@
+import { canonicalJson } from '@editor-platform/artifact-core';
+import { rotateVector } from '@editor-platform/cad-core';
+import type { SimulationRunner } from './run-panel';
 import { reviewStepChange, type ChangePolicy } from '@editor-platform/simulation-core';
 import { appliedAsAsked, casesOnFaces, caseRows, type LoadCase } from './load-cases';
 import { stepChecks, type StepAnswer } from './step-series';
+type Editor = ReturnType<NonNullable<SimulationRunner['stepConditions']>>;
+type Pose = Editor['placement'];
+const identity: Pose = { rotation: [0, 0, 0, 1], translation: [0, 0, 0] };
+function world(pose: Pose, point: readonly number[], direction = false) {
+  const { rotation: q, translation: t } = pose;
+  requireTransfer(
+    q.length === 4 &&
+      Math.abs(Math.hypot(...q) - 1) < 1e-7 &&
+      t.length === 3 &&
+      t.every(Number.isFinite),
+    'invalid placement',
+  );
+  const rotated = rotateVector([q[0]!, q[1]!, q[2]!, q[3]!], [point[0]!, point[1]!, point[2]!]);
+  return rotated.map((x, i) => (direction ? x : x + t[i]!));
+}
+const signature = (pose: Pose, v: number[]) => [...world(pose, v), v[3]!];
 
 function requireTransfer(ok: unknown, reason: string): asserts ok {
   if (!ok) throw Error(reason);
@@ -12,16 +31,80 @@ type Loading = Boundary &
 const same = (a: readonly number[], b: readonly number[]) =>
   a.length === b.length && a.every((v, i) => v === b[i]);
 
-/** Live OCCT evidence only. Initial support: identical local and world frames,
+/** Live OCCT evidence only. Common placement or an exact symmetry of the destination,
  * one fully fixed region and one uniformly loaded plane. */
-export function stepTransfer(data: unknown, policy: ChangePolicy, fixed: Fixed, load: Loading) {
+export function stepTransfer(
+  data: unknown,
+  policy: ChangePolicy,
+  fixed: Fixed,
+  load: Loading,
+  placement: Pose = identity,
+  destination: Pose = placement,
+) {
   requireTransfer(
     fixed.kind === 'fixed' &&
       fixed.dofs === 'xyz' &&
       (load.kind === 'cases' || load.kind === 'pressure'),
     'unsupported condition',
   );
-  const review = reviewStepChange(data, policy);
+  return transfer(reviewStepChange(data, policy), fixed, load, placement, destination);
+}
+function checkSymmetry(
+  review: ReturnType<typeof reviewStepChange>,
+  placement: Pose,
+  destination: Pose,
+) {
+  const { boundaries, regions } = review.evidence;
+  requireTransfer(regions && boundaries?.after, 'missing solid boundaries');
+  // Reuse the local proof only if the changed placement maps each oriented
+  // protected rectangle onto itself, and permutes each edit set internally.
+  // Integer half-turns and bounded integer vertices keep world() exact.
+  const integer = (v: number) => Number.isSafeInteger(v) && Math.abs(v) <= 1e9;
+  const faces = boundaries.after;
+  requireTransfer(
+    Object.keys(faces).length === regions.faceCounts[1] &&
+      [placement, destination].every(
+        (p) => p.rotation.every(Number.isInteger) && p.translation.every(integer),
+      ),
+    'unsupported relative placement',
+  );
+  const key = (pose: Pose, id: number) => {
+    const f = faces[id];
+    requireTransfer(
+      f &&
+        f.edges.length === 4 &&
+        f.edges.every(
+          (e) => e.length === 2 && e.every((p) => p.length === 3 && p.every(integer)),
+        ) &&
+        f.normal.length === 3 &&
+        f.normal.every(integer) &&
+        Math.hypot(...f.normal) === 1,
+      'unsupported placement boundary',
+    );
+    const edges = f.edges.map((e) => e.map((p) => canonicalJson(world(pose, p))).sort());
+    return canonicalJson([world(pose, f.normal, true), edges.map((e) => canonicalJson(e)).sort()]);
+  };
+  const groups = [
+    ...regions.matches.flatMap((m) => m.after.map((i) => [i])),
+    ...review.edits.map((e) => e.after),
+  ];
+  for (const group of groups) {
+    const keys = (p: Pose) => group.map((i) => key(p, i)).sort();
+    const original = keys(placement);
+    requireTransfer(
+      new Set(original).size === group.length &&
+        canonicalJson(original) === canonicalJson(keys(destination)),
+      'placement changes protected or permitted region',
+    );
+  }
+}
+function transfer(
+  review: ReturnType<typeof reviewStepChange>,
+  fixed: Fixed,
+  load: Loading,
+  placement: Pose,
+  destination: Pose = placement,
+) {
   requireTransfer(review.status === 'within', review.reason);
   const { regions, boundaries, inputs } = review.evidence;
   requireTransfer(regions && boundaries?.before && boundaries.after, 'missing solid boundaries');
@@ -40,12 +123,21 @@ export function stepTransfer(data: unknown, policy: ChangePolicy, fixed: Fixed, 
     );
     const matches = regions!.matches.filter((m) => m.before.some((i) => source.has(i)));
     const ids = matches.flatMap((m) => m.before);
+    const patch =
+      action === load &&
+      load.kind === 'pressure' &&
+      source.size === 1 &&
+      matches.length === 1 &&
+      matches[0]!.kind === 'merge' &&
+      ids.length > 1;
     requireTransfer(
-      ids.length === source.size && ids.every((i) => source.has(i)),
+      patch || (ids.length === source.size && ids.every((i) => source.has(i))),
       'partial or unprotected role',
     );
     function collect(side: 'before' | 'after') {
-      const faces = matches.flatMap((m) => m[side]).map((id) => boundaries![side]![id]);
+      const faces = (
+        patch && side === 'before' ? action.faces : matches.flatMap((m) => m[side])
+      ).map((id) => boundaries![side]![id]);
       requireTransfer(
         faces.every(
           (f) =>
@@ -75,17 +167,34 @@ export function stepTransfer(data: unknown, policy: ChangePolicy, fixed: Fixed, 
     }
     const before = collect('before'),
       after = collect('after');
+    if (patch) {
+      requireTransfer(
+        after.faces.length === 1 &&
+          before.area < after.area &&
+          same(before.normal, after.normal) &&
+          before.boundaries[0]!.edges.length === 4 &&
+          after.boundaries[0]!.edges.length === 4,
+        'unsupported pressure patch',
+      );
+      return { before, after: before, carrier: after.boundaries[0] };
+    }
     requireTransfer(
       same(before.normal, after.normal) &&
         before.area === after.area &&
         same(before.centroid, after.centroid),
       'normal, area or lever arm changed',
     );
-    return { before, after };
+    return { before, after, carrier: undefined };
   }
   const support = group(fixed),
     loaded = group(load);
-  const { area, normal, centroid } = loaded.before;
+  if (canonicalJson(destination) !== canonicalJson(placement)) {
+    requireTransfer(!loaded.carrier, 'unsupported relative placement');
+    checkSymmetry(review, placement, destination);
+  }
+  const { area } = loaded.before;
+  const normal = world(placement, loaded.before.normal, true);
+  const centroid = world(placement, loaded.before.centroid);
   const cases: readonly LoadCase[] =
     load.kind === 'pressure'
       ? [
@@ -116,15 +225,30 @@ export function stepTransfer(data: unknown, policy: ChangePolicy, fixed: Fixed, 
     review,
     cases,
     stage(side: 'before' | 'after') {
+      const pose = side === 'after' ? destination : placement;
       const a = support[side],
         b = loaded[side];
       const actions = [
-        { id: fixed.id, kind: 'fixed', faces: a.faces, boundaries: a.boundaries },
-        { ...casesOnFaces(load.id, b.faces, cases), boundaries: b.boundaries },
+        {
+          id: fixed.id,
+          kind: 'fixed',
+          faces: a.faces.map((f) => signature(pose, f)),
+          boundaries: a.boundaries,
+        },
+        {
+          ...casesOnFaces(
+            load.id,
+            b.faces.map((f) => signature(pose, f)),
+            cases,
+          ),
+          boundaries: b.boundaries,
+          ...(side === 'after' && loaded.carrier && { pressureCarrier: loaded.carrier }),
+        },
       ];
       const hash = inputs[side];
       return {
         hash,
+        placement: pose,
         actions,
         check(answer: StepAnswer, tolerance: number) {
           requireTransfer(
@@ -164,10 +288,88 @@ export function stepTransfer(data: unknown, policy: ChangePolicy, fixed: Fixed, 
                 .map((q) => q.name)
                 .join(','),
             );
-            return row;
+            const { trials: _trials, ...fields } = row;
+            return { ...fields, asked };
           });
         },
       };
     },
   };
+}
+
+/** Resolve the original BRep selectors only on the current STEP revision.
+ * No nearest-face fallback. The mesh adapter verifies every edge and normal. */
+export function editorTransfer(
+  data: unknown,
+  policy: ChangePolicy,
+  editor: Editor,
+  extra: readonly Editor[] = [],
+) {
+  const review = reviewStepChange(data, policy);
+  const { evidence } = review;
+  const faces = evidence.boundaries?.before;
+  requireTransfer(
+    faces && Object.keys(faces).length === evidence.regions?.faceCounts[0],
+    '未確認の変更前面があります',
+  );
+  function resolve(v: readonly number[]) {
+    const candidates = Object.entries(faces!).filter(([, f]) =>
+      same(signature(editor.placement, f.signature), v),
+    );
+    requireTransfer(candidates.length === 1, '面の対応を一意に特定できません');
+    return Number(candidates[0]![0]);
+  }
+  const fixed = editor.actions.filter((a) => a.kind === 'fixed');
+  const loads = editor.actions.filter((a) => a.kind !== 'fixed');
+  const load = loads[0];
+  const ids = editor.actions.map((a) => a.id);
+  requireTransfer(
+    new Set(ids).size === ids.length && editor.actions.every((a) => a.id && a.faces.length),
+    '条件IDまたは対象面が不正です',
+  );
+  requireTransfer(
+    fixed.length &&
+      load &&
+      (loads.length === 1 ||
+        (load.kind === 'pressure' &&
+          loads.every((a) => a.kind === 'pressure' && a.value === load.value))),
+    '異なる条件の統合はできません',
+  );
+  // All fixed actions are xyz. Uniform pressure is intensive, unlike total
+  // force. Verify the union, never silently spread a partial selection.
+  const groupId = (actions: Editor['actions']) =>
+    actions.length === 1 ? actions[0]!.id : canonicalJson(actions.map((a) => a.id).sort());
+  const target = { id: groupId(loads), faces: loads.flatMap((a) => a.faces.map(resolve)) };
+  const more = extra.map((other) => {
+    const support = other.actions.filter((a) => a.kind === 'fixed');
+    const [next] = other.actions.filter((a) => a.kind !== 'fixed');
+    requireTransfer(
+      fixed.length === 1 &&
+        other.actions.length === 2 &&
+        support.length === 1 &&
+        next?.kind === 'force' &&
+        load.kind === 'force' &&
+        canonicalJson([other.material, other.placement, support[0]!.faces, next.faces]) ===
+          canonicalJson([editor.material, editor.placement, fixed[0]!.faces, load.faces]),
+      '荷重ケースの材料・配置・固定面・面力領域が一致しません',
+    );
+    return { id: next.id, label: next.id, force: next.value, moment: [0, 0, 0] as const };
+  });
+  return transfer(
+    review,
+    {
+      kind: 'fixed',
+      dofs: 'xyz',
+      id: groupId(fixed),
+      faces: fixed.flatMap((a) => a.faces.map(resolve)),
+    },
+    load.kind === 'pressure'
+      ? { ...target, kind: 'pressure', pressure: load.value }
+      : {
+          ...target,
+          kind: 'cases',
+          cases: [{ id: load.id, label: load.id, force: load.value, moment: [0, 0, 0] }, ...more],
+        },
+    editor.placement,
+  );
 }

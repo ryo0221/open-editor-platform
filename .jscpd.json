@@ -1,0 +1,19 @@
+{
+  "path": ["packages", "apps", "scripts"],
+  "format": ["typescript", "tsx", "javascript", "jsx"],
+  "minTokens": 40,
+  "minLines": 1,
+  "maxLines": 100000,
+  "maxSize": "5mb",
+  "ignore": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/*.{test,spec}.*",
+    "**/tests/**",
+    "**/*fixture*",
+    "**/*fixture*/**",
+    "**/*example*",
+    "**/*.d.ts",
+    "**/experiments/**"
+  ]
+}

@@ -47,6 +47,25 @@ type Match = {
   reason: string | null;
 };
 export interface StepDeviation extends DeviationRequest {
+  /** Oriented geometric matches only. May be many-to-many, never proof of identity. */
+  /** Both directions on reconstructed trims only. No mechanical or identity claim. */
+  sectionBound?: {
+    axis: number;
+    knots: [string, string][];
+    pairs: [number, number][];
+    upperExactMm: string;
+    upperMm: number;
+  };
+  /** Geometric cover only; never substitutes for the directed transfer contract. */
+  trimCover?: Record<
+    StepDirection,
+    DirectedDeviation['lowerWitness'] & { lowerExactMm: string }
+  > & {
+    upperMm: number;
+    upperExactMm: string;
+    pairs: [number, number, string][];
+  };
+  localPairs?: [number, number][];
   boundaries?: Record<
     Side,
     Record<number, { signature: number[]; normal: number[]; edges: number[][][] }> | null
@@ -109,6 +128,94 @@ export function readStepDeviation(data: unknown, expected: DeviationRequest): St
       r.budgetPerDirection >= 0 &&
       r.budgetPerDirection === expected.budgetPerDirection,
   );
+  if (r.sectionBound !== undefined) {
+    const { axis, knots, pairs, upperExactMm, upperMm } = r.sectionBound;
+    requireValue(
+      r.status === 'held' &&
+        !r.forward &&
+        !r.reverse &&
+        !r.regions &&
+        [0, 1, 2].includes(axis) &&
+        Array.isArray(knots) &&
+        knots.length >= 2 &&
+        knots.length <= 128 &&
+        Array.isArray(pairs) &&
+        pairs.length > 0 &&
+        pairs.length <= 32 &&
+        pairs.every((p) => Array.isArray(p) && p.length === 2),
+    );
+    for (const side of [0, 1] as const)
+      partition(
+        pairs.length,
+        pairs.map((p) => p[side]),
+      );
+    const limit = parseRatio(upperExactMm);
+    requireValue(limit.n > 0n && Number.isFinite(upperMm) && binary64(limit, 'upper') === upperMm);
+    let tight = false;
+    for (const [i, knot] of knots.entries()) {
+      requireValue(Array.isArray(knot) && knot.length === 2);
+      const [a, b] = knot.map(parseRatio);
+      if (i)
+        for (const side of [0, 1] as const)
+          requireValue(compareRatios(parseRatio(knots[i - 1]![side]), parseRatio(knot[side])) < 0n);
+      const delta = compareRatios(a, b);
+      const cmp = compareRatios({ n: delta < 0n ? -delta : delta, d: a.d * b.d }, limit);
+      requireValue(cmp <= 0n);
+      tight ||= cmp === 0n;
+    }
+    requireValue(tight);
+  }
+  if (r.trimCover !== undefined) {
+    const cover = r.trimCover;
+    const { pairs, upperMm, upperExactMm } = cover;
+    const upper = parseRatio(upperExactMm);
+    requireValue(
+      !r.sectionBound &&
+        !r.forward &&
+        !r.reverse &&
+        !r.regions &&
+        r.status === 'held' &&
+        Array.isArray(pairs) &&
+        pairs.length > 0 &&
+        pairs.length <= 32 &&
+        pairs.every((p) => Array.isArray(p) && p.length === 3) &&
+        Number.isFinite(upperMm) &&
+        binary64(upper, 'upper') === upperMm,
+    );
+    for (const side of [0, 1] as const)
+      partition(
+        pairs.length,
+        pairs.map((p) => p[side]),
+      );
+    let tight = false;
+    for (const [, , bound] of pairs) {
+      const u = parseRatio(bound);
+      requireValue(u.n >= 0n && compareRatios(u, upper) <= 0n);
+      tight ||= compareRatios(u, upper) === 0n;
+    }
+    requireValue(tight);
+    for (const k of ['forward', 'reverse'] as const) {
+      const w = cover[k],
+        lo = parseRatio(w.lowerExactMm);
+      requireValue(
+        lo.n >= 0n &&
+          compareRatios(lo, upper) <= 0n &&
+          id(w.face) &&
+          w.face <= pairs.length &&
+          w.pointExactMm.length === 3,
+      );
+      w.pointExactMm.forEach(displayRatio);
+    }
+  }
+  if (r.localPairs !== undefined)
+    requireValue(
+      !r.forward &&
+        !r.reverse &&
+        !r.regions &&
+        Array.isArray(r.localPairs) &&
+        r.localPairs.length <= 1024 &&
+        r.localPairs.every((p) => Array.isArray(p) && p.length === 2 && p.every(id)),
+    );
   if (!r.forward || !r.reverse) {
     requireValue(!r.forward && !r.reverse && r.status === 'held' && !r.geometryStatus);
     return r;
@@ -224,6 +331,8 @@ export function designDeviationEvidence(r: StepDeviation) {
     status: r.status,
     reason: r.reason,
     regions: r.regions,
+    sectionBound: r.sectionBound,
+    trimCover: r.trimCover,
     toleranceMm: r.toleranceMm,
     accuracyMm: r.accuracyMm,
     changes: [r.forward, r.reverse].flatMap((v) =>

@@ -5,8 +5,8 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { packageArea } from './e2e/areas.mjs';
 
-// Package dependencies must not cross the core / office / engineering areas the wrong way.
-// See docs/kind-registry-design.md ("境界の確認").
+// Package dependencies must not cross the core / office / engineering areas the wrong way (see
+// docs/kind-registry-design.md, "境界の確認"), nor lead back to the package they start from.
 //
 //   node scripts/check-area-boundaries.mjs
 
@@ -28,26 +28,64 @@ export const knownCrossings = [
   'slide -> character', // the shared H.264 writer at character/video
 ];
 
+/** Packages that depend on each other today; #407 takes them apart. The list only shrinks too. */
+export const knownCycles = [
+  'document <-> document-export <-> office-export-ui <-> slide <-> slide-export',
+];
+
 // These public Host catalogues compose the two editor areas. Neither area may import them.
 const hostCatalogues = ['collaboration-adapters', 'kind-catalog'];
 const dependencyArea = (dir) => (hostCatalogues.includes(dir) ? 'host' : packageArea(dir));
 
-/** Every `@editor-platform/*` dependency or peer dependency that leaves its area. */
-export function areaCrossings(root) {
-  const crossings = [];
+/** The packages each package depends on, by directory name. */
+function packageDependencies(root) {
+  const scope = '@editor-platform/';
+  const dependencies = new Map();
   for (const dir of readdirSync(join(root, 'packages')).sort()) {
     const file = join(root, 'packages', dir, 'package.json');
     if (!existsSync(file)) continue;
     const manifest = JSON.parse(readFileSync(file, 'utf8'));
-    const from = dependencyArea(dir);
     const names = Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies });
-    for (const name of names.filter((entry) => entry.startsWith('@editor-platform/')).sort()) {
-      const to = name.slice('@editor-platform/'.length);
-      if (!allowed[from].includes(dependencyArea(to)))
-        crossings.push({ edge: `${dir} -> ${to}`, from, to: dependencyArea(to) });
-    }
+    const own = names.filter((name) => name.startsWith(scope)).sort();
+    dependencies.set(
+      dir,
+      own.map((name) => name.slice(scope.length)),
+    );
   }
-  return crossings;
+  return dependencies;
+}
+
+/** Every dependency or peer dependency on another package here that leaves its area. */
+export function areaCrossings(root) {
+  return [...packageDependencies(root)].flatMap(([dir, dependencies]) => {
+    const from = dependencyArea(dir);
+    return dependencies
+      .map((name) => ({ edge: `${dir} -> ${name}`, from, to: dependencyArea(name) }))
+      .filter(({ to }) => !allowed[from].includes(to));
+  });
+}
+
+/** The packages that reach each other, one sorted `a <-> b` list for each group (#407). */
+export function packageCycles(root) {
+  const dependencies = packageDependencies(root);
+  const reachable = new Map(
+    [...dependencies.keys()].map((dir) => {
+      const found = new Set();
+      const visit = (at) => {
+        for (const next of dependencies.get(at) ?? [])
+          if (!found.has(next)) {
+            found.add(next);
+            visit(next);
+          }
+      };
+      visit(dir);
+      return [dir, found];
+    }),
+  );
+  const groups = [...reachable].map(([dir, found]) =>
+    [...found].filter((other) => reachable.get(other)?.has(dir)).sort(),
+  );
+  return [...new Set(groups.filter(({ length }) => length).map((group) => group.join(' <-> ')))];
 }
 
 /** Host files that connect office kinds to engineering code (Estimate's CAD/BIM reading). */
@@ -113,27 +151,34 @@ function engineeringHostDir(name) {
   return !name.startsWith('.') && packageArea(name) === 'engineering';
 }
 
-/** New crossings, and listed ones that are gone. */
-export function checkBoundaries(root, known = knownCrossings) {
+/** New crossings and cycles, and listed ones that are gone. */
+export function checkBoundaries(root, known = knownCrossings, cycles = knownCycles) {
   const found = areaCrossings(root);
+  const groups = packageCycles(root);
   const edges = new Set(found.map((entry) => entry.edge));
   return {
     unexpected: found.filter((entry) => !known.includes(entry.edge)),
-    resolved: known.filter((edge) => !edges.has(edge)),
+    cycles: groups.filter((group) => !cycles.includes(group)),
+    resolved: [
+      ...known.filter((edge) => !edges.has(edge)),
+      ...cycles.filter((group) => !groups.includes(group)),
+    ],
   };
 }
 
 function main() {
-  const { unexpected, resolved } = checkBoundaries(process.cwd());
-  const office = officeKindImports(process.cwd());
-  for (const edge of office)
-    console.error(`${edge}: office kinds must not import engineering code`);
-  for (const { edge, from, to } of unexpected)
-    console.error(`${edge}: ${from} must not depend on ${to}`);
-  for (const edge of resolved)
-    console.error(`${edge}: no longer a dependency; remove it from knownCrossings`);
-  if (!unexpected.length && !resolved.length && !office.length) console.log('Area boundaries: ok');
-  return unexpected.length || resolved.length || office.length ? 1 : 0;
+  const { unexpected, cycles, resolved } = checkBoundaries(process.cwd());
+  const problems = [
+    ...officeKindImports(process.cwd()).map(
+      (edge) => `${edge}: office kinds must not import engineering code`,
+    ),
+    ...unexpected.map(({ edge, from, to }) => `${edge}: ${from} must not depend on ${to}`),
+    ...cycles.map((group) => `${group}: packages must not depend on each other`),
+    ...resolved.map((edge) => `${edge}: no longer there; remove it from the known list`),
+  ];
+  for (const problem of problems) console.error(problem);
+  if (!problems.length) console.log('Area boundaries: ok');
+  return problems.length ? 1 : 0;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
