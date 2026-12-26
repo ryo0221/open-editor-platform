@@ -49,11 +49,11 @@ export function roundingHost(runSolver = execFile) {
   const pages = surfacePages();
   let active = 0;
   const handle = async (req, res, live = false) => {
-    const wall = live === 'wall';
+    const inspection = live === 'wall' || live === 'deviation';
     const control = live === 'interface';
     const audit = live === 'audit';
     const variant = live === 'variant';
-    const step = live === 'step' || live === 'versions' || audit || variant || wall;
+    const step = live === 'step' || live === 'versions' || audit || variant || inspection;
     if (step) res.setHeader('Cache-Control', 'no-store');
     const fail = (code, message) => {
       res.statusCode = code;
@@ -99,7 +99,7 @@ export function roundingHost(runSolver = execFile) {
       const bulk = live === 'step' && request?.assembly?.bulkPhase;
       const sweep = bulk?.sweepMesh || bulk?.sweepSeries;
       const child = runSolver(
-        variant || wall || !live
+        variant || inspection || !live
           ? process.env.CAD_CONTROL_PYTHON || 'python3'
           : live
             ? process.env.CAD_GRADED_PYTHON || 'python3'
@@ -109,8 +109,17 @@ export function roundingHost(runSolver = execFile) {
               fileURLToPath(new URL('../fem-mesher/interface-controls.py', import.meta.url)),
               '--stdin',
             ]
-          : wall
-            ? [fileURLToPath(new URL('../fem-mesher/wall_study.py', import.meta.url))]
+          : inspection
+            ? [
+                fileURLToPath(
+                  new URL(
+                    live === 'wall'
+                      ? '../fem-mesher/wall_study.py'
+                      : '../fem-mesher/deviation_study.py',
+                    import.meta.url,
+                  ),
+                ),
+              ]
             : variant
               ? [fileURLToPath(new URL('../fem-mesher/cad-variant.py', import.meta.url))]
               : audit
@@ -151,7 +160,8 @@ export function roundingHost(runSolver = execFile) {
     if (process.env.FEM_STEP_SERVICE === '1')
       server.middlewares.use('/__step-study', (req, res) => handle(req, res, 'step'));
     if (process.env.FEM_STEP_SERVICE === '1' && process.env.CAD_CONTROL_PYTHON)
-      server.middlewares.use('/__cad-wall', (req, res) => handle(req, res, 'wall'));
+      for (const path of ['wall', 'deviation'])
+        server.middlewares.use('/__cad-' + path, (req, res) => handle(req, res, path));
     if (process.env.CAD_CONTROL_DIR && process.env.FEM_STEP_SERVICE === '1') {
       for (const path of ['audit', 'variant', 'versions'])
         server.middlewares.use('/__cad-' + path, (req, res) => handle(req, res, path));

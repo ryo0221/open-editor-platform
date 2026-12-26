@@ -3,6 +3,7 @@
 import argparse
 from importlib import import_module
 import json
+from rational_bounds import outward
 from pathlib import Path
 import tempfile
 
@@ -129,9 +130,7 @@ if __name__ == "__main__":
     ):
         parser.error("invalid bounds")
     target = Fraction(args.minimum) + 2 * sum(map(Fraction, budget.values()))
-    threshold = float(target)
-    if threshold < target:
-        threshold = math.nextafter(threshold, math.inf)
+    threshold = outward(target, True)
     try:
         result = inspect(args.step, args.size, args.minimum)
     except (ValueError, RuntimeError, ArithmeticError) as exc:

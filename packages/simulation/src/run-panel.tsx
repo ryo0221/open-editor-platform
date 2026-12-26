@@ -42,7 +42,7 @@ export interface SimulationRunner {
     signal: AbortSignal,
   ) => Promise<unknown>;
   cadControl?: (
-    path: 'variant' | 'audit' | 'interface' | 'versions',
+    path: 'deviation' | 'variant' | 'audit' | 'interface' | 'versions',
     data: unknown,
     signal: AbortSignal,
   ) => Promise<unknown>;

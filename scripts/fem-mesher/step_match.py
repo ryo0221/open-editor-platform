@@ -166,3 +166,16 @@ def identical_faces(source, target):
         return match_faces(source, target)
     except FaceMismatch:
         return match_faces(source, target, cyclic=True)
+
+
+def proven_face_pairs(source, target):
+    """Exact oriented pairs if the whole supplied shape matches, else none.
+    Also accepts individual faces. This does not establish protected identity.
+    """
+    try:
+        return [
+            (row["sourceFace"], row["stepFace"])
+            for row in identical_faces(source, target)
+        ]
+    except (ValueError, RuntimeError, KeyError):
+        return []

@@ -1,3 +1,4 @@
+import { checkDeviation } from './step-deviation';
 import { verifyWallAssessment } from './wall-assessment';
 import { offsetStep } from './wall-phase';
 import { verifyStepSeries } from './step-series';
@@ -8423,3 +8424,17 @@ for (const [name, lower, upper] of [
     await verifyWallAssessment(page, surface, dir!, name, lower, upper);
   });
 }
+
+test('STEP directed deviation real kernel', async ({ page }) => {
+  const dir = process.env.CAD_DEVIATION_DIR;
+  test.skip(!dir, 'STEP deviation fixtures required');
+  test.setTimeout(600000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await openRoundedStudy(page, 'tests/e2e/fixtures/trimmed-wall', 'saddle0');
+  const empty = await nativeArtifact(page);
+  const { doc } = optimizationFixture();
+  doc.source = (empty.draft.content as SimulationDocument).source;
+  await checkDeviation(page, await saveEndStudy(page, doc, empty), dir!);
+  expect(errors).toEqual([]);
+});

@@ -424,3 +424,20 @@ dialog.cae-review {
   top: 45%;
   left: 25%;
 }
+
+.step-deviation label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-block: 6px;
+}
+.step-deviation input {
+  min-width: 0;
+  max-width: 100%;
+}
+.step-deviation a {
+  display: inline-block;
+  margin: 8px;
+}
