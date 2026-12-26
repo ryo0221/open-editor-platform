@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { findingsOf, git, readChange } from './change.mjs';
 import { matchMoves } from './moves.mjs';
-import { qualityRules } from './rules.mjs';
+import { code, qualityRules } from './rules.mjs';
 
 // What a pull request reports: lines, functions, types, dependencies and complexity before and
 // after, over the files it changed. Lines that only moved to another file are told apart.
@@ -47,7 +47,7 @@ const dependenciesOf = (text) => {
 const counting = [
   {
     ...qualityRules[0],
-    files: ['**/*.{ts,tsx,mjs}'],
+    files: [`**/${code}`],
     rules: {
       'quality/complexity-20': ['error', 0],
       'quality/function-100-lines': ['error', { max: large.lines, IIFEs: true }],
@@ -63,7 +63,7 @@ const counting = [
 async function figures(root, texts) {
   const files = [...texts];
   const product = new Map(
-    files.filter(([file]) => /\.(tsx?|mjs)$/.test(file) && kindOf(file) === 'product'),
+    files.filter(([file]) => /\.([cm]?[jt]s|[jt]sx)$/.test(file) && kindOf(file) === 'product'),
   );
   const found = Map.groupBy(await findingsOf(root, product, counting), ({ rule }) => rule);
   const complexities = (found.get('quality/complexity-20') ?? []).map(({ message }) =>

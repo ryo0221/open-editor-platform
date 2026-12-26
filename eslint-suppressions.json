@@ -639,6 +639,14 @@
       "count": 2
     }
   },
+  "apps/collaboration-reference/external/client.js": {
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/silent-catch": {
+      "count": 1
+    }
+  },
   "apps/collaboration-reference/external/server.mjs": {
     "quality/complexity-20": {
       "count": 1
@@ -1545,6 +1553,19 @@
       "count": 1
     }
   },
+  "apps/studio-demo/src/code-host.jsx": {
+    "quality/function-100-lines": {
+      "count": 1
+    },
+    "quality/function-200-lines": {
+      "count": 1
+    }
+  },
+  "apps/studio-demo/src/code-preview.jsx": {
+    "quality/complexity-20": {
+      "count": 1
+    }
+  },
   "apps/studio-demo/src/compiler.mjs": {
     "quality/complexity-20": {
       "count": 1
@@ -1628,6 +1649,16 @@
       "count": 1
     }
   },
+  "examples/remote-host/canvas/edit/factory.jsx": {
+    "quality/worker-start": {
+      "count": 2
+    }
+  },
+  "examples/remote-host/canvas/edit/host.jsx": {
+    "quality/function-100-lines": {
+      "count": 2
+    }
+  },
   "examples/remote-host/check.mjs": {
     "quality/function-100-lines": {
       "count": 1
@@ -1699,6 +1730,11 @@
       "count": 1
     },
     "quality/function-200-lines": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/edge/staging/auth.js": {
+    "quality/silent-catch": {
       "count": 1
     }
   },
@@ -1787,6 +1823,11 @@
       "count": 1
     }
   },
+  "examples/remote-host/edge/staging/jobs/cad-surface-check.jsx": {
+    "quality/worker-start": {
+      "count": 1
+    }
+  },
   "examples/remote-host/edge/staging/jobs/check.mjs": {
     "max-lines": {
       "count": 1
@@ -1862,6 +1903,11 @@
     }
   },
   "examples/remote-host/owner-operations.mjs": {
+    "quality/complexity-20": {
+      "count": 1
+    }
+  },
+  "examples/remote-host/review.js": {
     "quality/complexity-20": {
       "count": 1
     }

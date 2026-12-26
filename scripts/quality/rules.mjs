@@ -6,8 +6,9 @@ import { builtinRules } from 'eslint/use-at-your-own-risk';
 /** A file with more lines is too long. */
 export const longestFile = 1000;
 
-const code = '*.{ts,tsx,mjs}';
-const tests = ['**/*.{test,spec}.{ts,tsx,mjs}', `**/{test,tests}/**/${code}`];
+/** Every file with TypeScript or JavaScript. */
+export const code = '*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}';
+const tests = [`**/*.{test,spec}.${code.slice(2)}`, `**/{test,tests}/**/${code}`];
 const generated = ['**/*.d.{ts,mts}', '**/fixtures/owd-*/**'];
 
 /** A rule that reports every node a selector finds, where `when` holds. */

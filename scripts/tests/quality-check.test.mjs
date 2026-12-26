@@ -109,7 +109,8 @@ test('the configuration of `npm run lint` checks product, test and tool code by 
     return Object.keys(rules).filter((name) => /^quality\/|^max-lines$/.test(name));
   };
   const everywhere = ['max-lines', 'quality/suppression'];
-  for (const file of ['packages/a/src/a.tsx', 'apps/a/src/a.mjs', 'scripts/quality/moves.mjs'])
+  const all = ['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs'];
+  for (const file of [...all.map((type) => `apps/a/src/a.${type}`), 'scripts/quality/moves.mjs'])
     assert.equal((await rulesOf(file)).length, everywhere.length + 10, file);
   for (const file of ['packages/a/src/a.test.ts', 'tests/e2e/a.spec.ts'])
     assert.deepEqual(
@@ -128,8 +129,10 @@ test('a new finding shows, also beside an improvement, in a new file and behind 
     'packages/a/src/a.ts': long('one'),
     'packages/a/src/b.ts': `/* ${off} */\nexport const b = 1;\n${long('three')}`,
     'packages/a/src/new.ts': long('four'),
+    'apps/a/src/new.jsx': `const view = <p>text</p>;\n${long('five')}`,
   });
   assert.deepEqual(await worse(), [
+    'quality/function-100-lines +1 apps/a/src/new.jsx',
     'quality/function-100-lines +1 packages/a/src/b.ts',
     'quality/function-100-lines +1 packages/a/src/new.ts',
     'quality/suppression +1 packages/a/src/b.ts',

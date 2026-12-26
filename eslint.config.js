@@ -59,6 +59,10 @@ export default tseslint.config(
     },
   },
   {
+    files: ['examples/remote-host/canvas/**/*.jsx'],
+    languageOptions: { globals: { document: 'readonly' } },
+  },
+  {
     files: ['**/*.ts', '**/*.tsx'],
     rules: {
       '@typescript-eslint/no-unused-vars': [

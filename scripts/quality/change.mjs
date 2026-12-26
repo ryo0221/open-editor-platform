@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ESLint } from 'eslint';
 import tseslint from 'typescript-eslint';
-import { longestFile, qualityRules } from './rules.mjs';
+import { code, longestFile, qualityRules } from './rules.mjs';
 
 export const git = (root, ...args) =>
   execFileSync('git', ['-c', 'core.quotePath=false', ...args], {
@@ -39,7 +39,7 @@ function readPatch(patch) {
 }
 
 /** What a change is read for: code, styles and package manifests. */
-const isCode = (path) => /\.(tsx?|mjs|py|css)$|(^|\/)package\.json$/.test(path);
+const isCode = (path) => /\.([cm]?[jt]s|[jt]sx|py|css)$|(^|\/)package\.json$/.test(path);
 
 const rowsOf = (text) => text.replace(/\n$/, '').split('\n');
 
@@ -73,7 +73,7 @@ export function readChange(root, commit) {
   };
 }
 
-const isLinted = (path) => /\.(tsx?|mjs|py)$/.test(path);
+const isLinted = (path) => /\.([cm]?[jt]s|[jt]sx|py)$/.test(path);
 
 /**
  * The findings of the quality rules in some files, also those a comment hides from `npm run lint`.
@@ -85,7 +85,7 @@ export async function findingsOf(root, texts, rules = qualityRules) {
     overrideConfigFile: true,
     allowInlineConfig: false,
     overrideConfig: [
-      { files: ['**/*.{ts,tsx}'], languageOptions: { parser: tseslint.parser } },
+      { files: [`**/${code}`], languageOptions: { parser: tseslint.parser } },
       ...rules,
     ],
   });

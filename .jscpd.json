@@ -1,6 +1,6 @@
 {
   "path": ["packages", "apps", "scripts"],
-  "format": ["typescript", "tsx", "javascript"],
+  "format": ["typescript", "tsx", "javascript", "jsx"],
   "minTokens": 40,
   "minLines": 1,
   "maxLines": 100000,
